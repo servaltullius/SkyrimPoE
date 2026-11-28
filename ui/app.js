@@ -31,9 +31,87 @@
   const slotsList = document.getElementById("slots-list");
   const inventoryList = document.getElementById("inventory-list");
   const statsGrid = document.getElementById("stats-grid");
+  const uncutBlock = document.getElementById("uncut-block");
+  const uncutList = document.getElementById("uncut-list");
+  const uncutDetail = document.getElementById("uncut-detail");
   const btnClose = document.getElementById("btn-close");
 
-  const UI_PROTOCOL_VERSION = 1;
+  const UI_PROTOCOL_VERSION = 2;
+
+  // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
+  // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
+  // 레이아웃을 바꾸지 않도록 transform으로 키우고, 키운 뒤에도 화면 안에 들어가게 패널 크기를 배율로 나눈다.
+  const BASE_UI_HEIGHT = 1080;
+  let uiScaleSettings = { auto: true, multiplier: 1 };
+  // 적 ES 막대의 1080p 기준 위치(style.css .enemy-es-root top). 스카이림 나침반 바로 아래.
+  const BASE_ENEMY_ES_TOP = 92;
+  let appliedUiKey = "";
+
+  function computeUiScale() {
+    const height = Number(window.innerHeight) || BASE_UI_HEIGHT;
+    const auto = uiScaleSettings.auto ? Math.max(1, height / BASE_UI_HEIGHT) : 1;
+    const raw = auto * uiScaleSettings.multiplier;
+    return Math.min(4, Math.max(0.5, Math.round(raw * 100) / 100));
+  }
+
+  function applyUiScale() {
+    const s = computeUiScale();
+    // 나침반은 화면 세로에 비례하고 ScaleMultiplier를 따르지 않으므로, 적 ES 막대의 높이 위치는 세로 비율로만 정한다.
+    const height = Number(window.innerHeight) || BASE_UI_HEIGHT;
+    const esTop = Math.round(BASE_ENEMY_ES_TOP * Math.max(1, height / BASE_UI_HEIGHT));
+    const key = `${s}|${esTop}`;
+    if (key === appliedUiKey) return;
+    appliedUiKey = key;
+    const hud = document.getElementById("hud-root");
+    const enemyEs = document.getElementById("enemy-es-root");
+    const shell = document.querySelector(".panel-shell");
+    if (s === 1) {
+      for (const node of [hud, enemyEs, shell]) {
+        if (!node) continue;
+        node.style.transform = "";
+        node.style.transformOrigin = "";
+      }
+      if (hud) { hud.style.left = ""; hud.style.bottom = ""; }
+      if (shell) { shell.style.width = ""; shell.style.height = ""; shell.style.flexShrink = ""; }
+    } else {
+      if (hud) {
+        hud.style.transformOrigin = "left bottom";
+        hud.style.transform = `scale(${s})`;
+        hud.style.left = `${Math.round(24 * s)}px`;
+        hud.style.bottom = `${Math.round(24 * s)}px`;
+      }
+      if (enemyEs) {
+        enemyEs.style.transformOrigin = "top center";
+        enemyEs.style.transform = `translateX(-50%) scale(${s})`;
+      }
+      if (shell) {
+        shell.style.transformOrigin = "center center";
+        shell.style.transform = `scale(${s})`;
+        shell.style.width = `min(1460px, ${(96 / s).toFixed(3)}vw)`;
+        shell.style.height = `min(880px, ${(93 / s).toFixed(3)}vh)`;
+        // 배율이 1보다 작으면 레이아웃 폭이 화면보다 넓을 수 있다. flex가 먼저 줄이면 transform 뒤 크기가 의도보다 작아진다.
+        shell.style.flexShrink = "0";
+      }
+    }
+    if (enemyEs) enemyEs.style.top = esTop === BASE_ENEMY_ES_TOP ? "" : `${esTop}px`;
+    // 트리 캔버스는 화면 크기를 다시 재서 내부 해상도를 맞춘다.
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  function updateUiScaleSettings(data) {
+    const src = data && data.uiScale;
+    if (src && typeof src === "object") {
+      const m = Number(src.multiplier);
+      uiScaleSettings = {
+        auto: src.auto !== false,
+        multiplier: Number.isFinite(m) && m > 0 ? m : 1
+      };
+    }
+    applyUiScale();
+  }
+
+  // applyUiScale은 배율·위치가 그대로면 바로 끝나므로, 자기가 보내는 resize로 다시 불려도 반복되지 않는다.
+  window.addEventListener("resize", applyUiScale);
   const treeBuildId = window.POE_TREE?.meta?.buildId;
   const uiBuildId = typeof treeBuildId === "string" ? treeBuildId : "";
 
@@ -115,6 +193,9 @@
   function kindBadge(kind) {
     switch (kind) {
       case "attack": return { text: "공격", cls: "badge-attack" };
+      case "attack_melee": return { text: "근접 공격", cls: "badge-attack" };
+      case "attack_projectile": return { text: "투사체 공격", cls: "badge-attack" };
+      case "attack_bow": return { text: "활 공격", cls: "badge-attack" };
       case "trigger": return { text: "발동", cls: "badge-trigger" };
       case "spell": return { text: "주문", cls: "badge-spell" };
       case "support": return { text: "보조", cls: "badge-support" };
@@ -123,6 +204,10 @@
       case "guard": return { text: "가드", cls: "badge-guard" };
       default: return { text: "젬", cls: "" };
     }
+  }
+
+  function isAttackKind(kind) {
+    return kind === "attack" || kind === "attack_melee" || kind === "attack_projectile" || kind === "attack_bow";
   }
 
   function el(tag, className, text) {
@@ -198,7 +283,9 @@
       skillsSpiritBadge.textContent = `정신력 ${data.stats.spiritReserved ?? 0} / ${data.stats.spiritMax ?? 100}`;
     }
     const slots = data.slots || [];
-    const attackSlots = slots.filter(s => s.occupied && s.gem && s.gem.kind === "attack");
+    const attackSlots = slots.filter(s => s.occupied && s.gem && isAttackKind(s.gem.kind));
+    // 결정 269·270: 세대 1은 모든 칸 젬이 소켓을 갖고, 메타 젬은 주문과 보조를 한 묶음으로 담는다.
+    const gen1 = (data.gemGeneration ?? 0) >= 1;
 
     for (const slot of slots) {
       const card = el("div", "slot-card");
@@ -231,12 +318,17 @@
       top.appendChild(el("span", `badge ${kb.cls}`, kb.text));
       top.appendChild(el("span", "gem-name", `${gem.name} Lv.${gem.level}`));
       displayGemReason(top, gem);
-      if (gem.kind !== "aura" && gem.kind !== "herald") {
+      const hasSockets = gen1 ? gem.socketCount > 0 : (gem.kind !== "aura" && gem.kind !== "herald");
+      if (hasSockets) {
         top.appendChild(el("span", "section-sub", `소켓 ${(gem.socketedGems || []).length}/${gem.socketCount}`));
       }
+      // 켜기 버튼: 서버가 켜기 판정과 같은 기준으로 준 값(세대 1 HasReservation, 세대 0 오라·전령, 결정 272).
+      const reservable = slot.reservable === undefined
+        ? (gem.kind === "aura" || gem.kind === "herald")
+        : Boolean(slot.reservable);
 
       const actions = el("div", "slot-actions");
-      if (gem.kind === "aura" || gem.kind === "herald") {
+      if (reservable) {
         const isOn = Boolean(slot.auraActive);
         const isRequested = Boolean(slot.auraRequested);
         const sCost = (slot.computed && slot.computed.spiritCost) ? slot.computed.spiritCost : 0;
@@ -247,7 +339,11 @@
           auraLabel = `활성 ON (-${sCost})`;
         } else if (isRequested) {
           auraCls = "btn btn-danger";
-          auraLabel = `정신력 부족 · 대기 해제 (-${sCost})`;
+          const reqUnmet = gen1 && data.enforceGemRequirements !== false &&
+            Boolean(slot.computed && slot.computed.requirementMet === false);
+          auraLabel = reqUnmet
+            ? `요구치 미달 · 대기 해제 (-${sCost})`
+            : `정신력 부족 · 대기 해제 (-${sCost})`;
         }
         const btnAura = el("button", auraCls, auraLabel);
         btnAura.type = "button";
@@ -261,8 +357,8 @@
         actions.appendChild(el("span", "badge badge-guard", `파워 칸 ${slot.slotIndex + 1}`));
       }
 
-      if ((gem.socketedGems || []).length < gem.socketCount && gem.kind !== "aura" && gem.kind !== "herald") {
-        const subLabel = gem.kind === "trigger" ? "+ 주문 담기" : "+ 보조 장착";
+      if (hasSockets && (gem.socketedGems || []).length < gem.socketCount) {
+        const subLabel = gem.kind === "trigger" ? (gen1 ? "+ 주문·보조 담기" : "+ 주문 담기") : "+ 보조 장착";
         const btnAddSub = el("button", "btn btn-primary", subLabel);
         btnAddSub.type = "button";
         btnAddSub.onclick = () => {
@@ -270,7 +366,7 @@
             mode: "socket",
             slot: slot.slotIndex,
             spellIdx: -1,
-            label: `칸 ${slot.slotIndex + 1} ${gem.name} ${gem.kind === "trigger" ? "주문 소켓" : "보조 소켓"}`
+            label: `칸 ${slot.slotIndex + 1} ${gem.name} ${gem.kind === "trigger" ? (gen1 ? "주문·보조 소켓" : "주문 소켓") : "보조 소켓"}`
           };
           updateTargetIndicator();
           renderSlots(data);
@@ -292,7 +388,7 @@
       if (slot.computed) {
         const c = slot.computed;
         let line = "";
-        if (gem.kind === "aura" || gem.kind === "herald") {
+        if (reservable) {
           line = `정신력 예약 ${c.spiritCost ?? 0} · 상태 ${slot.auraActive ? "활성 중" : "꺼짐"}`;
         } else {
           line = `평균 PoE 피해 ${c.avgDamage} · 치명타 ${c.critPct}% · ${formatSkillCost(c, data.stats?.bloodMagic)} · 반경 ×${c.areaMult}`;
@@ -305,10 +401,14 @@
           if ((c.spellRepeatCount ?? 0) > 0) extras.push(`반복 +${c.spellRepeatCount}`);
           if (extras.length > 0) line += ` · ${extras.join("/")}`;
         }
+        if (gen1 && c.requirementMet === false) {
+          line += data.enforceGemRequirements === false ? " · 요구치 미달" : " · 요구치 미달(쓸 수 없음)";
+        }
         card.appendChild(el("div", "slot-stats-line", line));
       }
 
-      if (gem.kind === "trigger") {
+      // 세대 1 메타 젬은 공격 칸에 연결하지 않는다(결정 269).
+      if (gem.kind === "trigger" && !gen1) {
         const linkRow = el("div", "link-row");
         linkRow.appendChild(el("span", "", "연결 공격 칸:"));
         const sel = document.createElement("select");
@@ -335,7 +435,7 @@
       if (children.length > 0) {
         const box = el("div", "sockets-box");
         children.forEach((child, idx) => {
-          if (gem.kind === "trigger") {
+          if (gem.kind === "trigger" && !gen1) {
             const spCard = el("div", "nested-spell-card");
             if (selectedTarget && selectedTarget.slot === slot.slotIndex && selectedTarget.spellIdx === idx) {
               spCard.classList.add("selected");
@@ -414,6 +514,16 @@
             row.appendChild(el("span", `badge ${ckb.cls}`, ckb.text));
             row.appendChild(el("span", "", `${child.name} Lv.${child.level}`));
             displayGemReason(row, child);
+            // 결정 269: 메타 젬 안의 보조가 메타 젬과 담긴 주문 어디에도 맞지 않으면 남아 있되 효과가 없다.
+            if (child.hasTarget === false) {
+              row.style.opacity = "0.6";
+              row.appendChild(el("span", "section-sub", child.statusReason || "적용 대상 없음"));
+            }
+            if (gen1 && gem.kind === "trigger" && child.computed) {
+              const cc = child.computed;
+              row.appendChild(el("span", "section-sub",
+                `피해 ${cc.avgDamage} · 치명타 ${cc.critPct}%${cc.requirementMet === false ? " · 요구치 미달" : ""}`));
+            }
             const rAct = el("div", "slot-actions");
             const btnRem = el("button", "btn btn-danger", "빼기");
             btnRem.type = "button";
@@ -494,6 +604,144 @@
     }
   }
 
+  // 결정 268(계획 4.10): 가방의 미가공 젬을 고르면 새길 젬과 레벨을 올릴 대상을 보이고, 확인을 받은 뒤 보낸다.
+  let selectedUncutId = null;
+  let pendingUncutAction = null;
+
+  function uncutOptionButton(option, onPick) {
+    const btn = el("button", "inv-item");
+    btn.type = "button";
+    btn.appendChild(el("span", "gem-name", option.label));
+    if (option.right) btn.appendChild(el("span", "inv-right", option.right));
+    if (!option.ok) {
+      btn.disabled = true;
+      btn.classList.add("uncut-disabled");
+      btn.appendChild(el("span", "section-sub", option.reason || "지금은 할 수 없습니다."));
+    } else {
+      btn.onclick = onPick;
+    }
+    return btn;
+  }
+
+  function renderUncutDetail(stack) {
+    uncutDetail.textContent = "";
+    if (!stack) return;
+
+    if (pendingUncutAction && pendingUncutAction.uncut === stack.contentId) {
+      const box = el("div", "uncut-confirm");
+      box.appendChild(el("div", "", pendingUncutAction.text));
+      const row = el("div", "slot-actions");
+      const btnOk = el("button", "btn btn-primary", "확인");
+      btnOk.type = "button";
+      btnOk.onclick = () => {
+        const payload = { ...pendingUncutAction.payload, reqId: window.poeNextReqId() };
+        pendingUncutAction = null;
+        renderUncutDetail(stack);
+        sendCommand(payload);
+      };
+      const btnCancel = el("button", "btn", "취소");
+      btnCancel.type = "button";
+      btnCancel.onclick = () => {
+        pendingUncutAction = null;
+        renderUncutDetail(stack);
+      };
+      row.appendChild(btnOk);
+      row.appendChild(btnCancel);
+      box.appendChild(row);
+      uncutDetail.appendChild(box);
+      return;
+    }
+
+    const engrave = Array.isArray(stack.engrave) ? stack.engrave : [];
+    uncutDetail.appendChild(el("div", "section-sub", "새기기 (새 젬 만들기)"));
+    if (engrave.length === 0) {
+      uncutDetail.appendChild(el("div", "section-sub", "이 미가공 젬으로 새길 수 있는 젬이 없습니다."));
+    }
+    for (const opt of engrave) {
+      const levelText = stack.kind === "support" ? "" : ` (레벨 ${stack.level})`;
+      uncutDetail.appendChild(uncutOptionButton(
+        { label: `${opt.name}${levelText}`, right: `등급 ${opt.tier}`, ok: opt.ok, reason: opt.reason },
+        () => {
+          pendingUncutAction = {
+            uncut: stack.contentId,
+            key: `engrave:${opt.gemId}`,
+            text: `${stack.name} 1개를 써서 ${opt.name}${levelText}을(를) 새깁니다.`,
+            payload: { op: "uncutEngrave", uncut: stack.contentId, gemId: opt.gemId }
+          };
+          renderUncutDetail(stack);
+        }));
+    }
+
+    if (stack.kind !== "support") {
+      const targets = Array.isArray(stack.levelUp) ? stack.levelUp : [];
+      uncutDetail.appendChild(el("div", "section-sub", `레벨 올리기 (${stack.level}레벨로)`));
+      if (targets.length === 0) {
+        uncutDetail.appendChild(el("div", "section-sub", "레벨을 올릴 수 있는 젬이 없습니다."));
+      }
+      for (const t of targets) {
+        uncutDetail.appendChild(uncutOptionButton(
+          { label: `${t.where} · ${t.name}`, right: `Lv.${t.level} → ${stack.level}`, ok: t.ok, reason: t.reason },
+          () => {
+            pendingUncutAction = {
+              uncut: stack.contentId,
+              key: `level:${JSON.stringify(t.target)}`,
+              text: `${stack.name} 1개를 써서 ${t.where}의 ${t.name}을(를) ${t.level}레벨에서 ${stack.level}레벨로 올립니다.`,
+              payload: { op: "uncutLevelUp", uncut: stack.contentId, ...t.target }
+            };
+            renderUncutDetail(stack);
+          }));
+      }
+    }
+  }
+
+  // 확인 대기 중인 선택지가 새 패널 데이터에서도 그대로 가능한지(대상 젬 번호까지 같은지) 본다.
+  function pendingStillValid(stack) {
+    if (!pendingUncutAction || !stack) return false;
+    if (pendingUncutAction.key.startsWith("engrave:")) {
+      const gemId = pendingUncutAction.key.slice("engrave:".length);
+      return (stack.engrave || []).some(o => o.ok && o.gemId === gemId);
+    }
+    return (stack.levelUp || []).some(t => t.ok && `level:${JSON.stringify(t.target)}` === pendingUncutAction.key);
+  }
+
+  function renderUncut(data) {
+    if (!uncutBlock || !uncutList || !uncutDetail) return;
+    const gen1 = (data.gemGeneration ?? 0) >= 1;
+    uncutBlock.classList.toggle("hidden", !gen1);
+    uncutList.textContent = "";
+    if (!gen1) {
+      selectedUncutId = null;
+      pendingUncutAction = null;
+      uncutDetail.textContent = "";
+      return;
+    }
+    const stacks = Array.isArray(data.uncutGems) ? data.uncutGems : [];
+    if (!stacks.some(s => s.contentId === selectedUncutId)) {
+      selectedUncutId = null;
+    }
+    if (pendingUncutAction && (pendingUncutAction.uncut !== selectedUncutId ||
+        !pendingStillValid(stacks.find(s => s.contentId === selectedUncutId)))) {
+      pendingUncutAction = null;
+    }
+    if (stacks.length === 0) {
+      uncutList.appendChild(el("div", "section-sub", "가방에 미가공 젬이 없습니다."));
+    }
+    for (const stack of stacks) {
+      const btn = el("button", "inv-item");
+      btn.type = "button";
+      if (stack.contentId === selectedUncutId) btn.classList.add("selected");
+      btn.appendChild(el("span", "gem-name", stack.name));
+      btn.appendChild(el("span", "inv-right", `×${stack.count}`));
+      btn.onclick = () => {
+        selectedUncutId = selectedUncutId === stack.contentId ? null : stack.contentId;
+        pendingUncutAction = null;
+        renderUncut(data);
+      };
+      uncutList.appendChild(btn);
+    }
+    renderUncutDetail(stacks.find(s => s.contentId === selectedUncutId));
+  }
+
   function renderStats(data) {
     statsGrid.textContent = "";
     const s = data.stats;
@@ -566,6 +814,7 @@
   window.poeUpdateHud = (jsonStr) => {
     try {
       const h = JSON.parse(jsonStr);
+      updateUiScaleSettings(h);
       hudLevel.textContent = String(h.exileLevel || 1);
       const xp = Number(h.exileXp || 0);
       const req = Math.max(1, Number(h.exileReqXp || 1000));
@@ -653,6 +902,7 @@
     try {
       const data = JSON.parse(jsonStr);
       lastPanelData = data;
+      updateUiScaleSettings(data);
       panelBuildWarning?.classList.toggle("hidden", data.uiBuildMismatch !== true);
       // C-31: 탭 전환 직후 앞서 보낸 명령의 응답이 방금 선택한 탭을 되돌리지 못하게 600ms 보호
       if (data.activeTab && (Date.now() - lastManualTabSwitchAt > 600 || data.activeTab === activeTab)) {
@@ -665,6 +915,7 @@
       updateTargetIndicator();
       renderSlots(data);
       renderInventory(data);
+      renderUncut(data);
       renderStats(data);
       if (window.poeTreeModule && typeof window.poeTreeModule.updateState === "function") {
         window.poeTreeModule.updateState(data);
@@ -706,6 +957,8 @@
 
   window.poeOnPanelClose = () => {
     selectedTarget = null;
+    selectedUncutId = null;
+    pendingUncutAction = null;
     lastPanelData = null;
     updateTargetIndicator();
     panelBackdrop.classList.add("hidden");
@@ -757,4 +1010,6 @@
       window.poeTreeModule.blurSearch();
     }
   };
+
+  applyUiScale();
 })();

@@ -10,6 +10,11 @@
 #include <span>
 #include <string_view>
 
+namespace SkyrimPoE::Core
+{
+    class DataPack;
+}
+
 namespace SkyrimPoE::Core::SaveRecord
 {
     inline constexpr std::uint32_t kRecordCore = 'CORE';
@@ -25,7 +30,8 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kRecordAtlas = 'ATLS';
     inline constexpr std::uint32_t kRecordMaps = 'MAPS';
     inline constexpr std::uint32_t kRecordStarter = 'STRT';
-    inline constexpr std::uint32_t kCoreVersion = 3;
+    inline constexpr std::uint32_t kCoreV3Version = 3;
+    inline constexpr std::uint32_t kCoreVersion = 4;
     inline constexpr std::uint32_t kLegacyGemKeysVersion = 1;
     inline constexpr std::uint32_t kGemKeysVersion = 2;
     inline constexpr std::uint32_t kLegacyTreeVersion = 1;
@@ -104,6 +110,32 @@ namespace SkyrimPoE::Core::SaveRecord
         std::uint32_t generation;
         bool valid = true;
     };
+
+    struct ClearedInputAssignment
+    {
+        SkillInputSlot input = SkillInputSlot::NormalAttack;
+        std::uint8_t previousSlot = kUnassignedSkillSlot;
+        std::string gemId;
+        std::string reason;
+    };
+
+    [[nodiscard]] constexpr bool IsGen1CoreVersion(std::uint32_t version) noexcept
+    {
+        return version == kCoreV3Version || version == kCoreVersion;
+    }
+
+    [[nodiscard]] std::string_view SkillInputName(SkillInputSlot input) noexcept;
+    [[nodiscard]] bool CanAssignGemToInput(SkillInputSlot input, std::string_view gemId,
+        const DataPack* pack = nullptr) noexcept;
+    [[nodiscard]] std::vector<ClearedInputAssignment> SanitizeInputAssignments(
+        InputAssignments& assignments,
+        const std::array<SkillSlot, kSkillSlotCount>& slots,
+        const DataPack* pack = nullptr);
+    [[nodiscard]] std::vector<ClearedInputAssignment> SanitizeInputAssignments(
+        Runtime::PersistentState& state,
+        const DataPack* pack = nullptr);
+    std::size_t ClearInputAssignmentsForSlot(InputAssignments& assignments, std::uint8_t slotIndex) noexcept;
+    std::size_t ClearInputAssignmentsForSlot(Runtime::PersistentState& state, std::uint8_t slotIndex) noexcept;
 
     bool ReadGemInstance(std::span<const std::uint8_t>& bytes, GemInstance& out);
     // Legacy reads may recover a prefix. Version two requires the full payload.

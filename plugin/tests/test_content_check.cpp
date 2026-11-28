@@ -296,7 +296,7 @@ POE_TEST("UiBuildCheck: classifies every known operation and treats unknown oper
     using namespace UiBuildCheck;
     constexpr std::string_view readOnly[] = { "close", "refresh", "treeSearchFocus", "switchTab" };
     constexpr std::string_view stateChanging[] = {
-        "equip", "unequip", "socket", "unsocket", "link", "toggleAura",
+        "equip", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
         "treeAllocatePath", "treeSetAttribute", "treeRefundNode", "treeRefundAll", "treeSelectClass", "treeSelectAscendancy",
         "treeClearAscendancy", "treeSelectMastery", "treeSocketJewel", "treeUnsocketJewel",
         "gearIdentifyToken", "gearIdentifyUnique", "gearApplyOrb", "gearApplyJeweller",
@@ -320,8 +320,9 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    static_assert(kUiProtocolVersion == 1);
-    const auto result = Evaluate(buildId, 1, buildId, kUiProtocolVersion);
+    // 2: P4b-1 미가공 젬 명령(결정 280).
+    static_assert(kUiProtocolVersion == 2);
+    const auto result = Evaluate(buildId, 2, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
 }

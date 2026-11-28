@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "about": "P4b 효과 선택 목록(결정 271). 사람이 고치는 파일이다. 규칙에 걸리지 않은 효과는 required다. 우선순위는 effects > statSets > keys > required.",
+  "source": {
+    "effectTable": "data/poe2/reports/gem-table.json",
+    "pobVersion": "0.23.1",
+    "gameVersion": "0.5",
+    "effectCount": 673
+  },
+  "statusMeaning": {
+    "required": "구현해야 함. 구현할 때 그 효과를 확인하는 시험 이름을 test에 적는다(결정 271).",
+    "notApplicable": "스카이림에서 뜻이 없음. reason 필수.",
+    "deferred": "다른 단계로 넘김. stage와 reason 필수."
+  },
+  "stages": {
+    "P5": "아이템·제작(전환 계획 P5)",
+    "P7": "PoE2 1.0 반영(전환 계획 P7)",
+    "later.infusion": "주입(Elemental Infusion) 잔존물을 만드는 젬이 들어오는 젬 묶음. 지금 43종에는 주입을 만드는 젬이 없음. 일정 미정",
+    "later.charges": "충전(Frenzy·Power 등) 체계를 만들 때. 일정 미정(결정 215의 공명 키스톤과 같은 사유)",
+    "later.lightningRod": "Lightning Rod 젬이 들어오는 젬 묶음. 일정 미정"
+  },
+  "levelFields": {
+    "levelRequirement": { "status": "required" },
+    "requirements": { "status": "required" },
+    "cost": { "status": "required" },
+    "costMultiplier": { "status": "required" },
+    "manaMultiplier": { "status": "required" },
+    "critChance": { "status": "required" },
+    "attackSpeedMultiplier": { "status": "required" },
+    "baseMultiplier": { "status": "required" },
+    "damageEffectiveness": { "status": "required" },
+    "spiritReservationFlat": { "status": "required" },
+    "cooldown": { "status": "required" },
+    "storedUses": { "status": "required" },
+    "PvPDamageMultiplier": { "status": "notApplicable", "reason": "PvP 전용 배율. 이 모드에는 PvP가 없음" },
+    "level": { "status": "notApplicable", "reason": "빌린 사이클론 행의 레벨 번호 칸. 행 위치와 같은 값이라 따로 쓸 일이 없음" }
+  },
+  "statSetFields": {
+    "baseEffectiveness": { "status": "required" },
+    "incrementalEffectiveness": { "status": "required" },
+    "damageIncrementalEffectiveness": { "status": "required" },
+    "statMap": { "status": "notApplicable", "reason": "PoB가 스탯을 자기 계산식에 잇는 표. 우리 구현은 스탯 키를 직접 옮기므로 참고용" },
+    "qualityStats": { "status": "deferred", "stage": "P5", "reason": "품질은 세공사의 프리즘(P5)으로만 오름. P4b까지 품질은 늘 0" }
+  },
+  "keys": {
+    "active_skill_show_crush_range": { "status": "notApplicable", "reason": "화면 표시용(분쇄 범위 표시)" },
+    "base_skill_show_average_damage_instead_of_dps": { "status": "notApplicable", "reason": "화면 표시용(평균 피해 표시 방식)" },
+    "display_fake_attack_hit_poison": { "status": "notApplicable", "reason": "화면 표시용" },
+    "display_herald_of_ice_behaviour": { "status": "notApplicable", "reason": "화면 표시용(전령 설명문)" },
+    "display_skill_poisons_without_hit": { "status": "notApplicable", "reason": "화면 표시용" },
+    "display_statset_hide_usage_stats": { "status": "notApplicable", "reason": "화면 표시용" },
+    "display_statset_no_hit_damage": { "status": "notApplicable", "reason": "화면 표시용" },
+    "dps_display_statset_index": { "status": "notApplicable", "reason": "화면 표시용(DPS 표시에 쓸 statSet 번호)" },
+    "quality_display_active_skill_base_area_of_effect_radius_is_gem": { "status": "notApplicable", "reason": "화면 표시용(품질 설명)" },
+    "quality_display_earthquake_is_gem": { "status": "notApplicable", "reason": "화면 표시용(품질 설명)" },
+    "quality_display_herald_of_ash_burning_%_overkill_damage_per_minute_is_gem": { "status": "notApplicable", "reason": "화면 표시용(품질 설명)" },
+    "quality_display_lightning_arrow_is_gem": { "status": "notApplicable", "reason": "화면 표시용(품질 설명)" },
+    "quality_display_warding_steel_is_gem": { "status": "notApplicable", "reason": "화면 표시용(품질 설명)" },
+    "console_do_not_cancel_from_turn_angle": { "status": "notApplicable", "reason": "PoE 콘솔 패드 조작 전용" },
+    "damage_hit_effect_index": { "status": "notApplicable", "reason": "PoE 적중 시각 효과 번호. 연출은 따로 다룸(결정 238)" },
+    "disable_visual_hit_effect": { "status": "notApplicable", "reason": "PoE 적중 시각 효과 끄기. 연출은 따로 다룸(결정 238)" },
+    "should_use_additive_aiming_animation": { "status": "notApplicable", "reason": "PoE 조준 애니메이션. 스카이림은 자체 애니메이션" },
+    "terrain_arrow_attachment_chance_reduction_+%": { "status": "notApplicable", "reason": "화살이 지형에 박혀 보이는 연출" },
+    "precise_cursor_targeting_uses_contact_point_height_offset": { "status": "notApplicable", "reason": "PoE 마우스 커서 조준. 스카이림은 조준선 방향으로 쏨" },
+    "projectile_uses_contact_position": { "status": "notApplicable", "reason": "PoE 마우스 커서 조준(클릭 지점). 스카이림은 조준선 방향으로 쏨" },
+    "projectile_uses_contact_direction": { "status": "notApplicable", "reason": "PoE 마우스 커서 조준(클릭 방향). 스카이림은 조준선 방향으로 쏨" },
+    "maintain_projectile_direction_when_using_contact_position": { "status": "notApplicable", "reason": "PoE 마우스 커서 조준 보정" },
+    "check_for_targets_between_initiator_and_projectile_source": { "status": "notApplicable", "reason": "PoE 발사 지점 사이의 대상 판정. 스카이림은 엔진 충돌이 맡고, 쏘는 사람과 발사 원점 사이 처리는 이미 따로 함(통합 설계서 6.4)" },
+    "has_modular_projectiles_enabled": { "status": "notApplicable", "reason": "PoE 엔진의 투사체 구현 표식" },
+    "projectiles_should_collide_with_flying_monsters": { "status": "notApplicable", "reason": "스카이림 투사체는 날아다니는 적과도 물리 충돌함" },
+    "spark_pathing_width_bounds": { "status": "notApplicable", "reason": "Spark가 바닥을 따라 지그재그로 움직이는 경로. 스카이림 미사일은 직선(P4a에서 확인)" },
+    "spark_min_time_between_target_clearing_ms": { "status": "notApplicable", "reason": "Spark 지그재그 경로의 표적 갱신 주기. 직선 미사일에는 없음" },
+    "can_perform_skill_while_moving": { "status": "notApplicable", "reason": "스카이림은 시전·공격 중 이동을 엔진 애니메이션이 정함(사용자 확인 항목: PoE2는 이동하며 쓸 수 있음)" },
+    "movement_speed_+%_final_while_performing_action": { "status": "notApplicable", "reason": "PoE2는 스킬을 쓰는 동안 이동 속도 −70%. 스카이림 조작감을 지키려고 걸지 않음(사용자 확인 항목)" },
+    "movement_speed_acceleration_+%_per_second_while_performing_action": { "status": "notApplicable", "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)" },
+    "movement_speed_while_performing_action_locked_duration_%": { "status": "notApplicable", "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)" },
+    "melee_conditional_step_distance": { "status": "notApplicable", "reason": "PoE 근접 공격 때 적에게 다가가는 걸음. 스카이림은 공격 애니메이션이 정함" },
+    "melee_range_+": { "status": "notApplicable", "reason": "일격의 적중은 스카이림 무기 타격(HitData)이라 도달 거리는 무기가 정함" },
+    "is_player_earthquake": { "status": "notApplicable", "reason": "PoE 내부 표식(플레이어 지진과 몬스터 지진 구분)" },
+    "totemified_rolling_slam_attack_maximum_action_distance_+": { "status": "notApplicable", "reason": "토템이 쓰는 경우 전용. 토템 계열은 초기 범위 밖(설계-현황 5장 24번)" },
+    "active_skill_consumes_a_cold_infusion": { "status": "deferred", "stage": "later.infusion", "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음" },
+    "active_skill_consumes_a_fire_infusion": { "status": "deferred", "stage": "later.infusion", "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음" },
+    "active_skill_consumes_a_lightning_infusion": { "status": "deferred", "stage": "later.infusion", "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음" },
+    "arc_chains_gained_from_infusion_consumption": { "status": "deferred", "stage": "later.infusion", "reason": "주입 소비 때의 추가 연쇄" },
+    "arc_damage_+%_final_from_infusion_consumption": { "status": "deferred", "stage": "later.infusion", "reason": "주입 소비 때의 추가 피해" },
+    "ball_lightning_infused_acceleration": { "status": "deferred", "stage": "later.infusion", "reason": "화염 주입 구형 번개 전용" },
+    "ball_lightning_infused_burning_ground_interval_ms": { "status": "deferred", "stage": "later.infusion", "reason": "화염 주입 구형 번개 전용" },
+    "boneshatter_damage_+%_final_if_created_from_unique": { "status": "deferred", "stage": "P5", "reason": "고유 아이템이 준 뼈 박살에만 붙음. 고유 아이템은 P5" },
+    "skill_can_add_multiple_charges_per_action": { "status": "deferred", "stage": "later.charges", "reason": "한 동작에 충전을 여러 개 얻는 규칙. 충전 체계가 아직 없음" },
+    "skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod": { "status": "deferred", "stage": "later.lightningRod", "reason": "Lightning Rod 젬이 만든 피뢰침을 맞힐 때만 씀. 그 젬이 묶음에 없음" },
+    "ice_nova_number_of_frost_bolts_to_cast_on": { "status": "deferred", "stage": "P7", "reason": "서리 구체를 중심으로 얼음 폭발을 쓰는 추가 효과. PoB 0.23.1에 정의가 없어(원천 누락) 1.0 데이터에서 다시 봄" }
+  },
+  "statSets": [
+    { "contentId": "gem.Spark", "grantedEffectId": "SparkPlayer", "statSet": 2, "status": "deferred", "stage": "later.infusion", "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)" },
+    { "contentId": "gem.Fireball", "grantedEffectId": "FireballPlayer", "statSet": 3, "status": "deferred", "stage": "later.infusion", "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)" },
+    { "contentId": "gem.FrostDarts", "grantedEffectId": "FrostDartsPlayer", "statSet": 2, "status": "deferred", "stage": "later.infusion", "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)" },
+    { "contentId": "gem.BallLightning", "grantedEffectId": "BallLightningPlayer", "statSet": 2, "status": "deferred", "stage": "later.infusion", "reason": "화염 주입 구형 번개의 폭발" },
+    { "contentId": "gem.BallLightning", "grantedEffectId": "BallLightningPlayer", "statSet": 3, "status": "deferred", "stage": "later.infusion", "reason": "화염 주입 구형 번개가 남기는 점화 지면" },
+    { "contentId": "gem.IceNova", "grantedEffectId": "IceNovaPlayer", "statSet": 2, "status": "deferred", "stage": "later.infusion", "reason": "냉기 주입 얼음 폭발(냉각 지면)" }
+  ],
+  "effects": [
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog",
+        "autotest:GM8_LightningHit"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog",
+        "autotest:GM8_LightningHit"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "base_number_of_projectiles",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog",
+        "autotest:GM7_FourProjectiles"
+      ]
+    },
+    {
+      "contentId": "gem.Archmage",
+      "grantedEffectId": "ArchmagePlayer",
+      "statSet": 1,
+      "key": "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::P4b-1 Archmage applies mana cost and extra lightning gain to non-channelling spells matching p4b.json",
+        "pytest:tools/poe2/test_answers_p4b.py::test_archmage_group_hand_calculations_and_provenance"
+      ]
+    },
+    {
+      "contentId": "gem.Archmage",
+      "grantedEffectId": "ArchmagePlayer",
+      "statSet": 1,
+      "key": "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::P4b-1 Archmage applies mana cost and extra lightning gain to non-channelling spells matching p4b.json",
+        "pytest:tools/poe2/test_answers_p4b.py::test_archmage_group_hand_calculations_and_provenance"
+      ]
+    },
+    {
+      "contentId": "gem.Archmage",
+      "grantedEffectId": "ArchmagePlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_gem_generation.cpp::P4b-1 Archmage applies mana cost and extra lightning gain to non-channelling spells matching p4b.json",
+        "pytest:tools/poe2/test_answers_p4b.py::test_archmage_group_hand_calculations_and_provenance"
+      ]
+    },
+    { "contentId": "gem.IceNova", "ref": "IceNovaPlayerOnFrostbolt", "status": "deferred", "stage": "P7", "reason": "PoB 0.23.1 Skills에 정의가 없는 추가 효과(원천 누락). 1.0 데이터에서 다시 봄" }
+  ]
+}

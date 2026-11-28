@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -42,15 +43,61 @@ namespace SkyrimPoE::Core
         std::uint32_t reqInt = 0;
         double manaCost = 0.0;
         double manaMultiplier = 0.0;          // +20 -> ×1.20
+        double costMultiplier = 1.0;          // PoE2 비용 배수(예: 1.5)
         double attackSpeedMultiplier = 0.0;   // +200 -> ×3.00
         double baseMultiplier = 1.0;
         double damageEffectiveness = 1.0;
         double critChance = 0.0;
         double cooldown = 0.0;
-        std::optional<std::uint32_t> spiritCost;  // 누락이면 젬 기본 비용 적용, 0이면 무료 예약
+        std::optional<std::uint32_t> spiritCost;  // 액티브·버프·전령·메타 예약 비용(누락이면 젬 기본값, 0이면 무료 예약)
+        std::uint32_t spiritReservationAddition = 0;  // 보조 젬의 고정 Spirit 예약 가산(예: Deadly Herald +20)
         std::unordered_map<std::string, double> stats;
 
         [[nodiscard]] double GetStat(const std::string& key, double fallback = 0.0) const;
+    };
+
+    struct StatSetLevelData
+    {
+        std::uint8_t level = 1;
+        std::optional<double> baseMultiplier;
+        std::optional<double> critChance;
+        std::unordered_map<std::string, double> stats;
+
+        [[nodiscard]] double GetStat(const std::string& key, double fallback = 0.0) const;
+    };
+
+    struct SkillStatSetDefinition
+    {
+        std::uint32_t index = 1;
+        std::string label;
+        std::string condition;
+        std::unordered_set<std::string> baseFlags;
+        std::unordered_map<std::string, double> constantStats;
+        double baseEffectiveness = 1.0;
+        double incrementalEffectiveness = 0.0;
+        double damageIncrementalEffectiveness = 0.0;
+        std::unordered_map<std::uint8_t, StatSetLevelData> levels;
+
+        [[nodiscard]] const StatSetLevelData* GetLevel(std::uint8_t lv) const;
+        [[nodiscard]] double GetConstantStat(const std::string& key, double fallback = 0.0) const;
+    };
+
+    struct AdditionalSkillEffectDefinition
+    {
+        std::string grantedEffectId;
+        std::string condition;
+        bool isSupport = false;
+        double castTime = 0.0;
+        std::unordered_set<std::string> skillTypes;
+        std::vector<std::string> requireSkillTypes;
+        std::vector<std::string> excludeSkillTypes;
+        std::vector<std::string> addSkillTypes;
+        std::unordered_set<std::string> weaponTypes;
+        std::unordered_map<std::uint8_t, GemLevelData> levels;
+        std::vector<SkillStatSetDefinition> statSets;
+
+        [[nodiscard]] const GemLevelData* GetLevel(std::uint8_t lv) const;
+        [[nodiscard]] const SkillStatSetDefinition* FindStatSet(std::uint32_t index) const;
     };
 
     struct SkillEffectDefinition
@@ -60,6 +107,9 @@ namespace SkyrimPoE::Core
         std::uint8_t color = 0;  // 1=Str, 2=Dex, 3=Int
         bool isSupport = false;
         GemKind kind = GemKind::Unknown;
+        std::string gemFamily;
+        std::uint8_t naturalMaxLevel = static_cast<std::uint8_t>(kMaxGemLevel);
+        std::uint32_t craftingTier = 0;
         double castTime = 0.0;
         std::uint32_t spiritCost = 0;
         std::unordered_set<std::string> skillTypes;
@@ -69,6 +119,8 @@ namespace SkyrimPoE::Core
         std::unordered_set<std::string> weaponTypes;
         std::unordered_map<std::string, double> constantStats;
         std::unordered_map<std::uint8_t, GemLevelData> levels;
+        std::vector<SkillStatSetDefinition> statSets;
+        std::vector<AdditionalSkillEffectDefinition> additionalEffects;
 
         // 발동 젬 전용(예: SupportCastOnCritTriggered)
         std::optional<std::vector<std::string>> triggeredRequireSkillTypes;
@@ -78,6 +130,8 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] const GemLevelData* GetLevel(std::uint8_t lv) const;
         [[nodiscard]] const GemLevelData* GetTriggeredLevel(std::uint8_t lv) const;
+        [[nodiscard]] const SkillStatSetDefinition* FindStatSet(std::uint32_t index) const;
+        [[nodiscard]] const AdditionalSkillEffectDefinition* FindAdditionalEffect(std::string_view grantedEffectId) const;
     };
 
     // PoB Modules/CalcTools.lua:doesTypeExpressionMatch와 동일한 RPN 스택 논리식 평가기.

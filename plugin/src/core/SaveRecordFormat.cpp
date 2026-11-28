@@ -1,4 +1,5 @@
 #include "core/SaveRecordFormat.h"
+#include "core/DataPack.h"
 #include "core/GemForms.h"
 #include "core/Migration.h"
 #include "core/SaveCapPolicy.h"
@@ -58,6 +59,13 @@ namespace SkyrimPoE::Core::SaveRecord
             // Legacy cleanup reads raw keys, including keys unknown to the current catalog.
             if (generation == 0) return !key.starts_with("gem.") && !key.starts_with("sup.");
             return generation == 1 && GemForms::FindContent(key);
+        }
+
+        [[nodiscard]] constexpr bool IsGen1SpellExecution(GemForms::GemExecution execution) noexcept
+        {
+            return execution == GemForms::GemExecution::S1 ||
+                   execution == GemForms::GemExecution::S2 ||
+                   execution == GemForms::GemExecution::S3;
         }
 
         bool ContainsLegacyGemKey(const GemInstance& gem, std::uint32_t depth = 0) noexcept
@@ -220,34 +228,198 @@ namespace SkyrimPoE::Core::SaveRecord
         return true;
     }
 
+    std::string_view SkillInputName(SkillInputSlot input) noexcept
+    {
+        switch (input) {
+        case SkillInputSlot::NormalAttack: return "NormalAttack";
+        case SkillInputSlot::PowerAttack: return "PowerAttack";
+        case SkillInputSlot::PowerAttackHold: return "PowerAttackHold";
+        case SkillInputSlot::BowRelease: return "BowRelease";
+        case SkillInputSlot::SkillKey1: return "SkillKey1";
+        case SkillInputSlot::SkillKey2: return "SkillKey2";
+        case SkillInputSlot::ShoutKey: return "ShoutKey";
+        case SkillInputSlot::Count: break;
+        }
+        return "Unknown";
+    }
+
+    bool CanAssignGemToInput(SkillInputSlot input, std::string_view gemId, const DataPack* pack) noexcept
+    {
+        const auto* content = GemForms::FindContent(gemId);
+        if (!content) {
+            return false;
+        }
+        switch (input) {
+        case SkillInputSlot::NormalAttack:
+            return content->execution == GemForms::GemExecution::S4;
+        case SkillInputSlot::PowerAttack:
+            return content->execution == GemForms::GemExecution::S5;
+        case SkillInputSlot::PowerAttackHold:
+            return content->execution == GemForms::GemExecution::S12;
+        case SkillInputSlot::BowRelease:
+            return content->execution == GemForms::GemExecution::S7;
+        case SkillInputSlot::SkillKey1:
+        case SkillInputSlot::SkillKey2:
+            return content->execution == GemForms::GemExecution::S6;
+        case SkillInputSlot::ShoutKey:
+            if (content->execution != GemForms::GemExecution::S8) {
+                return false;
+            }
+            if (pack && pack->Generation() == 1) {
+                const auto* def = pack->FindGem(std::string(gemId), 1);
+                if (!def) {
+                    return false;
+                }
+                return std::ranges::any_of(def->additionalEffects, [](const AdditionalSkillEffectDefinition& eff) {
+                    return !eff.isSupport;
+                });
+            }
+            return gemId == "gem.IronWard";
+        case SkillInputSlot::Count:
+            return false;
+        }
+        return false;
+    }
+
+    std::vector<ClearedInputAssignment> SanitizeInputAssignments(
+        InputAssignments& assignments,
+        const std::array<SkillSlot, kSkillSlotCount>& slots,
+        const DataPack* pack)
+    {
+        std::vector<ClearedInputAssignment> cleared;
+        for (std::size_t i = 0; i < kSkillInputCount; ++i) {
+            const auto slotIdx = assignments[i];
+            if (slotIdx == kUnassignedSkillSlot) {
+                continue;
+            }
+            const auto input = static_cast<SkillInputSlot>(i);
+            if (slotIdx >= kSkillSlotCount) {
+                assignments[i] = kUnassignedSkillSlot;
+                cleared.push_back({ input, slotIdx, {}, "범위 밖 칸 번호" });
+                continue;
+            }
+            const auto& slot = slots[slotIdx];
+            if (!slot.occupied) {
+                assignments[i] = kUnassignedSkillSlot;
+                cleared.push_back({ input, slotIdx, {}, "빈 칸" });
+                continue;
+            }
+            if (!CanAssignGemToInput(input, slot.gem.gemId, pack)) {
+                assignments[i] = kUnassignedSkillSlot;
+                cleared.push_back({ input, slotIdx, slot.gem.gemId, "입력과 맞지 않는 실행 종류" });
+            }
+        }
+        return cleared;
+    }
+
+    std::vector<ClearedInputAssignment> SanitizeInputAssignments(
+        Runtime::PersistentState& state,
+        const DataPack* pack)
+    {
+        return SanitizeInputAssignments(state.inputAssignments, state.slots, pack);
+    }
+
+    std::size_t ClearInputAssignmentsForSlot(InputAssignments& assignments, std::uint8_t slotIndex) noexcept
+    {
+        if (slotIndex >= kSkillSlotCount) {
+            return 0;
+        }
+        std::size_t cleared = 0;
+        for (auto& assigned : assignments) {
+            if (assigned == slotIndex) {
+                assigned = kUnassignedSkillSlot;
+                ++cleared;
+            }
+        }
+        return cleared;
+    }
+
+    std::size_t ClearInputAssignmentsForSlot(Runtime::PersistentState& state, std::uint8_t slotIndex) noexcept
+    {
+        return ClearInputAssignmentsForSlot(state.inputAssignments, slotIndex);
+    }
+
     namespace
     {
         bool ReadGemTree(std::span<const std::uint8_t>& bytes, GemInstance& out, GemKeyValidation* validation,
-            std::uint32_t depth = 0)
+            std::uint32_t depth = 0, std::optional<GemForms::GemExecution> parentExecution = std::nullopt)
         {
             if (depth > kMaxGemDepth) {
                 return false;
             }
             if (!ReadPod(bytes, out.instanceId)) return false;
             if (!ReadString(bytes, out.gemId)) return false;
-            if (validation && !ValidGemKey(validation->generation, out.gemId)) validation->valid = false;
-            if (!ReadPod(bytes, out.level)) return false;
+
+            std::uint8_t rawLevel = 0;
+            std::uint8_t rawSocketCount = 0;
+            if (!ReadPod(bytes, rawLevel)) return false;
             if (!ReadPod(bytes, out.quality)) return false;
             if (!ReadPod(bytes, out.xp)) return false;
-            if (!ReadPod(bytes, out.socketCount)) return false;
-
-            out.level = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(out.level, 1, Core::kMaxGemLevel));
-            out.socketCount = static_cast<std::uint8_t>(std::min<std::uint32_t>(out.socketCount, Core::kMaxGemSockets));
+            if (!ReadPod(bytes, rawSocketCount)) return false;
 
             std::uint32_t childCount = 0;
             if (!ReadPod(bytes, childCount) || childCount > kMaxListLen) {
                 return false;
             }
+
+            // 세대 1 판정은 보정(클램프) 전 원래 바이트로 수행한다(P0 계약 4.1, 결정 269·274).
+            std::optional<GemForms::GemExecution> currentExecution;
+            if (validation) {
+                if (validation->generation == 1) {
+                    const auto* content = GemForms::FindContent(out.gemId);
+                    if (!content) {
+                        validation->valid = false;
+                    } else {
+                        currentExecution = content->execution;
+                        const bool isSupport = *currentExecution == GemForms::GemExecution::S11;
+                        const bool isSpell = IsGen1SpellExecution(*currentExecution);
+
+                        if (rawLevel < 1 || rawLevel > Core::kMaxGemLevel) {
+                            validation->valid = false;
+                        }
+                        if (rawSocketCount > Core::kMaxGemSockets) {
+                            validation->valid = false;
+                        }
+                        if (childCount > rawSocketCount) {
+                            validation->valid = false;
+                        }
+                        if (isSupport && (rawLevel != 1 || out.xp != 0 || childCount != 0)) {
+                            validation->valid = false;
+                        }
+                        if (depth > 0) {
+                            if (!parentExecution) {
+                                validation->valid = false;
+                            } else if (*parentExecution == GemForms::GemExecution::S10) {
+                                // 메타 젬(S10)의 자식은 주문(S1~S3) 또는 보조(S11)만 허용, 담긴 주문은 자식 없음.
+                                if (!isSpell && !isSupport) {
+                                    validation->valid = false;
+                                }
+                                if (isSpell && childCount != 0) {
+                                    validation->valid = false;
+                                }
+                            } else if (*parentExecution == GemForms::GemExecution::S11) {
+                                validation->valid = false;
+                            } else {
+                                // 일반 스킬 젬의 자식은 보조(S11)만 허용.
+                                if (!isSupport) {
+                                    validation->valid = false;
+                                }
+                            }
+                        }
+                    }
+                } else if (!ValidGemKey(validation->generation, out.gemId)) {
+                    validation->valid = false;
+                }
+            }
+
+            out.level = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(rawLevel, 1, Core::kMaxGemLevel));
+            out.socketCount = static_cast<std::uint8_t>(std::min<std::uint32_t>(rawSocketCount, Core::kMaxGemSockets));
+
             out.socketedGems.clear();
             out.socketedGems.reserve(childCount);
             for (std::uint32_t i = 0; i < childCount; ++i) {
                 Core::GemInstance child;
-                if (!ReadGemTree(bytes, child, validation, depth + 1)) {
+                if (!ReadGemTree(bytes, child, validation, depth + 1, currentExecution)) {
                     return false;
                 }
                 out.socketedGems.push_back(std::move(child));
@@ -269,6 +441,9 @@ namespace SkyrimPoE::Core::SaveRecord
         std::span<const std::uint8_t> bytes = record.bytes;
         std::uint32_t count = 0;
         if (!ReadPod(bytes, count) || count > kMaxListLen) return false;
+        GemKeyValidation localGen1{ 1 };
+        GemKeyValidation* effectiveValidation = validation ? validation
+            : (record.version == kGemKeysVersion ? &localGen1 : nullptr);
         std::vector<Runtime::TrackedGemEntry> entries;
         entries.reserve(count);
         bool complete = true;
@@ -276,7 +451,7 @@ namespace SkyrimPoE::Core::SaveRecord
             Runtime::TrackedGemEntry entry{};
             std::uint8_t worldByte = 0;
             if (!ReadPod(bytes, entry.key.ownerFormId) || !ReadPod(bytes, entry.key.uniqueId) ||
-                !ReadPod(bytes, worldByte) || !ReadGemTree(bytes, entry.gem, validation)) {
+                !ReadPod(bytes, worldByte) || !ReadGemTree(bytes, entry.gem, effectiveValidation)) {
                 complete = false;
                 break;
             }
@@ -288,7 +463,9 @@ namespace SkyrimPoE::Core::SaveRecord
             entry.isWorld = worldByte != 0;
             entries.push_back(std::move(entry));
         }
-        if (record.version == kGemKeysVersion && (!complete || !bytes.empty())) return false;
+        if (record.version == kGemKeysVersion && (!complete || !bytes.empty() || (!validation && !localGen1.valid))) {
+            return false;
+        }
         out = std::move(entries);
         return complete;
     }
@@ -321,6 +498,10 @@ namespace SkyrimPoE::Core::SaveRecord
                 if (!ReadPod(bytes, occupiedByte) || !ReadPod(bytes, linked)) {
                     return false;
                 }
+                if (validation && validation->generation == 1 && linked != -1) {
+                    // 세대 1은 보정 전 원래 바이트의 linkedAttackSlot이 -1만 허용한다(P0 계약 4.1, 결정 274).
+                    validation->valid = false;
+                }
                 auto& slot = tmp.slots[i];
                 slot.slotIndex = static_cast<std::uint8_t>(i);
                 slot.occupied = occupiedByte != 0;
@@ -332,14 +513,25 @@ namespace SkyrimPoE::Core::SaveRecord
             return true;
         }
 
-        bool ReadCorePayload(std::span<const std::uint8_t>& bytes, Runtime::PersistentState& tmp, bool strict)
+        bool ReadCorePayload(std::span<const std::uint8_t>& bytes, Runtime::PersistentState& tmp, std::uint32_t version)
         {
-            if (!ReadLegacyCoreV2Front(bytes, tmp) || !ReadCoreSlots(bytes, tmp, nullptr)) {
+            const bool strict = IsGen1CoreVersion(version);
+            GemKeyValidation gen1Validation{ 1 };
+            if (!ReadLegacyCoreV2Front(bytes, tmp) ||
+                !ReadCoreSlots(bytes, tmp, strict ? &gen1Validation : nullptr)) {
                 return false;
+            }
+            if (version == kCoreVersion) {
+                if (!ReadPod(bytes, tmp.inputAssignments)) {
+                    return false;
+                }
+                if (!std::ranges::all_of(tmp.inputAssignments, IsValidInputSlotByte)) {
+                    return false;
+                }
             }
             const bool finiteHealth = std::isfinite(tmp.appliedHealthDelta);
             const bool finiteMagicka = std::isfinite(tmp.appliedMagickaDelta);
-            if (strict && (!bytes.empty() || !finiteHealth || !finiteMagicka)) {
+            if (strict && (!bytes.empty() || !finiteHealth || !finiteMagicka || !gen1Validation.valid)) {
                 return false;
             }
 
@@ -358,18 +550,18 @@ namespace SkyrimPoE::Core::SaveRecord
 
     bool ReadCoreV2(std::span<const std::uint8_t>& bytes, Runtime::PersistentState& tmp)
     {
-        return ReadCorePayload(bytes, tmp, false);
+        return ReadCorePayload(bytes, tmp, kLegacyCoreVersion);
     }
 
     bool ReadCoreRecord(const RawSaveRecord& record, Runtime::PersistentState& out)
     {
         if (record.type != kRecordCore ||
-            (record.version != kLegacyCoreVersion && record.version != kCoreVersion)) {
+            (record.version != kLegacyCoreVersion && !IsGen1CoreVersion(record.version))) {
             return false;
         }
         std::span<const std::uint8_t> bytes = record.bytes;
         Runtime::PersistentState state;
-        if (!ReadCorePayload(bytes, state, record.version == kCoreVersion)) {
+        if (!ReadCorePayload(bytes, state, record.version)) {
             return false;
         }
         out = std::move(state);
@@ -579,7 +771,6 @@ namespace SkyrimPoE::Core::SaveRecord
             const auto generation = input.generation.status == GenerationRecordStatus::Valid
                 ? input.generation.value.contentGeneration : 0;
             GemKeyValidation keys{ generation };
-            const auto coreVersion = generation == 0 ? kLegacyCoreVersion : kCoreVersion;
             const auto gkeyVersion = generation == 0 ? kLegacyGemKeysVersion : kGemKeysVersion;
             bool sawGemKeys = false;
             for (const auto& record : batch.records) {
@@ -592,7 +783,8 @@ namespace SkyrimPoE::Core::SaveRecord
                     if (!ReadGemKeysRecord(record, entries, &keys) && generation != 0) {
                         return { SaveDisposition::Preserve, "세대 1 GKEY 레코드를 온전히 읽지 못했습니다." };
                     }
-                } else if (record.type == kRecordCore && record.version == coreVersion) {
+                } else if (record.type == kRecordCore &&
+                           (generation == 0 ? record.version == kLegacyCoreVersion : IsGen1CoreVersion(record.version))) {
                     std::span<const std::uint8_t> bytes = record.bytes;
                     Runtime::PersistentState state;
                     if (ReadLegacyCoreV2Front(bytes, state)) {
@@ -601,7 +793,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 }
             }
             if (!keys.valid) {
-                return { SaveDisposition::Preserve, "CORE 또는 GKEY의 젬 키가 세이브 세대와 맞지 않습니다." };
+                return { SaveDisposition::Preserve, "CORE 또는 GKEY의 젬 키·트리 구조가 세이브 세대 규칙과 맞지 않습니다." };
             }
             if (generation == 1 && !sawGemKeys) {
                 return { SaveDisposition::Preserve, "세대 1 세이브에 필수 GKEY v2 레코드가 없습니다." };
@@ -616,11 +808,11 @@ namespace SkyrimPoE::Core::SaveRecord
             }
             const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
             Runtime::PersistentState decoded;
-            if (core == batch.records.end() || core->version != kCoreVersion ||
+            if (core == batch.records.end() || !IsGen1CoreVersion(core->version) ||
                 std::ranges::find_if(std::next(core), batch.records.end(), [](const auto& record) {
                     return record.type == kRecordCore;
                 }) != batch.records.end() || !ReadCoreRecord(*core, decoded)) {
-                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 온전한 CORE v3 레코드가 하나 있어야 합니다." };
+                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 온전한 CORE v3 또는 v4 레코드가 하나 있어야 합니다." };
             }
             const auto starter = std::ranges::find(batch.records, kRecordStarter, &RawSaveRecord::type);
             std::vector<std::string> starterIds;
@@ -655,7 +847,7 @@ namespace SkyrimPoE::Core::SaveRecord
                         return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
                     }
                 } else if (!needsGenerationRecords && record.type == kRecordCore &&
-                    record.version >= kCoreVersion) {
+                    record.version > kLegacyCoreVersion) {
                     return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 이상의 CORE 레코드가 있습니다." };
                 } else if (!needsGenerationRecords && record.type == kRecordStarter) {
                     return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 이상의 STRT 레코드가 있습니다." };
@@ -714,6 +906,11 @@ namespace SkyrimPoE::Core::SaveRecord
                 if (slot.occupied) {
                     ok = ok && WriteGemInstance(intfc, slot.gem, generation.contentGeneration);
                 }
+            }
+            if (coreVersion == kCoreVersion) {
+                ok = ok && std::ranges::all_of(state.inputAssignments, IsValidInputSlotByte);
+                ok = ok && intfc->WriteRecordData(state.inputAssignments.data(),
+                    static_cast<std::uint32_t>(state.inputAssignments.size()));
             }
             return ok;
         });

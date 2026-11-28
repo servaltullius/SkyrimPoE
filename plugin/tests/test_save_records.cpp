@@ -1,3 +1,4 @@
+#include "core/DataPack.h"
 #include "core/Migration.h"
 #include "core/SaveRecordFormat.h"
 #include "test_harness.h"
@@ -5,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <optional>
 
@@ -188,7 +190,7 @@ POE_TEST("PRAT round trips player rate deltas in both generations without changi
         });
         POE_CHECK(written.complete);
         const auto& core = written.records.front();
-        POE_CHECK(core.type == kRecordCore && core.version == (pack.contentGeneration == 0 ? 2u : 3u));
+        POE_CHECK(core.type == kRecordCore && core.version == (pack.contentGeneration == 0 ? 2u : 4u));
         POE_CHECK(core.bytes == beforeRates.records.front().bytes);
         POE_CHECK(DecideSave(written, false, pack).disposition == SaveDisposition::Normal);
 
@@ -845,4 +847,317 @@ POE_TEST("Every generation-one content ID passes the STRT grammar so a ready gem
     }
     static_assert(SkyrimPoE::Core::SaveRecord::kMaxStarterGrantedIds ==
                   SkyrimPoE::Core::GemForms::kMaxStarterGrantedRecordIds);
+}
+
+POE_TEST("CORE v4 round trips input assignments, reads CORE v3 as unassigned, and enforces generation boundaries")
+{
+    // 1. CORE v4 쓰기·읽기 왕복 (한 칸이 여러 입력에 배정된 경우도 허용)
+    auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+    save.state.inputAssignments = { 0, 1, 2, 3, 4, 4, 5 };
+    const auto v4Batch = EncodeToMemory(save, kGen1Pack);
+    POE_CHECK(v4Batch.complete);
+    POE_CHECK(DecideSave(v4Batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+    const auto& v4Core = FindRecord(const_cast<SaveRecordBatch&>(v4Batch), kRecordCore);
+    POE_CHECK(v4Core.version == kCoreVersion);
+
+    SkyrimPoE::Runtime::PersistentState restoredV4;
+    POE_CHECK(ReadCoreRecord(v4Core, restoredV4));
+    POE_CHECK(restoredV4.inputAssignments == save.state.inputAssignments);
+
+    auto reencoded = save;
+    reencoded.state.inputAssignments = restoredV4.inputAssignments;
+    const auto v4Again = EncodeToMemory(reencoded, kGen1Pack);
+    POE_CHECK(v4Again.complete && v4Again.records == v4Batch.records);
+
+    // 2. CORE v3 읽기(입력 배정 7바이트 없음 -> 모두 255로 시작) 및 재저장 시 v4 승격
+    auto v3Batch = v4Batch;
+    auto& v3Core = FindRecord(v3Batch, kRecordCore);
+    POE_CHECK(v3Core.bytes.size() > kSkillInputCount);
+    v3Core.version = kCoreV3Version;
+    v3Core.bytes.resize(v3Core.bytes.size() - kSkillInputCount);
+    POE_CHECK(DecideSave(v3Batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+    SkyrimPoE::Runtime::PersistentState restoredV3;
+    restoredV3.inputAssignments.fill(0);
+    POE_CHECK(ReadCoreRecord(v3Core, restoredV3));
+    POE_CHECK(restoredV3.inputAssignments == MakeEmptyInputAssignments());
+    POE_CHECK(restoredV3.exileLevel == 27 && restoredV3.slots[1].gem.gemId == "gem.IceNova");
+
+    // 3. 세대 0 판정은 CORE v3·v4 모두 거부 (GENR poe1/0, 무스탬프, CleanupFromLegacy 모두)
+    const auto gen0Valid = EncodeToMemory(MakeSnapshot(27, 0), kPack);
+    auto gen0Unstamped = gen0Valid;
+    POE_CHECK(std::erase_if(gen0Unstamped.records, [](const auto& r) { return r.type == kRecordGeneration; }) == 1);
+    for (const auto badVersion : { kCoreV3Version, kCoreVersion, kCoreVersion + 1 }) {
+        for (const auto& base : { gen0Valid, gen0Unstamped }) {
+            auto poisoned = base;
+            FindRecord(poisoned, kRecordCore).version = badVersion;
+            POE_CHECK(DecideSave(poisoned, false, kPack).disposition == SaveDisposition::Preserve);
+            POE_CHECK(DecideSave(poisoned, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        }
+    }
+
+    // 4. GENR 없는 CORE v4는 v3와 같이 보존
+    auto noGenrV4 = v4Batch;
+    POE_CHECK(std::erase_if(noGenrV4.records, [](const auto& r) { return r.type == kRecordGeneration; }) == 1);
+    POE_CHECK(DecideSave(noGenrV4, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    POE_CHECK(DecideSave(noGenrV4, false, kPack).disposition == SaveDisposition::Preserve);
+
+    // 5. CORE v4 형식 손상(칸 번호가 0..8·255 아님, 배열 길이 다름) 보존
+    for (std::size_t idx = 0; idx < kSkillInputCount; ++idx) {
+        for (const std::uint8_t badByte : { std::uint8_t{ 9 }, std::uint8_t{ 100 }, std::uint8_t{ 254 } }) {
+            auto badSlot = v4Batch;
+            auto& core = FindRecord(badSlot, kRecordCore);
+            core.bytes[core.bytes.size() - kSkillInputCount + idx] = badByte;
+            SkyrimPoE::Runtime::PersistentState out;
+            POE_CHECK(!ReadCoreRecord(core, out));
+            POE_CHECK(DecideSave(badSlot, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        }
+    }
+    for (std::size_t trim = 1; trim <= kSkillInputCount; ++trim) {
+        auto shortV4 = v4Batch;
+        auto& core = FindRecord(shortV4, kRecordCore);
+        core.bytes.resize(core.bytes.size() - trim);
+        SkyrimPoE::Runtime::PersistentState out;
+        POE_CHECK(!ReadCoreRecord(core, out));
+        POE_CHECK(DecideSave(shortV4, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    }
+    {
+        auto longV4 = v4Batch;
+        auto& core = FindRecord(longV4, kRecordCore);
+        core.bytes.push_back(kUnassignedSkillSlot);
+        SkyrimPoE::Runtime::PersistentState out;
+        POE_CHECK(!ReadCoreRecord(core, out));
+        POE_CHECK(DecideSave(longV4, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    }
+
+    // 6. 잘못된 inputAssignments 바이트가 있으면 WriteSnapshot이 CORE 쓰기에 실패하고 GENR을 쓰지 않는다.
+    {
+        auto invalidWrite = save;
+        invalidWrite.state.inputAssignments[2] = 9;
+        FakeOutput out;
+        POE_CHECK(!WriteSnapshot(invalidWrite, kGen1Pack, [&](const RawSaveRecord& record) {
+            return WriteSaveRecord(out, record);
+        }));
+        POE_CHECK(std::ranges::find(out.attempted, kRecordCore) == out.attempted.end());
+        POE_CHECK(std::ranges::find(out.attempted, kRecordGeneration) == out.attempted.end());
+    }
+}
+
+POE_TEST("CORE v4 input assignment sanitization clears meaningless entries after normal decision and ClearInputAssignmentsForSlot unassigns")
+{
+    DataPack pack1;
+    std::string error;
+    POE_CHECK(pack1.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json", &error));
+
+    // 입력별 실행 종류 매핑 확인 (팩 유무 모두 동일)
+    for (const DataPack* packPtr : { static_cast<const DataPack*>(&pack1), static_cast<const DataPack*>(nullptr) }) {
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::NormalAttack, "gem.Boneshatter", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::NormalAttack, "gem.Earthquake", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::NormalAttack, "gem.Spark", packPtr));
+
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::PowerAttack, "gem.Earthquake", packPtr));
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::PowerAttack, "gem.RollingSlam", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::PowerAttack, "gem.Boneshatter", packPtr));
+
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::PowerAttackHold, "gem.Cyclone", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::PowerAttackHold, "gem.Earthquake", packPtr));
+
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.LightningArrow", packPtr));
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.IceShot", packPtr));
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.PoisonBurstArrow", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.MoltenBlast", packPtr));
+
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::SkillKey1, "gem.MoltenBlast", packPtr));
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::SkillKey2, "gem.MoltenBlast", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::SkillKey1, "gem.Spark", packPtr));
+
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.IronWard", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.Archmage", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.ArcticArmour", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.TimeOfNeed", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.HeraldOfIce", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.Unknown", packPtr));
+    }
+
+    // 형식은 맞지만 뜻이 없는 배정(빈 칸, 실행 종류 불일치)은 DecideSave에서 Normal로 통과하고 적용 단계에서 풀린다.
+    auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+    save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 100, .gemId = "gem.Boneshatter", .socketCount = 2 } };
+    save.state.slots[1] = { .slotIndex = 1, .occupied = true, .gem = { .instanceId = 101, .gemId = "gem.Spark", .socketCount = 2 } };
+    save.state.slots[2] = { .slotIndex = 2, .occupied = true, .gem = { .instanceId = 102, .gemId = "gem.Cyclone", .socketCount = 2 } };
+    save.state.slots[3] = { .slotIndex = 3, .occupied = false };  // 빈 칸
+    save.state.slots[4] = { .slotIndex = 4, .occupied = true, .gem = { .instanceId = 104, .gemId = "gem.MoltenBlast", .socketCount = 2 } };
+    save.state.slots[5] = { .slotIndex = 5, .occupied = true, .gem = { .instanceId = 105, .gemId = "gem.Archmage", .socketCount = 2 } };
+    save.state.slots[6] = { .slotIndex = 6, .occupied = true, .gem = { .instanceId = 106, .gemId = "gem.IronWard", .socketCount = 2 } };
+
+    // NormalAttack=0(유효 S4), PowerAttack=1(불일치 S1), PowerAttackHold=2(유효 S12),
+    // BowRelease=3(빈 칸), SkillKey1=4(유효 S6), SkillKey2=4(유효 S6, 같은 칸 중복 배정), ShoutKey=5(사용 입력 없는 S8)
+    save.state.inputAssignments = { 0, 1, 2, 3, 4, 4, 5 };
+    const auto batch = EncodeToMemory(save, kGen1Pack);
+    POE_CHECK(batch.complete);
+    POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+    SkyrimPoE::Runtime::PersistentState loaded;
+    POE_CHECK(ReadCoreRecord(FindRecord(const_cast<SaveRecordBatch&>(batch), kRecordCore), loaded));
+    POE_CHECK(loaded.inputAssignments == save.state.inputAssignments);
+
+    const auto cleared = SanitizeInputAssignments(loaded, &pack1);
+    POE_CHECK(cleared.size() == 3);
+    POE_CHECK(cleared[0].input == SkillInputSlot::PowerAttack && cleared[0].previousSlot == 1 && cleared[0].gemId == "gem.Spark");
+    POE_CHECK(cleared[1].input == SkillInputSlot::BowRelease && cleared[1].previousSlot == 3 && cleared[1].gemId.empty());
+    POE_CHECK(cleared[2].input == SkillInputSlot::ShoutKey && cleared[2].previousSlot == 5 && cleared[2].gemId == "gem.Archmage");
+    POE_CHECK(loaded.inputAssignments == (InputAssignments{ 0, 255, 2, 255, 4, 4, 255 }));
+
+    // ShoutKey에 사용 입력이 있는 IronWard를 배정하면 유지된다.
+    loaded.inputAssignments[static_cast<std::size_t>(SkillInputSlot::ShoutKey)] = 6;
+    POE_CHECK(SanitizeInputAssignments(loaded, &pack1).empty());
+    POE_CHECK(loaded.inputAssignments[static_cast<std::size_t>(SkillInputSlot::ShoutKey)] == 6);
+
+    // ClearInputAssignmentsForSlot: 한 칸이 여러 입력에 배정돼 있어도 모두 풀고 다른 칸은 건드리지 않는다.
+    POE_CHECK(ClearInputAssignmentsForSlot(loaded, 4) == 2);
+    POE_CHECK(loaded.inputAssignments == (InputAssignments{ 0, 255, 2, 255, 255, 255, 6 }));
+    POE_CHECK(ClearInputAssignmentsForSlot(loaded, 4) == 0);
+    POE_CHECK(ClearInputAssignmentsForSlot(loaded, 9) == 0);
+    POE_CHECK(ClearInputAssignmentsForSlot(loaded, kUnassignedSkillSlot) == 0);
+    POE_CHECK(ClearInputAssignmentsForSlot(loaded, 0) == 1);
+    POE_CHECK(loaded.inputAssignments == (InputAssignments{ 255, 255, 2, 255, 255, 255, 6 }));
+}
+
+POE_TEST("Generation-one gem tree validation round trips meta bundles and preserves every corruption case in CORE and GKEY")
+{
+    // 1. 메타 젬 한 묶음(메타 젬 아래 주문 + 보조) 왕복: CORE v4와 GKEY v2 모두 통과
+    {
+        auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+        GemInstance meta{ .instanceId = 200, .gemId = "gem.CastOnCriticalStrike", .level = 12, .quality = 5, .xp = 0, .socketCount = 2 };
+        meta.socketedGems.push_back(GemInstance{
+            .instanceId = 201, .gemId = "gem.Spark", .level = 10, .quality = 3, .xp = 0, .socketCount = 2
+        });
+        meta.socketedGems.push_back(GemInstance{
+            .instanceId = 202, .gemId = "sup.Chain1", .level = 1, .quality = 0, .xp = 0, .socketCount = 0
+        });
+        save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = meta, .linkedAttackSlot = -1 };
+        save.tracked.clear();
+        save.tracked.push_back({ { 0x14, 15 }, false, meta });
+
+        const auto batch = EncodeToMemory(save, kGen1Pack);
+        POE_CHECK(batch.complete);
+        POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+        SkyrimPoE::Runtime::PersistentState restoredCore;
+        std::vector<SkyrimPoE::Runtime::TrackedGemEntry> restoredGkey;
+        POE_CHECK(ReadCoreRecord(FindRecord(const_cast<SaveRecordBatch&>(batch), kRecordCore), restoredCore));
+        POE_CHECK(ReadGemKeysRecord(FindRecord(const_cast<SaveRecordBatch&>(batch), kRecordGemKeys), restoredGkey));
+        POE_CHECK(restoredGkey.size() == 1);
+        for (const auto* root : { &restoredCore.slots[0].gem, &restoredGkey[0].gem }) {
+            POE_CHECK(root->gemId == "gem.CastOnCriticalStrike" && root->level == 12 && root->socketCount == 2);
+            POE_CHECK(root->socketedGems.size() == 2);
+            POE_CHECK(root->socketedGems[0].gemId == "gem.Spark" && root->socketedGems[0].level == 10 &&
+                      root->socketedGems[0].socketedGems.empty());
+            POE_CHECK(root->socketedGems[1].gemId == "sup.Chain1" && root->socketedGems[1].level == 1 &&
+                      root->socketedGems[1].xp == 0 && root->socketedGems[1].socketedGems.empty());
+        }
+    }
+
+    // 2. 세대 1 linkedAttackSlot != -1 (범위 안 0·8과 보정 전 범위 밖 9·-2 모두 보존)
+    for (const std::int8_t badLinked : { std::int8_t{ 0 }, std::int8_t{ 8 }, std::int8_t{ 9 }, std::int8_t{ -2 } }) {
+        auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+        save.state.slots[0].linkedAttackSlot = badLinked;
+        auto batch = EncodeToMemory(save, kGen1Pack);
+        POE_CHECK(batch.complete);
+        SkyrimPoE::Runtime::PersistentState restored;
+        POE_CHECK(!ReadCoreRecord(FindRecord(batch, kRecordCore), restored));
+        POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+
+        // CORE v3에서도 동일하게 거부
+        auto v3Batch = batch;
+        auto& v3Core = FindRecord(v3Batch, kRecordCore);
+        v3Core.version = kCoreV3Version;
+        v3Core.bytes.resize(v3Core.bytes.size() - kSkillInputCount);
+        POE_CHECK(!ReadCoreRecord(v3Core, restored));
+        POE_CHECK(DecideSave(v3Batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    }
+
+    // 3. 세대 1 젬 트리 손상 각 경우: CORE와 GKEY 양쪽에서 모두 Preserve + 직접 읽기 거절
+    const auto checkCorruptTree = [&](const GemInstance& badGem) {
+        // CORE 칸에 넣은 경우
+        {
+            auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+            save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = badGem, .linkedAttackSlot = -1 };
+            auto batch = EncodeToMemory(save, kGen1Pack);
+            POE_CHECK(batch.complete);
+            SkyrimPoE::Runtime::PersistentState restored;
+            POE_CHECK(!ReadCoreRecord(FindRecord(batch, kRecordCore), restored));
+            POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        }
+        // GKEY 추적 항목에 넣은 경우
+        {
+            auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+            save.tracked.clear();
+            save.tracked.push_back({ { 0x14, 21 }, false, badGem });
+            auto batch = EncodeToMemory(save, kGen1Pack);
+            POE_CHECK(batch.complete);
+            std::vector<SkyrimPoE::Runtime::TrackedGemEntry> restored;
+            POE_CHECK(!ReadGemKeysRecord(FindRecord(batch, kRecordGemKeys), restored));
+            POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        }
+    };
+
+    // (a) 메타 젬 안의 메타 젬
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "gem.CastOnElementalAilment", .level = 1, .socketCount = 2 });
+        checkCorruptTree(g);
+    }
+    // (b) 메타 젬 안의 주문이 아닌 액티브(공격·전령)
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "gem.Boneshatter", .level = 1, .socketCount = 2 });
+        checkCorruptTree(g);
+    }
+    // (c) 메타 젬에 담긴 주문이 자식을 가짐
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 };
+        GemInstance spell{ .instanceId = 2, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        spell.socketedGems.push_back({ .instanceId = 3, .gemId = "sup.Chain1", .level = 1, .xp = 0, .socketCount = 0 });
+        g.socketedGems.push_back(std::move(spell));
+        checkCorruptTree(g);
+    }
+    // (d) 일반 스킬 젬의 자식이 보조(S11)가 아님
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "gem.Fireball", .level = 1, .socketCount = 2 });
+        checkCorruptTree(g);
+    }
+    // (e) 보조의 자식 (루트와 스킬 자식 양쪽)
+    {
+        GemInstance supRoot{ .instanceId = 1, .gemId = "sup.Chain1", .level = 1, .xp = 0, .socketCount = 2 };
+        supRoot.socketedGems.push_back({ .instanceId = 2, .gemId = "sup.Fork", .level = 1, .xp = 0, .socketCount = 0 });
+        checkCorruptTree(supRoot);
+
+        GemInstance parent{ .instanceId = 10, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        parent.socketedGems.push_back(supRoot);
+        checkCorruptTree(parent);
+    }
+    // (f) 자식 수 > 소켓 수
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 1 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "sup.Chain1", .level = 1, .xp = 0, .socketCount = 0 });
+        g.socketedGems.push_back({ .instanceId = 3, .gemId = "sup.Fork", .level = 1, .xp = 0, .socketCount = 0 });
+        checkCorruptTree(g);
+    }
+    // (g) 보조 레벨 != 1 (2, 0)
+    for (const std::uint8_t badSupLv : { std::uint8_t{ 2 }, std::uint8_t{ 0 } }) {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "sup.Chain1", .level = badSupLv, .xp = 0, .socketCount = 0 });
+        checkCorruptTree(g);
+    }
+    // (h) 보조 경험치 != 0
+    {
+        GemInstance g{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        g.socketedGems.push_back({ .instanceId = 2, .gemId = "sup.Chain1", .level = 1, .xp = 1, .socketCount = 0 });
+        checkCorruptTree(g);
+    }
+    // (i) 보정 전 원래 바이트: 레벨 0·21, 소켓 수 6
+    checkCorruptTree(GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 0, .socketCount = 2 });
+    checkCorruptTree(GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 21, .socketCount = 2 });
+    checkCorruptTree(GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 6 });
 }

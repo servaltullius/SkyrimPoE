@@ -1,21 +1,40 @@
-"""Check the P4a gem bundle and outputs against the two PoB distributions."""
+"""Check the P4a/P4b-1 gem bundle, effect selection, and outputs against the two PoB distributions."""
 
 from collections import Counter
 from copy import deepcopy
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 
 import pytest
 
 from compile_gems_poe2 import (
-    BASELINE_PATH, BUNDLE_PATH, CORE_PATH, DEFAULT_POB, DEFAULT_RAW, PACK_PATH, REPORT_PATH,
-    PARTIAL_STATS, ROOT, STAT_ENGINE, STATUSES, StatDescriptions, fingerprint, rebuild,
+    BASELINE_PATH, BUNDLE_PATH, CORE_PATH, DEFAULT_POB, DEFAULT_RAW, EFFECTS_PATH,
+    PACK_PATH, REPORT_PATH, ROOT, STATUSES, StatDescriptions,
+    convert_borrowed_weapon_types, extract_common_active_level_curve, fingerprint,
+    gem_requirement, rebuild, validate_effect_selection, validate_gem_levels_and_interpolation,
 )
 from extract import InputFiles, returned
+from id_baseline import ACCEPTED_CHANGES_PATH, GEM_KINDS, load_accepted_changes, merge_owned
 from luadata import field, table_array, table_fields
 
 POE1 = Path("G:/poe/PathOfBuilding-2.68.1")
+
+# P4b-1 래칫(결정 271): ready 젬의 미구현 required 효과 목록을 고정한다.
+# 이 목록이 늘어나면 실패하고, 구현이 끝나 줄어들면 이 상수를 함께 줄여야 한다.
+READY_GEM_BLOCKERS = {
+    "gem.Spark": [
+        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "base_is_projectile"},
+        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "spell"},
+        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "projectile"},
+        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "duration"},
+        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "base_skill_effect_duration"},
+    ],
+    # P4b-1(결정 281): 필수 효과 3개가 모두 시험에 연결된 뒤 ready로 켬. 새 ready 젬은 차단 항목 0으로만 켠다.
+    "gem.Archmage": [],
+}
 
 
 def read_json(path):
@@ -35,6 +54,11 @@ def catalog():
 @pytest.fixture(scope="module")
 def report():
     return read_json(REPORT_PATH)
+
+
+@pytest.fixture(scope="module")
+def selection():
+    return read_json(EFFECTS_PATH)
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +82,7 @@ def test_bundle_ids_plans_inputs_and_ready(bundle, catalog):
     assert Counter(row["form"]["plan"] for row in bundle) == {"keep": 9, "new": 34}
     assert len({row["form"]["formId"] for row in bundle}) == 43
     assert len({row["form"]["editorId"] for row in bundle}) == 43
-    assert {row["contentId"] for row in bundle if row["ready"]} == {"gem.Spark"}
+    assert {row["contentId"] for row in bundle if row["ready"]} == {"gem.Spark", "gem.Archmage"}
     assert all(type(row["dropCandidate"]) is bool for row in bundle)
     assert {row["shape"] for row in bundle} == {f"S{index}" for index in range(1, 13)}
     ids = [row["contentId"] for row in bundle]
@@ -88,25 +112,62 @@ def test_borrowed_cyclone_keys_match_poe1(bundle):
     raw = field(returned(InputFiles(POE1), "Data/Gems.lua"), cyclone["sourceKey"])
     for key in ("gameId", "variantId", "grantedEffectId", "naturalMaxLevel"):
         assert cyclone[key] == field(raw, key)
+    assert cyclone["attributeMultipliers"] == {
+        key: field(raw, key) for key in ("reqStr", "reqDex", "reqInt")
+    } == {"reqStr": 40, "reqDex": 60, "reqInt": 0}
+    assert cyclone["Tier"] == 1
     assert cyclone["tags"] == [tag for tag, enabled in table_fields(field(raw, "tags")) if enabled]
 
 
-def test_borrowed_cyclone_level_values_match_core(catalog):
+def test_borrowed_cyclone_adapted_to_poe2_rules(catalog):
     source = read_json(CORE_PATH)["gems"]["Cyclone"]
     cyclone = catalog["gem.Cyclone"]
+    spark_levels = catalog["gem.Spark"]["effects"][0]["levels"]
     assert cyclone["borrowedFrom"] == "poe1-3.30"
+    assert cyclone["borrowedAdaptations"]["decision"] == 271
+    assert cyclone["source"]["Tier"] == 1
+    assert cyclone["attributeMultipliers"] == {"reqStr": 40, "reqDex": 60, "reqInt": 0}
     assert cyclone["naturalMaxLevel"] == cyclone["calculationLevelCount"] == 20
     effect, = cyclone["effects"]
     assert effect["source"]["file"] == "data/packs/gen0/core.json"
+    assert "Channel" in effect["skillTypes"]
+    assert effect["weaponTypes"] == [
+        "Claw", "Dagger", "None", "One Hand Axe", "One Hand Mace", "One Hand Sword",
+        "Sceptre", "Staff", "Two Hand Axe", "Two Hand Mace", "Two Hand Sword",
+    ]
+    assert "Thrusting One Handed Sword" not in effect["weaponTypes"]
+    assert all("Handed" not in weapon for weapon in effect["weaponTypes"])
     stat_set, = effect["statSets"]
     assert stat_set["levelValuesIncludeConstants"]
     for level, row in source["levels"].items():
         compiled = effect["levels"][level]
+        expected_lvl_req = spark_levels[level]["levelRequirement"]
+        assert compiled["levelRequirement"] == expected_lvl_req
+        assert compiled["requirements"] == {
+            key: gem_requirement(expected_lvl_req, cyclone["attributeMultipliers"][key], False)
+            for key in ("reqStr", "reqDex", "reqInt")
+        }
         for key in ("attackSpeedMultiplier", "baseMultiplier", "damageEffectiveness", "critChance"):
             assert compiled[key] == row[key]
         assert compiled["cost"] == {"Mana": row["manaCost"]}
-        assert compiled["requirements"] == {key: row[key] for key in ("reqStr", "reqDex", "reqInt")}
         assert dict(zip(stat_set["stats"], stat_set["levels"][level]["values"], strict=True)) == row["stats"]
+    assert effect["levels"]["1"]["levelRequirement"] == 0
+    assert effect["levels"]["1"]["requirements"] == {"reqStr": 0, "reqDex": 0, "reqInt": 0}
+    assert effect["levels"]["2"]["levelRequirement"] == 3
+    assert effect["levels"]["5"]["levelRequirement"] == 14
+    assert effect["levels"]["20"]["levelRequirement"] == 90
+    assert effect["levels"]["20"]["requirements"] == {"reqStr": 71, "reqDex": 101, "reqInt": 0}
+
+
+def test_borrowed_cyclone_helpers_reject_unknown_weapon_and_curve_mismatch(catalog):
+    with pytest.raises(ValueError, match="빌린 무기"):
+        convert_borrowed_weapon_types(["One Handed Axe", "Unknown Blade"])
+    assert extract_common_active_level_curve(catalog)[1] == 0
+    assert extract_common_active_level_curve(catalog)[20] == 90
+    divergent = deepcopy(catalog)
+    divergent["gem.Fireball"]["effects"][0]["levels"]["1"]["levelRequirement"] = 5
+    with pytest.raises(ValueError, match="levelRequirement 곡선"):
+        extract_common_active_level_curve(divergent)
 
 
 def test_spark_keeps_separate_stat_sets_and_raw_base_values(catalog, raw_skills):
@@ -148,6 +209,8 @@ def test_source_meta_support_reservation_and_level_values(catalog, raw_skills):
         "trigger_meta_gem_damage_+%_final"
     ] == -20
     assert hidden["requireSkillTypes"] == ["Spell", "Triggerable", "AND"]
+    coea_hidden = catalog["gem.CastOnElementalAilment"]["effects"][1]
+    assert "trigger_meta_gem_damage_+%_final" not in dict(coea_hidden["statSets"][0]["constantStats"])
     assert catalog["gem.IronWard"]["effects"][1]["grantedEffectId"] == "IronWardNovaPlayer"
     chain = catalog["sup.Chain1"]
     assert chain["naturalMaxLevel"] == chain["calculationLevelCount"] == 1
@@ -201,23 +264,25 @@ def test_ice_nova_missing_reference_in_catalog_and_report(catalog, report):
     assert gem["missingInSource"] == expected
     row = next(row for row in report["gems"] if row["contentId"] == gem["contentId"])
     assert row["missingInSource"] == expected
-    missing_effect, = [effect for effect in row["effects"] if effect.get("reason") == "원천 누락"]
-    assert missing_effect["status"] == "unsupported"
+    missing_effect, = [effect for effect in row["effects"] if effect.get("ref") == "IceNovaPlayerOnFrostbolt"]
+    assert missing_effect["status"] == "deferred"
+    assert missing_effect["stage"] == "P7"
+    assert missing_effect["reason"]
     assert missing_effect["evidence"] == expected[0]
     assert gem["references"][1]["statSet"] == 2
     assert gem["effects"][0]["statSets"][1]["label"] == "Cold-Infused"
 
 
-def test_report_has_all_columns_with_counts_and_stat_evidence(bundle, report):
+def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bundle, report):
     assert len(report["gems"]) == 43
     assert [row["contentId"] for row in report["gems"]] == [row["contentId"] for row in bundle]
-    assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == ["gem.Spark"]
-    engine = (ROOT / STAT_ENGINE).read_text(encoding="utf-8")
+    assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == ["gem.Spark", "gem.Archmage"]
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
                   "effectCounts", "storage")
         assert all(row[key] for key in fields)
+        assert "readyBlockers" in row and isinstance(row["readyBlockers"], list)
         assert set(row["requirements"]) == {"level1", "level20"}
         assert type(row["ready"]) is bool
         assert row["input"].get("default") or row["input"]["reason"]
@@ -231,17 +296,167 @@ def test_report_has_all_columns_with_counts_and_stat_evidence(bundle, report):
         counts = Counter(effect["status"] for effect in row["effects"])
         assert counts.keys() <= set(STATUSES)
         assert row["effectCounts"] == {status: counts[status] for status in STATUSES}
+        expected_blockers = []
         for effect in row["effects"]:
-            evidence = effect["evidence"]
-            assert evidence
-            if effect["status"] in ("implemented", "partial"):
-                key = effect["key"]
-                if effect["status"] == "partial":
-                    key = PARTIAL_STATS[key][0]
-                assert evidence["reads"] == [{"file": STAT_ENGINE, "key": key}]
-                assert f'GetStat("{key}"' in engine
+            assert {"status", "reason", "stage", "test", "gap", "evidence"} <= effect.keys()
+            if effect["status"] == "implemented":
+                assert effect["test"] and not effect["gap"]
+            elif effect["status"] == "partial":
+                assert effect["test"] and effect["gap"]
+            elif effect["status"] == "notApplicable":
+                assert effect["reason"]
+            elif effect["status"] == "deferred":
+                assert effect["reason"] and effect["stage"]
+            elif effect["status"] == "unsupported":
+                if "ref" in effect:
+                    expected_blockers.append({"ref": effect["ref"]})
+                else:
+                    expected_blockers.append({
+                        "grantedEffectId": effect["grantedEffectId"],
+                        "statSet": effect["statSet"],
+                        "key": effect["key"],
+                    })
+        assert row["readyBlockers"] == expected_blockers
         total.update(counts)
-    assert report["effectCounts"] == dict(total)
+    assert report["effectCounts"] == {status: total[status] for status in STATUSES}
+    assert sum(report["effectCounts"].values()) == 673
+    assert report["effectCounts"]["notApplicable"] == 195
+    assert report["effectCounts"]["deferred"] == 138
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 340
+
+
+def test_spark_selection_and_ready_blockers_ratchet(report):
+    ready_rows = {row["contentId"]: row for row in report["gems"] if row["ready"]}
+    assert ready_rows.keys() == READY_GEM_BLOCKERS.keys()
+    for content_id, row in ready_rows.items():
+        actual = row["readyBlockers"]
+        expected = READY_GEM_BLOCKERS[content_id]
+        actual_keys = [json.dumps(item, sort_keys=True) for item in actual]
+        expected_keys = [json.dumps(item, sort_keys=True) for item in expected]
+        added = [item for item, key in zip(actual, actual_keys) if key not in expected_keys]
+        removed = [item for item, key in zip(expected, expected_keys) if key not in actual_keys]
+        if added:
+            pytest.fail(f"{content_id}: readyBlockers가 늘었습니다: {added}")
+        if removed:
+            pytest.fail(
+                f"{content_id}: readyBlockers가 줄었습니다. "
+                f"test_gems_poe2.py의 READY_GEM_BLOCKERS 목록을 줄이세요: {removed}"
+            )
+        assert actual == expected
+
+    spark = ready_rows["gem.Spark"]
+    assert spark["requirements"]["level20"] == {"reqStr": 0, "reqDex": 0, "reqInt": 157}
+    by_key = {(e["statSet"], e["key"]): e for e in spark["effects"]}
+    for key in ("spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage", "base_number_of_projectiles"):
+        assert by_key[(1, key)]["status"] == "implemented"
+        assert by_key[(1, key)]["test"]
+    infused = [effect for effect in spark["effects"] if effect.get("statSet", 1) != 1]
+    assert infused and all(effect["status"] == "deferred" and effect["stage"] == "later.infusion" for effect in infused)
+
+
+def test_effect_selection_validation_rejects_negative_inputs(catalog, selection):
+    # 기준 선택 목록은 통과해야 한다.
+    validate_effect_selection(selection, catalog, ROOT)
+
+    # 1. 잘못된 상태
+    bad = deepcopy(selection)
+    bad["keys"]["active_skill_show_crush_range"]["status"] = "ignored"
+    with pytest.raises(ValueError, match="알 수 없는 status"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 2. 낡은 키 규칙
+    bad = deepcopy(selection)
+    bad["keys"]["nonexistent_stale_stat_key"] = {"status": "notApplicable", "reason": "낡은 키"}
+    with pytest.raises(ValueError, match="낡은 규칙"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 3. 낡은 statSet 규칙
+    bad = deepcopy(selection)
+    bad["statSets"].append({
+        "contentId": "gem.Spark", "grantedEffectId": "SparkPlayer", "statSet": 99,
+        "status": "deferred", "stage": "P7", "reason": "없는 statSet",
+    })
+    with pytest.raises(ValueError, match="낡은 statSet"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 4. 낡은 effects 규칙
+    bad = deepcopy(selection)
+    bad["effects"].append({
+        "contentId": "gem.Spark", "grantedEffectId": "SparkPlayer", "statSet": 1,
+        "key": "no_such_key", "status": "required",
+    })
+    with pytest.raises(ValueError, match="낡은 효과"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 5. 사유 없음 (notApplicable / deferred)
+    bad = deepcopy(selection)
+    bad["keys"]["active_skill_show_crush_range"] = {"status": "notApplicable"}
+    with pytest.raises(ValueError, match="reason이 필수"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    bad = deepcopy(selection)
+    bad["keys"]["active_skill_consumes_a_cold_infusion"] = {"status": "deferred", "stage": "later.infusion", "reason": "  "}
+    with pytest.raises(ValueError, match="reason이 필수"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 6. stages에 없는 단계
+    bad = deepcopy(selection)
+    bad["keys"]["active_skill_consumes_a_cold_infusion"]["stage"] = "P99"
+    with pytest.raises(ValueError, match="stages에 정의되어 있지 않습니다"):
+        validate_effect_selection(bad, catalog, ROOT)
+
+    # 7. 시험 형식 오류 및 없는 시험(pytest / unit / autotest)
+    for bad_test, pattern in (
+        ("badprefix:foo", "지원하지 않는 test 접두사"),
+        ("pytest:tools/compiler/test_gems_poe2.py::no_such_test_fn", "def no_such_test_fn"),
+        ("unit:plugin/tests/test_gem_generation.cpp::No Such Unit Test", "POE_TEST"),
+        ("autotest:GM999_NoSuchCheck", "GM999_NoSuchCheck"),
+    ):
+        bad = deepcopy(selection)
+        bad["effects"].append({
+            "contentId": "gem.Spark", "grantedEffectId": "SparkPlayer", "statSet": 1,
+            "key": "base_is_projectile", "status": "required", "test": bad_test,
+        })
+        with pytest.raises(ValueError, match=pattern):
+            validate_effect_selection(bad, catalog, ROOT)
+
+    # 8. 규칙 없는 레벨 행 필드 / statSet 필드
+    bad_catalog = deepcopy(catalog)
+    bad_catalog["gem.Spark"]["effects"][0]["levels"]["1"]["unexpectedLevelField"] = 1
+    with pytest.raises(ValueError, match="levelFields에 규칙이 없는"):
+        validate_effect_selection(selection, bad_catalog, ROOT)
+
+    bad_catalog = deepcopy(catalog)
+    bad_catalog["gem.Spark"]["effects"][0]["statSets"][0]["unexpectedStatSetField"] = 1
+    with pytest.raises(ValueError, match="statSetFields에 규칙이 없는"):
+        validate_effect_selection(selection, bad_catalog, ROOT)
+
+
+def test_tier_zero_active_gem_exempt_from_20_level_requirement(catalog):
+    tier0 = deepcopy(catalog["gem.Spark"])
+    tier0["contentId"] = "gem.SyntheticGranted"
+    tier0["source"]["Tier"] = 0
+    tier0["naturalMaxLevel"] = 1
+    tier0["effects"][0]["levels"] = {"1": tier0["effects"][0]["levels"]["1"]}
+    validate_gem_levels_and_interpolation(tier0)
+
+    tier1_bad_max = deepcopy(tier0)
+    tier1_bad_max["source"]["Tier"] = 1
+    with pytest.raises(ValueError, match="naturalMaxLevel은 20"):
+        validate_gem_levels_and_interpolation(tier1_bad_max)
+
+    tier1_short = deepcopy(tier1_bad_max)
+    tier1_short["naturalMaxLevel"] = 20
+    with pytest.raises(ValueError, match="레벨 행이 20개 이상"):
+        validate_gem_levels_and_interpolation(tier1_short)
+
+
+@pytest.mark.parametrize("bad_mode", [2, 3, 0])
+def test_stat_interpolation_other_than_one_rejected(catalog, bad_mode):
+    gem = deepcopy(catalog["gem.Spark"])
+    gem["effects"][0]["statSets"][0]["levels"]["1"]["statInterpolation"] = [1, bad_mode, 1]
+    with pytest.raises(ValueError, match=r"CalcTools\.lua:161-190"):
+        validate_gem_levels_and_interpolation(gem)
 
 
 def test_semantic_id_baseline_includes_every_gem(catalog):
@@ -255,6 +470,45 @@ def test_semantic_id_baseline_includes_every_gem(catalog):
             assert content_id.startswith(kind + ".")
             assert name == catalog[content_id]["name"]
             assert re.fullmatch(r"[0-9a-f]{64}", digest)
+
+
+def test_baseline_accepts_only_registered_changes():
+    baseline = read_json(BASELINE_PATH)
+    changes = load_accepted_changes(ACCEPTED_CHANGES_PATH)
+    cyclone_change, = [c for c in changes if c["id"] == "gem.Cyclone"]
+    assert cyclone_change["decision"] == 271
+    old_digest = cyclone_change["from"]
+    new_digest = cyclone_change["to"]
+    assert baseline["entries"]["gem"]["gem.Cyclone"][1] == new_digest
+
+    # 옛 기준선 -> 새 지문: 등록된 변경이면 허용
+    old_baseline = deepcopy(baseline)
+    old_baseline["entries"]["gem"]["gem.Cyclone"][1] = old_digest
+    rebuilt = {kind: deepcopy(baseline["entries"][kind]) for kind in GEM_KINDS}
+    merged = merge_owned(old_baseline, GEM_KINDS, rebuilt, accepted_changes=changes)
+    assert merged["entries"]["gem"]["gem.Cyclone"][1] == new_digest
+
+    # 등록 목록 없이 같은 변경 시도 -> 거부
+    with pytest.raises(ValueError, match="뜻이 바뀌었습니다"):
+        merge_owned(old_baseline, GEM_KINDS, rebuilt)
+
+    # 새 지문이 등록된 to와 다르면 거부
+    wrong_to = deepcopy(rebuilt)
+    wrong_to["gem"]["gem.Cyclone"][1] = "0" * 64
+    with pytest.raises(ValueError, match="뜻이 바뀌었습니다"):
+        merge_owned(old_baseline, GEM_KINDS, wrong_to, accepted_changes=changes)
+
+    # 역방향(to -> from) 되돌리기도 거부
+    reverted = deepcopy(rebuilt)
+    reverted["gem"]["gem.Cyclone"][1] = old_digest
+    with pytest.raises(ValueError, match="뜻이 바뀌었습니다"):
+        merge_owned(baseline, GEM_KINDS, reverted, accepted_changes=changes)
+
+    # 등록되지 않은 다른 젬의 변경은 거부
+    other = deepcopy(rebuilt)
+    other["gem"]["gem.Spark"][1] = "1" * 64
+    with pytest.raises(ValueError, match="뜻이 바뀌었습니다"):
+        merge_owned(baseline, GEM_KINDS, other, accepted_changes=changes)
 
 
 def test_fingerprint_distinguishes_semantic_and_magnitude_changes(catalog):
@@ -286,11 +540,7 @@ def test_regeneration_identical_to_checked_in_outputs():
     )
     assert "Modules/CalcTools.lua" in meta["sourceSha256"]
     assert "Modules/CalcTools.lua" in meta["pobManifestSha1"]
-
-
-def test_report_counts_only_the_first_stat_set_the_dll_reads(report):
-    spark = next(row for row in report["gems"] if row["contentId"] == "gem.Spark")
-    assert spark["requirements"]["level20"] == {"reqStr": 0, "reqDex": 0, "reqInt": 157}
-    infused = [effect for effect in spark["effects"] if effect.get("statSet", 1) != 1]
-    assert infused and all(effect["status"] == "unsupported" for effect in infused)
-    assert any(effect["key"] == "spell_minimum_base_cold_damage" for effect in infused)
+    subprocess.run(
+        [sys.executable, "-I", str(ROOT / "tools/compiler/compile_gems_poe2.py"), "--check"],
+        check=True,
+    )

@@ -43,6 +43,8 @@ namespace SkyrimPoE::Runtime
             std::optional<Core::GenerationRecord> generation;
             bool receivedLoad = false;
             bool collectionComplete = false;
+            // 결정 274: 불러온 세이브의 CORE 판(없으면 0). 세대 1 save 시험이 v3 → v4를 본다.
+            std::uint32_t coreVersion = 0;
         };
 
         struct SaveDiagnostics

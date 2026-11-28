@@ -1068,6 +1068,88 @@ namespace SkyrimPoE::Runtime
         return std::nullopt;
     }
 
+    namespace
+    {
+        // 플레이어 가방에 실물이 있는 추적 젬의 장부 항목(사본)을 찾는다. 판정은 TakeGemFromPlayerInventory와 같다.
+        [[nodiscard]] std::optional<TrackedGemEntry> FindPlayerTrackedEntry(
+            RE::PlayerCharacter* player, const Core::InventoryItemKey& key)
+        {
+            if (!player || !key.IsValid() || key.ownerFormId != player->GetFormID()) {
+                return std::nullopt;
+            }
+            std::optional<TrackedGemEntry> found;
+            {
+                std::scoped_lock lock(g_mutex);
+                for (const auto& entry : g_entries) {
+                    if (!entry.isWorld && entry.key == key) {
+                        found = entry;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                return std::nullopt;
+            }
+            const auto localId = Core::GemForms::ActiveForm(SaveLoad::WorldGemGeneration(), found->gem.gemId);
+            auto* misc = localId ? FormIds::Lookup<RE::TESObjectMISC>(localId) : nullptr;
+            if (!misc || FindExtraListByUniqueId(player, misc, key) == nullptr) {
+                return std::nullopt;
+            }
+            return found;
+        }
+    }
+
+    std::optional<Core::GemInstance> GemInventory::PeekPlayerTrackedGem(
+        RE::PlayerCharacter* player, const Core::InventoryItemKey& key)
+    {
+        auto entry = FindPlayerTrackedEntry(player, key);
+        if (!entry) {
+            return std::nullopt;
+        }
+        return std::move(entry->gem);
+    }
+
+    std::optional<Core::InventoryItemKey> GemInventory::FindPlayerTrackedKeyByInstanceId(
+        RE::PlayerCharacter* player, std::uint64_t instanceId)
+    {
+        if (!player || instanceId == 0) {
+            return std::nullopt;
+        }
+        std::optional<Core::InventoryItemKey> key;
+        {
+            std::scoped_lock lock(g_mutex);
+            for (const auto& entry : g_entries) {
+                if (!entry.isWorld && entry.gem.instanceId == instanceId) {
+                    key = entry.key;
+                    break;
+                }
+            }
+        }
+        if (!key || !FindPlayerTrackedEntry(player, *key)) {
+            return std::nullopt;
+        }
+        return key;
+    }
+
+    bool GemInventory::SetPlayerTrackedGemLevel(
+        RE::PlayerCharacter* player, const Core::InventoryItemKey& key, std::uint8_t level)
+    {
+        const auto entry = FindPlayerTrackedEntry(player, key);
+        if (!entry) {
+            return false;
+        }
+        // 확인과 바꾸기 사이에 이벤트가 키를 바꿨을 수 있으므로 불변 instanceId로 고친다.
+        std::scoped_lock lock(g_mutex);
+        for (auto& current : g_entries) {
+            if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
+                current.gem.level = level;
+                current.gem.xp = 0;  // 칸·메타 소켓 대상과 같게(세대 1 젬 경험치 없음, 결정 268)
+                return true;
+            }
+        }
+        return false;
+    }
+
     std::vector<TrackedGemEntry> GemInventory::TakeSnapshotForSave()
     {
         std::scoped_lock lock(g_mutex);

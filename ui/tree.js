@@ -558,6 +558,22 @@
   let dirty = true;
   let rafScheduled = false;
   let renderScale = 1.0;
+  // 결정 283: 패널이 transform으로 키워진 배율(캔버스 칸의 화면 크기 ÷ 레이아웃 크기).
+  // 카메라에 곱해 트리도 패널과 같이 키운다. 그래서 4K 자동 배율에서는 1080p 화면을 그대로 키운 모습이 되고,
+  // 캔버스 해상도와 한 화면의 타일 수도 1080p와 같다.
+  let viewScale = 1.0;
+
+  // viewScale을 다시 잰다. 그리기(syncCanvasSize) 때뿐 아니라 마우스 좌표를 바꾸기 직전에도 불러,
+  // 탭을 처음 연 직후나 배율이 바뀐 직후 첫 그리기 전에 온 입력도 새 배율로 처리한다.
+  // app.js가 배율을 0.01 단위로 정하므로 같은 단위로 맞춰 offsetWidth의 정수 반올림 오차를 없앤다.
+  function refreshViewScale(wrapRect) {
+    const layoutWidth = canvasWrap.offsetWidth;
+    if (layoutWidth <= 0) return viewScale;
+    const rect = wrapRect || canvasWrap.getBoundingClientRect();
+    const measured = Math.round((rect.width / layoutWidth) * 100) / 100;
+    if (Number.isFinite(measured) && measured > 0) viewScale = measured;
+    return viewScale;
+  }
 
   let camX = 0;
   let camY = 0;
@@ -628,24 +644,26 @@
     const w = canvas.width;
     const h = canvas.height;
     return {
-      x: (wx - camX) * camZoom * renderScale + w * 0.5,
-      y: (wy - camY) * camZoom * renderScale + h * 0.5,
+      x: (wx - camX) * camZoom * viewScale * renderScale + w * 0.5,
+      y: (wy - camY) * camZoom * viewScale * renderScale + h * 0.5,
     };
   }
 
   function screenCssToWorld(cssX, cssY) {
+    refreshViewScale();
     const rect = canvas.getBoundingClientRect();
     const cx = rect.width * 0.5;
     const cy = rect.height * 0.5;
     return {
-      x: (cssX - cx) / camZoom + camX,
-      y: (cssY - cy) / camZoom + camY,
+      x: (cssX - cx) / (camZoom * viewScale) + camX,
+      y: (cssY - cy) / (camZoom * viewScale) + camY,
     };
   }
 
   function syncCanvasSize() {
     const rect = canvasWrap.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
+    refreshViewScale(rect);
     // 결정 57: 1080p 세로 상한 렌더 스케일
     renderScale = Math.min(1, 1080 / Math.max(1, window.innerHeight));
     const targetW = Math.max(1, Math.round(rect.width * renderScale));
@@ -963,7 +981,7 @@
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    const effZoom = camZoom * renderScale;
+    const effZoom = camZoom * viewScale * renderScale;
     const viewMinX = camX - (w * 0.5) / effZoom;
     const viewMaxX = camX + (w * 0.5) / effZoom;
     const viewMinY = camY - (h * 0.5) / effZoom;
@@ -1324,12 +1342,21 @@
     }
 
     tooltipEl.classList.remove("hidden");
+    // 결정 283: 마우스와 사각형은 화면 픽셀이고 툴팁은 키워진 패널 안의 좌표에 놓이므로,
+    // 모두 패널 좌표(화면 픽셀 ÷ viewScale)로 바꿔 계산한다. 배율 1이면 예전 계산과 같다.
     const wrapRect = canvasWrap.getBoundingClientRect();
     const ttRect = tooltipEl.getBoundingClientRect();
-    let left = lastMouseCssX + 16;
-    let top = lastMouseCssY + 16;
-    if (left + ttRect.width > wrapRect.width - 8) left = Math.max(8, lastMouseCssX - ttRect.width - 16);
-    if (top + ttRect.height > wrapRect.height - 8) top = Math.max(8, lastMouseCssY - ttRect.height - 16);
+    refreshViewScale(wrapRect);
+    const mouseX = lastMouseCssX / viewScale;
+    const mouseY = lastMouseCssY / viewScale;
+    const wrapW = wrapRect.width / viewScale;
+    const wrapH = wrapRect.height / viewScale;
+    const ttW = ttRect.width / viewScale;
+    const ttH = ttRect.height / viewScale;
+    let left = mouseX + 16;
+    let top = mouseY + 16;
+    if (left + ttW > wrapW - 8) left = Math.max(8, mouseX - ttW - 16);
+    if (top + ttH > wrapH - 8) top = Math.max(8, mouseY - ttH - 16);
     tooltipEl.style.left = `${left}px`;
     tooltipEl.style.top = `${top}px`;
   }
@@ -1977,13 +2004,16 @@
     lastMouseCssY = e.clientY - rect.top;
 
     if (dragging) {
+      refreshViewScale();
       const dx = e.clientX - dragStartX;
       const dy = e.clientY - dragStartY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      // 클릭으로 치는 흔들림 4px은 패널 기준이므로 화면 픽셀로는 배율을 곱한다.
+      const dragSlop = 4 * viewScale;
+      if (Math.abs(dx) > dragSlop || Math.abs(dy) > dragSlop) {
         dragMoved = true;
       }
-      camX = dragCamStartX - dx / camZoom;
-      camY = dragCamStartY - dy / camZoom;
+      camX = dragCamStartX - dx / (camZoom * viewScale);
+      camY = dragCamStartY - dy / (camZoom * viewScale);
       tooltipEl.classList.add("hidden");
       requestRedraw();
       return;

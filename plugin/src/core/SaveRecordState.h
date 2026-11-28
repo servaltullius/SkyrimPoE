@@ -12,6 +12,39 @@
 #include <unordered_map>
 #include <vector>
 
+namespace SkyrimPoE::Core
+{
+    inline constexpr std::uint8_t kUnassignedSkillSlot = 255;
+
+    // 7단계 P4b(결정 274): 세대 1 CORE v4 입력 배정 배열 순서(고정 7바이트).
+    enum class SkillInputSlot : std::uint8_t
+    {
+        NormalAttack = 0,     // 일반 공격 (S4)
+        PowerAttack = 1,      // 강공격 (S5)
+        PowerAttackHold = 2,  // 강공격 누르기 (S12)
+        BowRelease = 3,       // 활 발사 (S7)
+        SkillKey1 = 4,        // 스킬 키 1 (S6)
+        SkillKey2 = 5,        // 스킬 키 2 (S6)
+        ShoutKey = 6,         // 포효 키 (사용 입력이 있는 S8)
+        Count = 7
+    };
+
+    inline constexpr std::size_t kSkillInputCount = static_cast<std::size_t>(SkillInputSlot::Count);
+    using InputAssignments = std::array<std::uint8_t, kSkillInputCount>;
+
+    [[nodiscard]] constexpr InputAssignments MakeEmptyInputAssignments() noexcept
+    {
+        InputAssignments assignments{};
+        assignments.fill(kUnassignedSkillSlot);
+        return assignments;
+    }
+
+    [[nodiscard]] constexpr bool IsValidInputSlotByte(std::uint8_t value) noexcept
+    {
+        return value < kSkillSlotCount || value == kUnassignedSkillSlot;
+    }
+}
+
 namespace SkyrimPoE::Runtime
 {
     struct PersistentState
@@ -45,6 +78,9 @@ namespace SkyrimPoE::Runtime
 
         // 7단계 G1(결정 240·247): 세대 1 이상 시작 물건 지급 기록('STRT' v1). 지급한 순서를 유지한다.
         std::vector<std::string> starterGrantedIds;
+
+        // 7단계 P4b(결정 274): 세대 1 CORE v4 입력 배정(칸 번호 0..8, 없음 255). 세대 0·v3에서는 모두 255.
+        Core::InputAssignments inputAssignments = Core::MakeEmptyInputAssignments();
 
         PersistentState()
         {

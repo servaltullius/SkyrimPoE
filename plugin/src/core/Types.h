@@ -61,8 +61,19 @@ namespace SkyrimPoE::Core
         Support = 4,
         Aura = 5,
         Herald = 6,
-        Guard = 7
+        Guard = 7,
+        AttackMelee = 8,       // S4 (일격) · S5 (내려찍기)
+        AttackProjectile = 9,  // S6 (공격 투사체)
+        AttackBow = 10         // S7 (활 공격)
     };
+
+    [[nodiscard]] constexpr bool IsAttackGemKind(GemKind kind) noexcept
+    {
+        return kind == GemKind::AttackChannel ||
+               kind == GemKind::AttackMelee ||
+               kind == GemKind::AttackProjectile ||
+               kind == GemKind::AttackBow;
+    }
 
     // 5단계(결정 162): 벨트 참 6종(자동 발동, 최대 3칸)
     enum class CharmKind : std::uint8_t
@@ -279,5 +290,9 @@ namespace SkyrimPoE::Core
         double skillFlinchCooldownSec = 1.0;     // 같은 대상의 작은 경직 사이 최소 시간
         double skillFlinchMagnitude = 0.25;      // 작은 경직의 staggerMagnitude
         double heavyStunStaggerMagnitude = 1.0;  // PoE2 강한 기절이 찼을 때의 staggerMagnitude
+
+        // [UI] (결정 283: 고해상도 UI 배율. 사용자가 "자동 + INI 조절"을 고름)
+        bool uiAutoScale = true;                 // 화면 세로 1080을 기준으로 키움(1080 이하는 1배)
+        double uiScaleMultiplier = 1.0;          // 자동 배율(끄면 1배)에 곱하는 값(0.5~3.0)
     };
 }

@@ -13,6 +13,18 @@ namespace SkyrimPoE::Core::GemForms
 {
     inline constexpr std::size_t kStage5GemStartIndex = 9;
     inline constexpr std::size_t kMaxStarterGrantedRecordIds = 256;
+    inline constexpr std::uint8_t kGen1StarterSockets = 2;
+    inline constexpr std::uint8_t kMaxGemSocketLimit = 5;
+
+    // 결정 270: 세대 1 새 젬은 보조 소켓 2칸(P5 쥬얼러 오브로 5칸까지), 세대 0은 INI StarterSockets 유지.
+    [[nodiscard]] constexpr std::uint8_t DefaultStarterSockets(
+        std::uint32_t generation, std::uint8_t legacyStarterSockets = 3) noexcept
+    {
+        if (generation == 0) {
+            return legacyStarterSockets > kMaxGemSocketLimit ? kMaxGemSocketLimit : legacyStarterSockets;
+        }
+        return kGen1StarterSockets;
+    }
 
     struct StarterContentItem
     {
@@ -241,7 +253,9 @@ namespace SkyrimPoE::Core::GemForms
         bool execute = false;
     };
 
-    [[nodiscard]] constexpr GemUse ClassifyUse(std::uint32_t generation, std::string_view gemId) noexcept
+    template <class ReadyPred>
+    [[nodiscard]] constexpr GemUse ClassifyUseWithReady(
+        std::uint32_t generation, std::string_view gemId, ReadyPred&& isReady)
     {
         if (generation == 0 && FindLegacy(gemId)) {
             const bool support = gemId.starts_with("Support") && gemId != "SupportCastOnCriticalStrike";
@@ -249,13 +263,22 @@ namespace SkyrimPoE::Core::GemForms
         }
         if (generation == 1) {
             if (const auto* entry = FindContent(gemId)) {
+                const bool ready = isReady(entry->contentId, entry->ready);
                 const bool active = entry->execution != GemExecution::S11;
-                return { true, entry->ready ? GemUseReason::Available : GemUseReason::NotReady,
-                    active && entry->ready, entry->ready, active && entry->ready };
+                return { true, ready ? GemUseReason::Available : GemUseReason::NotReady,
+                    active && ready, ready, active && ready };
             }
             if (FindLegacy(gemId)) return { true, GemUseReason::Legacy };
         }
         return {};
+    }
+
+    [[nodiscard]] constexpr GemUse ClassifyUse(std::uint32_t generation, std::string_view gemId) noexcept
+    {
+        return ClassifyUseWithReady(
+            generation,
+            gemId,
+            [](std::string_view, bool tableReady) noexcept { return tableReady; });
     }
 
     [[nodiscard]] constexpr std::string_view UseReasonText(GemUseReason reason) noexcept

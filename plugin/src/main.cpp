@@ -37,6 +37,7 @@
 #include "runtime/HitReaction.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
+#include "runtime/UncutFormTables.generated.h"
 #include "runtime/WorldDropTracker.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -217,7 +218,7 @@ namespace
         spdlog::set_default_logger(std::move(logger));
     }
 
-    std::string VerifyEspForms()
+    std::string VerifyEspForms(std::uint32_t contentGeneration)
     {
         using namespace Runtime::FormIds;
         auto* data = RE::TESDataHandler::GetSingleton();
@@ -286,6 +287,13 @@ namespace
         check(RE::TESObjectMISC::FORMTYPE, "SPOE_Tribute_Ascendancy4", kAscendancy4Tribute);
         check(RE::TESObjectSTAT::FORMTYPE, "SPOE_LootBeam_Map", kLootBeamMap);
 
+        // 7단계 P4b 폼(세대 1 이상: 미가공 젬 MISC 폼)
+        if (contentGeneration >= 1) {
+            for (const auto& entry : Core::UncutForms::kForms) {
+                check(RE::TESObjectMISC::FORMTYPE, entry.contentId, entry.localFormId);
+            }
+        }
+
         auto result = Core::CheckEspForms(observations);
         SKSE::log::info("{} form verification: {} found, {} missing. {} failed (type={}, owner={}, deleted={}).",
             kPluginName, result.found, result.missing, result.failedForms, result.wrongType, result.wrongOwner, result.deleted);
@@ -305,7 +313,7 @@ namespace
         }
 
         if (generation && g_serializationInstalled) {
-            if (auto reason = VerifyEspForms(); !reason.empty()) {
+            if (auto reason = VerifyEspForms(generation->contentGeneration); !reason.empty()) {
                 PreserveStartup(std::move(reason));
                 generation.reset();
             } else {

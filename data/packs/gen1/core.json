@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "3ef09d985d613ba5bd766578d188f1244bc0407603c5e8af1aeead4dee614552",
+      "data/packs/gen1/gems.json": "2341c2ffe81819bbc18be795414d8ee5c249fd94c71fefaa43b48bf4000ac760",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -25481,7 +25481,7 @@
       "displayGrade": null,
       "shape": "S8",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.IronWard": {
       "name": "Iron Ward",
@@ -35451,13 +35451,44 @@
     "gem.Cyclone": {
       "name": "Cyclone",
       "borrowedFrom": "poe1-3.30",
+      "borrowedAdaptations": {
+        "decision": 271,
+        "tier": {
+          "value": 1,
+          "rule": "결정 271 빌린 젬 새기기 등급"
+        },
+        "levelRequirement": {
+          "rule": "PoE2 액티브 젬 공통 levelRequirement 곡선 적용"
+        },
+        "requirements": {
+          "rule": "PoE2 gem_requirement 공식(CalcTools.lua:129-134) + PoE1 3.30 능력치 비율",
+          "source": "PoE1 3.30 PoB 2.68.1 Data/Gems.lua:4603-4605 (결정 271)"
+        },
+        "weaponTypes": {
+          "rule": "PoE1 무기 문자열을 PoE2 이름으로 변환(Thrusting One Handed Sword -> One Hand Sword 포함)",
+          "original": [
+            "Claw",
+            "Dagger",
+            "None",
+            "One Handed Axe",
+            "One Handed Mace",
+            "One Handed Sword",
+            "Sceptre",
+            "Staff",
+            "Thrusting One Handed Sword",
+            "Two Handed Axe",
+            "Two Handed Mace",
+            "Two Handed Sword"
+          ]
+        }
+      },
       "source": {
         "file": "Data/Gems.lua",
         "key": "Metadata/Items/Gems/SkillGemCyclone",
         "gameId": "Metadata/Items/Gems/SkillGemCyclone",
         "variantId": "Cyclone",
         "grantedEffectId": "Cyclone",
-        "Tier": null,
+        "Tier": 1,
         "gemFamily": null
       },
       "tags": [
@@ -35470,6 +35501,11 @@
         "channelling"
       ],
       "gemType": "Attack",
+      "attributeMultipliers": {
+        "reqStr": 40,
+        "reqDex": 60,
+        "reqInt": 0
+      },
       "naturalMaxLevel": 20,
       "calculationLevelCount": 20,
       "effects": [
@@ -35489,400 +35525,399 @@
           "requireSkillTypes": [],
           "excludeSkillTypes": [],
           "addSkillTypes": [],
+          "kind": "attack_channel",
+          "grantedEffectId": "Cyclone",
           "weaponTypes": [
             "Claw",
             "Dagger",
             "None",
-            "One Handed Axe",
-            "One Handed Mace",
-            "One Handed Sword",
+            "One Hand Axe",
+            "One Hand Mace",
+            "One Hand Sword",
             "Sceptre",
             "Staff",
-            "Thrusting One Handed Sword",
-            "Two Handed Axe",
-            "Two Handed Mace",
-            "Two Handed Sword"
+            "Two Hand Axe",
+            "Two Hand Mace",
+            "Two Hand Sword"
           ],
-          "kind": "attack_channel",
-          "grantedEffectId": "Cyclone",
           "levels": {
             "1": {
               "level": 1,
-              "levelRequirement": 28,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.816,
               "damageEffectiveness": 0.816,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 0,
               "cost": {
                 "Mana": 2.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 29,
-                "reqDex": 42,
+                "reqStr": 0,
+                "reqDex": 0,
                 "reqInt": 0
               }
             },
             "2": {
               "level": 2,
-              "levelRequirement": 31,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.852,
               "damageEffectiveness": 0.852,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 3,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 32,
-                "reqDex": 46,
+                "reqStr": 0,
+                "reqDex": 0,
                 "reqInt": 0
               }
             },
             "3": {
               "level": 3,
-              "levelRequirement": 34,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.888,
               "damageEffectiveness": 0.888,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 6,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 35,
-                "reqDex": 50,
+                "reqStr": 8,
+                "reqDex": 10,
                 "reqInt": 0
               }
             },
             "4": {
               "level": 4,
-              "levelRequirement": 37,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.924,
               "damageEffectiveness": 0.924,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 10,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 37,
-                "reqDex": 54,
+                "reqStr": 11,
+                "reqDex": 15,
                 "reqInt": 0
               }
             },
             "5": {
               "level": 5,
-              "levelRequirement": 40,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.96,
               "damageEffectiveness": 0.96,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 14,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 40,
-                "reqDex": 58,
+                "reqStr": 14,
+                "reqDex": 19,
                 "reqInt": 0
               }
             },
             "6": {
               "level": 6,
-              "levelRequirement": 42,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 0.996,
               "damageEffectiveness": 0.996,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 18,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 42,
-                "reqDex": 61,
+                "reqStr": 17,
+                "reqDex": 23,
                 "reqInt": 0
               }
             },
             "7": {
               "level": 7,
-              "levelRequirement": 44,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.032,
               "damageEffectiveness": 1.032,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 22,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 44,
-                "reqDex": 63,
+                "reqStr": 20,
+                "reqDex": 28,
                 "reqInt": 0
               }
             },
             "8": {
               "level": 8,
-              "levelRequirement": 46,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.068,
               "damageEffectiveness": 1.068,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 26,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 46,
-                "reqDex": 66,
+                "reqStr": 23,
+                "reqDex": 32,
                 "reqInt": 0
               }
             },
             "9": {
               "level": 9,
-              "levelRequirement": 48,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.104,
               "damageEffectiveness": 1.104,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 31,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 48,
-                "reqDex": 69,
+                "reqStr": 27,
+                "reqDex": 37,
                 "reqInt": 0
               }
             },
             "10": {
               "level": 10,
-              "levelRequirement": 50,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.14,
               "damageEffectiveness": 1.14,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 36,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 49,
-                "reqDex": 71,
+                "reqStr": 31,
+                "reqDex": 43,
                 "reqInt": 0
               }
             },
             "11": {
               "level": 11,
-              "levelRequirement": 52,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.176,
               "damageEffectiveness": 1.176,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 41,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 51,
-                "reqDex": 74,
+                "reqStr": 35,
+                "reqDex": 48,
                 "reqInt": 0
               }
             },
             "12": {
               "level": 12,
-              "levelRequirement": 54,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.212,
               "damageEffectiveness": 1.212,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 46,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 53,
-                "reqDex": 76,
+                "reqStr": 38,
+                "reqDex": 53,
                 "reqInt": 0
               }
             },
             "13": {
               "level": 13,
-              "levelRequirement": 56,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.248,
               "damageEffectiveness": 1.248,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 52,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 55,
-                "reqDex": 79,
+                "reqStr": 43,
+                "reqDex": 60,
                 "reqInt": 0
               }
             },
             "14": {
               "level": 14,
-              "levelRequirement": 58,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.284,
               "damageEffectiveness": 1.284,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 58,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 57,
-                "reqDex": 82,
+                "reqStr": 47,
+                "reqDex": 66,
                 "reqInt": 0
               }
             },
             "15": {
               "level": 15,
-              "levelRequirement": 60,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.32,
               "damageEffectiveness": 1.32,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 64,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 59,
-                "reqDex": 84,
+                "reqStr": 52,
+                "reqDex": 73,
                 "reqInt": 0
               }
             },
             "16": {
               "level": 16,
-              "levelRequirement": 62,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.356,
               "damageEffectiveness": 1.356,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 66,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 60,
-                "reqDex": 87,
+                "reqStr": 53,
+                "reqDex": 75,
                 "reqInt": 0
               }
             },
             "17": {
               "level": 17,
-              "levelRequirement": 64,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.392,
               "damageEffectiveness": 1.392,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 72,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 62,
-                "reqDex": 90,
+                "reqStr": 58,
+                "reqDex": 81,
                 "reqInt": 0
               }
             },
             "18": {
               "level": 18,
-              "levelRequirement": 66,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.428,
               "damageEffectiveness": 1.428,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 78,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 64,
-                "reqDex": 92,
+                "reqStr": 62,
+                "reqDex": 88,
                 "reqInt": 0
               }
             },
             "19": {
               "level": 19,
-              "levelRequirement": 68,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.464,
               "damageEffectiveness": 1.464,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 84,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 66,
-                "reqDex": 95,
+                "reqStr": 67,
+                "reqDex": 94,
                 "reqInt": 0
               }
             },
             "20": {
               "level": 20,
-              "levelRequirement": 70,
               "manaMultiplier": 0.0,
               "attackSpeedMultiplier": 200.0,
               "baseMultiplier": 1.5,
               "damageEffectiveness": 1.5,
               "critChance": 0.0,
               "cooldown": 0.0,
+              "levelRequirement": 90,
               "cost": {
                 "Mana": 3.0
               },
               "spiritReservationFlat": 0,
               "requirements": {
-                "reqStr": 68,
-                "reqDex": 98,
+                "reqStr": 71,
+                "reqDex": 101,
                 "reqInt": 0
               }
             }

@@ -72,6 +72,7 @@ namespace SkyrimPoE::Core
         std::uint16_t activeAuraMask = 0;         // bit i = 스킬 칸 i의 오라/전령 ON 요청
         std::uint32_t achievementMask = 0;
         std::uint32_t gemGeneration = 0;
+        bool enforceGemReadiness = true;          // 기본 true(런타임 준비 상태 관문 유지); 단위 시험이 미준비 세대 1 젬의 순수 계산을 검증할 때만 false
     };
 
     // 층 ②: 충전·버프·이동·생명력 비율·참·헤드헌터·가드·활성 지도 상태 입력(결정 117, 166)
@@ -147,6 +148,8 @@ namespace SkyrimPoE::Core
         double cooldownSec = 0.0;            // 쿨다운(초)
         bool dealNoElemental = false;
         bool dealNoChaos = false;
+        bool dealNoDamage = false;
+        bool archmageApplied = false;
         bool requirementMet = true;  // 4단계: 젬 레벨·능력치 요구치 충족 여부(검수 C3)
 
         // 5단계: 정신력·투사체·연쇄·분기·관통·반복·상태이상·가드 필드
@@ -267,6 +270,9 @@ namespace SkyrimPoE::Core
         double heraldOfIceExplosionMax = 0.0;
         bool heraldOfAshActive = false;
         double heraldOfAshOverkillPct = 0.0;
+        bool archmageActive = false;
+        double archmageAdditionalManaCostNoMult = 0.0;
+        double archmageGainAsLightningPct = 0.0;
 
         bool elementalAilmentImmune = false;  // Purity of Elements
         bool cannotBeFrozen = false;          // Wanderlust / 정화의 참 / Purity of Elements

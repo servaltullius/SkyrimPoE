@@ -7,7 +7,8 @@
 
 namespace SkyrimPoE::Core::UiBuildCheck
 {
-    inline constexpr std::uint64_t kUiProtocolVersion = 1;
+    // 2(P4b-1, 결정 268): 미가공 젬 명령(uncutEngrave·uncutLevelUp)과 패널의 gemGeneration·uncutGems.
+    inline constexpr std::uint64_t kUiProtocolVersion = 2;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -22,6 +23,8 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "unsocket", OperationKind::StateChanging },
         { "link", OperationKind::StateChanging },
         { "toggleAura", OperationKind::StateChanging },
+        { "uncutEngrave", OperationKind::StateChanging },
+        { "uncutLevelUp", OperationKind::StateChanging },
         { "treeAllocatePath", OperationKind::StateChanging },
         { "treeSetAttribute", OperationKind::StateChanging },
         { "treeRefundNode", OperationKind::StateChanging },

@@ -149,7 +149,7 @@ namespace SkyrimPoE::Core::GemForms
         { "gem.LightningArrow", 0x0008C7, false, GemExecution::S7 },
         { "gem.IceShot", 0x0008C8, false, GemExecution::S7 },
         { "gem.PoisonBurstArrow", 0x0008C9, false, GemExecution::S7 },
-        { "gem.Archmage", 0x0008CA, false, GemExecution::S8 },
+        { "gem.Archmage", 0x0008CA, true, GemExecution::S8 },
         { "gem.IronWard", 0x0008CB, false, GemExecution::S8 },
         { "gem.ArcticArmour", 0x0008CC, false, GemExecution::S8 },
         { "gem.TimeOfNeed", 0x0008CD, false, GemExecution::S8 },

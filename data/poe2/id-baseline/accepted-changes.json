@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "about": "개발 중 의도한 세대 1 콘텐츠 ID 의미 지문 변경 허용 목록(결정 261). 여기 등록된 (id, from -> to)만 기준선 갱신을 허용한다.",
+  "changes": [
+    {
+      "id": "gem.Cyclone",
+      "from": "756bfbc05486b48bb4760d1b36133a1902f7da454e1f48a99885cd9769a59cd8",
+      "to": "8bdbf997ece8469828fbc80375477bdfb0304ddae0c2bd7b96ac85cd3cee2977",
+      "decision": 271,
+      "reason": "빌린 사이클론의 무기 문자열을 PoE2 이름으로 바꾸고(One Handed/Two Handed/Thrusting One Handed Sword 변환) PoE2 공통 요구 레벨·능력치·Tier 1을 적용"
+    }
+  ]
+}

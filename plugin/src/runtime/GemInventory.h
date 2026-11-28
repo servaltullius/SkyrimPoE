@@ -78,6 +78,17 @@ namespace SkyrimPoE::Runtime
             std::uint8_t defaultSockets,
             std::uint64_t& nextInstanceId);
 
+        // 주 갱신 스레드 전용(결정 268·269, 계획 4.3): 아래 셋은 실물을 옮기지 않는다.
+        // 대상은 플레이어 가방에 실물(같은 ExtraUniqueID의 ExtraDataList)이 있는 추적 젬뿐이다.
+        // 바닥·상자에 있는 추적 젬과 장부에만 남은 항목은 없는 것으로 본다.
+        [[nodiscard]] static std::optional<Core::GemInstance> PeekPlayerTrackedGem(
+            RE::PlayerCharacter* player, const Core::InventoryItemKey& key);
+        [[nodiscard]] static std::optional<Core::InventoryItemKey> FindPlayerTrackedKeyByInstanceId(
+            RE::PlayerCharacter* player, std::uint64_t instanceId);
+        // 장부 항목의 레벨만 바꾼다. 바꿨으면 true.
+        static bool SetPlayerTrackedGemLevel(
+            RE::PlayerCharacter* player, const Core::InventoryItemKey& key, std::uint8_t level);
+
         // 코세이브 직렬화/복원 (메모리 전용, 엔진 호출 없음)
         [[nodiscard]] static std::vector<TrackedGemEntry> TakeSnapshotForSave();
         static void RestoreFromSave(std::vector<TrackedGemEntry> entries, std::uint32_t generation);

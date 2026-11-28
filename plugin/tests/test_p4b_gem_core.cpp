@@ -1,0 +1,957 @@
+#include "test_harness.h"
+
+#include "core/CleanupVerification.h"
+#include "core/DataPack.h"
+#include "core/GemForms.h"
+#include "core/GemTransaction.h"
+#include "core/UncutGems.h"
+#include "runtime/UncutFormTables.generated.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+using namespace SkyrimPoE::Core;
+
+namespace
+{
+    nlohmann::json LoadJsonFile(const std::filesystem::path& path)
+    {
+        std::ifstream ifs(path, std::ios::binary);
+        if (!ifs) {
+            throw std::runtime_error("Failed to open JSON file: " + path.string());
+        }
+        return nlohmann::json::parse(ifs);
+    }
+
+    DataPack LoadGen1Pack()
+    {
+        DataPack pack;
+        std::string err;
+        const auto packPath = std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json";
+        if (!pack.LoadFromFile(packPath, &err)) {
+            throw std::runtime_error("Failed to load gen1 core.json: " + err);
+        }
+        return pack;
+    }
+
+    nlohmann::json LoadP4bAnswers()
+    {
+        return LoadJsonFile(std::filesystem::path(POE_TEST_DATA_DIR) / "poe2" / "answers" / "p4b.json");
+    }
+
+    std::array<SkillSlot, kSkillSlotCount> MakeEmptySlots()
+    {
+        std::array<SkillSlot, kSkillSlotCount> slots{};
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            slots[i].slotIndex = static_cast<std::uint8_t>(i);
+        }
+        return slots;
+    }
+
+    const GemReadyCheck kAllGen1Ready = [](std::string_view) { return true; };
+
+    class MockGen1GemInventory final : public IGemInventoryAdapter
+    {
+    public:
+        std::unordered_map<std::string, int> plainCounts;
+        std::unordered_map<std::uint16_t, GemInstance> trackedByUid;
+        std::uint16_t nextUid = 0x5001;
+        bool supportPeek = true;
+        int takeCalls = 0;
+        int returnCalls = 0;
+
+        std::optional<GemInstance> PeekTrackedGem(const InventoryItemKey& key) const override
+        {
+            if (!supportPeek || !key.IsValid()) {
+                return std::nullopt;
+            }
+            const auto it = trackedByUid.find(key.uniqueId);
+            if (it == trackedByUid.end()) {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+
+        std::optional<GemInstance> TakeGem(
+            const InventoryItemKey& key,
+            std::string_view fallbackGemId,
+            std::uint8_t defaultSockets,
+            std::uint64_t& nextInstanceId) override
+        {
+            ++takeCalls;
+            if (key.IsValid()) {
+                const auto it = trackedByUid.find(key.uniqueId);
+                if (it == trackedByUid.end()) {
+                    return std::nullopt;
+                }
+                GemInstance out = std::move(it->second);
+                trackedByUid.erase(it);
+                return out;
+            }
+            const std::string gid(fallbackGemId);
+            if (plainCounts[gid] <= 0) {
+                return std::nullopt;
+            }
+            --plainCounts[gid];
+            GemInstance fresh;
+            fresh.instanceId = nextInstanceId++;
+            fresh.gemId = gid;
+            fresh.level = 1;
+            fresh.socketCount = defaultSockets;
+            return fresh;
+        }
+
+        std::optional<InventoryItemKey> ReturnGem(GemInstance gem) override
+        {
+            ++returnCalls;
+            const std::uint16_t uid = nextUid++;
+            trackedByUid[uid] = std::move(gem);
+            return InventoryItemKey{ 0x14, uid };
+        }
+    };
+
+    class FaultInjectableUncutAdapter final : public IUncutGemInventoryAdapter
+    {
+    public:
+        std::unordered_map<std::string, std::int32_t> uncutCounts;
+        std::unordered_map<std::string, std::int32_t> plainGemCounts;
+        std::unordered_map<std::string, std::int32_t> orphanGemCounts;  // 실물은 늘었으나 장부 번호 없는 젬
+        std::unordered_map<std::uint16_t, GemInstance> trackedByUid;
+        std::uint16_t nextUid = 0x6001;
+
+        // 실패 주입 플래그
+        bool failRemoveUncut = false;
+        bool failAddUncut = false;
+        bool failRemovePlain = false;
+        bool failAddPlain = false;
+        bool failAddTrackedNoItem = false;       // 실물 자체가 들어가지 않음(수량 불변)
+        bool failAddTrackedMissingLedger = false; // 실물 수량은 +1 늘었으나 장부에 번호가 없음(결정 235)
+        bool failSetTrackedLevel = false;
+        int removePlainCalls = 0;
+        int addPlainCalls = 0;
+        int addTrackedCalls = 0;
+        int setTrackedLevelCalls = 0;
+        int failRemovePlainOnCall = 0;  // >0이면 해당 번째 RemovePlainGem 호출에서만 실패
+
+        std::int32_t CountUncutGem(UncutGemSpec uncut) const override
+        {
+            const auto id = FormatUncutContentId(uncut);
+            const auto it = uncutCounts.find(id);
+            return it == uncutCounts.end() ? 0 : it->second;
+        }
+
+        std::int32_t CountGemForm(std::string_view gemId) const override
+        {
+            const std::string key(gemId);
+            std::int32_t total = 0;
+            if (const auto it = plainGemCounts.find(key); it != plainGemCounts.end()) {
+                total += it->second;
+            }
+            if (const auto it = orphanGemCounts.find(key); it != orphanGemCounts.end()) {
+                total += it->second;
+            }
+            for (const auto& [uid, inst] : trackedByUid) {
+                (void)uid;
+                if (inst.gemId == gemId) {
+                    ++total;
+                }
+            }
+            return total;
+        }
+
+        std::int32_t CountPlainGem(std::string_view gemId) const override
+        {
+            const auto it = plainGemCounts.find(std::string(gemId));
+            return it == plainGemCounts.end() ? 0 : it->second;
+        }
+
+        void RemoveUncutGem(UncutGemSpec uncut) override
+        {
+            if (failRemoveUncut) {
+                return;
+            }
+            const auto id = FormatUncutContentId(uncut);
+            if (uncutCounts[id] > 0) {
+                --uncutCounts[id];
+            }
+        }
+
+        void AddUncutGem(UncutGemSpec uncut) override
+        {
+            if (failAddUncut) {
+                return;
+            }
+            const auto id = FormatUncutContentId(uncut);
+            ++uncutCounts[id];
+        }
+
+        void RemovePlainGem(std::string_view gemId) override
+        {
+            ++removePlainCalls;
+            if (failRemovePlain || (failRemovePlainOnCall > 0 && removePlainCalls == failRemovePlainOnCall)) {
+                return;
+            }
+            const std::string key(gemId);
+            if (orphanGemCounts[key] > 0) {
+                --orphanGemCounts[key];
+                return;
+            }
+            if (plainGemCounts[key] > 0) {
+                --plainGemCounts[key];
+            }
+        }
+
+        void AddPlainGem(std::string_view gemId) override
+        {
+            ++addPlainCalls;
+            if (failAddPlain) {
+                return;
+            }
+            ++plainGemCounts[std::string(gemId)];
+        }
+
+        void AddTrackedGem(GemInstance gem) override
+        {
+            ++addTrackedCalls;
+            if (failAddTrackedNoItem) {
+                return;
+            }
+            if (failAddTrackedMissingLedger) {
+                ++orphanGemCounts[gem.gemId];
+                return;
+            }
+            const std::uint16_t uid = nextUid++;
+            trackedByUid[uid] = std::move(gem);
+        }
+
+        std::optional<GemInstance> FindTrackedGem(const InventoryItemKey& key) const override
+        {
+            if (!key.IsValid() || key.ownerFormId != 0x14) {
+                return std::nullopt;
+            }
+            const auto it = trackedByUid.find(key.uniqueId);
+            if (it == trackedByUid.end()) {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+
+        std::optional<InventoryItemKey> FindTrackedKeyByInstanceId(std::uint64_t instanceId) const override
+        {
+            for (const auto& [uid, inst] : trackedByUid) {
+                if (inst.instanceId == instanceId) {
+                    return InventoryItemKey{ 0x14, uid };
+                }
+            }
+            return std::nullopt;
+        }
+
+        void SetTrackedGemLevel(const InventoryItemKey& key, std::uint8_t newLevel) override
+        {
+            ++setTrackedLevelCalls;
+            if (failSetTrackedLevel || !key.IsValid() || key.ownerFormId != 0x14) {
+                return;
+            }
+            if (const auto it = trackedByUid.find(key.uniqueId); it != trackedByUid.end()) {
+                it->second.level = newLevel;
+                it->second.xp = 0;
+            }
+        }
+    };
+}
+
+POE_TEST("P4b-1 answers: supportCompatibility, meta eligible spells, gemFamily, and uncutGems match p4b.json")
+{
+    const DataPack pack = LoadGen1Pack();
+    const nlohmann::json answers = LoadP4bAnswers();
+
+    // 1. supportCompatibility (456 pairs + 2 meta eligible spell sets)
+    std::size_t pairCount = 0;
+    std::size_t metaCount = 0;
+    std::vector<std::string> spellEchoCompatible;
+    for (const auto& row : answers.at("supportCompatibility")) {
+        const auto& inp = row.at("input");
+        const auto& exp = row.at("expected");
+        if (inp.contains("supportId")) {
+            const auto supId = inp.at("supportId").get<std::string>();
+            const auto actId = inp.at("activeId").get<std::string>();
+            const bool expected = exp.at("compatible").get<bool>();
+            const bool actual = pack.CanSupportApply(supId, actId, nullptr, 1);
+            POE_CHECK(actual == expected);
+            if (supId == "sup.SpellEcho" && actual) {
+                spellEchoCompatible.push_back(actId);
+            }
+            ++pairCount;
+        } else {
+            const auto metaId = inp.at("metaGemId").get<std::string>();
+            const auto* metaDef = pack.FindGem(metaId, 1);
+            POE_CHECK(metaDef != nullptr);
+            const auto* hidden = GemTransaction::FindMetaHiddenSupport(*metaDef);
+            POE_CHECK(hidden != nullptr);
+            POE_CHECK(hidden->grantedEffectId == inp.at("hiddenSupportEffectId").get<std::string>());
+
+            std::vector<std::string> actualEligible;
+            for (const auto& cand : inp.at("candidateActiveIds")) {
+                const auto cid = cand.get<std::string>();
+                const auto* cdef = pack.FindGem(cid, 1);
+                POE_CHECK(cdef != nullptr);
+                if (GemTransaction::CanMetaSocketSpell(*metaDef, *cdef)) {
+                    actualEligible.push_back(cid);
+                }
+            }
+            std::ranges::sort(actualEligible);
+            auto expectedEligible = exp.at("eligibleSpellIds").get<std::vector<std::string>>();
+            std::ranges::sort(expectedEligible);
+            POE_CHECK(actualEligible == expectedEligible);
+            ++metaCount;
+        }
+    }
+    POE_CHECK(pairCount == 456);
+    POE_CHECK(metaCount == 2);
+    // Spell Echo는 Cascadable을 요구해 43종 가운데 Ice Nova에만 붙는다.
+    POE_CHECK(spellEchoCompatible == (std::vector<std::string>{ "gem.IceNova" }));
+
+    // 2. gemFamilyConflicts
+    const auto& famRow = answers.at("gemFamilyConflicts").at(0);
+    const auto& famMap = famRow.at("expected").at("familiesBySupport");
+    std::set<std::string> distinctFamilies;
+    for (const auto& [supId, expectedFamily] : famMap.items()) {
+        const auto* supDef = pack.FindGem(supId, 1);
+        POE_CHECK(supDef != nullptr && supDef->isSupport);
+        POE_CHECK(supDef->gemFamily == expectedFamily.get<std::string>());
+        distinctFamilies.insert(supDef->gemFamily);
+    }
+    POE_CHECK(distinctFamilies.size() == famRow.at("expected").at("distinctFamilyCount").get<std::size_t>());
+    POE_CHECK(famRow.at("expected").at("conflictPairs").empty());
+
+    // 3. uncutGems (42 specs)
+    const auto& uncutRows = answers.at("uncutGems");
+    POE_CHECK(uncutRows.size() == kUncutGemSpecCount);
+    for (const auto& row : uncutRows) {
+        const auto& inp = row.at("input");
+        const auto kindStr = inp.at("uncutKind").get<std::string>();
+        const auto level = static_cast<std::uint8_t>(inp.at("uncutLevel").get<int>());
+        UncutGemKind kind = UncutGemKind::Skill;
+        if (kindStr == "support") kind = UncutGemKind::Support;
+        else if (kindStr == "spirit") kind = UncutGemKind::Spirit;
+        const UncutGemSpec spec{ kind, level };
+        POE_CHECK(IsValidUncutGemSpec(spec));
+
+        const auto actualIds = UncutGems::ListEngravableGems(spec, pack, /*readyOnly=*/false);
+        auto expectedIds = row.at("expected").at("engravableGemIds").get<std::vector<std::string>>();
+        std::ranges::sort(expectedIds);
+        POE_CHECK(actualIds == expectedIds);
+    }
+
+    // 4. AllUncutGemSpecs 왕복 및 잘못된 콘텐츠 ID 거절
+    POE_CHECK(AllUncutGemSpecs().size() == 42);
+    for (const auto& spec : AllUncutGemSpecs()) {
+        const auto id = FormatUncutContentId(spec);
+        const auto parsed = ParseUncutContentId(id);
+        POE_CHECK(parsed.has_value() && *parsed == spec);
+    }
+    for (const std::string_view bad : {
+             "", "uncut.Skill0", "uncut.Skill01", "uncut.Skill21", "uncut.Skill1a",
+             "uncut.Support0", "uncut.Support6", "uncut.Spirit0", "uncut.Spirit3",
+             "uncut.Spirit21", "uncut.Other1", "gem.Spark" }) {
+        POE_CHECK(!ParseUncutContentId(bad).has_value());
+    }
+}
+
+POE_TEST("P4b-1 gen1 default sockets are 2, auras and heralds accept supports, and gemFamily duplicates are rejected per skill")
+{
+    const DataPack pack = LoadGen1Pack();
+
+    // 결정 270: 세대 1 기본 소켓 2칸, 세대 0은 INI 값 유지(최대 5)
+    POE_CHECK(GemTransaction::DefaultStarterSockets(0, 3) == 3);
+    POE_CHECK(GemTransaction::DefaultStarterSockets(0, 5) == 5);
+    POE_CHECK(GemTransaction::DefaultStarterSockets(0, 9) == 5);
+    POE_CHECK(GemTransaction::DefaultStarterSockets(1, 3) == 2);
+    POE_CHECK(GemTransaction::DefaultStarterSockets(1, 5) == 2);
+
+    POE_CHECK(!GemTransaction::SupportsSubSockets(GemKind::Aura, 0));
+    POE_CHECK(!GemTransaction::SupportsSubSockets(GemKind::Herald, 0));
+    POE_CHECK(GemTransaction::SupportsSubSockets(GemKind::Aura, 1));
+    POE_CHECK(GemTransaction::SupportsSubSockets(GemKind::Herald, 1));
+    POE_CHECK(GemTransaction::SupportsSubSockets(GemKind::Trigger, 1));
+    POE_CHECK(!GemTransaction::SupportsSubSockets(GemKind::Support, 1));
+
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.Spark"] = 1;
+    inv.plainCounts["gem.Fireball"] = 1;
+    inv.plainCounts["gem.HeraldOfIce"] = 1;
+    inv.plainCounts["sup.Multishot1"] = 3;
+    inv.plainCounts["sup.Chain1"] = 2;
+    inv.plainCounts["sup.Pierce1"] = 2;
+    inv.plainCounts["sup.DeadlyHerald"] = 1;
+
+    constexpr std::uint8_t gen1Sockets = GemTransaction::DefaultStarterSockets(1, 3);
+    static_assert(gen1Sockets == 2);
+
+    // Spark 장착 -> 2소켓
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.Spark", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[0].occupied && slots[0].gem.socketCount == 2);
+
+    // Fireball 장착 -> 2소켓
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "gem.Fireball", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[1].occupied && slots[1].gem.socketCount == 2);
+
+    // HeraldOfIce 장착 -> 2소켓 + DeadlyHerald 호환 장착 성공
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 2, {}, "gem.HeraldOfIce", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[2].occupied && slots[2].gem.socketCount == 2);
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 2, -1, {}, "sup.DeadlyHerald", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[2].gem.socketedGems.size() == 1 && slots[2].gem.socketedGems[0].gemId == "sup.DeadlyHerald");
+    POE_CHECK(slots[2].gem.socketedGems[0].level == 1 && slots[2].gem.socketedGems[0].socketCount == 0);
+
+    // Spark에 보조 1개 장착 후 같은 보조 중복 거절(실물 미소모)
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    const int beforeDupTakes = inv.takeCalls;
+    const auto dupSame = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", gen1Sockets, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!dupSame.ok && dupSame.message.find("같은 계열") != std::string::npos);
+    POE_CHECK(inv.takeCalls == beforeDupTakes && inv.plainCounts["sup.Multishot1"] == 2);
+
+    // 다른 스킬 칸(Fireball)에는 같은 보조 장착 허용
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 1, -1, {}, "sup.Multishot1", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(inv.plainCounts["sup.Multishot1"] == 1);
+
+    // Spark 2번째 소켓 채운 뒤 3번째 보조 거절(소켓 상한 2칸)
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Chain1", gen1Sockets, pack, inv, 1, kAllGen1Ready).ok);
+    const int beforeFullTakes = inv.takeCalls;
+    const auto thirdSup = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Pierce1", gen1Sockets, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!thirdSup.ok && inv.takeCalls == beforeFullTakes && inv.plainCounts["sup.Pierce1"] == 2);
+
+    // 서로 다른 ID지만 같은 gemFamily를 가진 두 보조 젬 충돌 검증(메모리 JSON 사본에서 sup.Pierce1의 gemFamily를 "Chain"으로 설정)
+    auto coreJson = LoadJsonFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json");
+    coreJson["gems"]["sup.Pierce1"]["source"]["gemFamily"] = "Chain";
+    DataPack sameFamilyPack;
+    POE_CHECK(sameFamilyPack.LoadFromJsonString(coreJson.dump()));
+
+    auto famSlots = MakeEmptySlots();
+    MockGen1GemInventory famInv;
+    famInv.plainCounts["gem.Spark"] = 1;
+    famInv.plainCounts["gem.Fireball"] = 1;
+    famInv.plainCounts["sup.Chain1"] = 2;
+    famInv.plainCounts["sup.Pierce1"] = 2;
+    POE_CHECK(GemTransaction::EquipSkillGem(famSlots, nextId, 0, {}, "gem.Spark", 2, sameFamilyPack, famInv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(famSlots, nextId, 1, {}, "gem.Fireball", 2, sameFamilyPack, famInv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(famSlots, nextId, 0, -1, {}, "sup.Chain1", 2, sameFamilyPack, famInv, 1, kAllGen1Ready).ok);
+
+    // 같은 스킬 칸에 다른 ID("sup.Pierce1")지만 같은 계열("Chain") 거절 + 인벤토리 미소모
+    const int famTakesBefore = famInv.takeCalls;
+    const auto famDup = GemTransaction::SocketSubGem(famSlots, nextId, 0, -1, {}, "sup.Pierce1", 2, sameFamilyPack, famInv, 1, kAllGen1Ready);
+    POE_CHECK(!famDup.ok && famDup.message.find("같은 계열") != std::string::npos);
+    POE_CHECK(famInv.takeCalls == famTakesBefore && famInv.plainCounts["sup.Pierce1"] == 2);
+
+    // 다른 스킬 칸(Fireball)에는 같은 계열 허용
+    POE_CHECK(GemTransaction::SocketSubGem(famSlots, nextId, 1, -1, {}, "sup.Pierce1", 2, sameFamilyPack, famInv, 1, kAllGen1Ready).ok);
+    POE_CHECK(famInv.plainCounts["sup.Pierce1"] == 1);
+}
+
+POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden Triggered exclusion, orphan support status, and guards")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.CastOnCriticalStrike"] = 2;
+    inv.plainCounts["gem.CastOnElementalAilment"] = 1;
+    inv.plainCounts["gem.Spark"] = 2;
+    inv.plainCounts["gem.IceNova"] = 2;
+    inv.plainCounts["gem.Boneshatter"] = 1;
+    inv.plainCounts["sup.Multishot1"] = 2;
+    inv.plainCounts["sup.SpellEcho"] = 2;
+    inv.plainCounts["sup.ControlledDestruction"] = 1;
+
+    // 1. CoC 장착 -> 기본 2소켓, 세대 1 공격 칸 연결 거절
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[0].gem.socketCount == 2);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "gem.Boneshatter", 2, pack, inv, 1, kAllGen1Ready).ok);
+
+    const auto linkAttempt = GemTransaction::LinkTriggerAttack(slots, 0, 1, pack, 1);
+    POE_CHECK(!linkAttempt.ok && slots[0].linkedAttackSlot == -1);
+    const auto unlinkAttempt = GemTransaction::LinkTriggerAttack(slots, 0, -1, pack, 1);
+    POE_CHECK(!unlinkAttempt.ok && slots[0].linkedAttackSlot == -1);
+
+    // 2. 주문 없이 주문용 보조(Multishot1) 거절(메타 젬에 Spell/Projectile 없음, 실물 미소모)
+    const int takesBeforeNoSpell = inv.takeCalls;
+    const auto supWithoutSpell = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!supWithoutSpell.ok && inv.takeCalls == takesBeforeNoSpell);
+
+    // 3. 메타 안 메타 거절 + 공격 젬(Boneshatter) 담기 거절
+    const auto metaInMeta1 = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.CastOnElementalAilment", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!metaInMeta1.ok && metaInMeta1.message.find("메타 젬") != std::string::npos);
+    const auto metaInMeta2 = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!metaInMeta2.ok);
+    const auto attackInMeta = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.Boneshatter", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!attackInMeta.ok);
+    POE_CHECK(inv.takeCalls == takesBeforeNoSpell);
+
+    // 4. 보조를 품은 추적 주문 젬 거절 (PeekTrackedGem으로 실물을 꺼내기 전에 장부로 판정!)
+    GemInstance sparkWithSupport;
+    sparkWithSupport.instanceId = nextId++;
+    sparkWithSupport.gemId = "gem.Spark";
+    sparkWithSupport.level = 3;
+    sparkWithSupport.socketCount = 2;
+    sparkWithSupport.socketedGems.push_back(GemInstance{
+        .instanceId = nextId++, .gemId = "sup.Chain1", .level = 1, .socketCount = 0
+    });
+    const auto trackedKeyWithSup = inv.ReturnGem(sparkWithSupport);
+    POE_CHECK(trackedKeyWithSup.has_value());
+    const int takesBeforeNested = inv.takeCalls;
+    const int returnsBeforeNested = inv.returnCalls;
+    const auto nestedReject = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, *trackedKeyWithSup, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!nestedReject.ok && nestedReject.message.find("보조를 먼저 빼세요") != std::string::npos);
+    POE_CHECK(inv.takeCalls == takesBeforeNested && inv.returnCalls == returnsBeforeNested);
+    POE_CHECK(inv.trackedByUid.contains(trackedKeyWithSup->uniqueId));
+
+    // PeekTrackedGem 미지원 어댑터에서도 2중 안전망으로 롤백 후 거절
+    inv.supportPeek = false;
+    const auto nestedRejectFallback = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, *trackedKeyWithSup, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!nestedRejectFallback.ok && nestedRejectFallback.message.find("보조를 먼저 빼세요") != std::string::npos);
+    POE_CHECK(inv.trackedByUid.size() == 1);  // 되돌려 보관됨
+    inv.supportPeek = true;
+
+    // 5. 소켓을 4칸으로 확장해 주문 2종(Spark, IceNova)과 보조(Multishot1, ControlledDestruction) 섞어 꽂기
+    slots[0].gem.socketCount = 4;
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.IceNova", 2, pack, inv, 1, kAllGen1Ready).ok);
+
+    // 담긴 주문의 자식 소켓 경로(triggeredSpellIndex >= 0)는 세대 1에서 거절
+    const int takesBeforeChildPath = inv.takeCalls;
+    POE_CHECK(!GemTransaction::SocketSubGem(slots, nextId, 0, 0, {}, "sup.ControlledDestruction", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(!GemTransaction::UnsocketSubGem(slots, 0, 0, 0, inv, 1).ok);
+    POE_CHECK(inv.takeCalls == takesBeforeChildPath);
+
+    // 숨은 보조의 addSkillTypes("Triggered") 적용 검증:
+    // 일반 칸의 IceNova에는 SpellEcho가 붙지만, 메타 젬 안의 IceNova에는 Triggered 제외로 거절된다.
+    const auto spellEchoInMeta = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.SpellEcho", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!spellEchoInMeta.ok && inv.takeCalls == takesBeforeChildPath);
+
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 2, {}, "gem.IceNova", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 2, -1, {}, "sup.SpellEcho", 2, pack, inv, 1, kAllGen1Ready).ok);
+
+    // ControlledDestruction은 Spark(0)와 IceNova(2) 모두에 적용, Multishot1은 Spark(0)에만 적용
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.ControlledDestruction", 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto multiStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 1, pack, 1);
+    POE_CHECK(!multiStatus.appliesToMeta && multiStatus.hasTarget && multiStatus.statusReason.empty());
+    POE_CHECK(multiStatus.appliedSpellSocketIndices == (std::vector<std::size_t>{ 0 }));
+    const auto ctrlStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 3, pack, 1);
+    POE_CHECK(!ctrlStatus.appliesToMeta && ctrlStatus.hasTarget && ctrlStatus.statusReason.empty());
+    POE_CHECK(ctrlStatus.appliedSpellSocketIndices == (std::vector<std::size_t>{ 0, 2 }));
+
+    // 6. Spark(인덱스 0)를 빼면 Multishot1(이제 인덱스 0)은 남고 IceNova(인덱스 1)에는 안 맞아 "적용 대상 없음"
+    const auto unsockSpark = GemTransaction::UnsocketSubGem(slots, 0, -1, 0, inv, 1);
+    POE_CHECK(unsockSpark.ok && slots[0].gem.socketedGems.size() == 3);
+    POE_CHECK(slots[0].gem.socketedGems[0].gemId == "sup.Multishot1");
+    const auto orphanStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 0, pack, 1);
+    POE_CHECK(!orphanStatus.appliesToMeta && orphanStatus.appliedSpellSocketIndices.empty());
+    POE_CHECK(!orphanStatus.hasTarget && orphanStatus.statusReason == "적용 대상 없음");
+    // ControlledDestruction(인덱스 2)은 여전히 IceNova(인덱스 1)에 적용됨
+    const auto ctrlAfter = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 2, pack, 1);
+    POE_CHECK(ctrlAfter.hasTarget && ctrlAfter.appliedSpellSocketIndices == (std::vector<std::size_t>{ 1 }));
+
+    // 7. 메타 젬 자신에 호환되는 보조는 주문 없이도 꽂히고 appliesToMeta == true
+    auto coreJson = LoadJsonFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json");
+    coreJson["gems"]["sup.RapidCasting1"]["effects"][0]["requireSkillTypes"] = nlohmann::json::array({ "Meta" });
+    coreJson["gems"]["sup.RapidCasting1"]["effects"][0]["excludeSkillTypes"] = nlohmann::json::array();
+    DataPack metaSupPack;
+    POE_CHECK(metaSupPack.LoadFromJsonString(coreJson.dump()));
+
+    auto metaSlots = MakeEmptySlots();
+    MockGen1GemInventory metaInv;
+    metaInv.plainCounts["gem.CastOnCriticalStrike"] = 1;
+    metaInv.plainCounts["sup.RapidCasting1"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(metaSlots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, metaSupPack, metaInv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(metaSlots, nextId, 0, -1, {}, "sup.RapidCasting1", 2, metaSupPack, metaInv, 1, kAllGen1Ready).ok);
+    const auto selfSupStatus = GemTransaction::EvaluateMetaSocketSupport(metaSlots[0].gem, 0, metaSupPack, 1);
+    POE_CHECK(selfSupStatus.appliesToMeta && selfSupStatus.hasTarget && selfSupStatus.statusReason.empty());
+}
+
+POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up across all 4 targets")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 100;
+    FaultInjectableUncutAdapter inv;
+
+    // 1. 프로덕션 기본(readyOverride 없음): ready는 gem.Spark뿐
+    inv.uncutCounts["uncut.Skill5"] = 2;
+    inv.uncutCounts["uncut.Skill1"] = 2;
+    inv.uncutCounts["uncut.Spirit13"] = 1;
+    inv.uncutCounts["uncut.Spirit14"] = 2;
+    inv.uncutCounts["uncut.Support2"] = 1;
+
+    // 미준비 젬(gem.FrostBolt, Tier 5)은 미가공 스킬 5로도 미준비 사유로 거절(등급 초과 아님!)
+    const auto notReadyRes = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.FrostBolt", pack, inv);
+    POE_CHECK(!notReadyRes.ok && notReadyRes.message == "아직 구현 안 된 젬은 새길 수 없습니다.");
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+
+    // readyOnly=true 목록은 현재 gem.Spark만 반환
+    POE_CHECK(UncutGems::ListEngravableGems({ UncutGemKind::Skill, 5 }, pack, true) ==
+              (std::vector<std::string>{ "gem.Spark" }));
+
+    // 레벨 1 스킬 새기기 -> 데이터 없는 실물
+    const auto engLv1 = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 1 }, "gem.Spark", pack, inv);
+    POE_CHECK(engLv1.ok && !engLv1.createdTracked && engLv1.resultingLevel == 1);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 1 }) == 1);
+    POE_CHECK(inv.CountPlainGem("gem.Spark") == 1 && inv.trackedByUid.empty());
+
+    // 레벨 5 스킬 새기기 -> 추적 젬(소켓 2칸, 레벨 5)
+    const auto engLv5 = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+    POE_CHECK(engLv5.ok && engLv5.createdTracked && engLv5.resultingLevel == 5 && engLv5.trackedKey.has_value());
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 1);
+    const auto createdSpark = inv.FindTrackedGem(*engLv5.trackedKey);
+    POE_CHECK(createdSpark && createdSpark->gemId == "gem.Spark" && createdSpark->level == 5 && createdSpark->socketCount == 2);
+
+    // 2. Tier 경계(N-1 거절 vs N 허용), 종류 불일치, 보조·Spirit 새기기(all-ready 정책)
+    const auto tierFail = UncutGems::Engrave(nextId, { UncutGemKind::Spirit, 13 }, "gem.Archmage", pack, inv, kAllGen1Ready);
+    POE_CHECK(!tierFail.ok && tierFail.message == "미가공 젬의 등급이 모자랍니다.");
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Spirit, 13 }) == 1);
+
+    const auto tierOk = UncutGems::Engrave(nextId, { UncutGemKind::Spirit, 14 }, "gem.Archmage", pack, inv, kAllGen1Ready);
+    POE_CHECK(tierOk.ok && tierOk.createdTracked && tierOk.resultingLevel == 14 && tierOk.trackedKey.has_value());
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Spirit, 14 }) == 1);
+
+    // 종류 불일치 거절(사이클론은 Spirit이 아니라 Skill, Archmage는 Skill이 아니라 Spirit)
+    POE_CHECK(!UncutGems::Engrave(nextId, { UncutGemKind::Spirit, 14 }, "gem.Cyclone", pack, inv, kAllGen1Ready).ok);
+    POE_CHECK(!UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.HeraldOfIce", pack, inv, kAllGen1Ready).ok);
+    POE_CHECK(!UncutGems::Engrave(nextId, { UncutGemKind::Support, 2 }, "gem.Spark", pack, inv, kAllGen1Ready).ok);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Spirit, 14 }) == 1);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 1);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Support, 2 }) == 1);
+
+    // 보조 새기기(SpellEcho Tier 2) -> 데이터 없는 실물, 레벨 1
+    const auto supEng = UncutGems::Engrave(nextId, { UncutGemKind::Support, 2 }, "sup.SpellEcho", pack, inv, kAllGen1Ready);
+    POE_CHECK(supEng.ok && !supEng.createdTracked && supEng.resultingLevel == 1);
+    POE_CHECK(inv.CountPlainGem("sup.SpellEcho") == 1 && inv.CountUncutGem({ UncutGemKind::Support, 2 }) == 0);
+
+    // 3. 레벨 올리기 대상 4종 + Tier 무시 + 거절 사례
+    inv.uncutCounts["uncut.Skill8"] = 3;
+    inv.uncutCounts["uncut.Skill20"] = 2;
+    inv.uncutCounts["uncut.Spirit4"] = 2;
+    inv.uncutCounts["uncut.Support3"] = 1;
+    inv.plainGemCounts["gem.Spark"] = 3;  // 더미 3개
+
+    // (a) 칸의 젬(Tier 14 CoC 레벨 1 -> 미가공 Spirit 4로 레벨 4: Tier를 보지 않음!)
+    slots[0].occupied = true;
+    slots[0].gem = GemInstance{ .instanceId = nextId++, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 };
+    slots[0].gem.socketedGems.push_back(GemInstance{ .instanceId = nextId++, .gemId = "gem.Spark", .level = 1, .socketCount = 2 });
+    slots[0].gem.socketedGems.push_back(GemInstance{ .instanceId = nextId++, .gemId = "sup.Multishot1", .level = 1, .socketCount = 0 });
+
+    const auto upSlot = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Spirit, 4 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::SlottedGem, .slotIndex = 0 },
+        pack, inv, kAllGen1Ready);
+    POE_CHECK(upSlot.ok && slots[0].gem.level == 4 && slots[0].gem.xp == 0);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Spirit, 4 }) == 1);
+
+    // 같거나 낮은 레벨 거절 + 미소모
+    const auto sameLv = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Spirit, 4 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::SlottedGem, .slotIndex = 0 },
+        pack, inv, kAllGen1Ready);
+    POE_CHECK(!sameLv.ok && inv.CountUncutGem({ UncutGemKind::Spirit, 4 }) == 1);
+
+    // (b) 칸의 메타 젬에 담긴 주문(Spark 레벨 1 -> 20, 요구 미달이어도 허용)
+    const auto upMetaSpell = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Skill, 20 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::MetaSocketedGem, .slotIndex = 0, .socketIndex = 0 },
+        pack, inv, kAllGen1Ready);
+    POE_CHECK(upMetaSpell.ok && slots[0].gem.socketedGems[0].level == 20 && slots[0].gem.socketedGems[0].xp == 0);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 20 }) == 1);
+
+    // 메타 젬 소켓의 보조 대상 거절
+    const auto upMetaSup = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Skill, 20 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::MetaSocketedGem, .slotIndex = 0, .socketIndex = 1 },
+        pack, inv, kAllGen1Ready);
+    POE_CHECK(!upMetaSup.ok && inv.CountUncutGem({ UncutGemKind::Skill, 20 }) == 1);
+
+    // 미가공 보조 젬으로 레벨 올리기 거절
+    const auto upWithSupUncut = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Support, 3 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::SlottedGem, .slotIndex = 0 },
+        pack, inv, kAllGen1Ready);
+    POE_CHECK(!upWithSupUncut.ok && inv.CountUncutGem({ UncutGemKind::Support, 3 }) == 1);
+
+    // (c) 가방의 추적 젬(실물을 움직이지 않고 장부 레벨만 변경: removePlain/addPlain/addTracked 호출 0)
+    const int rmBefore = inv.removePlainCalls;
+    const int addPlainBefore = inv.addPlainCalls;
+    const int addTrackedBefore = inv.addTrackedCalls;
+    const auto upTracked = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Skill, 8 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::TrackedBagGem, .itemKey = *engLv5.trackedKey },
+        pack, inv);
+    POE_CHECK(upTracked.ok && upTracked.resultingLevel == 8);
+    POE_CHECK(inv.removePlainCalls == rmBefore && inv.addPlainCalls == addPlainBefore && inv.addTrackedCalls == addTrackedBefore);
+    POE_CHECK(inv.FindTrackedGem(*engLv5.trackedKey)->level == 8);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 8 }) == 2);
+
+    // (d) 가방의 레벨 1 데이터 없는 젬 더미(3개 중 1개만 추적 젬으로, 나머지 2개는 그대로)
+    const auto upPlain = UncutGems::LevelUp(
+        slots, nextId, { UncutGemKind::Skill, 8 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Spark" },
+        pack, inv);
+    POE_CHECK(upPlain.ok && upPlain.createdTracked && upPlain.trackedKey.has_value() && upPlain.resultingLevel == 8);
+    POE_CHECK(inv.CountPlainGem("gem.Spark") == 2);
+    const auto upgradedPlain = inv.FindTrackedGem(*upPlain.trackedKey);
+    POE_CHECK(upgradedPlain && upgradedPlain->gemId == "gem.Spark" && upgradedPlain->level == 8 && upgradedPlain->socketCount == 2);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 8 }) == 1);
+
+    // 대상 없음 거절(빈 칸, 존재하지 않는 키, 가방에 없는 일반 젬)
+    POE_CHECK(!UncutGems::LevelUp(slots, nextId, { UncutGemKind::Skill, 8 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::SlottedGem, .slotIndex = 5 }, pack, inv).ok);
+    POE_CHECK(!UncutGems::LevelUp(slots, nextId, { UncutGemKind::Skill, 8 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::TrackedBagGem, .itemKey = InventoryItemKey{ 0x14, 0xFFFF } }, pack, inv).ok);
+    POE_CHECK(!UncutGems::LevelUp(slots, nextId, { UncutGemKind::Skill, 8 },
+        GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Fireball" }, pack, inv, kAllGen1Ready).ok);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 8 }) == 1);
+}
+
+POE_TEST("P4b-1 UncutGems fault injection guarantees zero duplication and records rollback diagnostics")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 500;
+
+    // 1. 미가공 젬이 줄지 않음(RemoveUncutGem 실패) -> 아무것도 안 바뀜
+    {
+        FaultInjectableUncutAdapter inv;
+        inv.uncutCounts["uncut.Skill5"] = 2;
+        inv.plainGemCounts["gem.Spark"] = 1;
+        inv.failRemoveUncut = true;
+
+        const auto eng = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+        POE_CHECK(!eng.ok && !eng.diagnostics.rollbackAttempted);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+        POE_CHECK(inv.CountGemForm("gem.Spark") == 1 && inv.trackedByUid.empty());
+
+        slots[0].occupied = true;
+        slots[0].gem = GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 2 };
+        const auto up = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::SlottedGem, .slotIndex = 0 },
+            pack, inv);
+        POE_CHECK(!up.ok && slots[0].gem.level == 1 && inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+    }
+
+    // 2. 넣기 실패(수량 불변) -> 꺼낸 것과 미가공 젬 모두 되돌려짐(복제 0)
+    {
+        FaultInjectableUncutAdapter inv;
+        inv.uncutCounts["uncut.Skill5"] = 2;
+        inv.plainGemCounts["gem.Spark"] = 3;
+        inv.failAddTrackedNoItem = true;
+
+        // 새기기 넣기 실패 -> 미가공 젬 환급
+        const auto eng = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+        POE_CHECK(!eng.ok && eng.diagnostics.rollbackAttempted && !eng.diagnostics.rollbackFailed && eng.diagnostics.uncutRefunded);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+        POE_CHECK(inv.CountGemForm("gem.Spark") == 3 && inv.trackedByUid.empty());
+
+        // 가방 레벨 1 올리기 넣기 실패 -> 꺼낸 레벨 1 젬 + 미가공 젬 모두 환급
+        const auto up = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Spark" },
+            pack, inv);
+        POE_CHECK(!up.ok && up.diagnostics.rollbackAttempted && !up.diagnostics.rollbackFailed && up.diagnostics.uncutRefunded);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+        POE_CHECK(inv.CountPlainGem("gem.Spark") == 3 && inv.CountGemForm("gem.Spark") == 3 && inv.trackedByUid.empty());
+    }
+
+    // 3. 수량은 늘었는데 장부 번호 없음 -> 넣은 실물 다시 꺼내 감소 확인 뒤 미가공 젬 돌려줌(복제 0)
+    {
+        FaultInjectableUncutAdapter inv;
+        inv.uncutCounts["uncut.Skill5"] = 2;
+        inv.plainGemCounts["gem.Spark"] = 2;
+        inv.failAddTrackedMissingLedger = true;
+
+        const auto eng = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+        POE_CHECK(!eng.ok && eng.diagnostics.rollbackAttempted && !eng.diagnostics.rollbackFailed && eng.diagnostics.uncutRefunded);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+        POE_CHECK(inv.CountGemForm("gem.Spark") == 2 && inv.CountPlainGem("gem.Spark") == 2 && inv.trackedByUid.empty());
+
+        const auto up = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Spark" },
+            pack, inv);
+        POE_CHECK(!up.ok && up.diagnostics.rollbackAttempted && !up.diagnostics.rollbackFailed && up.diagnostics.uncutRefunded);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
+        POE_CHECK(inv.CountGemForm("gem.Spark") == 2 && inv.CountPlainGem("gem.Spark") == 2 && inv.trackedByUid.empty());
+    }
+
+    // 4. 수량은 늘었는데 번호 없음 + 다시 꺼내기 실패 -> 미가공 젬을 돌려주지 않음(복제보다 레벨 손실!)
+    {
+        FaultInjectableUncutAdapter inv;
+        inv.uncutCounts["uncut.Skill5"] = 2;
+        inv.plainGemCounts["gem.Spark"] = 1;
+        inv.failAddTrackedMissingLedger = true;
+        inv.failRemovePlain = true;
+
+        const auto eng = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+        POE_CHECK(!eng.ok && eng.diagnostics.rollbackAttempted && eng.diagnostics.rollbackFailed && !eng.diagnostics.uncutRefunded);
+        POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 1);  // 미가공 젬 소모 유지(복제 방지)
+        POE_CHECK(inv.CountGemForm("gem.Spark") == 2 && inv.trackedByUid.empty());
+        POE_CHECK(!eng.diagnostics.detail.empty());
+        POE_CHECK(eng.diagnostics.detail.find("uncut.Skill5") != std::string::npos);
+        POE_CHECK(eng.diagnostics.detail.find("gem.Spark") != std::string::npos);
+
+        // PlainBagGem: 첫 번째 RemovePlainGem(대상 꺼내기)은 성공, 두 번째 RemovePlainGem(번호 없는 실물 회수)은 실패
+        FaultInjectableUncutAdapter inv2;
+        inv2.uncutCounts["uncut.Skill5"] = 2;
+        inv2.plainGemCounts["gem.Spark"] = 2;
+        inv2.failAddTrackedMissingLedger = true;
+        inv2.failRemovePlainOnCall = 2;
+
+        const auto up = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Spark" },
+            pack, inv2);
+        POE_CHECK(!up.ok && up.diagnostics.rollbackAttempted && up.diagnostics.rollbackFailed && !up.diagnostics.uncutRefunded);
+        POE_CHECK(inv2.CountUncutGem({ UncutGemKind::Skill, 5 }) == 1);  // 미가공 젬 미환급(복제 방지)
+        POE_CHECK(inv2.CountGemForm("gem.Spark") == 2 && inv2.trackedByUid.empty());
+        POE_CHECK(up.diagnostics.detail.find("uncut.Skill5") != std::string::npos);
+        POE_CHECK(up.diagnostics.detail.find("gem.Spark") != std::string::npos);
+    }
+
+    // 5. 되돌리기 자체 실패 -> 진단에 폼별 수량 기록
+    {
+        FaultInjectableUncutAdapter inv;
+        inv.uncutCounts["uncut.Skill5"] = 2;
+        inv.plainGemCounts["gem.Spark"] = 2;
+        inv.failAddTrackedNoItem = true;
+        inv.failAddUncut = true;
+
+        const auto eng = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 5 }, "gem.Spark", pack, inv);
+        POE_CHECK(!eng.ok && eng.diagnostics.rollbackAttempted && eng.diagnostics.rollbackFailed && !eng.diagnostics.uncutRefunded);
+        POE_CHECK(eng.diagnostics.uncutBefore == 2 && eng.diagnostics.uncutAfter == 1);
+        POE_CHECK(eng.diagnostics.targetFormBefore == 2 && eng.diagnostics.targetFormAfter == 2);
+        POE_CHECK(eng.diagnostics.detail.find("uncut.Skill5") != std::string::npos);
+        POE_CHECK(eng.diagnostics.detail.find("gem.Spark") != std::string::npos);
+
+        // PlainBagGem: 넣기 실패 + 레벨 1 젬 복구도 실패
+        inv.failAddPlain = true;
+        const auto up = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::PlainBagGem, .gemId = "gem.Spark" },
+            pack, inv);
+        POE_CHECK(!up.ok && up.diagnostics.rollbackAttempted && up.diagnostics.rollbackFailed && !up.diagnostics.uncutRefunded);
+        POE_CHECK(up.diagnostics.uncutBefore == 1 && up.diagnostics.uncutAfter == 0);
+        POE_CHECK(up.diagnostics.targetFormBefore == 2 && up.diagnostics.targetFormAfter == 1);
+        POE_CHECK(up.diagnostics.detail.find("uncut.Skill5") != std::string::npos);
+        POE_CHECK(up.diagnostics.detail.find("gem.Spark") != std::string::npos);
+
+        // TrackedBagGem: 장부 갱신 실패 + 미가공 젬 환급 실패
+        FaultInjectableUncutAdapter inv3;
+        inv3.uncutCounts["uncut.Skill5"] = 1;
+        inv3.trackedByUid[0x6001] = GemInstance{ .instanceId = 99, .gemId = "gem.Spark", .level = 2, .socketCount = 2 };
+        inv3.failSetTrackedLevel = true;
+        inv3.failAddUncut = true;
+        const auto upTrackedFail = UncutGems::LevelUp(
+            slots, nextId, { UncutGemKind::Skill, 5 },
+            GemUpgradeTarget{ .kind = GemUpgradeTargetKind::TrackedBagGem, .itemKey = InventoryItemKey{ 0x14, 0x6001 } },
+            pack, inv3);
+        POE_CHECK(!upTrackedFail.ok && upTrackedFail.diagnostics.rollbackAttempted && upTrackedFail.diagnostics.rollbackFailed);
+        POE_CHECK(inv3.trackedByUid[0x6001].level == 2);
+        POE_CHECK(upTrackedFail.diagnostics.detail.find("uncut.Skill5") != std::string::npos);
+    }
+}
+
+POE_TEST("P4b-1 independent kGen1StarterExpectations matches production GemForms::ReadyStarterContent(1)")
+{
+    // 실제 독립 기대표와 생산 표 대조: ready가 늘었는데 kGen1StarterExpectations를 고치지 않으면 실패한다.
+    const auto actualCheck = VerifyGen1StarterExpectationsMatch(
+        kGen1StarterExpectations, GemForms::ReadyStarterContent(1));
+    POE_CHECK(actualCheck.ok);
+
+    // 음성 대조: 생산 표에 ready 젬이 하나 늘었는데 기대표는 그대로일 때 실패
+    const std::array<GemForms::StarterContentItem, 3> expandedReady{{
+        { "gem.Spark", 0x000880u },
+        { "gem.Archmage", 0x0008CAu },
+        { "gem.Fireball", 0x00087Du }
+    }};
+    const auto mismatchCount = VerifyGen1StarterExpectationsMatch(kGen1StarterExpectations, expandedReady);
+    POE_CHECK(!mismatchCount.ok && !mismatchCount.detail.empty());
+
+    // 음성 대조: 폼 ID가 다를 때 실패
+    const std::array<GemForms::StarterContentItem, 1> wrongForm{{
+        { "gem.Spark", 0x000999u }
+    }};
+    const auto mismatchForm = VerifyGen1StarterExpectationsMatch(kGen1StarterExpectations, wrongForm);
+    POE_CHECK(!mismatchForm.ok && !mismatchForm.detail.empty());
+}
+
+POE_TEST("P4b-1 UncutFormTables matches AllUncutGemSpecs one-to-one, round-trips lookups, and stays disjoint from GemForms")
+{
+    const auto& specs = AllUncutGemSpecs();
+    const auto& forms = UncutForms::kForms;
+    POE_CHECK(forms.size() == specs.size());
+
+    std::set<std::uint32_t> gemFormIds;
+    for (const auto& gem : GemForms::kPhysicalForms) {
+        gemFormIds.insert(gem.localFormId);
+    }
+
+    std::set<std::uint32_t> seenFormIds;
+    std::set<std::pair<UncutGemKind, std::uint8_t>> seenSpecs;
+    std::uint32_t prevFormId = 0;
+    for (const auto& row : forms) {
+        POE_CHECK(row.localFormId > prevFormId);
+        prevFormId = row.localFormId;
+        POE_CHECK(seenFormIds.insert(row.localFormId).second);
+        POE_CHECK(!gemFormIds.contains(row.localFormId));
+        POE_CHECK(GemForms::FindPhysical(row.localFormId) == nullptr);
+
+        const auto parsed = ParseUncutContentId(row.contentId);
+        POE_CHECK(parsed.has_value());
+        if (!parsed) {
+            continue;
+        }
+        POE_CHECK(FormatUncutContentId(*parsed) == row.contentId);
+        POE_CHECK(seenSpecs.insert({ parsed->kind, parsed->level }).second);
+
+        const auto lookedUpFormId = UncutGemLocalFormId(*parsed);
+        POE_CHECK(lookedUpFormId.has_value() && *lookedUpFormId == row.localFormId);
+        const auto lookedUpSpec = UncutGemSpecFromLocalFormId(row.localFormId);
+        POE_CHECK(lookedUpSpec.has_value() && *lookedUpSpec == *parsed);
+    }
+    POE_CHECK(seenFormIds.size() == specs.size());
+    POE_CHECK(seenSpecs.size() == specs.size());
+
+    for (const auto& spec : specs) {
+        POE_CHECK(seenSpecs.contains({ spec.kind, spec.level }));
+        const auto formId = UncutGemLocalFormId(spec);
+        POE_CHECK(formId.has_value());
+        if (formId) {
+            const auto roundTrip = UncutGemSpecFromLocalFormId(*formId);
+            POE_CHECK(roundTrip.has_value() && *roundTrip == spec);
+        }
+    }
+
+    for (const UncutGemSpec invalidSpec : {
+             UncutGemSpec{ UncutGemKind::Skill, 0 },
+             UncutGemSpec{ UncutGemKind::Skill, 21 },
+             UncutGemSpec{ UncutGemKind::Support, 0 },
+             UncutGemSpec{ UncutGemKind::Support, 6 },
+             UncutGemSpec{ UncutGemKind::Spirit, 0 },
+             UncutGemSpec{ UncutGemKind::Spirit, 3 },
+             UncutGemSpec{ UncutGemKind::Spirit, 21 },
+         }) {
+        POE_CHECK(!UncutGemLocalFormId(invalidSpec).has_value());
+    }
+
+    for (const std::uint32_t nonUncutFormId : { 0u, 0x000880u, 0x0008E2u, 0x00090Du }) {
+        POE_CHECK(!UncutGemSpecFromLocalFormId(nonUncutFormId).has_value());
+    }
+}

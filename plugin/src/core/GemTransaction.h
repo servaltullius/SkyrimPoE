@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DataPack.h"
+#include "core/GemForms.h"
 #include "core/Types.h"
 
 #include <array>
@@ -9,14 +10,25 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace SkyrimPoE::Core
 {
+    // 단위 시험 등에서 준비 여부(ready) 정책을 주입할 때 쓰는 선택적 판별 함수(비어 있으면 GemForms::ClassifyUse 그대로 사용).
+    using GemReadyCheck = std::function<bool(std::string_view)>;
+
     // GemTransaction이 엔진/모의 인벤토리와 통신하기 위한 추상 인터페이스(단위 테스트 가능)
     class IGemInventoryAdapter
     {
     public:
         virtual ~IGemInventoryAdapter() = default;
+
+        // 추적 중인 젬(key.IsValid())을 실물에서 꺼내기 전에 장부에서 조회한다(읽기 전용).
+        // 기본 구현은 std::nullopt(추적 조회 미지원/미존재)를 반환한다.
+        [[nodiscard]] virtual std::optional<GemInstance> PeekTrackedGem(const InventoryItemKey& /*key*/) const
+        {
+            return std::nullopt;
+        }
 
         // 추적 중인 데이터 젬(key.IsValid()) 또는 순정 젬(fallbackGemId) 1개를 인벤토리에서 제거하고 인스턴스를 돌려준다.
         virtual std::optional<GemInstance> TakeGem(
@@ -36,12 +48,60 @@ namespace SkyrimPoE::Core
         std::optional<InventoryItemKey> returnedKey;
     };
 
-    // 결정 59, 105~108, 131, 132, 137(마), 145:
+    // 세대 1 메타 젬 한 묶음 소켓(결정 269) 안의 보조 젬 적용 대상 판정 결과
+    struct MetaSocketSupportStatus
+    {
+        bool appliesToMeta = false;
+        std::vector<std::size_t> appliedSpellSocketIndices;
+        bool hasTarget = false;
+        std::string statusReason;  // hasTarget ? "" : "적용 대상 없음"
+    };
+
+    // 결정 59, 105~108, 131, 132, 137(마), 145, 269~271:
     // 주 갱신 한 틱 안에서 확인 → 인벤토리 제거/반환 → 슬롯 갱신 → 실패 시 롤백을 원자적으로 수행한다.
     class GemTransaction
     {
     public:
-        // 메인 스킬 칸(0..8)에 젬 장착(2단계: Cyclone 또는 Trigger 젬 허용; 이미 차 있으면 기존 젬 반환)
+        // 결정 270: 세대 1 새 젬은 2칸, 세대 0은 INI StarterSockets 유지.
+        [[nodiscard]] static constexpr std::uint8_t DefaultStarterSockets(
+            std::uint32_t generation, std::uint8_t legacyStarterSockets = 3) noexcept
+        {
+            return GemForms::DefaultStarterSockets(generation, legacyStarterSockets);
+        }
+
+        // 세대 0은 오라·전령 소켓 0칸, 세대 1은 모든 메인 장착 젬(오라·전령 포함)이 소켓을 가진다(결정 270).
+        [[nodiscard]] static constexpr bool SupportsSubSockets(
+            GemKind kind, std::uint32_t generation = 0) noexcept
+        {
+            if (IsAttackGemKind(kind) ||
+                kind == GemKind::Trigger ||
+                kind == GemKind::Spell ||
+                kind == GemKind::Guard) {
+                return true;
+            }
+            if (generation >= 1 && (kind == GemKind::Aura || kind == GemKind::Herald)) {
+                return true;
+            }
+            return false;
+        }
+
+        // 세대 1 메타 젬의 숨은 보조 효과(additionalEffects 중 isSupport == true)를 찾는다.
+        [[nodiscard]] static const AdditionalSkillEffectDefinition* FindMetaHiddenSupport(
+            const SkillEffectDefinition& metaDef) noexcept;
+
+        // 세대 1 메타 젬 소켓에 candidateDef(주문 젬)를 담을 수 있는지 숨은 보조의 require/exclude로 판정한다.
+        [[nodiscard]] static bool CanMetaSocketSpell(
+            const SkillEffectDefinition& metaDef,
+            const SkillEffectDefinition& candidateDef) noexcept;
+
+        // 세대 1 메타 젬 안의 supportSocketIndex 소켓(보조 젬)이 메타 젬 자신 또는 담긴 주문에 적용되는지 판정한다.
+        [[nodiscard]] static MetaSocketSupportStatus EvaluateMetaSocketSupport(
+            const GemInstance& metaGem,
+            std::size_t supportSocketIndex,
+            const DataPack& pack,
+            std::uint32_t generation = 1);
+
+        // 메인 스킬 칸(0..8)에 젬 장착(이미 차 있으면 기존 젬 반환)
         static GemTransactionResult EquipSkillGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint64_t& nextInstanceId,
@@ -51,7 +111,8 @@ namespace SkyrimPoE::Core
             std::uint8_t defaultSockets,
             const DataPack& pack,
             IGemInventoryAdapter& inventory,
-            std::uint32_t generation = 0);
+            std::uint32_t generation = 0,
+            const GemReadyCheck& readyOverride = {});
 
         // 메인 스킬 칸(0..8)의 젬 탈착(보조 젬·발동 안 주문/보조 함께 보관해 인벤토리로 반환)
         static GemTransactionResult UnequipSkillGem(
@@ -64,8 +125,8 @@ namespace SkyrimPoE::Core
             std::array<SkillSlot, kSkillSlotCount>& slots, const std::function<bool(const GemInstance&)>& returnOrDiscard);
 
         // 소켓 장착:
-        // - triggeredSpellIndex < 0: slots[slotIndex].gem 소켓에 장착(일반 스킬이면 보조, 발동 젬이면 주문)
-        // - triggeredSpellIndex >= 0: 발동 젬 안의 주문 젬(socketedGems[triggeredSpellIndex]) 소켓에 보조 젬 장착
+        // - 세대 0: triggeredSpellIndex < 0이면 루트 젬 소켓(일반 스킬=보조, 발동=주문), >= 0이면 발동 안 주문의 소켓(보조)
+        // - 세대 1: triggeredSpellIndex < 0만 허용(일반/버프/전령=보조, 메타=주문과 보조 한 묶음), >= 0은 거절(결정 269)
         static GemTransactionResult SocketSubGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint64_t& nextInstanceId,
@@ -76,17 +137,19 @@ namespace SkyrimPoE::Core
             std::uint8_t defaultSockets,
             const DataPack& pack,
             IGemInventoryAdapter& inventory,
-            std::uint32_t generation = 0);
+            std::uint32_t generation = 0,
+            const GemReadyCheck& readyOverride = {});
 
-        // 소켓 탈착: 보조 젬 또는 발동 안 주문 젬(자체 보조 포함)을 인벤토리로 반환
+        // 소켓 탈착: 보조 젬 또는 발동/메타 안 주문 젬을 인벤토리로 반환(세대 1에서 triggeredSpellIndex >= 0은 거절)
         static GemTransactionResult UnsocketSubGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint8_t slotIndex,
             std::int32_t triggeredSpellIndex,
             std::size_t socketIndex,
-            IGemInventoryAdapter& inventory);
+            IGemInventoryAdapter& inventory,
+            std::uint32_t generation = 0);
 
-        // 발동 젬의 연결 공격 칸 변경(결정 100, 131: 공격 1칸당 발동 젬 최대 1개; attackSlotIndex < 0이면 해제)
+        // 발동 젬의 연결 공격 칸 변경(세대 0 전용, 결정 100·131; 세대 1에서는 항상 거절, 결정 269·274)
         static GemTransactionResult LinkTriggerAttack(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint8_t triggerSlotIndex,

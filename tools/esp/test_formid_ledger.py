@@ -175,14 +175,33 @@ class TestFormIdLedger(unittest.TestCase):
         spec = next(row for row in self.records if row["editorid"] == editor_id)
         next(op for op in spec["ops"] if op["field_path"] == "Name")["value"] = name
 
+    def add_uncut_forms(self, start_form_id: int = 0x910) -> None:
+        kind_names = {"Skill": "스킬", "Support": "보조", "Spirit": "정신력"}
+        for offset, content_id in enumerate(formid_ledger.EXPECTED_UNCUT_CONTENT_IDS):
+            suffix = content_id.split(".", 1)[1]
+            editor_id = f"{formid_ledger.UNCUT_EDITOR_PREFIX}{suffix}"
+            kind = next(k for k in kind_names if suffix.startswith(k))
+            level = suffix[len(kind):]
+            name = f"미가공 {kind_names[kind]} 젬 ({level}레벨)"
+            self.add_form(
+                start_form_id + offset, editor_id, "MISC", "uncut", "MiscItem",
+                field(b"OBND", bytes(12)) + field(b"FULL", zstring(name))
+                + field(b"DATA", struct.pack("<If", 25, 0.1)),
+                content_id=content_id,
+            )
+            spec = next(row for row in self.records if row["editorid"] == editor_id)
+            spec["ops"] = [{"field_path": "Name", "value": name}]
+            self.entry(start_form_id + offset).update(firstPlan="keep", decidedIn="결정 268·231")
+
     def promote_to_generation_one(self) -> None:
-        """G1 전 고정값을 세대 1 규칙에 맞게 올린다: 지도·공물 ID(결정 253), 유지 젬 이름(5.1)."""
+        """G1 전 고정값을 세대 1 규칙에 맞게 올린다: 지도·공물 ID(결정 253), 유지 젬 이름(5.1), 미가공 젬 42폼(결정 268)."""
         self.ledger["contentGeneration"] = 1
         for entry in self.ledger["entries"]:
             if entry["category"] in ("map", "tribute"):
                 entry["contentId"] = entry["legacyKey"].replace(":", ".")
         self.rename_form(0x816, "스킬 젬: 얼음 폭발")
         self.rename_form(0x883, "보조 젬: 갈래")
+        self.add_uncut_forms()
 
     def retire_gem(self, *, update_name: bool = True) -> None:
         self.entry(RETIRED_FORM_ID).update(status="retired", retiredGeneration=1)
@@ -269,8 +288,8 @@ class TestFormIdLedger(unittest.TestCase):
         created = self.ledger_path.read_bytes()
         self.assertEqual(created, (formid_ledger.DEFAULT_PUBLISHED / "gen0.json").read_bytes())
         self.assertEqual(len(json.loads(created)["entries"]), 192)
-        # 226폼 + G1의 세대 GLOB(0x8E2). create는 세대 0 기준선 폼만 다시 만든다.
-        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 227)
+        # 226폼 + G1의 세대 GLOB(0x8E2) + P4b 미가공 젬 42폼(0x8E3~0x90C). create는 세대 0 기준선 폼만 다시 만든다.
+        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 269)
 
     def test_swapping_two_form_ids_in_esp_and_ledger_breaks_published_baseline(self) -> None:
         first, second = 0x802, 0x803
@@ -718,11 +737,11 @@ class TestGenerationOneLedger(unittest.TestCase):
     def test_a_later_generation_one_form_does_not_break_the_frozen_check(self) -> None:
         # 세대 1에 폼을 더해도 얼린 ESP의 기대 집합은 G1 전 장부라서 그대로다(검토 지적 1).
         esp = add_record(formid_ledger.DEFAULT_ESP.read_bytes(), game_record(
-            b"MISC", 0x8E3, field(b"EDID", zstring("SPOE_Orb_Later")) + field(b"OBND", bytes(12))
+            b"MISC", 0x90D, field(b"EDID", zstring("SPOE_Orb_Later")) + field(b"OBND", bytes(12))
             + field(b"FULL", zstring("나중 화폐")) + field(b"DATA", struct.pack("<If", 1, 0.0))))
         ledger = copy.deepcopy(self.ledger)
         ledger["entries"].append({
-            "formId": "0x0008E3", "editorId": "SPOE_Orb_Later", "type": "MISC", "category": "currency",
+            "formId": "0x00090D", "editorId": "SPOE_Orb_Later", "type": "MISC", "category": "currency",
             "contentId": "currency.Later", "legacyKey": None, "status": "active", "introducedGeneration": 1,
             "retiredGeneration": None, "firstPlan": "keep", "decidedIn": "",
         })
@@ -815,6 +834,84 @@ class TestGenerationOneLedger(unittest.TestCase):
         ledger = copy.deepcopy(self.ledger)
         next(entry for entry in ledger["entries"] if entry["editorId"] == "SPOE_Map_T1")["contentId"] = "Map T1"
         self.assert_reports(self.check_with(ledger=ledger), "장부 contentId 문법 오류: SPOE_Map_T1")
+
+    def test_uncut_category_metadata_and_42_entries(self) -> None:
+        self.assertEqual(formid_ledger.category_of("SPOE_Uncut_Skill1"), "uncut")
+        self.assertEqual(formid_ledger.CATEGORY_DEFAULT_PLAN["uncut"], ("keep", "결정 268"))
+        uncut = [entry for entry in self.ledger["entries"] if entry["category"] == "uncut"]
+        self.assertEqual(len(uncut), len(formid_ledger.EXPECTED_UNCUT_CONTENT_IDS))
+        self.assertEqual([entry["contentId"] for entry in uncut], list(formid_ledger.EXPECTED_UNCUT_CONTENT_IDS))
+        for entry in uncut:
+            with self.subTest(editor=entry["editorId"]):
+                self.assertEqual(
+                    (entry["type"], entry["legacyKey"], entry["status"], entry["introducedGeneration"]),
+                    ("MISC", None, "active", 1),
+                )
+
+    def test_rejects_invalid_uncut_content_ids(self) -> None:
+        for bad_id in (
+            None, "uncut.Skill0", "uncut.Skill01", "uncut.Skill21",
+            "uncut.Support0", "uncut.Support6", "uncut.Spirit3", "uncut.Spirit21",
+            "uncut.Other1", "gem.Spark",
+        ):
+            with self.subTest(bad_id=bad_id):
+                ledger = copy.deepcopy(self.ledger)
+                next(entry for entry in ledger["entries"] if entry["editorId"] == "SPOE_Uncut_Skill1")["contentId"] = bad_id
+                self.assert_reports(self.check_with(ledger=ledger), "uncut contentId 오류: SPOE_Uncut_Skill1")
+
+    def test_rejects_uncut_editor_id_mismatch(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        entry = next(row for row in ledger["entries"] if row["editorId"] == "SPOE_Uncut_Skill1")
+        entry["editorId"] = "SPOE_Uncut_SkillOne"
+        records = self.current_records()
+        next(row for row in records if row["editorid"] == "SPOE_Uncut_Skill1")["editorid"] = "SPOE_Uncut_SkillOne"
+
+        def rename_edid(record: bytes) -> bytes:
+            if struct.unpack_from("<I", record, 12)[0] != 0x010008E3:
+                return record
+            return edit_field(record, b"EDID", lambda _: zstring("SPOE_Uncut_SkillOne"))
+
+        problems = self.check_with(
+            ledger=ledger, records=records,
+            esp=rewrite_esp(formid_ledger.DEFAULT_ESP.read_bytes(), rename_edid),
+        )
+        self.assert_reports(problems, "uncut EditorID 불일치: SPOE_Uncut_SkillOne, 기대 SPOE_Uncut_Skill1")
+
+    def test_rejects_missing_uncut_entry(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        ledger["entries"] = [row for row in ledger["entries"] if row["contentId"] != "uncut.Spirit4"]
+        problems = self.check_with(ledger=ledger)
+        self.assert_reports(problems, "uncut 항목 누락")
+        self.assert_reports(problems, "uncut.Spirit4")
+
+    def test_rejects_duplicate_uncut_content_id(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        next(row for row in ledger["entries"] if row["editorId"] == "SPOE_Uncut_Skill2")["contentId"] = "uncut.Skill1"
+        problems = self.check_with(ledger=ledger)
+        self.assert_reports(problems, "uncut contentId 중복: uncut.Skill1")
+        self.assert_reports(problems, "uncut 항목 누락")
+        self.assert_reports(problems, "uncut.Skill2")
+
+    def test_rejects_uncut_in_legacy_range(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        next(row for row in ledger["entries"] if row["formId"] == "0x000800")["category"] = "uncut"
+        problems = self.check_with(ledger=ledger)
+        self.assert_reports(problems, "분류에 맞지 않는 범위 legacy: 0x000800")
+
+    def test_rejects_non_misc_uncut_type(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        next(row for row in ledger["entries"] if row["editorId"] == "SPOE_Uncut_Skill1")["type"] = "STAT"
+        problems = self.check_with(ledger=ledger)
+        self.assert_reports(problems, "uncut 항목 타입은 MISC여야 함: SPOE_Uncut_Skill1 'STAT'")
+
+    def test_rejects_uncut_legacy_key_and_wrong_introduced_generation(self) -> None:
+        ledger = copy.deepcopy(self.ledger)
+        entry = next(row for row in ledger["entries"] if row["editorId"] == "SPOE_Uncut_Skill1")
+        entry["legacyKey"] = "uncut:Skill1"
+        entry["introducedGeneration"] = 2
+        problems = self.check_with(ledger=ledger)
+        self.assert_reports(problems, "uncut 항목 legacyKey는 null이어야 함: SPOE_Uncut_Skill1")
+        self.assert_reports(problems, "uncut 항목 도입 세대는 1이어야 함: SPOE_Uncut_Skill1 2")
 
 
 if __name__ == "__main__":

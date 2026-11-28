@@ -57,6 +57,10 @@ add_custom_target(check_gem_tables
     COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../tools/esp/gen_gem_tables.py" --check
     VERBATIM
 )
+add_custom_target(check_uncut_tables
+    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../tools/esp/gen_uncut_tables.py" --check
+    VERBATIM
+)
 
 # 1. 엔진 비의존 순수 코어 정적 라이브러리 (DLL과 ctest가 공용)
 add_library(skyrimpoe_core STATIC
@@ -78,6 +82,7 @@ add_library(skyrimpoe_core STATIC
     src/core/SkillSystem.cpp
     src/core/KillTracker.cpp
     src/core/GemTransaction.cpp
+    src/core/UncutGems.cpp
     src/core/PassiveTreeData.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
@@ -100,7 +105,7 @@ target_include_directories(skyrimpoe_core PUBLIC src)
 target_compile_definitions(skyrimpoe_core PUBLIC NOMINMAX)
 target_compile_options(skyrimpoe_core PRIVATE /utf-8 /W4)
 target_link_libraries(skyrimpoe_core PUBLIC nlohmann_json::nlohmann_json PRIVATE bcrypt)
-add_dependencies(skyrimpoe_core check_gem_tables)
+add_dependencies(skyrimpoe_core check_gem_tables check_uncut_tables)
 
 # 2. SKSE 플러그인 DLL (CommonLibSSE-NG v16.4.0, SE+AE 겸용 틀 + AE 1.6.1170 우선)
 set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
@@ -123,6 +128,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/MainUpdateHook.cpp
         src/runtime/UniqueIdUtil.cpp
         src/runtime/GemInventory.cpp
+        src/runtime/UncutGemRuntime.cpp
         src/runtime/ItemTracker.cpp
         src/runtime/EquipmentSync.cpp
         src/runtime/CraftingRuntime.cpp
@@ -172,6 +178,7 @@ add_executable(skyrimpoe_tests
     tests/test_kill_tracker.cpp
     tests/test_gem_transaction.cpp
     tests/test_gem_generation.cpp
+    tests/test_p4b_gem_core.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp
     tests/test_passive_stats.cpp

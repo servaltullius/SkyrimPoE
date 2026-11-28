@@ -456,7 +456,9 @@ POE_TEST("Ready starter content and pending diff select only ungranted ready gen
     POE_CHECK(ReadyStarterContent(0).empty());
     POE_CHECK(ReadyStarterContent(2).empty());
     const auto ready = ReadyStarterContent(1);
-    POE_CHECK(ready.size() == 1 && ready[0].contentId == "gem.Spark" && ready[0].localFormId == 0x000880u);
+    // P4b-1(결정 281): Archmage가 ready에 더해짐(FormID 순).
+    POE_CHECK(ready.size() == 2 && ready[0].contentId == "gem.Spark" && ready[0].localFormId == 0x000880u &&
+        ready[1].contentId == "gem.Archmage" && ready[1].localFormId == 0x0008CAu);
     POE_CHECK(StarterForms(0).size() == 28 && StarterForms(1).empty());
 
     const std::array<StarterContentItem, 4> futureReady{{
@@ -614,8 +616,8 @@ POE_TEST("Cleanup step order runs GrantStarter once between ClearCosave and Fini
         POE_CHECK(clearPos != ops.called.end() && grantPos != ops.called.end() && finishPos != ops.called.end());
         POE_CHECK(clearPos < grantPos && grantPos < finishPos);
         POE_CHECK(state.starterGranted && ops.diag.RanInCleanupTick());
-        POE_CHECK(ops.diag.report.GrantedCount() == 1 && ops.diag.report.FailedCount() == 0);
-        POE_CHECK((ops.diag.recordedIds == std::vector<std::string>{ "gem.Spark" }));
+        POE_CHECK(ops.diag.report.GrantedCount() == 2 && ops.diag.report.FailedCount() == 0);
+        POE_CHECK((ops.diag.recordedIds == std::vector<std::string>{ "gem.Spark", "gem.Archmage" }));
         POE_CHECK(ops.stateStarterIds == ops.diag.recordedIds);
         // 지급 결과가 상태에 들어가지 않았거나 다른 프레임에 기록되면 증거가 성립하지 않는다.
         auto notCommitted = ops.diag;
@@ -639,7 +641,7 @@ POE_TEST("Cleanup step order runs GrantStarter once between ClearCosave and Fini
 
         POE_CHECK(CompleteCleanup(state, ops) == StepOutcome::Done && state.starterGranted);
         POE_CHECK(ops.diag.RanInCleanupTick());
-        POE_CHECK(ops.diag.report.DisabledCount() == 1 && ops.diag.report.GrantedCount() == 0);
+        POE_CHECK(ops.diag.report.DisabledCount() == 2 && ops.diag.report.GrantedCount() == 0);
         POE_CHECK(ops.diag.recordedIds.empty() && ops.stateStarterIds.empty());
     }
 
@@ -762,6 +764,13 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
             .status = enabled ? StarterGrantStatus::Granted : StarterGrantStatus::DisabledByConfig,
             .countDelta = sparkDelta,
         });
+        // P4b-1: 독립 기대표의 다른 시작 젬(Archmage)도 같은 보고에 들어간다.
+        r.entries.push_back({
+            .contentId = "gem.Archmage",
+            .localFormId = 0x8CA,
+            .status = enabled ? StarterGrantStatus::Granted : StarterGrantStatus::DisabledByConfig,
+            .countDelta = enabled ? 1 : 0,
+        });
         return r;
     };
 
@@ -779,7 +788,21 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
     base.starterReport = makeReport(true, 1);
     const auto okRes = EvaluateCleanupItemExpectation(base);
     POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 0);
-    POE_CHECK((ExpectedGen1StarterIdsForConfig(true) == std::vector<std::string>{ "gem.Spark" }));
+    POE_CHECK((ExpectedGen1StarterIdsForConfig(true) == std::vector<std::string>{ "gem.Spark", "gem.Archmage" }));
+
+    // 기대표 밖 항목, 기대표 젬의 빠짐·중복은 시작 지급 실패다.
+    {
+        auto extra = base;
+        extra.starterReport.entries.push_back({ .contentId = "gem.Fireball", .localFormId = 0x87D,
+            .status = StarterGrantStatus::Granted, .countDelta = 1 });
+        POE_CHECK(!EvaluateCleanupItemExpectation(extra).starterGrantOk);
+        auto missing = base;
+        missing.starterReport.entries.pop_back();
+        POE_CHECK(!EvaluateCleanupItemExpectation(missing).starterGrantOk);
+        auto twice = base;
+        twice.starterReport.entries.push_back(twice.starterReport.entries.back());
+        POE_CHECK(!EvaluateCleanupItemExpectation(twice).starterGrantOk);
+    }
     POE_CHECK(ExpectedGen1StarterIdsForConfig(false).empty());
 
     // 소켓 Spark 수 N은 입력 요건이 아니고 기대 증분(N + 시작 1)에 들어간다.

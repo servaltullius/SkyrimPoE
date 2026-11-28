@@ -21,6 +21,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
+#include "runtime/UncutGemRuntime.h"
 #include "runtime/UniqueIdUtil.h"
 #include "runtime/WorldDropTracker.h"
 
@@ -454,9 +455,14 @@ namespace SkyrimPoE::Runtime
         };
         bool g_reactSinkRegistered = false;
         constexpr double kScenarioASaveTimeoutSec = 25.0;
-        enum class SaveCheck : std::size_t { Content, Baseline, Write, Reload, State, Preserved };
+        enum class SaveCheck : std::size_t {
+            Content, Baseline, Write, Reload, State, Preserved, UncutGrowth, ArchmageToggle, GrowthPersisted,
+            PanelStarterTopUp
+        };
+        // S6~S8(P4b-1, 계획 7장 gemgrowth·archmage를 save에 합침): 세대 1 미가공 젬 거래, Archmage 켜기, 재로드 뒤 유지.
         constexpr std::array kSaveCheckNames{ "S0_ContentCheckPassed", "S1_LoadBaselineNormal",
-            "S2_SaveWroteGeneration", "S3_ReloadHasGeneration", "S4_StateRoundTrip", "S5_PreservedStoreEmpty" };
+            "S2_SaveWroteGeneration", "S3_ReloadHasGeneration", "S4_StateRoundTrip", "S5_PreservedStoreEmpty",
+            "S6_UncutGemGrowth", "S7_ArchmageToggle", "S8_GemGrowthPersisted", "S9_PanelStarterTopUp" };
         std::array<bool, kSaveCheckNames.size()> g_saveChecksReported{};
 
         struct SaveOnlySnapshot
@@ -467,8 +473,24 @@ namespace SkyrimPoE::Runtime
             std::map<RE::FormID, std::int32_t> bagCounts;
             std::optional<std::uint8_t> equippedSparkSlot;
             bool preparedGen1Ui = false;
+            // P4b-1: 미가공 젬 묶음 수량(콘텐츠 ID별). 저장 전후로 같아야 한다.
+            std::map<std::string, std::int32_t> uncutCounts;
         };
         SaveOnlySnapshot g_saveOnlyBefore;
+
+        // P4b-1(S6~S8): save 준비 단계에서 만든 것의 기대값. 저장 전 스냅숏(g_saveOnlyBefore)과 따로 둔다.
+        struct P4bGemExpect
+        {
+            bool ran = false;
+            std::uint8_t sparkSlot = 0;
+            std::optional<std::uint8_t> archmageSlot;
+            std::uint64_t engravedArchmageId = 0;
+            std::uint64_t leveledBagSparkId = 0;
+            std::uint8_t slotSparkLevel = 0;
+        };
+        P4bGemExpect g_p4bGems;
+        // S9(계획 7장, 결정 263): 세대 1 save에서 패널을 한 번 열어 받지 않은 ready 젬만 보충받았는지.
+        bool g_p4bPanelChecked = false;
 
         // 결정 257(A1·A5·B2·B3): save 점수 얻기와 gen1gate 처치 게이트가 공유하는 적 처치 루프 상태.
         struct HostileKillLoopState
@@ -1353,16 +1375,32 @@ namespace SkyrimPoE::Runtime
             const bool generationOk = baseline
                 ? (pack && pack->contentGeneration == 0 ? (legacyZero || valid) : matchesPackGameAndGen)
                 : matchesPackExact;
-            const bool ok = succeeded && normal && normalDecision && load.collectionComplete && generationOk;
+            // 결정 274(P4b-1 save 확장): 세대 1 기준 세이브는 CORE v3(G1) 또는 v4, 이 패키지가 쓴 재로드는 v4.
+            const bool gen1Pack = pack && pack->contentGeneration == 1;
+            const bool coreOk = !gen1Pack ||
+                (baseline ? (load.coreVersion == Core::SaveRecord::kCoreV3Version ||
+                                load.coreVersion == Core::SaveRecord::kCoreVersion)
+                          : load.coreVersion == Core::SaveRecord::kCoreVersion);
+            const bool ok = succeeded && normal && normalDecision && load.collectionComplete && generationOk && coreOk;
             CheckSave(check, ok, std::format(
                 "save='{}', kPostLoadGame={}, decision={} ({}), normalMode={} ({}), "
-                "GENR={} [{}], pack=[{}], receivedLoad={}, collectionComplete={}{}",
+                "GENR={} [{}], pack=[{}], receivedLoad={}, collectionComplete={}, CORE v{} (ok={}){}",
                 stem, succeeded, load.decision ? SaveDispositionName(load.decision->disposition) : "unavailable",
                 load.decision ? load.decision->reason : "", normal, mode->reason, recordStatus,
                 generation && !generation->value.game.empty() ? describeGeneration(generation->value) : "unavailable",
                 pack ? describeGeneration(*pack) : "unavailable", load.receivedLoad, load.collectionComplete,
+                load.coreVersion, coreOk,
                 ok && baseline ? (legacyZero ? " (GENR 없음, 정상 세대 0)" : " (유효 GENR, 정상 로드)") : ""));
             return ok;
+        }
+
+        std::map<std::string, std::int32_t> CaptureUncutCounts(RE::PlayerCharacter* player)
+        {
+            std::map<std::string, std::int32_t> counts;
+            for (const auto& stack : UncutGemRuntime::ListPlayerUncutGems(player)) {
+                counts[stack.contentId] = stack.count;
+            }
+            return counts;
         }
 
         SaveOnlySnapshot CaptureSaveOnlySnapshot(RE::PlayerCharacter* player)
@@ -1375,8 +1413,73 @@ namespace SkyrimPoE::Runtime
             });
             if (player) {
                 snapshot.bagCounts = CaptureAllGemAndCurrencyCounts(player);
+                snapshot.uncutCounts = CaptureUncutCounts(player);
             }
             return snapshot;
+        }
+
+        // S8(P4b-1): 준비 단계에서 새기고 올린 젬과 켜 둔 Archmage가 저장·재로드 뒤에도 그대로인지 본다.
+        // 세대 0 패키지에는 미가공 젬·Archmage가 없으므로 S6~S8을 해당 없음으로 보고한다.
+        void CheckSaveOnlyGemGrowthPersisted(RE::PlayerCharacter* player, bool isGen1)
+        {
+            if (!isGen1) {
+                for (const auto check : { SaveCheck::UncutGrowth, SaveCheck::ArchmageToggle, SaveCheck::GrowthPersisted,
+                         SaveCheck::PanelStarterTopUp }) {
+                    CheckSave(check, true, "세대 0 패키지: 해당 없음(세대 1 미가공 젬·Archmage).");
+                }
+                return;
+            }
+            if (!g_p4bGems.ran) {
+                CheckSave(SaveCheck::GrowthPersisted, false, "저장 전 미가공 젬 확인(S6)이 돌지 않았습니다.");
+                return;
+            }
+            std::vector<std::string> fails;
+            const auto inv = GemInventory::ListPlayerGems(player);
+            const auto trackedLevel = [&](std::uint64_t id, std::string_view gemId) -> std::optional<std::uint8_t> {
+                for (const auto& t : inv.trackedGems) {
+                    if (t.gem.instanceId == id && t.gem.gemId == gemId) {
+                        return t.gem.level;
+                    }
+                }
+                return std::nullopt;
+            };
+            const auto archmage = trackedLevel(g_p4bGems.engravedArchmageId, "gem.Archmage");
+            if (archmage != std::uint8_t{ 14 }) {
+                fails.push_back(std::format("새긴 Archmage #{} 레벨 {}", g_p4bGems.engravedArchmageId,
+                    archmage ? std::to_string(*archmage) : std::string("없음")));
+            }
+            const auto bagSpark = trackedLevel(g_p4bGems.leveledBagSparkId, "gem.Spark");
+            if (bagSpark != std::uint8_t{ 5 }) {
+                fails.push_back(std::format("가방에서 올린 Spark #{} 레벨 {}", g_p4bGems.leveledBagSparkId,
+                    bagSpark ? std::to_string(*bagSpark) : std::string("없음")));
+            }
+            const auto state = SaveLoad::GetStateCopy();
+            const auto& sparkSlot = state.slots[g_p4bGems.sparkSlot];
+            if (!sparkSlot.occupied || sparkSlot.gem.gemId != "gem.Spark" || sparkSlot.gem.level != g_p4bGems.slotSparkLevel) {
+                fails.push_back(std::format("칸 {} Spark 레벨 {}(기대 {})", g_p4bGems.sparkSlot + 1,
+                    sparkSlot.occupied ? sparkSlot.gem.level : 0, g_p4bGems.slotSparkLevel));
+            }
+            if (g_p4bGems.archmageSlot) {
+                const auto bit = static_cast<std::uint16_t>(1u << *g_p4bGems.archmageSlot);
+                // 시험이 다시 계산하지 않는다. 로드 뒤 초기화(PostLoadInit)가 맞춘 계산 결과를 그대로 본다.
+                const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                if ((state.activeAuraMask & bit) == 0 || !snap || (snap->effectiveActiveAuraMask & bit) == 0 || !snap->archmageActive) {
+                    fails.push_back(std::format("칸 {} Archmage 켜짐이 유지되지 않음(요청 {}, 유효 {}, 효과 {})",
+                        *g_p4bGems.archmageSlot + 1, (state.activeAuraMask & bit) != 0,
+                        snap && (snap->effectiveActiveAuraMask & bit) != 0, snap && snap->archmageActive));
+                }
+            } else {
+                fails.emplace_back("Archmage를 칸에 넣지 못해 켜짐 유지 확인을 못 함");
+            }
+            std::string failText;
+            for (const auto& f : fails) {
+                failText += (failText.empty() ? "" : "; ") + f;
+            }
+            CheckSave(SaveCheck::GrowthPersisted, fails.empty(), fails.empty()
+                ? std::format("재로드 뒤 유지: Archmage #{} Lv14, 가방 Spark #{} Lv5, 칸 {} Spark Lv{}, 칸 {} Archmage 켜짐.",
+                    g_p4bGems.engravedArchmageId, g_p4bGems.leveledBagSparkId, g_p4bGems.sparkSlot + 1,
+                    g_p4bGems.slotSparkLevel, g_p4bGems.archmageSlot ? *g_p4bGems.archmageSlot + 1 : 0)
+                : failText);
         }
 
         void CheckSaveOnlyRoundTrip(RE::PlayerCharacter* player)
@@ -1444,6 +1547,27 @@ namespace SkyrimPoE::Runtime
                 if (state.tree.attributeSelections.empty()) {
                     differences += (differences.empty() ? "" : ", ") + std::string("능력치 선택이 비어 있습니다");
                 }
+                // 결정 274·277: P4b-1에는 입력 배정 명령이 없으므로 배정은 모두 비어 있고 왕복해도 그대로여야 한다.
+                if (before.inputAssignments != state.inputAssignments ||
+                    std::ranges::any_of(state.inputAssignments, [](std::uint8_t v) { return v != Core::kUnassignedSkillSlot; })) {
+                    differences += (differences.empty() ? "" : ", ") + std::string("입력 배정이 비어 있지 않거나 왕복에서 달라졌습니다");
+                }
+                if (g_saveOnlyBefore.uncutCounts != after.uncutCounts) {
+                    std::set<std::string> keys;
+                    for (const auto& [id, n] : g_saveOnlyBefore.uncutCounts) keys.insert(id);
+                    for (const auto& [id, n] : after.uncutCounts) keys.insert(id);
+                    std::string uncutDiff;
+                    for (const auto& id : keys) {
+                        const auto b = g_saveOnlyBefore.uncutCounts.find(id);
+                        const auto a = after.uncutCounts.find(id);
+                        const auto nb = b != g_saveOnlyBefore.uncutCounts.end() ? b->second : 0;
+                        const auto na = a != after.uncutCounts.end() ? a->second : 0;
+                        if (nb != na) {
+                            uncutDiff += std::format(" {}={}->{}", id, nb, na);
+                        }
+                    }
+                    differences += (differences.empty() ? "" : ", ") + std::format("미가공 젬 수량 변화:[{} ]", uncutDiff);
+                }
                 if (before.starterGrantedIds != state.starterGrantedIds) {
                     differences += (differences.empty() ? "" : ", ") +
                         std::format("STRT 불일치 (before={}, after={})", before.starterGrantedIds.size(), state.starterGrantedIds.size());
@@ -1466,6 +1590,7 @@ namespace SkyrimPoE::Runtime
                     differences += (differences.empty() ? "" : ", ") + std::format("가방 젬/화폐 수량 변화:[{} ]", bagDiff);
                 }
             }
+            CheckSaveOnlyGemGrowthPersisted(player, isGen1);
             CheckSave(SaveCheck::State, differences.empty(),
                 differences.empty()
                     ? std::format("모든 상태 일치 (class='{}', nodes={}, attrs={}, STRT={}, bagForms={}).",
@@ -3716,6 +3841,343 @@ namespace SkyrimPoE::Runtime
         }
 
 
+        // 결정 268·281(계획 7장 gemgrowth·archmage를 save에 합침): 세대 1 save 준비 단계에서
+        // Archmage 켜기(S7)와 미가공 젬 거래(S6)를 실제 엔진·UI 명령 경로로 본다.
+        // 실패해도 저장·재로드는 계속해 S4·S8의 결과를 남긴다. 수량은 모두 시작할 때의 가방 수량을 기준으로 한다(계획 4.11).
+        void RunSaveOnlyP4bGemChecks(RE::PlayerCharacter* player, std::uint8_t sparkSlot)
+        {
+            g_p4bGems = {};
+            g_p4bGems.sparkSlot = sparkSlot;
+            const auto content = SaveLoad::GetContentGeneration();
+            const auto sendGemCmd = [&](json cmd) {
+                cmd["buildId"] = content ? content->buildId : std::string{};
+                cmd["uiProtocol"] = Core::UiBuildCheck::kUiProtocolVersion;
+                return UiBridge::ExecuteGemCommandForTestOnMainThread(cmd.dump());
+            };
+            const auto toggle = [&](std::uint8_t slot) {
+                return sendGemCmd(json{ { "op", "toggleAura" }, { "slot", slot } });
+            };
+            const auto rebuild = [] {
+                SaveLoad::SyncStateToStatEngine();
+                if (g_statEngine && g_dataPack && g_config) {
+                    (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                }
+                return g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            };
+            const auto joinFails = [](const std::vector<std::string>& fails) {
+                std::string text;
+                for (const auto& f : fails) {
+                    text += (text.empty() ? "" : "; ") + f;
+                }
+                return text;
+            };
+            const auto* archmageDef = g_dataPack ? g_dataPack->FindGem("gem.Archmage", 1) : nullptr;
+
+            // S7: Archmage를 칸에 두고(이미 있으면 그 칸, 없으면 시작 지급된 가방의 레벨 1을 빈 칸에)
+            // 끈 상태를 기준으로 켬 → 예약, 끔 → 해제, 다시 켬(저장까지 켜 둠). 켜기·끄기는 UI 명령(toggleAura)으로 한다.
+            {
+                std::vector<std::string> fails;
+                std::string info;
+                auto state = SaveLoad::GetStateCopy();
+                std::optional<std::uint8_t> slotIdx;
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (state.slots[i].occupied && state.slots[i].gem.gemId == "gem.Archmage") {
+                        slotIdx = static_cast<std::uint8_t>(i);
+                        break;
+                    }
+                }
+                if (!slotIdx) {
+                    const auto freeIt = std::ranges::find(state.slots, false, &Core::SkillSlot::occupied);
+                    if (freeIt != state.slots.end()) {
+                        const auto freeSlot = static_cast<std::uint8_t>(std::distance(state.slots.begin(), freeIt));
+                        const auto [equipped, equipMsg] = sendGemCmd(json{
+                            { "op", "equip" }, { "slot", freeSlot }, { "spellIdx", -1 },
+                            { "ownerFormId", 0 }, { "uniqueId", 0 }, { "gemId", "gem.Archmage" } });
+                        if (equipped) {
+                            slotIdx = freeSlot;
+                        } else {
+                            fails.push_back(std::format("시작 지급 gem.Archmage 장착 실패: {}", equipMsg));
+                        }
+                    } else {
+                        fails.emplace_back("Archmage를 넣을 빈 칸이 없습니다");
+                    }
+                }
+                if (slotIdx && SaveLoad::GetStateCopy().activeAuraMask & (1u << *slotIdx)) {
+                    // 이미 켜 둔 세이브면 끈 상태를 기준으로 삼는다.
+                    const auto [offFirst, offMsg] = toggle(*slotIdx);
+                    if (!offFirst) {
+                        fails.push_back(std::format("기준을 잡으려고 끄기 실패: {}", offMsg));
+                    }
+                }
+                const auto before = rebuild();
+                if (!archmageDef || archmageDef->statSets.empty() || !before) {
+                    fails.emplace_back("Archmage 데이터 또는 계산 스냅숏이 없습니다");
+                } else if (slotIdx && fails.empty()) {
+                    g_p4bGems.archmageSlot = slotIdx;
+                    const auto [on, onMsg] = toggle(*slotIdx);
+                    const auto afterOn = rebuild();
+                    const auto [off, offMsg] = toggle(*slotIdx);
+                    const auto afterOff = rebuild();
+                    const auto [onAgain, onAgainMsg] = toggle(*slotIdx);
+                    const auto after = rebuild();
+                    const auto slotLevel = SaveLoad::GetStateCopy().slots[*slotIdx].gem.level;
+                    if (!on || !off || !onAgain || !afterOn || !afterOff || !after) {
+                        fails.push_back(std::format("켜기·끄기 명령 실패: '{}', '{}', '{}'", onMsg, offMsg, onAgainMsg));
+                    } else {
+                        const auto& ss = archmageDef->statSets.front();
+                        const auto* ssLv = ss.GetLevel(slotLevel);
+                        const double permyriad = ssLv ? ssLv->GetStat(
+                            "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost", 0.0) : 0.0;
+                        const double per100 = ss.GetConstantStat(
+                            "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana", 0.0);
+                        const double maxMana = after->poeMaxMana;
+                        const double wantCost = std::ceil(maxMana * permyriad / 10000.0);
+                        const double wantGain = per100 * std::floor(maxMana / 100.0 + 0.0001);
+                        const auto reserve = after->slotStats[*slotIdx].spiritCost;
+                        const auto& s0 = before->slotStats[sparkSlot];
+                        const auto& s1 = after->slotStats[sparkSlot];
+                        const double avg0 = s0.baseHitDamage.TotalAverage();
+                        const double avg1 = s1.baseHitDamage.TotalAverage();
+                        if (permyriad <= 0.0 || per100 <= 0.0) {
+                            fails.emplace_back("Archmage 스탯이 팩에 없습니다");
+                        }
+                        if (reserve == 0 || afterOn->reservedSpirit != before->reservedSpirit + reserve) {
+                            fails.push_back(std::format("켜기 예약 {} -> {} (젬 예약 {})",
+                                before->reservedSpirit, afterOn->reservedSpirit, reserve));
+                        }
+                        if (afterOff->reservedSpirit != before->reservedSpirit || afterOff->archmageActive) {
+                            fails.push_back(std::format("끄기 뒤 예약 {}(처음 {}), 효과 {}",
+                                afterOff->reservedSpirit, before->reservedSpirit, afterOff->archmageActive));
+                        }
+                        if (!after->archmageActive || after->archmageAdditionalManaCostNoMult != wantCost ||
+                            after->archmageGainAsLightningPct != wantGain) {
+                            fails.push_back(std::format("효과 값 비용 {}(기대 {}), 번개 {}%(기대 {}%), 켜짐 {}",
+                                after->archmageAdditionalManaCostNoMult, wantCost, after->archmageGainAsLightningPct,
+                                wantGain, after->archmageActive));
+                        }
+                        // 최대 마나가 100 미만이면 번개 추가 획득은 0이므로 피해가 그대로여야 한다(값 자체는 단위 시험이 맡음).
+                        const bool costOk = wantCost > 0.0 ? s1.poeManaCost > s0.poeManaCost : s1.poeManaCost == s0.poeManaCost;
+                        const bool damageOk = wantGain > 0.0 ? avg1 > avg0 : std::abs(avg1 - avg0) < 1e-9;
+                        if (!s1.archmageApplied || !costOk || !damageOk) {
+                            fails.push_back(std::format("Spark 적용 {}, 비용 {:.1f} -> {:.1f}, 평균 피해 {:.2f} -> {:.2f}",
+                                s1.archmageApplied, s0.poeManaCost, s1.poeManaCost, avg0, avg1));
+                        }
+                        info = std::format("칸 {} Archmage Lv{} 예약 {} → 켬 {} / 끔 {} / 켬 {}, 최대 마나 {:.0f}, 추가 비용 {}, "
+                            "번개 {}%{}, Spark 비용 {:.1f} -> {:.1f}, 평균 피해 {:.2f} -> {:.2f}",
+                            *slotIdx + 1, slotLevel, before->reservedSpirit, afterOn->reservedSpirit,
+                            afterOff->reservedSpirit, after->reservedSpirit, maxMana,
+                            after->archmageAdditionalManaCostNoMult, after->archmageGainAsLightningPct,
+                            wantGain > 0.0 ? "" : "(최대 마나 100 미만, 피해 그대로인지 봄)",
+                            s0.poeManaCost, s1.poeManaCost, avg0, avg1);
+                    }
+                }
+                CheckSave(SaveCheck::ArchmageToggle, fails.empty(),
+                    fails.empty() ? info : joinFails(fails) + (info.empty() ? "" : " / " + info));
+            }
+
+            // S6: 미가공 젬 거래. 시험 지급 → 등급 모자람·미준비 거절과 미소모 → 새기기(추적·데이터 없음) →
+            // 레벨 올리기(가방 데이터 없는 젬, 칸) → 같은 레벨 거절. 화면 데이터에 회색 사유가 실리는지도 본다.
+            {
+                std::vector<std::string> fails;
+                const auto uncutCount = [&](std::string_view id) {
+                    const auto counts = CaptureUncutCounts(player);
+                    const auto it = counts.find(std::string(id));
+                    return it == counts.end() ? 0 : it->second;
+                };
+                const auto plainCount = [&](std::string_view gemId) {
+                    for (const auto& p : GemInventory::ListPlayerGems(player).plainStacks) {
+                        if (p.gemId == gemId) {
+                            return p.count;
+                        }
+                    }
+                    return 0;
+                };
+                const auto trackedLevels = [&](std::string_view gemId) {
+                    std::map<std::uint64_t, std::uint8_t> levels;
+                    for (const auto& t : GemInventory::ListPlayerGems(player).trackedGems) {
+                        if (t.gem.gemId == gemId) {
+                            levels[t.gem.instanceId] = t.gem.level;
+                        }
+                    }
+                    return levels;
+                };
+                const auto newTracked = [](const std::map<std::uint64_t, std::uint8_t>& before,
+                                            const std::map<std::uint64_t, std::uint8_t>& after)
+                    -> std::optional<std::pair<std::uint64_t, std::uint8_t>> {
+                    for (const auto& [id, level] : after) {
+                        if (!before.contains(id)) {
+                            return std::pair{ id, level };
+                        }
+                    }
+                    return std::nullopt;
+                };
+                const auto expect = [&](bool ok, std::string what) {
+                    if (!ok) {
+                        fails.push_back(std::move(what));
+                    }
+                };
+
+                // 칸의 Spark는 지금 레벨보다 한 단계 높은 미가공 스킬 젬으로 올린다(이미 올린 세이브로 다시 돌려도 성립).
+                const auto startState = SaveLoad::GetStateCopy();
+                const auto& startSpark = startState.slots[sparkSlot];
+                // 계획 7장: 요구 레벨은 지금 캐릭터 레벨보다 높고 능력치 요구는 채우는 가장 낮은 레벨로 올려
+                // 요구 미달 판정이 실제로 지나가게 한다. 그런 레벨이 없으면 한 단계 위로 올린다.
+                const auto pickSlotTarget = [&]() -> std::uint8_t {
+                    const auto fallback = static_cast<std::uint8_t>(
+                        std::min<std::uint32_t>(Core::kMaxUncutSkillLevel, startSpark.gem.level + 1u));
+                    const auto* sparkDef = g_dataPack ? g_dataPack->FindGem("gem.Spark", 1) : nullptr;
+                    const auto snap = rebuild();
+                    if (!sparkDef || !snap) {
+                        return fallback;
+                    }
+                    for (std::uint32_t lv = startSpark.gem.level + 1u; lv <= Core::kMaxUncutSkillLevel; ++lv) {
+                        const auto* row = sparkDef->GetLevel(static_cast<std::uint8_t>(lv));
+                        if (row && row->levelRequirement > startState.exileLevel && row->reqStr <= snap->str &&
+                            row->reqDex <= snap->dex && row->reqInt <= snap->intel) {
+                            return static_cast<std::uint8_t>(lv);
+                        }
+                    }
+                    return fallback;
+                };
+                const std::uint8_t slotTarget = pickSlotTarget();
+                const bool slotRaisable = startSpark.occupied && startSpark.gem.gemId == "gem.Spark" &&
+                    startSpark.gem.level < Core::kMaxUncutSkillLevel;
+                const auto slotUncutId = std::format("uncut.Skill{}", slotTarget);
+
+                std::map<std::string, std::int32_t> grants{
+                    { "uncut.Spirit13", 1 }, { "uncut.Spirit14", 1 }, { "uncut.Skill1", 1 }, { "uncut.Skill5", 2 } };
+                if (slotRaisable) {
+                    grants[slotUncutId] += 2;
+                }
+                for (const auto& [id, n] : grants) {
+                    const auto spec = Core::ParseUncutContentId(id);
+                    const auto given = spec ? UncutGemRuntime::GiveUncutGems(player, *spec, n) : 0;
+                    expect(given == n, std::format("{} 지급 {}개(기대 {})", id, given, n));
+                }
+
+                // 화면 데이터: Spirit 13으로는 Archmage(등급 14)가 회색이고 사유가 있다.
+                try {
+                    const auto panel = json::parse(UiBridge::BuildPanelJsonForTestOnMainThread());
+                    bool greyed = false;
+                    for (const auto& stack : panel.value("uncutGems", json::array())) {
+                        if (stack.value("contentId", std::string{}) != "uncut.Spirit13") {
+                            continue;
+                        }
+                        for (const auto& row : stack.value("engrave", json::array())) {
+                            greyed |= row.value("gemId", std::string{}) == "gem.Archmage" && !row.value("ok", true) &&
+                                !row.value("reason", std::string{}).empty();
+                        }
+                    }
+                    expect(greyed, "패널 uncutGems에 Spirit 13의 Archmage 회색·사유가 없음");
+                } catch (const std::exception& e) {
+                    fails.push_back(std::format("패널 JSON 읽기 실패: {}", e.what()));
+                }
+
+                // U1 등급 모자람: Spirit 13 → Archmage(Tier 14) 거절, 미소모.
+                {
+                    const auto before = uncutCount("uncut.Spirit13");
+                    const auto [ok, msg] = sendGemCmd(json{
+                        { "op", "uncutEngrave" }, { "uncut", "uncut.Spirit13" }, { "gemId", "gem.Archmage" } });
+                    expect(!ok && uncutCount("uncut.Spirit13") == before, std::format("U1 등급 거절 ok={} '{}'", ok, msg));
+                }
+                // U2 미준비: Skill 5 → Frost Bolt(Tier 5, 미준비) 거절, 미소모, 사유는 미준비.
+                {
+                    const auto before = uncutCount("uncut.Skill5");
+                    const auto [ok, msg] = sendGemCmd(json{
+                        { "op", "uncutEngrave" }, { "uncut", "uncut.Skill5" }, { "gemId", "gem.FrostBolt" } });
+                    expect(!ok && uncutCount("uncut.Skill5") == before && msg.find("구현") != std::string::npos,
+                        std::format("U2 미준비 거절 ok={} '{}'", ok, msg));
+                }
+                // U3 Spirit 14 → Archmage 레벨 14 추적 젬.
+                {
+                    const auto before = uncutCount("uncut.Spirit14");
+                    const auto trackedBefore = trackedLevels("gem.Archmage");
+                    const auto [ok, msg] = sendGemCmd(json{
+                        { "op", "uncutEngrave" }, { "uncut", "uncut.Spirit14" }, { "gemId", "gem.Archmage" } });
+                    const auto created = newTracked(trackedBefore, trackedLevels("gem.Archmage"));
+                    expect(ok && uncutCount("uncut.Spirit14") == before - 1 && created && created->second == 14,
+                        std::format("U3 Archmage 새기기 ok={} '{}' 새 추적 레벨={}", ok, msg,
+                            created ? std::to_string(created->second) : std::string("없음")));
+                    if (created) {
+                        g_p4bGems.engravedArchmageId = created->first;
+                    }
+                }
+                // U4 Skill 1 → 데이터 없는 Spark 하나.
+                {
+                    const auto before = plainCount("gem.Spark");
+                    const auto skillBefore = uncutCount("uncut.Skill1");
+                    const auto [ok, msg] = sendGemCmd(json{
+                        { "op", "uncutEngrave" }, { "uncut", "uncut.Skill1" }, { "gemId", "gem.Spark" } });
+                    const auto after = plainCount("gem.Spark");
+                    expect(ok && after == before + 1 && uncutCount("uncut.Skill1") == skillBefore - 1,
+                        std::format("U4 Spark 새기기 ok={} '{}' 일반 {} -> {}", ok, msg, before, after));
+                }
+                // U5 가방의 데이터 없는 Spark 하나를 Skill 5로 → 추적 젬 레벨 5, 더미 -1.
+                {
+                    const auto plainBefore = plainCount("gem.Spark");
+                    const auto skillBefore = uncutCount("uncut.Skill5");
+                    const auto trackedBefore = trackedLevels("gem.Spark");
+                    const auto [ok, msg] = sendGemCmd(json{ { "op", "uncutLevelUp" }, { "uncut", "uncut.Skill5" },
+                        { "targetKind", 3 }, { "gemId", "gem.Spark" } });
+                    const auto created = newTracked(trackedBefore, trackedLevels("gem.Spark"));
+                    const auto plainAfter = plainCount("gem.Spark");
+                    expect(ok && plainAfter == plainBefore - 1 && uncutCount("uncut.Skill5") == skillBefore - 1 &&
+                            created && created->second == 5,
+                        std::format("U5 가방 Spark 올리기 ok={} '{}' 일반 {} -> {}", ok, msg, plainBefore, plainAfter));
+                    if (created) {
+                        g_p4bGems.leveledBagSparkId = created->first;
+                    }
+                }
+                if (!slotRaisable) {
+                    fails.push_back(std::format("칸 {}의 Spark를 올릴 수 없는 상태(젬 '{}', 레벨 {})",
+                        sparkSlot + 1, startSpark.gem.gemId, startSpark.gem.level));
+                } else {
+                    // U6 칸의 Spark를 한 단계 높은 미가공 스킬 젬으로 올림. 요구 레벨을 못 채우면 계산에서 요구 미달.
+                    {
+                        const auto skillBefore = uncutCount(slotUncutId);
+                        const auto [ok, msg] = sendGemCmd(json{ { "op", "uncutLevelUp" }, { "uncut", slotUncutId },
+                            { "targetKind", 0 }, { "slot", sparkSlot }, { "instanceId", startSpark.gem.instanceId } });
+                        const auto state = SaveLoad::GetStateCopy();
+                        const auto& slot = state.slots[sparkSlot];
+                        expect(ok && slot.occupied && slot.gem.gemId == "gem.Spark" && slot.gem.level == slotTarget &&
+                                uncutCount(slotUncutId) == skillBefore - 1,
+                            std::format("U6 칸 Spark 올리기 ok={} '{}' 레벨 {}(기대 {})", ok, msg, slot.gem.level, slotTarget));
+                        g_p4bGems.slotSparkLevel = slotTarget;
+                        const auto* sparkDef = g_dataPack ? g_dataPack->FindGem("gem.Spark", 1) : nullptr;
+                        const auto* lv = sparkDef ? sparkDef->GetLevel(slotTarget) : nullptr;
+                        const auto snap = rebuild();
+                        if (lv && snap && state.exileLevel < lv->levelRequirement) {
+                            expect(!snap->slotStats[sparkSlot].requirementMet,
+                                std::format("U6 요구 레벨 {} 미달(캐릭터 {})인데 요구 충족으로 계산됨",
+                                    lv->levelRequirement, state.exileLevel));
+                        } else {
+                            LogInfo(std::format("U6 요구 미달 확인 건너뜀: 캐릭터 레벨 {}이 Spark 레벨 {}의 요구 {} 이상.",
+                                state.exileLevel, slotTarget, lv ? lv->levelRequirement : 0));
+                        }
+                    }
+                    // U7 같은 레벨: 같은 미가공 스킬 젬으로 다시 올리면 거절, 미소모.
+                    {
+                        const auto skillBefore = uncutCount(slotUncutId);
+                        const auto state = SaveLoad::GetStateCopy();
+                        const auto [ok, msg] = sendGemCmd(json{ { "op", "uncutLevelUp" }, { "uncut", slotUncutId },
+                            { "targetKind", 0 }, { "slot", sparkSlot }, { "instanceId", state.slots[sparkSlot].gem.instanceId } });
+                        expect(!ok && uncutCount(slotUncutId) == skillBefore,
+                            std::format("U7 같은 레벨 거절 ok={} '{}'", ok, msg));
+                    }
+                }
+
+                std::string remaining;
+                for (const auto& [id, n] : CaptureUncutCounts(player)) {
+                    remaining += std::format(" {}={}", id, n);
+                }
+                g_p4bGems.ran = true;
+                CheckSave(SaveCheck::UncutGrowth, fails.empty(),
+                    std::format("{} 남은 미가공 젬:[{} ], 새긴 Archmage #{}, 올린 가방 Spark #{}, 칸 Spark 목표 Lv{}",
+                        fails.empty() ? std::string("거래 7단계 통과.") : joinFails(fails), remaining,
+                        g_p4bGems.engravedArchmageId, g_p4bGems.leveledBagSparkId, slotTarget));
+            }
+        }
+
         void CloseDialogueWhileAwaitingSave(RE::UI* ui);
 
         void NextGems(GemsStep step)
@@ -4834,7 +5296,7 @@ namespace SkyrimPoE::Runtime
             case Step::Prepare: {
                 const auto pack = SaveLoad::GetContentGeneration();
                 const bool isGen1 = pack && IsGen1Target(*pack) && ModState::AllowsGameplay();
-                // A10: newgame의 N2·N4 기대는 고정 {"gem.Spark"}이므로 GiveStarterGems가 꺼져 있으면 N1 전에 입력 조건 실패.
+                // A10: newgame의 N2·N4 기대는 독립 기대표 전체이므로 GiveStarterGems가 꺼져 있으면 N1 전에 입력 조건 실패.
                 if (!g_config || !g_config->giveStarterGems) {
                     CheckNewGame(CheckId::NewGameReceived, false, "입력 조건: GiveStarterGems가 꺼져 있음.");
                     fail("입력 조건: GiveStarterGems가 꺼져 있음");
@@ -4960,15 +5422,20 @@ namespace SkyrimPoE::Runtime
                 if (!g_newGame.panelOpened) {
                     if (!g_newGame.preOpenChecked) {
                         const auto pre = SaveLoad::GetStateCopy();
-                        auto* sparkForm = FormIds::Lookup<RE::TESObjectMISC>(0x880);
-                        const auto sparkBefore = (player && sparkForm) ? player->GetItemCount(sparkForm) : -1;
+                        // 기대표의 모든 시작 젬(P4b-1: Spark·Archmage)이 열기 전에는 0개여야 한다.
+                        std::int32_t starterBefore = 0;
+                        for (const auto& [formId, count] : ExpectedGen1StarterByRuntimeForm(true)) {
+                            (void)count;
+                            auto* form = RE::TESForm::LookupByID<RE::TESObjectMISC>(formId);
+                            starterBefore += (player && form) ? player->GetItemCount(form) : 1;
+                        }
                         const bool pending = SaveLoad::IsStarterGrantPendingForPanel();
                         const auto postInit = SaveLoad::GetLastPostLoadInitDiagnostics();
-                        g_newGame.preOpenOk = sparkBefore == 0 && pre.starterGrantedIds.empty() && pending &&
+                        g_newGame.preOpenOk = starterBefore == 0 && pre.starterGrantedIds.empty() && pending &&
                             postInit.isNewGame && postInit.starterDeferredToPanel && postInit.starterGrantedCount == 0;
                         g_newGame.preOpenDetail = std::format(
-                            "패널 열기 전: Spark={}, STRT={}개, 지급대기={}, 초기화(isNewGame={}, deferred={}, granted={})",
-                            sparkBefore, pre.starterGrantedIds.size(), pending,
+                            "패널 열기 전: 시작 젬 실물={}, STRT={}개, 지급대기={}, 초기화(isNewGame={}, deferred={}, granted={})",
+                            starterBefore, pre.starterGrantedIds.size(), pending,
                             postInit.isNewGame, postInit.starterDeferredToPanel, postInit.starterGrantedCount);
                         g_newGame.preOpenChecked = true;
                         LogInfo(g_newGame.preOpenDetail);
@@ -4988,7 +5455,7 @@ namespace SkyrimPoE::Runtime
                     break;
                 }
                 const auto state = SaveLoad::GetStateCopy();
-                // A10: newgame 기대값은 고정 {"gem.Spark"}.
+                // A10: newgame 기대값은 독립 기대표 전체(P4b-1: Spark·Archmage).
                 const auto expectedIds = Core::ExpectedGen1StarterIdsForConfig(true);
                 if (state.starterGrantedIds != expectedIds && elapsed < 5.0) {
                     break;
@@ -5013,7 +5480,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 CheckNewGame(CheckId::StarterGems,
-                    g_newGame.preOpenOk && g_newGame.panelGranted == 1 &&
+                    g_newGame.preOpenOk && g_newGame.panelGranted == expectedIds.size() &&
                         gemDiffs.empty() && gemFormsChecked == Core::GemForms::kPhysicalForms.size(),
                     std::format("{}; 패널 열어 지급={}, 확인 젬 폼={}/{}, 불일치=[{} ].",
                         g_newGame.preOpenDetail, g_newGame.panelGranted,
@@ -5038,7 +5505,7 @@ namespace SkyrimPoE::Runtime
                     std::format("확인 화폐 폼={}/{}, 0이 아닌 화폐=[{} ].",
                         currencyFormsChecked, FormIds::kCurrencyOrbForms.size(), currencyDiffs));
 
-                // N4: STRT 기록이 고정 {"gem.Spark"}와 일치.
+                // N4: STRT 기록이 독립 기대표(지급 순서)와 일치.
                 const bool strtOk = state.starterGrantedIds == expectedIds;
                 CheckNewGame(CheckId::StarterRecord, strtOk, std::format(
                     "STRT일치={} (실제 {}개, 기대 {}개).",
@@ -9111,6 +9578,8 @@ namespace SkyrimPoE::Runtime
         g_preserve = {};
         g_gen1Gate = {};
         g_saveEarn = {};
+        g_p4bGems = {};
+        g_p4bPanelChecked = false;
         g_session = {};
         {
             // F7: 예상 밖 로드·저장 플래그는 프로세스 시작 시 false이며 이후 재설정으로 지우지 않는다.
@@ -9600,6 +10069,42 @@ namespace SkyrimPoE::Runtime
                 const auto pack = SaveLoad::GetContentGeneration();
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 if (pack && pack->contentGeneration == 1) {
+                    // 계획 7장(결정 263): 일반 로드의 시작 젬 보충은 패널을 처음 열 때다. DOM 준비를 기다려 한 번 열고 닫는다.
+                    // 기대 지급은 "ready 기대표 − 로드 때 STRT"이고, 뒤 S7이 이때 받은 Archmage를 쓴다.
+                    if (!g_p4bPanelChecked) {
+                        const auto strtBefore = SaveLoad::GetStateCopy().starterGrantedIds;
+                        const auto seqBefore = SaveLoad::GetLastPanelStarterGrantDiagnostics().sequence;
+                        if (UiBridge::IsDomReady() && UiBridge::TryOpenPanelOnMainThread("skills")) {
+                            const auto diag = SaveLoad::GetLastPanelStarterGrantDiagnostics();
+                            UiBridge::ClosePanelOnMainThread();
+                            const auto strtAfter = SaveLoad::GetStateCopy().starterGrantedIds;
+                            // GiveStarterGems가 꺼져 있으면 기대 ID는 비어 있고 기존 STRT는 그대로다(결정 258).
+                            auto expectedAfter = strtBefore;
+                            for (const auto& id : ExpectedGen1StarterIds()) {
+                                if (std::ranges::find(strtBefore, id) == strtBefore.end()) {
+                                    expectedAfter.push_back(id);
+                                }
+                            }
+                            const auto expectedNew = expectedAfter.size() - strtBefore.size();
+                            const bool ran = diag.sequence > seqBefore;
+                            const auto granted = ran ? diag.grantedCount : 0;
+                            // 지급은 생산 표 순서로 덧붙으므로 순서가 아니라 ID 집합과 개수로 비교한다.
+                            const std::set<std::string> afterSet(strtAfter.begin(), strtAfter.end());
+                            const std::set<std::string> expectedSet(expectedAfter.begin(), expectedAfter.end());
+                            const bool topUpOk = granted == expectedNew && (expectedNew == 0 || ran) &&
+                                strtAfter.size() == expectedAfter.size() && afterSet == expectedSet;
+                            CheckSave(SaveCheck::PanelStarterTopUp, topUpOk, std::format(
+                                "패널 열기 지급 {}개(기대 {}, 지급 실행={}), STRT {} -> {}(기대 {}).", granted, expectedNew, ran,
+                                strtBefore.size(), strtAfter.size(), expectedAfter.size()));
+                            g_p4bPanelChecked = true;
+                        } else if (PhaseElapsedSec() < 30.0) {
+                            break;
+                        } else {
+                            CheckSave(SaveCheck::PanelStarterTopUp, false, std::format(
+                                "30초 안에 패널을 열지 못함(domReady={}).", UiBridge::IsDomReady()));
+                            g_p4bPanelChecked = true;
+                        }
+                    }
                     std::string prepDetail;
                     Core::PassivePathPlan plan;
                     if (!PlanSaveOnlyGen1TreeAndClass(prepDetail, plan)) {
@@ -9647,6 +10152,9 @@ namespace SkyrimPoE::Runtime
                     }
                     LogInfo(prepDetail);
                     g_saveEarn.pendingSparkSlot = sparkSlot;
+                    if (sparkSlot) {
+                        RunSaveOnlyP4bGemChecks(player, *sparkSlot);
+                    }
                     EnterPhase(Phase::SaveOnly_SettleBeforeSnapshot);
                     break;
                 } else {
@@ -9761,6 +10269,9 @@ namespace SkyrimPoE::Runtime
                 }
                 LogInfo(prepDetail);
                 g_saveEarn.pendingSparkSlot = sparkSlot;
+                if (sparkSlot) {
+                    RunSaveOnlyP4bGemChecks(player, *sparkSlot);
+                }
                 EnterPhase(Phase::SaveOnly_SettleBeforeSnapshot);
                 break;
             }

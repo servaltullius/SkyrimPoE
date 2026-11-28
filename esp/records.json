@@ -5810,5 +5810,929 @@
         "value": "1"
       }
     ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill1",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (1레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "25"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (2레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "30"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (3레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "35"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill4",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (4레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "40"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill5",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (5레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "45"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill6",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (6레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "50"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill7",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (7레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "55"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill8",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (8레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "60"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill9",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (9레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "65"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill10",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (10레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "70"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill11",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (11레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "75"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill12",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (12레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill13",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (13레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "85"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill14",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (14레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "90"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill15",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (15레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "95"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill16",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (16레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "100"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill17",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (17레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "105"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill18",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (18레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "110"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill19",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (19레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "115"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Skill20",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 스킬 젬 (20레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Support1",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 보조 젬 (1레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "50"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Support2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 보조 젬 (2레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "70"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Support3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 보조 젬 (3레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "90"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Support4",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 보조 젬 (4레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "110"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Support5",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 보조 젬 (5레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit4",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (4레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "60"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit5",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (5레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "65"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit6",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (6레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "70"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit7",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (7레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "75"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit8",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (8레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit9",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (9레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "85"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit10",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (10레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "90"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit11",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (11레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "95"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit12",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (12레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "100"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit13",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (13레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "105"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit14",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (14레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "110"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit15",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (15레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "115"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit16",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (16레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit17",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (17레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "125"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit18",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (18레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit19",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (19레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "135"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Uncut_Spirit20",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "미가공 정신력 젬 (20레벨)"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Diamond.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "140"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
   }
 ]

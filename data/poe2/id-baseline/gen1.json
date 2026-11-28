@@ -4606,7 +4606,7 @@
       "gem.HeraldOfThunder": ["Herald of Thunder", "0e8d25cc3f3c814161b6cd70a4a681d72ed0b8c84ede5f61ffc659bae4e42e79"],
       "gem.CastOnCriticalStrike": ["Cast on Critical", "780ec1764b34a87c0d8fe0f1158e8eadcc1a797637c9aba9dd485f1d3615b8ee"],
       "gem.CastOnElementalAilment": ["Cast on Elemental Ailment", "513fef7dd42bb852b13917c45dc18879e7eb91a63d815cfa27b3758e80e0786b"],
-      "gem.Cyclone": ["Cyclone", "756bfbc05486b48bb4760d1b36133a1902f7da454e1f48a99885cd9769a59cd8"]
+      "gem.Cyclone": ["Cyclone", "8bdbf997ece8469828fbc80375477bdfb0304ddae0c2bd7b96ac85cd3cee2977"]
     },
     "sup": {
       "sup.Multishot1": ["Multishot I", "d7a93f6189a76b79f6030d21e4a10ab12dae9764396fc72f3ff475ecedc289f5"],

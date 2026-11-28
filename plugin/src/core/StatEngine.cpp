@@ -50,6 +50,13 @@ namespace SkyrimPoE::Core
         constexpr double kFrenzySpeedAndMore = 4.0;
         constexpr double kPowerCritInc = 50.0;
 
+        // 세대 1 Archmage 스탯 키(PoB Data/Skills/act_int.lua ArchmagePlayer statSets[1]).
+        constexpr const char* kArchmageManaCostPermyriadStat =
+            "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost";
+        constexpr const char* kArchmageGainAsLightningPer100ManaStat =
+            "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana";
+        constexpr const char* kBaseDealNoDamageStat = "base_deal_no_damage";
+
         struct AggregatedGearStats
         {
             double armour = 0.0;
@@ -302,6 +309,9 @@ namespace SkyrimPoE::Core
             double globalCritMultiplierPct = 0.0;
 
             bool elementalAilmentImmune = false;
+            bool archmageActive = false;
+            double archmageManaCostPermyriad = 0.0;
+            double archmageGainAsLightningPer100Mana = 0.0;
         };
 
         [[nodiscard]] bool MeetsGemRequirements(const GemLevelData& lv, const StatSnapshot& snap) noexcept
@@ -312,18 +322,188 @@ namespace SkyrimPoE::Core
                    snap.intel >= lv.reqInt;
         }
 
-        std::uint32_t SpiritCost(const SkillEffectDefinition& def, const GemLevelData& level,
+        struct AppliedSupportEntry
+        {
+            const GemInstance* inst = nullptr;
+            const SkillEffectDefinition* def = nullptr;
+            const GemLevelData* level = nullptr;
+        };
+
+        struct CollectedSupports
+        {
+            std::vector<AppliedSupportEntry> applied;
+            std::unordered_set<std::string> extraSkillTypes;
+        };
+
+        // 소켓 수 상한 내에서 중복·요구치·호환을 통과한 보조 젬 목록을 모은다.
+        // 세대 0은 기존 단일 패스 addSkillTypes 수집을 유지하고,
+        // 세대 1은 같은 계열(gemFamily) 중복 제한과 PoB 2패스(CalcActiveSkill.lua:179-228)를 적용한다.
+        CollectedSupports CollectAppliedSupports(
+            const GemInstance& gemInst,
+            const DataPack& pack,
+            const StatSnapshot& snap,
+            bool enforceGemRequirements,
+            std::uint32_t generation,
+            bool enforceReadiness,
+            const std::unordered_set<std::string>* initialExtraTypes = nullptr)
+        {
+            CollectedSupports result;
+            if (initialExtraTypes) {
+                result.extraSkillTypes = *initialExtraTypes;
+            }
+
+            const std::size_t maxSockets = std::min<std::size_t>(gemInst.socketedGems.size(), gemInst.socketCount);
+            std::unordered_map<std::string, const GemInstance*> dedupSupports;
+            std::unordered_set<std::string> seenFamilies;
+            std::vector<std::string> dedupOrder;
+            for (std::size_t s = 0; s < maxSockets; ++s) {
+                const auto& supInst = gemInst.socketedGems[s];
+                if (enforceReadiness && generation != 0 && !GemForms::ClassifyUse(generation, supInst.gemId).socket) {
+                    continue;
+                }
+                const auto* sDef = pack.FindGem(supInst.gemId, generation);
+                if (!sDef || !sDef->isSupport) {
+                    continue;
+                }
+                const auto* sLv = sDef->GetLevel(supInst.level);
+                if (!sLv) {
+                    continue;
+                }
+                if (enforceGemRequirements && !MeetsGemRequirements(*sLv, snap)) {
+                    continue;
+                }
+                auto it = dedupSupports.find(supInst.gemId);
+                if (it == dedupSupports.end()) {
+                    if (generation != 0 && !sDef->gemFamily.empty() && !seenFamilies.insert(sDef->gemFamily).second) {
+                        continue;
+                    }
+                    dedupSupports[supInst.gemId] = &supInst;
+                    dedupOrder.push_back(supInst.gemId);
+                } else if (supInst.level > it->second->level) {
+                    it->second = &supInst;
+                }
+            }
+
+            if (generation == 0) {
+                for (const auto& supId : dedupOrder) {
+                    const auto* supDef = pack.FindGem(supId, generation);
+                    if (supDef && supDef->isSupport && !supDef->addSkillTypes.empty()) {
+                        for (const auto& t : supDef->addSkillTypes) {
+                            result.extraSkillTypes.insert(t);
+                        }
+                    }
+                }
+                for (const auto& supId : dedupOrder) {
+                    const auto& supInst = *dedupSupports[supId];
+                    if (!pack.CanSupportApply(supInst.gemId, gemInst.gemId,
+                            result.extraSkillTypes.empty() ? nullptr : &result.extraSkillTypes, generation)) {
+                        continue;
+                    }
+                    const auto* supDef = pack.FindGem(supInst.gemId, generation);
+                    const auto* supLv = supDef ? supDef->GetLevel(supInst.level) : nullptr;
+                    if (supDef && supLv) {
+                        result.applied.push_back({ &supInst, supDef, supLv });
+                    }
+                }
+                return result;
+            }
+
+            // 세대 1: 호환되는 보조 젬만 addSkillTypes를 더한 뒤 고정점까지 다시 판정한다.
+            std::vector<std::size_t> rejected;
+            for (std::size_t idx = 0; idx < dedupOrder.size(); ++idx) {
+                const auto& supId = dedupOrder[idx];
+                const auto* supDef = pack.FindGem(supId, generation);
+                if (!supDef) continue;
+                if (pack.CanSupportApply(supId, gemInst.gemId,
+                        result.extraSkillTypes.empty() ? nullptr : &result.extraSkillTypes, generation)) {
+                    for (const auto& t : supDef->addSkillTypes) {
+                        result.extraSkillTypes.insert(t);
+                    }
+                } else {
+                    rejected.push_back(idx);
+                }
+            }
+            while (!rejected.empty()) {
+                bool addedAny = false;
+                std::vector<std::size_t> remaining;
+                for (const std::size_t idx : rejected) {
+                    const auto& supId = dedupOrder[idx];
+                    const auto* supDef = pack.FindGem(supId, generation);
+                    if (supDef && pack.CanSupportApply(supId, gemInst.gemId,
+                            result.extraSkillTypes.empty() ? nullptr : &result.extraSkillTypes, generation)) {
+                        addedAny = true;
+                        for (const auto& t : supDef->addSkillTypes) {
+                            result.extraSkillTypes.insert(t);
+                        }
+                    } else {
+                        remaining.push_back(idx);
+                    }
+                }
+                rejected = std::move(remaining);
+                if (!addedAny) {
+                    break;
+                }
+            }
+            for (const auto& supId : dedupOrder) {
+                const auto& supInst = *dedupSupports[supId];
+                if (!pack.CanSupportApply(supInst.gemId, gemInst.gemId,
+                        result.extraSkillTypes.empty() ? nullptr : &result.extraSkillTypes, generation)) {
+                    continue;
+                }
+                const auto* supDef = pack.FindGem(supInst.gemId, generation);
+                const auto* supLv = supDef ? supDef->GetLevel(supInst.level) : nullptr;
+                if (supDef && supLv) {
+                    result.applied.push_back({ &supInst, supDef, supLv });
+                }
+            }
+            return result;
+        }
+
+        std::uint32_t ApplySpiritReservationEfficiency(const SkillEffectDefinition& def, std::uint64_t baseSpirit,
             const PassiveStatTotals& p) noexcept
         {
-            const auto base = level.spiritCost.value_or(def.spiritCost);
-            if (def.kind != GemKind::Herald || p.heraldReservationEfficiencyPct == 0.0) return base;
+            if (def.kind != GemKind::Herald || p.heraldReservationEfficiencyPct == 0.0) {
+                return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                    baseSpirit, std::numeric_limits<std::uint32_t>::max()));
+            }
             const double div = std::max(0.1, 1.0 + p.heraldReservationEfficiencyPct / 100.0);
-            return static_cast<std::uint32_t>(std::min(std::round(base / div),
+            return static_cast<std::uint32_t>(std::min(std::round(static_cast<double>(baseSpirit) / div),
                 static_cast<double>(std::numeric_limits<std::uint32_t>::max())));
         }
 
-        bool CanReserveSpirit(const SkillEffectDefinition& def) noexcept
+        std::uint32_t ComputeGemSpiritCost(
+            const GemInstance& gemInst,
+            const SkillEffectDefinition& def,
+            const GemLevelData& level,
+            const DataPack& pack,
+            const PassiveStatTotals& p,
+            const StatSnapshot& snap,
+            bool enforceGemRequirements,
+            std::uint32_t generation,
+            bool enforceReadiness,
+            const std::vector<AppliedSupportEntry>* precollectedSupports = nullptr)
         {
+            std::uint64_t base = level.spiritCost.value_or(def.spiritCost);
+            if (generation != 0) {
+                CollectedSupports ownedSupports;
+                const auto* applied = precollectedSupports;
+                if (!applied) {
+                    ownedSupports = CollectAppliedSupports(
+                        gemInst, pack, snap, enforceGemRequirements, generation, enforceReadiness);
+                    applied = &ownedSupports.applied;
+                }
+                for (const auto& entry : *applied) {
+                    base += entry.level->spiritReservationAddition;
+                }
+            }
+            return ApplySpiritReservationEfficiency(def, base, p);
+        }
+
+        bool CanReserveSpirit(const SkillEffectDefinition& def, std::uint32_t generation) noexcept
+        {
+            if (generation != 0) {
+                return !def.isSupport && def.skillTypes.contains("HasReservation");
+            }
             return def.kind == GemKind::Aura || def.kind == GemKind::Herald || def.spiritCost > 0 ||
                 std::ranges::any_of(def.levels, [](const auto& entry) { return entry.second.spiritCost.value_or(0) > 0; });
         }
@@ -351,7 +531,7 @@ namespace SkyrimPoE::Core
             out.level = gemInst.level;
             out.isTriggered = isTriggered;
 
-            if (!GemForms::AllowsExecution(l1.gemGeneration, gemInst.gemId)) {
+            if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, gemInst.gemId)) {
                 return out;
             }
             const auto* def = pack.FindGem(gemInst.gemId, l1.gemGeneration);
@@ -365,7 +545,13 @@ namespace SkyrimPoE::Core
             }
             const auto& p = l1.passives;
             out.requirementMet = MeetsGemRequirements(*lv, snap);
-            out.spiritCost = SpiritCost(*def, *lv, p);
+            const auto collectedSupports = CollectAppliedSupports(
+                gemInst, pack, snap, config.enforceGemRequirements, l1.gemGeneration,
+                l1.enforceGemReadiness, initialExtraTypes);
+            const auto& extraSkillTypes = collectedSupports.extraSkillTypes;
+            out.spiritCost = ComputeGemSpiritCost(
+                gemInst, *def, *lv, pack, p, snap, config.enforceGemRequirements,
+                l1.gemGeneration, l1.enforceGemReadiness, &collectedSupports.applied);
             out.auraActive = auraIsActive;
 
             const double baseCritMultiplier = 100.0 + ActiveRuleValues().critical.playerBonusPercent;
@@ -400,57 +586,14 @@ namespace SkyrimPoE::Core
             bool alwaysPierce = lv->GetStat("always_pierce", 0.0) > 0.0;
             std::int32_t repeatCount = 0;
 
-            // 소켓 수 상한 내에서 동일 보조 젬(gemId)은 최고 레벨 1개만 적용(6.1 규칙)
-            // 검수 C3: config.enforceGemRequirements가 참이면 요구치 미달 보조 젬을 먼저 제외한다.
-            const std::size_t maxSockets = std::min<std::size_t>(gemInst.socketedGems.size(), gemInst.socketCount);
-            std::unordered_map<std::string, const GemInstance*> dedupSupports;
-            std::vector<std::string> dedupOrder;
-            for (std::size_t s = 0; s < maxSockets; ++s) {
-                const auto& supInst = gemInst.socketedGems[s];
-                if (l1.gemGeneration != 0 && !GemForms::ClassifyUse(l1.gemGeneration, supInst.gemId).socket) continue;
-                if (config.enforceGemRequirements) {
-                    const auto* sDef = pack.FindGem(supInst.gemId, l1.gemGeneration);
-                    const auto* sLv = sDef ? sDef->GetLevel(supInst.level) : nullptr;
-                    if (!sLv || !MeetsGemRequirements(*sLv, snap)) {
-                        continue;
-                    }
-                }
-                auto it = dedupSupports.find(supInst.gemId);
-                if (it == dedupSupports.end()) {
-                    dedupSupports[supInst.gemId] = &supInst;
-                    dedupOrder.push_back(supInst.gemId);
-                } else if (supInst.level > it->second->level) {
-                    it->second = &supInst;
-                }
-            }
-
-            // 보조 젬이 추가하는 스킬 유형(addSkillTypes)을 누적 반영
-            std::unordered_set<std::string> extraSkillTypes;
-            if (initialExtraTypes) {
-                extraSkillTypes = *initialExtraTypes;
-            }
-            for (const auto& supId : dedupOrder) {
-                const auto* supDef = pack.FindGem(supId, l1.gemGeneration);
-                if (supDef && supDef->isSupport && !supDef->addSkillTypes.empty()) {
-                    for (const auto& t : supDef->addSkillTypes) {
-                        extraSkillTypes.insert(t);
-                    }
-                }
-            }
-
             // 보조 젬 적용(호환되는 보조 젬만 반영, 6.1)
-            for (const auto& supId : dedupOrder) {
-                const auto& supInst = *dedupSupports[supId];
-                if (!pack.CanSupportApply(supInst.gemId, gemInst.gemId,
-                        extraSkillTypes.empty() ? nullptr : &extraSkillTypes, l1.gemGeneration)) {
-                    continue;
-                }
-                const auto* supDef = pack.FindGem(supInst.gemId, l1.gemGeneration);
-                const auto* supLv = supDef ? supDef->GetLevel(supInst.level) : nullptr;
-                if (!supLv) {
-                    continue;
-                }
-                if (supLv->manaMultiplier != 0.0) {
+            for (const auto& entry : collectedSupports.applied) {
+                const auto* supLv = entry.level;
+                if (l1.gemGeneration != 0) {
+                    if (supLv->costMultiplier > 0.0 && std::isfinite(supLv->costMultiplier)) {
+                        manaMult *= supLv->costMultiplier;
+                    }
+                } else if (supLv->manaMultiplier != 0.0) {
                     manaMult *= (1.0 + supLv->manaMultiplier / 100.0);
                 }
 
@@ -519,10 +662,15 @@ namespace SkyrimPoE::Core
                 lv->GetStat("base_is_projectile", 0.0) > 0.0;
             const double areaDmgFactor = isArea ? moreAreaDmgMult : 1.0;
             const double projDmgFactor = isProj ? moreProjDmgMult : 1.0;
-            const bool isAttack = def->kind == GemKind::AttackChannel;
+            const bool isAttack = IsAttackGemKind(def->kind);
             const bool isSpell = def->kind == GemKind::Spell;
-            const bool isChannelling = isAttack || def->skillTypes.contains("Channelling");
+            const bool hasSpellType = def->skillTypes.contains("Spell") || extraSkillTypes.contains("Spell");
+            const bool hasChannelType = def->skillTypes.contains("Channel") || extraSkillTypes.contains("Channel");
+            const bool isChannelling = def->kind == GemKind::AttackChannel ||
+                hasChannelType || def->skillTypes.contains("Channelling") || extraSkillTypes.contains("Channelling");
             const bool isFireSpell = isSpell && def->skillTypes.contains("Fire");
+            const bool archmageApplied = l1.gemGeneration != 0 && snap.archmageActive && hasSpellType && !hasChannelType;
+            out.archmageApplied = archmageApplied;
             const bool isLightningSkill = def->skillTypes.contains("Lightning") || extraSkillTypes.contains("Lightning");
             const bool isColdSkill = def->skillTypes.contains("Cold") || extraSkillTypes.contains("Cold");
             const bool isElementalSkill = isLightningSkill || isColdSkill || def->skillTypes.contains("Fire") ||
@@ -560,9 +708,15 @@ namespace SkyrimPoE::Core
             const double moreSkillSpeed = danceWithDeath ? 1.0 + p.moreOneHandEmptyOffHandSpeedPct / 100.0 : 1.0;
             const double channelSpeedInc = isChannelling ? p.channellingSpeedIncPct : 0.0;
 
-            const double baseManaCost = lv->manaCost * manaMult;
-            if (p.poe2) {
-                const bool spellCost = isSpell || def->skillTypes.contains("Spell");
+            if (l1.gemGeneration != 0) {
+                // PoB Modules/CalcOffence.lua: floor(SupportManaMultiplier, 4)
+                // PoB Modules/Common.lua:660-667: floor(val * 10^dec + 0.0001) / 10^dec
+                manaMult = std::floor(manaMult * 10000.0 + 0.0001) / 10000.0;
+            }
+            const double archmageManaCostNoMult = archmageApplied ? snap.archmageAdditionalManaCostNoMult : 0.0;
+            const double baseManaCost = lv->manaCost * manaMult + archmageManaCostNoMult;
+            if (p.poe2 || l1.gemGeneration != 0) {
+                const bool spellCost = isSpell || hasSpellType;
                 const bool phylacteryWithoutEnergyShield = l1.phylacteryEnergyShield &&
                     (!l2.phylacteryHasEnergyShield || snap.poeMaxEnergyShield <= 0.0);
                 const auto costs = ComputePoe2SkillCosts(baseManaCost, snap.flatManaCostDelta, p,
@@ -578,9 +732,16 @@ namespace SkyrimPoE::Core
                     ? std::max(0.0, baseManaCost * reducedCostFactor / costEffDiv + snap.flatManaCostDelta) : 0.0;
             }
             const double eoElemMoreMult = (p.elementalOverload && l2.elementalOverloadActive) ? 1.40 : 1.0;
+            const bool usePoe2Damage = p.poe2 || l1.gemGeneration != 0;
             DamageTypeValues typeIncreasedPct{};
             DamageTypeValues typeMoreMultipliers{};
             auto extraDamage = p.extraDamage;
+            if (archmageApplied && snap.archmageGainAsLightningPct > 0.0) {
+                const auto lightningIdx = static_cast<std::size_t>(DamageType::Lightning);
+                for (std::size_t from = 0; from < extraDamage.gain.size(); ++from) {
+                    extraDamage.gain[from][lightningIdx] += snap.archmageGainAsLightningPct;
+                }
+            }
             const auto storePoe2Base = [&](DamageType type, double minimum, double maximum, double increasedPct, double more,
                 double physicalGainPct) {
                 const auto i = static_cast<std::size_t>(type);
@@ -590,7 +751,9 @@ namespace SkyrimPoE::Core
                 extraDamage.gain[static_cast<std::size_t>(DamageType::Physical)][i] += physicalGainPct;
             };
 
-            if (def->kind == GemKind::AttackChannel) {
+            if (isAttack) {
+                const bool isMelee = def->kind == GemKind::AttackChannel || def->kind == GemKind::AttackMelee ||
+                    def->skillTypes.contains("Melee");
                 incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
                 // 검수 m1: 4~5단계 무기 로컬 + 글로벌/오라 추가 5속성 공격 피해 통합 + 물리→원소 추가(Hatred/HeraldOfAsh/Headhunter)
                 // 결정 244: 세대 1은 P5까지 무기 수치가 없으므로 무기를 들어도 맨손 기본값으로 친다(무기 종류 조건은 그대로).
@@ -605,7 +768,7 @@ namespace SkyrimPoE::Core
 
                 const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
                 const double commonAtkInc = p.incGlobalDamagePct + gear.incGenericDamagePct - lowLifeDmgPenalty +
-                    p.incMeleeDamagePct + gear.incMeleeDamagePct +
+                    (isMelee ? (p.incMeleeDamagePct + gear.incMeleeDamagePct) : 0.0) +
                     p.incAttackDamagePct + areaIncPct + projIncPct + channelInc + weaponPassives.damageIncPct +
                     (holdingShield ? p.shieldAttackDamageIncPct : 0.0) +
                     (gear.isDualWielding ? p.dualWieldAttackDamageIncPct : 0.0) +
@@ -619,13 +782,13 @@ namespace SkyrimPoE::Core
                 // 검수 M1: PoE1 Gain-as-Extra 규칙 — 물리에서 추가 획득된 원소 피해는 물리 %inc·%more와 원소 %inc·%more를 모두 상속
                 const double physOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct +
                     aura.incPhysicalDamagePct + p.incPhysicalAttackDamagePct +
-                    p.incMeleePhysicalDamagePct + gear.incMeleePhysicalDamagePct;
+                    (isMelee ? (p.incMeleePhysicalDamagePct + gear.incMeleePhysicalDamagePct) : 0.0);
 
                 auto computeAtkDirectAndGained = [&](DamageType dt, double directMin, double directMax,
                                                      double gainedPctOfPhys, double elemTotalInc, double elemMore) {
                     const double directIncMult = std::max(0.0, 1.0 + elemTotalInc / 100.0);
                     const double directFactor = directIncMult * elemMore * atkCommonMore;
-                    if (p.poe2) {
+                    if (usePoe2Damage) {
                         storePoe2Base(dt, directMin, directMax, elemTotalInc, elemMore * atkCommonMore, gainedPctOfPhys);
                         return;
                     }
@@ -675,19 +838,19 @@ namespace SkyrimPoE::Core
                 // PoE1 쌍수 고유 보너스(공격 속도 ×1.10). 세대 1은 결정 244로 끈다.
                 const double dualWieldMoreSpd = gear.isDualWielding && ActiveContentFeatures().equipmentStats ? 1.10 : 1.0;
                 const double incSpeed = std::max(0.1,
-                    1.0 + (l1.incAttackSpeedPct + p.incAttackSpeedPct + p.incMeleeAttackSpeedPct +
+                    1.0 + (l1.incAttackSpeedPct + p.incAttackSpeedPct + (isMelee ? p.incMeleeAttackSpeedPct : 0.0) +
                            gear.incAttackSpeedPct + aura.incAttackSpeedPct + clampedFrenzy * kFrenzySpeedAndMore +
                            channelSpeedInc + elementalSkillSpeed + weaponPassives.speedIncPct +
                            (gear.isDualWielding ? p.dualWieldAttackSpeedIncPct : 0.0)) / 100.0);
                 out.attackSpeedMult = std::max(0.1, skillSpeedBase * localSpdMult * dualWieldMoreSpd * incSpeed *
                     moreAtkSpeedMult * moreSkillSpeed);
-                incCritPct += p.incAttackCritChancePct + p.incMeleeCritChancePct + weaponPassives.critChanceIncPct;
+                incCritPct += p.incAttackCritChancePct + (isMelee ? p.incMeleeCritChancePct : 0.0) + weaponPassives.critChanceIncPct;
                 // Resolute Technique: PoE 3.30 원작 규칙(공격·주문 모두 치명타 불가)
                 out.baseCritChancePct = snap.resoluteTechnique ? 0.0 : (baseCrit + addBaseCritPct + p.baseAttackCritPct);
                 out.critMultiplierPct = p.elementalOverload
                     ? 100.0
                     : std::max(100.0, baseCritMultiplier + p.globalCritMultiplierPct +
-                                      p.meleeCritMultiplierPct + gear.meleeCritMultiplierPct +
+                                      (isMelee ? (p.meleeCritMultiplierPct + gear.meleeCritMultiplierPct) : 0.0) +
                                       gear.globalCritMultiplierPct + aura.globalCritMultiplierPct);
             } else if (def->kind == GemKind::Spell) {
                 incAreaPct += p.spellAreaIncPct;
@@ -706,7 +869,7 @@ namespace SkyrimPoE::Core
                 auto applySpellType = [&](DamageType dt, double directMin, double directMax,
                                           double gainedPctOfPhys, double typeMore, double typeInc) {
                     const double directIncMult = std::max(0.0, 1.0 + (commonSpellInc + typeInc) / 100.0);
-                    if (p.poe2) {
+                    if (usePoe2Damage) {
                         storePoe2Base(dt, directMin, directMax, commonSpellInc + typeInc, spellScale * typeMore, gainedPctOfPhys);
                         return;
                     }
@@ -787,10 +950,16 @@ namespace SkyrimPoE::Core
                     (!snap.chaosInoculation && l2.lowLife ? p.lowLifeCritBonusMult : 1.0);
                 out.critMultiplierPct = 100.0 + (out.critMultiplierPct - 100.0) *
                     std::max(0.0, 1.0 + critInc / 100.0) * lifeFactor;
-                if (p.poe2) {
+                if (usePoe2Damage) {
                     ConvertPassiveHitDamage(out.baseHitDamage, p, isFireSpell, extraDamage, typeIncreasedPct,
                         typeMoreMultipliers, isAttack, &out.targetAilmentHitDamage);
                 }
+            }
+
+            const bool dealNoDamage = l1.gemGeneration != 0 && lv->GetStat(kBaseDealNoDamageStat, 0.0) > 0.0;
+            if (dealNoDamage) {
+                out.baseHitDamage = {};
+                out.targetAilmentHitDamage = {};
             }
 
             for (auto* damage : { &out.baseHitDamage, &out.targetAilmentHitDamage.basis }) {
@@ -808,6 +977,7 @@ namespace SkyrimPoE::Core
 
             out.dealNoElemental = noElemental;
             out.dealNoChaos = noChaos;
+            out.dealNoDamage = dealNoDamage;
             out.critChanceIncPct = incCritPct;
             if (isProj) {
                 projCount += static_cast<std::int32_t>(std::clamp(p.additionalProjectiles, 0.0, 15.0));
@@ -923,9 +1093,9 @@ namespace SkyrimPoE::Core
         if (slotIndex >= layer.slots.size() || !layer.slots[slotIndex].occupied) return {};
         const auto& gem = layer.slots[slotIndex].gem;
         const auto* def = pack.FindGem(gem.gemId, layer.gemGeneration);
-        if (!GemForms::AllowsExecution(layer.gemGeneration, gem.gemId)) return {};
+        if (layer.enforceGemReadiness && !GemForms::AllowsExecution(layer.gemGeneration, gem.gemId)) return {};
         const auto* level = def ? def->GetLevel(gem.level) : nullptr;
-        if (!level || !CanReserveSpirit(*def)) return {};
+        if (!level || !CanReserveSpirit(*def, layer.gemGeneration)) return {};
 
         layer.activeAuraMask = proposedMask;
         const auto preview = ComputeSnapshot(layer, Layer2Input{}, pack, config, 0);
@@ -1147,35 +1317,46 @@ namespace SkyrimPoE::Core
             std::uint8_t level = 1;
             std::uint32_t spiritCost = 0;
             const GemLevelData* lv = nullptr;
+            const SkillEffectDefinition* def = nullptr;
         };
         std::unordered_map<std::string, ActiveAuraPick> bestByGemId;
+        std::vector<ActiveAuraPick> activeAuras;
         for (std::size_t i = 0; i < kSkillSlotCount; ++i) {
             if ((l1.activeAuraMask & static_cast<std::uint16_t>(1u << i)) == 0) continue;
             const auto& slot = l1.slots[i];
             if (!slot.occupied) continue;
-            if (!GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
+            if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
             const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
             if (!def) continue;
             const auto* lv = def->GetLevel(slot.gem.level);
-            if (!lv || !CanReserveSpirit(*def)) continue;
+            if (!lv || !CanReserveSpirit(*def, l1.gemGeneration)) continue;
             if (config.enforceGemRequirements && !MeetsGemRequirements(*lv, snap)) continue;
-            const std::uint32_t cost = SpiritCost(*def, *lv, p);
-            auto it = bestByGemId.find(def->id);
-            if (it == bestByGemId.end() || slot.gem.level > it->second.level) {
-                bestByGemId[def->id] = ActiveAuraPick{ i, def->id, slot.gem.level, cost, lv };
+            const std::uint32_t cost = ComputeGemSpiritCost(
+                slot.gem, *def, *lv, pack, p, snap,
+                config.enforceGemRequirements, l1.gemGeneration, l1.enforceGemReadiness);
+            const bool allowMultiple = l1.gemGeneration != 0 &&
+                def->skillTypes.contains("CanHaveMultipleOngoingSkillInstances");
+            if (allowMultiple) {
+                activeAuras.push_back(ActiveAuraPick{ i, def->id, slot.gem.level, cost, lv, def });
+            } else {
+                auto it = bestByGemId.find(def->id);
+                if (it == bestByGemId.end() || slot.gem.level > it->second.level) {
+                    bestByGemId[def->id] = ActiveAuraPick{ i, def->id, slot.gem.level, cost, lv, def };
+                }
             }
         }
 
-        std::vector<ActiveAuraPick> activeAuras;
-        activeAuras.reserve(bestByGemId.size());
-        std::uint64_t totalReserved = 0;
+        activeAuras.reserve(activeAuras.size() + bestByGemId.size());
         for (const auto& [_, pick] : bestByGemId) {
             activeAuras.push_back(pick);
-            totalReserved += pick.spiritCost;
         }
         std::sort(activeAuras.begin(), activeAuras.end(), [](const ActiveAuraPick& a, const ActiveAuraPick& b) {
             return a.slotIdx < b.slotIdx;
         });
+        std::uint64_t totalReserved = 0;
+        for (const auto& pick : activeAuras) {
+            totalReserved += pick.spiritCost;
+        }
         snap.requestedSpirit = totalReserved;
         while (totalReserved > snap.maxSpirit && !activeAuras.empty()) {
             totalReserved -= activeAuras.back().spiritCost;
@@ -1236,6 +1417,19 @@ namespace SkyrimPoE::Core
                 snap.heraldOfAshActive = true;
                 const double burnMore = 1.0 + lv.GetStat("herald_of_ash_burning_damage_+%_final", 0.0) / 100.0;
                 snap.heraldOfAshOverkillPct = (lv.GetStat("herald_of_ash_burning_%_overkill_damage_per_minute", 1500.0) / 60.0) * burnMore;
+            }
+            if (l1.gemGeneration != 0 && a.def && !a.def->statSets.empty()) {
+                const auto& ss = a.def->statSets.front();
+                const double gainPer100 = ss.GetConstantStat(kArchmageGainAsLightningPer100ManaStat, 0.0);
+                double manaCostPermyriad = 0.0;
+                if (const auto* ssLv = ss.GetLevel(a.level)) {
+                    manaCostPermyriad = ssLv->GetStat(kArchmageManaCostPermyriadStat, 0.0);
+                }
+                if (manaCostPermyriad > 0.0 || gainPer100 > 0.0) {
+                    aura.archmageActive = true;
+                    aura.archmageManaCostPermyriad = std::max(aura.archmageManaCostPermyriad, manaCostPermyriad);
+                    aura.archmageGainAsLightningPer100Mana = std::max(aura.archmageGainAsLightningPer100Mana, gainPer100);
+                }
             }
         }
 
@@ -1331,6 +1525,20 @@ namespace SkyrimPoE::Core
             const double flatMana = l1.flatMana + p.flatMana + gear.flatMana + baseEsToMana;
             const double totalIncMana = l1.incManaPct + p.incManaPct + gear.incManaPct;
             snap.poeMaxMana = rules.mana.Total(snap.exileLevel, snap.intel, flatMana, totalIncMana, p.moreManaMult);
+        }
+        if (l1.gemGeneration != 0 && aura.archmageActive) {
+            snap.archmageActive = true;
+            const double maxMana = std::max(0.0, snap.poeMaxMana);
+            if (maxMana > 0.0 && aura.archmageManaCostPermyriad > 0.0) {
+                // PoB CalcActiveSkill.lua (statMap div=100) + ModStore.lua (PercentStat Mana 1% -> m_ceil).
+                snap.archmageAdditionalManaCostNoMult =
+                    std::ceil((maxMana * aura.archmageManaCostPermyriad) / 10000.0);
+            }
+            if (maxMana > 0.0 && aura.archmageGainAsLightningPer100Mana > 0.0) {
+                // PoB ModStore.lua (PerStat Mana div=100 -> m_floor(base / 100 + 0.0001)).
+                snap.archmageGainAsLightningPct =
+                    aura.archmageGainAsLightningPer100Mana * std::floor(maxMana / 100.0 + 0.0001);
+            }
         }
 
         auto sanitizePenalty = [](double raw, double maxCap) noexcept -> double {
@@ -1471,30 +1679,32 @@ namespace SkyrimPoE::Core
         snap.attackPoisonChancePct = std::clamp(p.attackPoisonChancePct, 0.0, 100.0);
         snap.spellPoisonChancePct = std::clamp(p.spellPoisonChancePct, 0.0, 100.0);
 
-        // 발동 젬이 어떤 공격 칸에 연결되어 있는지 먼저 수집(결정 131: 공격 1칸당 발동 젬 최대 1개)
+        // 발동 젬이 어떤 공격 칸에 연결되어 있는지 먼저 수집(세대 0 전용, 결정 131: 공격 1칸당 발동 젬 최대 1개)
         std::array<double, kSkillSlotCount> attackExtraManaMult{};
         std::array<bool, kSkillSlotCount> attackHasTrigger{};
         std::array<bool, kSkillSlotCount> triggerLinkAccepted{};
-        for (std::size_t i = 0; i < kSkillSlotCount; ++i) {
-            const auto& slot = l1.slots[i];
-            if (!slot.occupied) continue;
-            if (!GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
-            const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
-            if (!def || def->kind != GemKind::Trigger) continue;
-            const auto* trigLv = def->GetLevel(slot.gem.level);
-            if (config.enforceGemRequirements && (!trigLv || !MeetsGemRequirements(*trigLv, snap))) {
-                continue;
-            }
-            if (slot.linkedAttackSlot >= 0 && static_cast<std::size_t>(slot.linkedAttackSlot) < kSkillSlotCount) {
-                const auto targetIdx = static_cast<std::size_t>(slot.linkedAttackSlot);
-                const auto& atkSlot = l1.slots[targetIdx];
-                if (!attackHasTrigger[targetIdx] &&
-                    atkSlot.occupied &&
-                    pack.CanTriggerLinkAttack(slot.gem.gemId, atkSlot.gem.gemId, l1.gemGeneration)) {
-                    attackHasTrigger[targetIdx] = true;
-                    triggerLinkAccepted[i] = true;
-                    if (trigLv) {
-                        attackExtraManaMult[targetIdx] += trigLv->manaMultiplier;
+        if (l1.gemGeneration == 0) {
+            for (std::size_t i = 0; i < kSkillSlotCount; ++i) {
+                const auto& slot = l1.slots[i];
+                if (!slot.occupied) continue;
+                if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
+                const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
+                if (!def || def->kind != GemKind::Trigger) continue;
+                const auto* trigLv = def->GetLevel(slot.gem.level);
+                if (config.enforceGemRequirements && (!trigLv || !MeetsGemRequirements(*trigLv, snap))) {
+                    continue;
+                }
+                if (slot.linkedAttackSlot >= 0 && static_cast<std::size_t>(slot.linkedAttackSlot) < kSkillSlotCount) {
+                    const auto targetIdx = static_cast<std::size_t>(slot.linkedAttackSlot);
+                    const auto& atkSlot = l1.slots[targetIdx];
+                    if (!attackHasTrigger[targetIdx] &&
+                        atkSlot.occupied &&
+                        pack.CanTriggerLinkAttack(slot.gem.gemId, atkSlot.gem.gemId, l1.gemGeneration)) {
+                        attackHasTrigger[targetIdx] = true;
+                        triggerLinkAccepted[i] = true;
+                        if (trigLv) {
+                            attackExtraManaMult[targetIdx] += trigLv->manaMultiplier;
+                        }
                     }
                 }
             }
@@ -1505,7 +1715,7 @@ namespace SkyrimPoE::Core
             const auto& slot = l1.slots[i];
             if (!slot.occupied) continue;
 
-            if (!GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
+            if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
             const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
             if (!def) continue;
 
@@ -1516,7 +1726,9 @@ namespace SkyrimPoE::Core
                 snap.slotStats[i].level = slot.gem.level;
                 if (const auto* trigLv = def->GetLevel(slot.gem.level)) {
                     snap.slotStats[i].requirementMet = MeetsGemRequirements(*trigLv, snap);
-                    snap.slotStats[i].spiritCost = SpiritCost(*def, *trigLv, p);
+                    snap.slotStats[i].spiritCost = ComputeGemSpiritCost(
+                        slot.gem, *def, *trigLv, pack, p, snap,
+                        config.enforceGemRequirements, l1.gemGeneration, l1.enforceGemReadiness);
                     snap.slotStats[i].auraActive = (snap.effectiveActiveAuraMask & (1u << i)) != 0;
                 }
                 if (!triggerLinkAccepted[i]) {

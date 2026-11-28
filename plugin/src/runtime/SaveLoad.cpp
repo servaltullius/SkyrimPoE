@@ -578,6 +578,7 @@ namespace SkyrimPoE::Runtime
             const auto playerRates = ReadPlayerRates(g_cosave.current).value();
             PersistentState loadedState;
             bool hasCore = false;
+            std::uint32_t loadedCoreVersion = 0;
             bool sawGemKeysRecord = false;  // Codex 지적 16: CORE만 손상되고 GKEY만 남은 세이브도 "이미 지급받은 세이브"로 본다
             bool sawPlayerRatesRecord = false;
             Core::PassiveTreeState loadedTree;
@@ -615,15 +616,17 @@ namespace SkyrimPoE::Runtime
                 RecordReader reader{ serialization, bytes };
                 auto* intfc = &reader;
                 if (type == kRecordCore) {
-                    if (version != Core::kLegacyCoreVersion && version != kCoreVersion) {
-                        SKSE::log::warn("SaveLoad: unsupported CORE record version {} (expected {} or {}).",
-                            version, Core::kLegacyCoreVersion, kCoreVersion);
+                    // 결정 274: 세대 1은 CORE v3·v4를 읽고 v4로 쓴다. 세대 판정(DecideSave)이 세대에 맞지 않는 판을 먼저 거른다.
+                    if (version != Core::kLegacyCoreVersion && !IsGen1CoreVersion(version)) {
+                        SKSE::log::warn("SaveLoad: unsupported CORE record version {} (expected {}, {} or {}).",
+                            version, Core::kLegacyCoreVersion, kCoreV3Version, kCoreVersion);
                         continue;
                     }
                     PersistentState tmp;
                     if (ReadCoreRecord(record, tmp)) {
                         loadedState = std::move(tmp);
                         hasCore = true;
+                        loadedCoreVersion = version;
                     } else {
                         SKSE::log::error("SaveLoad: failed to parse CORE record (truncated or corrupt); falling back to defaults.");
                     }
@@ -942,6 +945,19 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
+            // 결정 274(계획 4.9): 판정이 정상으로 끝난 뒤의 적용 단계에서만, 형식은 맞지만 뜻이 없는 입력 배정
+            // (빈 칸, 입력과 맞지 않는 실행 종류)을 풀고 진단에 남긴다. 형식 손상은 판정 단계에서 이미 보존으로 갔다.
+            if (hasCore) {
+                if (loadedCoreVersion == kCoreV3Version) {
+                    SKSE::log::info("SaveLoad: CORE v{} loaded; skill input assignments start unassigned and the next save writes v{}.",
+                        loadedCoreVersion, kCoreVersion);
+                }
+                for (const auto& cleared : SanitizeInputAssignments(loadedState, g_dataPack)) {
+                    SKSE::log::warn("SaveLoad: cleared skill input assignment {} -> slot {} ('{}'): {}.",
+                        SkillInputName(cleared.input), cleared.previousSlot, cleared.gemId, cleared.reason);
+                }
+            }
+
             // 복원된 모든 슬롯·추적 젬의 instanceId 최댓값보다 nextGemInstanceId가 항상 크도록 보정한다.
             std::uint64_t maxInstanceId = 0;
             if (hasCore) {
@@ -1050,6 +1066,12 @@ namespace SkyrimPoE::Runtime
                 .collectionComplete = g_cosave.receivedLoad && g_cosave.current.complete };
             try {
                 g_lastLoad.decision = decision;
+                for (const auto& record : g_cosave.current.records) {
+                    if (record.type == kRecordCore) {
+                        g_lastLoad.coreVersion = record.version;
+                        break;
+                    }
+                }
                 Core::GenerationRecord generation;
                 bool found = false;
                 for (const auto& record : g_cosave.current.records) {

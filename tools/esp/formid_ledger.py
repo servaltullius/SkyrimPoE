@@ -47,7 +47,7 @@ GENERATION_EDITOR_ID = "SPOE_ContentGeneration"
 LEGACY_CATEGORIES = (
     "proxy", "gem", "currency", "token", "belt", "jewel", "charm", "map", "tribute", "effect",
 )
-CATEGORIES = (*LEGACY_CATEGORIES, "equipmentBase", "waystone", "marker")
+CATEGORIES = (*LEGACY_CATEGORIES, "equipmentBase", "waystone", "marker", "uncut")
 FORM_RANGES = {
     "legacy": (0x800, 0x8BF, LEGACY_CATEGORIES),
     "stage7": (0x8C0, 0xFFF, CATEGORIES),
@@ -58,6 +58,18 @@ GEM_ID_PATTERN = re.compile(r"(?:gem|sup)\.[A-Za-z0-9._]+")
 # 계약 2.2 규칙 2: `종류.이름`, ASCII 영숫자·`.`·`_`, 64바이트 이하.
 CONTENT_ID_PATTERN = re.compile(r"[a-z]+\.[A-Za-z0-9._]+")
 RETIRED_NAME_PREFIX = "(구판) "
+UNCUT_EDITOR_PREFIX = "SPOE_Uncut_"
+UNCUT_LEVEL_RANGES = (
+    ("Skill", 1, 20),
+    ("Support", 1, 5),
+    ("Spirit", 4, 20),
+)
+EXPECTED_UNCUT_CONTENT_IDS = tuple(
+    f"uncut.{kind}{level}"
+    for kind, start, end in UNCUT_LEVEL_RANGES
+    for level in range(start, end + 1)
+)
+EXPECTED_UNCUT_CONTENT_ID_SET = frozenset(EXPECTED_UNCUT_CONTENT_IDS)
 
 # records.json의 record_type 이름 → ESP 레코드 시그니처
 RECORD_TYPE_SIGNATURES = {
@@ -80,6 +92,7 @@ CATEGORY_PREFIXES = [
     ("SPOE_ProxySpell_", "proxy"),
     ("SPOE_ProxyPower_", "proxy"),
     ("SPOE_Gem_", "gem"),
+    ("SPOE_Uncut_", "uncut"),
     ("SPOE_Orb_", "currency"),
     ("SPOE_Tok_", "token"),
     ("SPOE_Belt_", "belt"),
@@ -150,6 +163,7 @@ CATEGORY_DEFAULT_PLAN = {
     "charm": ("undecided", "U-15"),
     "map": ("undecided", "U-10"),
     "tribute": ("undecided", "U-10"),
+    "uncut": ("keep", "결정 268"),
 }
 
 
@@ -682,6 +696,51 @@ def check_gem_content_ids(
         problems.append(f"젬 묶음 밖 장부 contentId: 0x{form_id:06X} {ledger_gems[form_id][0]}")
 
 
+def check_uncut_entries(
+    entries: dict[int, dict[str, Any]],
+    problems: list[str],
+    *,
+    require_complete: bool = False,
+) -> dict[int, dict[str, Any]]:
+    """분류 uncut(미가공 젬 42폼, 결정 268) 항목을 검사하고 FormID 순 사전을 돌려준다."""
+    stage7_start, stage7_end, _ = FORM_RANGES["stage7"]
+    uncut_entries: dict[int, dict[str, Any]] = {}
+    seen_content_ids: set[str] = set()
+    for form_id, entry in sorted(entries.items()):
+        category = entry.get("category")
+        content_id = entry.get("contentId")
+        editor_id = entry["editorId"]
+        if category != "uncut":
+            if isinstance(content_id, str) and content_id.startswith("uncut."):
+                problems.append(f"uncut contentId는 uncut 분류에만 쓸 수 있음: {editor_id} {content_id!r}")
+            continue
+        uncut_entries[form_id] = entry
+        if not (stage7_start <= form_id <= stage7_end):
+            problems.append(f"uncut 항목은 stage7 범위여야 함: {entry['formId']} {editor_id}")
+        if entry.get("type") != "MISC":
+            problems.append(f"uncut 항목 타입은 MISC여야 함: {editor_id} {entry.get('type')!r}")
+        if entry.get("legacyKey") is not None:
+            problems.append(f"uncut 항목 legacyKey는 null이어야 함: {editor_id} {entry.get('legacyKey')!r}")
+        introduced = entry.get("introducedGeneration")
+        if type(introduced) is not int or introduced != 1:
+            problems.append(f"uncut 항목 도입 세대는 1이어야 함: {editor_id} {introduced!r}")
+        if not isinstance(content_id, str) or content_id not in EXPECTED_UNCUT_CONTENT_ID_SET:
+            problems.append(f"uncut contentId 오류: {editor_id} {content_id!r}")
+            continue
+        if content_id in seen_content_ids:
+            problems.append(f"uncut contentId 중복: {content_id}")
+        else:
+            seen_content_ids.add(content_id)
+        expected_editor_id = UNCUT_EDITOR_PREFIX + content_id.split(".", 1)[1]
+        if editor_id != expected_editor_id:
+            problems.append(f"uncut EditorID 불일치: {editor_id}, 기대 {expected_editor_id}")
+    if require_complete:
+        missing = [cid for cid in EXPECTED_UNCUT_CONTENT_IDS if cid not in seen_content_ids]
+        if missing:
+            problems.append(f"uncut 항목 누락 ({len(missing)}개): {', '.join(missing)}")
+    return uncut_entries
+
+
 def check_frozen_gen0(
     esp: Esp, ledger: Any, records: Any, current: Esp, entries: dict[int, dict[str, Any]], problems: list[str],
 ) -> None:
@@ -873,6 +932,7 @@ def check(
             check_frozen_gen0(frozen_esp, frozen_ledger, frozen_records, esp, entries, problems)
     check_published(baselines, entries, problems)
     check_gem_content_ids(gem_bundle, entries, gen0_entries, problems)
+    check_uncut_entries(entries, problems, require_complete=generation is not None and generation >= 1)
     return problems
 
 

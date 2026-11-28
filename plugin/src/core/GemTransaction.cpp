@@ -8,6 +8,20 @@ namespace SkyrimPoE::Core
 {
     namespace
     {
+        GemForms::GemUse EvaluateGemUse(
+            std::uint32_t generation,
+            std::string_view gemId,
+            const GemReadyCheck& readyOverride)
+        {
+            if (!readyOverride) {
+                return GemForms::ClassifyUse(generation, gemId);
+            }
+            return GemForms::ClassifyUseWithReady(
+                generation,
+                gemId,
+                [&](std::string_view id, bool) { return readyOverride(id); });
+        }
+
         bool HasDuplicateGemId(const std::vector<GemInstance>& list, std::string_view gemId) noexcept
         {
             for (const auto& g : list) {
@@ -18,11 +32,35 @@ namespace SkyrimPoE::Core
             return false;
         }
 
+        // 결정 271: 세대 1은 한 스킬(또는 메타 젬) 안에 같은 gemFamily 보조를 하나만 허용한다.
+        bool HasDuplicateSupportFamily(
+            const std::vector<GemInstance>& list,
+            const SkillEffectDefinition& candidateDef,
+            const DataPack& pack,
+            std::uint32_t generation)
+        {
+            for (const auto& existing : list) {
+                if (existing.gemId == candidateDef.id) {
+                    return true;
+                }
+                if (candidateDef.gemFamily.empty()) {
+                    continue;
+                }
+                if (const auto* existingDef = pack.FindGem(existing.gemId, generation);
+                    existingDef && existingDef->isSupport && existingDef->gemFamily == candidateDef.gemFamily) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         std::unordered_set<std::string> CollectAddedSkillTypes(
             const GemInstance& parentGem,
             const DataPack& pack,
             std::uint32_t generation,
-            const SkillEffectDefinition* triggerParentDef = nullptr)
+            const SkillEffectDefinition* triggerParentDef = nullptr,
+            const AdditionalSkillEffectDefinition* hiddenMetaSupport = nullptr,
+            std::optional<std::size_t> skipSocketIndex = std::nullopt)
         {
             std::unordered_set<std::string> extra;
             if (triggerParentDef) {
@@ -30,7 +68,16 @@ namespace SkyrimPoE::Core
                     extra.insert(t);
                 }
             }
-            for (const auto& sub : parentGem.socketedGems) {
+            if (hiddenMetaSupport) {
+                for (const auto& t : hiddenMetaSupport->addSkillTypes) {
+                    extra.insert(t);
+                }
+            }
+            for (std::size_t i = 0; i < parentGem.socketedGems.size(); ++i) {
+                if (skipSocketIndex && *skipSocketIndex == i) {
+                    continue;
+                }
+                const auto& sub = parentGem.socketedGems[i];
                 if (const auto* def = pack.FindGem(sub.gemId, generation); def && def->isSupport) {
                     for (const auto& t : def->addSkillTypes) {
                         extra.insert(t);
@@ -40,21 +87,62 @@ namespace SkyrimPoE::Core
             return extra;
         }
 
+        MetaSocketSupportStatus EvaluateMetaSupportForId(
+            const GemInstance& metaGem,
+            const SkillEffectDefinition& metaDef,
+            const std::string& supportGemId,
+            std::optional<std::size_t> skipSocketIndex,
+            const DataPack& pack,
+            std::uint32_t generation)
+        {
+            MetaSocketSupportStatus status;
+            if (metaDef.kind != GemKind::Trigger) {
+                return status;
+            }
+            const auto* hiddenSupport = GemTransaction::FindMetaHiddenSupport(metaDef);
+            const auto extraForMeta = CollectAddedSkillTypes(
+                metaGem, pack, generation, nullptr, nullptr, skipSocketIndex);
+            const auto extraForSpells = CollectAddedSkillTypes(
+                metaGem, pack, generation, nullptr, hiddenSupport, skipSocketIndex);
+
+            status.appliesToMeta = pack.CanSupportApply(
+                supportGemId,
+                metaDef.id,
+                extraForMeta.empty() ? nullptr : &extraForMeta,
+                generation);
+
+            for (std::size_t i = 0; i < metaGem.socketedGems.size(); ++i) {
+                if (skipSocketIndex && *skipSocketIndex == i) {
+                    continue;
+                }
+                const auto& child = metaGem.socketedGems[i];
+                const auto* childDef = pack.FindGem(child.gemId, generation);
+                if (!childDef || childDef->isSupport || childDef->kind == GemKind::Trigger) {
+                    continue;
+                }
+                if (pack.CanSupportApply(
+                        supportGemId,
+                        childDef->id,
+                        extraForSpells.empty() ? nullptr : &extraForSpells,
+                        generation)) {
+                    status.appliedSpellSocketIndices.push_back(i);
+                }
+            }
+
+            status.hasTarget = status.appliesToMeta || !status.appliedSpellSocketIndices.empty();
+            if (!status.hasTarget) {
+                status.statusReason = "적용 대상 없음";
+            }
+            return status;
+        }
+
         [[nodiscard]] bool IsMainSlotEquipable(GemKind kind) noexcept
         {
-            return kind == GemKind::AttackChannel ||
+            return IsAttackGemKind(kind) ||
                    kind == GemKind::Trigger ||
                    kind == GemKind::Spell ||
                    kind == GemKind::Aura ||
                    kind == GemKind::Herald ||
-                   kind == GemKind::Guard;
-        }
-
-        [[nodiscard]] bool SupportsSubSockets(GemKind kind) noexcept
-        {
-            return kind == GemKind::AttackChannel ||
-                   kind == GemKind::Trigger ||
-                   kind == GemKind::Spell ||
                    kind == GemKind::Guard;
         }
 
@@ -89,6 +177,60 @@ namespace SkyrimPoE::Core
         }
     }
 
+    const AdditionalSkillEffectDefinition* GemTransaction::FindMetaHiddenSupport(
+        const SkillEffectDefinition& metaDef) noexcept
+    {
+        for (const auto& eff : metaDef.additionalEffects) {
+            if (eff.isSupport) {
+                return &eff;
+            }
+        }
+        return nullptr;
+    }
+
+    bool GemTransaction::CanMetaSocketSpell(
+        const SkillEffectDefinition& metaDef,
+        const SkillEffectDefinition& candidateDef) noexcept
+    {
+        if (metaDef.kind != GemKind::Trigger || candidateDef.isSupport || candidateDef.kind == GemKind::Trigger) {
+            return false;
+        }
+        const auto* hiddenSupport = FindMetaHiddenSupport(metaDef);
+        if (!hiddenSupport) {
+            return false;
+        }
+        if (!hiddenSupport->requireSkillTypes.empty() &&
+            !DoesTypeExpressionMatch(hiddenSupport->requireSkillTypes, candidateDef.skillTypes)) {
+            return false;
+        }
+        if (!hiddenSupport->excludeSkillTypes.empty() &&
+            DoesTypeExpressionMatch(hiddenSupport->excludeSkillTypes, candidateDef.skillTypes)) {
+            return false;
+        }
+        return true;
+    }
+
+    MetaSocketSupportStatus GemTransaction::EvaluateMetaSocketSupport(
+        const GemInstance& metaGem,
+        std::size_t supportSocketIndex,
+        const DataPack& pack,
+        std::uint32_t generation)
+    {
+        if (supportSocketIndex >= metaGem.socketedGems.size()) {
+            return {};
+        }
+        const auto* metaDef = pack.FindGem(metaGem.gemId, generation);
+        if (!metaDef || metaDef->kind != GemKind::Trigger) {
+            return {};
+        }
+        const auto& supInst = metaGem.socketedGems[supportSocketIndex];
+        const auto* supDef = pack.FindGem(supInst.gemId, generation);
+        if (!supDef || !supDef->isSupport) {
+            return {};
+        }
+        return EvaluateMetaSupportForId(metaGem, *metaDef, supDef->id, supportSocketIndex, pack, generation);
+    }
+
     GemTransactionResult GemTransaction::EquipSkillGem(
         std::array<SkillSlot, kSkillSlotCount>& slots,
         std::uint64_t& nextInstanceId,
@@ -98,13 +240,14 @@ namespace SkyrimPoE::Core
         std::uint8_t defaultSockets,
         const DataPack& pack,
         IGemInventoryAdapter& inventory,
-        std::uint32_t generation)
+        std::uint32_t generation,
+        const GemReadyCheck& readyOverride)
     {
         if (slotIndex >= kSkillSlotCount) {
             return { false, "잘못된 스킬 칸 번호입니다.", std::nullopt };
         }
         if (generation != 0) {
-            const auto use = GemForms::ClassifyUse(generation, gemId);
+            const auto use = EvaluateGemUse(generation, gemId, readyOverride);
             if (!use.equip && use.reason != GemForms::GemUseReason::Available) {
                 return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
             }
@@ -118,7 +261,7 @@ namespace SkyrimPoE::Core
         }
 
         // 1. 인벤토리에서 새 젬 1개 회수 시도(실패하면 기존 칸을 전혀 건드리지 않음)
-        const std::uint8_t sockets = SupportsSubSockets(def->kind)
+        const std::uint8_t sockets = SupportsSubSockets(def->kind, generation)
             ? static_cast<std::uint8_t>(std::min<std::uint32_t>(defaultSockets, kMaxGemSockets))
             : static_cast<std::uint8_t>(0);
         auto taken = inventory.TakeGem(itemKey, gemId, sockets, nextInstanceId);
@@ -132,7 +275,7 @@ namespace SkyrimPoE::Core
             (void)inventory.ReturnGem(std::move(*taken));
             return { false, "인벤토리 젬 정보가 요청과 일치하지 않거나 장착할 수 없는 종류입니다.", std::nullopt };
         }
-        if (!SupportsSubSockets(takenDef->kind)) {
+        if (!SupportsSubSockets(takenDef->kind, generation)) {
             taken->socketCount = 0;
         }
 
@@ -202,10 +345,11 @@ namespace SkyrimPoE::Core
         std::uint8_t defaultSockets,
         const DataPack& pack,
         IGemInventoryAdapter& inventory,
-        std::uint32_t generation)
+        std::uint32_t generation,
+        const GemReadyCheck& readyOverride)
     {
         if (generation != 0) {
-            const auto use = GemForms::ClassifyUse(generation, gemId);
+            const auto use = EvaluateGemUse(generation, gemId, readyOverride);
             if (!use.socket) {
                 return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
             }
@@ -216,7 +360,7 @@ namespace SkyrimPoE::Core
 
         auto& rootGem = slots[slotIndex].gem;
         if (generation != 0) {
-            const auto use = GemForms::ClassifyUse(generation, rootGem.gemId);
+            const auto use = EvaluateGemUse(generation, rootGem.gemId, readyOverride);
             if (!use.equip) {
                 return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
             }
@@ -226,13 +370,101 @@ namespace SkyrimPoE::Core
             return { false, "대상 스킬 젬 정보를 찾지 못했습니다.", std::nullopt };
         }
 
+        // 세대 1 규칙(결정 269·270·271):
+        // - 담긴 주문의 자식 소켓(triggeredSpellIndex >= 0)은 거절
+        // - 메타 젬(Trigger)은 직속 소켓에 주문 젬과 보조 젬을 한 묶음으로 꽂음
+        // - 같은 계열(gemFamily) 보조 중복 거절
+        // - 오라·전령도 소켓을 가짐
+        if (generation >= 1) {
+            if (triggeredSpellIndex >= 0) {
+                return { false, "메타 젬에 담긴 주문 젬의 자체 소켓에는 젬을 장착할 수 없습니다.", std::nullopt };
+            }
+            if (!SupportsSubSockets(rootDef->kind, generation)) {
+                return { false, "보조 소켓을 가질 수 없는 젬입니다.", std::nullopt };
+            }
+            if (rootGem.socketedGems.size() >= rootGem.socketCount) {
+                return { false, "남은 보조 소켓이 없습니다.", std::nullopt };
+            }
+
+            const auto* subDef = pack.FindGem(std::string(gemId), generation);
+            if (!subDef) {
+                return { false, "알 수 없는 젬입니다.", std::nullopt };
+            }
+
+            bool isSpellInMeta = false;
+            if (rootDef->kind == GemKind::Trigger) {
+                if (subDef->kind == GemKind::Trigger) {
+                    return { false, "메타 젬 안에는 다른 메타 젬을 장착할 수 없습니다.", std::nullopt };
+                }
+                if (subDef->kind == GemKind::Support) {
+                    if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
+                        return { false, "같은 계열의 보조 젬이 이미 있습니다.", std::nullopt };
+                    }
+                    const auto status = EvaluateMetaSupportForId(
+                        rootGem, *rootDef, subDef->id, std::nullopt, pack, generation);
+                    if (!status.hasTarget) {
+                        return { false, "메타 젬이나 담긴 주문과 호환되지 않는 보조 젬입니다.", std::nullopt };
+                    }
+                } else {
+                    if (!CanMetaSocketSpell(*rootDef, *subDef)) {
+                        return { false, "이 메타 젬에 담을 수 없는 스킬 젬입니다.", std::nullopt };
+                    }
+                    // 실물을 꺼내기 전에 장부로 보조 내포 여부를 먼저 판정한다(계획 4.5).
+                    if (itemKey.IsValid()) {
+                        if (const auto peeked = inventory.PeekTrackedGem(itemKey);
+                            peeked && !peeked->socketedGems.empty()) {
+                            return { false, "보조를 먼저 빼세요.", std::nullopt };
+                        }
+                    }
+                    isSpellInMeta = true;
+                }
+            } else {
+                if (subDef->kind != GemKind::Support) {
+                    return { false, "이 소켓에는 보조 젬만 장착할 수 있습니다.", std::nullopt };
+                }
+                if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
+                    return { false, "같은 계열의 보조 젬이 이미 있습니다.", std::nullopt };
+                }
+                const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
+                if (!pack.CanSupportApply(subDef->id, rootDef->id, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
+                    return { false, "대상 스킬과 호환되지 않는 보조 젬입니다.", std::nullopt };
+                }
+            }
+
+            const std::uint8_t childSockets = isSpellInMeta
+                ? static_cast<std::uint8_t>(std::min<std::uint32_t>(defaultSockets, kMaxGemSockets))
+                : static_cast<std::uint8_t>(0);
+            auto taken = inventory.TakeGem(itemKey, gemId, childSockets, nextInstanceId);
+            if (!taken) {
+                return { false, "인벤토리에 해당 젬이 남아 있지 않습니다.", std::nullopt };
+            }
+            if (taken->gemId != subDef->id) {
+                (void)inventory.ReturnGem(std::move(*taken));
+                return { false, "인벤토리 젬 정보가 요청과 일치하지 않아 취소했습니다.", std::nullopt };
+            }
+            if (isSpellInMeta && !taken->socketedGems.empty()) {
+                // PeekTrackedGem 미지원 어댑터에 대한 2중 안전망: 실물을 되돌리고 거절.
+                (void)inventory.ReturnGem(std::move(*taken));
+                return { false, "보조를 먼저 빼세요.", std::nullopt };
+            }
+            if (subDef->kind == GemKind::Support) {
+                taken->level = 1;
+                taken->xp = 0;
+                taken->socketCount = 0;
+            }
+
+            rootGem.socketedGems.push_back(std::move(*taken));
+            return { true, isSpellInMeta ? "발동 주문을 장착했습니다." : "보조 젬을 장착했습니다.", std::nullopt };
+        }
+
+        // 세대 0 규칙(기존 동작 유지)
         GemInstance* targetParent = nullptr;
         const SkillEffectDefinition* targetParentDef = nullptr;
         bool expectingSpell = false;
         const SkillEffectDefinition* triggerParentDef = nullptr;
 
         if (triggeredSpellIndex < 0) {
-            if (!SupportsSubSockets(rootDef->kind)) {
+            if (!SupportsSubSockets(rootDef->kind, 0)) {
                 return { false, "오라·전령 젬에는 보조 소켓을 장착할 수 없습니다.", std::nullopt };
             }
             targetParent = &rootGem;
@@ -244,12 +476,6 @@ namespace SkyrimPoE::Core
                 return { false, "발동 젬 안의 주문 젬을 찾지 못했습니다.", std::nullopt };
             }
             targetParent = &rootGem.socketedGems[static_cast<std::size_t>(triggeredSpellIndex)];
-            if (generation != 0) {
-                const auto use = GemForms::ClassifyUse(generation, targetParent->gemId);
-                if (!use.equip) {
-                    return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
-                }
-            }
             targetParentDef = pack.FindGem(targetParent->gemId, generation);
             if (!targetParentDef) {
                 return { false, "주문 젬 정보를 찾지 못했습니다.", std::nullopt };
@@ -308,8 +534,12 @@ namespace SkyrimPoE::Core
         std::uint8_t slotIndex,
         std::int32_t triggeredSpellIndex,
         std::size_t socketIndex,
-        IGemInventoryAdapter& inventory)
+        IGemInventoryAdapter& inventory,
+        std::uint32_t generation)
     {
+        if (generation >= 1 && triggeredSpellIndex >= 0) {
+            return { false, "메타 젬에 담긴 주문 젬의 자체 소켓에는 접근할 수 없습니다.", std::nullopt };
+        }
         if (slotIndex >= kSkillSlotCount || !slots[slotIndex].occupied) {
             return { false, "대상 스킬 칸이 비어 있습니다.", std::nullopt };
         }
@@ -347,16 +577,20 @@ namespace SkyrimPoE::Core
         const DataPack& pack,
         std::uint32_t generation)
     {
+        if (generation != 0) {
+            if (triggerSlotIndex < kSkillSlotCount && slots[triggerSlotIndex].occupied) {
+                const auto use = GemForms::ClassifyUse(generation, slots[triggerSlotIndex].gem.gemId);
+                if (use.reason == GemForms::GemUseReason::Legacy) {
+                    return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
+                }
+            }
+            return { false, "세대 1 메타 젬은 공격 칸에 연결할 수 없습니다.", std::nullopt };
+        }
+
         if (triggerSlotIndex >= kSkillSlotCount || !slots[triggerSlotIndex].occupied) {
             return { false, "발동 젬 칸이 비어 있습니다.", std::nullopt };
         }
         auto& trigSlot = slots[triggerSlotIndex];
-        if (generation != 0) {
-            const auto use = GemForms::ClassifyUse(generation, trigSlot.gem.gemId);
-            if (!use.equip) {
-                return { false, std::string(GemForms::UseReasonText(use.reason)), std::nullopt };
-            }
-        }
         const auto* trigDef = pack.FindGem(trigSlot.gem.gemId, generation);
         if (!trigDef || trigDef->kind != GemKind::Trigger) {
             return { false, "발동 젬이 아닌 칸입니다.", std::nullopt };
@@ -370,10 +604,6 @@ namespace SkyrimPoE::Core
         const auto atkIdx = static_cast<std::size_t>(attackSlotIndex);
         if (atkIdx >= kSkillSlotCount || atkIdx == triggerSlotIndex || !slots[atkIdx].occupied) {
             return { false, "연결할 공격 스킬 칸이 유효하지 않습니다.", std::nullopt };
-        }
-        if (generation != 0 && !GemForms::ClassifyUse(generation, slots[atkIdx].gem.gemId).equip) {
-            return { false, std::string(GemForms::UseReasonText(
-                GemForms::ClassifyUse(generation, slots[atkIdx].gem.gemId).reason)), std::nullopt };
         }
         if (!pack.CanTriggerLinkAttack(trigSlot.gem.gemId, slots[atkIdx].gem.gemId, generation)) {
             return { false, "이 발동 젬과 호환되지 않는 공격 스킬입니다.", std::nullopt };

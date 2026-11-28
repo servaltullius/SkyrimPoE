@@ -395,6 +395,15 @@ namespace SkyrimPoE::Core
                 } else {
                     warnInvalid();
                 }
+            } else if (section == "UI") {
+                double d = 0.0;
+                if (key == "AutoScale") {
+                    if (!ParseBool(val, c.uiAutoScale)) warnInvalid();
+                } else if (key == "ScaleMultiplier") {
+                    if (ParseDouble(val, d) && d >= 0.5 && d <= 3.0) c.uiScaleMultiplier = d; else warnInvalid();
+                } else {
+                    warnInvalid();
+                }
             } else {
                 // C-11: 알 수 없는 INI 섹션(오타 등)은 조용히 무시하지 않고 경고를 남긴다.
                 result.warnings.emplace_back("Unknown INI section [" + section + "] for key " + std::string(key));

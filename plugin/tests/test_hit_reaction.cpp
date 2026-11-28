@@ -28,6 +28,39 @@ POE_TEST("Flinch needs a hit of at least the life ratio and respects the per-tar
     POE_CHECK(ShouldFlinch(0.1, 100.0, 5.0, std::nullopt, FlinchRule{ 0.0, 1.0 }));
 }
 
+POE_TEST("UI INI section parses the auto scale and multiplier and rejects out-of-range values (decision 283)")
+{
+    const auto defaults = LoadConfigFromString("");
+    POE_CHECK(defaults.config.uiAutoScale);
+    POE_CHECK_NEAR(defaults.config.uiScaleMultiplier, 1.0, 1e-12);
+
+    const auto parsed = LoadConfigFromString("[UI]\nAutoScale = false\nScaleMultiplier = 1.5\n");
+    POE_CHECK(parsed.warnings.empty());
+    POE_CHECK(!parsed.config.uiAutoScale);
+    POE_CHECK_NEAR(parsed.config.uiScaleMultiplier, 1.5, 1e-12);
+
+    const auto bad = LoadConfigFromString("[UI]\nScaleMultiplier = 0.2\nAutoScale = maybe\nScale = 2\n");
+    POE_CHECK(bad.warnings.size() == 3);
+    POE_CHECK(bad.config.uiAutoScale);
+    POE_CHECK_NEAR(bad.config.uiScaleMultiplier, 1.0, 1e-12);
+    const auto tooHigh = LoadConfigFromString("[UI]\nScaleMultiplier = 3.5\n");
+    POE_CHECK(tooHigh.warnings.size() == 1);
+    POE_CHECK_NEAR(tooHigh.config.uiScaleMultiplier, 1.0, 1e-12);
+    for (const char* text : { "[UI]\nScaleMultiplier = abc\n", "[UI]\nScaleMultiplier = 0\n",
+                              "[UI]\nScaleMultiplier = -1\n", "[UI]\nScaleMultiplier = nan\n" }) {
+        const auto rejected = LoadConfigFromString(text);
+        POE_CHECK(rejected.warnings.size() == 1);
+        POE_CHECK_NEAR(rejected.config.uiScaleMultiplier, 1.0, 1e-12);
+    }
+
+    const auto lowerEdge = LoadConfigFromString("[UI]\nScaleMultiplier = 0.5\n");
+    POE_CHECK(lowerEdge.warnings.empty());
+    POE_CHECK_NEAR(lowerEdge.config.uiScaleMultiplier, 0.5, 1e-12);
+    const auto upperEdge = LoadConfigFromString("[UI]\nScaleMultiplier = 3.0\n");
+    POE_CHECK(upperEdge.warnings.empty());
+    POE_CHECK_NEAR(upperEdge.config.uiScaleMultiplier, 3.0, 1e-12);
+}
+
 POE_TEST("Reactions INI section parses its keys and rejects out-of-range values (decisions 237 and 238)")
 {
     const auto defaults = LoadConfigFromString("");

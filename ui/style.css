@@ -479,6 +479,68 @@ html, body {
   color: #c2b49a;
 }
 
+/* 결정 268: 미가공 젬 고르기·확인.
+   오른쪽 열은 인벤토리·미가공 젬·능력치 세 칸이 높이를 나눈다. 미가공 젬의 긴 목록은 그 칸 안에서만 스크롤하고,
+   인벤토리 칸이 0으로 눌리거나 능력치 칸이 겹치지 않게 최소 높이를 둔다(2026-11-28 게임 화면 확인). */
+.panel-col-side > .side-block {
+  min-height: 120px;
+}
+
+#uncut-block {
+  flex: 1.2;
+}
+
+.uncut-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.uncut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stats-grid {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.inv-item.selected {
+  border-color: #d4ad62;
+  background: rgba(42, 36, 50, 0.92);
+}
+
+.inv-item.uncut-disabled {
+  opacity: 0.55;
+  cursor: default;
+  flex-wrap: wrap;
+}
+
+.inv-item.uncut-disabled:hover {
+  background: rgba(18, 16, 23, 0.85);
+  border-color: rgba(143, 114, 64, 0.3);
+}
+
+.uncut-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.uncut-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #d4ad62;
+  border-radius: 4px;
+  background: rgba(42, 36, 50, 0.92);
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

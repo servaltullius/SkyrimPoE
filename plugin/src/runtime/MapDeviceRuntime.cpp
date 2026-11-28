@@ -3395,6 +3395,12 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                 }
+                // 결정 274: 비워진 칸의 입력 배정을 남기지 않는다(모두 돌려줬든 일부만 돌려줬든).
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (!state.slots[i].occupied) {
+                        (void)Core::SaveRecord::ClearInputAssignmentsForSlot(state, static_cast<std::uint8_t>(i));
+                    }
+                }
             });
         });
 

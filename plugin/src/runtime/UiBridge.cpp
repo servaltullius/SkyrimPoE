@@ -15,6 +15,7 @@
 #include "runtime/SimpleImeBridge.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
+#include "runtime/UncutGemRuntime.h"
 
 #include "core/ContentFeatures.h"
 #include "core/EnemyEsHud.h"
@@ -27,6 +28,7 @@
 #include "core/Config.h"
 #include "core/RulesPack.h"
 #include "core/UiBuildCheck.h"
+#include "core/UncutGems.h"
 
 #include <algorithm>
 #include <bitset>
@@ -383,15 +385,28 @@ namespace SkyrimPoE::Runtime
         const char* GemKindStr(Core::GemKind kind) noexcept
         {
             switch (kind) {
-                case Core::GemKind::AttackChannel: return "attack";
-                case Core::GemKind::Trigger:       return "trigger";
-                case Core::GemKind::Spell:         return "spell";
-                case Core::GemKind::Support:       return "support";
-                case Core::GemKind::Aura:          return "aura";
-                case Core::GemKind::Herald:        return "herald";
-                case Core::GemKind::Guard:         return "guard";
-                default:                           return "unknown";
+                case Core::GemKind::AttackChannel:    return "attack";
+                case Core::GemKind::AttackMelee:      return "attack_melee";
+                case Core::GemKind::AttackProjectile: return "attack_projectile";
+                case Core::GemKind::AttackBow:        return "attack_bow";
+                case Core::GemKind::Trigger:          return "trigger";
+                case Core::GemKind::Spell:            return "spell";
+                case Core::GemKind::Support:          return "support";
+                case Core::GemKind::Aura:             return "aura";
+                case Core::GemKind::Herald:           return "herald";
+                case Core::GemKind::Guard:            return "guard";
+                default:                              return "unknown";
             }
+        }
+
+        const char* UncutKindStr(Core::UncutGemKind kind) noexcept
+        {
+            switch (kind) {
+                case Core::UncutGemKind::Skill:   return "skill";
+                case Core::UncutGemKind::Support: return "support";
+                case Core::UncutGemKind::Spirit:  return "spirit";
+            }
+            return "unknown";
         }
 
         bool ViewUsable() noexcept
@@ -534,6 +549,12 @@ namespace SkyrimPoE::Runtime
                 return GemInventory::ReturnGemToPlayerInventory(player_, std::move(gem));
             }
 
+            // 결정 269: 메타 젬에 넣기 전에 보조를 품은 추적 주문 젬을 실물을 건드리지 않고 거절하도록 장부를 보여 준다.
+            std::optional<Core::GemInstance> PeekTrackedGem(const Core::InventoryItemKey& key) const override
+            {
+                return GemInventory::PeekPlayerTrackedGem(player_, key);
+            }
+
         private:
             RE::PlayerCharacter* player_ = nullptr;
         };
@@ -592,8 +613,17 @@ namespace SkyrimPoE::Runtime
 
             json children = json::array();
             if (depth < 3) {
-                for (const auto& sub : gem.socketedGems) {
-                    children.push_back(SerializeGemInstance(sub, snap, depth + 1));
+                // 결정 269: 세대 1 메타 젬은 주문과 보조를 한 묶음으로 담는다. 보조마다 적용 대상이 있는지 보인다.
+                const bool gen1Meta = gemGeneration >= 1 && kind == Core::GemKind::Trigger && g_dataPack;
+                for (std::size_t i = 0; i < gem.socketedGems.size(); ++i) {
+                    auto child = SerializeGemInstance(gem.socketedGems[i], snap, depth + 1);
+                    if (gen1Meta && child["kind"] == "support") {
+                        const auto status = Core::GemTransaction::EvaluateMetaSocketSupport(
+                            gem, i, *g_dataPack, gemGeneration);
+                        child["hasTarget"] = status.hasTarget;
+                        child["statusReason"] = status.statusReason;
+                    }
+                    children.push_back(std::move(child));
                 }
             }
             j["socketedGems"] = std::move(children);
@@ -733,6 +763,10 @@ namespace SkyrimPoE::Runtime
             {
                 const auto features = Core::ActiveContentFeatures();
                 root["contentGeneration"] = Core::ActiveContentGeneration();
+                // 젬 규칙(소켓, 메타 젬, 미가공 젬)은 불러온 세계의 젬 세대를 따른다.
+                root["gemGeneration"] = SaveLoad::WorldGemGeneration();
+                root["uiScale"] = { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } };
+                root["enforceGemRequirements"] = g_config->enforceGemRequirements;
                 root["contentFeatures"] = {
                     { "crafting", features.crafting }, { "mapEntry", features.mapEntry },
                     { "jewelSocketing", features.jewelSocketing }, { "charms", features.charms },
@@ -909,6 +943,12 @@ namespace SkyrimPoE::Runtime
                 sj["auraRequested"] = (state.activeAuraMask & bit) != 0;
                 sj["auraActive"] = snap && ((snap->effectiveActiveAuraMask & bit) != 0);
                 if (s.occupied) {
+                    // 켜기 버튼: 세대 1은 예약 유형(HasReservation, 결정 272), 세대 0은 오라·전령. ToggleAuraSlot과 같은 기준.
+                    const auto worldGeneration = SaveLoad::WorldGemGeneration();
+                    const auto* def = g_dataPack ? g_dataPack->FindGem(s.gem.gemId, worldGeneration) : nullptr;
+                    sj["reservable"] = def != nullptr && (worldGeneration >= 1
+                        ? def->skillTypes.contains("HasReservation")
+                        : (def->kind == Core::GemKind::Aura || def->kind == Core::GemKind::Herald));
                     sj["gem"] = SerializeGemInstance(s.gem, snap.get());
                     if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
                         sj["computed"] = SerializeComputedStats(snap->slotStats[i], *snap);
@@ -958,15 +998,120 @@ namespace SkyrimPoE::Runtime
                 pj["reason"] = Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(gemGeneration, p.gemId).reason);
                 pj["level"] = 1;
-                const bool hasNoSockets =
-                    (kind == Core::GemKind::Support || kind == Core::GemKind::Aura || kind == Core::GemKind::Herald);
-                pj["socketCount"] = hasNoSockets ? 0 : g_config->starterSockets;
+                // 결정 270: 데이터 없는 젬을 칸에 넣으면 받는 소켓 수(세대 1은 2칸, 오라·전령·메타 포함).
+                pj["socketCount"] = Core::GemTransaction::SupportsSubSockets(kind, gemGeneration)
+                    ? Core::GemTransaction::DefaultStarterSockets(gemGeneration, g_config->starterSockets) : 0;
                 pj["socketedCount"] = 0;
                 pj["count"] = p.count;
                 pj["kind"] = GemKindStr(kind);
                 invArr.push_back(std::move(pj));
             }
             root["inventory"] = std::move(invArr);
+
+            // 결정 268(계획 4.10): 세대 1 미가공 젬. 묶음마다 새길 젬(같은 종류 전부, 못 하면 사유)과 레벨을 올릴 대상.
+            json uncutArr = json::array();
+            if (gemGeneration >= 1 && g_dataPack && g_dataPack->IsLoaded()) {
+                for (const auto& stack : UncutGemRuntime::ListPlayerUncutGems(player)) {
+                    json uj;
+                    uj["contentId"] = stack.contentId;
+                    uj["name"] = stack.name;
+                    uj["kind"] = UncutKindStr(stack.spec.kind);
+                    uj["level"] = stack.spec.level;
+                    uj["count"] = stack.count;
+
+                    std::vector<json> engraveRows;
+                    for (const auto& entry : Core::GemForms::kContentKeys) {
+                        const auto* def = g_dataPack->FindGem(std::string(entry.contentId), gemGeneration);
+                        if (!def) {
+                            continue;
+                        }
+                        const auto kind = Core::ClassifyGemUncutKind(*def);
+                        if (!kind || *kind != stack.spec.kind || def->craftingTier == 0) {
+                            continue;
+                        }
+                        const auto eligibility = Core::UncutGems::CanEngraveGem(stack.spec, entry.contentId, *g_dataPack);
+                        engraveRows.push_back(json{
+                            { "gemId", entry.contentId },
+                            { "name", DisplayGemName(std::string(entry.contentId)) },
+                            { "tier", def->craftingTier },
+                            { "ok", eligibility.ok },
+                            { "reason", eligibility.message },
+                        });
+                    }
+                    std::ranges::stable_sort(engraveRows, [](const json& a, const json& b) {
+                        if (a["ok"] != b["ok"]) return a["ok"].get<bool>();
+                        return a["tier"].get<int>() < b["tier"].get<int>();
+                    });
+                    uj["engrave"] = std::move(engraveRows);
+
+                    json levelArr = json::array();
+                    if (stack.spec.kind != Core::UncutGemKind::Support) {
+                        const auto addTarget = [&](const Core::GemUpgradeTarget& target, std::string_view gemId,
+                                                   std::uint8_t level, std::string where, std::uint64_t instanceId) {
+                            const auto* def = g_dataPack->FindGem(std::string(gemId), gemGeneration);
+                            const auto kind = def ? Core::ClassifyGemUncutKind(*def) : std::nullopt;
+                            if (!kind || *kind != stack.spec.kind) {
+                                return;
+                            }
+                            const auto eligibility = UncutGemRuntime::CanLevelUp(
+                                player, state.slots, stack.spec, target, *g_dataPack);
+                            levelArr.push_back(json{
+                                { "target", {
+                                    { "targetKind", static_cast<int>(target.kind) },
+                                    { "slot", target.slotIndex },
+                                    { "socketIdx", target.socketIndex },
+                                    { "ownerFormId", target.itemKey.ownerFormId },
+                                    { "uniqueId", target.itemKey.uniqueId },
+                                    { "gemId", target.gemId },
+                                    { "instanceId", instanceId },
+                                } },
+                                { "where", std::move(where) },
+                                { "gemId", std::string(gemId) },
+                                { "name", DisplayGemName(std::string(gemId)) },
+                                { "level", level },
+                                { "ok", eligibility.ok },
+                                { "reason", eligibility.message },
+                            });
+                        };
+                        for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                            const auto& s = state.slots[i];
+                            if (!s.occupied) {
+                                continue;
+                            }
+                            Core::GemUpgradeTarget slotTarget;
+                            slotTarget.kind = Core::GemUpgradeTargetKind::SlottedGem;
+                            slotTarget.slotIndex = static_cast<std::uint8_t>(i);
+                            addTarget(slotTarget, s.gem.gemId, s.gem.level, std::format("칸 {}", i + 1), s.gem.instanceId);
+                            for (std::size_t j = 0; j < s.gem.socketedGems.size(); ++j) {
+                                Core::GemUpgradeTarget socketTarget;
+                                socketTarget.kind = Core::GemUpgradeTargetKind::MetaSocketedGem;
+                                socketTarget.slotIndex = static_cast<std::uint8_t>(i);
+                                socketTarget.socketIndex = j;
+                                const auto& child = s.gem.socketedGems[j];
+                                addTarget(socketTarget, child.gemId, child.level, std::format("칸 {} 소켓 {}", i + 1, j + 1),
+                                    child.instanceId);
+                            }
+                        }
+                        for (const auto& t : inv.trackedGems) {
+                            Core::GemUpgradeTarget bagTarget;
+                            bagTarget.kind = Core::GemUpgradeTargetKind::TrackedBagGem;
+                            bagTarget.itemKey = t.key;
+                            addTarget(bagTarget, t.gem.gemId, t.gem.level, "가방", t.gem.instanceId);
+                        }
+                        for (const auto& p : inv.plainStacks) {
+                            Core::GemUpgradeTarget plainTarget;
+                            plainTarget.kind = Core::GemUpgradeTargetKind::PlainBagGem;
+                            plainTarget.gemId = p.gemId;
+                            // 데이터 없는 젬 묶음은 그중 하나만 추적 젬으로 바뀐다(계획 4.3).
+                            addTarget(plainTarget, p.gemId, 1,
+                                p.count > 1 ? std::format("가방(×{} 중 1개)", p.count) : std::string("가방"), 0);
+                        }
+                    }
+                    uj["levelUp"] = std::move(levelArr);
+                    uncutArr.push_back(std::move(uj));
+                }
+            }
+            root["uncutGems"] = std::move(uncutArr);
 
             // 4단계 3번째 탭(장비·제작) 페이로드(결정 156, 157, 158, 160)
             // 세대 1(빈 items, 제작 꺼짐)은 장비 탭이 안내만 보이므로 가방 전체 직렬화를 하지 않는다.
@@ -1662,6 +1807,9 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                     if (UiBuildCheck::ClassifyOperation(op) == UiBuildCheck::OperationKind::StateChanging) {
+                        if (gemResult) {
+                            *gemResult = { false, "UI 판이 모드 DLL과 맞지 않습니다." };
+                        }
                         PushToastToJs(false, "UI 판이 모드 DLL과 맞지 않습니다. 모드를 다시 설치하거나 게임을 다시 시작하세요.");
                         // 일반 명령과 같은 토스트·패널 갱신으로 거부 결과를 돌려준다.
                         PushPanelStateToJs();
@@ -1696,6 +1844,9 @@ namespace SkyrimPoE::Runtime
                 }
 
                 if (!ModState::AllowsGameplay()) {
+                    if (gemResult) {
+                        *gemResult = { false, "모드가 보존 모드라 상태를 바꿀 수 없습니다." };
+                    }
                     return;
                 }
 
@@ -1714,10 +1865,16 @@ namespace SkyrimPoE::Runtime
 
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 if (!player || !player->Is3DLoaded() || player->IsDead()) {
+                    if (gemResult) {
+                        *gemResult = { false, "지금은 변경할 수 없습니다." };
+                    }
                     PushToastToJs(false, "지금은 변경할 수 없습니다.");
                     return;
                 }
                 if (MapDeviceRuntime::IsUninstallCleanupArmed() && op != "mapSafeEscape") {
+                    if (gemResult) {
+                        *gemResult = { false, "안전 제거 정리 완료 상태입니다." };
+                    }
                     PushToastToJs(false, "안전 제거 정리 완료 상태입니다. 저장 후 게임을 종료하세요.");
                     PushPanelStateToJs();
                     return;
@@ -1735,7 +1892,111 @@ namespace SkyrimPoE::Runtime
                             (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
                         }
                     }
+                    if (gemResult) {
+                        *gemResult = { auraRes.ok, auraRes.message };
+                    }
                     PushToastToJs(auraRes.ok, auraRes.message);
+                    PushPanelStateToJs();
+                    return;
+                }
+
+                // 결정 268(계획 4.3·4.10): 세대 1 미가공 젬 새기기·레벨 올리기
+                if (op == "uncutEngrave" || op == "uncutLevelUp") {
+                    Core::UncutGemTransactionResult uncutRes;
+                    const auto gemGeneration = SaveLoad::WorldGemGeneration();
+                    const std::string uncutId = cmd.contains("uncut") && cmd["uncut"].is_string()
+                        ? cmd["uncut"].get<std::string>() : std::string();
+                    const auto spec = Core::ParseUncutContentId(uncutId);
+                    const std::string gemId = cmd.contains("gemId") && cmd["gemId"].is_string()
+                        ? cmd["gemId"].get<std::string>() : std::string();
+                    if (gemGeneration < 1) {
+                        uncutRes.message = "미가공 젬은 세대 1 세계에서만 쓸 수 있습니다.";
+                    } else if (!spec) {
+                        uncutRes.message = "올바르지 않은 미가공 젬입니다.";
+                    } else if (op == "uncutEngrave") {
+                        uncutRes = UncutGemRuntime::Engrave(player, *spec, gemId, *g_dataPack);
+                        if (uncutRes.ok) {
+                            uncutRes.message = spec->kind == Core::UncutGemKind::Support
+                                ? std::format("{}을(를) 새겼습니다.", DisplayGemName(gemId))
+                                : std::format("{}을(를) {}레벨로 새겼습니다.", DisplayGemName(gemId), uncutRes.resultingLevel);
+                        }
+                    } else {
+                        std::int64_t kindVal = -1;
+                        std::int64_t slotVal = 0;
+                        std::int64_t socketVal = 0;
+                        std::int64_t ownerVal = 0;
+                        std::int64_t uidVal = 0;
+                        Core::GemUpgradeTarget target;
+                        bool valid = ReadBoundedInt(cmd, "targetKind", 0, 3, kindVal);
+                        std::uint64_t expectedInstanceId = 0;
+                        if (valid) {
+                            target.kind = static_cast<Core::GemUpgradeTargetKind>(kindVal);
+                            switch (target.kind) {
+                            case Core::GemUpgradeTargetKind::SlottedGem:
+                                valid = ReadBoundedInt(cmd, "slot", 0, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), slotVal);
+                                break;
+                            case Core::GemUpgradeTargetKind::MetaSocketedGem:
+                                valid = ReadBoundedInt(cmd, "slot", 0, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), slotVal) &&
+                                    ReadBoundedInt(cmd, "socketIdx", 0, 16, socketVal);
+                                break;
+                            case Core::GemUpgradeTargetKind::TrackedBagGem:
+                                valid = ReadBoundedInt(cmd, "ownerFormId", 1, 0xFFFFFFFFLL, ownerVal) &&
+                                    ReadBoundedInt(cmd, "uniqueId", 1, 0xFFFFLL, uidVal);
+                                break;
+                            case Core::GemUpgradeTargetKind::PlainBagGem:
+                                valid = !gemId.empty();
+                                break;
+                            }
+                            // 칸·메타 소켓은 위치로 가리키므로, 확인할 때 본 젬(인스턴스 번호)이 그대로인지 함께 받는다.
+                            const bool byPosition = target.kind == Core::GemUpgradeTargetKind::SlottedGem ||
+                                target.kind == Core::GemUpgradeTargetKind::MetaSocketedGem;
+                            if (valid && byPosition) {
+                                valid = cmd.contains("instanceId") && cmd["instanceId"].is_number_unsigned() &&
+                                    cmd["instanceId"].get<std::uint64_t>() > 0;
+                                expectedInstanceId = valid ? cmd["instanceId"].get<std::uint64_t>() : 0;
+                            }
+                        }
+                        target.slotIndex = static_cast<std::uint8_t>(slotVal);
+                        target.socketIndex = static_cast<std::size_t>(socketVal);
+                        target.itemKey = Core::InventoryItemKey{
+                            static_cast<std::uint32_t>(ownerVal), static_cast<std::uint16_t>(uidVal) };
+                        target.gemId = gemId;
+                        if (valid && expectedInstanceId != 0) {
+                            const auto current = SaveLoad::GetStateCopy();
+                            const auto& slot = current.slots[target.slotIndex];
+                            const Core::GemInstance* at = !slot.occupied ? nullptr
+                                : target.kind == Core::GemUpgradeTargetKind::SlottedGem ? &slot.gem
+                                : target.socketIndex < slot.gem.socketedGems.size() ? &slot.gem.socketedGems[target.socketIndex]
+                                : nullptr;
+                            if (!at || at->instanceId != expectedInstanceId) {
+                                uncutRes.message = "대상 젬이 바뀌었습니다. 다시 골라 주세요.";
+                                valid = false;
+                            }
+                        }
+                        if (!valid) {
+                            if (uncutRes.message.empty()) {
+                                uncutRes.message = "잘못된 레벨 올리기 대상입니다.";
+                            }
+                        } else {
+                            uncutRes = UncutGemRuntime::LevelUp(player, *spec, target, *g_dataPack);
+                            if (uncutRes.ok) {
+                                uncutRes.message = std::format("{}을(를) {}레벨로 올렸습니다.",
+                                    DisplayGemName(uncutRes.diagnostics.targetGemId), uncutRes.resultingLevel);
+                            }
+                        }
+                    }
+                    if (uncutRes.ok) {
+                        SaveLoad::SyncStateToStatEngine();
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        ProxySpellRuntime::SyncProxySpellsFromState();
+                    }
+                    if (uncutRes.message.empty()) {
+                        uncutRes.message = "미가공 젬을 쓰지 못했습니다.";
+                    }
+                    if (gemResult) {
+                        *gemResult = { uncutRes.ok, uncutRes.message };
+                    }
+                    PushToastToJs(uncutRes.ok, uncutRes.message);
                     PushPanelStateToJs();
                     return;
                 }
@@ -2185,11 +2446,15 @@ namespace SkyrimPoE::Runtime
                         };
                     };
 
+                    const auto gemGeneration = SaveLoad::WorldGemGeneration();
+                    const auto defaultSockets = Core::GemTransaction::DefaultStarterSockets(
+                        gemGeneration, g_config->starterSockets);
+
                     if (op == "equip") {
                         const std::string gemId = cmd.contains("gemId") && cmd["gemId"].is_string() ? cmd["gemId"].get<std::string>() : "";
                         txRes = Core::GemTransaction::EquipSkillGem(
-                            st.slots, st.nextGemInstanceId, slot, readItemKey(), gemId, g_config->starterSockets,
-                            *g_dataPack, adapter, SaveLoad::WorldGemGeneration());
+                            st.slots, st.nextGemInstanceId, slot, readItemKey(), gemId, defaultSockets,
+                            *g_dataPack, adapter, gemGeneration);
                     } else if (op == "unequip") {
                         txRes = Core::GemTransaction::UnequipSkillGem(st.slots, slot, adapter);
                     } else if (op == "socket") {
@@ -2198,7 +2463,7 @@ namespace SkyrimPoE::Runtime
                         const std::string gemId = cmd.contains("gemId") && cmd["gemId"].is_string() ? cmd["gemId"].get<std::string>() : "";
                         txRes = Core::GemTransaction::SocketSubGem(
                             st.slots, st.nextGemInstanceId, slot, static_cast<std::int32_t>(spellIdx),
-                            readItemKey(), gemId, g_config->starterSockets, *g_dataPack, adapter, SaveLoad::WorldGemGeneration());
+                            readItemKey(), gemId, defaultSockets, *g_dataPack, adapter, gemGeneration);
                     } else if (op == "unsocket") {
                         std::int64_t spellIdx = -1;
                         std::int64_t socketIdx = 0;
@@ -2208,15 +2473,19 @@ namespace SkyrimPoE::Runtime
                             return;
                         }
                         txRes = Core::GemTransaction::UnsocketSubGem(
-                            st.slots, slot, static_cast<std::int32_t>(spellIdx), static_cast<std::size_t>(socketIdx), adapter);
+                            st.slots, slot, static_cast<std::int32_t>(spellIdx), static_cast<std::size_t>(socketIdx), adapter, gemGeneration);
                     } else if (op == "link") {
-                        std::int64_t atkSlot = -1;
-                        if (!ReadBoundedInt(cmd, "attackSlot", -1, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), atkSlot)) {
-                            txRes = { false, "잘못된 연결 공격 칸입니다.", std::nullopt };
-                            return;
+                        if (gemGeneration != 0) {
+                            txRes = { false, "세대 1 메타 젬은 공격 칸에 연결할 수 없습니다.", std::nullopt };
+                        } else {
+                            std::int64_t atkSlot = -1;
+                            if (!ReadBoundedInt(cmd, "attackSlot", -1, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), atkSlot)) {
+                                txRes = { false, "잘못된 연결 공격 칸입니다.", std::nullopt };
+                                return;
+                            }
+                            txRes = Core::GemTransaction::LinkTriggerAttack(
+                                st.slots, slot, static_cast<std::int8_t>(atkSlot), *g_dataPack, gemGeneration);
                         }
-                        txRes = Core::GemTransaction::LinkTriggerAttack(
-                            st.slots, slot, static_cast<std::int8_t>(atkSlot), *g_dataPack, SaveLoad::WorldGemGeneration());
                     } else {
                         txRes = { false, "지원하지 않는 UI 명령입니다.", std::nullopt };
                     }
@@ -2228,6 +2497,11 @@ namespace SkyrimPoE::Runtime
                             // 검수 M8: 스킬 칸 교체·탈착 시 이전 오라 토글 비트를 정리해 새 오라 자동 ON을 방지
                             if (op == "equip" || op == "unequip") {
                                 cur.activeAuraMask &= static_cast<std::uint16_t>(~(1u << slot));
+                                // 계획 4.7: 칸에서 젬을 빼거나 바꾸면 그 칸의 입력 배정을 푼다(결정 274).
+                                if (const auto cleared = Core::SaveRecord::ClearInputAssignmentsForSlot(cur, slot); cleared > 0) {
+                                    SKSE::log::info("UiBridge: cleared {} skill input assignment(s) for slot {} after {}.",
+                                        cleared, slot, op);
+                                }
                             }
                         });
                     } else if (st.nextGemInstanceId > 0) {
@@ -2647,7 +2921,9 @@ namespace SkyrimPoE::Runtime
                 { "mapPortalsRemaining", mapPortalsRem },
                 { "mapPortalsTotal", mapIsArena4 ? Core::kArena4MaxPortals : Core::kNormalMapMaxPortals },
                 { "mapArenaPhase", mapArenaPhase },
-                { "mapAreaLevel", mapAreaLevel }
+                { "mapAreaLevel", mapAreaLevel },
+                // 결정 283: 고해상도 UI 배율 설정(자동 배율은 UI가 화면 높이로 계산)
+                { "uiScale", { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } } }
             };
             const std::string payload = hud.dump(-1, ' ', false, json::error_handler_t::replace);
             g_api->InteropCall(g_view, kJsUpdateHud, payload.c_str());

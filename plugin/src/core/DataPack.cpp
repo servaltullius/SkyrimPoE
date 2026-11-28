@@ -16,6 +16,9 @@ namespace SkyrimPoE::Core
         GemKind ParseGemKind(const std::string& s)
         {
             if (s == "attack_channel") return GemKind::AttackChannel;
+            if (s == "attack_melee") return GemKind::AttackMelee;
+            if (s == "attack_projectile") return GemKind::AttackProjectile;
+            if (s == "attack_bow") return GemKind::AttackBow;
             if (s == "trigger") return GemKind::Trigger;
             if (s == "spell") return GemKind::Spell;
             if (s == "support") return GemKind::Support;
@@ -35,6 +38,7 @@ namespace SkyrimPoE::Core
             d.reqInt = j.value("reqInt", 0u);
             d.manaCost = j.value("manaCost", 0.0);
             d.manaMultiplier = j.value("manaMultiplier", 0.0);
+            d.costMultiplier = j.value("costMultiplier", 1.0);
             d.attackSpeedMultiplier = j.value("attackSpeedMultiplier", 0.0);
             d.baseMultiplier = j.value("baseMultiplier", 1.0);
             d.damageEffectiveness = j.value("damageEffectiveness", 1.0);
@@ -53,6 +57,151 @@ namespace SkyrimPoE::Core
             return d;
         }
 
+        std::uint8_t ParseNumericLevelKey(const std::string& levelStr, const std::string& id)
+        {
+            const auto numericLevel = std::stoi(levelStr);
+            if (numericLevel < 1 || numericLevel > 255 || levelStr != std::to_string(numericLevel)) {
+                throw std::runtime_error("Invalid gem level: " + id);
+            }
+            return static_cast<std::uint8_t>(numericLevel);
+        }
+
+        std::unordered_set<std::string> ParseBaseFlags(const nlohmann::json& statSet)
+        {
+            std::unordered_set<std::string> flags;
+            const auto it = statSet.find("baseFlags");
+            if (it == statSet.end() || it->is_null()) {
+                return flags;
+            }
+            if (it->is_object()) {
+                for (const auto& [flag, enabled] : it->items()) {
+                    if (enabled.is_boolean() && enabled.get<bool>()) {
+                        flags.insert(flag);
+                    }
+                }
+            } else if (it->is_array()) {
+                for (const auto& entry : *it) {
+                    if (entry.is_string()) {
+                        flags.insert(entry.get<std::string>());
+                    }
+                }
+            }
+            return flags;
+        }
+
+        std::unordered_map<std::string, double> ParseConstantStats(const nlohmann::json& statSet)
+        {
+            std::unordered_map<std::string, double> constants;
+            const auto it = statSet.find("constantStats");
+            if (it == statSet.end() || !it->is_array()) {
+                return constants;
+            }
+            for (const auto& stat : *it) {
+                constants[stat.at(0).get<std::string>()] += stat.at(1).get<double>();
+            }
+            return constants;
+        }
+
+        SkillStatSetDefinition ParseGen1StatSet(
+            const nlohmann::json& ssJson,
+            const std::string& gemId,
+            const std::string& condition)
+        {
+            SkillStatSetDefinition ss;
+            ss.index = ssJson.at("index").get<std::uint32_t>();
+            ss.label = ssJson.value("label", std::string{});
+            ss.condition = condition;
+            ss.baseFlags = ParseBaseFlags(ssJson);
+            ss.constantStats = ParseConstantStats(ssJson);
+            ss.baseEffectiveness = ssJson.value("baseEffectiveness", 1.0);
+            ss.incrementalEffectiveness = ssJson.value("incrementalEffectiveness", 0.0);
+            ss.damageIncrementalEffectiveness = ssJson.value("damageIncrementalEffectiveness", 0.0);
+
+            const auto& statNames = ssJson.at("stats");
+            for (const auto& [levelStr, statRow] : ssJson.at("levels").items()) {
+                StatSetLevelData lvData;
+                lvData.level = ParseNumericLevelKey(levelStr, gemId);
+                if (const auto bm = statRow.find("baseMultiplier"); bm != statRow.end() && bm->is_number()) {
+                    lvData.baseMultiplier = bm->get<double>();
+                }
+                if (const auto cc = statRow.find("critChance"); cc != statRow.end() && cc->is_number()) {
+                    lvData.critChance = cc->get<double>();
+                }
+                if (const auto interp = statRow.find("statInterpolation"); interp != statRow.end() && interp->is_array()) {
+                    for (const auto& mode : *interp) {
+                        if (!mode.is_number_integer() || mode.get<int>() != 1) {
+                            throw std::runtime_error(
+                                "Unsupported statInterpolation in " + gemId + " (see PoB CalcTools.lua:161-190)");
+                        }
+                    }
+                }
+                const auto& vals = statRow.at("values");
+                if (vals.size() > statNames.size()) {
+                    throw std::runtime_error("Too many stats: " + gemId);
+                }
+                // PoB Modules/CalcTools.lua:158-201: 값이 없는 플래그 스탯은 1로 두고, 반복 키는 누적한다.
+                for (std::size_t i = 0; i < statNames.size(); ++i) {
+                    double statValue = 1.0;
+                    if (i < vals.size() && !vals.at(i).is_null()) {
+                        if (!vals.at(i).is_number()) {
+                            throw std::runtime_error("Non-numeric stat value: " + gemId);
+                        }
+                        statValue = vals.at(i).get<double>();
+                    }
+                    lvData.stats[statNames.at(i).get<std::string>()] += statValue;
+                }
+                ss.levels.emplace(lvData.level, std::move(lvData));
+            }
+            return ss;
+        }
+
+        std::unordered_map<std::uint8_t, GemLevelData> ParseGen1EffectLevels(
+            const nlohmann::json& effectJson,
+            const SkillStatSetDefinition* primaryStatSet,
+            bool isSupport,
+            bool requireSpellMana,
+            bool requireBaseStatRow,
+            const std::string& id)
+        {
+            std::unordered_map<std::uint8_t, GemLevelData> levels;
+            for (const auto& [levelStr, row] : effectJson.at("levels").items()) {
+                auto values = ParseLevelData(row);
+                values.level = ParseNumericLevelKey(levelStr, id);
+                const auto& requirements = row.at("requirements");
+                values.reqStr = requirements.at("reqStr").get<std::uint32_t>();
+                values.reqDex = requirements.at("reqDex").get<std::uint32_t>();
+                values.reqInt = requirements.at("reqInt").get<std::uint32_t>();
+                if (const auto cost = row.find("cost"); cost != row.end()) {
+                    values.manaCost = cost->value("Mana", 0.0);
+                }
+                if (requireSpellMana && !(values.manaCost > 0.0)) {
+                    throw std::runtime_error("Ready spell has no mana cost at level " + levelStr + ": " + id);
+                }
+                if (row.contains("spiritReservationFlat")) {
+                    const auto flatSpirit = row.at("spiritReservationFlat").get<std::uint32_t>();
+                    if (isSupport) {
+                        values.spiritReservationAddition = flatSpirit;
+                    } else {
+                        values.spiritCost = flatSpirit;
+                    }
+                }
+                if (primaryStatSet) {
+                    const auto statIt = primaryStatSet->levels.find(values.level);
+                    if (requireBaseStatRow && statIt == primaryStatSet->levels.end()) {
+                        throw std::runtime_error("Ready gem has no base stat row at level " + levelStr + ": " + id);
+                    }
+                    if (statIt != primaryStatSet->levels.end()) {
+                        values.stats = statIt->second.stats;
+                    }
+                }
+                levels.emplace(values.level, std::move(values));
+            }
+            if (!levels.contains(1)) {
+                throw std::runtime_error("Missing level one: " + id);
+            }
+            return levels;
+        }
+
         std::unordered_map<std::string, SkillEffectDefinition> ParseGen1Gems(const nlohmann::json& gems)
         {
             if (!gems.is_object() || gems.size() != GemForms::kContentKeys.size()) {
@@ -66,18 +215,61 @@ namespace SkyrimPoE::Core
                     throw std::runtime_error("Gem catalog and form table disagree: " + id);
                 }
 
-                // The first effect and stat set are the base skill. Conditional sets are separate.
-                const auto& effect = gem.at("effects").at(0);
-                const auto& base = effect.at("statSets").at(0);
+                const auto& effectsJson = gem.at("effects");
+                if (!effectsJson.is_array() || effectsJson.empty()) {
+                    throw std::runtime_error("Gem has no effects: " + id);
+                }
+                const auto& primaryEffect = effectsJson.at(0);
+                if (!primaryEffect.at("statSets").is_array() || primaryEffect.at("statSets").empty()) {
+                    throw std::runtime_error("Gem has no stat sets: " + id);
+                }
+
+                std::unordered_map<std::string, std::string> effectConditions;
+                std::unordered_map<std::string, std::unordered_map<std::uint32_t, std::string>> statSetConditions;
+                if (const auto refs = gem.find("references"); refs != gem.end() && refs->is_array()) {
+                    for (const auto& ref : *refs) {
+                        const auto condition = ref.value("condition", std::string{});
+                        if (condition.empty() || !ref.contains("grantedEffectId")) {
+                            continue;
+                        }
+                        const auto effId = ref.at("grantedEffectId").get<std::string>();
+                        if (ref.contains("statSet") && ref["statSet"].is_number_unsigned()) {
+                            statSetConditions[effId][ref["statSet"].get<std::uint32_t>()] = condition;
+                        } else {
+                            effectConditions[effId] = condition;
+                        }
+                    }
+                }
+
                 SkillEffectDefinition def;
                 def.id = id;
                 def.name = gem.at("nameKo").get<std::string>();
-                def.color = effect.value("color", std::uint8_t{});
-                def.castTime = effect.value("castTime", 0.0);
+                def.color = primaryEffect.value("color", std::uint8_t{});
+                def.castTime = primaryEffect.value("castTime", 0.0);
                 def.isSupport = key->execution == GemForms::GemExecution::S11;
+
+                const auto& sourceMeta = gem.at("source");
+                if (const auto fam = sourceMeta.find("gemFamily"); fam != sourceMeta.end() && fam->is_string()) {
+                    def.gemFamily = fam->get<std::string>();
+                }
+                if (const auto tierIt = sourceMeta.find("Tier"); tierIt != sourceMeta.end() && !tierIt->is_null()) {
+                    if (!tierIt->is_number_integer() || tierIt->get<std::int64_t>() < 0) {
+                        throw std::runtime_error("Invalid crafting Tier: " + id);
+                    }
+                    def.craftingTier = tierIt->get<std::uint32_t>();
+                }
+                const auto natMax = gem.at("naturalMaxLevel").get<std::int64_t>();
+                if (natMax < 1 || natMax > 255) {
+                    throw std::runtime_error("Invalid naturalMaxLevel: " + id);
+                }
+                def.naturalMaxLevel = static_cast<std::uint8_t>(natMax);
+
                 const auto type = gem.at("gemType").get<std::string>();
                 if (def.isSupport) def.kind = GemKind::Support;
                 else if (type == "Spell") def.kind = GemKind::Spell;
+                else if (key->execution == GemForms::GemExecution::S4 || key->execution == GemForms::GemExecution::S5) def.kind = GemKind::AttackMelee;
+                else if (key->execution == GemForms::GemExecution::S6) def.kind = GemKind::AttackProjectile;
+                else if (key->execution == GemForms::GemExecution::S7) def.kind = GemKind::AttackBow;
                 else if (key->execution == GemForms::GemExecution::S12) def.kind = GemKind::AttackChannel;
                 else if (key->execution == GemForms::GemExecution::S8) def.kind = GemKind::Aura;
                 else if (key->execution == GemForms::GemExecution::S9) def.kind = GemKind::Herald;
@@ -86,59 +278,92 @@ namespace SkyrimPoE::Core
                 if (key->ready && def.kind == GemKind::Unknown) {
                     throw std::runtime_error("Ready gem has no runtime kind: " + id);
                 }
-                def.skillTypes = effect.at("skillTypes").get<std::unordered_set<std::string>>();
-                def.requireSkillTypes = effect.value("requireSkillTypes", std::vector<std::string>{});
-                def.excludeSkillTypes = effect.value("excludeSkillTypes", std::vector<std::string>{});
-                def.addSkillTypes = effect.value("addSkillTypes", std::vector<std::string>{});
-                def.weaponTypes = effect.value("weaponTypes", std::unordered_set<std::string>{});
+                def.skillTypes = primaryEffect.at("skillTypes").get<std::unordered_set<std::string>>();
+                def.requireSkillTypes = primaryEffect.value("requireSkillTypes", std::vector<std::string>{});
+                def.excludeSkillTypes = primaryEffect.value("excludeSkillTypes", std::vector<std::string>{});
+                def.addSkillTypes = primaryEffect.value("addSkillTypes", std::vector<std::string>{});
+                def.weaponTypes = primaryEffect.value("weaponTypes", std::unordered_set<std::string>{});
 
-                if (const auto constants = base.find("constantStats"); constants != base.end()) {
-                    for (const auto& stat : *constants) {
-                        def.constantStats.emplace(stat.at(0).get<std::string>(), stat.at(1).get<double>());
-                    }
-                }
-                const auto& statNames = base.at("stats");
-                for (const auto& [level, row] : effect.at("levels").items()) {
-                    auto values = ParseLevelData(row);
-                    const auto numericLevel = std::stoi(level);
-                    if (numericLevel < 1 || numericLevel > 255 || level != std::to_string(numericLevel)) {
-                        throw std::runtime_error("Invalid gem level: " + id);
-                    }
-                    values.level = static_cast<std::uint8_t>(numericLevel);
-                    const auto& requirements = row.at("requirements");
-                    values.reqStr = requirements.at("reqStr").get<std::uint32_t>();
-                    values.reqDex = requirements.at("reqDex").get<std::uint32_t>();
-                    values.reqInt = requirements.at("reqInt").get<std::uint32_t>();
-                    if (const auto cost = row.find("cost"); cost != row.end()) {
-                        values.manaCost = cost->value("Mana", 0.0);
-                    }
-                    if (key->ready && def.kind == GemKind::Spell && !(values.manaCost > 0.0)) {
-                        throw std::runtime_error("Ready spell has no mana cost at level " + level + ": " + id);
-                    }
-                    if (!def.isSupport && row.contains("spiritReservationFlat")) {
-                        values.spiritCost = row.at("spiritReservationFlat").get<std::uint32_t>();
-                    }
-                    const auto& statLevels = base.at("levels");
-                    if (key->ready && !statLevels.contains(level)) {
-                        throw std::runtime_error("Ready gem has no base stat row at level " + level + ": " + id);
-                    }
-                    if (const auto statRow = statLevels.find(level); statRow != statLevels.end()) {
-                        const auto& stats = statRow->at("values");
-                        if (stats.size() > statNames.size()) {
-                            throw std::runtime_error("Too many base stats: " + id);
+                const auto primaryId = primaryEffect.at("grantedEffectId").get<std::string>();
+                const auto primaryConds = statSetConditions.find(primaryId);
+                for (const auto& ssJson : primaryEffect.at("statSets")) {
+                    const auto ssIndex = ssJson.at("index").get<std::uint32_t>();
+                    std::string cond;
+                    if (primaryConds != statSetConditions.end()) {
+                        if (const auto cit = primaryConds->second.find(ssIndex); cit != primaryConds->second.end()) {
+                            cond = cit->second;
                         }
-                        for (std::size_t i = 0; i < stats.size(); ++i) {
-                            if (stats.at(i).is_number()) {
-                                values.stats.emplace(statNames.at(i).get<std::string>(), stats.at(i).get<double>());
+                    }
+                    def.statSets.push_back(ParseGen1StatSet(ssJson, id, cond));
+                }
+                def.constantStats = def.statSets.front().constantStats;
+                def.levels = ParseGen1EffectLevels(
+                    primaryEffect,
+                    &def.statSets.front(),
+                    def.isSupport,
+                    key->ready && def.kind == GemKind::Spell,
+                    key->ready,
+                    id);
+
+                for (std::size_t idx = 1; idx < effectsJson.size(); ++idx) {
+                    const auto& effJson = effectsJson.at(idx);
+                    AdditionalSkillEffectDefinition addEff;
+                    addEff.grantedEffectId = effJson.at("grantedEffectId").get<std::string>();
+                    if (const auto cit = effectConditions.find(addEff.grantedEffectId); cit != effectConditions.end()) {
+                        addEff.condition = cit->second;
+                    }
+                    addEff.isSupport = effJson.value("support", false);
+                    addEff.castTime = effJson.value("castTime", 0.0);
+                    addEff.skillTypes = effJson.at("skillTypes").get<std::unordered_set<std::string>>();
+                    addEff.requireSkillTypes = effJson.value("requireSkillTypes", std::vector<std::string>{});
+                    addEff.excludeSkillTypes = effJson.value("excludeSkillTypes", std::vector<std::string>{});
+                    addEff.addSkillTypes = effJson.value("addSkillTypes", std::vector<std::string>{});
+                    addEff.weaponTypes = effJson.value("weaponTypes", std::unordered_set<std::string>{});
+
+                    const auto effConds = statSetConditions.find(addEff.grantedEffectId);
+                    for (const auto& ssJson : effJson.at("statSets")) {
+                        const auto ssIndex = ssJson.at("index").get<std::uint32_t>();
+                        std::string cond;
+                        if (effConds != statSetConditions.end()) {
+                            if (const auto sit = effConds->second.find(ssIndex); sit != effConds->second.end()) {
+                                cond = sit->second;
                             }
                         }
+                        addEff.statSets.push_back(ParseGen1StatSet(ssJson, id, cond));
                     }
-                    def.levels.emplace(values.level, std::move(values));
+                    const auto* addPrimarySet = addEff.statSets.empty() ? nullptr : &addEff.statSets.front();
+                    addEff.levels = ParseGen1EffectLevels(
+                        effJson, addPrimarySet, addEff.isSupport, false, false, id);
+                    def.additionalEffects.push_back(std::move(addEff));
                 }
-                if (!def.levels.contains(1)) throw std::runtime_error("Missing level one: " + id);
+
                 nextGems.emplace(id, std::move(def));
             }
             return nextGems;
+        }
+
+        template <class LevelEntry>
+        const LevelEntry* LookupLevelWithFallback(
+            const std::unordered_map<std::uint8_t, LevelEntry>& levels,
+            std::uint8_t targetLevel)
+        {
+            if (levels.empty()) {
+                return nullptr;
+            }
+            if (const auto it = levels.find(targetLevel); it != levels.end()) {
+                return &it->second;
+            }
+            const LevelEntry* bestBelow = nullptr;
+            const LevelEntry* lowest = nullptr;
+            for (const auto& [k, v] : levels) {
+                if (!lowest || k < lowest->level) {
+                    lowest = &v;
+                }
+                if (k <= targetLevel && (!bestBelow || k > bestBelow->level)) {
+                    bestBelow = &v;
+                }
+            }
+            return bestBelow ? bestBelow : lowest;
         }
 
         std::size_t ClampLevelIndex(std::uint32_t level, std::size_t size) noexcept
@@ -160,49 +385,69 @@ namespace SkyrimPoE::Core
         return it == stats.end() ? fallback : it->second;
     }
 
+    double StatSetLevelData::GetStat(const std::string& key, double fallback) const
+    {
+        const auto it = stats.find(key);
+        return it == stats.end() ? fallback : it->second;
+    }
+
+    const StatSetLevelData* SkillStatSetDefinition::GetLevel(std::uint8_t lv) const
+    {
+        return LookupLevelWithFallback(levels, std::max<std::uint8_t>(lv, 1));
+    }
+
+    double SkillStatSetDefinition::GetConstantStat(const std::string& key, double fallback) const
+    {
+        const auto it = constantStats.find(key);
+        return it == constantStats.end() ? fallback : it->second;
+    }
+
+    const GemLevelData* AdditionalSkillEffectDefinition::GetLevel(std::uint8_t lv) const
+    {
+        return LookupLevelWithFallback(levels, std::max<std::uint8_t>(lv, 1));
+    }
+
+    const SkillStatSetDefinition* AdditionalSkillEffectDefinition::FindStatSet(std::uint32_t index) const
+    {
+        for (const auto& ss : statSets) {
+            if (ss.index == index) {
+                return &ss;
+            }
+        }
+        return nullptr;
+    }
+
     const GemLevelData* SkillEffectDefinition::GetLevel(std::uint8_t lv) const
     {
-        if (levels.empty()) {
-            return nullptr;
-        }
         const auto clamped = std::clamp<std::uint8_t>(lv, 1, static_cast<std::uint8_t>(kMaxGemLevel));
-        if (const auto it = levels.find(clamped); it != levels.end()) {
-            return &it->second;
-        }
-        // 결정적 폴백: 요청 이하 최고 레벨, 없으면 가장 낮은 레벨
-        const GemLevelData* bestBelow = nullptr;
-        const GemLevelData* lowest = nullptr;
-        for (const auto& [k, v] : levels) {
-            if (!lowest || k < lowest->level) {
-                lowest = &v;
-            }
-            if (k <= clamped && (!bestBelow || k > bestBelow->level)) {
-                bestBelow = &v;
-            }
-        }
-        return bestBelow ? bestBelow : lowest;
+        return LookupLevelWithFallback(levels, clamped);
     }
 
     const GemLevelData* SkillEffectDefinition::GetTriggeredLevel(std::uint8_t lv) const
     {
-        if (triggeredLevels.empty()) {
-            return nullptr;
-        }
         const auto clamped = std::clamp<std::uint8_t>(lv, 1, static_cast<std::uint8_t>(kMaxGemLevel));
-        if (const auto it = triggeredLevels.find(clamped); it != triggeredLevels.end()) {
-            return &it->second;
-        }
-        const GemLevelData* bestBelow = nullptr;
-        const GemLevelData* lowest = nullptr;
-        for (const auto& [k, v] : triggeredLevels) {
-            if (!lowest || k < lowest->level) {
-                lowest = &v;
-            }
-            if (k <= clamped && (!bestBelow || k > bestBelow->level)) {
-                bestBelow = &v;
+        return LookupLevelWithFallback(triggeredLevels, clamped);
+    }
+
+    const SkillStatSetDefinition* SkillEffectDefinition::FindStatSet(std::uint32_t index) const
+    {
+        for (const auto& ss : statSets) {
+            if (ss.index == index) {
+                return &ss;
             }
         }
-        return bestBelow ? bestBelow : lowest;
+        return nullptr;
+    }
+
+    const AdditionalSkillEffectDefinition* SkillEffectDefinition::FindAdditionalEffect(
+        std::string_view grantedEffectId) const
+    {
+        for (const auto& eff : additionalEffects) {
+            if (eff.grantedEffectId == grantedEffectId) {
+                return &eff;
+            }
+        }
+        return nullptr;
     }
 
     bool DoesTypeExpressionMatch(

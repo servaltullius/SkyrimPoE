@@ -395,7 +395,7 @@
       "editorId": "SPOE_Gem_Archmage"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "gem.IronWard",
@@ -598,7 +598,7 @@
     "variantId": "Cyclone",
     "grantedEffectId": "Cyclone",
     "displayGrade": null,
-    "Tier": null,
+    "Tier": 1,
     "gemFamily": null,
     "shape": "S12",
     "defaultInput": "holdPowerAttack",
@@ -611,6 +611,12 @@
     "ready": false,
     "borrowedFrom": "poe1-3.30",
     "naturalMaxLevel": 20,
+    "attributeMultipliers": {
+      "reqStr": 40,
+      "reqDex": 60,
+      "reqInt": 0
+    },
+    "attributeMultipliersSource": "PoE1 3.30 PoB 2.68.1 Data/Gems.lua:4603-4605 (결정 271)",
     "tags": [
       "dexterity",
       "grants_active_skill",
