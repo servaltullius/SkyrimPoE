@@ -1,0 +1,167 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace SkyrimPoE::Core
+{
+    class DataPack;
+    struct GemInstance;
+
+    enum class MetaEnergyTrigger
+    {
+        CriticalHit,
+        Ignite,
+        Shock,
+        Freeze
+    };
+
+    struct MetaGemValues
+    {
+        double energyGeneratedIncreasedPercent = 0.0;
+        double criticalHitCentienergyPerPower = 0.0;
+        double igniteCentienergyPerPower = 0.0;
+        double shockCentienergyPerPower = 0.0;
+        double freezeCentienergyPerPower = 0.0;
+        double millisecondsPerEnergy = 0.0;
+        double triggeredDamageMorePercent = 0.0;
+    };
+
+    struct IronWardValues
+    {
+        double maxStoredDamagePoe = 0.0;
+        double gainsPercent = 0.0;
+        double areaMorePercentPerChargePercent = 0.0;
+    };
+
+    struct ArcticArmourValues
+    {
+        double stageIntervalMs = 0.0;
+        std::uint32_t maxStages = 0;
+        double minColdPerStagePoe = 0.0;
+        double maxColdPerStagePoe = 0.0;
+        double cooldownSeconds = 0.0;
+        double critChancePercent = 0.0;
+        double chillMorePercent = 0.0;
+        double freezeBuildupMorePercent = 0.0;
+    };
+
+    struct TimeOfNeedValues
+    {
+        double intervalMs = 0.0;
+        double lifePerActivationPoe = 0.0;
+    };
+
+    // 세대 1 팩의 지정 레벨(1~20)을 읽는다. 해당 젬, 행, 필수 스탯이 없으면 빈 값을 반환한다.
+    [[nodiscard]] std::optional<MetaGemValues> ReadMetaGemValues(
+        const DataPack& pack, const std::string& gemId, std::uint8_t level);
+    [[nodiscard]] std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level);
+    [[nodiscard]] std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level);
+    [[nodiscard]] std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level);
+
+    [[nodiscard]] unsigned MetaMonsterPower(bool isBossOrDragon) noexcept;
+    // damagePoe는 완화 전 치명타 피해 또는 점화 총 피해다. 감전과 동결은 피해와 임계값을 쓰지 않는다.
+    [[nodiscard]] double ComputeMetaEnergyGain(
+        const MetaGemValues& values, MetaEnergyTrigger trigger, bool isBossOrDragon,
+        double damagePoe, double ailmentThresholdPoe) noexcept;
+    // 실행할 수 있는 원본 주문의 시전 시간만 받는다. 유한한 비양수 값은 기본 시전 시간을 쓴다.
+    [[nodiscard]] double ComputeNativeMetaMaxEnergy(
+        const MetaGemValues& values, std::span<const double> chargeTimesSeconds) noexcept;
+    // 켜기 상태는 호출자가 추적한다. 소켓 순서대로 자식의 키, 레벨, 소켓 수를 비교한다.
+    [[nodiscard]] std::string MakeMetaEnergySignature(const GemInstance& meta);
+
+    struct MetaMagickaResult
+    {
+        std::vector<bool> castBySocket;
+        double remainingMagicka = 0.0;
+    };
+
+    [[nodiscard]] MetaMagickaResult ResolveMetaMagickaCosts(
+        double magicka, std::span<const double> costsInSocketOrder);
+
+    class MetaEnergyState
+    {
+    public:
+        // 최대에 닿으면 한 번의 발동 신호를 내고 넘침을 버린다.
+        [[nodiscard]] bool AddEnergy(double gained, double maxEnergy) noexcept;
+        [[nodiscard]] double Energy() const noexcept { return energy_; }
+        [[nodiscard]] double DisplayEnergy() const noexcept;
+        void Reset() noexcept { energy_ = 0.0; }
+
+    private:
+        double energy_ = 0.0;
+    };
+
+    struct IronWardNova
+    {
+        double damagePoe = 0.0;
+        double chargePercent = 0.0;
+        double areaMultiplier = 1.0;
+    };
+
+    class IronWardState
+    {
+    public:
+        // 방어도 또는 피해 경감으로 막은 물리 피해를 PoE 단위로 받는다.
+        void Store(const IronWardValues& values, double mitigatedPhysicalDamagePoe) noexcept;
+        [[nodiscard]] double StoredDamagePoe() const noexcept { return storedDamagePoe_; }
+        [[nodiscard]] std::optional<IronWardNova> Release(const IronWardValues& values) noexcept;
+
+    private:
+        double storedDamagePoe_ = 0.0;
+    };
+
+    struct ArcticArmourHit
+    {
+        bool isMelee = false;
+        bool isBowOrCrossbow = false;
+        bool blocked = false;
+        bool evaded = false;
+    };
+
+    struct ArcticArmourBurst
+    {
+        double minColdDamagePoe = 0.0;
+        double maxColdDamagePoe = 0.0;
+        double critChancePercent = 0.0;
+        double chillMorePercent = 0.0;
+        double freezeBuildupMorePercent = 0.0;
+    };
+
+    class ArcticArmourState
+    {
+    public:
+        void Advance(const ArcticArmourValues& values, double dtSeconds) noexcept;
+        [[nodiscard]] std::uint32_t Stages() const noexcept { return stages_; }
+        [[nodiscard]] std::optional<ArcticArmourBurst> OnHit(
+            const ArcticArmourValues& values, const ArcticArmourHit& hit) noexcept;
+
+    private:
+        std::uint32_t stages_ = 0;
+        double stageElapsedSeconds_ = 0.0;
+        double cooldownRemainingSeconds_ = 0.0;
+    };
+
+    struct TimeOfNeedPulse
+    {
+        std::uint64_t activations = 0;
+        double lifePerActivationPoe = 0.0;
+    };
+
+    [[nodiscard]] double ComputeTimeOfNeedIntervalSeconds(
+        const TimeOfNeedValues& values, double cooldownRecoveryIncreasedPercent) noexcept;
+
+    class TimeOfNeedState
+    {
+    public:
+        // 큰 dt에서는 건너간 주기 수를 묶어서 반환한다.
+        [[nodiscard]] TimeOfNeedPulse Advance(
+            const TimeOfNeedValues& values, double cooldownRecoveryIncreasedPercent, double dtSeconds) noexcept;
+
+    private:
+        double elapsedSeconds_ = 0.0;
+    };
+}

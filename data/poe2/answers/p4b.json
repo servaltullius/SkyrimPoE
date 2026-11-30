@@ -42019,6 +42019,3895 @@
           }
         ]
       }
+    },
+    {
+      "id": "meta-gain-ratio-crit-lv1-power1",
+      "input": {
+        "metaGemId": "gem.CastOnCriticalStrike",
+        "trigger": "crit",
+        "level": 1,
+        "monsterPower": 1,
+        "damagePoe": 50,
+        "ailmentThresholdPoe": 200
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 0,
+        "energyGained": 0.25
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2125,
+            "endLine": 2125
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2134,
+            "endLine": 2134
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14759,
+            "endLine": 14776
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 완화 전 치명타 피해로 비율을 구한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-crit-lv20-power20",
+      "input": {
+        "metaGemId": "gem.CastOnCriticalStrike",
+        "trigger": "crit",
+        "level": 20,
+        "monsterPower": 20,
+        "damagePoe": 200,
+        "ailmentThresholdPoe": 100
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 57,
+        "energyGained": 62.8
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2125,
+            "endLine": 2125
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2153,
+            "endLine": 2153
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14759,
+            "endLine": 14776
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 완화 전 치명타 피해로 비율을 구한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-crit-lv20-power1",
+      "input": {
+        "metaGemId": "gem.CastOnCriticalStrike",
+        "trigger": "crit",
+        "level": 20,
+        "monsterPower": 1,
+        "damagePoe": 0,
+        "ailmentThresholdPoe": 100
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 57,
+        "energyGained": 0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2125,
+            "endLine": 2125
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2153,
+            "endLine": 2153
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14759,
+            "endLine": 14776
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 완화 전 치명타 피해로 비율을 구한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-crit-lv1-power20",
+      "input": {
+        "metaGemId": "gem.CastOnCriticalStrike",
+        "trigger": "crit",
+        "level": 1,
+        "monsterPower": 20,
+        "damagePoe": 50,
+        "ailmentThresholdPoe": 0
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 0,
+        "energyGained": 0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2125,
+            "endLine": 2125
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2134,
+            "endLine": 2134
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14759,
+            "endLine": 14776
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 완화 전 치명타 피해로 비율을 구한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-ignite-lv1-power20",
+      "input": {
+        "metaGemId": "gem.CastOnElementalAilment",
+        "trigger": "ignite",
+        "level": 1,
+        "monsterPower": 20,
+        "damagePoe": 60,
+        "ailmentThresholdPoe": 200
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 0,
+        "energyGained": 6
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2586,
+            "endLine": 2586
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2597,
+            "endLine": 2597
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14963,
+            "endLine": 14980
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 점화 총 피해에 치명타와 같은 비율을 적용한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-ignite-lv20-power1",
+      "input": {
+        "metaGemId": "gem.CastOnElementalAilment",
+        "trigger": "ignite",
+        "level": 20,
+        "monsterPower": 1,
+        "damagePoe": 250,
+        "ailmentThresholdPoe": 100
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 57,
+        "energyGained": 3.925
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2586,
+            "endLine": 2586
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2616,
+            "endLine": 2616
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14963,
+            "endLine": 14980
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 점화 총 피해에 치명타와 같은 비율을 적용한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-ignite-lv20-power20",
+      "input": {
+        "metaGemId": "gem.CastOnElementalAilment",
+        "trigger": "ignite",
+        "level": 20,
+        "monsterPower": 20,
+        "damagePoe": 100,
+        "ailmentThresholdPoe": 100
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 57,
+        "energyGained": 31.4
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2586,
+            "endLine": 2586
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2616,
+            "endLine": 2616
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14963,
+            "endLine": 14980
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 점화 총 피해에 치명타와 같은 비율을 적용한다."
+      }
+    },
+    {
+      "id": "meta-gain-ratio-ignite-lv1-power1",
+      "input": {
+        "metaGemId": "gem.CastOnElementalAilment",
+        "trigger": "ignite",
+        "level": 1,
+        "monsterPower": 1,
+        "damagePoe": 100,
+        "ailmentThresholdPoe": -10
+      },
+      "expected": {
+        "baseCentienergyPerPower": 100,
+        "baseEnergyPerPower": 1,
+        "energyGeneratedIncreasedPercent": 0,
+        "energyGained": 0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "wiki",
+        "decisions": [
+          304
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2586,
+            "endLine": 2586
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 2597,
+            "endLine": 2597
+          },
+          {
+            "file": "Data/StatDescriptions/skill_stat_descriptions.lua",
+            "line": 14963,
+            "endLine": 14980
+          }
+        ],
+        "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+        "note": "결정 304는 점화 총 피해에 치명타와 같은 비율을 적용한다."
+      }
+    },
+    {
+      "id": "meta-max-native-energy-empty",
+      "input": {
+        "chargeTimesSeconds": []
+      },
+      "expected": {
+        "maxEnergy": 0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meta-max-native-energy-fallback",
+      "input": {
+        "chargeTimesSeconds": [
+          0
+        ]
+      },
+      "expected": {
+        "maxEnergy": 65
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meta-max-native-energy-floor",
+      "input": {
+        "chargeTimesSeconds": [
+          0.1
+        ]
+      },
+      "expected": {
+        "maxEnergy": 15
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meta-max-native-energy-half-second",
+      "input": {
+        "chargeTimesSeconds": [
+          0.5
+        ]
+      },
+      "expected": {
+        "maxEnergy": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meta-max-native-energy-one-second",
+      "input": {
+        "chargeTimesSeconds": [
+          1
+        ]
+      },
+      "expected": {
+        "maxEnergy": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meta-max-native-energy-mixed",
+      "input": {
+        "chargeTimesSeconds": [
+          0,
+          0.1,
+          0.5,
+          1
+        ]
+      },
+      "expected": {
+        "maxEnergy": 230
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          305
+        ],
+        "references": [
+          {
+            "file": "docs/7단계-P4b-계획.md",
+            "line": 797,
+            "endLine": 804,
+            "section": "12.3 F6"
+          }
+        ]
+      }
+    }
+  ],
+  "buffs": [
+    {
+      "id": "buff-values-gem.IronWard-lv1",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 1
+      },
+      "expected": {
+        "maxStoredDamagePoe": 65,
+        "gainsPercent": 100,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7997,
+            "endLine": 7997
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-iron-ward-release-lv1",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 1,
+        "mitigatedPhysicalDamagePoe": 25
+      },
+      "expected": {
+        "damagePoe": 25,
+        "chargePercent": 38.46153846153846,
+        "areaMultiplier": 1.7692307692307692
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          303
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7997,
+            "endLine": 7997
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv2",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 2
+      },
+      "expected": {
+        "maxStoredDamagePoe": 116,
+        "gainsPercent": 120,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7998,
+            "endLine": 7998
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv3",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 3
+      },
+      "expected": {
+        "maxStoredDamagePoe": 195,
+        "gainsPercent": 140,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7999,
+            "endLine": 7999
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv4",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 4
+      },
+      "expected": {
+        "maxStoredDamagePoe": 296,
+        "gainsPercent": 160,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8000,
+            "endLine": 8000
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv5",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 5
+      },
+      "expected": {
+        "maxStoredDamagePoe": 432,
+        "gainsPercent": 180,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8001,
+            "endLine": 8001
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv6",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 6
+      },
+      "expected": {
+        "maxStoredDamagePoe": 602,
+        "gainsPercent": 200,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8002,
+            "endLine": 8002
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv7",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 7
+      },
+      "expected": {
+        "maxStoredDamagePoe": 828,
+        "gainsPercent": 220,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8003,
+            "endLine": 8003
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv8",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 8
+      },
+      "expected": {
+        "maxStoredDamagePoe": 1124,
+        "gainsPercent": 240,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8004,
+            "endLine": 8004
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv9",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 9
+      },
+      "expected": {
+        "maxStoredDamagePoe": 1497,
+        "gainsPercent": 260,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8005,
+            "endLine": 8005
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv10",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 10
+      },
+      "expected": {
+        "maxStoredDamagePoe": 1980,
+        "gainsPercent": 280,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8006,
+            "endLine": 8006
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv11",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 11
+      },
+      "expected": {
+        "maxStoredDamagePoe": 2589,
+        "gainsPercent": 300,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8007,
+            "endLine": 8007
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv12",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 12
+      },
+      "expected": {
+        "maxStoredDamagePoe": 3359,
+        "gainsPercent": 320,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8008,
+            "endLine": 8008
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv13",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 13
+      },
+      "expected": {
+        "maxStoredDamagePoe": 4335,
+        "gainsPercent": 340,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8009,
+            "endLine": 8009
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv14",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 14
+      },
+      "expected": {
+        "maxStoredDamagePoe": 5555,
+        "gainsPercent": 360,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8010,
+            "endLine": 8010
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv15",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 15
+      },
+      "expected": {
+        "maxStoredDamagePoe": 7092,
+        "gainsPercent": 380,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8011,
+            "endLine": 8011
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv16",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 16
+      },
+      "expected": {
+        "maxStoredDamagePoe": 9029,
+        "gainsPercent": 400,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8012,
+            "endLine": 8012
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv17",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 17
+      },
+      "expected": {
+        "maxStoredDamagePoe": 11451,
+        "gainsPercent": 420,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8013,
+            "endLine": 8013
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv18",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 18
+      },
+      "expected": {
+        "maxStoredDamagePoe": 14457,
+        "gainsPercent": 440,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8014,
+            "endLine": 8014
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv19",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 19
+      },
+      "expected": {
+        "maxStoredDamagePoe": 18213,
+        "gainsPercent": 460,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8015,
+            "endLine": 8015
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.IronWard-lv20",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 20
+      },
+      "expected": {
+        "maxStoredDamagePoe": 22886,
+        "gainsPercent": 480,
+        "areaMorePercentPerChargePercent": 2
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8016,
+            "endLine": 8016
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-iron-ward-release-lv20",
+      "input": {
+        "gemId": "gem.IronWard",
+        "level": 20,
+        "mitigatedPhysicalDamagePoe": 10000
+      },
+      "expected": {
+        "damagePoe": 22886,
+        "chargePercent": 100,
+        "areaMultiplier": 3
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "rule",
+        "decisions": [
+          303
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8016,
+            "endLine": 8016
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7991,
+            "endLine": 7991
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7992,
+            "endLine": 7992
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7934,
+            "endLine": 7934
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 8109,
+            "endLine": 8109
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua",
+            "line": 45,
+            "endLine": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv1",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 1
+      },
+      "expected": {
+        "stageIntervalMs": 1250,
+        "maxStages": 2,
+        "minColdPerStagePoe": 3,
+        "maxColdPerStagePoe": 5,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 364,
+            "endLine": 364
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 302,
+            "endLine": 302
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-arctic-armour-burst-lv1",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 1,
+        "stages": 2
+      },
+      "expected": {
+        "minColdDamagePoe": 6,
+        "maxColdDamagePoe": 10
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "decision",
+        "decisions": [
+          306
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 364,
+            "endLine": 364
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 302,
+            "endLine": 302
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv2",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 2
+      },
+      "expected": {
+        "stageIntervalMs": 1175,
+        "maxStages": 2,
+        "minColdPerStagePoe": 5,
+        "maxColdPerStagePoe": 7,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 303,
+            "endLine": 303
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv3",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 3
+      },
+      "expected": {
+        "stageIntervalMs": 1150,
+        "maxStages": 2,
+        "minColdPerStagePoe": 6,
+        "maxColdPerStagePoe": 9,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 304,
+            "endLine": 304
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv4",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 4
+      },
+      "expected": {
+        "stageIntervalMs": 1125,
+        "maxStages": 3,
+        "minColdPerStagePoe": 8,
+        "maxColdPerStagePoe": 12,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 367,
+            "endLine": 367
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 305,
+            "endLine": 305
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv5",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 5
+      },
+      "expected": {
+        "stageIntervalMs": 1100,
+        "maxStages": 3,
+        "minColdPerStagePoe": 10,
+        "maxColdPerStagePoe": 15,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 368,
+            "endLine": 368
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 306,
+            "endLine": 306
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv6",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 6
+      },
+      "expected": {
+        "stageIntervalMs": 1075,
+        "maxStages": 3,
+        "minColdPerStagePoe": 13,
+        "maxColdPerStagePoe": 19,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 369,
+            "endLine": 369
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 307,
+            "endLine": 307
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv7",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 7
+      },
+      "expected": {
+        "stageIntervalMs": 1050,
+        "maxStages": 3,
+        "minColdPerStagePoe": 15,
+        "maxColdPerStagePoe": 23,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 370,
+            "endLine": 370
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 308,
+            "endLine": 308
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv8",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 8
+      },
+      "expected": {
+        "stageIntervalMs": 1025,
+        "maxStages": 3,
+        "minColdPerStagePoe": 18,
+        "maxColdPerStagePoe": 27,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 371,
+            "endLine": 371
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 309,
+            "endLine": 309
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv9",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 9
+      },
+      "expected": {
+        "stageIntervalMs": 1000,
+        "maxStages": 3,
+        "minColdPerStagePoe": 22,
+        "maxColdPerStagePoe": 32,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 372,
+            "endLine": 372
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 310,
+            "endLine": 310
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv10",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 10
+      },
+      "expected": {
+        "stageIntervalMs": 975,
+        "maxStages": 3,
+        "minColdPerStagePoe": 25,
+        "maxColdPerStagePoe": 38,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 373,
+            "endLine": 373
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 311,
+            "endLine": 311
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv11",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 11
+      },
+      "expected": {
+        "stageIntervalMs": 950,
+        "maxStages": 4,
+        "minColdPerStagePoe": 29,
+        "maxColdPerStagePoe": 44,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 374,
+            "endLine": 374
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 312,
+            "endLine": 312
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv12",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 12
+      },
+      "expected": {
+        "stageIntervalMs": 925,
+        "maxStages": 4,
+        "minColdPerStagePoe": 34,
+        "maxColdPerStagePoe": 51,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 375,
+            "endLine": 375
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 313,
+            "endLine": 313
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv13",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 13
+      },
+      "expected": {
+        "stageIntervalMs": 900,
+        "maxStages": 4,
+        "minColdPerStagePoe": 40,
+        "maxColdPerStagePoe": 59,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 376,
+            "endLine": 376
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 314,
+            "endLine": 314
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv14",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 14
+      },
+      "expected": {
+        "stageIntervalMs": 875,
+        "maxStages": 4,
+        "minColdPerStagePoe": 46,
+        "maxColdPerStagePoe": 68,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 377,
+            "endLine": 377
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 315,
+            "endLine": 315
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv15",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 15
+      },
+      "expected": {
+        "stageIntervalMs": 850,
+        "maxStages": 4,
+        "minColdPerStagePoe": 52,
+        "maxColdPerStagePoe": 78,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 378,
+            "endLine": 378
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 316,
+            "endLine": 316
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv16",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 16
+      },
+      "expected": {
+        "stageIntervalMs": 825,
+        "maxStages": 4,
+        "minColdPerStagePoe": 60,
+        "maxColdPerStagePoe": 90,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 379,
+            "endLine": 379
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 317,
+            "endLine": 317
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv17",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 17
+      },
+      "expected": {
+        "stageIntervalMs": 800,
+        "maxStages": 4,
+        "minColdPerStagePoe": 68,
+        "maxColdPerStagePoe": 103,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 380,
+            "endLine": 380
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 318,
+            "endLine": 318
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv18",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 18
+      },
+      "expected": {
+        "stageIntervalMs": 775,
+        "maxStages": 4,
+        "minColdPerStagePoe": 78,
+        "maxColdPerStagePoe": 117,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 381,
+            "endLine": 381
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 319,
+            "endLine": 319
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv19",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 19
+      },
+      "expected": {
+        "stageIntervalMs": 750,
+        "maxStages": 4,
+        "minColdPerStagePoe": 89,
+        "maxColdPerStagePoe": 133,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 382,
+            "endLine": 382
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 320,
+            "endLine": 320
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.ArcticArmour-lv20",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 20
+      },
+      "expected": {
+        "stageIntervalMs": 725,
+        "maxStages": 5,
+        "minColdPerStagePoe": 101,
+        "maxColdPerStagePoe": 152,
+        "cooldownSeconds": 0.25,
+        "critChancePercent": 11,
+        "chillMorePercent": 100,
+        "freezeBuildupMorePercent": 100
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 383,
+            "endLine": 383
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 321,
+            "endLine": 321
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-arctic-armour-burst-lv20",
+      "input": {
+        "gemId": "gem.ArcticArmour",
+        "level": 20,
+        "stages": 5
+      },
+      "expected": {
+        "minColdDamagePoe": 505,
+        "maxColdDamagePoe": 760
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "decision",
+        "decisions": [
+          306
+        ],
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 383,
+            "endLine": 383
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 361,
+            "endLine": 361
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 360,
+            "endLine": 360
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 358,
+            "endLine": 358
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 359,
+            "endLine": 359
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 321,
+            "endLine": 321
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 355,
+            "endLine": 355
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 354,
+            "endLine": 354
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv1",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 1
+      },
+      "expected": {
+        "intervalMs": 10000,
+        "lifePerActivationPoe": 17
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19668,
+            "endLine": 19668
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv2",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 2
+      },
+      "expected": {
+        "intervalMs": 9900,
+        "lifePerActivationPoe": 26
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19669,
+            "endLine": 19669
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv3",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 3
+      },
+      "expected": {
+        "intervalMs": 9800,
+        "lifePerActivationPoe": 37
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19670,
+            "endLine": 19670
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv4",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 4
+      },
+      "expected": {
+        "intervalMs": 9700,
+        "lifePerActivationPoe": 49
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19671,
+            "endLine": 19671
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv5",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 5
+      },
+      "expected": {
+        "intervalMs": 9600,
+        "lifePerActivationPoe": 63
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19672,
+            "endLine": 19672
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv6",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 6
+      },
+      "expected": {
+        "intervalMs": 9500,
+        "lifePerActivationPoe": 79
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19673,
+            "endLine": 19673
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv7",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 7
+      },
+      "expected": {
+        "intervalMs": 9400,
+        "lifePerActivationPoe": 97
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19674,
+            "endLine": 19674
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv8",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 8
+      },
+      "expected": {
+        "intervalMs": 9300,
+        "lifePerActivationPoe": 117
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19675,
+            "endLine": 19675
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv9",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 9
+      },
+      "expected": {
+        "intervalMs": 9200,
+        "lifePerActivationPoe": 140
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19676,
+            "endLine": 19676
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv10",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 10
+      },
+      "expected": {
+        "intervalMs": 9100,
+        "lifePerActivationPoe": 166
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19677,
+            "endLine": 19677
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv11",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 11
+      },
+      "expected": {
+        "intervalMs": 9000,
+        "lifePerActivationPoe": 194
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19678,
+            "endLine": 19678
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv12",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 12
+      },
+      "expected": {
+        "intervalMs": 8900,
+        "lifePerActivationPoe": 226
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19679,
+            "endLine": 19679
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv13",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 13
+      },
+      "expected": {
+        "intervalMs": 8800,
+        "lifePerActivationPoe": 262
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19680,
+            "endLine": 19680
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv14",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 14
+      },
+      "expected": {
+        "intervalMs": 8700,
+        "lifePerActivationPoe": 301
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19681,
+            "endLine": 19681
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv15",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 15
+      },
+      "expected": {
+        "intervalMs": 8600,
+        "lifePerActivationPoe": 344
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19682,
+            "endLine": 19682
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv16",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 16
+      },
+      "expected": {
+        "intervalMs": 8500,
+        "lifePerActivationPoe": 392
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19683,
+            "endLine": 19683
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv17",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 17
+      },
+      "expected": {
+        "intervalMs": 8400,
+        "lifePerActivationPoe": 443
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19684,
+            "endLine": 19684
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv18",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 18
+      },
+      "expected": {
+        "intervalMs": 8300,
+        "lifePerActivationPoe": 500
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19685,
+            "endLine": 19685
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv19",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 19
+      },
+      "expected": {
+        "intervalMs": 8200,
+        "lifePerActivationPoe": 561
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19686,
+            "endLine": 19686
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "buff-values-gem.TimeOfNeed-lv20",
+      "input": {
+        "gemId": "gem.TimeOfNeed",
+        "level": 20
+      },
+      "expected": {
+        "intervalMs": 8100,
+        "lifePerActivationPoe": 628
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19687,
+            "endLine": 19687
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19662,
+            "endLine": 19662
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 19663,
+            "endLine": 19663
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 5,
+            "endLine": 22
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 41,
+            "endLine": 54
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua",
+            "line": 25,
+            "endLine": 38
+          }
+        ]
+      }
     }
   ],
   "uncutGems": [

@@ -83,6 +83,7 @@ add_library(skyrimpoe_core STATIC
     src/core/CycloneState.cpp
     src/core/SkillSystem.cpp
     src/core/Gen1SpellDelivery.cpp
+    src/core/MetaBuffCore.cpp
     src/core/NativeBinding.cpp
     src/core/KillTracker.cpp
     src/core/GemTransaction.cpp
@@ -186,6 +187,7 @@ add_executable(skyrimpoe_tests
     tests/test_p4b_gem_core.cpp
     tests/test_p4b2_spell_calc.cpp
     tests/test_p4b2_spell_delivery.cpp
+    tests/test_p4b3_meta_buff_core.cpp
     tests/test_native_binding.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp

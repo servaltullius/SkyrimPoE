@@ -41,6 +41,7 @@ def test_hand_calculated_cases_and_schema():
         "costs",
         "spirit",
         "metaEnergy",
+        "buffs",
         "uncutGems",
         "archmage",
         "spellHit",
@@ -57,7 +58,14 @@ def test_hand_calculated_cases_and_schema():
             assert entry["id"] not in seen_ids, f"중복 ID: {entry['id']}"
             seen_ids.add(entry["id"])
             prov = entry["provenance"]
-            assert prov["grade"] in {"pob", "gameData", "project"}
+            if group == "buffs":
+                assert prov["grade"] in {"pob", "rule", "decision"}
+            elif group == "metaEnergy" and "ailmentThresholdPoe" in entry["input"]:
+                assert prov["grade"] == "wiki"
+            elif group == "metaEnergy" and "chargeTimesSeconds" in entry["input"]:
+                assert prov["grade"] == "rule"
+            else:
+                assert prov["grade"] in {"pob", "gameData", "project"}
             assert prov.get("references") or prov.get("decisions")
             for ref in prov.get("references", ()):
                 assert isinstance(ref["file"], str) and ref["file"]
@@ -70,7 +78,8 @@ def test_hand_calculated_cases_and_schema():
     assert len(answers["gemFamilyConflicts"]) == 1
     assert len(answers["costs"]) == 24 * 4 + 19 + 5 * 2
     assert len(answers["spirit"]) == 9 * 2 + 1 + 3
-    assert len(answers["metaEnergy"]) == 2 * 20 + 4 * 2 * 2 + 4 + 2
+    assert len(answers["metaEnergy"]) == 2 * 20 + 4 * 2 * 2 + 4 + 2 + 8 + 6
+    assert len(answers["buffs"]) == 3 * 20 + 2 + 2
     assert len(answers["uncutGems"]) == 20 + 5 + 17
 
     # Hand-calculated requirements: Spark & Cyclone & support
@@ -226,6 +235,38 @@ def test_hand_calculated_cases_and_schema():
     assert "gem.Fireball" not in uncut["uncut-skill-lv1"]["expected"]["engravableGemIds"]
     assert "sup.HeavySwing" not in uncut["uncut-support-lv3"]["expected"]["engravableGemIds"]
     assert "sup.HeavySwing" in uncut["uncut-support-lv4"]["expected"]["engravableGemIds"]
+
+
+def test_p4b3_meta_energy_and_buff_hand_calculations():
+    answers = json.loads(p4b.DEFAULT_OUT.read_bytes())
+    meta = index_group(answers, "metaEnergy")
+    critical = meta["meta-gain-ratio-crit-lv20-power20"]
+    assert critical["expected"]["energyGained"] == 62.8  # 20 * 200 / 100 * 1.57
+    assert critical["provenance"]["grade"] == "wiki"
+    assert critical["provenance"]["url"] == "https://www.poe2wiki.net/wiki/Cast_on_Critical"
+    assert 304 in critical["provenance"]["decisions"]
+    assert meta["meta-gain-ratio-ignite-lv20-power1"]["expected"]["energyGained"] == 3.925
+    assert meta["meta-gain-ratio-crit-lv1-power20"]["expected"]["energyGained"] == 0
+    native = meta["meta-max-native-energy-mixed"]
+    assert native["expected"]["maxEnergy"] == 230  # 65 + 15 + 50 + 100
+    assert native["provenance"]["grade"] == "rule"
+
+    buffs = index_group(answers, "buffs")
+    assert buffs["buff-values-gem.IronWard-lv1"]["expected"] == {
+        "maxStoredDamagePoe": 65, "gainsPercent": 100, "areaMorePercentPerChargePercent": 2,
+    }
+    assert buffs["buff-iron-ward-release-lv20"]["expected"] == {
+        "damagePoe": 22886, "chargePercent": 100, "areaMultiplier": 3,
+    }
+    arctic = buffs["buff-values-gem.ArcticArmour-lv1"]["expected"]
+    assert (arctic["stageIntervalMs"], arctic["maxStages"], arctic["cooldownSeconds"]) == (1250, 2, 0.25)
+    burst = buffs["buff-arctic-armour-burst-lv20"]
+    assert burst["expected"] == {"minColdDamagePoe": 505, "maxColdDamagePoe": 760}
+    assert burst["provenance"]["grade"] == "decision"
+    assert 306 in burst["provenance"]["decisions"]
+    assert buffs["buff-values-gem.TimeOfNeed-lv20"]["expected"] == {
+        "intervalMs": 8100, "lifePerActivationPoe": 628,
+    }
 
 
 def test_formula_and_rpn_helpers():

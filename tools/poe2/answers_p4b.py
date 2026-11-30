@@ -41,6 +41,8 @@ CALC_DEFENCE = "Modules/CalcDefence.lua"
 SKILL_STAT_DESC = "Data/StatDescriptions/skill_stat_descriptions.lua"
 GEM_STAT_DESC = "Data/StatDescriptions/gem_stat_descriptions.lua"
 META_STAT_DESC = "Data/StatDescriptions/meta_gem_stat_descriptions.lua"
+IRON_WARD_NOVA_STAT_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/warding_steel_nova.lua"
+TIME_OF_NEED_STAT_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/time_of_need.lua"
 ARCHMAGE_STAT_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/archmage.lua"
 FROST_DARTS_SS2_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/frost_darts_statset_2.lua"
 
@@ -867,6 +869,7 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
                 "statSet1StatMapSpan": None,
                 "statSet1Stats": {},
                 "castTimeLine": None,
+                "descriptionLine": None,
             }
             in_levels = False
             in_statsets = False
@@ -885,6 +888,8 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
                 line = lines[line_no - 1]
                 if line.startswith("\tcastTime = "):
                     info["castTimeLine"] = line_no
+                if line.startswith("\tdescription = "):
+                    info["descriptionLine"] = line_no
                 if line == "\tlevels = {":
                     in_levels = True
                     continue
@@ -1274,6 +1279,14 @@ def load_sources(
             files, SKILL_STAT_DESC, "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite",
             "divide_by_one_hundred_2dp_if_required",
         ),
+        "critThreshold": find_stat_description_block_ref(
+            files, SKILL_STAT_DESC, "cast_on_crit_gain_X_centienergy_per_monster_power_on_crit",
+            "Ailment Threshold the Critical Hit will deal",
+        ),
+        "igniteThreshold": find_stat_description_block_ref(
+            files, SKILL_STAT_DESC, "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite",
+            "Ailment Threshold the Ignite will deal",
+        ),
         "shock": find_stat_description_ref(
             files, SKILL_STAT_DESC, "cast_on_shock_gain_X_centienergy_per_monster_power_on_shock",
             "divide_by_one_hundred_2dp_if_required",
@@ -1281,6 +1294,21 @@ def load_sources(
         "maxEnergy": find_stat_description_ref(
             files, META_STAT_DESC, "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
             "divide_by_one_hundred_2dp_if_required",
+        ),
+        "ironWardNovaArea": find_stat_description_block_ref(
+            files, IRON_WARD_NOVA_STAT_DESC, "warding_steel_area_of_effect_+%_final_per_charge_%",
+            "Stored damage grants up to",
+        ),
+        "timeOfNeedInterval": find_stat_description_block_ref(
+            files, TIME_OF_NEED_STAT_DESC, "base_cooldown_modifiable_repeat_interval_ms",
+            "seconds between Blessings",
+        ),
+        "timeOfNeedLife": find_stat_description_block_ref(
+            files, TIME_OF_NEED_STAT_DESC, "skill_time_of_need_gain_x_life", "Blessing recovers",
+        ),
+        "timeOfNeedCooldownRecovery": find_stat_description_block_ref(
+            files, TIME_OF_NEED_STAT_DESC, "cooldown_recovery_modifiers_also_apply_to_repeat_interval",
+            "Modifiers to Cooldown Recovery Rate",
         ),
         "archmageManaCost": find_stat_description_ref(
             files, ARCHMAGE_STAT_DESC, ARCHMAGE_MANA_COST_STAT,
@@ -1963,6 +1991,169 @@ def build_meta_energy_cases(src: dict) -> list[dict]:
             {"grade": "pob", "references": [dmg_ref]},
             tolerance=1e-9,
         ))
+    cases.extend(build_meta_ratio_cases(src, cases))
+    for slug, charge_times in (
+        ("empty", ()),
+        ("fallback", ("0",)),
+        ("floor", ("0.1",)),
+        ("half-second", ("0.5",)),
+        ("one-second", ("1.0",)),
+        ("mixed", ("0", "0.1", "0.5", "1.0")),
+    ):
+        times = [Decimal(time) for time in charge_times]
+        total = sum((max(Decimal("0.15"), time if time > 0 else Decimal("0.65")) for time in times), Decimal(0))
+        cases.append(case(
+            f"meta-max-native-energy-{slug}",
+            {"chargeTimesSeconds": [clean_number(time) for time in times]},
+            {"maxEnergy": clean_number(total * 100)},
+            {
+                "grade": "rule",
+                "decisions": [305],
+                "references": [ref("docs/7단계-P4b-계획.md", 797, 804, section="12.3 F6")],
+            },
+            tolerance=1e-9,
+        ))
+    return cases
+
+
+def build_meta_ratio_cases(src: dict, meta_cases: list[dict]) -> list[dict]:
+    # PoB에서 읽은 기본 사례에 결정 304의 보정만 적용한다.
+    base_by_id = {entry["id"]: entry for entry in meta_cases}
+    cases = []
+    for trigger, level, power, damage, threshold in (
+        ("crit", 1, 1, 50, 200),
+        ("crit", 20, 20, 200, 100),
+        ("crit", 20, 1, 0, 100),
+        ("crit", 1, 20, 50, 0),
+        ("ignite", 1, 20, 60, 200),
+        ("ignite", 20, 1, 250, 100),
+        ("ignite", 20, 20, 100, 100),
+        ("ignite", 1, 1, 100, -10),
+    ):
+        base = base_by_id[f"meta-gain-{trigger}-lv{level}-power{power}"]
+        ratio = Decimal(damage) / Decimal(threshold) if threshold > 0 else Decimal(0)
+        expected = dict(base["expected"])
+        expected["energyGained"] = clean_number(Decimal(str(expected["energyGained"])) * ratio)
+        cases.append(case(
+            f"meta-gain-ratio-{trigger}-lv{level}-power{power}",
+            {**base["input"], "damagePoe": damage, "ailmentThresholdPoe": threshold},
+            expected,
+            {
+                "grade": "wiki",
+                "decisions": [304],
+                "references": dedup_refs([
+                    *base["provenance"]["references"], src["statDescRefs"][f"{trigger}Threshold"],
+                ]),
+                "url": "https://www.poe2wiki.net/wiki/Cast_on_Critical",
+                "note": (
+                    "결정 304는 점화 총 피해에 치명타와 같은 비율을 적용한다."
+                    if trigger == "ignite" else "결정 304는 완화 전 치명타 피해로 비율을 구한다."
+                ),
+            },
+            tolerance=1e-9,
+        ))
+    return cases
+
+
+def build_buff_cases(src: dict) -> list[dict]:
+    cases = []
+    for gem_id, stat_keys in (
+        ("gem.IronWard", {
+            "maxStoredDamagePoe": "warding_steel_maximum_stored_mitigated_physical_damage",
+            "gainsPercent": "warding_steel_gains_%_of_damage_from_mitigated_physical_damage",
+        }),
+        ("gem.ArcticArmour", {
+            "stageIntervalMs": "base_active_skill_buff_stack_gain_frequency_ms",
+            "maxStages": "maximum_number_of_arctic_armour_stationary_stacks",
+            "minColdPerStagePoe": "arctic_armour_minimum_added_cold_damage_per_stack",
+            "maxColdPerStagePoe": "arctic_armour_maximum_added_cold_damage_per_stack",
+        }),
+        ("gem.TimeOfNeed", {
+            "intervalMs": "base_cooldown_modifiable_repeat_interval_ms",
+            "lifePerActivationPoe": "skill_time_of_need_gain_x_life",
+        }),
+    ):
+        gem = src["gems"][gem_id]
+        lines = gem["skillLines"]["statSets"][1]
+        filename = gem["skillFile"]
+        skill = gem["skillVal"]
+        skill_levels = dict(table_fields(field(skill, "levels")))
+        stat_set = dict(table_fields(field(skill, "statSets")))[1]
+        constants = read_constant_stats(stat_set)
+        if gem_id == "gem.IronWard":
+            nova_file, nova_skill = src["skills"]["IronWardNovaPlayer"]
+            nova_lines = src["skillIndex"]["IronWardNovaPlayer"]["statSets"][1]
+            nova_stat = "warding_steel_area_of_effect_+%_final_per_charge_%"
+            nova_stat_set = dict(table_fields(field(nova_skill, "statSets")))[1]
+            area_per_charge = read_constant_stats(nova_stat_set)[nova_stat]
+            if "releases the stored damage as a nova" not in field(skill, "description"):
+                raise ValueError(f"{filename}: Iron Ward 방출 설명을 찾지 못했습니다")
+            nova_refs = [
+                ref(filename, gem["skillLines"]["descriptionLine"]),
+                *(ref(nova_file, line) for line in nova_lines["constantStats"][nova_stat]),
+                src["statDescRefs"]["ironWardNovaArea"],
+            ]
+
+        for level in range(1, 21):
+            expected = {
+                name: read_statset_level_stat(stat_set, stat, level)
+                for name, stat in stat_keys.items()
+            }
+            references = [
+                ref(filename, lines["levels"][level]),
+                *(ref(filename, line) for stat in stat_keys.values() for line in lines["stats"][stat]),
+            ]
+            if gem_id == "gem.IronWard":
+                expected["areaMorePercentPerChargePercent"] = area_per_charge
+                references.extend(nova_refs)
+            elif gem_id == "gem.ArcticArmour":
+                expected.update(
+                    cooldownSeconds=numeric_key(field(skill_levels[level], "cooldown")),
+                    critChancePercent=read_statset_crit_chance(skill, stat_set, level),
+                )
+                references.append(ref(filename, gem["skillLines"]["levels"][level]))
+                for name, stat in (
+                    ("chillMorePercent", "active_skill_chill_effect_+%_final"),
+                    ("freezeBuildupMorePercent", "active_skill_hit_damage_freeze_multiplier_+%_final"),
+                ):
+                    expected[name] = constants[stat]
+                    references.extend(ref(filename, line) for line in lines["constantStats"][stat])
+            else:
+                references.extend(src["statDescRefs"][key] for key in (
+                    "timeOfNeedInterval", "timeOfNeedLife", "timeOfNeedCooldownRecovery",
+                ))
+
+            inputs = {"gemId": gem_id, "level": level}
+            cases.append(case(
+                f"buff-values-{gem_id}-lv{level}", inputs, expected,
+                {"grade": "pob", "references": references},
+            ))
+
+            if gem_id == "gem.IronWard" and level in (1, 20):
+                cap = Decimal(expected["maxStoredDamagePoe"])
+                mitigation = Decimal(25 if level == 1 else 10_000)
+                stored = min(cap, mitigation * Decimal(expected["gainsPercent"]) / 100)
+                charge_percent = 100 * stored / cap
+                cases.append(case(
+                    f"buff-iron-ward-release-lv{level}", {**inputs, "mitigatedPhysicalDamagePoe": int(mitigation)},
+                    {
+                        "damagePoe": clean_number(stored),
+                        "chargePercent": clean_number(charge_percent),
+                        "areaMultiplier": clean_number(1 + Decimal(area_per_charge) * charge_percent / 100),
+                    },
+                    {"grade": "rule", "decisions": [303], "references": references},
+                    tolerance=1e-9,
+                ))
+            elif gem_id == "gem.ArcticArmour" and level in (1, 20):
+                stages = expected["maxStages"]
+                cases.append(case(
+                    f"buff-arctic-armour-burst-lv{level}", {**inputs, "stages": stages},
+                    {
+                        "minColdDamagePoe": stages * expected["minColdPerStagePoe"],
+                        "maxColdDamagePoe": stages * expected["maxColdPerStagePoe"],
+                    },
+                    {"grade": "decision", "decisions": [306], "references": references},
+                ))
     return cases
 
 
@@ -3215,6 +3406,7 @@ def generate_answers(
         "costs": build_cost_cases(src),
         "spirit": build_spirit_cases(src),
         "metaEnergy": build_meta_energy_cases(src),
+        "buffs": build_buff_cases(src),
         "uncutGems": build_uncut_gem_cases(src),
         "archmage": build_archmage_cases(src),
         "spellHit": build_spell_hit_cases(src),
