@@ -35,12 +35,19 @@ namespace SkyrimPoE::Runtime
         // 대리 파워의 시전 큐에서 호출하는 주 갱신 스레드 전용 실행.
         [[nodiscard]] static bool ReleaseIronWard(std::uint8_t slot);
 
+        // 이 젬이 버프 3종(철의 수호·한기의 방어구·긴요한 시기) 가운데 하나인지(UI가 뷰가 늦을 때 로딩 상태를 고르는 데 쓴다).
+        [[nodiscard]] static bool IsBuffGemId(std::string_view gemId) noexcept;
+
         static void SetTestAllowUnready(bool allow) noexcept;
         [[nodiscard]] static bool AllowsTestUnready() noexcept;
 
+        enum class BuffKind : std::uint8_t { None, IronWard, ArcticArmour, TimeOfNeed };
+
+        // 주 갱신 스레드에서 읽는 표시용 사본. gemId는 버프 젬 ID 정적 상수를 가리킨다.
         struct SlotView
         {
             std::string_view gemId;
+            BuffKind kind = BuffKind::None;
             bool active = false;
             double storedDamagePoe = 0.0;
             double maxStoredDamagePoe = 0.0;

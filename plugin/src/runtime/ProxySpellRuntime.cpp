@@ -483,6 +483,11 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
+    bool ProxySpellRuntime::UsesPowerProxy(const Core::SkillEffectDefinition& def, std::uint32_t gemGeneration) noexcept
+    {
+        return def.kind == Core::GemKind::Guard || (gemGeneration == 1 && def.id == BuffRuntime::kIronWardGemId);
+    }
+
     void ProxySpellRuntime::SyncProxySpellsFromState()
     {
         if (MapDeviceRuntime::IsUninstallCleanupActive()) {
@@ -509,8 +514,8 @@ namespace SkyrimPoE::Runtime
             }
             return g_dataPack->FindGem(id, snap->gemGeneration);
         };
-        const auto wantsPower = [gen1](const Core::SkillEffectDefinition& def) {
-            return def.kind == Core::GemKind::Guard || (gen1 && def.id == BuffRuntime::kIronWardGemId);
+        const auto wantsPower = [gemGeneration = snap->gemGeneration](const Core::SkillEffectDefinition& def) {
+            return ProxySpellRuntime::UsesPowerProxy(def, gemGeneration);
         };
 
         // 결정 91(C-25): 같은 이름의 대리 주문이 2개 이상이면 2번째부터 "[2]", "[3]" 접미사 부착

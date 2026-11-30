@@ -36,7 +36,7 @@
   const uncutDetail = document.getElementById("uncut-detail");
   const btnClose = document.getElementById("btn-close");
 
-  const UI_PROTOCOL_VERSION = 2;
+  const UI_PROTOCOL_VERSION = 3;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
@@ -261,6 +261,9 @@
       targetIndicator.textContent = "장착 대상을 먼저 선택하세요";
     } else if (selectedTarget.mode === "equip") {
       targetIndicator.textContent = `선택됨: ${selectedTarget.label} (오른쪽 [내 마법] 또는 [보유 젬] 클릭)`;
+    } else if (selectedTarget.meta) {
+      targetIndicator.textContent =
+        `선택됨: ${selectedTarget.label} (오른쪽 [내 스카이림 마법]에서 주문, [보유 젬]에서 보조 클릭)`;
     } else {
       targetIndicator.textContent = `선택됨: ${selectedTarget.label} (오른쪽 인벤토리 젬 클릭)`;
     }
@@ -279,6 +282,140 @@
     if (gem.reason) {
       element.style.opacity = "0.6";
       element.appendChild(el("span", "section-sub", gem.reason));
+    }
+  }
+
+  // P4b-3 작업 순서 6: 메타·버프 칸의 실행 상태(MetaRuntime·BuffRuntime 뷰). 패널 렌더와 실시간 갱신이 같이 쓴다.
+  // 뷰는 게임에서 0.25초마다 맞춰지므로, 칸 젬·담긴 주문과 아직 맞지 않으면 "계산 중"으로 둔다.
+  function runtimeLine(node, text, extraCls) {
+    node.appendChild(el("div", extraCls ? `slot-stats-line ${extraCls}` : "slot-stats-line", text));
+  }
+
+  function runtimeTrack(node, value, max, fillCls) {
+    const track = el("div", "runtime-track");
+    const fill = el("div", `runtime-fill ${fillCls}`);
+    const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+    fill.style.width = `${Math.round(ratio * 1000) / 10}%`;
+    track.appendChild(fill);
+    node.appendChild(track);
+  }
+
+  function findMetaChildView(slot, child, idx) {
+    const m = slot.meta;
+    if (!m || m.pending || !Array.isArray(m.children)) return null;
+    return m.children.find(c => c.socketIndex === idx && c.bindingId === child.gemId) || null;
+  }
+
+  function fillMetaChildStatus(node, slot, child, idx) {
+    node.classList.remove("runtime-error", "runtime-pending");
+    if (child.reason) {
+      node.textContent = child.reason;
+      node.classList.add("runtime-error");
+      return;
+    }
+    const m = slot.meta;
+    if (m && !m.pending && !m.valuesLoaded) {
+      node.textContent = "발동 안 함";
+      node.classList.add("runtime-error");
+      return;
+    }
+    const v = findMetaChildView(slot, child, idx);
+    if (!v) {
+      node.textContent = "계산 중…";
+      node.classList.add("runtime-pending");
+      return;
+    }
+    if (!v.valid) {
+      node.textContent = v.reason || "발동할 수 없음";
+      node.classList.add("runtime-error");
+      return;
+    }
+    node.textContent = `발동 대상 · 피해 ×${v.damageScale} · 마나 ×${v.manaCostMult} · 시전 ${v.chargeSeconds}초`;
+  }
+
+  function fillMetaRuntime(node, slot) {
+    const m = slot.meta;
+    if (m.pending) {
+      runtimeLine(node, "메타 에너지 계산 중…", "runtime-pending");
+      return;
+    }
+    if (!m.valuesLoaded) {
+      runtimeLine(node, "메타 젬 수치를 읽지 못해 에너지가 쌓이지 않고 발동하지 않습니다.", "runtime-error");
+      return;
+    }
+    const energy = Number(m.energy) || 0;
+    const maxEnergy = Number(m.maxEnergy) || 0;
+    const parts = [`에너지 ${energy} / ${maxEnergy}`, `발동 ${m.triggers ?? 0}회`];
+    if ((m.skippedForMagicka ?? 0) > 0) parts.push(`매지카 부족으로 건너뜀 ${m.skippedForMagicka}회`);
+    runtimeLine(node, parts.join(" · "));
+    runtimeTrack(node, energy, maxEnergy, "runtime-fill-meta");
+
+    const nativeChildren = (slot.gem.socketedGems || [])
+      .map((child, idx) => ({ child, idx }))
+      .filter(({ child }) => child.kind === "nativeSpell");
+    if (nativeChildren.length === 0) {
+      runtimeLine(node, "담긴 스카이림 원본 주문이 없어 발동하지 않습니다. [+ 주문·보조 담기]로 연결하세요.", "runtime-empty");
+    } else {
+      const views = nativeChildren.map(({ child, idx }) => findMetaChildView(slot, child, idx));
+      if (views.every(v => v !== null) && !views.some(v => v.valid)) {
+        runtimeLine(node, "발동할 수 있는 원본 주문이 없습니다. 아래 사유를 확인하세요.", "runtime-error");
+      }
+    }
+    if (!m.active) {
+      runtimeLine(node, "꺼져 있어 에너지가 쌓이지 않습니다.", "runtime-empty");
+    }
+  }
+
+  function fillBuffRuntime(node, b) {
+    if (b.pending) {
+      runtimeLine(node, "버프 상태 계산 중…", "runtime-pending");
+      return;
+    }
+    switch (b.kind) {
+      case "ironWard": {
+        const stored = Number(b.stored) || 0;
+        const maxStored = Number(b.maxStored) || 0;
+        runtimeLine(node, `저장한 물리 피해 ${stored} / ${maxStored} · 방출 ${b.releases ?? 0}회`);
+        runtimeTrack(node, stored, maxStored, "runtime-fill-ward");
+        // P3-7: 예약 버프이면서 파워 — 켜 둔 동안 저장하고 포효 키로 방출한다.
+        if (!b.active) {
+          runtimeLine(node, "꺼져 있어 막은 피해를 저장하지 않습니다. 켜고 포효 키(파워)로 방출합니다.", "runtime-empty");
+        } else if (stored <= 0) {
+          runtimeLine(node, "저장한 피해가 없어 아직 방출할 수 없습니다. 막은 물리 피해가 쌓이면 포효 키로 방출합니다.", "runtime-empty");
+        } else {
+          runtimeLine(node, "포효 키(파워)로 저장한 피해를 방출할 수 있습니다.");
+        }
+        break;
+      }
+      case "arcticArmour": {
+        const stages = Number(b.stages) || 0;
+        const maxStages = Number(b.maxStages) || 0;
+        runtimeLine(node, `단계 ${stages} / ${maxStages} · 근접 반격 폭발 ${b.bursts ?? 0}회`);
+        runtimeTrack(node, stages, maxStages, "runtime-fill-frost");
+        if (!b.active) {
+          runtimeLine(node, "꺼져 있어 단계가 쌓이지 않습니다.", "runtime-empty");
+        }
+        break;
+      }
+      case "timeOfNeed":
+        if (b.active) {
+          runtimeLine(node, `다음 회복까지 ${b.nextRecoverySec ?? 0}초 · 회복 ${b.recoveries ?? 0}회`);
+        } else {
+          runtimeLine(node, `꺼져 있어 회복하지 않습니다 · 회복 ${b.recoveries ?? 0}회`, "runtime-empty");
+        }
+        break;
+      default:
+        runtimeLine(node, "이 레벨의 버프 수치를 읽지 못해 효과가 없습니다.", "runtime-error");
+        break;
+    }
+  }
+
+  function fillSlotRuntime(node, slot) {
+    node.textContent = "";
+    if (slot.meta) {
+      fillMetaRuntime(node, slot);
+    } else if (slot.buff) {
+      fillBuffRuntime(node, slot.buff);
     }
   }
 
@@ -342,6 +479,10 @@
         ? (gem.kind === "aura" || gem.kind === "herald")
         : Boolean(slot.reservable);
 
+      // P3-7: 대리 파워(포효 키)를 쓰는 칸. 서버가 대리 파워 동기화와 같은 기준으로 준다(철의 수호는 켜기와 함께).
+      const powerSlot = slot.powerSlot === undefined ? gem.kind === "guard" : Boolean(slot.powerSlot);
+      const isGen1Meta = gen1 && gem.kind === "trigger";
+
       const actions = el("div", "slot-actions");
       if (reservable) {
         const isOn = Boolean(slot.auraActive);
@@ -370,8 +511,13 @@
         actions.appendChild(el("span", "badge badge-native-spell", "원본 주문 연동"));
       } else if (gem.kind === "spell") {
         actions.appendChild(el("span", "badge badge-spell", `주문 칸 ${slot.slotIndex + 1}`));
-      } else if (gem.kind === "guard") {
-        actions.appendChild(el("span", "badge badge-guard", `파워 칸 ${slot.slotIndex + 1}`));
+      }
+      if (powerSlot) {
+        const powerBadge = el("span", "badge badge-guard", `파워 칸 ${slot.slotIndex + 1}`);
+        if (reservable) {
+          powerBadge.title = "켜 두면 막은 물리 피해를 저장하고, 포효 키(파워)로 저장한 피해를 방출합니다.";
+        }
+        actions.appendChild(powerBadge);
       }
 
       if (hasSockets && (gem.socketedGems || []).length < gem.socketCount) {
@@ -383,9 +529,11 @@
             mode: "socket",
             slot: slot.slotIndex,
             spellIdx: -1,
+            meta: isGen1Meta,
             label: `칸 ${slot.slotIndex + 1} ${gem.name} ${gem.kind === "trigger" ? (gen1 ? "주문·보조 소켓" : "주문 소켓") : "보조 소켓"}`
           };
-          pickerSource = "gems";
+          // 결정 299: 세대 1 메타 젬에는 스카이림 원본 주문을 담으므로 [내 스카이림 마법]부터 보인다.
+          pickerSource = isGen1Meta && (data.nativeSpells || []).length > 0 ? "nativeSpells" : "gems";
           updateTargetIndicator();
           renderSlots(data);
           renderInventory(data);
@@ -452,6 +600,14 @@
           line += data.enforceGemRequirements === false ? " · 요구치 미달" : " · 요구치 미달(쓸 수 없음)";
         }
         card.appendChild(el("div", "slot-stats-line", line));
+      }
+
+      // P4b-3: 메타 에너지·버프 상태. 스킬 탭이 열린 동안 poeUpdateSkillRuntime이 이 줄만 다시 채운다.
+      if (slot.meta || slot.buff) {
+        const rt = el("div", "slot-runtime");
+        rt.dataset.runtimeSlot = String(slot.slotIndex);
+        fillSlotRuntime(rt, slot);
+        card.appendChild(rt);
       }
 
       // 세대 1 메타 젬은 공격 칸에 연결하지 않는다(결정 269).
@@ -555,6 +711,34 @@
               spCard.appendChild(nbox);
             }
             box.appendChild(spCard);
+          } else if (child.kind === "nativeSpell") {
+            // P4b-3(결정 299): 메타 젬에 담긴 스카이림 원본 주문. 실물이 없어 해제해도 돌려받는 것이 없다(F0).
+            const row = el("div", "socket-row socket-row-native");
+            row.appendChild(el("span", "badge badge-native-spell", "내 마법"));
+            row.appendChild(el("span", "gem-name", child.name));
+            if (Array.isArray(child.tags)) {
+              for (const t of child.tags.slice(0, 3)) {
+                row.appendChild(el("span", "native-tag", t));
+              }
+            }
+            const status = el("span", "section-sub meta-child-status");
+            status.dataset.runtimeChild = `${slot.slotIndex}:${idx}`;
+            fillMetaChildStatus(status, slot, child, idx);
+            row.appendChild(status);
+            const rAct = el("div", "slot-actions");
+            const btnUnbind = el("button", "btn btn-danger", "연결 해제");
+            btnUnbind.type = "button";
+            btnUnbind.title = "원본 주문 연결만 풉니다. 돌려받는 젬은 없고, 언제든 다시 연결할 수 있습니다.";
+            btnUnbind.onclick = () => {
+              if (selectedTarget && selectedTarget.slot === slot.slotIndex) {
+                selectedTarget = null;
+                updateTargetIndicator();
+              }
+              sendCommand({ op: "unsocket", reqId: window.poeNextReqId(), slot: slot.slotIndex, spellIdx: -1, socketIdx: idx });
+            };
+            rAct.appendChild(btnUnbind);
+            row.appendChild(rAct);
+            box.appendChild(row);
           } else {
             const row = el("div", "socket-row");
             const ckb = kindBadge(child.kind);
@@ -641,23 +825,34 @@
       }
       inventoryList.appendChild(filters);
 
+      // P4b-3(결정 299·301·305): 메타 젬 소켓을 고른 상태면 주문마다 그 메타 칸에 담을 수 있는지(서버 판정)를 보인다.
+      const metaTarget = selectedTarget && selectedTarget.mode === "socket" && selectedTarget.meta
+        ? selectedTarget.slot : null;
+      if (metaTarget !== null) {
+        inventoryList.appendChild(el("div", "section-sub picker-note",
+          `칸 ${metaTarget + 1} 메타 젬에 담을 주문을 고르세요. 집중 주문과 확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)은 담을 수 없습니다.`));
+      }
+      const metaCheckFor = (sp) => (Array.isArray(sp.metaChecks) ? sp.metaChecks.find(c => c.slot === metaTarget) : null)
+        || { ok: false, reason: "이 메타 칸의 판정을 받지 못했습니다. 패널을 다시 열어 주세요." };
+
       const filtered = nativeSpells.filter(sp => {
         if (nativeSpellFilter === "projectile") return Boolean(sp.isProjectile);
         if (nativeSpellFilter === "area") return Boolean(sp.isArea);
         return true;
       });
       if (filtered.length === 0) {
-        inventoryList.appendChild(el("div", "section-sub", "표시할 스카이림 마법이 없습니다."));
+        inventoryList.appendChild(el("div", "section-sub",
+          nativeSpells.length === 0 ? "익힌 스카이림 마법이 없습니다." : "표시할 스카이림 마법이 없습니다."));
         return;
       }
+      // 메타 칸 대상이면 담을 수 있는 주문을 위로(같은 묶음 안은 기존 순서).
+      const ordered = metaTarget === null ? filtered
+        : [...filtered.filter(sp => metaCheckFor(sp).ok), ...filtered.filter(sp => !metaCheckFor(sp).ok)];
 
-      for (const sp of filtered) {
+      for (const sp of ordered) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "inv-item";
-        if (sp.boundSlot >= 0) {
-          btn.style.opacity = "0.7";
-        }
         btn.appendChild(el("span", "badge badge-native-spell", "내 마법"));
         btn.appendChild(el("span", "gem-name", sp.name));
         if (Array.isArray(sp.tags)) {
@@ -665,12 +860,44 @@
             btn.appendChild(el("span", "native-tag", t));
           }
         }
+
+        if (metaTarget !== null) {
+          const check = metaCheckFor(sp);
+          const metaSlots = Array.isArray(sp.metaSlots) ? sp.metaSlots : [];
+          // 결정 301: 같은 주문을 여러 곳에 연결할 수 있으므로 이미 연결된 곳은 안내만 한다.
+          const linked = [];
+          if (sp.boundSlot >= 0) linked.push(`칸 ${sp.boundSlot + 1}`);
+          if (metaSlots.length > 0) linked.push(`메타 ${metaSlots.map(m => m + 1).join("·")}`);
+          btn.appendChild(el("span", "inv-right", linked.length > 0 ? `연결: ${linked.join(", ")}` : (sp.school || "주문")));
+          if (!check.ok) {
+            btn.disabled = true;
+            btn.classList.add("pick-disabled");
+            btn.appendChild(el("span", "section-sub pick-reason", check.reason || "이 메타 젬에 담을 수 없습니다."));
+          } else {
+            btn.onclick = () => {
+              sendCommand({
+                op: "bindNativeSpellInMeta",
+                reqId: window.poeNextReqId(),
+                slot: metaTarget,
+                bindingId: sp.bindingId
+              });
+            };
+          }
+          inventoryList.appendChild(btn);
+          continue;
+        }
+
+        if (sp.boundSlot >= 0) {
+          btn.style.opacity = "0.7";
+        }
         const rightText = sp.boundSlot >= 0 ? `칸 ${sp.boundSlot + 1} 연결됨` : (sp.school || "주문");
         btn.appendChild(el("span", "inv-right", rightText));
 
         btn.onclick = () => {
           if (!selectedTarget || selectedTarget.mode !== "equip") {
-            showToast(false, "먼저 왼쪽 빈 스킬 칸에서 [+ 스킬 장착]을 선택하세요.");
+            showToast(false, selectedTarget
+              ? "이 소켓에는 스카이림 마법을 담을 수 없습니다. 빈 칸의 [+ 스킬 장착] 또는 메타 젬의 [+ 주문·보조 담기]를 고르세요."
+              : "먼저 왼쪽 빈 스킬 칸에서 [+ 스킬 장착]을 선택하세요.");
             return;
           }
           sendCommand({
@@ -708,6 +935,15 @@
             : `Lv.${item.level}`)
         : `순정 ×${item.count}`;
       btn.appendChild(el("span", "inv-right", detail));
+
+      // 결정 269·299: 세대 1 메타 젬 소켓에는 보조 젬만 넣는다(수제 PoE 주문·메타 안 메타 거절, 사유는 서버가 준다).
+      if (selectedTarget && selectedTarget.mode === "socket" && selectedTarget.meta && item.metaBlock) {
+        btn.disabled = true;
+        btn.classList.add("pick-disabled");
+        btn.appendChild(el("span", "section-sub pick-reason", item.metaBlock));
+        inventoryList.appendChild(btn);
+        continue;
+      }
 
       btn.onclick = () => {
         if (!selectedTarget) {
@@ -1065,6 +1301,30 @@
     } catch (err) {
       // C-31: 렌더/파싱 예외를 삼키지 않고 사용자에게 오류 토스트 노출
       showToast(false, `패널 갱신 오류: ${err && err.message ? err.message : "알 수 없는 오류"}`);
+    }
+  };
+
+  // P4b-3 작업 순서 6: 스킬 탭이 열린 동안 게임이 바뀐 메타 에너지·버프 상태만 보낸다(0.25초 간격, 바뀔 때만).
+  // 칸 카드 전체를 다시 그리지 않고 실행 상태 줄과 담긴 주문의 상태만 다시 채운다.
+  window.poeUpdateSkillRuntime = (jsonStr) => {
+    try {
+      const data = JSON.parse(jsonStr);
+      if (!lastPanelData || !Array.isArray(lastPanelData.slots) || !data || !Array.isArray(data.slots)) return;
+      for (const upd of data.slots) {
+        const slot = lastPanelData.slots[upd.slotIndex];
+        if (!slot || !slot.occupied || !slot.gem) continue;
+        if (upd.meta && slot.meta) slot.meta = upd.meta;
+        if (upd.buff && slot.buff) slot.buff = upd.buff;
+        const node = slotsList.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);
+        if (node) fillSlotRuntime(node, slot);
+        (slot.gem.socketedGems || []).forEach((child, idx) => {
+          if (child.kind !== "nativeSpell") return;
+          const childNode = slotsList.querySelector(`[data-runtime-child="${upd.slotIndex}:${idx}"]`);
+          if (childNode) fillMetaChildStatus(childNode, slot, child, idx);
+        });
+      }
+    } catch (err) {
+      showToast(false, `스킬 상태 갱신 오류: ${err && err.message ? err.message : "알 수 없는 오류"}`);
     }
   };
 

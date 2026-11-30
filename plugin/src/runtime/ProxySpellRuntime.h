@@ -42,6 +42,8 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 전용: 현재 PersistentState 슬롯(0..8)과 StatSnapshot을 18개 대리 레코드에 반영
         static void SyncProxySpellsFromState();
+        // 이 젬이 칸의 대리 파워(포효 키)를 쓰는지: 가드, 그리고 세대 1의 철의 수호(P3-7). UI 표시와 대리 파워 동기화가 같은 기준을 쓴다.
+        [[nodiscard]] static bool UsesPowerProxy(const Core::SkillEffectDefinition& def, std::uint32_t gemGeneration) noexcept;
         // 6단계 안전 제거 정리용: 플레이어에게 부여된 대리 주문·파워 18종 일괄 제거
         static void RemoveAllProxySpells(RE::PlayerCharacter* player);
 

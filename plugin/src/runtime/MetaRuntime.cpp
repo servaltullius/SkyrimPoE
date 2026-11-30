@@ -188,6 +188,7 @@ namespace SkyrimPoE::Runtime
                 v.maxEnergy = s.maxEnergy;
                 v.triggers = s.triggers;
                 v.skippedForMagicka = s.skippedForMagicka;
+                v.valuesLoaded = s.values.has_value();
                 for (const auto& c : s.children) {
                     v.children.push_back(MetaRuntime::ChildView{ c.socketIndex, c.bindingId, c.valid, c.reason,
                         c.desc.baseChargeTime, c.damageScale, c.aug.manaCostMult });

@@ -1,11 +1,13 @@
 #include "PCH.h"
 #include "runtime/UiBridge.h"
+#include "runtime/BuffRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/MonsterRuntime.h"
@@ -34,6 +36,8 @@
 
 #include <algorithm>
 #include <bitset>
+#include <chrono>
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -82,6 +86,7 @@ namespace SkyrimPoE::Runtime
         constexpr auto kJsImeText = "poeImeText";
         constexpr auto kJsImeKey = "poeImeKey";
         constexpr auto kJsBlurSearch = "poeBlurSearch";
+        constexpr auto kJsUpdateSkillRuntime = "poeUpdateSkillRuntime";
         constexpr std::uint32_t kEscapeScanCode = 0x01;
         constexpr auto kViewRetryCooldown = std::chrono::seconds(5);
         constexpr std::uint8_t kTabSkills = 0;
@@ -609,6 +614,113 @@ namespace SkyrimPoE::Runtime
             };
         }
 
+        // 표시 값 자리 맞춤: 쌓이는 값은 내림(최대에 닿기 전 최대로 보이지 않게), 남은 시간은 올림, 나머지는 반올림.
+        double FloorTenth(double v) { return std::floor(v * 10.0) / 10.0; }
+        double CeilTenth(double v) { return std::ceil(v * 10.0) / 10.0; }
+        double RoundTenth(double v) { return std::round(v * 10.0) / 10.0; }
+        double RoundHundredth(double v) { return std::round(v * 100.0) / 100.0; }
+
+        // P4b-3 작업 순서 6: 메타 칸의 에너지·발동·담긴 원본 주문의 유효 여부(MetaRuntime::GetSlotViews).
+        // 뷰는 MetaRuntime이 0.25초마다 맞추므로, 칸 젬과 다르면 pending(계산 중)으로 둔다. 자식은 UI가
+        // 소켓 번호와 연결 키가 모두 맞을 때만 붙인다(거래 직후의 늦은 뷰).
+        json BuildMetaRuntimeJson(const Core::SkillSlot& slot, const MetaRuntime::SlotView& view)
+        {
+            if (!view.isMeta || view.gemId != slot.gem.gemId) {
+                return json{ { "pending", true } };
+            }
+            json children = json::array();
+            for (const auto& c : view.children) {
+                children.push_back(json{
+                    { "socketIndex", c.socketIndex },
+                    { "bindingId", c.bindingId },
+                    { "valid", c.valid },
+                    { "reason", c.reason },
+                    { "chargeSeconds", RoundHundredth(c.chargeSeconds) },
+                    { "damageScale", RoundHundredth(c.damageScale) },
+                    { "manaCostMult", RoundHundredth(c.manaCostMult) }
+                });
+            }
+            return json{
+                { "pending", false },
+                { "active", view.active },
+                { "valuesLoaded", view.valuesLoaded },
+                { "energy", FloorTenth(view.energy) },
+                { "maxEnergy", RoundTenth(view.maxEnergy) },
+                { "triggers", view.triggers },
+                { "skippedForMagicka", view.skippedForMagicka },
+                { "children", std::move(children) }
+            };
+        }
+
+        // P4b-3 작업 순서 6: 버프 칸(BuffRuntime::GetBuffViews). 뷰가 아직 이 칸 젬을 따라오지 않았으면 pending.
+        json BuildBuffRuntimeJson(const Core::SkillSlot& slot, const BuffRuntime::SlotView& view)
+        {
+            if (view.gemId.empty() || view.gemId != slot.gem.gemId) {
+                return json{ { "pending", true } };
+            }
+            json j{ { "pending", false }, { "active", view.active } };
+            switch (view.kind) {
+            case BuffRuntime::BuffKind::IronWard:
+                j["kind"] = "ironWard";
+                j["stored"] = FloorTenth(view.storedDamagePoe);
+                j["maxStored"] = RoundTenth(view.maxStoredDamagePoe);
+                j["releases"] = view.releases;
+                break;
+            case BuffRuntime::BuffKind::ArcticArmour:
+                j["kind"] = "arcticArmour";
+                j["stages"] = view.stages;
+                j["maxStages"] = view.maxStages;
+                j["bursts"] = view.bursts;
+                break;
+            case BuffRuntime::BuffKind::TimeOfNeed:
+                j["kind"] = "timeOfNeed";
+                // 매 프레임 바뀌는 값이라 0.1초로 묶어 실시간 푸시가 바뀔 때만 나가게 한다.
+                j["nextRecoverySec"] = CeilTenth(view.nextRecoverySec);
+                j["recoveries"] = view.recoveries;
+                break;
+            case BuffRuntime::BuffKind::None:
+                // 팩에서 이 레벨의 버프 수치를 읽지 못함(효과 없음)
+                j["kind"] = "unavailable";
+                break;
+            }
+            return j;
+        }
+
+        // 칸 하나에 메타·버프 실행 상태를 붙인다(패널 칸 JSON과 실시간 갱신이 같은 모양을 쓴다). 붙였으면 true.
+        bool AttachSlotRuntime(json& out, const Core::SkillSlot& slot, std::uint32_t gemGeneration,
+            const MetaRuntime::SlotView& metaView, const BuffRuntime::SlotView& buffView)
+        {
+            if (gemGeneration < 1 || !slot.occupied || !g_dataPack) {
+                return false;
+            }
+            const auto* def = g_dataPack->FindGem(slot.gem.gemId, gemGeneration);
+            if (def && def->kind == Core::GemKind::Trigger) {
+                out["meta"] = BuildMetaRuntimeJson(slot, metaView);
+                return true;
+            }
+            if (BuffRuntime::IsBuffGemId(slot.gem.gemId)) {
+                out["buff"] = BuildBuffRuntimeJson(slot, buffView);
+                return true;
+            }
+            return false;
+        }
+
+        // 스킬 탭이 열려 있는 동안 메타 에너지·버프 상태만 따로 보낸다(전체 패널을 다시 만들지 않음).
+        std::string BuildSkillRuntimePayload(const PersistentState& state)
+        {
+            const auto gemGeneration = SaveLoad::WorldGemGeneration();
+            const auto metaViews = MetaRuntime::GetSlotViews();
+            const auto buffViews = BuffRuntime::GetBuffViews();
+            json slots = json::array();
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                json entry{ { "slotIndex", i } };
+                if (AttachSlotRuntime(entry, state.slots[i], gemGeneration, metaViews[i], buffViews[i])) {
+                    slots.push_back(std::move(entry));
+                }
+            }
+            return json{ { "slots", std::move(slots) } }.dump(-1, ' ', false, json::error_handler_t::replace);
+        }
+
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
             std::uint32_t depth = 0, std::optional<std::uint8_t> slotIndex = std::nullopt)
         {
@@ -642,6 +754,18 @@ namespace SkyrimPoE::Runtime
                     children.push_back(std::move(child));
                 }
                 j["socketedGems"] = std::move(children);
+                return j;
+            }
+
+            // P4b-3(결정 299): 메타 젬에 담긴 스카이림 원본 주문. 실물·레벨·소켓이 없다(F0).
+            if (depth >= 1 && gemGeneration >= 1 && Core::IsNativeSpellId(gem.gemId)) {
+                const auto descOpt = NativeSpellRuntime::DescribeBindingId(gem.gemId);
+                j["kind"] = "nativeSpell";
+                j["name"] = descOpt ? descOpt->displayName : gem.gemId;
+                j["school"] = descOpt ? descOpt->schoolName : std::string();
+                j["tags"] = descOpt ? NativeDescriptorTagsJson(*descOpt) : json::array();
+                j["reason"] = descOpt ? "" : "로드 순서에서 주문을 찾을 수 없음";
+                j["socketedGems"] = json::array();
                 return j;
             }
 
@@ -985,6 +1109,8 @@ namespace SkyrimPoE::Runtime
             }
 
             json slotsArr = json::array();
+            const auto metaViews = MetaRuntime::GetSlotViews();
+            const auto buffViews = BuffRuntime::GetBuffViews();
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 const auto& s = state.slots[i];
                 const std::uint16_t bit = static_cast<std::uint16_t>(1u << i);
@@ -1035,7 +1161,10 @@ namespace SkyrimPoE::Runtime
                         sj["reservable"] = def != nullptr && (worldGeneration >= 1
                             ? def->skillTypes.contains("HasReservation")
                             : (def->kind == Core::GemKind::Aura || def->kind == Core::GemKind::Herald));
+                        // P3-7: 대리 파워(포효 키)를 쓰는 칸. 철의 수호는 예약 버프이면서 파워라 켜기와 함께 보인다.
+                        sj["powerSlot"] = def != nullptr && ProxySpellRuntime::UsesPowerProxy(*def, worldGeneration);
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
+                        (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i]);
                         if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
                             sj["computed"] = SerializeComputedStats(snap->slotStats[i], *snap);
                         }
@@ -1067,6 +1196,9 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 tj["kind"] = GemKindStr(kind);
+                if (gemGeneration >= 1) {
+                    tj["metaBlock"] = Core::GemTransaction::Gen1MetaChildGemBlockReason(kind);
+                }
                 invArr.push_back(std::move(tj));
             }
             for (const auto& p : inv.plainStacks) {
@@ -1091,6 +1223,9 @@ namespace SkyrimPoE::Runtime
                 pj["socketedCount"] = 0;
                 pj["count"] = p.count;
                 pj["kind"] = GemKindStr(kind);
+                if (gemGeneration >= 1) {
+                    pj["metaBlock"] = Core::GemTransaction::Gen1MetaChildGemBlockReason(kind);
+                }
                 invArr.push_back(std::move(pj));
             }
             root["inventory"] = std::move(invArr);
@@ -1099,15 +1234,34 @@ namespace SkyrimPoE::Runtime
             json nativeSpellsArr = json::array();
             if (gemGeneration >= 1) {
                 std::unordered_map<std::string, int> boundSlotById;
+                // P4b-3(결정 299·301): 메타 젬이 든 칸. 원본 주문마다 담을 수 있는지와 이미 담긴 메타 칸을 보인다.
+                std::vector<std::size_t> metaSlotIndices;
                 for (std::size_t i = 0; i < state.slots.size(); ++i) {
                     if (state.slots[i].occupied && Core::IsNativeSpellId(state.slots[i].gem.gemId)) {
                         boundSlotById.emplace(state.slots[i].gem.gemId, static_cast<int>(i));
+                    } else if (state.slots[i].occupied && g_dataPack) {
+                        const auto* def = g_dataPack->FindGem(state.slots[i].gem.gemId, gemGeneration);
+                        if (def && def->kind == Core::GemKind::Trigger) {
+                            metaSlotIndices.push_back(i);
+                        }
                     }
                 }
                 for (const auto& sp : NativeSpellRuntime::EnumeratePlayerNativeSpells(player)) {
                     int boundSlot = -1;
                     if (const auto it = boundSlotById.find(sp.bindingId); it != boundSlotById.end()) {
                         boundSlot = it->second;
+                    }
+                    json metaChecks = json::array();
+                    json metaSlots = json::array();
+                    for (const auto i : metaSlotIndices) {
+                        const auto& metaGem = state.slots[i].gem;
+                        const auto check = Core::GemTransaction::EvaluateNativeSpellForMetaSlot(
+                            state.slots[i], sp, *g_dataPack, gemGeneration);
+                        metaChecks.push_back(json{ { "slot", i }, { "ok", check.ok }, { "reason", check.reason } });
+                        if (std::ranges::any_of(metaGem.socketedGems,
+                                [&sp](const Core::GemInstance& c) { return c.gemId == sp.bindingId; })) {
+                            metaSlots.push_back(i);
+                        }
                     }
                     nativeSpellsArr.push_back(json{
                         { "bindingId", sp.bindingId },
@@ -1118,7 +1272,9 @@ namespace SkyrimPoE::Runtime
                         { "isProjectile", sp.isProjectile },
                         { "isArea", sp.isArea },
                         { "isRepeatable", sp.isRepeatable },
-                        { "boundSlot", boundSlot }
+                        { "boundSlot", boundSlot },
+                        { "metaChecks", std::move(metaChecks) },
+                        { "metaSlots", std::move(metaSlots) }
                     });
                 }
             }
@@ -1583,6 +1739,11 @@ namespace SkyrimPoE::Runtime
             return root.dump(-1, ' ', false, json::error_handler_t::replace);
         }
 
+        // 주 갱신 스레드 전용: 스킬 탭 실시간 갱신(메타 에너지·버프)에 마지막으로 보낸 값과 다음 확인 시각.
+        std::string g_lastSkillRuntimePayload;
+        std::chrono::steady_clock::time_point g_nextSkillRuntimeCheck{};
+        constexpr auto kSkillRuntimeCheckInterval = std::chrono::milliseconds(250);
+
         void PushPanelStateToJs()
         {
             if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire)) {
@@ -1593,6 +1754,24 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             g_api->InteropCall(g_view, kJsUpdatePanel, payload.c_str());
+            // 패널 전체에 같은 값이 실렸으므로 실시간 갱신은 그 뒤에 바뀐 것만 보낸다.
+            g_lastSkillRuntimePayload = BuildSkillRuntimePayload(SaveLoad::GetStateCopy());
+        }
+
+        // 스킬 탭이 열린 동안 0.25초마다 메타 에너지·버프 상태를 보고, 바뀌었을 때만 JS로 보낸다.
+        void PushSkillRuntimeIfChanged()
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (now < g_nextSkillRuntimeCheck) {
+                return;
+            }
+            g_nextSkillRuntimeCheck = now + kSkillRuntimeCheckInterval;
+            auto payload = BuildSkillRuntimePayload(SaveLoad::GetStateCopy());
+            if (payload == g_lastSkillRuntimePayload) {
+                return;
+            }
+            g_api->InteropCall(g_view, kJsUpdateSkillRuntime, payload.c_str());
+            g_lastSkillRuntimePayload = std::move(payload);
         }
 
         void PushToastToJs(bool ok, const std::string& message)
@@ -2593,6 +2772,23 @@ namespace SkyrimPoE::Runtime
                             txRes = Core::GemTransaction::BindNativeSkill(
                                 st.slots, st.nextGemInstanceId, slot, bindingId, defaultSockets, adapter);
                         }
+                    } else if (op == "bindNativeSpellInMeta") {
+                        // P4b-3(결정 299·301·305): 메타 젬 빈 소켓에 익힌 원본 주문을 연결한다. 인벤토리는 건드리지 않고,
+                        // 메타 켜기·입력 배정은 그대로 둔다. 해제는 unsocket(실물 반환 없음, F0).
+                        const std::string bindingId = cmd.contains("bindingId") && cmd["bindingId"].is_string()
+                            ? cmd["bindingId"].get<std::string>() : "";
+                        std::optional<Core::NativeSpellDescriptor> desc;
+                        if (gemGeneration < 1) {
+                            txRes = { false, "스카이림 원본 주문은 세대 1 세계에서만 메타 젬에 담을 수 있습니다.", std::nullopt };
+                        } else if (!Core::ParseSpellBindingId(bindingId) ||
+                                   !NativeSpellRuntime::CanPlayerBindNativeSpell(player, bindingId)) {
+                            txRes = { false, "연결할 수 있는 보유 스카이림 주문을 찾을 수 없습니다.", std::nullopt };
+                        } else if (desc = NativeSpellRuntime::DescribeBindingId(bindingId); !desc) {
+                            txRes = { false, "로드 순서에서 스카이림 주문을 찾을 수 없습니다.", std::nullopt };
+                        } else {
+                            txRes = Core::GemTransaction::BindNativeSpellDescriptorInMeta(
+                                st.slots, st.nextGemInstanceId, slot, *desc, *g_dataPack, gemGeneration);
+                        }
                     } else if (op == "unequip") {
                         txRes = Core::GemTransaction::UnequipSkillGem(st.slots, slot, adapter);
                     } else if (op == "socket") {
@@ -2940,6 +3136,9 @@ namespace SkyrimPoE::Runtime
         if (panelOpen && g_activeTab.load(std::memory_order_acquire) == kTabMaps &&
             g_panelMapTravel != MapDeviceRuntime::GetTravelStatus(RE::PlayerCharacter::GetSingleton())) {
             PushPanelStateToJs();
+        }
+        if (panelOpen && g_activeTab.load(std::memory_order_acquire) == kTabSkills) {
+            PushSkillRuntimeIfChanged();
         }
 
         PushEnemyEsIfChanged(panelOpen);

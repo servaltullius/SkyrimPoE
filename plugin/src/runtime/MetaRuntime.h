@@ -60,6 +60,7 @@ namespace SkyrimPoE::Runtime
             double maxEnergy = 0.0;
             std::uint32_t triggers = 0;
             std::uint32_t skippedForMagicka = 0;
+            bool valuesLoaded = false;  // 팩에서 메타 수치를 읽었는지(거짓이면 에너지·발동이 없다, UI 오류 표시)
             std::vector<ChildView> children;
         };
         [[nodiscard]] static std::array<SlotView, Core::kSkillSlotCount> GetSlotViews();

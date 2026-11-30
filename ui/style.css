@@ -410,6 +410,59 @@ html, body {
   font-style: italic;
 }
 
+/* P4b-3 작업 순서 6: 메타 에너지·버프 실행 상태 */
+.slot-runtime {
+  margin-top: 2px;
+}
+
+.runtime-track {
+  margin-top: 3px;
+  width: 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.runtime-fill {
+  height: 100%;
+}
+
+.runtime-fill-meta {
+  background: linear-gradient(90deg, #8a5ad6, #d3a8ff);
+}
+
+.runtime-fill-ward {
+  background: linear-gradient(90deg, #8f8f8f, #e4e4e4);
+}
+
+.runtime-fill-frost {
+  background: linear-gradient(90deg, #3ba7d6, #b8f0ff);
+}
+
+.slot-stats-line.runtime-pending,
+.meta-child-status.runtime-pending {
+  color: #a99b82;
+  font-style: italic;
+}
+
+.slot-stats-line.runtime-empty {
+  color: #c9a46a;
+}
+
+.slot-stats-line.runtime-error,
+.meta-child-status.runtime-error {
+  color: #ff9f8c;
+}
+
+.socket-row-native {
+  flex-wrap: wrap;
+}
+
+.picker-note {
+  margin-bottom: 6px;
+}
+
 .link-row {
   margin-top: 6px;
   display: flex;
@@ -556,13 +609,15 @@ html, body {
   background: rgba(42, 36, 50, 0.92);
 }
 
-.inv-item.uncut-disabled {
+.inv-item.uncut-disabled,
+.inv-item.pick-disabled {
   opacity: 0.55;
   cursor: default;
   flex-wrap: wrap;
 }
 
-.inv-item.uncut-disabled:hover {
+.inv-item.uncut-disabled:hover,
+.inv-item.pick-disabled:hover {
   background: rgba(18, 16, 23, 0.85);
   border-color: rgba(143, 114, 64, 0.3);
 }

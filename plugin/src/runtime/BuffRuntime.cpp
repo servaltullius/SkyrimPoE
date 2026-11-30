@@ -154,6 +154,7 @@ namespace SkyrimPoE::Runtime
                 v.gemId = s.gemId;
                 v.active = s.active;
                 if (const auto* ward = std::get_if<IronWard>(&s.buff)) {
+                    v.kind = BuffRuntime::BuffKind::IronWard;
                     v.storedDamagePoe = ward->state.StoredDamagePoe();
                     v.maxStoredDamagePoe = ward->values.maxStoredDamagePoe;
                     v.releases = ward->releases;
@@ -161,10 +162,12 @@ namespace SkyrimPoE::Runtime
                         canReleaseMask |= static_cast<std::uint16_t>(1u << i);
                     }
                 } else if (const auto* armour = std::get_if<ArcticArmour>(&s.buff)) {
+                    v.kind = BuffRuntime::BuffKind::ArcticArmour;
                     v.stages = armour->state.Stages();
                     v.maxStages = armour->values.maxStages;
                     v.bursts = armour->bursts;
                 } else if (const auto* need = std::get_if<TimeOfNeed>(&s.buff)) {
+                    v.kind = BuffRuntime::BuffKind::TimeOfNeed;
                     if (s.active) {
                         v.nextRecoverySec = std::max(0.0, need->intervalSec - need->elapsedSec);
                     }
@@ -390,6 +393,11 @@ namespace SkyrimPoE::Runtime
         ++ward->releases;
         PublishViews();
         return true;
+    }
+
+    bool BuffRuntime::IsBuffGemId(std::string_view gemId) noexcept
+    {
+        return gemId == kIronWardGemId || gemId == kArcticArmourGemId || gemId == kTimeOfNeedGemId;
     }
 
     void BuffRuntime::SetTestAllowUnready(bool allow) noexcept
