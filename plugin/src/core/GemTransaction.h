@@ -10,12 +10,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace SkyrimPoE::Core
 {
     // 단위 시험 등에서 준비 여부(ready) 정책을 주입할 때 쓰는 선택적 판별 함수(비어 있으면 GemForms::ClassifyUse 그대로 사용).
     using GemReadyCheck = std::function<bool(std::string_view)>;
+
+    // 메타 젬에 담긴 원본 주문의 스킬 타입을 연결 키로 조회한다.
+    using NativeSpellTypesLookup = std::function<std::optional<std::unordered_set<std::string>>(std::string_view bindingId)>;
 
     // GemTransaction이 엔진/모의 인벤토리와 통신하기 위한 추상 인터페이스(단위 테스트 가능)
     class IGemInventoryAdapter
@@ -92,17 +96,18 @@ namespace SkyrimPoE::Core
         [[nodiscard]] static const AdditionalSkillEffectDefinition* FindMetaHiddenSupport(
             const SkillEffectDefinition& metaDef) noexcept;
 
-        // 세대 1 메타 젬 소켓에 candidateDef(주문 젬)를 담을 수 있는지 숨은 보조의 require/exclude로 판정한다.
-        [[nodiscard]] static bool CanMetaSocketSpell(
+        // 메타 젬의 숨은 보조(require/exclude)가 원본 주문의 스킬 타입과 호환되는지 판정한다.
+        [[nodiscard]] static bool CanMetaSocketNativeSpell(
             const SkillEffectDefinition& metaDef,
-            const SkillEffectDefinition& candidateDef) noexcept;
+            const std::unordered_set<std::string>& nativeSpellTypes) noexcept;
 
         // 세대 1 메타 젬 안의 supportSocketIndex 소켓(보조 젬)이 메타 젬 자신 또는 담긴 주문에 적용되는지 판정한다.
         [[nodiscard]] static MetaSocketSupportStatus EvaluateMetaSocketSupport(
             const GemInstance& metaGem,
             std::size_t supportSocketIndex,
             const DataPack& pack,
-            std::uint32_t generation = 1);
+            std::uint32_t generation = 1,
+            const NativeSpellTypesLookup& nativeMetaChildTypes = {});
 
         // 메인 스킬 칸(0..8)에 젬 장착(이미 차 있으면 기존 젬 반환)
         static GemTransactionResult EquipSkillGem(
@@ -127,6 +132,17 @@ namespace SkyrimPoE::Core
             std::uint8_t defaultSockets,
             IGemInventoryAdapter& inventory);
 
+        // 세대 1 메타 젬의 빈 소켓에 스카이림 원본 주문을 연결한다.
+        static GemTransactionResult BindNativeSpellInMeta(
+            std::array<SkillSlot, kSkillSlotCount>& slots,
+            std::uint64_t& nextInstanceId,
+            std::uint8_t slotIndex,
+            std::string_view bindingId,
+            const std::unordered_set<std::string>& nativeSpellTypes,
+            const DataPack& pack,
+            std::uint32_t generation = 1,
+            const GemReadyCheck& readyOverride = {});
+
         // 메인 스킬 칸(0..8)의 젬 탈착(보조 젬·발동 안 주문/보조 함께 보관해 인벤토리로 반환)
         static GemTransactionResult UnequipSkillGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
@@ -139,7 +155,7 @@ namespace SkyrimPoE::Core
 
         // 소켓 장착:
         // - 세대 0: triggeredSpellIndex < 0이면 루트 젬 소켓(일반 스킬=보조, 발동=주문), >= 0이면 발동 안 주문의 소켓(보조)
-        // - 세대 1: triggeredSpellIndex < 0만 허용(일반/버프/전령=보조, 메타=주문과 보조 한 묶음), >= 0은 거절(결정 269)
+        // - 세대 1: 루트(triggeredSpellIndex < 0)에 보조를 장착한다. 메타 안 원본 주문은 BindNativeSpellInMeta로 연결한다.
         static GemTransactionResult SocketSubGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint64_t& nextInstanceId,
@@ -152,9 +168,11 @@ namespace SkyrimPoE::Core
             IGemInventoryAdapter& inventory,
             std::uint32_t generation = 0,
             const GemReadyCheck& readyOverride = {},
-            const std::unordered_set<std::string>* nativeTargetTypes = nullptr);
+            const std::unordered_set<std::string>* nativeTargetTypes = nullptr,
+            const NativeSpellTypesLookup& nativeMetaChildTypes = {});
 
-        // 소켓 탈착: 보조 젬 또는 발동/메타 안 주문 젬을 인벤토리로 반환(세대 1에서 triggeredSpellIndex >= 0은 거절)
+        // 소켓 탈착: 보조 젬 또는 발동/메타 안 주문 젬을 인벤토리로 반환(세대 1에서 triggeredSpellIndex >= 0은 거절).
+        // 메타 안 스카이림 원본 주문은 실물이 없어 반환 없이 연결만 풀고, 이때 returnedKey는 비어 있다.
         static GemTransactionResult UnsocketSubGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint8_t slotIndex,

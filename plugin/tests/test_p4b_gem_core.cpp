@@ -4,6 +4,7 @@
 #include "core/DataPack.h"
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
+#include "core/NativeBinding.h"
 #include "core/UncutGems.h"
 #include "runtime/UncutFormTables.generated.h"
 
@@ -63,13 +64,14 @@ namespace
         std::unordered_map<std::string, int> plainCounts;
         std::unordered_map<std::uint16_t, GemInstance> trackedByUid;
         std::uint16_t nextUid = 0x5001;
-        bool supportPeek = true;
+        mutable int peekCalls = 0;
         int takeCalls = 0;
         int returnCalls = 0;
 
         std::optional<GemInstance> PeekTrackedGem(const InventoryItemKey& key) const override
         {
-            if (!supportPeek || !key.IsValid()) {
+            ++peekCalls;
+            if (!key.IsValid()) {
                 return std::nullopt;
             }
             const auto it = trackedByUid.find(key.uniqueId);
@@ -302,7 +304,9 @@ POE_TEST("P4b-1 answers: supportCompatibility, meta eligible spells, gemFamily, 
                 const auto cid = cand.get<std::string>();
                 const auto* cdef = pack.FindGem(cid, 1);
                 POE_CHECK(cdef != nullptr);
-                if (GemTransaction::CanMetaSocketSpell(*metaDef, *cdef)) {
+                // 결정 299로 수제 주문은 메타에 담지 않지만, 숨은 보조 필터 자체는 PoB 정답표의 유형 집합으로 검증한다.
+                if (!cdef->isSupport && cdef->kind != GemKind::Trigger &&
+                    GemTransaction::CanMetaSocketNativeSpell(*metaDef, cdef->skillTypes)) {
                     actualEligible.push_back(cid);
                 }
             }
@@ -469,6 +473,7 @@ POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden
     inv.plainCounts["gem.Boneshatter"] = 1;
     inv.plainCounts["sup.Multishot1"] = 2;
     inv.plainCounts["sup.SpellEcho"] = 2;
+    inv.plainCounts["sup.Unleash"] = 1;
     inv.plainCounts["sup.ControlledDestruction"] = 1;
 
     // 1. CoC 장착 -> 기본 2소켓, 세대 1 공격 칸 연결 거절
@@ -495,7 +500,12 @@ POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden
     POE_CHECK(!attackInMeta.ok);
     POE_CHECK(inv.takeCalls == takesBeforeNoSpell);
 
-    // 4. 보조를 품은 추적 주문 젬 거절 (PeekTrackedGem으로 실물을 꺼내기 전에 장부로 판정!)
+    // 4. 일반·추적 주문 젬은 장부 조회나 실물 조작 전에 거절
+    const auto plainReject = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!plainReject.ok && plainReject.message.find("스카이림 원본 주문만") != std::string::npos);
+    POE_CHECK(inv.plainCounts.at("gem.Spark") == 2 && inv.takeCalls == takesBeforeNoSpell);
+
     GemInstance sparkWithSupport;
     sparkWithSupport.instanceId = nextId++;
     sparkWithSupport.gemId = "gem.Spark";
@@ -508,25 +518,43 @@ POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden
     POE_CHECK(trackedKeyWithSup.has_value());
     const int takesBeforeNested = inv.takeCalls;
     const int returnsBeforeNested = inv.returnCalls;
-    const auto nestedReject = GemTransaction::SocketSubGem(
+    const auto trackedReject = GemTransaction::SocketSubGem(
         slots, nextId, 0, -1, *trackedKeyWithSup, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
-    POE_CHECK(!nestedReject.ok && nestedReject.message.find("보조를 먼저 빼세요") != std::string::npos);
-    POE_CHECK(inv.takeCalls == takesBeforeNested && inv.returnCalls == returnsBeforeNested);
+    POE_CHECK(!trackedReject.ok && trackedReject.message == plainReject.message);
+    POE_CHECK(inv.peekCalls == 0 && inv.takeCalls == takesBeforeNested && inv.returnCalls == returnsBeforeNested);
     POE_CHECK(inv.trackedByUid.contains(trackedKeyWithSup->uniqueId));
 
-    // PeekTrackedGem 미지원 어댑터에서도 2중 안전망으로 롤백 후 거절
-    inv.supportPeek = false;
-    const auto nestedRejectFallback = GemTransaction::SocketSubGem(
-        slots, nextId, 0, -1, *trackedKeyWithSup, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
-    POE_CHECK(!nestedRejectFallback.ok && nestedRejectFallback.message.find("보조를 먼저 빼세요") != std::string::npos);
-    POE_CHECK(inv.trackedByUid.size() == 1);  // 되돌려 보관됨
-    inv.supportPeek = true;
-
-    // 5. 소켓을 4칸으로 확장해 주문 2종(Spark, IceNova)과 보조(Multishot1, ControlledDestruction) 섞어 꽂기
+    // 5. 소켓 4칸에 원본 투사체 주문·범위 주문과 Multishot1·ControlledDestruction을 함께 담는다.
+    const std::string projectileId = "spell:Skyrim.esm|01C789";
+    const std::string areaId = "spell:Skyrim.esm|012FCC";
+    const auto projectileTypes = InferNativeSpellSkillTypes({
+        .hasDamage = true, .isProjectile = true, .isRepeatable = true
+    });
+    const auto areaTypes = InferNativeSpellSkillTypes({
+        .hasDamage = true, .isArea = true, .isRepeatable = true
+    });
+    const NativeSpellTypesLookup lookup = [&](std::string_view bindingId) -> std::optional<std::unordered_set<std::string>> {
+        if (bindingId == projectileId) {
+            return projectileTypes;
+        }
+        if (bindingId == areaId) {
+            return areaTypes;
+        }
+        return std::nullopt;
+    };
     slots[0].gem.socketCount = 4;
-    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
-    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready).ok);
-    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.IceNova", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, projectileId, projectileTypes, pack, 1, kAllGen1Ready).ok);
+    const auto noLookup = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!noLookup.ok && noLookup.message.find("적용 대상 없음") != std::string::npos);
+    const NativeSpellTypesLookup unresolved = [](std::string_view) { return std::nullopt; };
+    const auto noTypes = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready, nullptr, unresolved);
+    POE_CHECK(!noTypes.ok && noTypes.message == noLookup.message);
+    POE_CHECK(inv.takeCalls == takesBeforeNested);
+    POE_CHECK(GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "sup.Multishot1", 2, pack, inv, 1, kAllGen1Ready, nullptr, lookup).ok);
+    POE_CHECK(GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, areaId, areaTypes, pack, 1, kAllGen1Ready).ok);
 
     // 담긴 주문의 자식 소켓 경로(triggeredSpellIndex >= 0)는 세대 1에서 거절
     const int takesBeforeChildPath = inv.takeCalls;
@@ -535,31 +563,38 @@ POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden
     POE_CHECK(inv.takeCalls == takesBeforeChildPath);
 
     // 숨은 보조의 addSkillTypes("Triggered") 적용 검증:
-    // 일반 칸의 IceNova에는 SpellEcho가 붙지만, 메타 젬 안의 IceNova에는 Triggered 제외로 거절된다.
-    const auto spellEchoInMeta = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.SpellEcho", 2, pack, inv, 1, kAllGen1Ready);
-    POE_CHECK(!spellEchoInMeta.ok && inv.takeCalls == takesBeforeChildPath);
+    // 원본 주문은 반복 시전이 가능해도 메타 안에서는 SpellEcho와 Unleash가 제외된다.
+    for (const std::string_view supportId : { "sup.SpellEcho", "sup.Unleash" }) {
+        POE_CHECK(pack.CanSupportApplyToTypes(std::string(supportId), projectileTypes, nullptr, 1));
+        const auto rejected = GemTransaction::SocketSubGem(
+            slots, nextId, 0, -1, {}, supportId, 2, pack, inv, 1, kAllGen1Ready, nullptr, lookup);
+        POE_CHECK(!rejected.ok && rejected.message.find("적용 대상 없음") != std::string::npos);
+        POE_CHECK(inv.takeCalls == takesBeforeChildPath);
+    }
 
     POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 2, {}, "gem.IceNova", 2, pack, inv, 1, kAllGen1Ready).ok);
     POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 2, -1, {}, "sup.SpellEcho", 2, pack, inv, 1, kAllGen1Ready).ok);
 
-    // ControlledDestruction은 Spark(0)와 IceNova(2) 모두에 적용, Multishot1은 Spark(0)에만 적용
-    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.ControlledDestruction", 2, pack, inv, 1, kAllGen1Ready).ok);
-    const auto multiStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 1, pack, 1);
+    // ControlledDestruction은 주문 둘 모두에, Multishot1은 투사체 주문에 적용된다.
+    POE_CHECK(GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "sup.ControlledDestruction", 2, pack, inv, 1, kAllGen1Ready, nullptr, lookup).ok);
+    const auto multiStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 1, pack, 1, lookup);
     POE_CHECK(!multiStatus.appliesToMeta && multiStatus.hasTarget && multiStatus.statusReason.empty());
     POE_CHECK(multiStatus.appliedSpellSocketIndices == (std::vector<std::size_t>{ 0 }));
-    const auto ctrlStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 3, pack, 1);
+    const auto ctrlStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 3, pack, 1, lookup);
     POE_CHECK(!ctrlStatus.appliesToMeta && ctrlStatus.hasTarget && ctrlStatus.statusReason.empty());
     POE_CHECK(ctrlStatus.appliedSpellSocketIndices == (std::vector<std::size_t>{ 0, 2 }));
 
-    // 6. Spark(인덱스 0)를 빼면 Multishot1(이제 인덱스 0)은 남고 IceNova(인덱스 1)에는 안 맞아 "적용 대상 없음"
-    const auto unsockSpark = GemTransaction::UnsocketSubGem(slots, 0, -1, 0, inv, 1);
-    POE_CHECK(unsockSpark.ok && slots[0].gem.socketedGems.size() == 3);
+    // 6. 투사체 주문을 빼면 Multishot1은 남고 "적용 대상 없음"이 된다.
+    const auto unsocket = GemTransaction::UnsocketSubGem(slots, 0, -1, 0, inv, 1);
+    POE_CHECK(unsocket.ok && !unsocket.returnedKey && slots[0].gem.socketedGems.size() == 3);
+    POE_CHECK(inv.returnCalls == returnsBeforeNested);
     POE_CHECK(slots[0].gem.socketedGems[0].gemId == "sup.Multishot1");
-    const auto orphanStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 0, pack, 1);
+    const auto orphanStatus = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 0, pack, 1, lookup);
     POE_CHECK(!orphanStatus.appliesToMeta && orphanStatus.appliedSpellSocketIndices.empty());
     POE_CHECK(!orphanStatus.hasTarget && orphanStatus.statusReason == "적용 대상 없음");
-    // ControlledDestruction(인덱스 2)은 여전히 IceNova(인덱스 1)에 적용됨
-    const auto ctrlAfter = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 2, pack, 1);
+    // ControlledDestruction(인덱스 2)은 남은 범위 주문(인덱스 1)에 적용된다.
+    const auto ctrlAfter = GemTransaction::EvaluateMetaSocketSupport(slots[0].gem, 2, pack, 1, lookup);
     POE_CHECK(ctrlAfter.hasTarget && ctrlAfter.appliedSpellSocketIndices == (std::vector<std::size_t>{ 1 }));
 
     // 7. 메타 젬 자신에 호환되는 보조는 주문 없이도 꽂히고 appliesToMeta == true
@@ -577,6 +612,128 @@ POE_TEST("P4b-1 gen1 meta gem unified sockets: mixed spells and supports, hidden
     POE_CHECK(GemTransaction::SocketSubGem(metaSlots, nextId, 0, -1, {}, "sup.RapidCasting1", 2, metaSupPack, metaInv, 1, kAllGen1Ready).ok);
     const auto selfSupStatus = GemTransaction::EvaluateMetaSocketSupport(metaSlots[0].gem, 0, metaSupPack, 1);
     POE_CHECK(selfSupStatus.appliesToMeta && selfSupStatus.hasTarget && selfSupStatus.statusReason.empty());
+}
+
+POE_TEST("P4b-3 native meta binding validates targets and allows duplicate links without inventory calls")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.CastOnCriticalStrike"] = 1;
+    inv.plainCounts["gem.CastOnElementalAilment"] = 1;
+    inv.plainCounts["gem.Spark"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 3, {}, "gem.CastOnElementalAilment", 2, pack, inv, 1, kAllGen1Ready).ok);
+    const std::string bindingId = "spell:Skyrim.esm|01C789";
+    POE_CHECK(GemTransaction::BindNativeSkill(slots, nextId, 2, bindingId, 2, inv).ok);
+
+    const auto projectileTypes = InferNativeSpellSkillTypes({
+        .hasDamage = true, .isProjectile = true, .isRepeatable = true
+    });
+    const auto channelTypes = InferNativeSpellSkillTypes({ .hasDamage = true });
+    const auto firstChildId = nextId;
+    const int takesBefore = inv.takeCalls;
+    const int returnsBefore = inv.returnCalls;
+
+    POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, projectileTypes, pack, 0, kAllGen1Ready).ok);
+    POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 4, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
+    const auto notReady = GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, projectileTypes, pack);
+    const auto unreadyUse = GemForms::ClassifyUse(1, slots[0].gem.gemId);
+    POE_CHECK(!notReady.ok && notReady.message == GemForms::UseReasonText(unreadyUse.reason));
+    POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 1, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
+    POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 2, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
+    const auto malformed = GemTransaction::BindNativeSpellInMeta(
+        slots, nextId, 0, "spell:Skyrim.esm|XYZ", projectileTypes, pack, 1, kAllGen1Ready);
+    POE_CHECK(!malformed.ok && malformed.message.find("바인딩 키") != std::string::npos);
+    POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, channelTypes, pack, 1, kAllGen1Ready).ok);
+    POE_CHECK(nextId == firstChildId);
+    for (const auto& slot : slots) {
+        POE_CHECK(slot.gem.socketedGems.empty());
+    }
+
+    for (std::uint64_t offset = 0; offset < 2; ++offset) {
+        const auto result = GemTransaction::BindNativeSpellInMeta(
+            slots, nextId, 0, bindingId, projectileTypes, pack, 1, kAllGen1Ready);
+        POE_CHECK(result.ok && !result.returnedKey);
+        const auto& child = slots[0].gem.socketedGems.back();
+        POE_CHECK(child.instanceId == firstChildId + offset && child.gemId == bindingId);
+        POE_CHECK(child.level == 1 && child.quality == 0 && child.xp == 0);
+        POE_CHECK(child.socketCount == 0 && child.socketedGems.empty());
+    }
+    const auto full = GemTransaction::BindNativeSpellInMeta(
+        slots, nextId, 0, bindingId, projectileTypes, pack, 1, kAllGen1Ready);
+    POE_CHECK(!full.ok && full.message.find("남은 보조 소켓") != std::string::npos);
+    POE_CHECK(nextId == firstChildId + 2 && slots[0].gem.socketedGems.size() == 2);
+    POE_CHECK(GemTransaction::BindNativeSpellInMeta(slots, nextId, 3, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[2].gem.gemId == bindingId && slots[3].gem.socketedGems.front().gemId == bindingId);
+    POE_CHECK(inv.peekCalls == 0 && inv.takeCalls == takesBefore && inv.returnCalls == returnsBefore);
+}
+
+POE_TEST("P4b-3 native meta bindings survive equipment returns and are omitted from uninstall returns")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    const std::string metaId = "gem.CastOnCriticalStrike";
+    const std::string bindingId = "spell:Skyrim.esm|01C789";
+    inv.plainCounts[metaId] = 1;
+    inv.plainCounts["gem.Spark"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, metaId, 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto types = InferNativeSpellSkillTypes({ .isProjectile = true, .isRepeatable = true });
+    POE_CHECK(GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, types, pack, 1, kAllGen1Ready).ok);
+    const auto childId = slots[0].gem.socketedGems.front().instanceId;
+
+    const auto unequipped = GemTransaction::UnequipSkillGem(slots, 0, inv);
+    POE_CHECK(unequipped.ok && unequipped.returnedKey && !slots[0].occupied && inv.returnCalls == 1);
+    const auto& bagMeta = inv.trackedByUid.at(unequipped.returnedKey->uniqueId);
+    POE_CHECK(bagMeta.gemId == metaId && bagMeta.socketedGems.size() == 1);
+    POE_CHECK(bagMeta.socketedGems.front().gemId == bindingId && bagMeta.socketedGems.front().instanceId == childId);
+
+    POE_CHECK(GemTransaction::EquipSkillGem(
+        slots, nextId, 0, *unequipped.returnedKey, metaId, 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto replaced = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(replaced.ok && replaced.returnedKey && slots[0].gem.gemId == "gem.Spark" && inv.returnCalls == 2);
+    const auto& returnedMeta = inv.trackedByUid.at(replaced.returnedKey->uniqueId);
+    POE_CHECK(returnedMeta.gemId == metaId && returnedMeta.socketedGems.size() == 1);
+    POE_CHECK(returnedMeta.socketedGems.front().gemId == bindingId &&
+              returnedMeta.socketedGems.front().instanceId == childId);
+
+    POE_CHECK(GemTransaction::EquipSkillGem(
+        slots, nextId, 1, *replaced.returnedKey, metaId, 2, pack, inv, 1, kAllGen1Ready).ok);
+    std::vector<std::string> returnedIds;
+    GemTransaction::ReturnSlottedGemsForUninstall(slots, [&](const GemInstance& gem) {
+        POE_CHECK(gem.socketedGems.empty());
+        returnedIds.push_back(gem.gemId);
+        return true;
+    });
+    POE_CHECK(returnedIds == (std::vector<std::string>{ "gem.Spark", metaId }));
+    POE_CHECK(!slots[0].occupied && !slots[1].occupied);
+}
+
+POE_TEST("P4b-3 uncut gems cannot level native spells in meta sockets")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory gems;
+    gems.plainCounts["gem.CastOnCriticalStrike"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, pack, gems, 1, kAllGen1Ready).ok);
+    const auto types = InferNativeSpellSkillTypes({ .isRepeatable = true });
+    POE_CHECK(GemTransaction::BindNativeSpellInMeta(
+        slots, nextId, 0, "spell:Skyrim.esm|01C789", types, pack, 1, kAllGen1Ready).ok);
+
+    FaultInjectableUncutAdapter inv;
+    const UncutGemSpec uncut{ UncutGemKind::Skill, 5 };
+    inv.uncutCounts[FormatUncutContentId(uncut)] = 1;
+    const GemUpgradeTarget target{ .kind = GemUpgradeTargetKind::MetaSocketedGem, .slotIndex = 0, .socketIndex = 0 };
+    const auto eligibility = UncutGems::CanLevelUpGem(slots, uncut, target, pack, inv, kAllGen1Ready);
+    POE_CHECK(!eligibility.ok && eligibility.message == "스카이림 원본 주문은 레벨이 없습니다.");
+    const auto result = UncutGems::LevelUp(slots, nextId, uncut, target, pack, inv, kAllGen1Ready);
+    POE_CHECK(!result.ok && result.message == eligibility.message);
+    POE_CHECK(inv.CountUncutGem(uncut) == 1 && slots[0].gem.socketedGems.front().level == 1);
 }
 
 POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up across all 4 targets")

@@ -1081,6 +1081,11 @@ namespace SkyrimPoE::Runtime
                     res.message = "발동 젬 안에서 대상 주문 젬을 찾지 못했습니다.";
                     return;
                 }
+                // 메타 젬에 담긴 원본 주문은 소켓을 가질 수 없다(P0 계약 4.1: 레벨 1·경험치 0·소켓 0·자식 0).
+                if (Core::IsNativeBindingId(targetGem->gemId)) {
+                    res.message = "메타 젬에 담긴 스카이림 원본 주문에는 쥬얼러 오브를 쓸 수 없습니다.";
+                    return;
+                }
             }
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
             Core::GemKind kind = Core::GemKind::Unknown;

@@ -126,6 +126,15 @@ POE_TEST("NativeBinding: Format and parse round-trip")
     POE_CHECK(!ParseSpellBindingId("spell:Skyrim.esm|1000000").has_value());
 }
 
+POE_TEST("NativeBinding: Only repeatable spells infer Triggerable")
+{
+    const auto repeatableTypes = InferNativeSpellSkillTypes(MakeFireballDescriptor());
+    POE_CHECK(repeatableTypes.contains("Triggerable") && !repeatableTypes.contains("Channel"));
+
+    const auto concentrationTypes = InferNativeSpellSkillTypes(MakeFlamesConcentrationDescriptor());
+    POE_CHECK(concentrationTypes.contains("Channel") && !concentrationTypes.contains("Triggerable"));
+}
+
 POE_TEST("NativeBinding: Auto-tag inference and support compatibility")
 {
     const auto pack = LoadGen1Pack();

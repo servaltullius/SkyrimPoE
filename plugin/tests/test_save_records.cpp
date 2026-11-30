@@ -1161,3 +1161,149 @@ POE_TEST("Generation-one gem tree validation round trips meta bundles and preser
     checkCorruptTree(GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 21, .socketCount = 2 });
     checkCorruptTree(GemInstance{ .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 6 });
 }
+
+POE_TEST("Generation-one CORE and GKEY round trip duplicate native spell bindings in a meta gem")
+{
+    const std::string bindingId = "spell:MissingMagic.esp|000805";
+    const GemInstance meta{
+        .instanceId = 200, .gemId = "gem.CastOnCriticalStrike", .level = 12, .socketCount = 3,
+        .socketedGems = {
+            { .instanceId = 201, .gemId = bindingId, .quality = 7, .socketCount = 0 },
+            { .instanceId = 202, .gemId = "sup.Chain1", .socketCount = 0 },
+            { .instanceId = 203, .gemId = bindingId, .socketCount = 0 }
+        }
+    };
+    auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+    save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = meta };
+    save.tracked = { { { 0x14, 15 }, false, meta } };
+
+    auto batch = EncodeToMemory(save, kGen1Pack);
+    POE_CHECK(batch.complete);
+    POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+    SkyrimPoE::Runtime::PersistentState restoredCore;
+    std::vector<SkyrimPoE::Runtime::TrackedGemEntry> restoredGkey;
+    POE_CHECK(ReadCoreRecord(FindRecord(batch, kRecordCore), restoredCore));
+    POE_CHECK(ReadGemKeysRecord(FindRecord(batch, kRecordGemKeys), restoredGkey));
+    POE_CHECK(restoredGkey.size() == 1);
+    for (const auto* root : { &restoredCore.slots[0].gem, &restoredGkey[0].gem }) {
+        POE_CHECK(root->gemId == meta.gemId && root->level == meta.level && root->socketCount == meta.socketCount);
+        POE_CHECK(root->socketedGems.size() == meta.socketedGems.size());
+        for (std::size_t i = 0; i < meta.socketedGems.size(); ++i) {
+            const auto& child = root->socketedGems[i];
+            const auto& expected = meta.socketedGems[i];
+            POE_CHECK(child.gemId == expected.gemId && child.level == expected.level);
+            POE_CHECK(child.instanceId == expected.instanceId && child.quality == expected.quality);
+            POE_CHECK(child.socketCount == 0 && child.xp == 0 && child.socketedGems.empty());
+        }
+    }
+}
+
+POE_TEST("Generation-one saves preserve malformed or misplaced native spell bindings")
+{
+    const GemInstance nativeSpell{ .instanceId = 210, .gemId = "spell:Skyrim.esm|01C789", .socketCount = 0 };
+    const GemInstance meta{
+        .instanceId = 200, .gemId = "gem.CastOnElementalAilment", .socketCount = 2,
+        .socketedGems = { nativeSpell }
+    };
+    const auto checkCorruptTree = [&](const GemInstance& gem, std::uint32_t recordType, bool shouldWrite) {
+        auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+        if (recordType == kRecordCore) {
+            save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = gem };
+        } else {
+            save.tracked = { { { 0x14, 21 }, false, gem } };
+        }
+        auto batch = EncodeToMemory(save, kGen1Pack);
+        POE_CHECK(batch.complete == shouldWrite);
+        if (!shouldWrite) {
+            POE_CHECK(std::ranges::find(batch.records, recordType, &RawSaveRecord::type) == batch.records.end());
+        } else if (recordType == kRecordCore) {
+            SkyrimPoE::Runtime::PersistentState restored;
+            POE_CHECK(!ReadCoreRecord(FindRecord(batch, recordType), restored));
+        } else {
+            std::vector<SkyrimPoE::Runtime::TrackedGemEntry> restored;
+            POE_CHECK(!ReadGemKeysRecord(FindRecord(batch, recordType), restored));
+        }
+        POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    };
+
+    auto badLevel = meta;
+    badLevel.socketedGems[0].level = 2;
+    auto badXp = meta;
+    badXp.socketedGems[0].xp = 1;
+    auto badSockets = meta;
+    badSockets.socketedGems[0].socketCount = 1;
+    auto badChildCount = meta;
+    badChildCount.socketedGems[0].socketedGems.push_back(
+        { .instanceId = 211, .gemId = "sup.Chain1", .socketCount = 0 });
+
+    auto nestedNative = meta;
+    nestedNative.socketedGems[0].socketedGems.push_back(
+        { .instanceId = 211, .gemId = "spell:Skyrim.esm|012FCC", .socketCount = 0 });
+    const GemInstance underSpell{
+        .instanceId = 200, .gemId = "gem.Spark", .socketCount = 1, .socketedGems = { nativeSpell }
+    };
+    const GemInstance underSupport{
+        .instanceId = 200, .gemId = "sup.Chain1", .socketCount = 1, .socketedGems = { nativeSpell }
+    };
+    auto malformed = meta;
+    malformed.socketedGems[0].gemId = "spell:Skyrim.esm|XYZ";
+
+    for (const auto recordType : { kRecordCore, kRecordGemKeys }) {
+        // 기록기도 판독기와 같은 정상 바이트 규칙으로 거절한다(저장 때 바로 실패).
+        for (const auto* gem : { &badLevel, &badXp, &badSockets, &badChildCount }) {
+            checkCorruptTree(*gem, recordType, false);
+        }
+        checkCorruptTree(nestedNative, recordType, false);
+        checkCorruptTree(underSpell, recordType, false);
+        checkCorruptTree(underSupport, recordType, false);
+        checkCorruptTree(malformed, recordType, false);
+    }
+
+    auto underNativeRoot = nativeSpell;
+    underNativeRoot.instanceId = 200;
+    underNativeRoot.socketCount = 1;
+    underNativeRoot.socketedGems.push_back(nativeSpell);
+    checkCorruptTree(underNativeRoot, kRecordCore, false);
+    checkCorruptTree(nativeSpell, kRecordGemKeys, false);
+
+    // 판독기: 정상으로 쓴 레코드에서 메타 자식 원본 주문의 레벨·경험치·소켓 바이트만 바꾸면 손상으로 본다.
+    // 바이트 배치: 키 문자열 바로 뒤에 레벨(u8), 품질(u8), 경험치(u64), 소켓 수(u8), 자식 수(u32).
+    const auto patchNativeChild = [&](std::uint32_t recordType, std::size_t offsetAfterKey, std::uint8_t value) {
+        auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+        if (recordType == kRecordCore) {
+            save.state.slots[0] = { .slotIndex = 0, .occupied = true, .gem = meta };
+        } else {
+            save.tracked = { { { 0x14, 21 }, false, meta } };
+        }
+        auto batch = EncodeToMemory(save, kGen1Pack);
+        POE_CHECK(batch.complete);
+        POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+        auto& bytes = FindRecord(batch, recordType).bytes;
+        const std::string_view key = nativeSpell.gemId;
+        const auto found = std::search(bytes.begin(), bytes.end(), key.begin(), key.end());
+        POE_CHECK(found != bytes.end());
+        if (found == bytes.end()) {
+            return;
+        }
+        const auto at = static_cast<std::size_t>(found - bytes.begin()) + key.size() + offsetAfterKey;
+        POE_CHECK(at < bytes.size());
+        if (at >= bytes.size()) {
+            return;
+        }
+        bytes[at] = value;
+        if (recordType == kRecordCore) {
+            SkyrimPoE::Runtime::PersistentState restored;
+            POE_CHECK(!ReadCoreRecord(FindRecord(batch, recordType), restored));
+        } else {
+            std::vector<SkyrimPoE::Runtime::TrackedGemEntry> restored;
+            POE_CHECK(!ReadGemKeysRecord(FindRecord(batch, recordType), restored));
+        }
+        POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    };
+    for (const auto recordType : { kRecordCore, kRecordGemKeys }) {
+        patchNativeChild(recordType, 0, 2);   // 레벨 2
+        patchNativeChild(recordType, 2, 1);   // 경험치 1(첫 바이트)
+        patchNativeChild(recordType, 10, 1);  // 소켓 1
+    }
+}

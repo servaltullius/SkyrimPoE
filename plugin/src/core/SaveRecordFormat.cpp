@@ -55,13 +55,13 @@ namespace SkyrimPoE::Core::SaveRecord
                 [intfc](const void* data, std::uint32_t size) { return intfc->WriteRecordData(data, size); }, str);
         }
 
-        bool ValidGemKey(std::uint32_t generation, std::string_view key, bool allowNativeRoot = false) noexcept
+        bool ValidGemKey(std::uint32_t generation, std::string_view key, bool allowNativeKey = false) noexcept
         {
             // Legacy cleanup reads raw keys, including keys unknown to the current catalog.
             if (generation == 0) return !key.starts_with("gem.") && !key.starts_with("sup.");
             if (generation != 1) return false;
             if (GemForms::FindContent(key) != nullptr) return true;
-            return allowNativeRoot && ParseSpellBindingId(key).has_value();
+            return allowNativeKey && ParseSpellBindingId(key).has_value();
         }
 
         [[nodiscard]] constexpr bool IsGen1SpellExecution(GemForms::GemExecution execution) noexcept
@@ -87,9 +87,15 @@ namespace SkyrimPoE::Core::SaveRecord
         }
 
         bool WriteGemInstance(RecordBuffer* intfc, const Core::GemInstance& gem, std::uint32_t generation,
-            std::uint32_t depth = 0, bool allowNativeRoot = false)
+            std::uint32_t depth = 0, bool allowNativeKey = false)
         {
-            if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId, depth == 0 && allowNativeRoot)) {
+            if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId, allowNativeKey)) {
+                return false;
+            }
+            // 메타 자식 원본 주문은 판독기와 같은 정상 바이트만 쓴다(P0 계약 4.1). 어긋나면 다음 로드가 아니라
+            // 지금 저장에서 실패로 드러나게 한다.
+            if (depth > 0 && generation == 1 && GemForms::FindContent(gem.gemId) == nullptr &&
+                (gem.level != 1 || gem.xp != 0 || gem.socketCount != 0 || !gem.socketedGems.empty())) {
                 return false;
             }
             if (!intfc->WriteRecordData(&gem.instanceId, sizeof(gem.instanceId))) return false;
@@ -101,8 +107,10 @@ namespace SkyrimPoE::Core::SaveRecord
 
             const auto childCount = static_cast<std::uint32_t>(std::min<std::size_t>(gem.socketedGems.size(), kMaxListLen));
             if (!intfc->WriteRecordData(&childCount, sizeof(childCount))) return false;
+            const auto* content = generation == 1 && childCount > 0 ? GemForms::FindContent(gem.gemId) : nullptr;
+            const bool allowNativeChildren = content && content->execution == GemForms::GemExecution::S10;
             for (std::uint32_t i = 0; i < childCount; ++i) {
-                if (!WriteGemInstance(intfc, gem.socketedGems[i], generation, depth + 1, false)) {
+                if (!WriteGemInstance(intfc, gem.socketedGems[i], generation, depth + 1, allowNativeChildren)) {
                     return false;
                 }
             }
@@ -370,11 +378,10 @@ namespace SkyrimPoE::Core::SaveRecord
             std::optional<GemForms::GemExecution> currentExecution;
             if (validation) {
                 if (validation->generation == 1) {
-                    const bool isNativeRoot = depth == 0 && allowNativeRoot && ParseSpellBindingId(out.gemId).has_value();
-                    const auto* content = isNativeRoot ? nullptr : GemForms::FindContent(out.gemId);
-                    if (!isNativeRoot && !content) {
-                        validation->valid = false;
-                    } else if (isNativeRoot) {
+                    const bool isNativeKey = ParseSpellBindingId(out.gemId).has_value();
+                    const bool isNativeRoot = isNativeKey && depth == 0 && allowNativeRoot;
+                    const bool isNativeMetaChild = isNativeKey && parentExecution == GemForms::GemExecution::S10;
+                    if (isNativeRoot) {
                         // 방향 C(결정 296): 스카이림 원본 주문 바인딩 루트는 S1 주문처럼 취급해 보조(S11) 자식만 허용.
                         currentExecution = GemForms::GemExecution::S1;
                         if (rawLevel < 1 || rawLevel > Core::kMaxGemLevel) {
@@ -386,7 +393,11 @@ namespace SkyrimPoE::Core::SaveRecord
                         if (childCount > rawSocketCount) {
                             validation->valid = false;
                         }
-                    } else {
+                    } else if (isNativeMetaChild) {
+                        if (rawLevel != 1 || out.xp != 0 || rawSocketCount != 0 || childCount != 0) {
+                            validation->valid = false;
+                        }
+                    } else if (const auto* content = GemForms::FindContent(out.gemId)) {
                         currentExecution = content->execution;
                         const bool isSupport = *currentExecution == GemForms::GemExecution::S11;
                         const bool isSpell = IsGen1SpellExecution(*currentExecution);
@@ -423,8 +434,10 @@ namespace SkyrimPoE::Core::SaveRecord
                                 }
                             }
                         }
+                    } else {
+                        validation->valid = false;
                     }
-                } else if (!ValidGemKey(validation->generation, out.gemId, depth == 0 && allowNativeRoot)) {
+                } else if (!ValidGemKey(validation->generation, out.gemId)) {
                     validation->valid = false;
                 }
             }

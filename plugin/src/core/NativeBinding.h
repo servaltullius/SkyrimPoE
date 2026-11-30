@@ -90,7 +90,7 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId);
     [[nodiscard]] std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId);
 
-    // 스카이림 SpellItem 속성에서 PoE2 보조 호환성 판정용 스킬 타입 집합을 자동 추론한다.
+    // 스카이림 SpellItem 속성에서 PoE2 보조·메타 소켓 호환성 판정용 스킬 타입 집합을 추론한다.
     [[nodiscard]] std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc);
 
     // 원본 주문 투사체·반복 시전 한 번에 실어 보내는 피해 배율(결정 297). 투사체는 Projectile::LaunchData.power,

@@ -67,6 +67,7 @@ namespace SkyrimPoE::Core
             types.insert("Area");
         }
         if (desc.isRepeatable) {
+            types.insert("Triggerable");
             types.insert("Cascadable");
             types.insert("Unleashable");
         } else {

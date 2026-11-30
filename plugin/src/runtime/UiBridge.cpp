@@ -598,6 +598,17 @@ namespace SkyrimPoE::Runtime
             return tags;
         }
 
+        // 메타 젬에 담긴 원본 주문의 스킬 타입을 로드 순서의 주문 폼에서 추론한다(찾지 못하면 적용 대상에서 뺀다).
+        Core::NativeSpellTypesLookup NativeMetaChildTypesLookup()
+        {
+            return [](std::string_view bindingId) -> std::optional<std::unordered_set<std::string>> {
+                if (const auto desc = NativeSpellRuntime::DescribeBindingId(bindingId)) {
+                    return Core::InferNativeSpellSkillTypes(*desc);
+                }
+                return std::nullopt;
+            };
+        }
+
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
             std::uint32_t depth = 0, std::optional<std::uint8_t> slotIndex = std::nullopt)
         {
@@ -655,11 +666,12 @@ namespace SkyrimPoE::Runtime
             if (depth < 3) {
                 // 결정 269: 세대 1 메타 젬은 주문과 보조를 한 묶음으로 담는다. 보조마다 적용 대상이 있는지 보인다.
                 const bool gen1Meta = gemGeneration >= 1 && kind == Core::GemKind::Trigger && g_dataPack;
+                const auto nativeChildTypes = gen1Meta ? NativeMetaChildTypesLookup() : Core::NativeSpellTypesLookup{};
                 for (std::size_t i = 0; i < gem.socketedGems.size(); ++i) {
                     auto child = SerializeGemInstance(gem.socketedGems[i], snap, depth + 1);
                     if (gen1Meta && child["kind"] == "support") {
                         const auto status = Core::GemTransaction::EvaluateMetaSocketSupport(
-                            gem, i, *g_dataPack, gemGeneration);
+                            gem, i, *g_dataPack, gemGeneration, nativeChildTypes);
                         child["hasTarget"] = status.hasTarget;
                         child["statusReason"] = status.statusReason;
                     }
@@ -2600,7 +2612,8 @@ namespace SkyrimPoE::Runtime
                         }
                         txRes = Core::GemTransaction::SocketSubGem(
                             st.slots, st.nextGemInstanceId, slot, static_cast<std::int32_t>(spellIdx),
-                            readItemKey(), gemId, defaultSockets, *g_dataPack, adapter, gemGeneration, {}, nativeTargetPtr);
+                            readItemKey(), gemId, defaultSockets, *g_dataPack, adapter, gemGeneration, {}, nativeTargetPtr,
+                            gemGeneration >= 1 ? NativeMetaChildTypesLookup() : Core::NativeSpellTypesLookup{});
                     } else if (op == "unsocket") {
                         std::int64_t spellIdx = -1;
                         std::int64_t socketIdx = 0;

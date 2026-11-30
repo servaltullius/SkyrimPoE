@@ -1,4 +1,5 @@
 #include "core/UncutGems.h"
+#include "core/NativeBinding.h"
 #include "runtime/UncutFormTables.generated.h"
 
 #include <algorithm>
@@ -73,6 +74,9 @@ namespace SkyrimPoE::Core
                     return { false, "레벨을 올릴 대상 젬을 찾지 못했습니다.", {}, 0 };
                 }
                 const auto& child = root.socketedGems[target.socketIndex];
+                if (IsNativeBindingId(child.gemId)) {
+                    return { false, "스카이림 원본 주문은 레벨이 없습니다.", {}, 0 };
+                }
                 return { true, {}, child.gemId, child.level };
             }
             case GemUpgradeTargetKind::TrackedBagGem: {
