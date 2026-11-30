@@ -294,6 +294,9 @@ namespace SkyrimPoE::Core
                 if (RollsHit(st.flammability.ChancePercent(), in.igniteRoll01)) {
                     const double dps = fireHit * (rules.ignite.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
                     res.appliedIgnite = add(AilmentKind::Ignite, dps, rules.ignite.durationSeconds);
+                    if (res.appliedIgnite) {
+                        res.igniteTotalPoe = dps * rules.ignite.durationSeconds;
+                    }
                 }
             }
 

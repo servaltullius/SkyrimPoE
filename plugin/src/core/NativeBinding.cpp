@@ -52,6 +52,22 @@ namespace SkyrimPoE::Core
         return ParsedSpellKey{ std::string(plugin), localId };
     }
 
+    NativeMetaDelivery ClassifyNativeMetaDelivery(const NativeSpellDescriptor& desc) noexcept
+    {
+        // 망토는 즉시 시전의 효과 값 전달이 엇갈려(F1) 확인 전까지 막는다(결정 305).
+        if (desc.hasCloak) {
+            return NativeMetaDelivery::Unverified;
+        }
+        if (desc.delivery == NativeDelivery::Aimed &&
+            (desc.projectileKind == NativeProjectileKind::Missile || desc.projectileKind == NativeProjectileKind::Beam)) {
+            return NativeMetaDelivery::AimedProjectile;
+        }
+        if (desc.delivery == NativeDelivery::Self) {
+            return NativeMetaDelivery::SelfCast;
+        }
+        return NativeMetaDelivery::Unverified;
+    }
+
     std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc)
     {
         std::unordered_set<std::string> types;

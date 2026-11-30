@@ -69,6 +69,11 @@ namespace SkyrimPoE::Runtime
         // 치명 피해를 주는 자동 시험의 사전 조건. 부분 설치 상태에서는 false.
         [[nodiscard]] static bool AreAllHooksInstalled() noexcept;
 
+        // 세대 1 시험 세션 전용. 치명타 고정은 -1(끄기), 0(비치명타), 1(치명타)다.
+        static void SetTestArmourInjection(double armour) noexcept;
+        static void SetTestCritOverride(int overrideValue) noexcept;
+        [[nodiscard]] static int GetTestCritOverride() noexcept;
+
         // 주 갱신 스레드 프레임 콜백에서 호출: 최대 체력·매지카·ES 동기화, MoM 매지카 차감, Low Life/EO 감시 및 ES 재충전.
         static void TickPlayerPools(double deltaSec, bool gamePaused);
         // 주 갱신 스레드의 저장 트랜잭션에서 플레이어 보정 추가 또는 원복에 사용한다.
@@ -101,6 +106,26 @@ namespace SkyrimPoE::Runtime
             std::vector<double> rawHits;  // 적중마다의 값(앞 256개)
             std::vector<RE::FormID> spells;  // 피해를 준 효과의 주문 폼(중복 없이, 앞 8개. P4b-3 F1: 망토·룬은 원래 주문과 다를 수 있음)
             std::size_t firstHitThread = 0;  // 첫 적중을 처리한 스레드(std::thread::id 해시)
+            // P4b-3 런타임 설계용(출처 구분·직격 판정): 호출마다의 활성 효과 값(앞 12개)
+            struct EffectSample
+            {
+                std::uint8_t castingSource = 0xFF;
+                float elapsedSeconds = 0.0f;
+                float duration = 0.0f;
+                std::uint16_t uniqueId = 0;
+                bool dot = false;
+                RE::FormID effectId = 0;
+                double raw = 0.0;
+            };
+            std::vector<EffectSample> samples;
+            // 결정 300: 연결된 원본 주문 직격이 상태 이상 판정에 들어간 횟수와 마지막 값(주 갱신 큐에서 기록)
+            std::uint32_t nativeAilmentCalls = 0;
+            int nativeAilmentElement = -1;  // Core::DamageType
+            double nativeAilmentPoe = 0.0;
+            bool nativeAppliedChill = false;
+            bool nativeAppliedFreeze = false;
+            bool nativeAppliedIgnite = false;
+            bool nativeAppliedShock = false;
         };
         // 빈 목록이면 끈다. 부를 때마다 모은 값을 비운다.
         static void SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds);

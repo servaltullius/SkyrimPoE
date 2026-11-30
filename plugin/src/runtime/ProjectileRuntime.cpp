@@ -152,6 +152,7 @@ namespace SkyrimPoE::Runtime
         // 방향 C(결정 296): 바인딩된 스카이림 원본 주문 투사체(원본 0번 발·다중 투사체·관통·갈래·연쇄) 추적 상태
         struct TrackedNativeShot
         {
+            bool metaFired = false;  // P4b-3: 재발사가 시전 출처를 이어받는다
             std::uint64_t shotId = 0;
             RE::SpellItem* spell = nullptr;
             RE::ProjectileHandle handle{};
@@ -226,6 +227,21 @@ namespace SkyrimPoE::Runtime
             static std::mt19937_64 rng(static_cast<std::uint64_t>(
                 Clock::now().time_since_epoch().count()) ^ 0x99887766ULL);
             return rng;
+        }
+
+        AilmentRuntime::SpellHit RollProjectileSpellHit(const Core::TriggeredSpellCast& cast,
+            double damageMult, Core::TargetAilmentHitDamage& targetHit)
+        {
+            if (const int forced = CombatHooks::GetTestCritOverride(); forced >= 0) {
+                if (forced == 1 && cast.effectiveCritChancePct <= 0.0) {
+                    auto forcedCast = cast;
+                    forcedCast.effectiveCritChancePct = 100.0;
+                    return RollSpellHit(forcedCast, 0.5, 0.0, damageMult, targetHit);
+                }
+                return RollSpellHit(cast, 0.5, forced == 1 ? 0.0 : 1.0, damageMult, targetHit);
+            }
+            std::uniform_real_distribution<double> u01(0.0, 1.0);
+            return RollSpellHit(cast, u01(ProjRng()), u01(ProjRng()), damageMult, targetHit);
         }
 
         float VecLen(const RE::NiPoint3& v) noexcept
@@ -541,9 +557,8 @@ namespace SkyrimPoE::Runtime
         Gen1RolledHit RollGen1Hit(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source, double damageMult)
         {
             const auto view = Core::Gen1SourceHitCast(cast, source);
-            std::uniform_real_distribution<double> u01(0.0, 1.0);
             Gen1RolledHit out;
-            out.hit = RollSpellHit(view, u01(ProjRng()), u01(ProjRng()), damageMult, out.targetHit);
+            out.hit = RollProjectileSpellHit(view, damageMult, out.targetHit);
             out.hit.poeDamage.skillAilments = source.ailments;
             out.hit.poeDamage.skillPenetrationPct = cast.gen1.penetrationPct;
             out.domType = DominantDamageTypeOf(source.hitDamage);
@@ -1158,7 +1173,7 @@ namespace SkyrimPoE::Runtime
                     }
                 } else {
                     Core::TargetAilmentHitDamage targetHit;
-                    const auto hit = RollSpellHit(cast, u01(ProjRng()), u01(ProjRng()), arcMore, targetHit);
+                    const auto hit = RollProjectileSpellHit(cast, arcMore, targetHit);
                     SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
                     if (DealSpellHit(target, hit, domType, hop == 0, targetHit) &&
                         hit.isCrit && Core::HasElementalHitDamage(hit.poeDamage)) {
@@ -1538,9 +1553,8 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
-            std::uniform_real_distribution<double> u01(0.0, 1.0);
             Core::TargetAilmentHitDamage targetHit;
-            const auto hit = RollSpellHit(shot.cast, u01(ProjRng()), u01(ProjRng()), 1.0, targetHit);
+            const auto hit = RollProjectileSpellHit(shot.cast, 1.0, targetHit);
             const auto domType = DominantDamageTypeOf(shot.cast.poeBaseHitDamage);
             const bool elementalCrit = hit.isCrit && Core::HasElementalHitDamage(hit.poeDamage);
             bool anyElemCritHit = false;
@@ -1583,6 +1597,7 @@ namespace SkyrimPoE::Runtime
 
             // PoE1 재발사 우선순위: 관통(Pierce) > 분기(Fork) > 연쇄(Chain)
             // 프로토타입 6 3차 검증: 모든 재발사에 shooter = hitActor + clearance + lift 적용!
+            std::uniform_real_distribution<double> u01(0.0, 1.0);
             const auto roll = [&] { return u01(ProjRng()); };
             const auto pierce = Core::RollProjectilePierce(shot.remainingPierce, shot.alwaysPierce,
                 shot.cast.projectilePierceChancePct, roll);
@@ -1644,6 +1659,7 @@ namespace SkyrimPoE::Runtime
             bool forked = false;
             bool piercedBefore = false;
             bool sealRepeat = false;
+            bool metaFired = false;  // P4b-3: 메타가 발동한 발(시전 출처 kInstant)
         };
 
         struct NativeShotMults
@@ -1750,6 +1766,9 @@ namespace SkyrimPoE::Runtime
             data.useOrigin = true;
             data.autoAim = false;
             data.power = power;
+            if (flags.metaFired) {
+                data.castingSource = RE::MagicSystem::CastingSource::kInstant;
+            }
             RE::Projectile::Launch(&handle, data);
             if (!handle) {
                 return false;
@@ -1771,6 +1790,7 @@ namespace SkyrimPoE::Runtime
             shot.forked = flags.forked;
             shot.piercedBefore = flags.piercedBefore;
             shot.sealRepeat = flags.sealRepeat;
+            shot.metaFired = flags.metaFired;
             shot.forkedMult = mults.forked;
             shot.piercedMult = mults.pierced;
             shot.repeatMult = mults.repeat;
@@ -1809,7 +1829,7 @@ namespace SkyrimPoE::Runtime
                 const auto vDir = NormalizeVec(RE::NiPoint3{ -backwardVel.x, -backwardVel.y, -backwardVel.z });
                 const auto lDir = NormalizeVec(shot.launchDir);
                 LogNativeImpact(shot.spell, ref, hitActor != nullptr, hitAlly, hitActor && hitActor->IsDead(), shot.generation,
-                    NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat },
+                    NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat, shot.metaFired },
                     vDir.x * lDir.x + vDir.y * lDir.y + vDir.z * lDir.z, location);
             }
             if (!hitActor || hitActor->IsDead() || hitAlly) {
@@ -1852,7 +1872,7 @@ namespace SkyrimPoE::Runtime
                 }
                 LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, travelDir, player,
                     nextPierce, nextPierceChance, shot.canFork, shot.remainingChain, nextGen, std::move(nextHitList),
-                    NativeShotFlags{ shot.forked, true, shot.sealRepeat }, mults, hitActor);
+                    NativeShotFlags{ shot.forked, true, shot.sealRepeat, shot.metaFired }, mults, hitActor);
             } else if (shot.canFork) {
                 constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);
                 constexpr std::array yawOffsets{ -kForkAngleRad, kForkAngleRad };
@@ -1861,7 +1881,7 @@ namespace SkyrimPoE::Runtime
                     const auto nextOrigin = location + forkDir * clearance;
                     LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, forkDir, player,
                         0, 0.0, false, shot.remainingChain, nextGen, nextHitList,
-                        NativeShotFlags{ true, false, shot.sealRepeat }, mults, hitActor);
+                        NativeShotFlags{ true, false, shot.sealRepeat, shot.metaFired }, mults, hitActor);
                 }
             } else if (shot.remainingChain > 0) {
                 const auto nearby = SkillExecution::CollectHostileTargets(player, location, kChainSearchRadius);
@@ -1881,7 +1901,7 @@ namespace SkyrimPoE::Runtime
                     const auto nextOrigin = location + chainDir * clearance;
                     LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, chainDir, player,
                         0, 0.0, false, static_cast<std::uint8_t>(shot.remainingChain - 1), nextGen, std::move(nextHitList),
-                        NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat }, mults, hitActor);
+                        NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat, shot.metaFired }, mults, hitActor);
                 }
             }
         }
@@ -2416,9 +2436,8 @@ namespace SkyrimPoE::Runtime
 
         // 1) 범위 노바 주문(IceNova / ShockNova)
         if (cast.gemId == "IceNova" || cast.gemId == "ShockNova") {
-            std::uniform_real_distribution<double> u01(0.0, 1.0);
             Core::TargetAilmentHitDamage targetHit;
-            const auto hit = RollSpellHit(cast, u01(ProjRng()), u01(ProjRng()), 1.0, targetHit);
+            const auto hit = RollProjectileSpellHit(cast, 1.0, targetHit);
             const RE::FormID vfxId = (cast.gemId == "ShockNova") ? FormIds::kVfxShockNova : FormIds::kVfxIceNova;
             const float radius = static_cast<float>(kBaseNovaRadius * std::clamp(cast.areaMult, 0.5, 2.5));
             const auto domType = DominantDamageTypeOf(cast.poeBaseHitDamage);
@@ -2473,7 +2492,8 @@ namespace SkyrimPoE::Runtime
         std::uint8_t count,
         bool skipCenterShot,
         bool sealRepeat,
-        float basePower)
+        float basePower,
+        bool metaFired)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !spell || count == 0) {
@@ -2490,7 +2510,7 @@ namespace SkyrimPoE::Runtime
             (void)LaunchSingleNativeSpellMissile(
                 spell, aimOrigin, dir, player,
                 aug.pierceCount, aug.pierceChancePct, aug.forkEnabled, aug.chainCount,
-                0, {}, NativeShotFlags{ false, false, sealRepeat }, NativeShotMults::From(aug, SanePower(basePower)));
+                0, {}, NativeShotFlags{ false, false, sealRepeat, metaFired }, NativeShotMults::From(aug, SanePower(basePower)));
         }
     }
 

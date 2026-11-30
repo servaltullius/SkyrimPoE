@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <limits>
 
 using namespace SkyrimPoE::Core;
 
@@ -90,6 +91,36 @@ POE_TEST("DamageConversion: defense conversion preserves exact baseline at L=1 a
     // 음수 피해는 0 바닥
     POE_CHECK_NEAR(ConvertDefensePhysicalHit(-5.0, 1, naked, pack, cfg), 0.0, 1e-9);
     POE_CHECK_NEAR(ConvertDefenseResistDamage(-5.0, DamageType::Cold, 1, naked, pack, cfg), 0.0, 1e-9);
+}
+
+POE_TEST("DamageConversion: physical mitigation uses the same hit scale and pass ratio as defense conversion")
+{
+    const auto pack = LoadStage2Pack();
+    Config cfg;
+    cfg.defenseDref = 12.0;
+    cfg.defenseRollback = 1.0;
+    constexpr std::uint32_t level = 35;
+    constexpr double damage = 23.0;
+    const double poeHit = damage * pack.Constants().monsterDamageMult * pack.MonsterDamage(level) / cfg.defenseDref;
+
+    StatSnapshot snapshot;
+    const auto naked = EstimatePhysicalMitigationPoe(damage, level, snapshot, pack, cfg);
+    POE_CHECK_NEAR(naked.poeHit, poeHit, 1e-9);
+    POE_CHECK_NEAR(naked.poeMitigated, 0.0, 1e-9);
+
+    snapshot.armour = poeHit * 10.0;
+    const auto armoured = EstimatePhysicalMitigationPoe(damage, level, snapshot, pack, cfg);
+    POE_CHECK_NEAR(armoured.poeHit, poeHit, 1e-9);
+    POE_CHECK(armoured.poeMitigated > 0.0);
+    const double convertedPass = ConvertDefensePhysicalHit(damage, level, snapshot, pack, cfg) /
+        ConvertDefensePhysicalHit(damage, level, StatSnapshot{}, pack, cfg);
+    POE_CHECK_NEAR(armoured.poeMitigated, poeHit * (1.0 - convertedPass), 1e-9);
+
+    for (const double invalid : { 0.0, -1.0, std::numeric_limits<double>::quiet_NaN() }) {
+        const auto hit = EstimatePhysicalMitigationPoe(invalid, level, snapshot, pack, cfg);
+        POE_CHECK_NEAR(hit.poeHit, 0.0, 1e-9);
+        POE_CHECK_NEAR(hit.poeMitigated, 0.0, 1e-9);
+    }
 }
 
 POE_TEST("DamageConversion: PoE 3.30 Endurance Charge elem DR, armour+physDR 90% cap, rollback, Act 5/10 chaos, evasion")

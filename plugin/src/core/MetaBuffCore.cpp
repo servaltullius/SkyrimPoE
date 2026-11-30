@@ -342,7 +342,7 @@ namespace SkyrimPoE::Core
         stages_ = std::min(stages_, values.maxStages);
         const ArcticArmourBurst result{
             stages_ * values.minColdPerStagePoe, stages_ * values.maxColdPerStagePoe,
-            values.critChancePercent, values.chillMorePercent, values.freezeBuildupMorePercent
+            values.critChancePercent, values.chillMorePercent, values.freezeBuildupMorePercent, stages_
         };
         --stages_;
         cooldownRemainingSeconds_ = values.cooldownSeconds;

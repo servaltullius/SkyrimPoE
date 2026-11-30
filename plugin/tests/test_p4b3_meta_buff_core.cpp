@@ -326,6 +326,8 @@ POE_TEST("P4b-3 Arctic Armour carries time below its stage cap and filters hits 
     POE_CHECK(burst.critChancePercent == values.critChancePercent);
     POE_CHECK(burst.chillMorePercent == values.chillMorePercent);
     POE_CHECK(burst.freezeBuildupMorePercent == values.freezeBuildupMorePercent);
+    POE_CHECK(burst.stages == values.maxStages);
+    POE_CHECK(burst.minColdDamagePoe == burst.stages * values.minColdPerStagePoe);
     POE_CHECK(!armour.OnHit(values, kMeleeHit));
     armour.Advance(values, 0.125);
     POE_CHECK(!armour.OnHit(values, kMeleeHit));

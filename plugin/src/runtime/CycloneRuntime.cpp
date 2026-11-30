@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
@@ -311,7 +312,8 @@ namespace SkyrimPoE::Runtime
             return critPct;
         }
 
-        void RollPoePacketDamage(Core::DamagePacket& hit, Core::DamagePacket& ailments, double multiplier)
+        void RollPoePacketDamage(Core::DamagePacket& hit, Core::DamagePacket& ailments,
+            double multiplier, bool fixedDamage)
         {
             std::uniform_real_distribution<double> unitDist(0.0, 1.0);
             const auto rollRange = [multiplier](const Core::DamageRange& range, double roll) {
@@ -325,7 +327,7 @@ namespace SkyrimPoE::Runtime
                 auto& ailmentRange = ailments.byType[i];
                 const bool variable = std::abs(hitRange.max - hitRange.min) > 1e-6 ||
                     std::abs(ailmentRange.max - ailmentRange.min) > 1e-6;
-                const double roll = variable ? unitDist(t_rng) : 0.0;
+                const double roll = fixedDamage ? 0.5 : (variable ? unitDist(t_rng) : 0.0);
                 hitRange = rollRange(hitRange, roll);
                 ailmentRange = rollRange(ailmentRange, roll);
             }
@@ -369,8 +371,9 @@ namespace SkyrimPoE::Runtime
                 }
 
                 // 결정 51 + 3단계 Resolute Technique: RT 할당 시 스카이림 치명타 퍽 포함 모든 치명타를 차단
-                bool isCrit = false;
-                if (!snap.resoluteTechnique) {
+                const int forced = CombatHooks::GetTestCritOverride();
+                bool isCrit = forced == 1;
+                if (forced < 0 && !snap.resoluteTechnique) {
                     const double skyrimCritPct = static_cast<double>(GetSkyrimCritWithPerks(player, target.get()));
                     const double totalCritPct = std::clamp(cycStats.EffectiveCritChancePct() + skyrimCritPct, 0.0, 100.0);
                     isCrit = (unitDist(t_rng) * 100.0) < totalCritPct;
@@ -386,7 +389,7 @@ namespace SkyrimPoE::Runtime
                 }
                 Core::DamagePacket ailmentDamage;
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage);
-                RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier);
+                RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
                     poeHit.TotalAverage(), snap.exileLevel, *g_dataPack, *g_config);
 
@@ -411,7 +414,11 @@ namespace SkyrimPoE::Runtime
                     (void)AilmentRuntime::ApplyPlayerHitAilments(
                         target.get(), ailmentDamage,
                         isCrit, AilmentRuntime::HitKind::Attack,
-                        cycStats.igniteChancePct, snap.starforgeShock);
+                        cycStats.igniteChancePct, snap.starforgeShock, 0.0, 0.0, 0.0, false, 0.0, {}, nullptr, true);
+                    if (isCrit) {
+                        // P4b-3: 사이클론 치명타는 치명타 시 시전 에너지를 만든다(MetaRuntime은 세대 1에서만 처리).
+                        MetaRuntime::ReportCrit(target.get(), poeHit.TotalAverage(), false);
+                    }
                 }
 
                 // M7 치명타 시 시전(CoC): 실제 체력 감소 > 0이고 치명타였으면(치명타 처치 포함, 결정 129) 즉시 발동 판정
@@ -476,7 +483,9 @@ namespace SkyrimPoE::Runtime
                         } else {
                             // 발동 노바 주문(IceNova/ShockNova): 발동 시점에 피해 롤·치명타를 고정하고 대상 좌표에서 폭발+상태이상 적용
                             Core::TargetAilmentHitDamage spellTargetHit;
-                            const auto spellHit = RollSpellHit(*cast, unitDist(t_rng), unitDist(t_rng), 1.0, spellTargetHit);
+                            const auto spellHit = forced >= 0
+                                ? RollSpellHit(*cast, 0.5, forced == 1 ? 0.0 : 1.0, 1.0, spellTargetHit)
+                                : RollSpellHit(*cast, unitDist(t_rng), unitDist(t_rng), 1.0, spellTargetHit);
 
                             const RE::NiPoint3 origin = target->GetPosition();
                             const float spellRadius = static_cast<float>(kNovaBaseRadius * std::max(0.25, cast->areaMult));

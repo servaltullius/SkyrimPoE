@@ -1,0 +1,410 @@
+#include "runtime/BuffRuntime.h"
+
+#include "core/DamageConversion.h"
+#include "core/GemForms.h"
+#include "core/Gen1SpellDelivery.h"
+#include "core/MetaBuffCore.h"
+#include "core/RulesPack.h"
+#include "core/SkillSystem.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/CombatHooks.h"
+#include "runtime/MapDeviceRuntime.h"
+#include "runtime/SaveLoad.h"
+#include "runtime/SkillExecution.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <random>
+#include <variant>
+
+namespace SkyrimPoE::Runtime
+{
+    namespace
+    {
+        constexpr std::string_view kArcticArmourGemId = "gem.ArcticArmour";
+        constexpr std::string_view kTimeOfNeedGemId = "gem.TimeOfNeed";
+
+        struct IronWard
+        {
+            Core::IronWardValues values;
+            Core::IronWardState state;
+            double baseRadiusSkyrim = 0.0;
+            std::uint64_t releases = 0;
+        };
+
+        struct ArcticArmour
+        {
+            Core::ArcticArmourValues values;
+            Core::ArcticArmourState state;
+            std::uint64_t bursts = 0;
+        };
+
+        struct TimeOfNeed
+        {
+            Core::TimeOfNeedValues values;
+            Core::TimeOfNeedState state;
+            double elapsedSec = 0.0;  // 회복 타이머 표시용. 발동 횟수는 순수 계산의 반환값을 쓴다.
+            double intervalSec = 0.0;  // 마지막 갱신의 회복 주기(재사용 대기 회복 속도 반영, 표시용)
+            std::uint64_t recoveries = 0;
+        };
+
+        struct SlotState
+        {
+            std::string_view gemId;
+            std::string signature;
+            std::uint64_t instanceId = 0;
+            std::uint8_t quality = 0;
+            bool active = false;
+            std::variant<std::monostate, IronWard, ArcticArmour, TimeOfNeed> buff;
+        };
+
+        Core::StatEngine* g_statEngine = nullptr;
+        const Core::DataPack* g_dataPack = nullptr;
+        const Core::Config* g_config = nullptr;
+        std::atomic_bool g_testAllowUnready{ false };
+
+        std::mutex g_eventMutex;
+        double g_pendingMitigatedPoe = 0.0;
+        std::vector<RE::ActorHandle> g_pendingMelee;
+        constexpr std::size_t kMaxPendingMelee = 512;
+
+        // 칸과 상태 기계는 주 갱신 스레드 전용이다.
+        std::array<SlotState, Core::kSkillSlotCount> g_slots{};
+        std::optional<std::uint64_t> g_syncedSnapshotVersion;
+        bool g_syncedAllowUnready = false;
+        std::mutex g_viewMutex;
+        std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> g_views{};
+        std::uint16_t g_canReleaseMask = 0;
+
+        double ReadIronWardRadius(const Core::SkillEffectDefinition& def, std::uint8_t level)
+        {
+            const auto* nova = def.FindAdditionalEffect("IronWardNovaPlayer");
+            if (!nova) {
+                return 0.0;
+            }
+            const auto row = nova->levels.find(level);
+            if (row == nova->levels.end()) {
+                return 0.0;
+            }
+            const double radius = row->second.GetStat("active_skill_base_area_of_effect_radius");
+            return std::isfinite(radius) && radius > 0.0 ? radius * Core::kPoe2ToSkyrimDistanceScale : 0.0;
+        }
+
+        void SyncSlots(const Core::StatSnapshot& snap, const PersistentState& state, bool allowUnready)
+        {
+            for (std::size_t i = 0; i < g_slots.size(); ++i) {
+                auto& s = g_slots[i];
+                const auto& slot = state.slots[i];
+                const auto& id = slot.gem.gemId;
+                if (!slot.occupied || (id != BuffRuntime::kIronWardGemId && id != kArcticArmourGemId && id != kTimeOfNeedGemId)) {
+                    s = {};
+                    continue;
+                }
+                const auto bit = static_cast<std::uint16_t>(1u << i);
+                const bool ready = Core::GemForms::AllowsExecution(snap.gemGeneration, id);
+                const bool active = ready ? (snap.effectiveActiveAuraMask & bit) != 0
+                                          : allowUnready && (state.activeAuraMask & bit) != 0;
+                auto signature = Core::MakeMetaEnergySignature(slot.gem);
+                if (s.signature == signature && s.instanceId == slot.gem.instanceId &&
+                    s.quality == slot.gem.quality && s.active == active) {
+                    continue;
+                }
+                s = {};
+                s.signature = std::move(signature);
+                s.instanceId = slot.gem.instanceId;
+                s.quality = slot.gem.quality;
+                s.active = active;
+                const auto level = slot.gem.level;
+                if (id == BuffRuntime::kIronWardGemId) {
+                    s.gemId = BuffRuntime::kIronWardGemId;
+                    if (const auto values = Core::ReadIronWardValues(*g_dataPack, level)) {
+                        const auto* def = g_dataPack->FindGem(id, snap.gemGeneration);
+                        s.buff = IronWard{ *values, {}, def ? ReadIronWardRadius(*def, level) : 0.0 };
+                    }
+                } else if (id == kArcticArmourGemId) {
+                    s.gemId = kArcticArmourGemId;
+                    if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level)) {
+                        s.buff = ArcticArmour{ *values, {} };
+                    }
+                } else {
+                    s.gemId = kTimeOfNeedGemId;
+                    if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level)) {
+                        s.buff = TimeOfNeed{ *values, {} };
+                    }
+                }
+            }
+            g_syncedSnapshotVersion = snap.version;
+            g_syncedAllowUnready = allowUnready;
+        }
+
+        bool CanRelease(const SlotState& slot, const IronWard& ward)
+        {
+            return slot.active && ward.baseRadiusSkyrim > 0.0 && ward.state.StoredDamagePoe() > 0.0;
+        }
+
+        void PublishViews()
+        {
+            std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> views{};
+            std::uint16_t canReleaseMask = 0;
+            for (std::size_t i = 0; i < g_slots.size(); ++i) {
+                const auto& s = g_slots[i];
+                auto& v = views[i];
+                v.gemId = s.gemId;
+                v.active = s.active;
+                if (const auto* ward = std::get_if<IronWard>(&s.buff)) {
+                    v.storedDamagePoe = ward->state.StoredDamagePoe();
+                    v.maxStoredDamagePoe = ward->values.maxStoredDamagePoe;
+                    v.releases = ward->releases;
+                    if (CanRelease(s, *ward)) {
+                        canReleaseMask |= static_cast<std::uint16_t>(1u << i);
+                    }
+                } else if (const auto* armour = std::get_if<ArcticArmour>(&s.buff)) {
+                    v.stages = armour->state.Stages();
+                    v.maxStages = armour->values.maxStages;
+                    v.bursts = armour->bursts;
+                } else if (const auto* need = std::get_if<TimeOfNeed>(&s.buff)) {
+                    if (s.active) {
+                        v.nextRecoverySec = std::max(0.0, need->intervalSec - need->elapsedSec);
+                    }
+                    v.recoveries = need->recoveries;
+                }
+            }
+            std::scoped_lock lock(g_viewMutex);
+            g_views = views;
+            g_canReleaseMask = canReleaseMask;
+        }
+
+        // 결정 306: 폭발 피해 = 소모 전 단계 수 × 단계당 피해. 단계당 피해는 스탯 엔진이 이 칸의 피해원으로 계산한 값
+        // (패시브·장비·보조의 주문·냉기 피해 증가, 이 젬의 치명타 확률·피해)을 쓴다. 피해원이 없으면(미준비 젬을 시험에서
+        // 우회해 스탯이 계산되지 않은 칸 등) 팩의 기본 수치로 낸다.
+        void DealArcticBurst(RE::Actor* attacker, const Core::ArcticArmourBurst& burst, const Core::StatSnapshot& snap,
+            std::size_t slotIndex)
+        {
+            const int critOverride = CombatHooks::GetTestCritOverride();
+            static std::mt19937_64 rng(std::random_device{}());
+            std::uniform_real_distribution<double> unit(0.0, 1.0);
+            const double damageRoll = critOverride >= 0 ? 0.5 : unit(rng);
+            const double critRoll = critOverride >= 0 ? (critOverride == 1 ? 0.0 : 1.0) : unit(rng);
+
+            AilmentRuntime::SpellHit hit;
+            const auto& stats = snap.slotStats[slotIndex];
+            const auto data = Core::BuildGen1CastData(stats);
+            const auto* source = stats.gemId == kArcticArmourGemId
+                ? Core::FindGen1Source(data, Core::DamageSourceRole::Primary) : nullptr;
+            if (source && burst.stages > 0 && source->hitDamage.TotalAverage() > 0.0) {
+                Core::TriggeredSpellCast cast;
+                cast.gemId = stats.gemId;
+                cast.exileLevel = snap.exileLevel;
+                cast.critMultiplierPct = stats.critMultiplierPct;
+                cast.gen1 = data;
+                auto view = Core::Gen1SourceHitCast(cast, *source);
+                if (critOverride == 1 && view.effectiveCritChancePct <= 0.0) {
+                    view.effectiveCritChancePct = 100.0;
+                }
+                hit = AilmentRuntime::RollSpellHit(view, damageRoll, critRoll, static_cast<double>(burst.stages));
+                hit.poeDamage.skillAilments = source->ailments;
+                hit.poeDamage.skillPenetrationPct = data.penetrationPct;
+            } else {
+                const bool crit = critOverride >= 0 ? critOverride == 1
+                    : !snap.resoluteTechnique && critRoll * 100.0 < burst.critChancePercent;
+                const auto& p = snap.passiveAilments;
+                const double critBonusPct = p.elementalOverload ? 0.0 : std::max(0.0,
+                    Core::ActiveRuleValues().critical.playerBonusPercent + p.globalCritMultiplierPct + p.spellCritMultiplierPct) *
+                    std::max(0.0, 1.0 + (p.globalCritBonusIncPct + p.spellCritBonusIncPct) / 100.0);
+                double damage = std::lerp(burst.minColdDamagePoe, burst.maxColdDamagePoe, damageRoll);
+                if (crit) {
+                    damage *= 1.0 + critBonusPct / 100.0;
+                }
+                hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Cold)] = { damage, damage };
+                hit.skyrimDamagePerPoe = Core::ConvertOffenseHit(1.0, snap.exileLevel, *g_dataPack, *g_config);
+                hit.skyrimDamage = Core::ConvertOffenseHit(damage, snap.exileLevel, *g_dataPack, *g_config);
+                hit.isCrit = crit;
+            }
+            // 젬 고유의 냉각 효과·동결 누적 더 많이(statSet 상수)는 피해원에 없으면 팩 값으로 채운다.
+            auto& ailments = hit.poeDamage.skillAilments;
+            if (ailments.chillEffectMorePct == 0.0) {
+                ailments.chillEffectMorePct = burst.chillMorePercent;
+            }
+            if (ailments.freezeBuildupMorePct == 0.0) {
+                ailments.freezeBuildupMorePct = burst.freezeBuildupMorePercent;
+            }
+            (void)AilmentRuntime::DealSpellHit(attacker, hit, Core::DamageType::Cold, true);
+        }
+
+        void AdvanceTimeOfNeed(TimeOfNeed& need, double dt, RE::PlayerCharacter* player, const Core::StatSnapshot& snap)
+        {
+            // 재사용 대기 회복 속도는 패시브 합계를 쓴다(스탯 엔진의 칸 재사용 대기와 같은 출처).
+            const double cooldownRecoveryIncPct = snap.passiveAilments.cooldownRecoveryIncPct;
+            const auto pulse = need.state.Advance(need.values, cooldownRecoveryIncPct, dt);
+            const double interval = Core::ComputeTimeOfNeedIntervalSeconds(need.values, cooldownRecoveryIncPct);
+            need.intervalSec = interval;
+            need.elapsedSec = std::clamp(need.elapsedSec + dt - static_cast<double>(pulse.activations) * interval,
+                0.0, interval);
+            if (pulse.activations == 0) {
+                return;
+            }
+            // 한 갱신에서 여러 주기를 지났으면 회복량과 발동 횟수를 합친다.
+            const double poeRecovery = pulse.lifePerActivationPoe * static_cast<double>(pulse.activations);
+            if (auto* av = player->AsActorValueOwner()) {
+                const auto health = RE::ActorValue::kHealth;
+                const double maxHealth = player->GetActorValueMax(health);
+                const double recovery = Core::ConvertLifeRegeneration(
+                    poeRecovery, av->GetActorValue(health), maxHealth, 0.0, snap).life;
+                if (recovery > 0.0) {
+                    av->RestoreActorValue(health, static_cast<float>(recovery));
+                }
+            }
+            AilmentRuntime::ClearPlayerElementalAilments();
+            need.recoveries += pulse.activations;
+        }
+    }
+
+    void BuffRuntime::Initialize(Core::StatEngine* statEngine, const Core::DataPack* dataPack, const Core::Config* config)
+    {
+        g_statEngine = statEngine;
+        g_dataPack = dataPack;
+        g_config = config;
+    }
+
+    void BuffRuntime::ReportPhysicalMitigated(double poeMitigated)
+    {
+        if (std::isfinite(poeMitigated) && poeMitigated > 0.0) {
+            std::scoped_lock lock(g_eventMutex);
+            g_pendingMitigatedPoe += poeMitigated;
+        }
+    }
+
+    void BuffRuntime::ReportMeleeHitOnPlayer(RE::Actor* attacker)
+    {
+        if (attacker) {
+            std::scoped_lock lock(g_eventMutex);
+            if (g_pendingMelee.size() < kMaxPendingMelee) {
+                g_pendingMelee.push_back(attacker->GetHandle());
+            }
+        }
+    }
+
+    void BuffRuntime::Tick(double deltaSec, bool gamePaused)
+    {
+        if (gamePaused || !g_statEngine || !g_dataPack || !g_config ||
+            SaveLoad::WorldGemGeneration() != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) {
+            return;
+        }
+        double mitigatedPoe;
+        std::vector<RE::ActorHandle> melee;
+        {
+            std::scoped_lock lock(g_eventMutex);
+            mitigatedPoe = std::exchange(g_pendingMitigatedPoe, 0.0);
+            melee.swap(g_pendingMelee);
+        }
+        const auto snap = g_statEngine->GetSnapshot();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!snap || snap->gemGeneration != 1 || !player) {
+            return;
+        }
+        const bool allowUnready = AllowsTestUnready();
+        if (g_syncedSnapshotVersion != snap->version || g_syncedAllowUnready != allowUnready) {
+            SyncSlots(*snap, SaveLoad::GetStateCopy(), allowUnready);
+        }
+        if (!player->IsDead() && player->Is3DLoaded()) {
+            const double dt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
+            for (std::size_t slotIndex = 0; slotIndex < g_slots.size(); ++slotIndex) {
+                auto& s = g_slots[slotIndex];
+                if (!s.active) {
+                    continue;
+                }
+                if (auto* ward = std::get_if<IronWard>(&s.buff)) {
+                    ward->state.Store(ward->values, mitigatedPoe);
+                } else if (auto* armour = std::get_if<ArcticArmour>(&s.buff)) {
+                    armour->state.Advance(armour->values, dt);
+                    for (const auto& handle : melee) {
+                        const auto attacker = handle.get();
+                        if (!attacker || attacker->IsDead()) {
+                            continue;
+                        }
+                        if (const auto burst = armour->state.OnHit(armour->values, { .isMelee = true })) {
+                            ++armour->bursts;
+                            DealArcticBurst(attacker.get(), *burst, *snap, slotIndex);
+                        }
+                    }
+                } else if (auto* need = std::get_if<TimeOfNeed>(&s.buff)) {
+                    AdvanceTimeOfNeed(*need, dt, player, *snap);
+                }
+            }
+        }
+        PublishViews();
+    }
+
+    void BuffRuntime::ResetOnRevert()
+    {
+        {
+            std::scoped_lock lock(g_eventMutex);
+            g_pendingMitigatedPoe = 0.0;
+            g_pendingMelee.clear();
+        }
+        g_slots = {};
+        g_syncedSnapshotVersion.reset();
+        PublishViews();
+    }
+
+    bool BuffRuntime::CanReleaseIronWard(std::uint8_t slot)
+    {
+        if (slot >= Core::kSkillSlotCount) {
+            return false;
+        }
+        std::scoped_lock lock(g_viewMutex);
+        return (g_canReleaseMask & (1u << slot)) != 0;
+    }
+
+    bool BuffRuntime::ReleaseIronWard(std::uint8_t slot)
+    {
+        if (!g_statEngine || !g_config || !g_dataPack || slot >= g_slots.size() ||
+            SaveLoad::WorldGemGeneration() != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) {
+            return false;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto snap = g_statEngine->GetSnapshot();
+        if (!player || player->IsDead() || !player->Is3DLoaded() || !snap || snap->gemGeneration != 1) {
+            return false;
+        }
+        // 명령 큐는 스탯 갱신보다 앞선다. 대기 중 칸 교체나 해제가 있었다면 충전을 쓰지 않는다.
+        const auto state = SaveLoad::GetStateCopy();
+        const auto& current = state.slots[slot];
+        auto& s = g_slots[slot];
+        auto* ward = std::get_if<IronWard>(&s.buff);
+        if (!ward || !CanRelease(s, *ward) || !current.occupied || (state.activeAuraMask & (1u << slot)) == 0 ||
+            (!Core::GemForms::AllowsExecution(1, kIronWardGemId) && !AllowsTestUnready()) ||
+            current.gem.instanceId != s.instanceId || current.gem.quality != s.quality ||
+            Core::MakeMetaEnergySignature(current.gem) != s.signature) {
+            return false;
+        }
+        const auto nova = ward->state.Release(ward->values);
+        if (!nova) {
+            return false;
+        }
+        const double damage = Core::ConvertOffenseHit(nova->damagePoe, snap->exileLevel, *g_dataPack, *g_config);
+        const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier);
+        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical);
+        ++ward->releases;
+        PublishViews();
+        return true;
+    }
+
+    void BuffRuntime::SetTestAllowUnready(bool allow) noexcept
+    {
+        g_testAllowUnready.store(allow, std::memory_order_release);
+    }
+
+    bool BuffRuntime::AllowsTestUnready() noexcept
+    {
+        return g_testAllowUnready.load(std::memory_order_acquire) && SaveLoad::IsTestSessionOpen();
+    }
+
+    std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> BuffRuntime::GetBuffViews()
+    {
+        std::scoped_lock lock(g_viewMutex);
+        return g_views;
+    }
+}

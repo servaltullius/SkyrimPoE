@@ -10,7 +10,8 @@
 
 namespace SkyrimPoE::Core
 {
-    enum class VanillaHitSource { Attack, MagicEffect };
+    // BoundNativeSpell: 스킬 칸이나 메타 젬에 연결된 스카이림 원본 주문의 직격(결정 300). 연결되지 않은 바닐라 마법은 MagicEffect.
+    enum class VanillaHitSource { Attack, MagicEffect, BoundNativeSpell };
     [[nodiscard]] bool CanInflictPoEAilments(VanillaHitSource source) noexcept;
 
     struct MagickaScalingResult
@@ -157,6 +158,20 @@ namespace SkyrimPoE::Core
         const Config& config) noexcept;
 
     // 결정 68, 71, 94, 142: 받는 피해 환산 (난이도 배율 적용 전 스카이림 단위 반환)
+    struct PhysicalMitigationPoe
+    {
+        double poeHit = 0.0;
+        double poeMitigated = 0.0;
+    };
+
+    // 기대 방어 되돌림과 피격 고정 보정 전, 방어도와 물리 피해 경감이 막은 양.
+    [[nodiscard]] PhysicalMitigationPoe EstimatePhysicalMitigationPoe(
+        double skyrimPreArmorD,
+        std::uint32_t exileLevel,
+        const StatSnapshot& snapshot,
+        const DataPack& pack,
+        const Config& config) noexcept;
+
     [[nodiscard]] double ConvertDefensePhysicalHit(
         double skyrimPreArmorD,
         std::uint32_t exileLevel,

@@ -1421,7 +1421,11 @@ namespace SkyrimPoE::Core
                     out.projectilePierceChancePct += gen1SupportPierceChancePct;
                 }
 
-                if (isSpell && !def->statSets.empty()) {
+                // 한기의 방어구(PoB: Spell·Damage 유형 버프, 폭발은 냉기 주문 피해)는 단계당 추가 냉기 피해를 피해원으로 계산해
+                // 패시브·보조의 주문·냉기 피해 증가와 치명타가 폭발에 들어가게 한다(P4b-3 결정 306).
+                const bool stagedSpellBuffDamage = !isSpell && hasSpellType &&
+                    lv->GetStat("arctic_armour_maximum_added_cold_damage_per_stack", 0.0) > 0.0;
+                if ((isSpell || stagedSpellBuffDamage) && !def->statSets.empty()) {
                     const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
                     const double spellAreaDmgIncAll = p.incAreaDamagePct + gear.incAreaDamagePct + p.spellAreaDamageIncPct;
                     const double spellProjDmgIncAll = gear.incProjectileDamagePct + p.projectileDamageIncPct;
@@ -1574,6 +1578,13 @@ namespace SkyrimPoE::Core
                             GetMapStat(effStats, "spell_minimum_base_chaos_damage", 0.0),
                             GetMapStat(effStats, "spell_maximum_base_chaos_damage", 0.0)
                         };
+                        if (stagedSpellBuffDamage && src.baseDamage.TotalAverage() <= 0.0) {
+                            // 단계 1개분의 폭발 피해. 실제 폭발은 소모 전 단계 수를 곱한다(결정 306).
+                            src.baseDamage.byType[static_cast<std::size_t>(DamageType::Cold)] = {
+                                lv->GetStat("arctic_armour_minimum_added_cold_damage_per_stack", 0.0),
+                                lv->GetStat("arctic_armour_maximum_added_cold_damage_per_stack", 0.0)
+                            };
+                        }
 
                         const auto buildSourceDamage = [&](double supportMoreMult, TargetAilmentHitDamage* targetOut) {
                             DamagePacket pkt = src.baseDamage;

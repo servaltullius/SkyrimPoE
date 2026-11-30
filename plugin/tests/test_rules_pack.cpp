@@ -650,6 +650,8 @@ POE_TEST("P2b vanilla damage: the ailment dispatch accepts attacks and excludes 
 {
     POE_CHECK(CanInflictPoEAilments(VanillaHitSource::Attack));
     POE_CHECK(!CanInflictPoEAilments(VanillaHitSource::MagicEffect));
+    // 결정 300: 연결된 원본 주문은 예외
+    POE_CHECK(CanInflictPoEAilments(VanillaHitSource::BoundNativeSpell));
 }
 
 POE_TEST("P2b ailment threshold uses damage after deflection")

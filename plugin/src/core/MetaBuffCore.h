@@ -129,6 +129,7 @@ namespace SkyrimPoE::Core
         double critChancePercent = 0.0;
         double chillMorePercent = 0.0;
         double freezeBuildupMorePercent = 0.0;
+        std::uint32_t stages = 0;  // 소모 전 단계 수(피해원 계산을 쓰는 런타임이 단계당 피해에 곱한다)
     };
 
     class ArcticArmourState

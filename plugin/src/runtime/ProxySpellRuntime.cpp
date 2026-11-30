@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/BuffRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
@@ -40,6 +41,7 @@ namespace SkyrimPoE::Runtime
         {
             std::uint8_t slotIdx = 0;
             bool isPower = false;
+            bool isIronWard = false;
             bool dualCast = false;
             std::uint64_t timestampMs = 0;
             std::uint64_t generation = 0;
@@ -64,6 +66,7 @@ namespace SkyrimPoE::Runtime
         bool g_hooksInstalled = false;
         double g_lastSyncedGuardArmour = 0.0;
         std::uint64_t g_lastSyncedSnapVersion = 0;
+        bool g_lastSyncedTestIronWard = false;
 
         std::uint64_t NowMs() noexcept
         {
@@ -206,7 +209,11 @@ namespace SkyrimPoE::Runtime
                     if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                     return false;
                 }
-                if (gemGeneration != 0) {
+                const bool testIronWard = gemGeneration == 1 && isPower && BuffRuntime::AllowsTestUnready() &&
+                    BuffRuntime::GetBuffViews()[slotIdx].gemId == BuffRuntime::kIronWardGemId;
+                const bool ironWard = gemGeneration == 1 && isPower &&
+                    (slotStat.gemId == BuffRuntime::kIronWardGemId || testIronWard);
+                if (gemGeneration != 0 && !testIronWard) {
                     const auto use = Core::GemForms::ClassifyUse(gemGeneration, slotStat.gemId);
                     if (!use.execute || (!isPower && !ProjectileRuntime::HasSpellDelivery(gemGeneration, slotStat.gemId))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
@@ -219,7 +226,7 @@ namespace SkyrimPoE::Runtime
                 const bool slotActive = isPower
                     ? g_bindings[slotIdx].isPowerActive.load(std::memory_order_acquire)
                     : g_bindings[slotIdx].isSpellActive.load(std::memory_order_acquire);
-                if (!slotActive || slotStat.gemId.empty()) {
+                if (!slotActive || (!testIronWard && slotStat.gemId.empty())) {
                     if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                     return false;
                 }
@@ -234,7 +241,13 @@ namespace SkyrimPoE::Runtime
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 auto* av = player ? player->AsActorValueOwner() : nullptr;
 
-                if (isPower) {
+                if (ironWard) {
+                    if (!BuffRuntime::CanReleaseIronWard(slotIdx)) {
+                        if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
+                        MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 철의 수호에 방출할 피해가 없습니다.");
+                        return false;
+                    }
+                } else if (isPower) {
                     const auto gs = g_skillSystem->GuardSnapshot();
                     if (gs.active) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
@@ -258,7 +271,7 @@ namespace SkyrimPoE::Runtime
                 }
 
                 // Guard powers and PoE2 passive builds defer the cost to the queued cast.
-                if (av && (isPower || snap->poe2Passives || snap->bloodMagic)) {
+                if (!ironWard && av && (isPower || snap->poe2Passives || snap->bloodMagic)) {
                     const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                     const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                     const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
@@ -281,7 +294,7 @@ namespace SkyrimPoE::Runtime
                     std::scoped_lock lk(g_authMutex);
                     if (g_queue && generation == g_queue->CurrentGeneration() &&
                         !MapDeviceRuntime::IsUninstallCleanupActive()) {
-                        g_pendingAuthByCaster[caster] = PendingCastAuth{ slotIdx, isPower, dualCast, NowMs(), generation };
+                        g_pendingAuthByCaster[caster] = PendingCastAuth{ slotIdx, isPower, ironWard, dualCast, NowMs(), generation };
                     }
                 }
                 return true;
@@ -318,6 +331,7 @@ namespace SkyrimPoE::Runtime
                 // 결정 90 + 검수 M2 + C-24: 동일 캐스터의 CheckCast 통과 승인·이중시전 소비(최대 30초 차징 유지 허용)
                 constexpr std::uint64_t kMaxChargeHoldMs = 30000ULL;
                 bool authorized = false;
+                bool ironWard = false;
                 bool dualCast = false;
                 {
                     std::scoped_lock lk(g_authMutex);
@@ -328,6 +342,7 @@ namespace SkyrimPoE::Runtime
                             it->second.isPower == isPower &&
                             now <= it->second.timestampMs + kMaxChargeHoldMs) {
                             authorized = true;
+                            ironWard = it->second.isIronWard;
                             dualCast = it->second.dualCast;
                         }
                         g_pendingAuthByCaster.erase(it);
@@ -364,8 +379,10 @@ namespace SkyrimPoE::Runtime
                     }
                 }
 
-                g_queue->EnqueueForGeneration(generation, [slotIdx, isPower, capturedOrigin, capturedDir, hasAim, dualCast]() {
-                    if (isPower) {
+                g_queue->EnqueueForGeneration(generation, [slotIdx, isPower, ironWard, capturedOrigin, capturedDir, hasAim, dualCast]() {
+                    if (ironWard) {
+                        (void)BuffRuntime::ReleaseIronWard(slotIdx);
+                    } else if (isPower) {
                         (void)ProxySpellRuntime::ExecuteGuardPowerSlot(slotIdx);
                     } else {
                         // The queued cast checks the snapshot to select the passive tree's cost path.
@@ -482,16 +499,26 @@ namespace SkyrimPoE::Runtime
             return;
         }
         const double baseSkyrimMaxMagicka = CombatHooks::GetBaseSkyrimMaxMagicka(player);
+        const bool gen1 = snap->gemGeneration == 1;
+        const bool testIronWard = gen1 && BuffRuntime::AllowsTestUnready();
+        const auto findExecutableGem = [&](const Core::SkillSlot& slot) -> const Core::SkillEffectDefinition* {
+            const auto& id = slot.gem.gemId;
+            if (!slot.occupied || (!Core::GemForms::AllowsExecution(snap->gemGeneration, id) &&
+                !(testIronWard && id == BuffRuntime::kIronWardGemId))) {
+                return nullptr;
+            }
+            return g_dataPack->FindGem(id, snap->gemGeneration);
+        };
+        const auto wantsPower = [gen1](const Core::SkillEffectDefinition& def) {
+            return def.kind == Core::GemKind::Guard || (gen1 && def.id == BuffRuntime::kIronWardGemId);
+        };
 
         // 결정 91(C-25): 같은 이름의 대리 주문이 2개 이상이면 2번째부터 "[2]", "[3]" 접미사 부착
         std::unordered_map<std::string, int> spellNameCounts;
         for (std::size_t i = 0; i < Core::kSkillSlotCount; ++i) {
-            if (!st.slots[i].occupied) continue;
-            const auto& id = st.slots[i].gem.gemId;
-            if (!Core::GemForms::AllowsExecution(snap->gemGeneration, id)) continue;
-            const auto* def = g_dataPack->FindGem(id, snap->gemGeneration);
+            const auto* def = findExecutableGem(st.slots[i]);
             if (!def) continue;
-            if (def->kind == Core::GemKind::Spell || def->kind == Core::GemKind::Guard) {
+            if (def->kind == Core::GemKind::Spell || wantsPower(*def)) {
                 ++spellNameCounts[def->id];
             }
         }
@@ -500,13 +527,11 @@ namespace SkyrimPoE::Runtime
         for (std::size_t i = 0; i < Core::kSkillSlotCount; ++i) {
             auto* sp = g_bindings[i].proxySpell;
             auto* pw = g_bindings[i].proxyPower;
-            const auto& slot = st.slots[i];
-            const auto* def = slot.occupied && Core::GemForms::AllowsExecution(snap->gemGeneration, slot.gem.gemId)
-                ? g_dataPack->FindGem(slot.gem.gemId, snap->gemGeneration) : nullptr;
+            const auto* def = findExecutableGem(st.slots[i]);
             const auto& sstat = snap->slotStats[i];
 
             const bool wantSpell = def && (def->kind == Core::GemKind::Spell);
-            const bool wantPower = def && (def->kind == Core::GemKind::Guard);
+            const bool wantPower = def && wantsPower(*def);
 
             if (sp) {
                 if (wantSpell) {
@@ -711,8 +736,11 @@ namespace SkyrimPoE::Runtime
 
         // 검수 M1: StatSnapshot::version 변화 감지 시 대리 주문 18종(습득/제거/비용/시전간격/[칸 N]) 자동 동기화
         if (!gamePaused && g_statEngine) {
-            if (const auto snap = g_statEngine->GetSnapshot(); snap && snap->version != g_lastSyncedSnapVersion) {
+            const bool testIronWard = SaveLoad::WorldGemGeneration() == 1 && BuffRuntime::AllowsTestUnready();
+            if (const auto snap = g_statEngine->GetSnapshot();
+                snap && (snap->version != g_lastSyncedSnapVersion || testIronWard != g_lastSyncedTestIronWard)) {
                 g_lastSyncedSnapVersion = snap->version;
+                g_lastSyncedTestIronWard = testIronWard;
                 SyncProxySpellsFromState();
             }
         }
@@ -888,6 +916,7 @@ namespace SkyrimPoE::Runtime
             b.castIntervalSec.store(0.65, std::memory_order_release);
         }
         g_lastSyncedSnapVersion = 0;
+        g_lastSyncedTestIronWard = false;
         SyncGuardArmourToLayer2(0.0);
     }
 

@@ -36,7 +36,8 @@ namespace SkyrimPoE::Core
 
     bool CanInflictPoEAilments(VanillaHitSource source) noexcept
     {
-        return source == VanillaHitSource::Attack;  // 결정 209 ⑨
+        // 결정 209 ⑨: 바닐라 마법은 걸지 않는다. 결정 300: 연결된 원본 주문은 예외로 원소 상태 이상을 건다.
+        return source == VanillaHitSource::Attack || source == VanillaHitSource::BoundNativeSpell;
     }
 
     double OffenseReferenceLife(std::uint32_t exileLevel, const DataPack& pack, const Config& config) noexcept
@@ -481,6 +482,44 @@ namespace SkyrimPoE::Core
             std::max(0.0, config.expectedManaIncrease) * 100.0);
     }
 
+    namespace
+    {
+        struct PhysicalHitScale
+        {
+            double poePerSkyrim;
+            double poeHit;
+            double pass;
+        };
+
+        PhysicalHitScale ScalePhysicalHit(double damage, std::uint32_t level, const StatSnapshot& snapshot,
+            const DataPack& pack, const Config& config) noexcept
+        {
+            const double dref = SafePositive(config.defenseDref, 10.7);
+            const double poePerSkyrim = pack.Constants().monsterDamageMult * pack.MonsterDamage(level) / dref;
+            const double poeHit = damage * poePerSkyrim;
+            const double pass = ArmourPassRatio(snapshot.armour, poeHit, snapshot.physDamageReduction,
+                snapshot.passiveAilments.maximumPhysicalReductionPct);
+            return { poePerSkyrim, poeHit, pass };
+        }
+    }
+
+    PhysicalMitigationPoe EstimatePhysicalMitigationPoe(
+        double skyrimPreArmorD,
+        std::uint32_t exileLevel,
+        const StatSnapshot& snapshot,
+        const DataPack& pack,
+        const Config& config) noexcept
+    {
+        if (!std::isfinite(skyrimPreArmorD) || skyrimPreArmorD <= 0.0) {
+            return {};
+        }
+        const auto hit = ScalePhysicalHit(skyrimPreArmorD, ClampLevel(exileLevel), snapshot, pack, config);
+        if (!std::isfinite(hit.poeHit) || hit.poeHit <= 0.0) {
+            return {};
+        }
+        return { hit.poeHit, hit.poeHit * (1.0 - hit.pass) };
+    }
+
     double ConvertDefensePhysicalHit(
         double skyrimPreArmorD,
         std::uint32_t exileLevel,
@@ -492,21 +531,15 @@ namespace SkyrimPoE::Core
             return 0.0;
         }
         const auto lv = ClampLevel(exileLevel);
-        const auto& c = pack.Constants();
-        const double dref = SafePositive(config.defenseDref, 10.7);
-        const double poePerSkyrim = c.monsterDamageMult * pack.MonsterDamage(lv) / dref;
-        const double h = skyrimPreArmorD * poePerSkyrim;
-
-        const double pass = ArmourPassRatio(snapshot.armour, h, snapshot.physDamageReduction,
-            snapshot.passiveAilments.maximumPhysicalReductionPct);
+        const auto hit = ScalePhysicalHit(skyrimPreArmorD, lv, snapshot, pack, config);
 
         const double meL = SafePositive(ExpectedPhysicalPass(lv, pack, config), 1.0);
         const double me1 = SafePositive(ExpectedPhysicalPass(1, pack, config), 1.0);
         const double denom = std::pow(meL, config.defenseRollback) * std::pow(me1, 1.0 - config.defenseRollback);
         // Astramentis modifies post-armour damage in PoE units. Invert the same
         // hit scale before applying the expected-defence normalization to both terms.
-        const double flatSkyrim = poePerSkyrim > 0.0 ? snapshot.flatPhysTakenFromAttacksDelta / poePerSkyrim : 0.0;
-        const double out = (skyrimPreArmorD * pass + flatSkyrim) / SafePositive(denom, 1.0);
+        const double flatSkyrim = hit.poePerSkyrim > 0.0 ? snapshot.flatPhysTakenFromAttacksDelta / hit.poePerSkyrim : 0.0;
+        const double out = (skyrimPreArmorD * hit.pass + flatSkyrim) / SafePositive(denom, 1.0);
         return (std::isfinite(out) && out > 0.0) ? out : 0.0;
     }
 

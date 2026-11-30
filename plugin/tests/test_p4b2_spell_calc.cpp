@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/DataPack.h"
+#include "core/MetaBuffCore.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
@@ -720,4 +721,27 @@ POE_TEST("P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and gen
         POE_CHECK(!fb0.cannotCrit);
         POE_CHECK(fb0.baseHitDamage.byType[static_cast<std::size_t>(DamageType::Fire)].Average() > 0.0);
     }
+}
+
+POE_TEST("P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)")
+{
+    const auto pack1 = LoadPack(1);
+    for (const std::uint8_t level : { std::uint8_t{ 1 }, std::uint8_t{ 20 } }) {
+        const auto values = ReadArcticArmourValues(pack1, level);
+        POE_CHECK(values.has_value());
+        const auto snap = ComputeGen1SpellSnapshot(pack1, "gem.ArcticArmour", level);
+        const auto* primary = snap->slotStats[0].FindDamageSource(1);
+        POE_CHECK(primary != nullptr);
+        if (!primary || !values) {
+            continue;
+        }
+        const auto& cold = primary->baseDamage.byType[static_cast<std::size_t>(DamageType::Cold)];
+        POE_CHECK(std::abs(cold.min - values->minColdPerStagePoe) < 1e-9);
+        POE_CHECK(std::abs(cold.max - values->maxColdPerStagePoe) < 1e-9);
+        POE_CHECK(primary->hitDamage.byType[static_cast<std::size_t>(DamageType::Cold)].Average() > 0.0);
+        POE_CHECK(std::abs(primary->baseCritChancePct - values->critChancePercent) < 1e-9);
+    }
+    // 피해 스탯이 없는 버프(철의 수호·긴요한 시기)는 피해원을 만들지 않는다.
+    POE_CHECK(ComputeGen1SpellSnapshot(pack1, "gem.TimeOfNeed", 1)->slotStats[0].damageSources.empty());
+    POE_CHECK(ComputeGen1SpellSnapshot(pack1, "gem.IronWard", 1)->slotStats[0].damageSources.empty());
 }

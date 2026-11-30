@@ -32,6 +32,8 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/MetaRuntime.h"
+#include "runtime/BuffRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -375,6 +377,8 @@ namespace
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         Runtime::NativeSpellRuntime::Initialize(
             &g_commandQueue, &g_statEngine, &g_dataPack, &g_config);
+        Runtime::MetaRuntime::Initialize(&g_commandQueue, &g_statEngine, &g_dataPack, &g_config);
+        Runtime::BuffRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, &g_charmSystem);
@@ -389,6 +393,8 @@ namespace
             Runtime::ProjectileRuntime::ResetOnRevert();
             Runtime::ProxySpellRuntime::ResetOnRevert();
             Runtime::NativeSpellRuntime::ResetOnRevert();
+            Runtime::MetaRuntime::ResetOnRevert();
+            Runtime::BuffRuntime::ResetOnRevert();
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
@@ -406,6 +412,8 @@ namespace
                 Runtime::ProjectileRuntime::Tick(dt, paused);
                 Runtime::ProxySpellRuntime::Tick(dt, paused);
                 Runtime::NativeSpellRuntime::Tick(dt, paused);
+                Runtime::MetaRuntime::Tick(dt, paused);
+                Runtime::BuffRuntime::Tick(dt, paused);
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
             }

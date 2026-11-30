@@ -37,6 +37,10 @@ namespace SkyrimPoE::Runtime
 
         // bindingId("spell:Plugin|Hex")로 RE::SpellItem* 및 자동 추론 프로필을 조회한다.
         [[nodiscard]] static std::optional<Core::NativeSpellDescriptor> DescribeBindingId(std::string_view bindingId);
+        // 연결 키가 가리키는 주문 폼(로드 순서에 없으면 nullptr)과 그 주문이 망토·위험 지대로 거는 파생 주문(P4b-3 메타 발동)
+        [[nodiscard]] static RE::SpellItem* ResolveBindingSpell(std::string_view bindingId);
+        [[nodiscard]] static Core::NativeSpellDescriptor DescribeSpell(RE::SpellItem* spell);
+        [[nodiscard]] static std::vector<const RE::MagicItem*> DerivedSpellsOf(const RE::SpellItem* spell);
 
         // 서버 측 검증: 플레이어가 실제로 보유한 일반 스카이림 주문(자체 대리 주문 제외)인지 확인한다.
         [[nodiscard]] static bool CanPlayerBindNativeSpell(RE::PlayerCharacter* player, std::string_view bindingId);
@@ -46,6 +50,9 @@ namespace SkyrimPoE::Runtime
 
         // 빠른 조회(스레드 안전): 해당 SpellItem*이 현재 PoE 슬롯에 바인딩돼 있으면 사본을 반환한다.
         [[nodiscard]] static std::optional<BoundNativeSpellEntry> FindBoundSpell(const RE::MagicItem* spell);
+        // 피해 경로용: 연결된 주문 자신이나, 그 주문이 망토(Cloak)·위험 지대(SpawnHazard)로 거는 파생 주문이면 연결을 돌려준다(P4b-3 F7).
+        // 손 시전 판정(비용·충전 속도)은 FindBoundSpell을 쓴다.
+        [[nodiscard]] static std::optional<BoundNativeSpellEntry> FindBoundSpellForDamage(const RE::MagicItem* spell);
         [[nodiscard]] static std::optional<BoundNativeSpellEntry> FindBoundSlot(std::uint8_t slotIndex);
 
         // ProxySpellRuntime CheckCast / SpellCast 훅에서 호출(대리 주문이 아닌 원본 스카이림 주문 경로)

@@ -66,6 +66,9 @@ namespace SkyrimPoE::Runtime
         static std::size_t ExecuteSpellNova(const RE::NiPoint3& origin, float radius, const SpellHit& hit,
             RE::FormID vfxId, Core::DamageType dominantType);
 
+        // generatesMetaEnergy: 이 타격의 점화·감전·동결이 원소 상태 이상 시 시전 에너지를 만드는지(P4b-3).
+        // 기본값은 만들지 않음이다. 플레이어가 직접 낸 타격(세대 1 주문·사이클론·무기·연결된 원본 주문)만 참으로 넘기고,
+        // 메타가 발동한 적중과 시험의 직접 호출은 넘기지 않는다.
         // 피해가 확인된 타격은 사망 동작을 시작한 대상도 포함한다. DeathListener는
         // 주 갱신 큐에서 이 타격의 상태를 읽은 뒤 지운다.
         static Core::AilmentApplyResult ApplyPlayerHitAilments(
@@ -81,10 +84,11 @@ namespace SkyrimPoE::Runtime
             bool fireSpell = false,
             double projectileAilmentChanceIncPct = 0.0,
             const Core::SkillAilmentModifiers& skillAilments = {},
-            const Core::DamageTypeValues* skillPenetrationPct = nullptr);
+            const Core::DamageTypeValues* skillPenetrationPct = nullptr,
+            bool generatesMetaEnergy = false);
         static Core::AilmentApplyResult ApplyPlayerHitAilments(
             RE::Actor* target, const SpellDamage& damage, bool isCrit, HitKind kind,
-            double igniteChancePct, bool starforgeShock);
+            double igniteChancePct, bool starforgeShock, bool generatesMetaEnergy = false);
 
         struct PlayerAilmentOutcome
         {
@@ -117,6 +121,8 @@ namespace SkyrimPoE::Runtime
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;
+        // 긴요한 시기: 점화·감전·냉각과 해당 대기 효과를 해제한다. 출혈은 유지한다.
+        static void ClearPlayerElementalAilments() noexcept;
         static void RevertAllTrackedSpeedsNow();
         // Q-1: 세이브 시점에 적용 중인 kTemporary SpeedMult 델타 스냅샷(순수 메모리 읽기, 엔진 호출 금지)
         [[nodiscard]] static std::vector<std::pair<RE::FormID, float>> TakeActiveSpeedDeltasForSave();

@@ -42,6 +42,8 @@ namespace SkyrimPoE::Runtime
         // 방향 C(결정 296): 바인딩된 스카이림 원본 주문의 BGSProjectile 그대로 다중 투사체/메아리/촉발 발사.
         // skipCenterShot=true이면 원본 0번 발은 엔진이 쐈으므로 좌우 추가 탄(±s, ±2s...)만 발사한다.
         // sealRepeat=true(촉발 반복)이면 반복 피해 배율을 투사체 power로 싣는다(결정 297).
+        // metaFired=true(P4b-3 메타 발동)이면 시전 출처를 즉시(kInstant)로 적어, 피해 경로가 스킬 칸 배율 대신 메타 연결의 배율을 쓰고
+        // 발동된 적중이 메타 에너지를 만들지 않게 한다(재발사도 이어받음).
         static void LaunchNativeSpellVolley(
             RE::SpellItem* spell,
             const Core::NativeSpellAugmentStats& aug,
@@ -50,7 +52,8 @@ namespace SkyrimPoE::Runtime
             std::uint8_t count,
             bool skipCenterShot,
             bool sealRepeat,
-            float basePower = 1.0f);
+            float basePower = 1.0f,
+            bool metaFired = false);
 
         // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
         // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.

@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/HitReaction.h"
+#include "runtime/MetaRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/SaveLoad.h"
@@ -390,11 +391,11 @@ namespace SkyrimPoE::Runtime
 
     Core::AilmentApplyResult AilmentRuntime::ApplyPlayerHitAilments(
         RE::Actor* target, const SpellDamage& damage, bool isCrit, HitKind kind,
-        double igniteChancePct, bool starforgeShock)
+        double igniteChancePct, bool starforgeShock, bool generatesMetaEnergy)
     {
         return ApplyPlayerHitAilments(target, damage, isCrit, kind, igniteChancePct, starforgeShock, 0.0,
             0.0, 0.0, damage.fireSpell, damage.projectileAilmentChanceIncPct, damage.skillAilments,
-            &damage.skillPenetrationPct);
+            &damage.skillPenetrationPct, generatesMetaEnergy);
     }
 
     Core::AilmentApplyResult AilmentRuntime::ApplyPlayerHitAilments(
@@ -410,7 +411,8 @@ namespace SkyrimPoE::Runtime
         bool fireSpell,
         double projectileAilmentChanceIncPct,
         const Core::SkillAilmentModifiers& skillAilments,
-        const Core::DamageTypeValues* skillPenetrationPct)
+        const Core::DamageTypeValues* skillPenetrationPct,
+        bool generatesMetaEnergy)
     {
         Core::AilmentApplyResult res{};
         if (MapDeviceRuntime::IsUninstallCleanupActive() ||
@@ -528,6 +530,11 @@ namespace SkyrimPoE::Runtime
         if (res.appliedFreeze && !wasFrozenBefore && target->Is3DLoaded() && !target->IsDead()) {
             target->SetGraphVariableFloat("staggerMagnitude", 0.5f);
             (void)target->NotifyAnimationGraph("staggerStart");
+        }
+        if (generatesMetaEnergy) {
+            // P4b-3 원소 상태 이상 시 시전: 점화·감전과 새로 시작한 동결만 에너지 사건으로 넘긴다.
+            MetaRuntime::ReportAilments(target, res.appliedIgnite, res.igniteTotalPoe, res.appliedShock,
+                res.appliedFreeze && !wasFrozenBefore);
         }
         return res;
     }
@@ -712,6 +719,18 @@ namespace SkyrimPoE::Runtime
         g_playerAdvancedThroughSec = g_ailmentTimeSec;
         g_pendingPlayerIgnite = 0.0;
         g_pendingPlayerBleed = 0.0;
+        g_pendingPlayerStaminaDrain = 0.0;
+    }
+
+    void AilmentRuntime::ClearPlayerElementalAilments() noexcept
+    {
+        std::scoped_lock lk(g_mutex);
+        g_playerAilments.igniteRemainingSec = 0.0;
+        g_playerAilments.igniteDpsSkyrim = 0.0;
+        g_playerAilments.shockRemainingSec = 0.0;
+        g_playerAilments.shockMult = 1.0;
+        g_playerAilments.chillRemainingSec = 0.0;
+        g_pendingPlayerIgnite = 0.0;
         g_pendingPlayerStaminaDrain = 0.0;
     }
 

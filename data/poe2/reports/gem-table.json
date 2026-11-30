@@ -9854,7 +9854,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arctic_armour_minimum_added_cold_damage_per_stack"
+              }
+            ]
           }
         },
         {
@@ -9867,7 +9872,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arctic_armour_maximum_added_cold_damage_per_stack"
+              }
+            ]
           }
         },
         {

@@ -126,6 +126,32 @@ POE_TEST("NativeBinding: Format and parse round-trip")
     POE_CHECK(!ParseSpellBindingId("spell:Skyrim.esm|1000000").has_value());
 }
 
+POE_TEST("NativeBinding: meta delivery classes follow the F1-verified means (decision 305)")
+{
+    NativeSpellDescriptor d{};
+    d.delivery = NativeDelivery::Aimed;
+    d.projectileKind = NativeProjectileKind::Missile;
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::AimedProjectile);
+    d.projectileKind = NativeProjectileKind::Beam;
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::AimedProjectile);
+    d.projectileKind = NativeProjectileKind::Lobber;
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::Unverified);
+    d.projectileKind = NativeProjectileKind::None;
+    d.delivery = NativeDelivery::Self;
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::SelfCast);
+    d.hasHazard = true;  // 눈보라: 자기 중심 위험 지대는 즉시 시전으로 확인됨
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::SelfCast);
+    d.hasCloak = true;   // 망토: 효과 값 전달이 엇갈려 확인 전
+    POE_CHECK(ClassifyNativeMetaDelivery(d) == NativeMetaDelivery::Unverified);
+    for (const auto delivery : { NativeDelivery::Touch, NativeDelivery::TargetActor, NativeDelivery::TargetLocation,
+             NativeDelivery::Unknown }) {
+        NativeSpellDescriptor other{};
+        other.delivery = delivery;
+        other.projectileKind = NativeProjectileKind::Missile;
+        POE_CHECK(ClassifyNativeMetaDelivery(other) == NativeMetaDelivery::Unverified);
+    }
+}
+
 POE_TEST("NativeBinding: Only repeatable spells infer Triggerable")
 {
     const auto repeatableTypes = InferNativeSpellSkillTypes(MakeFireballDescriptor());

@@ -92,6 +92,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool SetTestSessionAllowedSlot(std::string allowedSaveSlot);
         static void OnTestSessionSave(std::string_view stem, bool requested);
         static void LockTestSessionForQuit(bool aborted);
+        // 시험 세션이 열려 있는지(시작 뒤, 종료 잠금 전). 피해 훅 등 임의 스레드에서 잠금 없이 읽는다(시험용 주입의 관문).
+        [[nodiscard]] static bool IsTestSessionOpen() noexcept;
         [[nodiscard]] static std::optional<MigrationCandidateSnapshot> GetMigrationCandidate(RE::PlayerCharacter* player);
         [[nodiscard]] static std::optional<MigrationDiagnostics> GetLastMigrationDiagnostics();
         // 7단계 G1(결정 247): 세대 1 정리 뒤 초기화가 돈 엔진 프레임과 그때의 시작 지급 누적 호출 수(시험 진단용).

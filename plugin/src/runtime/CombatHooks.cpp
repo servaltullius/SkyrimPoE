@@ -4,14 +4,17 @@
 #include "runtime/CombatHooks.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BuffRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/MetaRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
+#include <atomic>
 #include <random>
 #include <thread>
 
@@ -29,6 +32,8 @@ namespace SkyrimPoE::Runtime
         const Core::Config* g_config = nullptr;
         bool g_installed = false;
         std::atomic_bool g_allHooksInstalled{ false };
+        std::atomic<double> g_testArmourInjection{ 0.0 };
+        std::atomic<int> g_testCritOverride{ -1 };
 
         thread_local CycloneHitContext t_cycloneCtx{};
         thread_local std::mt19937 t_rng{ std::random_device{}() };
@@ -95,11 +100,12 @@ namespace SkyrimPoE::Runtime
         std::atomic<bool> g_magicProbeActive{ false };
         std::unordered_map<RE::FormID, CombatHooks::MagicProbeResult> g_magicProbe;
 
-        void RecordMagicProbeHit(RE::FormID targetId, const RE::MagicItem* spell, double raw) noexcept
+        void RecordMagicProbeHit(RE::FormID targetId, const RE::ValueModifierEffect* effect, double raw) noexcept
         {
-            if (targetId == 0 || !g_magicProbeActive.load(std::memory_order_acquire)) {
+            if (targetId == 0 || !effect || !g_magicProbeActive.load(std::memory_order_acquire)) {
                 return;
             }
+            const RE::MagicItem* spell = effect->spell;
             std::scoped_lock lk(g_magicProbeMutex);
             const auto it = g_magicProbe.find(targetId);
             if (it == g_magicProbe.end()) {
@@ -126,6 +132,107 @@ namespace SkyrimPoE::Runtime
                 } catch (...) {
                 }
             }
+            if (r.samples.size() < 12) {
+                const auto* item = effect->effect;
+                CombatHooks::MagicProbeResult::EffectSample s;
+                s.castingSource = static_cast<std::uint8_t>(effect->castingSource);
+                s.elapsedSeconds = effect->elapsedSeconds;
+                s.duration = effect->duration;
+                s.uniqueId = effect->usUniqueID;
+                // CombatHooks (A)와 같은 지속 피해 판정
+                s.dot = item && item->effectItem.duration > 0 &&
+                    (!spell || spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration);
+                s.effectId = item && item->baseEffect ? item->baseEffect->GetFormID() : 0;
+                s.raw = raw;
+                try {
+                    r.samples.push_back(s);
+                } catch (...) {
+                }
+            }
+        }
+
+        // 효과가 여럿인 원본 주문(화염 폭풍 등)은 한 시전이 같은 대상에 직격 호출을 효과마다 낸다(2026-12-01 관찰).
+        // 같은 (대상, 주문)의 직격이 짧은 창 안에 오고 아직 그 묶음에 없던 효과면 같은 시전으로 보고, 치명타를 공유하고
+        // 피해를 합쳐 상태 이상·메타 에너지를 한 번만 판정한다. 이미 본 효과가 다시 오면(다른 투사체·반복·재시전) 새 적중이다.
+        // 피해 훅은 여러 스레드에서 올 수 있다.
+        struct NativeHitAccum
+        {
+            std::mutex mutex;
+            std::array<double, static_cast<std::size_t>(Core::DamageType::Count)> ailmentRaw{};  // 상태 이상용 스카이림 피해(유형별)
+            double critRaw = 0.0;      // 치명타 에너지용 스카이림 피해(모든 유형)
+            bool queued = false;       // 주 갱신 큐에 처리 작업이 올라가 있음
+            bool consumed = false;     // 처리 작업이 이미 값을 읽음(뒤늦은 효과는 새 묶음으로)
+        };
+
+        struct NativeHitGroup
+        {
+            RE::FormID target = 0;
+            const RE::MagicItem* spell = nullptr;
+            std::chrono::steady_clock::time_point at{};
+            bool crit = false;
+            std::vector<RE::FormID> effects;
+            std::shared_ptr<NativeHitAccum> accum;
+        };
+
+        struct NativeHitJoin
+        {
+            bool crit = false;
+            std::shared_ptr<NativeHitAccum> accum;
+        };
+
+        std::mutex g_nativeHitMutex;
+        std::vector<NativeHitGroup> g_nativeHitGroups;
+        constexpr auto kNativeHitGroupWindow = std::chrono::milliseconds(150);
+        constexpr std::size_t kMaxNativeHitGroups = 512;
+
+        // forced: 시험 치명타 고정(-1 끔). chancePct는 치명타 불가면 0을 넘긴다.
+        NativeHitJoin JoinNativeHitGroup(RE::FormID target, const RE::MagicItem* spell, RE::FormID effectId,
+            double chancePct, int forced)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            std::scoped_lock lk(g_nativeHitMutex);
+            std::erase_if(g_nativeHitGroups, [now](const NativeHitGroup& g) { return now - g.at > kNativeHitGroupWindow; });
+            for (auto& g : g_nativeHitGroups) {
+                if (g.target == target && g.spell == spell && std::ranges::find(g.effects, effectId) == g.effects.end()) {
+                    g.effects.push_back(effectId);
+                    return { g.crit, g.accum };
+                }
+            }
+            bool crit = false;
+            if (forced >= 0) {
+                crit = forced == 1;
+            } else if (chancePct > 0.0) {
+                thread_local std::mt19937_64 rng(0x504F4532ULL ^
+                    static_cast<std::uint64_t>(now.time_since_epoch().count()));
+                std::uniform_real_distribution<double> u01(0.0, 100.0);
+                crit = u01(rng) < chancePct;
+            }
+            auto accum = std::make_shared<NativeHitAccum>();
+            if (g_nativeHitGroups.size() < kMaxNativeHitGroups) {
+                g_nativeHitGroups.push_back({ target, spell, now, crit, { effectId }, accum });
+            }
+            return { crit, std::move(accum) };
+        }
+
+        void RecordNativeAilmentProbe(RE::FormID targetId, Core::DamageType element, double poe,
+            const Core::AilmentApplyResult& res) noexcept
+        {
+            if (targetId == 0 || !g_magicProbeActive.load(std::memory_order_acquire)) {
+                return;
+            }
+            std::scoped_lock lk(g_magicProbeMutex);
+            const auto it = g_magicProbe.find(targetId);
+            if (it == g_magicProbe.end()) {
+                return;
+            }
+            auto& r = it->second;
+            ++r.nativeAilmentCalls;
+            r.nativeAilmentElement = static_cast<int>(element);
+            r.nativeAilmentPoe = poe;
+            r.nativeAppliedChill = r.nativeAppliedChill || res.appliedChill;
+            r.nativeAppliedFreeze = r.nativeAppliedFreeze || res.appliedFreeze;
+            r.nativeAppliedIgnite = r.nativeAppliedIgnite || res.appliedIgnite;
+            r.nativeAppliedShock = r.nativeAppliedShock || res.appliedShock;
         }
 
         bool CanApplyCombatEffects(std::uint64_t generation) noexcept
@@ -134,9 +241,10 @@ namespace SkyrimPoE::Runtime
                 (!g_queue || generation == g_queue->CurrentGeneration());
         }
 
+        // 연결된 원본 주문 직격(결정 300)은 QueueBoundNativeHit이 맡는다. 여기는 무기 공격과 연결 안 된 바닐라 마법 효과다.
         void QueueVanillaHitAilments(Core::VanillaHitSource source, RE::Actor* target, double rawHitDmg,
             bool isHitCrit, const Core::StatSnapshot* snap, const Core::MonsterIncomingResult& result,
-            std::uint64_t generation, const Core::DamagePacket* convertedHit = nullptr)
+            std::uint64_t generation, const Core::DamagePacket* convertedHit = nullptr, bool generatesMetaEnergy = false)
         {
             const bool anyAilmentChance = snap && (snap->BleedChanceForHitPct(true) > 0.0 || snap->poisonChancePct > 0.0 ||
                 snap->attackPoisonChancePct > 0.0 || snap->attackIgniteChancePct > 0.0 ||
@@ -155,7 +263,8 @@ namespace SkyrimPoE::Runtime
             const std::uint32_t exileLevel = snap->exileLevel;
             const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
             const auto hit = convertedHit ? std::optional{ *convertedHit } : std::nullopt;
-            g_queue->EnqueueForGeneration(generation, [targetHandle, rawHitDmg, isHitCrit, exileLevel, runId, hit]() {
+            g_queue->EnqueueForGeneration(generation, [targetHandle, rawHitDmg, isHitCrit, exileLevel, runId, hit,
+                                                          generatesMetaEnergy]() {
                 if (MapDeviceRuntime::IsUninstallCleanupActive() ||
                     (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) {
                     return;
@@ -176,7 +285,107 @@ namespace SkyrimPoE::Runtime
                 } else {
                     pkt.byType[static_cast<std::size_t>(Core::DamageType::Physical)] = { estPoeDamage, estPoeDamage };
                 }
-                (void)AilmentRuntime::ApplyPlayerHitAilments(tgt, pkt, isHitCrit, AilmentRuntime::HitKind::Attack);
+                (void)AilmentRuntime::ApplyPlayerHitAilments(tgt, pkt, isHitCrit, AilmentRuntime::HitKind::Attack, 0.0,
+                    false, 0.0, 0.0, 0.0, false, 0.0, {}, nullptr, generatesMetaEnergy);
+            });
+        }
+
+        // 결정 300·304: 연결된 원본 주문 직격 하나를 그 시전 묶음에 더한다. 묶음의 첫 직격이 주 갱신 큐에 처리 작업을 올리고,
+        // 처리 작업은 그때까지 모인 피해로 원소 상태 이상(PoE2처럼 피해 비례라 확률 스탯이 없어도 판정)과 치명타 에너지를 한 번 낸다.
+        // element: 이 효과의 원소(화염·냉기·번개만 상태 이상에 들어감). convertedHit: 패시브 전환을 거친 유형별 피해(스카이림 단위).
+        // generatesMetaEnergy: 스킬 칸 연결의 직격만 참(메타가 발동한 적중은 깊이 1 차단).
+        void QueueBoundNativeHit(const std::shared_ptr<NativeHitAccum>& groupAccum, RE::Actor* target, double rawHitDmg,
+            Core::DamageType element, const Core::DamagePacket* convertedHit, bool isHitCrit,
+            const Core::StatSnapshot* snap, const Core::MonsterIncomingResult& result, std::uint64_t generation,
+            bool generatesMetaEnergy)
+        {
+            if (!groupAccum || !g_queue || !snap || !target || !(rawHitDmg > 0.0) || !std::isfinite(rawHitDmg) ||
+                (result.remainingHealthDamage <= 0.0 && result.absorbedByEs <= 0.0)) {
+                return;
+            }
+            // 아군(동료·소환)에게는 상태 이상을 걸지 않고 치명타 에너지도 만들지 않는다.
+            if (const auto* player = RE::PlayerCharacter::GetSingleton(); !player || SkillExecution::IsAllyOfPlayer(player, target)) {
+                return;
+            }
+            std::array<double, static_cast<std::size_t>(Core::DamageType::Count)> ailmentRaw{};
+            if (convertedHit) {
+                for (std::size_t i = 0; i < ailmentRaw.size(); ++i) {
+                    ailmentRaw[i] = std::max(0.0, convertedHit->byType[i].Average());
+                }
+            } else if (element == Core::DamageType::Fire || element == Core::DamageType::Cold ||
+                       element == Core::DamageType::Lightning) {
+                ailmentRaw[static_cast<std::size_t>(element)] = rawHitDmg;
+            }
+            const double critRaw = isHitCrit && generatesMetaEnergy ? rawHitDmg : 0.0;
+
+            std::shared_ptr<NativeHitAccum> accum = groupAccum;
+            bool enqueue = false;
+            bool late = false;
+            {
+                std::scoped_lock lk(accum->mutex);
+                late = accum->consumed;
+                if (!late) {
+                    for (std::size_t i = 0; i < ailmentRaw.size(); ++i) {
+                        accum->ailmentRaw[i] += ailmentRaw[i];
+                    }
+                    accum->critRaw += critRaw;
+                    enqueue = !std::exchange(accum->queued, true);
+                }
+            }
+            if (late) {
+                // 처리 작업이 이미 돈 뒤에 온 효과: 그 몫만 따로 처리한다.
+                accum = std::make_shared<NativeHitAccum>();
+                accum->ailmentRaw = ailmentRaw;
+                accum->critRaw = critRaw;
+                accum->queued = true;
+                enqueue = true;
+            }
+            if (!enqueue) {
+                return;
+            }
+            const RE::ActorHandle targetHandle = target->GetHandle();
+            const std::uint32_t exileLevel = snap->exileLevel;
+            const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
+            g_queue->EnqueueForGeneration(generation, [accum, targetHandle, isHitCrit, exileLevel, runId, generatesMetaEnergy]() {
+                std::array<double, static_cast<std::size_t>(Core::DamageType::Count)> raw{};
+                double critRawTotal = 0.0;
+                {
+                    std::scoped_lock lk(accum->mutex);
+                    accum->consumed = true;
+                    raw = accum->ailmentRaw;
+                    critRawTotal = accum->critRaw;
+                }
+                if (MapDeviceRuntime::IsUninstallCleanupActive() ||
+                    (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) {
+                    return;
+                }
+                auto ptr = targetHandle.get();
+                auto* tgt = ptr.get();
+                if (!tgt || !g_dataPack) {
+                    return;
+                }
+                double totalRaw = 0.0;
+                std::size_t dominant = static_cast<std::size_t>(Core::DamageType::Count);
+                for (std::size_t i = 0; i < raw.size(); ++i) {
+                    totalRaw += raw[i];
+                    if (raw[i] > 0.0 && (dominant == raw.size() || raw[i] > raw[dominant])) {
+                        dominant = i;
+                    }
+                }
+                if (totalRaw > 0.0) {
+                    const double estPoeDamage = Core::MapSystem::EstimateVanillaHitPoe(totalRaw, exileLevel, *g_dataPack);
+                    const double perPoint = estPoeDamage / totalRaw;
+                    Core::DamagePacket pkt{};
+                    for (std::size_t i = 0; i < raw.size(); ++i) {
+                        pkt.byType[i] = { raw[i] * perPoint, raw[i] * perPoint };
+                    }
+                    const auto ailmentRes = AilmentRuntime::ApplyPlayerHitAilments(tgt, pkt, isHitCrit,
+                        AilmentRuntime::HitKind::Spell, 0.0, false, 0.0, 0.0, 0.0, false, 0.0, {}, nullptr, generatesMetaEnergy);
+                    RecordNativeAilmentProbe(tgt->GetFormID(), static_cast<Core::DamageType>(dominant), estPoeDamage, ailmentRes);
+                }
+                if (critRawTotal > 0.0) {
+                    MetaRuntime::ReportCrit(tgt, critRawTotal, true);
+                }
             });
         }
 
@@ -492,7 +701,8 @@ namespace SkyrimPoE::Runtime
                     if (!t_cycloneCtx.active) {
                         QueueVanillaHitAilments(Core::VanillaHitSource::Attack, target, baseHitDmg,
                             hit->flags.any(RE::HitData::Flag::kCritical), snap, monRes, generation,
-                            convertedVanillaHit ? &*convertedVanillaHit : nullptr);
+                            convertedVanillaHit ? &*convertedVanillaHit : nullptr,
+                            true);  // 무기 타격의 원소 상태 이상은 원소 상태 이상 시 시전 에너지를 만든다(치명타는 P4b-4)
                     }
                 }
                 return;
@@ -607,6 +817,13 @@ namespace SkyrimPoE::Runtime
                 // 3) PoE 물리 방어 + N-2 적 추가 원소 피해 + 기대 방어 되돌림 환산 (결정 170: 유배자 레벨)
                 Core::StatSnapshot effectiveSnap = *snap;
                 ApplyPendingCharmBonuses(effectiveSnap);
+                const bool gen1 = snap->gemGeneration == 1 && SaveLoad::WorldGemGeneration() == 1;
+                if (gen1) {
+                    const double injection = g_testArmourInjection.load(std::memory_order_relaxed);
+                    if (injection != 0.0 && SaveLoad::IsTestSessionOpen()) {
+                        effectiveSnap.armour += injection;
+                    }
+                }
                 double postDefense = Core::ConvertDefensePhysicalHit(
                     preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config);
                 // 6단계 지도 취약(Vulnerability) 모드: 플레이어 받는 물리 피해 +%
@@ -631,6 +848,17 @@ namespace SkyrimPoE::Runtime
 
                 if (!CanApplyCombatEffects(generation)) {
                     return;
+                }
+                if (gen1 && !blocked && !hit->flags.any(RE::HitData::Flag::kBlocked, RE::HitData::Flag::kBlockWithWeapon)) {
+                    const auto mitigation = Core::EstimatePhysicalMitigationPoe(
+                        preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config);
+                    BuffRuntime::ReportPhysicalMitigated(mitigation.poeMitigated);
+                    // 직접 공격 호출 자리에는 근접과 화살이 함께 들어온다(결정 68).
+                    // 아군의 오타격은 한기의 방어구 단계를 쓰지 않는다(폭발 피해도 아군에게는 걸러진다).
+                    if (siteIdx == 0 && aggressor && !SkillExecution::IsAllyOfPlayer(player, aggressor.get()) &&
+                        (!hit->weapon || (!hit->weapon->IsBow() && !hit->weapon->IsCrossbow()))) {
+                        BuffRuntime::ReportMeleeHitOnPlayer(aggressor.get());
+                    }
                 }
                 // 4) 편향 → 가드 → 에너지 실드 → MoM → 저체력 수호의 참
                 const double diffMult = SkillExecution::GetDifficultyMultiplier(true);
@@ -870,7 +1098,7 @@ namespace SkyrimPoE::Runtime
                     // 결정 81·172: kRecover(만료 때 엔진이 원래 크기로 되돌리는 일시 체력 감소)는 피해가 아니므로
                     // 생명 배율·ES·희귀도 보정을 걸지 않는다. 걸 때만 줄이면 되돌릴 때 체력이 늘어난 채 남는다.
                     if (baseEffect && baseEffect->IsDetrimental() && !recoversOnExpiry) {
-                        RecordMagicProbeHit(targetId, self->spell, static_cast<double>(-value));
+                        RecordMagicProbeHit(targetId, self, static_cast<double>(-value));
                         if (!SkillExecution::IsAllyOfPlayer(player, actor)) {
                             MonsterRuntime::NoteEngagedEnemy(targetId, MonsterRuntime::EngagementSource::PlayerMagic,
                                 self->spell ? self->spell->GetFormID() : 0, baseEffect->GetFormID());  // 결정 185: 적 ES 표시의 마지막 교전 적
@@ -880,24 +1108,69 @@ namespace SkyrimPoE::Runtime
                         // 검수 Minor 8: 저항 변수가 없는 마법은 평소에는 특정 원소로 취급하지 않는다.
                         auto monDmgType = mapping.useAverageElemental ? Core::DamageType::Count : mapping.type;
                         const auto* spell = self->spell;
-                        const bool dot = self->effect->effectItem.duration > 0 &&
-                            (!spell || spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration);
+                        const bool concentration = spell &&
+                            spell->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+                        const bool dot = self->effect->effectItem.duration > 0 && !concentration;
+                        // P4b-3(2026-12-01 관찰): 직격은 효과 경과 시간 0인 첫 호출이다. 그 뒤 호출은 화상 틱이다
+                        // (특기로 지속 시간이 붙어 레코드 지속 시간 0인 효과도 틱을 낸다). 집중 주문은 프레임마다 호출된다.
+                        const bool directHit = !dot && !concentration && self->elapsedSeconds <= 0.0f;
+                        // 메타가 즉시 시전·복제 발사한 적중은 시전 출처가 즉시(kInstant)다. 스킬 칸 배율을 다시 곱하지 않는다(F7).
+                        // 즉시 출처는 촉발 반복(오른손 시전자 CSI)이나 망토·위험 지대 파생 피해에서도 올 수 있으므로(미확인),
+                        // 메타 발동 기록이 있을 때만 메타 발동분으로 보고, 없으면 스킬 칸 연결을 찾는다.
+                        const auto metaAug = self->castingSource == RE::MagicSystem::CastingSource::kInstant
+                            ? MetaRuntime::FindMetaFiredAug(spell) : std::nullopt;
+                        const bool metaFired = metaAug.has_value();
                         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
 
                         // 방향 C(결정 296, Q2=A): PoE 스킬 칸에 바인딩된 스카이림 원본 주문이면
                         // 원본 피해를 존중하면서 PoE 보조 젬 배율·치명타·원소 관통(MonsterRuntime 경유)을 적용한다.
+                        // 망토·위험 지대의 피해는 파생 주문이 주므로 파생 주문 표로 원래 연결을 찾는다(F7).
                         bool nativeIsCrit = false;
+                        bool boundNativeDirect = false;
                         Core::DamageTypeValues nativeSkillPen{};
                         bool hasNativeSkillPen = false;
-                        if (const auto boundSpell = NativeSpellRuntime::FindBoundSpell(spell);
-                            boundSpell && boundSpell->aug.valid) {
-                            const auto& aug = boundSpell->aug;
-                            magDmg *= aug.damageMult;
-                            if (!dot && !aug.cannotCrit && aug.critChancePct > 0.0) {
-                                thread_local std::mt19937_64 nativeCritRng(0x504F4532ULL ^
-                                    static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
-                                std::uniform_real_distribution<double> u01(0.0, 100.0);
-                                if (u01(nativeCritRng) < aug.critChancePct) {
+                        // 메타 발동분은 발동할 때 보조 피해 배율과 메타 피해 감소를 power·효과 값에 실었으므로 여기서는 곱하지 않고,
+                        // 그 메타 연결의 치명타·관통만 쓴다(F7). 스킬 칸 연결은 지금처럼 배율까지 여기서 곱한다.
+                        const auto boundSpell = metaFired ? std::nullopt : NativeSpellRuntime::FindBoundSpellForDamage(spell);
+                        std::shared_ptr<NativeHitAccum> nativeHitGroup;
+                        const Core::NativeSpellAugmentStats* augPtr = boundSpell && boundSpell->aug.valid ? &boundSpell->aug
+                            : (metaAug && metaAug->valid ? &*metaAug : nullptr);
+                        const RE::MagicItem* critKeySpell = boundSpell ? static_cast<const RE::MagicItem*>(boundSpell->spell) : spell;
+                        if (augPtr) {
+                            const auto& aug = *augPtr;
+                            if (!metaFired) {
+                                magDmg *= aug.damageMult;
+                            }
+                            boundNativeDirect = directHit;
+                            // 치명타·관통은 직격과 집중 주문 호출에만(화상 틱 제외). 직격은 한 시전에 한 번만 굴린다.
+                            const bool critEligible = directHit || concentration;
+                            const int forced = critEligible ? CombatHooks::GetTestCritOverride() : -1;
+                            const double critChance = aug.cannotCrit ? 0.0 : aug.critChancePct;
+                            if (directHit) {
+                                // 같은 시전의 효과 묶음에 든다(치명타 공유, 상태 이상·에너지는 묶음으로 한 번).
+                                auto join = JoinNativeHitGroup(targetId, critKeySpell, baseEffect->GetFormID(), critChance, forced);
+                                nativeHitGroup = std::move(join.accum);
+                                if (join.crit) {
+                                    nativeIsCrit = true;
+                                    magDmg *= (1.0 + aug.critDamageBonusPct / 100.0);
+                                    if (monDmgType == Core::DamageType::Fire ||
+                                        monDmgType == Core::DamageType::Cold ||
+                                        monDmgType == Core::DamageType::Lightning) {
+                                        CombatHooks::NotifyPlayerElementalCrit();
+                                    }
+                                }
+                            } else if (concentration && (forced >= 0 || critChance > 0.0)) {
+                                bool crit = false;
+                                if (forced >= 0) {
+                                    crit = forced == 1;
+                                } else {
+                                    // 집중 주문은 지금처럼 호출마다 굴린다(피해 기대값 유지).
+                                    thread_local std::mt19937_64 concRng(0x504F4533ULL ^
+                                        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+                                    std::uniform_real_distribution<double> u01(0.0, 100.0);
+                                    crit = u01(concRng) < aug.critChancePct;
+                                }
+                                if (crit) {
                                     nativeIsCrit = true;
                                     magDmg *= (1.0 + aug.critDamageBonusPct / 100.0);
                                     if (monDmgType == Core::DamageType::Fire ||
@@ -907,7 +1180,7 @@ namespace SkyrimPoE::Runtime
                                     }
                                 }
                             }
-                            if (!dot) {
+                            if (critEligible) {
                                 for (std::size_t dt = 0; dt < aug.penetrationPct.size(); ++dt) {
                                     if (aug.penetrationPct[dt] > 0.0) {
                                         nativeSkillPen[dt] = aug.penetrationPct[dt];
@@ -916,6 +1189,8 @@ namespace SkyrimPoE::Runtime
                                 }
                             }
                         }
+                        // 결정 300·304: 상태 이상 크기(와 메타 에너지)는 보조 배율·치명타를 곱한 완화 전 피해로 낸다.
+                        const double nativeAilmentRaw = magDmg;
                         std::optional<Core::DamagePacket> convertedHit;
                         bool bypassEs = false;
                         if (snap && snap->poe2Passives) {
@@ -961,8 +1236,15 @@ namespace SkyrimPoE::Runtime
                         if (hitRes.absorbedByEs > 0.0 && g_killTracker) {
                             g_killTracker->ConfirmDamageContribution(targetId, hitRes.absorbedByEs);
                         }
-                        QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
-                            magDmg, nativeIsCrit, snap.get(), hitRes, generation);
+                        if (boundNativeDirect) {
+                            // 결정 300: 연결된 원본 주문의 직격은 원소 상태 이상을 건다(지속 피해·집중 틱 제외[잠정]).
+                            // 메타 에너지: 스킬 칸 연결의 직격만 치명타·상태 이상 에너지를 만든다(메타 발동분은 깊이 1 차단).
+                            QueueBoundNativeHit(nativeHitGroup, actor, nativeAilmentRaw, monDmgType,
+                                convertedHit ? &*convertedHit : nullptr, nativeIsCrit, snap.get(), hitRes, generation, !metaFired);
+                        } else {
+                            QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
+                                magDmg, nativeIsCrit, snap.get(), hitRes, generation);
+                        }
                         return -static_cast<float>(std::max(0.0, hitRes.remainingHealthDamage));
                     }
                 } else if (!recoversOnExpiry && MapDeviceRuntime::IsActiveArena4Boss(actor->GetFormID())) {
@@ -1539,6 +1821,22 @@ namespace SkyrimPoE::Runtime
             magicCallInstalled, Addresses::kAeMagicDirectCalls.size(),
             static_cast<unsigned>(characterHealthInstalled) + static_cast<unsigned>(playerHealthInstalled));
         return true;
+    }
+
+    void CombatHooks::SetTestArmourInjection(double armour) noexcept
+    {
+        g_testArmourInjection.store(std::isfinite(armour) ? armour : 0.0, std::memory_order_relaxed);
+    }
+
+    void CombatHooks::SetTestCritOverride(int overrideValue) noexcept
+    {
+        g_testCritOverride.store(overrideValue == 0 || overrideValue == 1 ? overrideValue : -1, std::memory_order_relaxed);
+    }
+
+    int CombatHooks::GetTestCritOverride() noexcept
+    {
+        const int forced = g_testCritOverride.load(std::memory_order_relaxed);
+        return forced >= 0 && SaveLoad::WorldGemGeneration() == 1 && SaveLoad::IsTestSessionOpen() ? forced : -1;
     }
 
     bool CombatHooks::AreAllHooksInstalled() noexcept

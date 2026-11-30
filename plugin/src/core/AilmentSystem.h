@@ -161,6 +161,8 @@ namespace SkyrimPoE::Core
         bool appliedElectrocute = false;
         bool appliedHeavyStun = false;
         bool appliedPin = false;
+        // 결정 304: 점화를 걸었으면 그 점화가 줄 총 피해(PoE, 초당 피해 × 지속 시간). 원소 상태 이상 시 시전 에너지에 쓴다.
+        double igniteTotalPoe = 0.0;
     };
 
     struct AilmentTickDamage

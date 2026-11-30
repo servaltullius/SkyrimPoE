@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
@@ -386,7 +387,11 @@ namespace SkyrimPoE::Runtime
         // DoDamage can emit TESDeathEvent synchronously. The listener reads the
         // result in its queued work, after this confirmed hit has been recorded.
         (void)AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, hit.isCrit, AilmentRuntime::HitKind::Spell,
-            hit.igniteChancePct, hit.starforgeShock);
+            hit.igniteChancePct, hit.starforgeShock, true);
+        if (hit.isCrit) {
+            // P4b-3: 세대 1 주문의 치명타는 치명타 시 시전 에너지를 만든다(MetaRuntime은 세대 1에서만 처리).
+            MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
+        }
         return true;
     }
 

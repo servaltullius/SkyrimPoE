@@ -24,6 +24,19 @@ namespace SkyrimPoE::Core
         std::uint32_t localFormId = 0;
     };
 
+    // 원본 주문의 전달 방식(스카이림 SpellItem::data.delivery와 같은 순서)
+    enum class NativeDelivery : std::uint8_t { Self, Touch, Aimed, TargetActor, TargetLocation, Unknown };
+    // 주 효과 투사체의 종류(BGSProjectileData::Type)
+    enum class NativeProjectileKind : std::uint8_t { None, Missile, Lobber, Beam, Flame, Cone, Barrier, Arrow };
+
+    // 메타 젬이 이 원본 주문을 발동할 수단(P4b-3 F1·결정 305)
+    enum class NativeMetaDelivery : std::uint8_t
+    {
+        AimedProjectile,  // 조준 Missile·Beam: 복제 발사(Projectile::Launch + power)
+        SelfCast,         // 자기 대상(자기 중심 폭발·위험 지대·강화·치유): 즉시 시전 + 효과 값
+        Unverified,       // 지면 대상·대상 지정·접촉·망토 등 게임으로 확인하지 못한 갈래(결정 305로 확인 전까지 막음)
+    };
+
     struct NativeSpellDescriptor
     {
         std::string bindingId;      // "spell:Skyrim.esm|01C789"
@@ -38,7 +51,14 @@ namespace SkyrimPoE::Core
         bool isLightning = false;
         double baseChargeTime = 0.5;
         double baseCost = 0.0;
+        NativeDelivery delivery = NativeDelivery::Unknown;
+        NativeProjectileKind projectileKind = NativeProjectileKind::None;
+        bool hasCloak = false;   // 효과 원형 Cloak(피해는 연결 주문이 줌)
+        bool hasHazard = false;  // 효과 원형 SpawnHazard(피해는 위험 지대의 주문이 줌)
     };
+
+    // 메타 젬에 담긴 원본 주문의 발동 수단을 고른다. 집중 주문 거름은 Triggerable(InferNativeSpellSkillTypes)이 맡는다.
+    [[nodiscard]] NativeMetaDelivery ClassifyNativeMetaDelivery(const NativeSpellDescriptor& desc) noexcept;
 
     struct NativeSupportEvalRow
     {

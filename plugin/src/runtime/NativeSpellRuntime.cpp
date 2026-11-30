@@ -40,6 +40,8 @@ namespace SkyrimPoE::Runtime
 
         std::mutex g_nativeMutex;
         std::unordered_map<const RE::MagicItem*, BoundNativeSpellEntry> g_boundBySpell;
+        // 파생 주문(망토의 연결 주문, 위험 지대의 주문) → 원래 연결 주문(P4b-3 F7)
+        std::unordered_map<const RE::MagicItem*, const RE::MagicItem*> g_derivedToOriginal;
         std::array<std::optional<BoundNativeSpellEntry>, Core::kSkillSlotCount> g_boundBySlot;
         std::unordered_map<std::uint8_t, Core::Gen1SealState> g_nativeSeals;
         std::vector<PendingNativeRepeat> g_pendingRepeats;
@@ -127,11 +129,25 @@ namespace SkyrimPoE::Runtime
             desc.baseChargeTime = spell->data.chargeTime;  // 폼은 바꾸지 않는다(빠른 시전은 ScaleChargeDelta)
             desc.baseCost = static_cast<double>(spell->data.costOverride);
 
+            switch (spell->data.delivery) {
+            case RE::MagicSystem::Delivery::kSelf: desc.delivery = Core::NativeDelivery::Self; break;
+            case RE::MagicSystem::Delivery::kTouch: desc.delivery = Core::NativeDelivery::Touch; break;
+            case RE::MagicSystem::Delivery::kAimed: desc.delivery = Core::NativeDelivery::Aimed; break;
+            case RE::MagicSystem::Delivery::kTargetActor: desc.delivery = Core::NativeDelivery::TargetActor; break;
+            case RE::MagicSystem::Delivery::kTargetLocation: desc.delivery = Core::NativeDelivery::TargetLocation; break;
+            default: desc.delivery = Core::NativeDelivery::Unknown; break;
+            }
+
             for (const auto* eff : spell->effects) {
                 if (!eff || !eff->baseEffect) continue;
                 const auto* mgef = eff->baseEffect;
                 if (mgef->IsDetrimental()) {
                     desc.hasDamage = true;
+                }
+                if (mgef->GetArchetype() == RE::EffectSetting::Archetype::kCloak) {
+                    desc.hasCloak = true;
+                } else if (mgef->GetArchetype() == RE::EffectSetting::Archetype::kSpawnHazard) {
+                    desc.hasHazard = true;
                 }
                 if (eff->effectItem.area > 0) {
                     desc.isArea = true;
@@ -155,12 +171,46 @@ namespace SkyrimPoE::Runtime
             // 주 효과(GetAVEffect)의 projectileBase가 kMissile일 때만 투사체 주문으로 분류한다.
             if (const auto* avEff = spell->GetAVEffect()) {
                 if (const auto* proj = avEff->data.projectileBase) {
-                    if (proj->data.types.any(RE::BGSProjectileData::Type::kMissile)) {
+                    using PT = RE::BGSProjectileData::Type;
+                    const auto types = proj->data.types;
+                    if (types.any(PT::kMissile)) {
                         desc.isProjectile = true;
+                        desc.projectileKind = Core::NativeProjectileKind::Missile;
+                    } else if (types.any(PT::kGrenade)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Lobber;
+                    } else if (types.any(PT::kBeam)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Beam;
+                    } else if (types.any(PT::kFlamethrower)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Flame;
+                    } else if (types.any(PT::kCone)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Cone;
+                    } else if (types.any(PT::kBarrier)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Barrier;
+                    } else if (types.any(PT::kArrow)) {
+                        desc.projectileKind = Core::NativeProjectileKind::Arrow;
                     }
                 }
             }
             return desc;
+        }
+
+        // 원래 주문이 효과로 거는 파생 주문을 모은다. 망토는 효과의 연결 폼, 위험 지대는 HAZD의 주문이다(houseCARL로 확인).
+        void CollectDerivedSpells(const RE::SpellItem* spell, std::vector<const RE::MagicItem*>& out)
+        {
+            if (!spell) return;
+            for (const auto* eff : spell->effects) {
+                const auto* mgef = eff ? eff->baseEffect : nullptr;
+                if (!mgef || !mgef->data.associatedForm) continue;
+                if (mgef->GetArchetype() == RE::EffectSetting::Archetype::kCloak) {
+                    if (const auto* derived = mgef->data.associatedForm->As<RE::MagicItem>()) {
+                        out.push_back(derived);
+                    }
+                } else if (mgef->GetArchetype() == RE::EffectSetting::Archetype::kSpawnHazard) {
+                    if (const auto* hazard = mgef->data.associatedForm->As<RE::BGSHazard>(); hazard && hazard->data.spell) {
+                        out.push_back(hazard->data.spell);
+                    }
+                }
+            }
         }
 
         RE::SpellItem* ResolveSpellFromBindingId(std::string_view bindingId)
@@ -293,6 +343,23 @@ namespace SkyrimPoE::Runtime
         return desc.bindingId.empty() ? std::nullopt : std::optional{ std::move(desc) };
     }
 
+    RE::SpellItem* NativeSpellRuntime::ResolveBindingSpell(std::string_view bindingId)
+    {
+        return ResolveSpellFromBindingId(bindingId);
+    }
+
+    Core::NativeSpellDescriptor NativeSpellRuntime::DescribeSpell(RE::SpellItem* spell)
+    {
+        return BuildDescriptor(spell);
+    }
+
+    std::vector<const RE::MagicItem*> NativeSpellRuntime::DerivedSpellsOf(const RE::SpellItem* spell)
+    {
+        std::vector<const RE::MagicItem*> out;
+        CollectDerivedSpells(spell, out);
+        return out;
+    }
+
     bool NativeSpellRuntime::CanPlayerBindNativeSpell(RE::PlayerCharacter* player, std::string_view bindingId)
     {
         if (!player) return false;
@@ -336,8 +403,22 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        std::unordered_map<const RE::MagicItem*, const RE::MagicItem*> nextDerived;
+        std::vector<const RE::MagicItem*> derived;
+        for (const auto& [spellPtr, entry] : nextBySpell) {
+            derived.clear();
+            CollectDerivedSpells(entry.spell, derived);
+            for (const auto* d : derived) {
+                // 파생 주문이 따로 스킬 칸에 연결돼 있으면 그 연결이 먼저다.
+                if (d && !nextBySpell.contains(d)) {
+                    nextDerived.emplace(d, spellPtr);
+                }
+            }
+        }
+
         std::scoped_lock lk(g_nativeMutex);
         g_boundBySpell = std::move(nextBySpell);
+        g_derivedToOriginal = std::move(nextDerived);
         g_boundBySlot = std::move(nextBySlot);
     }
 
@@ -347,6 +428,21 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lk(g_nativeMutex);
         const auto it = g_boundBySpell.find(spell);
         return (it != g_boundBySpell.end()) ? std::optional{ it->second } : std::nullopt;
+    }
+
+    std::optional<BoundNativeSpellEntry> NativeSpellRuntime::FindBoundSpellForDamage(const RE::MagicItem* spell)
+    {
+        if (!spell) return std::nullopt;
+        std::scoped_lock lk(g_nativeMutex);
+        if (const auto it = g_boundBySpell.find(spell); it != g_boundBySpell.end()) {
+            return it->second;
+        }
+        if (const auto d = g_derivedToOriginal.find(spell); d != g_derivedToOriginal.end()) {
+            if (const auto it = g_boundBySpell.find(d->second); it != g_boundBySpell.end()) {
+                return it->second;
+            }
+        }
+        return std::nullopt;
     }
 
     std::optional<BoundNativeSpellEntry> NativeSpellRuntime::FindBoundSlot(std::uint8_t slotIndex)
@@ -540,6 +636,7 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lk(g_nativeMutex);
         g_boundBySpell.clear();
+        g_derivedToOriginal.clear();
         for (auto& slot : g_boundBySlot) {
             slot.reset();
         }

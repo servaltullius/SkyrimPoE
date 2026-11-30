@@ -24,6 +24,7 @@
 #include "core/PassiveTree.h"
 #include "core/TestSessionGate.h"
 
+#include <atomic>
 #include <REX/W32/KERNEL32.h>
 
 #include <cstring>
@@ -57,6 +58,7 @@ namespace SkyrimPoE::Runtime
         std::optional<Core::SaveGeneration> g_worldGeneration;
         std::atomic<std::uint32_t> g_worldGemGeneration{ 0 };
         Core::TestSessionGate g_testSession;
+        std::atomic<bool> g_testSessionOpen{ false };  // g_testSession의 열림 상태 거울(잠금 없이 읽음)
 
         std::uint32_t PackageGemGeneration()
         {
@@ -1230,6 +1232,7 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_cosaveMutex);
         g_testSession.Begin(std::move(allowedSaveSlot), allowPreserveSave);
+        g_testSessionOpen.store(true, std::memory_order_release);
     }
 
     bool SaveLoad::SetTestSessionAllowedSlot(std::string allowedSaveSlot)
@@ -1251,11 +1254,17 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_cosaveMutex);
         g_testSession.LockForQuit(aborted);
+        g_testSessionOpen.store(false, std::memory_order_release);
         if (aborted) {
             g_migration.Reset();
             g_pendingLoadGeneration.reset();
             ModState::Set(ModMode::Preserve, "시험 세션이 중단되어 보존 모드를 유지합니다.");
         }
+    }
+
+    bool SaveLoad::IsTestSessionOpen() noexcept
+    {
+        return g_testSessionOpen.load(std::memory_order_acquire);
     }
 
     std::optional<MigrationCandidateSnapshot> SaveLoad::GetMigrationCandidate(RE::PlayerCharacter* player)
