@@ -19,6 +19,7 @@
 #include <mutex>
 #include <numbers>
 #include <random>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -214,6 +215,10 @@ namespace SkyrimPoE::Runtime
         // 시험 표적이 지정된 동안만 남기는 세대 1 진단 로그의 남은 줄 수(SetHitTargetForTest가 채움)
         std::uint32_t g_gen1TraceBudget = 0;
         constexpr std::uint32_t kGen1TraceLinesPerTest = 400;
+        // 자동 시험 전용 AddImpact 탐침(P4b-3 F1). AddImpact가 주 스레드가 아닐 수 있어 잠금으로 보호한다.
+        std::atomic<RE::FormID> g_impactProbeTarget{ 0 };
+        std::mutex g_impactProbeMutex;
+        ProjectileRuntime::ImpactProbeResult g_impactProbe;
         bool g_hookInstalled = false;
 
         std::mt19937_64& ProjRng()
@@ -1939,7 +1944,23 @@ namespace SkyrimPoE::Runtime
                 std::uint32_t arg7)
             {
                 const auto generation = g_queue ? g_queue->CurrentGeneration() : 0;
+                if (const auto probeTarget = g_impactProbeTarget.load(std::memory_order_acquire);
+                    probeTarget != 0 && hitRef && hitRef->GetFormID() == probeTarget) {
+                    std::scoped_lock lk(g_impactProbeMutex);
+                    if (g_impactProbe.count == 0) {
+                        g_impactProbe.firstAt = std::chrono::steady_clock::now();
+                        g_impactProbe.firstThread = std::hash<std::thread::id>{}(std::this_thread::get_id());
+                    }
+                    ++g_impactProbe.count;
+                }
                 auto* result = original(self, hitRef, location, velocity, collidable, arg6, arg7);
+                if (const auto probeTarget = g_impactProbeTarget.load(std::memory_order_acquire);
+                    probeTarget != 0 && hitRef && hitRef->GetFormID() == probeTarget) {
+                    std::scoped_lock lk(g_impactProbeMutex);
+                    if (!g_impactProbe.firstReturnAt) {
+                        g_impactProbe.firstReturnAt = std::chrono::steady_clock::now();
+                    }
+                }
                 if (!self || !g_queue || MapDeviceRuntime::IsUninstallCleanupActive()) {
                     return result;
                 }
@@ -2951,6 +2972,19 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         return LaunchSingleNativeSpellMissile(spell, origin, dir, player, 0, 0.0, false, 0, 0, {}, {}, {}, nullptr, power);
+    }
+
+    void ProjectileRuntime::SetImpactProbeTargetForTest(RE::FormID actorId)
+    {
+        std::scoped_lock lk(g_impactProbeMutex);
+        g_impactProbe = {};
+        g_impactProbeTarget.store(actorId, std::memory_order_release);
+    }
+
+    ProjectileRuntime::ImpactProbeResult ProjectileRuntime::GetImpactProbeForTest()
+    {
+        std::scoped_lock lk(g_impactProbeMutex);
+        return g_impactProbe;
     }
 
     void ProjectileRuntime::SetHitTargetForTest(RE::FormID actorId)

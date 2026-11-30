@@ -55,6 +55,11 @@ namespace SkyrimPoE::Runtime
             bool dualCast,
             RE::MagicSystem::CannotCastReason* reason);
 
+        // 자동 시험 전용(P4b-3 F1): 지정한 주문으로 OnNativeSpellCast(SpellCast 훅의 원본 주문 경로)가 불린 횟수.
+        // 0을 주면 끈다. 부를 때마다 센 값을 비운다.
+        static void SetSpellCastProbeForTest(RE::FormID spellId);
+        [[nodiscard]] static std::uint32_t GetSpellCastProbeCountForTest();
+
         static void OnNativeSpellCast(
             RE::MagicCaster* caster,
             RE::MagicItem* spell,

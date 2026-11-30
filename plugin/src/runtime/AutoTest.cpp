@@ -61,6 +61,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <thread>
 #include <utility>
 
 // 걷기 탐침이 게임 창이 앞에 있는지 보려고 쓴다. CommonLib의 REX 선언 방식을 따른다(Windows 헤더를 넣지 않음).
@@ -1023,6 +1024,12 @@ namespace SkyrimPoE::Runtime
                 std::vector<std::vector<CombatHooks::MagicProbeResult>> results;  // 경우 × 표적
                 std::vector<double> expected;
                 std::vector<std::string> notes;
+                // P4b-3 F1(비투사체 발동 수단) 관찰: 발사 직전 값
+                std::vector<float> hpBefore;  // 표적마다
+                float magickaBefore = 0.0f;
+                std::size_t fireThread = 0;
+                Clock::time_point firedAt{};
+                double settleSec = 0.0;  // 앞 경우가 정한, 다음 경우 전 대기 시간
             } nativeProbe;
         };
         SpellsTestState g_spells;
@@ -5390,6 +5397,8 @@ namespace SkyrimPoE::Runtime
             }
             g_spells.regenDelta = 0.0f;
             CombatHooks::SetMagicProbeTargetsForTest({});
+            ProjectileRuntime::SetImpactProbeTargetForTest(0);  // P4b-3 F1 관찰 탐침도 끈다
+            NativeSpellRuntime::SetSpellCastProbeForTest(0);
             if (auto* player = RE::PlayerCharacter::GetSingleton()) {
                 ReleaseNativeProbeBinding(player);  // 시험이 도중에 끝나도 원본 주문 칸과 더한 주문을 되돌린다
             }
@@ -6864,8 +6873,16 @@ namespace SkyrimPoE::Runtime
         // NVP: 원본 주문 투사체의 power가 엔진 피해에 곱해지는지(구현이 기대는 엔진 동작).
         // NVR: 원본 주문(화염 화살)을 빈 칸에 연결하고 보조를 꽂아, 갈래·관통한 뒤·촉발 반복 투사체가 받은 엔진 피해 비율을 잰다.
         // CombatHooks 탐침이 모드 보정(보조 피해 배율·치명타·PoE 방어) 전의 엔진 값을 표적마다 모은다.
-        enum class NativeProbeMode { Clone, BoundVolley };
-        enum class NativeProbeLayout { Single, Line, Fork };
+        // P4b-3 F1(계획 12.3): 메타 젬이 비투사체 원본 주문을 발동할 수단을 고르려고, 투사체 종류별 대표 주문을
+        //   CastInstant  플레이어 즉시 시전자의 CastSpellImmediate(대상 = 표적)
+        //   CastSelf     플레이어 즉시 시전자의 CastSpellImmediate(대상 = 플레이어, 자기 대상 주문)
+        //   Clone        Projectile::Launch(결정 297 복제 발사, Beam·Lobber에도 되는지)
+        // 로 쏘고, 효과 1.0과 0.5의 엔진 피해, 표적 체력 감소, 매지카 감소, SpellCast 훅 통과 횟수, 피해를 준 효과의 주문 폼,
+        // AddImpact와 피해 처리의 순서·스레드를 관찰 로그(OBSERVE F1)로 남긴다. 점검으로 세지 않는다.
+        // 2026-11-30 두 번 실행 뒤 뺀 것: 불꽃의 룬(AI를 끈 표적이 다가오지 않아 네 방식 모두 터지지 않음, 판정 못 함),
+        // 오른손 즉시 시전(1차는 안 나가고 2차는 맞음, 즉시 시전자와 같은 결과라 정보가 없음).
+        enum class NativeProbeMode { Clone, BoundVolley, CastInstant, CastSelf };
+        enum class NativeProbeLayout { Single, Line, Fork, Near };
         struct NativeProbeCase
         {
             std::string_view label;
@@ -6874,9 +6891,15 @@ namespace SkyrimPoE::Runtime
             float scale = 1.0f;
             std::string_view support;
             NativeProbeLayout layout = NativeProbeLayout::Single;
+            bool observeOnly = false;     // F1 관찰(점검 아님)
+            double settleAfterSec = 0.0;  // 다음 경우 전에 기다릴 시간(위험 지대가 사라지게)
         };
         constexpr std::uint32_t kVanillaFirebolt = 0x012FD0;  // MAG_Firebolt(직격)
         constexpr std::uint32_t kVanillaFireball = 0x01C789;  // MAG_Fireball(충돌 폭발)
+        constexpr std::uint32_t kVanillaLightningBolt = 0x02DD29;  // 번개 화살(Beam 투사체)
+        constexpr std::uint32_t kVanillaFireStorm = 0x07A82B;      // 화염 폭풍(자기 중심 폭발, 투사체 없음)
+        constexpr std::uint32_t kVanillaFlameCloak = 0x03AE9F;     // 불꽃 망토(자기 망토)
+        constexpr std::uint32_t kVanillaBlizzard = 0x07E8E4;       // 눈보라(자기 중심 위험 지대, Cone 투사체)
         constexpr std::array kNativeProbeCases{
             NativeProbeCase{ "화염 화살 복제 발사 power 1.0", kVanillaFirebolt, NativeProbeMode::Clone, 1.0f },
             NativeProbeCase{ "화염 화살 복제 발사 power 0.5", kVanillaFirebolt, NativeProbeMode::Clone, 0.5f },
@@ -6888,7 +6911,23 @@ namespace SkyrimPoE::Runtime
                 NativeProbeLayout::Line },
             NativeProbeCase{ "연결한 화염 화살 + 촉발", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f, "sup.Unleash",
                 NativeProbeLayout::Single },
+            // ---- P4b-3 F1 관찰(인덱스 7부터, JudgeNativeProbes는 0~6만 판정) ----
+            NativeProbeCase{ "F1 화염 화살 즉시 시전 1.0", kVanillaFirebolt, NativeProbeMode::CastInstant, 1.0f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 화염 화살 즉시 시전 0.5", kVanillaFirebolt, NativeProbeMode::CastInstant, 0.5f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 번개 화살 즉시 시전 1.0", kVanillaLightningBolt, NativeProbeMode::CastInstant, 1.0f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 번개 화살 즉시 시전 0.5", kVanillaLightningBolt, NativeProbeMode::CastInstant, 0.5f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 번개 화살 복제 발사 1.0", kVanillaLightningBolt, NativeProbeMode::Clone, 1.0f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 번개 화살 복제 발사 0.5", kVanillaLightningBolt, NativeProbeMode::Clone, 0.5f, {}, NativeProbeLayout::Single, true },
+            NativeProbeCase{ "F1 화염 폭풍 자기 시전 1.0", kVanillaFireStorm, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true },
+            NativeProbeCase{ "F1 화염 폭풍 자기 시전 0.5", kVanillaFireStorm, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true },
+            NativeProbeCase{ "F1 불꽃 망토 자기 시전 1.0", kVanillaFlameCloak, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true },
+            NativeProbeCase{ "F1 불꽃 망토 자기 시전 0.5", kVanillaFlameCloak, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true },
+            NativeProbeCase{ "F1 눈보라 자기 시전 1.0", kVanillaBlizzard, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true, 20.0 },
+            NativeProbeCase{ "F1 눈보라 자기 시전 0.5", kVanillaBlizzard, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true, 20.0 },
         };
+        constexpr std::size_t kNativeJudgedCases = 7;  // JudgeNativeProbes가 판정하는 앞쪽 경우 수(뒤는 F1 관찰)
+        static_assert(kNativeProbeCases.size() > kNativeJudgedCases && !kNativeProbeCases[kNativeJudgedCases - 1].observeOnly &&
+                      kNativeProbeCases[kNativeJudgedCases].observeOnly);
         enum NativeProbePhase : int {
             kProbeClear = 0, kProbeSocket, kProbeSpawn, kProbeLoad, kProbeSeals, kProbeFire, kProbeObserve
         };
@@ -7023,6 +7062,39 @@ namespace SkyrimPoE::Runtime
             np.addedSpells.clear();
         }
 
+        // P4b-3 F1 관찰 한 줄(점검 아님). 발사 직전 값(np.hpBefore 등)과 지금 값을 비교한다.
+        std::string DescribeF1Observation(RE::PlayerCharacter* player, const std::vector<CombatHooks::MagicProbeResult>& results)
+        {
+            const auto& np = g_spells.nativeProbe;
+            const auto& c = kNativeProbeCases[np.index];
+            const auto ms = [&](const std::optional<std::chrono::steady_clock::time_point>& at) {
+                return at ? std::format("{:.0f}ms", std::chrono::duration<double, std::milli>(*at - np.firedAt).count())
+                          : std::string("없음");
+            };
+            std::vector<std::string> per;
+            for (std::size_t k = 0; k < np.targets.size() && k < results.size(); ++k) {
+                const auto a = np.targets[k].get();
+                const float hpNow = a ? a->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+                const float hpLost = k < np.hpBefore.size() ? np.hpBefore[k] - hpNow : 0.0f;
+                std::vector<std::string> forms;
+                for (const auto id : results[k].spells) {
+                    const auto* form = RE::TESForm::LookupByID(id);
+                    const char* edid = form ? form->GetFormEditorID() : nullptr;
+                    forms.push_back(edid && *edid ? std::format("{:08X}({})", id, edid) : std::format("{:08X}", id));
+                }
+                per.push_back(std::format("#{} 엔진 피해 합 {:.3f}·{}회·체력 감소 {:.2f}·효과 주문 [{}]·첫 피해 {}·피해 스레드 {}",
+                    k + 1, results[k].rawSum, results[k].hits, hpLost, JoinStrings(forms, ", "), ms(results[k].firstHitAt),
+                    results[k].hits == 0 ? "없음" : (results[k].firstHitThread == np.fireThread ? "주 갱신" : "다른 스레드")));
+            }
+            const auto impact = ProjectileRuntime::GetImpactProbeForTest();
+            const float magickaNow = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+            return std::format("OBSERVE F1 {}: 효과 {:.2f}, 주문 {:06X}, 매지카 {:.1f} -> {:.1f}(감소 {:.1f}), SpellCast 훅 {}회, "
+                               "AddImpact {}회(진입 {}, 끝 {}, 스레드 {}), 표적 {}",
+                c.label, c.scale, c.localId, np.magickaBefore, magickaNow, np.magickaBefore - magickaNow,
+                NativeSpellRuntime::GetSpellCastProbeCountForTest(), impact.count, ms(impact.firstAt), ms(impact.firstReturnAt),
+                impact.count == 0 ? "없음" : (impact.firstThread == np.fireThread ? "주 갱신" : "다른 스레드"), JoinStrings(per, " / "));
+        }
+
         // true를 돌려주면 탐침이 모두 끝난 것이다.
         bool PumpNativeProbes(RE::PlayerCharacter* player, bool ready, bool dialogue)
         {
@@ -7055,7 +7127,19 @@ namespace SkyrimPoE::Runtime
             const auto finishCase = [&](std::string note) {
                 CombatHooks::SetMagicProbeTargetsForTest({});
                 ProjectileRuntime::SetHitTargetForTest(0);
+                ProjectileRuntime::SetImpactProbeTargetForTest(0);
+                NativeSpellRuntime::SetSpellCastProbeForTest(0);
                 const auto& c = kNativeProbeCases[np.index];
+                if (c.mode == NativeProbeMode::CastSelf) {
+                    // 망토·위험 지대 같은 자기 효과를 풀어 다음 경우의 표적에 닿지 않게 한다.
+                    auto* dataHandler = RE::TESDataHandler::GetSingleton();
+                    auto* selfSpell = dataHandler ? dataHandler->LookupForm<RE::SpellItem>(c.localId, "Skyrim.esm") : nullptr;
+                    if (auto* magicTarget = player->AsMagicTarget(); selfSpell && magicTarget) {
+                        auto self = player->GetHandle();
+                        magicTarget->DispelEffect(selfSpell, self);
+                    }
+                }
+                np.settleSec = c.settleAfterSec;
                 if (!note.empty()) {
                     np.notes[np.index] = std::move(note);
                     LogWarn(std::format("Spells 탐침 {}: {}.", c.label, np.notes[np.index]));
@@ -7085,6 +7169,9 @@ namespace SkyrimPoE::Runtime
             auto* spell = handler ? handler->LookupForm<RE::SpellItem>(c.localId, "Skyrim.esm") : nullptr;
             switch (np.phase) {
             case kProbeClear:
+                if (elapsed < np.settleSec) {
+                    return false;
+                }
                 DespawnSpellsTargets();
                 std::erase_if(g_spells.retiredTargets, SpellsRetiredTargetGone);
                 if (!g_spells.retiredTargets.empty() && elapsed < 5.0) {
@@ -7151,6 +7238,7 @@ namespace SkyrimPoE::Runtime
                 std::vector<std::pair<float, float>> spots;
                 switch (c.layout) {
                 case NativeProbeLayout::Single: spots = { { 400.0f, 0.0f } }; break;
+                case NativeProbeLayout::Near: spots = { { 150.0f, 0.0f } }; break;  // 망토·자기 중심 폭발 반경 안
                 case NativeProbeLayout::Line: spots = { { 300.0f, 0.0f }, { 520.0f, 0.0f } }; break;
                 case NativeProbeLayout::Fork: {
                     // 첫 표적(400 앞)에서 갈래가 ±60°로 나가므로, 그 방향 260 자리에 둘을 둔다.
@@ -7258,7 +7346,28 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                 }
-                if (c.mode == NativeProbeMode::Clone) {
+                if (c.observeOnly) {
+                    np.hpBefore.clear();
+                    for (const auto& handle : np.targets) {
+                        const auto a = handle.get();
+                        np.hpBefore.push_back(a ? a->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f);
+                    }
+                    np.magickaBefore = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+                    np.fireThread = std::hash<std::thread::id>{}(std::this_thread::get_id());
+                    np.firedAt = Clock::now();
+                    NativeSpellRuntime::SetSpellCastProbeForTest(spell->GetFormID());
+                    ProjectileRuntime::SetImpactProbeTargetForTest(t->GetFormID());
+                }
+                if (c.mode == NativeProbeMode::CastInstant || c.mode == NativeProbeMode::CastSelf) {
+                    auto* castWith = player->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
+                    if (!castWith) {
+                        finishCase("시전자가 없음");
+                        return false;
+                    }
+                    RE::TESObjectREFR* castTarget = c.mode == NativeProbeMode::CastSelf ? static_cast<RE::TESObjectREFR*>(player)
+                                                                                       : static_cast<RE::TESObjectREFR*>(t.get());
+                    castWith->CastSpellImmediate(spell, false, castTarget, c.scale, false, 0.0f, player);
+                } else if (c.mode == NativeProbeMode::Clone) {
                     if (!ProjectileRuntime::LaunchNativeSpellForTest(spell, origin, dir, c.scale)) {
                         finishCase("발사 실패");
                         return false;
@@ -7290,6 +7399,9 @@ namespace SkyrimPoE::Runtime
                     out.push_back(a ? CombatHooks::GetMagicProbeForTest(a->GetFormID()) : CombatHooks::MagicProbeResult{});
                 }
                 LogInfo(std::format("Spells 탐침 {}.", DescribeNativeProbeCase(np.index)));
+                if (kNativeProbeCases[np.index].observeOnly) {
+                    LogInfo(DescribeF1Observation(player, out));
+                }
                 finishCase({});
                 return false;
             }

@@ -13,6 +13,7 @@
 #include "runtime/SkillExecution.h"
 
 #include <random>
+#include <thread>
 
 namespace SkyrimPoE::Runtime
 {
@@ -108,10 +109,17 @@ namespace SkyrimPoE::Runtime
             if (r.hits == 0) {
                 r.firstRaw = raw;
                 r.firstHitAt = std::chrono::steady_clock::now();
+                r.firstHitThread = std::hash<std::thread::id>{}(std::this_thread::get_id());
             }
             ++r.hits;
             r.rawSum += raw;
             r.lastSpell = spell ? spell->GetFormID() : 0;
+            if (r.lastSpell != 0 && r.spells.size() < 8 && std::ranges::find(r.spells, r.lastSpell) == r.spells.end()) {
+                try {
+                    r.spells.push_back(r.lastSpell);
+                } catch (...) {
+                }
+            }
             if (r.rawHits.size() < 256) {
                 try {
                     r.rawHits.push_back(raw);
