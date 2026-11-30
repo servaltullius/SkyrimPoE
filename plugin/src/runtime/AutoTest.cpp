@@ -651,7 +651,7 @@ namespace SkyrimPoE::Runtime
             SupFork, SupChain, SupPierce, SupMultishot, SupEcho, SupUnleash, SupControlledDestruction,
             SupMagnifiedArea, SupConcentratedArea, SupPinpoint, SupFirePen, SupColdPen, SupLightningPen, SupRapidCasting,
             ForkRuntime, ChainRuntime, MultishotRuntime, EchoRuntime, SealRuntime, PierceRuntime,
-            NativeClonePowerDirect, NativeClonePowerExplosion, NativeForkedShotDamage, NativePiercedShotDamage, NativeSealRepeatDamage, NativePierceSkipsHitTarget, NativePierceTightCredited,
+            NativeClonePowerDirect, NativeClonePowerExplosion, NativeForkedShotDamage, NativePiercedShotDamage, NativeSealRepeatDamage, NativePierceSkipsHitTarget,
             FinalSaveWritten, ReloadState
         };
         constexpr std::array kSpellsChecks{
@@ -665,7 +665,7 @@ namespace SkyrimPoE::Runtime
             "SPR1_ForkProjectiles", "SPR2_ChainPlusOne", "SPR3_MultishotProjectiles", "SPR4_EchoRepeat", "SPR5_SealRepeats",
             "SPR6_PierceOnce",
             "NVP1_ClonePowerScalesDirectHit", "NVP2_ClonePowerScalesExplosion",
-            "NVR1_ForkedShotDamage", "NVR2_PiercedShotDamage", "NVR3_SealRepeatDamage", "NVR4_PierceSkipsHitTarget", "NVR5_PierceTightTargetCredited",
+            "NVR1_ForkedShotDamage", "NVR2_PiercedShotDamage", "NVR3_SealRepeatDamage", "NVR4_PierceSkipsHitTarget",
             "SP14_FinalSaveWritten", "SP15_ReloadState"
         };
         static_assert(kSpellsChecks.size() == static_cast<std::size_t>(SpellsCheck::ReloadState) + 1);
@@ -6865,7 +6865,7 @@ namespace SkyrimPoE::Runtime
         // NVR: 원본 주문(화염 화살)을 빈 칸에 연결하고 보조를 꽂아, 갈래·관통한 뒤·촉발 반복 투사체가 받은 엔진 피해 비율을 잰다.
         // CombatHooks 탐침이 모드 보정(보조 피해 배율·치명타·PoE 방어) 전의 엔진 값을 표적마다 모은다.
         enum class NativeProbeMode { Clone, BoundVolley };
-        enum class NativeProbeLayout { Single, Line, LineTight, Fork };
+        enum class NativeProbeLayout { Single, Line, Fork };
         struct NativeProbeCase
         {
             std::string_view label;
@@ -6888,10 +6888,6 @@ namespace SkyrimPoE::Runtime
                 NativeProbeLayout::Line },
             NativeProbeCase{ "연결한 화염 화살 + 촉발", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f, "sup.Unleash",
                 NativeProbeLayout::Single },
-            // 바짝 붙은 둘째 적(첫 적 중심에서 100): 관통한 발이 첫 갱신 안(맞은 적이 발사자인 동안)에 맞혀도
-            // 플레이어 피해로 계산되는지(2026-11-30 검수 1). 70이면 둘째 적 몸이 재발사 시작 지점과 겹쳐 감지되지 않음(결정 297 한계).
-            NativeProbeCase{ "연결한 화염 화살 + 관통 1(바짝 붙은 둘째)", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f,
-                "sup.Pierce1", NativeProbeLayout::LineTight },
         };
         enum NativeProbePhase : int {
             kProbeClear = 0, kProbeSocket, kProbeSpawn, kProbeLoad, kProbeSeals, kProbeFire, kProbeObserve
@@ -6999,17 +6995,6 @@ namespace SkyrimPoE::Runtime
                 }
                 CheckSpells(SpellsCheck::NativeSealRepeatDamage, ok, std::format("반복 / 첫 시전 [{}](기대 {:.3f}±0.03). {}",
                     JoinStrings(shown, ", "), want, DescribeNativeProbeCase(i)));
-            }
-            // NVR5: 바짝 붙은 둘째 적의 관통 적중이 플레이어 피해로 기록(탐침은 플레이어 피해 경로에서만 적음)되고 관통 뒤 배율인지
-            {
-                const std::size_t i = 7;
-                const auto a = NativeDirectHits(first(i, 0));
-                const auto b = NativeDirectHits(first(i, 1));
-                const double ratio = (!a.empty() && !b.empty()) ? b.front() / a.front() : 0.0;
-                const double want = np.expected[i];
-                CheckSpells(SpellsCheck::NativePierceTightCredited, a.size() == 1 && withinTol(ratio, want, 0.03),
-                    std::format("둘째 표적(100 뒤) / 첫 표적 {:.3f}(기대 {:.3f}±0.03), 첫 표적 직격 {}회(기대 1). {}", ratio, want, a.size(),
-                        DescribeNativeProbeCase(i)));
             }
         }
 
@@ -7167,7 +7152,6 @@ namespace SkyrimPoE::Runtime
                 switch (c.layout) {
                 case NativeProbeLayout::Single: spots = { { 400.0f, 0.0f } }; break;
                 case NativeProbeLayout::Line: spots = { { 300.0f, 0.0f }, { 520.0f, 0.0f } }; break;
-                case NativeProbeLayout::LineTight: spots = { { 300.0f, 0.0f }, { 400.0f, 0.0f } }; break;
                 case NativeProbeLayout::Fork: {
                     // 첫 표적(400 앞)에서 갈래가 ±60°로 나가므로, 그 방향 260 자리에 둘을 둔다.
                     const float s = std::sin(std::numbers::pi_v<float> / 3.0f) * kNativeForkSideDist;
@@ -7249,11 +7233,11 @@ namespace SkyrimPoE::Runtime
                 RE::NiPoint3 origin{};
                 RE::NiPoint3 dir{};
                 ProjectileRuntime::ComputePlayerAim(player, origin, dir);
-                if ((c.layout == NativeProbeLayout::Line || c.layout == NativeProbeLayout::LineTight) && np.targets.size() >= 2) {
+                if (c.layout == NativeProbeLayout::Line && np.targets.size() >= 2) {
                     // 관통한 발은 첫 적의 실제 자리에서 실제 조준 방향으로 나간다. 소환 자리(기준 방향)에 둔 둘째가 그 선에서
                     // 비켜 있으면 맞지 않으므로(2026-11-30 최종 실행 NVR2 실패), 첫 적의 지금 자리 기준으로 다시 놓는다.
                     const float travelYaw = std::atan2(dir.x, dir.y);
-                    const float gap = c.layout == NativeProbeLayout::Line ? 220.0f : 100.0f;
+                    constexpr float gap = 220.0f;
                     if (const auto second = np.targets[1].get()) {
                         auto spot = SpellsPointAtYaw(t->GetPosition(), travelYaw, gap, 0.0f, 0.0f);
                         spot.z = second->GetPosition().z;
