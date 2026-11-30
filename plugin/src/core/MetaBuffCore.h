@@ -35,6 +35,7 @@ namespace SkyrimPoE::Core
         double maxStoredDamagePoe = 0.0;
         double gainsPercent = 0.0;
         double areaMorePercentPerChargePercent = 0.0;
+        double novaBaseRadiusPoe = 0.0;  // 노바 효과(IronWardNovaPlayer)의 기본 반경(PoE 단위)
     };
 
     struct ArcticArmourValues
@@ -53,9 +54,13 @@ namespace SkyrimPoE::Core
     {
         double intervalMs = 0.0;
         double lifePerActivationPoe = 0.0;
+        // cooldown_recovery_modifiers_also_apply_to_repeat_interval: 재사용 대기 회복 속도가 주기에도 붙는지
+        bool cooldownRecoveryAppliesToInterval = false;
     };
 
     // 세대 1 팩의 지정 레벨(1~20)을 읽는다. 해당 젬, 행, 필수 스탯이 없으면 빈 값을 반환한다.
+    // 메타 젬은 런타임이 구현한 발동 방식(최대 에너지에서 발동, 최대 에너지 = 담긴 스킬의 합, 담긴 스킬은
+    // 메타가 발동, 메타 자신은 피해 없음)의 플래그가 모두 있어야 읽는다. 철의 수호는 노바가 범위 피해를 주는 범위 적중이어야 읽는다.
     [[nodiscard]] std::optional<MetaGemValues> ReadMetaGemValues(
         const DataPack& pack, const std::string& gemId, std::uint8_t level);
     [[nodiscard]] std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level);
@@ -152,6 +157,7 @@ namespace SkyrimPoE::Core
         double lifePerActivationPoe = 0.0;
     };
 
+    // 재사용 대기 회복 속도는 values.cooldownRecoveryAppliesToInterval일 때만 주기를 줄인다.
     [[nodiscard]] double ComputeTimeOfNeedIntervalSeconds(
         const TimeOfNeedValues& values, double cooldownRecoveryIncreasedPercent) noexcept;
 

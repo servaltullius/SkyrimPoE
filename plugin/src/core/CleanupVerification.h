@@ -23,8 +23,9 @@ namespace SkyrimPoE::Core
     };
 
     // 독립 기대표: 생산 표(ReadyStarterContent)와 따로 적고, 지급 순서(FormID 순)대로 둔다.
-    // P4b-1(결정 281): Archmage를 ready로 켜면서 추가. P4b-2: 주문 6종·주문 보조 14종(FormID는 data/poe2/gem-bundle.json의 form).
-    inline constexpr std::array<Gen1StarterExpectation, 22> kGen1StarterExpectations{{
+    // P4b-1(결정 281): Archmage를 ready로 켜면서 추가. P4b-2: 주문 6종·주문 보조 14종. P4b-3: 메타 2종·버프 3종
+    // (FormID는 data/poe2/gem-bundle.json의 form).
+    inline constexpr std::array<Gen1StarterExpectation, 27> kGen1StarterExpectations{{
         { "gem.IceNova", 0x000816u, 1 },
         { "gem.Fireball", 0x00087Du, 1 },
         { "gem.Arc", 0x00087Fu, 1 },
@@ -35,6 +36,11 @@ namespace SkyrimPoE::Core
         { "gem.FrostDarts", 0x0008C1u, 1 },
         { "gem.BallLightning", 0x0008C2u, 1 },
         { "gem.Archmage", 0x0008CAu, 1 },
+        { "gem.IronWard", 0x0008CBu, 1 },
+        { "gem.ArcticArmour", 0x0008CCu, 1 },
+        { "gem.TimeOfNeed", 0x0008CDu, 1 },
+        { "gem.CastOnCriticalStrike", 0x0008CFu, 1 },
+        { "gem.CastOnElementalAilment", 0x0008D0u, 1 },
         { "sup.Multishot1", 0x0008D1u, 1 },
         { "sup.Chain1", 0x0008D2u, 1 },
         { "sup.Pierce1", 0x0008D3u, 1 },

@@ -190,6 +190,7 @@ add_executable(skyrimpoe_tests
     tests/test_p4b2_spell_calc.cpp
     tests/test_p4b2_spell_delivery.cpp
     tests/test_p4b3_meta_buff_core.cpp
+    tests/test_p4b3_ready.cpp
     tests/test_native_binding.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp

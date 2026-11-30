@@ -639,9 +639,12 @@ POE_TEST("P4b-3 native meta binding validates targets and allows duplicate links
 
     POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, projectileTypes, pack, 0, kAllGen1Ready).ok);
     POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 4, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
-    const auto notReady = GemTransaction::BindNativeSpellInMeta(slots, nextId, 0, bindingId, projectileTypes, pack);
-    const auto unreadyUse = GemForms::ClassifyUse(1, slots[0].gem.gemId);
-    POE_CHECK(!notReady.ok && notReady.message == GemForms::UseReasonText(unreadyUse.reason));
+    // P4b-3에서 두 메타 젬이 ready가 되어, 미준비 거절은 준비 판정을 모두 거짓으로 두고 확인한다.
+    const GemReadyCheck noneReady = [](std::string_view) { return false; };
+    const auto notReady = GemTransaction::BindNativeSpellInMeta(
+        slots, nextId, 0, bindingId, projectileTypes, pack, 1, noneReady);
+    POE_CHECK(!notReady.ok && notReady.message == GemForms::UseReasonText(GemForms::GemUseReason::NotReady));
+    POE_CHECK(GemForms::ClassifyUse(1, slots[0].gem.gemId).reason == GemForms::GemUseReason::Available);
     POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 1, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
     POE_CHECK(!GemTransaction::BindNativeSpellInMeta(slots, nextId, 2, bindingId, projectileTypes, pack, 1, kAllGen1Ready).ok);
     const auto malformed = GemTransaction::BindNativeSpellInMeta(

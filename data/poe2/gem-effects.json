@@ -17,7 +17,8 @@
     "P7": "PoE2 1.0 반영(전환 계획 P7)",
     "later.infusion": "주입(Elemental Infusion) 잔존물을 만드는 젬이 들어오는 젬 묶음. 지금 43종에는 주입을 만드는 젬이 없음. 일정 미정",
     "later.charges": "충전(Frenzy·Power 등) 체계를 만들 때. 일정 미정(결정 215의 공명 키스톤과 같은 사유)",
-    "later.lightningRod": "Lightning Rod 젬이 들어오는 젬 묶음. 일정 미정"
+    "later.lightningRod": "Lightning Rod 젬이 들어오는 젬 묶음. 일정 미정",
+    "later.stun": "기절 경로(결정 237)에 스킬·유형별 기절 배율을 넣을 때. 지금 강한 기절 누적은 맞은 피해 전체만 봄. 일정 미정"
   },
   "levelFields": {
     "levelRequirement": { "status": "required" },
@@ -1575,6 +1576,437 @@
       "stage": "later.infusion",
       "reason": "냉기 주입 때 남는 냉각 지면의 지속으로 보여 주입 전에는 쓸 곳이 없음(결정 288)"
     },
-    { "contentId": "gem.IceNova", "ref": "IceNovaPlayerOnFrostbolt", "status": "deferred", "stage": "P7", "reason": "PoB 0.23.1 Skills에 정의가 없는 추가 효과(원천 누락). 1.0 데이터에서 다시 봄" }
+    { "contentId": "gem.IceNova", "ref": "IceNovaPlayerOnFrostbolt", "status": "deferred", "stage": "P7", "reason": "PoB 0.23.1 Skills에 정의가 없는 추가 효과(원천 누락). 1.0 데이터에서 다시 봄" },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "MetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "energy_generated_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "MetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "MetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "MetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "MetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "cast_on_crit_gain_X_centienergy_per_monster_power_on_crit",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "SupportMetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "triggered_by_generic_ongoing_trigger",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "SupportMetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "SupportMetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "trigger_meta_gem_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnCriticalStrike",
+      "grantedEffectId": "SupportMetaCastOnCritPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "energy_generated_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "cast_on_shock_gain_X_centienergy_per_monster_power_on_shock",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "cast_on_freeze_gain_X_centienergy_per_monster_power_on_freeze",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "triggered_by_generic_ongoing_trigger",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+      ]
+    },
+    {
+      "contentId": "gem.CastOnElementalAilment",
+      "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
+      "statSet": 1,
+      "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardPlayer",
+      "statSet": 1,
+      "key": "warding_steel_maximum_stored_mitigated_physical_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Iron Ward ignores invalid mitigation and releases its capped storage once",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardPlayer",
+      "statSet": 1,
+      "key": "warding_steel_gains_%_of_damage_from_mitigated_physical_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Iron Ward ignores invalid mitigation and releases its capped storage once",
+        "unit:plugin/tests/test_conversion.cpp::DamageConversion: physical mitigation uses the same hit scale and pass ratio as defense conversion"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+      ],
+      "gap": "노바는 반경 안 적에게 한 번씩 주는 범위 적중이지만 피해는 저장량을 스카이림 피해로 환산한 값 그대로다. 패시브·장비의 범위·물리 피해 증가를 받지 않는다(계획 12.3 F8 [잠정]과 차이)."
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "hit",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "warding_steel_area_of_effect_+%_final_per_charge_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.IronWard",
+      "grantedEffectId": "IronWardNovaPlayer",
+      "statSet": 1,
+      "key": "active_skill_hit_damage_stun_multiplier_+%_final",
+      "status": "deferred",
+      "stage": "later.stun",
+      "reason": "기절 경로(결정 237)에 스킬별 기절 배율을 받는 자리가 없음. 강한 기절 누적은 맞은 피해 전체만 봄"
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "arctic_armour_minimum_added_cold_damage_per_stack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "arctic_armour_maximum_added_cold_damage_per_stack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "maximum_number_of_arctic_armour_stationary_stacks",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Arctic Armour carries time below its stage cap and filters hits during cooldown"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "base_active_skill_buff_stack_gain_frequency_ms",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Arctic Armour carries time below its stage cap and filters hits during cooldown"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Arctic Armour burst is spell damage through the statSet spell flag",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers"
+      ]
+    },
+    {
+      "contentId": "gem.ArcticArmour",
+      "grantedEffectId": "ArcticArmourPlayer",
+      "statSet": 1,
+      "key": "active_skill_chill_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers"
+      ]
+    },
+    {
+      "contentId": "gem.TimeOfNeed",
+      "grantedEffectId": "TimeOfNeedPlayer",
+      "statSet": 1,
+      "key": "base_cooldown_modifiable_repeat_interval_ms",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Time of Need honours cooldown recovery and returns every elapsed pulse",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ]
+    },
+    {
+      "contentId": "gem.TimeOfNeed",
+      "grantedEffectId": "TimeOfNeedPlayer",
+      "statSet": 1,
+      "key": "skill_time_of_need_gain_x_life",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+        "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+      ],
+      "gap": "저주 해제 없음: 스카이림에는 대응하는 PoE 저주 체계가 없음(계획 12.3 P3-9). 생명 회복과 원소 상태 이상 해제(점화·감전·냉각, 출혈 유지)는 구현."
+    },
+    {
+      "contentId": "gem.TimeOfNeed",
+      "grantedEffectId": "TimeOfNeedPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+      ]
+    },
+    {
+      "contentId": "gem.TimeOfNeed",
+      "grantedEffectId": "TimeOfNeedPlayer",
+      "statSet": 1,
+      "key": "cooldown_recovery_modifiers_also_apply_to_repeat_interval",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Time of Need cooldown recovery applies to the blessing interval only with its flag",
+        "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Time of Need honours cooldown recovery and returns every elapsed pulse"
+      ]
+    },
+    {
+      "contentId": "gem.TimeOfNeed",
+      "grantedEffectId": "TimeOfNeedPlayer",
+      "statSet": 1,
+      "key": "duration",
+      "status": "notApplicable",
+      "reason": "PoB의 지속 스킬 분류 플래그(baseFlags.duration). 이 젬에는 지속 시간 스탯이 없어 효과 지속 증가가 바꿀 값이 없음"
+    }
   ]
 }
