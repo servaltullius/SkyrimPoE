@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "2c2bcf7e69e53cdb10496f79efe80c27a06ffac639b09d8235f88d91f9740054",
+      "data/packs/gen1/gems.json": "114ebc7b591ba1bc0754b365cb12a1f7bf62c04d775a590720e407d0b015aee9",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -27063,7 +27063,7 @@
       "displayGrade": null,
       "shape": "S8",
       "defaultInput": "power",
-      "ready": false
+      "ready": true
     },
     "gem.ArcticArmour": {
       "name": "Arctic Armour",
@@ -28261,7 +28261,7 @@
       "displayGrade": null,
       "shape": "S8",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.TimeOfNeed": {
       "name": "Time of Need",
@@ -29188,7 +29188,7 @@
       "displayGrade": null,
       "shape": "S8",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.HeraldOfIce": {
       "name": "Herald of Ice",
@@ -34025,7 +34025,7 @@
       "displayGrade": null,
       "shape": "S10",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.CastOnElementalAilment": {
       "name": "Cast on Elemental Ailment",
@@ -35446,7 +35446,7 @@
       "displayGrade": null,
       "shape": "S10",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.Cyclone": {
       "name": "Cyclone",

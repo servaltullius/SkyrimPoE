@@ -415,7 +415,7 @@
       "editorId": "SPOE_Gem_IronWard"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "IronWardNovaPlayer": {
         "condition": "Using the skill releases the stored damage"
@@ -440,7 +440,7 @@
       "editorId": "SPOE_Gem_ArcticArmour"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "gem.TimeOfNeed",
@@ -460,7 +460,7 @@
       "editorId": "SPOE_Gem_TimeOfNeed"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "gem.HeraldOfIce",
@@ -558,7 +558,7 @@
       "editorId": "SPOE_Gem_MetaCastOnCrit"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "SupportMetaCastOnCritPlayer": {
         "condition": "Socketed spells trigger at maximum energy gained from critical hits while active"
@@ -583,7 +583,7 @@
       "editorId": "SPOE_Gem_MetaCastOnElementalAilment"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "SupportMetaCastOnElementalAilmentPlayer": {
         "condition": "Socketed spells trigger at maximum energy gained from freezing, shocking or igniting enemies while active"

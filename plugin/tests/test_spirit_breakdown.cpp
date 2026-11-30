@@ -364,12 +364,12 @@ POE_TEST("StatEngine: generation-one Spirit reservation, support additions and m
         POE_CHECK(snap->reservedSpirit == 125);
     }
 
-    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬의 예약이 계속 막힌다.
+    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬의 예약이 계속 막힌다(P4b-3에서 CoC가 ready가 되어 전령으로 바꿈).
     {
         Layer1Input l1;
         l1.gemGeneration = 1;
         l1.slots[0] = { .slotIndex = 0, .occupied = true,
-            .gem = { .instanceId = 1, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 } };
+            .gem = { .instanceId = 1, .gemId = "gem.HeraldOfIce", .level = 1, .socketCount = 2 } };
         l1.activeAuraMask = 1u;
 
         StatEngine engine;

@@ -1423,7 +1423,9 @@ namespace SkyrimPoE::Core
 
                 // 한기의 방어구(PoB: Spell·Damage 유형 버프, 폭발은 냉기 주문 피해)는 단계당 추가 냉기 피해를 피해원으로 계산해
                 // 패시브·보조의 주문·냉기 피해 증가와 치명타가 폭발에 들어가게 한다(P4b-3 결정 306).
-                const bool stagedSpellBuffDamage = !isSpell && hasSpellType &&
+                // 주문 피해로 보는 근거는 statSet의 spell 플래그다(PoB baseFlags.spell → ModFlag.Spell).
+                const bool stagedSpellBuffDamage = !isSpell && hasSpellType && !def->statSets.empty() &&
+                    def->statSets.front().baseFlags.contains("spell") &&
                     lv->GetStat("arctic_armour_maximum_added_cold_damage_per_stack", 0.0) > 0.0;
                 if ((isSpell || stagedSpellBuffDamage) && !def->statSets.empty()) {
                     const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;

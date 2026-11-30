@@ -170,14 +170,15 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
         POE_CHECK(IsRecoveryForm(1, physical));
         POE_CHECK(RecoveryForm(1, InventoryId(1, physical)) == physical.localFormId);
     }
-    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종. 생산 표와 따로 적은 ready 22종.
+    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종. 생산 표와 따로 적은 ready 27종.
     const std::set<std::string> kReadyGen1{
             "gem.Spark", "gem.Archmage", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.BallLightning", "gem.Arc",
             "gem.IceNova", "sup.Fork", "sup.Chain1", "sup.Pierce1", "sup.Multishot1", "sup.SpellEcho", "sup.Unleash",
             "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
-            "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1"
+            "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1",
+            "gem.IronWard", "gem.ArcticArmour", "gem.TimeOfNeed", "gem.CastOnCriticalStrike", "gem.CastOnElementalAilment"
     };
-    POE_CHECK(kReadyGen1.size() == 22);
+    POE_CHECK(kReadyGen1.size() == 27);
     for (const auto& entry : kContentKeys) {
         POE_CHECK(ActiveForm(0, entry.contentId) == 0 && RecoveryForm(0, entry.contentId) == 0);
         const bool ready = kReadyGen1.contains(std::string(entry.contentId));
@@ -196,7 +197,7 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
                 if (drop.kind == DropKind::SkillGem) observed.insert(drop.gemId);
             }
         }
-        // 세대 1 후보는 ready 젬(위 22종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
+        // 세대 1 후보는 ready 젬(위 27종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
         POE_CHECK(observed == (generation == 0 ? legacyDrops : kReadyGen1));
     }
 }

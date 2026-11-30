@@ -37,6 +37,12 @@ READY_GEM_BLOCKERS = {
         "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
         "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1",
     )},
+    # P4b-3(P3-1): 메타 2종·버프 3종. 미준비 사유 40키를 코드 읽기와 시험에 연결하고, 연결하지 않은 셋은
+    # 사유를 적어 넘김(철의 수호 기절 배율 deferred later.stun, 긴요한 시기 duration notApplicable, 부분 2: 철의 수호
+    # 노바 범위 피해 증가·긴요한 시기 저주 해제의 gap).
+    **{content_id: [] for content_id in (
+        "gem.IronWard", "gem.ArcticArmour", "gem.TimeOfNeed", "gem.CastOnCriticalStrike", "gem.CastOnElementalAilment",
+    )},
 }
 
 
@@ -283,7 +289,7 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == [
         row["contentId"] for row in bundle if row["ready"]
     ]
-    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 22
+    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 27
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
@@ -327,10 +333,12 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
         total.update(counts)
     assert report["effectCounts"] == {status: total[status] for status in STATUSES}
     assert sum(report["effectCounts"].values()) == 673
-    assert report["effectCounts"]["notApplicable"] == 195
+    # P4b-3(P3-1): 긴요한 시기 duration을 해당 없음으로(195 → 196).
+    assert report["effectCounts"]["notApplicable"] == 196
     # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
-    assert report["effectCounts"]["deferred"] == 139
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 339
+    # P4b-3(P3-1): 철의 수호 기절 배율을 넘김(later.stun)으로(139 → 140). 긴요한 시기 duration과 함께 339 → 337.
+    assert report["effectCounts"]["deferred"] == 140
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 337
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):

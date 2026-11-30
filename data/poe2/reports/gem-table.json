@@ -3,11 +3,11 @@
   "gameVersion": "0.5",
   "pobVersion": "0.23.1",
   "effectCounts": {
-    "implemented": 124,
-    "partial": 1,
-    "unsupported": 214,
-    "notApplicable": 195,
-    "deferred": 139
+    "implemented": 160,
+    "partial": 3,
+    "unsupported": 174,
+    "notApplicable": 196,
+    "deferred": 140
   },
   "gems": [
     {
@@ -212,7 +212,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -228,7 +233,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -541,7 +551,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -554,7 +569,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -894,7 +914,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -912,7 +937,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -968,7 +998,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile_maximum_range_override"
+              }
+            ]
           }
         },
         {
@@ -1128,7 +1163,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -1144,7 +1188,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -1161,7 +1210,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -1177,7 +1235,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -1231,7 +1294,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile_maximum_range_override"
+              }
+            ]
           }
         },
         {
@@ -1249,7 +1317,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -1394,7 +1471,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "number_of_projectiles_cannot_be_modified"
+              }
+            ]
           }
         },
         {
@@ -1407,7 +1489,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -1420,7 +1507,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -1472,7 +1564,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile_maximum_range_override"
+              }
+            ]
           }
         },
         {
@@ -1621,7 +1718,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         },
         {
@@ -1734,7 +1840,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -1750,7 +1861,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -1783,7 +1903,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -1902,7 +2027,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         },
         {
@@ -1991,7 +2125,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -2006,7 +2149,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -2021,7 +2169,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -2037,7 +2194,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -2093,7 +2255,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         }
       ],
@@ -2300,7 +2471,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "never_freeze_or_chill"
+              }
+            ]
           }
         },
         {
@@ -2315,7 +2491,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -2333,7 +2514,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -2527,7 +2713,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "never_freeze_or_chill"
+              }
+            ]
           }
         },
         {
@@ -2540,7 +2731,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -2553,7 +2753,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -2566,7 +2771,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -2579,7 +2789,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -2631,7 +2850,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -2786,7 +3014,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "never_freeze_or_chill"
+              }
+            ]
           }
         },
         {
@@ -2801,7 +3034,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -2817,7 +3059,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "random_projectile_direction"
+              }
+            ]
           }
         },
         {
@@ -2834,7 +3081,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "number_of_projectiles_cannot_be_modified"
+              }
+            ]
           }
         },
         {
@@ -2849,7 +3101,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -2865,7 +3122,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -2880,7 +3142,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -2935,7 +3206,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -2952,7 +3232,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "skill_mortar_minimum_projectile_distance"
+              }
+            ]
           }
         },
         {
@@ -2969,7 +3254,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "skill_mortar_maximum_projectile_distance"
+              }
+            ]
           }
         },
         {
@@ -3132,7 +3422,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -3199,7 +3498,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -3215,7 +3519,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -3233,7 +3546,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -3249,7 +3567,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_shock_chance_+%_final"
+              }
+            ]
           }
         },
         {
@@ -3306,7 +3629,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -3324,7 +3656,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_base_hit_frequency_ms"
+              }
+            ]
           }
         },
         {
@@ -3453,7 +3790,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -3518,7 +3864,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -3531,7 +3882,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -3544,7 +3904,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -3725,7 +4090,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -3790,7 +4164,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -3803,7 +4182,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -3816,7 +4204,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -4189,7 +4582,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -4221,7 +4619,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -4302,7 +4705,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "shock_effect_+%"
+              }
+            ]
           }
         }
       ],
@@ -4420,7 +4828,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
@@ -4437,7 +4854,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         },
         {
@@ -4454,7 +4880,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -4471,7 +4906,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "global_knockback"
+              }
+            ]
           }
         },
         {
@@ -4512,7 +4952,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -4528,7 +4973,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -4545,7 +4999,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_+%_final_at_min_distance"
+              }
+            ]
           }
         },
         {
@@ -4562,7 +5021,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_+%_final_at_max_distance"
+              }
+            ]
           }
         },
         {
@@ -4579,7 +5043,12 @@
           ],
           "gap": "거리 한도를 밀치기 세기 보간 기준으로 씀(결정 287). 밀려나는 거리의 상한인지는 PoB에 설명이 없어 미확인",
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_distance_limit"
+              }
+            ]
           }
         },
         {
@@ -4597,7 +5066,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -4716,7 +5194,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
@@ -4729,7 +5216,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         },
         {
@@ -4742,7 +5238,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -4755,7 +5260,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "global_knockback"
+              }
+            ]
           }
         },
         {
@@ -4820,7 +5330,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
@@ -4833,7 +5348,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -4846,7 +5370,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_+%_final_at_min_distance"
+              }
+            ]
           }
         },
         {
@@ -4859,7 +5388,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_+%_final_at_max_distance"
+              }
+            ]
           }
         },
         {
@@ -4872,7 +5406,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "generic_knockback_distance_limit"
+              }
+            ]
           }
         },
         {
@@ -4885,7 +5424,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -5085,7 +5633,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -5124,7 +5681,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -5215,7 +5781,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -5267,7 +5842,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -5306,7 +5890,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -5470,7 +6063,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -5548,7 +6150,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -5600,7 +6211,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -5665,7 +6285,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -5678,7 +6307,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -5769,7 +6407,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -6004,7 +6651,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -6043,7 +6699,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -6069,7 +6734,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -6186,7 +6860,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -6251,7 +6934,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -6368,7 +7060,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -6394,7 +7095,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -6459,7 +7169,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -6825,7 +7544,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -6903,7 +7631,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -6916,7 +7653,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -6929,7 +7671,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -6955,7 +7706,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile_maximum_range_override"
+              }
+            ]
           }
         },
         {
@@ -7134,7 +7890,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "number_of_projectiles_cannot_be_modified"
+              }
+            ]
           }
         },
         {
@@ -7160,7 +7921,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -7186,7 +7952,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile_maximum_range_override"
+              }
+            ]
           }
         },
         {
@@ -7679,7 +8450,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -7705,7 +8481,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -7931,7 +8716,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -7957,7 +8747,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -8328,7 +9127,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -8341,7 +9145,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         },
         {
@@ -8406,7 +9219,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
@@ -8533,7 +9355,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -8920,7 +9747,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -8972,7 +9804,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -9120,7 +9961,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -9211,7 +10061,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
           }
         },
         {
@@ -9224,7 +10079,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -9440,7 +10304,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost"
+              }
+            ]
           }
         },
         {
@@ -9456,7 +10325,16 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -9472,7 +10350,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana"
+              }
+            ]
           }
         }
       ],
@@ -9498,7 +10381,7 @@
       "name": "철의 수호",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -9548,39 +10431,68 @@
           "grantedEffectId": "IronWardPlayer",
           "statSet": 1,
           "key": "warding_steel_maximum_stored_mitigated_physical_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Iron Ward ignores invalid mitigation and releases its capped storage once",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "warding_steel_maximum_stored_mitigated_physical_damage"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IronWardPlayer",
           "statSet": 1,
           "key": "warding_steel_gains_%_of_damage_from_mitigated_physical_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Iron Ward ignores invalid mitigation and releases its capped storage once",
+            "unit:plugin/tests/test_conversion.cpp::DamageConversion: physical mitigation uses the same hit scale and pass ratio as defense conversion"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "warding_steel_gains_%_of_damage_from_mitigated_physical_damage"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IronWardPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -9600,13 +10512,24 @@
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+          ],
+          "gap": "노바는 반경 안 적에게 한 번씩 주는 범위 적중이지만 피해는 저장량을 스카이림 피해로 환산한 값 그대로다. 패시브·장비의 범위·물리 피해 증가를 받지 않는다(계획 12.3 F8 [잠정]과 차이).",
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -9639,39 +10562,68 @@
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "hit",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "hit"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -9717,22 +10669,30 @@
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "warding_steel_area_of_effect_+%_final_per_charge_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "warding_steel_area_of_effect_+%_final_per_charge_%"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "active_skill_hit_damage_stun_multiplier_+%_final",
-          "status": "unsupported",
-          "reason": null,
-          "stage": null,
+          "status": "deferred",
+          "reason": "기절 경로(결정 237)에 스킬별 기절 배율을 받는 자리가 없음. 강한 기절 누적은 맞은 피해 전체만 봄",
+          "stage": "later.stun",
           "test": null,
           "gap": null,
           "evidence": {
@@ -9741,61 +10701,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 9,
+        "implemented": 7,
+        "partial": 1,
+        "unsupported": 0,
         "notApplicable": 6,
-        "deferred": 0
+        "deferred": 1
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "IronWardPlayer",
-          "statSet": 1,
-          "key": "warding_steel_maximum_stored_mitigated_physical_damage"
-        },
-        {
-          "grantedEffectId": "IronWardPlayer",
-          "statSet": 1,
-          "key": "warding_steel_gains_%_of_damage_from_mitigated_physical_damage"
-        },
-        {
-          "grantedEffectId": "IronWardPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "hit"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "active_skill_base_area_of_effect_radius"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "warding_steel_area_of_effect_+%_final_per_charge_%"
-        },
-        {
-          "grantedEffectId": "IronWardNovaPlayer",
-          "statSet": 1,
-          "key": "active_skill_hit_damage_stun_multiplier_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -9808,7 +10722,7 @@
       "name": "한기의 방어구",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -9848,15 +10762,23 @@
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "arctic_armour_minimum_added_cold_damage_per_stack",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
               {
                 "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arctic_armour_minimum_added_cold_damage_per_stack"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
                 "key": "arctic_armour_minimum_added_cold_damage_per_stack"
               }
             ]
@@ -9866,15 +10788,23 @@
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "arctic_armour_maximum_added_cold_damage_per_stack",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
               {
                 "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arctic_armour_maximum_added_cold_damage_per_stack"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
                 "key": "arctic_armour_maximum_added_cold_damage_per_stack"
               }
             ]
@@ -9884,114 +10814,124 @@
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "maximum_number_of_arctic_armour_stationary_stacks",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Arctic Armour carries time below its stage cap and filters hits during cooldown"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "maximum_number_of_arctic_armour_stationary_stacks"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "base_active_skill_buff_stack_gain_frequency_ms",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Arctic Armour carries time below its stage cap and filters hits during cooldown"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_active_skill_buff_stack_gain_frequency_ms"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Arctic Armour burst is spell damage through the statSet spell flag",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-3 Arctic Armour burst is a gen1 cold spell damage source per stage (decision 306)"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "spell"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "ArcticArmourPlayer",
           "statSet": 1,
           "key": "active_skill_chill_effect_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_chill_effect_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 7,
         "partial": 0,
-        "unsupported": 7,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "arctic_armour_minimum_added_cold_damage_per_stack"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "arctic_armour_maximum_added_cold_damage_per_stack"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "maximum_number_of_arctic_armour_stationary_stacks"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "base_active_skill_buff_stack_gain_frequency_ms"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
-        },
-        {
-          "grantedEffectId": "ArcticArmourPlayer",
-          "statSet": 1,
-          "key": "active_skill_chill_effect_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -10004,7 +10944,7 @@
       "name": "긴요한 시기",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -10044,60 +10984,96 @@
           "grantedEffectId": "TimeOfNeedPlayer",
           "statSet": 1,
           "key": "base_cooldown_modifiable_repeat_interval_ms",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Time of Need honours cooldown recovery and returns every elapsed pulse",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_cooldown_modifiable_repeat_interval_ms"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "TimeOfNeedPlayer",
           "statSet": 1,
           "key": "skill_time_of_need_gain_x_life",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 buff pack values and damage match the independent PoB answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
+          "gap": "저주 해제 없음: 스카이림에는 대응하는 PoE 저주 체계가 없음(계획 12.3 P3-9). 생명 회복과 원소 상태 이상 해제(점화·감전·냉각, 출혈 유지)는 구현.",
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "skill_time_of_need_gain_x_life"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "TimeOfNeedPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "TimeOfNeedPlayer",
           "statSet": 1,
           "key": "cooldown_recovery_modifiers_also_apply_to_repeat_interval",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Time of Need cooldown recovery applies to the blessing interval only with its flag",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 Time of Need honours cooldown recovery and returns every elapsed pulse"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "cooldown_recovery_modifiers_also_apply_to_repeat_interval"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "TimeOfNeedPlayer",
           "statSet": 1,
           "key": "duration",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "PoB의 지속 스킬 분류 플래그(baseFlags.duration). 이 젬에는 지속 시간 스탯이 없어 효과 지속 증가가 바꿀 값이 없음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -10107,41 +11083,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 5,
-        "notApplicable": 0,
+        "implemented": 3,
+        "partial": 1,
+        "unsupported": 0,
+        "notApplicable": 1,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "TimeOfNeedPlayer",
-          "statSet": 1,
-          "key": "base_cooldown_modifiable_repeat_interval_ms"
-        },
-        {
-          "grantedEffectId": "TimeOfNeedPlayer",
-          "statSet": 1,
-          "key": "skill_time_of_need_gain_x_life"
-        },
-        {
-          "grantedEffectId": "TimeOfNeedPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "TimeOfNeedPlayer",
-          "statSet": 1,
-          "key": "cooldown_recovery_modifiers_also_apply_to_repeat_interval"
-        },
-        {
-          "grantedEffectId": "TimeOfNeedPlayer",
-          "statSet": 1,
-          "key": "duration"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -10200,7 +11150,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -10239,7 +11198,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {
@@ -10330,7 +11298,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
           }
         },
         {
@@ -10343,7 +11320,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -10474,7 +11460,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -10575,7 +11570,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         }
       ],
@@ -10686,7 +11690,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
@@ -10790,7 +11803,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
           }
         }
       ],
@@ -10862,7 +11884,7 @@
       "name": "치명타 시 시전",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -10912,176 +11934,204 @@
           "grantedEffectId": "MetaCastOnCritPlayer",
           "statSet": 1,
           "key": "energy_generated_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "energy_generated_+%"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnCritPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnCritPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnCritPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnCritPlayer",
           "statSet": 1,
           "key": "cast_on_crit_gain_X_centienergy_per_monster_power_on_crit",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "cast_on_crit_gain_X_centienergy_per_monster_power_on_crit"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnCritPlayer",
           "statSet": 1,
           "key": "triggered_by_generic_ongoing_trigger",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "triggered_by_generic_ongoing_trigger"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnCritPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnCritPlayer",
           "statSet": 1,
           "key": "trigger_meta_gem_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "trigger_meta_gem_damage_+%_final"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnCritPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 9,
         "partial": 0,
-        "unsupported": 9,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "MetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "energy_generated_+%"
-        },
-        {
-          "grantedEffectId": "MetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
-        },
-        {
-          "grantedEffectId": "MetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills"
-        },
-        {
-          "grantedEffectId": "MetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "MetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "cast_on_crit_gain_X_centienergy_per_monster_power_on_crit"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "triggered_by_generic_ongoing_trigger"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "trigger_meta_gem_damage_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnCritPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11094,7 +12144,7 @@
       "name": "원소 상태 이상 시 시전",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -11144,194 +12194,226 @@
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "energy_generated_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "energy_generated_+%"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta gems, Iron Ward and Time of Need deal no damage of their own"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "cast_on_shock_gain_X_centienergy_per_monster_power_on_shock",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "cast_on_shock_gain_X_centienergy_per_monster_power_on_shock"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "cast_on_freeze_gain_X_centienergy_per_monster_power_on_freeze",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "cast_on_freeze_gain_X_centienergy_per_monster_power_on_freeze"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "triggered_by_generic_ongoing_trigger",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "triggered_by_generic_ongoing_trigger"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_triggers_at_maximum_energy",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: meta readers require the trigger model flags of both meta gems",
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
           "statSet": 1,
           "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_meta_buff_core.cpp::P4b-3 meta energy matches the independent ratio and native maximum answers",
+            "pytest:tools/poe2/test_answers_p4b.py::test_p4b3_meta_energy_and_buff_hand_calculations"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 10,
         "partial": 0,
-        "unsupported": 10,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "energy_generated_+%"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "cast_on_ignite_gain_X_centienergy_per_monster_power_on_ignite"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "cast_on_shock_gain_X_centienergy_per_monster_power_on_shock"
-        },
-        {
-          "grantedEffectId": "MetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "cast_on_freeze_gain_X_centienergy_per_monster_power_on_freeze"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "triggered_by_generic_ongoing_trigger"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_triggers_at_maximum_energy"
-        },
-        {
-          "grantedEffectId": "SupportMetaCastOnElementalAilmentPlayer",
-          "statSet": 1,
-          "key": "generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11421,7 +12503,16 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
           }
         },
         {

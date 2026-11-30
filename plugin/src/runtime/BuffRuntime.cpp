@@ -78,20 +78,6 @@ namespace SkyrimPoE::Runtime
         std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> g_views{};
         std::uint16_t g_canReleaseMask = 0;
 
-        double ReadIronWardRadius(const Core::SkillEffectDefinition& def, std::uint8_t level)
-        {
-            const auto* nova = def.FindAdditionalEffect("IronWardNovaPlayer");
-            if (!nova) {
-                return 0.0;
-            }
-            const auto row = nova->levels.find(level);
-            if (row == nova->levels.end()) {
-                return 0.0;
-            }
-            const double radius = row->second.GetStat("active_skill_base_area_of_effect_radius");
-            return std::isfinite(radius) && radius > 0.0 ? radius * Core::kPoe2ToSkyrimDistanceScale : 0.0;
-        }
-
         void SyncSlots(const Core::StatSnapshot& snap, const PersistentState& state, bool allowUnready)
         {
             for (std::size_t i = 0; i < g_slots.size(); ++i) {
@@ -120,8 +106,7 @@ namespace SkyrimPoE::Runtime
                 if (id == BuffRuntime::kIronWardGemId) {
                     s.gemId = BuffRuntime::kIronWardGemId;
                     if (const auto values = Core::ReadIronWardValues(*g_dataPack, level)) {
-                        const auto* def = g_dataPack->FindGem(id, snap.gemGeneration);
-                        s.buff = IronWard{ *values, {}, def ? ReadIronWardRadius(*def, level) : 0.0 };
+                        s.buff = IronWard{ *values, {}, values->novaBaseRadiusPoe * Core::kPoe2ToSkyrimDistanceScale };
                     }
                 } else if (id == kArcticArmourGemId) {
                     s.gemId = kArcticArmourGemId;

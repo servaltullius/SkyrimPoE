@@ -536,6 +536,9 @@ namespace SkyrimPoE::Core
         std::uint64_t requestedSpirit = 0;
         std::uint32_t maxSpirit = 0;
         std::uint32_t reservedSpirit = 0;
+
+        // P4b 4.4 [잠정 272]: 켠 뒤의 전체 요청 예약(부족으로 꺼져 있던 요청 포함)이 최대 Spirit을 넘으면 켜기를 거절한다.
+        [[nodiscard]] constexpr bool RequestFitsSpirit() const noexcept { return requestedSpirit <= maxSpirit; }
     };
 
     // 결정 117, 118, 137(다):

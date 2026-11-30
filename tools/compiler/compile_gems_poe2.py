@@ -41,6 +41,15 @@ PACK_PATH = ROOT / "data/packs/gen1/gems.json"
 REPORT_PATH = ROOT / "data/poe2/reports/gem-table.json"
 GEMS_FILE = "Data/Gems.lua"
 STAT_ENGINE = "plugin/src/core/StatEngine.cpp"
+META_BUFF_CORE = "plugin/src/core/MetaBuffCore.cpp"
+STAT_READ_SOURCES = (STAT_ENGINE, META_BUFF_CORE)
+# 스탯 읽기(첫째 또는 둘째 인자가 문자열, 줄바꿈 허용), statSet 플래그, 스탯 이름 상수(k...Stat).
+STAT_READ_PATTERNS = (
+    re.compile(r'\b(?:GetStat|GetMapStat|HasMapStat|HasFlagStat|GetEffectiveStat|HasEffectiveStat|GetConstantStat)'
+               r'\((?:[^()"]*?,)?\s*"([^"\n]+)"'),
+    re.compile(r'\bbaseFlags\.contains\(\s*"([^"\n]+)"\s*\)'),
+    re.compile(r'\bconstexpr\s+const\s+char\s*\*\s*k\w*Stat\s*=\s*"([^"\n]+)"'),
+)
 AUTOTEST_PATH = "plugin/src/runtime/AutoTest.cpp"
 SOURCE_KEYS = ("gameId", "variantId", "grantedEffectId", "Tier", "gemFamily")
 ATTRIBUTES = ("reqStr", "reqDex", "reqInt")
@@ -437,9 +446,16 @@ def fingerprint(gem: dict, descriptions: StatDescriptions) -> str:
 
 
 def engine_stat_reads() -> dict[str, list[dict]]:
-    source = (ROOT / STAT_ENGINE).read_text(encoding="utf-8")
-    keys = set(re.findall(r'\bGetStat\("([^"\n]+)"', source))
-    return {key: [{"file": STAT_ENGINE, "key": key}] for key in keys}
+    """코드가 젬 데이터 키를 실제로 읽는 자리를 근거로 모은다(P4b-3 P3-1: 스탯 엔진과 메타·버프 core)."""
+    reads: dict[str, list[dict]] = {}
+    for rel_path in STAT_READ_SOURCES:
+        source = (ROOT / rel_path).read_text(encoding="utf-8")
+        keys = set()
+        for pattern in STAT_READ_PATTERNS:
+            keys.update(pattern.findall(source))
+        for key in sorted(keys):
+            reads.setdefault(key, []).append({"file": rel_path, "key": key})
+    return reads
 
 
 def _read_cached(path: Path, cache: dict[Path, str]) -> str:

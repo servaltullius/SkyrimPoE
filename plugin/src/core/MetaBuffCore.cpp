@@ -25,6 +25,12 @@ namespace SkyrimPoE::Core
             return std::isfinite(value) && value >= 0.0;
         }
 
+        // 값 없는 플래그 스탯은 팩 적재 때 1로 들어온다(DataPack.cpp, PoB CalcTools.lua:158-201).
+        bool HasFlagStat(const GemLevelData& row, const char* key)
+        {
+            return row.GetStat(key, 0.0) > 0.0;
+        }
+
         const GemLevelData* FindExactLevel(const auto* effect, std::uint8_t level)
         {
             if (!effect || level < 1 || level > kMaxGemLevel) {
@@ -68,6 +74,16 @@ namespace SkyrimPoE::Core
         if (!supportRow) {
             return std::nullopt;
         }
+        // 런타임(MetaRuntime)이 구현한 발동 방식은 하나뿐이다: 에너지가 최대에 닿으면 발동하고, 최대 에너지는 담긴 스킬의
+        // 시전 시간 합이며, 담긴 스킬은 이 메타가 발동한다. 메타 젬 자신은 피해가 없다(스탯 엔진의 발동 젬 칸에는 피해
+        // 계산이 없다). 그 밖의 방식을 뜻하는 데이터는 읽지 않는다.
+        if (!HasFlagStat(*row, "base_deal_no_damage") ||
+            !HasFlagStat(*row, "generic_ongoing_trigger_triggers_at_maximum_energy") ||
+            !HasFlagStat(*row, "generic_ongoing_trigger_maximum_energy_is_total_of_socketed_skills") ||
+            !HasFlagStat(*supportRow, "triggered_by_generic_ongoing_trigger") ||
+            !HasFlagStat(*supportRow, "generic_ongoing_trigger_triggers_at_maximum_energy")) {
+            return std::nullopt;
+        }
 
         MetaGemValues result;
         result.energyGeneratedIncreasedPercent = row->GetStat("energy_generated_+%", kMissingStat);
@@ -105,17 +121,25 @@ namespace SkyrimPoE::Core
         if (!row) {
             return std::nullopt;
         }
-        const auto* novaRow = FindExactLevel(gem->FindAdditionalEffect("IronWardNovaPlayer"), level);
-        if (!novaRow) {
+        const auto* nova = gem->FindAdditionalEffect("IronWardNovaPlayer");
+        const auto* novaRow = FindExactLevel(nova, level);
+        const auto* novaStatSet = nova ? nova->FindStatSet(1) : nullptr;
+        if (!novaRow || !novaStatSet) {
+            return std::nullopt;
+        }
+        // 런타임은 노바를 반경 안 적에게 한 번씩 주는 범위 적중(SkillExecution::ExecuteAoESpell)으로만 실행한다.
+        if (!novaStatSet->baseFlags.contains("hit") || !novaStatSet->baseFlags.contains("area") ||
+            !HasFlagStat(*novaRow, "is_area_damage")) {
             return std::nullopt;
         }
         const IronWardValues result{
             row->GetStat("warding_steel_maximum_stored_mitigated_physical_damage", kMissingStat),
             row->GetStat("warding_steel_gains_%_of_damage_from_mitigated_physical_damage", kMissingStat),
-            novaRow->GetStat("warding_steel_area_of_effect_+%_final_per_charge_%", kMissingStat)
+            novaRow->GetStat("warding_steel_area_of_effect_+%_final_per_charge_%", kMissingStat),
+            novaRow->GetStat("active_skill_base_area_of_effect_radius", kMissingStat)
         };
         if (!IsPositive(result.maxStoredDamagePoe) || !IsNonnegative(result.gainsPercent) ||
-            !IsNonnegative(result.areaMorePercentPerChargePercent)) {
+            !IsNonnegative(result.areaMorePercentPerChargePercent) || !IsPositive(result.novaBaseRadiusPoe)) {
             return std::nullopt;
         }
         return result;
@@ -159,7 +183,8 @@ namespace SkyrimPoE::Core
         }
         const TimeOfNeedValues result{
             row->GetStat("base_cooldown_modifiable_repeat_interval_ms", kMissingStat),
-            row->GetStat("skill_time_of_need_gain_x_life", kMissingStat)
+            row->GetStat("skill_time_of_need_gain_x_life", kMissingStat),
+            HasFlagStat(*row, "cooldown_recovery_modifiers_also_apply_to_repeat_interval")
         };
         if (!IsPositive(result.intervalMs) || !IsNonnegative(result.lifePerActivationPoe)) {
             return std::nullopt;
@@ -352,7 +377,9 @@ namespace SkyrimPoE::Core
     double ComputeTimeOfNeedIntervalSeconds(
         const TimeOfNeedValues& values, double cooldownRecoveryIncreasedPercent) noexcept
     {
-        const double rate = 1.0 + cooldownRecoveryIncreasedPercent / 100.0;
+        const double rate = values.cooldownRecoveryAppliesToInterval
+            ? 1.0 + cooldownRecoveryIncreasedPercent / 100.0
+            : 1.0;
         if (!IsPositive(values.intervalMs) || !IsPositive(rate)) {
             return 0.0;
         }
