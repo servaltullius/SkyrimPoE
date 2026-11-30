@@ -15,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -231,6 +232,7 @@ POE_TEST("P4b-3 ready: Time of Need cooldown recovery applies to the blessing in
     const auto fixed = ReadTimeOfNeedValues(LoadPack(mutated), 1).value();
     POE_CHECK(!fixed.cooldownRecoveryAppliesToInterval);
     POE_CHECK(ComputeTimeOfNeedIntervalSeconds(fixed, 100.0) == 10.0);
+    POE_CHECK(ComputeTimeOfNeedIntervalSeconds(fixed, std::numeric_limits<double>::quiet_NaN()) == 0.0);
     TimeOfNeedState blessing;
     POE_CHECK(blessing.Advance(fixed, 100.0, 9.0).activations == 0);
     POE_CHECK(blessing.Advance(fixed, 100.0, 1.0).activations == 1);

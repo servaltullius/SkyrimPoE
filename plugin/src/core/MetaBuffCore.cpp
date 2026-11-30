@@ -377,6 +377,10 @@ namespace SkyrimPoE::Core
     double ComputeTimeOfNeedIntervalSeconds(
         const TimeOfNeedValues& values, double cooldownRecoveryIncreasedPercent) noexcept
     {
+        // 잘못된 입력은 플래그와 관계없이 발동하지 않는다(플래그가 없을 때도 예전과 같은 거름).
+        if (!std::isfinite(cooldownRecoveryIncreasedPercent)) {
+            return 0.0;
+        }
         const double rate = values.cooldownRecoveryAppliesToInterval
             ? 1.0 + cooldownRecoveryIncreasedPercent / 100.0
             : 1.0;
