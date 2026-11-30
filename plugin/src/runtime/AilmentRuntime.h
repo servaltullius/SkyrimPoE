@@ -109,6 +109,15 @@ namespace SkyrimPoE::Runtime
         // 플레이어가 적의 감전에 걸려 있을 때 받는 피해 증폭 배율
         [[nodiscard]] static double PlayerShockDamageMultiplier() noexcept;
 
+        struct PlayerAilmentTimers
+        {
+            double ignite = 0.0;
+            double bleed = 0.0;
+            double shock = 0.0;
+            double chill = 0.0;
+        };
+        [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimersForTest() noexcept;
+
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsFrozen(RE::FormID actorId) noexcept;

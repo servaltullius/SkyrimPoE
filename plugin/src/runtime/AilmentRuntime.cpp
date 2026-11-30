@@ -630,6 +630,18 @@ namespace SkyrimPoE::Runtime
         return (g_playerAilments.shockRemainingSec > g_ailmentTimeSec - g_playerAdvancedThroughSec) ? g_playerAilments.shockMult : 1.0;
     }
 
+    AilmentRuntime::PlayerAilmentTimers AilmentRuntime::GetPlayerAilmentTimersForTest() noexcept
+    {
+        std::scoped_lock lk(g_mutex);
+        const double elapsed = g_ailmentTimeSec - g_playerAdvancedThroughSec;
+        return {
+            std::max(0.0, g_playerAilments.igniteRemainingSec - elapsed),
+            std::max(0.0, g_playerAilments.bleedRemainingSec - elapsed),
+            std::max(0.0, g_playerAilments.shockRemainingSec - elapsed),
+            std::max(0.0, g_playerAilments.chillRemainingSec - elapsed)
+        };
+    }
+
     double AilmentRuntime::ShockDamageMultiplier(RE::FormID actorId) noexcept
     {
         std::scoped_lock lk(g_mutex);
