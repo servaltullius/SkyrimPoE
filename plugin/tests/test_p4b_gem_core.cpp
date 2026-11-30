@@ -57,6 +57,8 @@ namespace
     }
 
     const GemReadyCheck kAllGen1Ready = [](std::string_view) { return true; };
+    // P3-1 뒤 다섯 메타·버프 젬이 ready라, 미준비 거절은 준비 판정을 명시적으로 넘겨 확인한다.
+    const GemReadyCheck kNoGen1Ready = [](std::string_view) { return false; };
 
     class MockGen1GemInventory final : public IGemInventoryAdapter
     {
@@ -737,6 +739,151 @@ POE_TEST("P4b-3 uncut gems cannot level native spells in meta sockets")
     const auto result = UncutGems::LevelUp(slots, nextId, uncut, target, pack, inv, kAllGen1Ready);
     POE_CHECK(!result.ok && result.message == eligibility.message);
     POE_CHECK(inv.CountUncutGem(uncut) == 1 && slots[0].gem.socketedGems.front().level == 1);
+}
+
+namespace
+{
+    // 메타 피커 시험용 원본 주문 서술자(전달 방식·투사체 종류는 ClassifyNativeMetaDelivery가 보는 값)
+    NativeSpellDescriptor MakeMetaPickerSpell(std::string bindingId, NativeDelivery delivery,
+        NativeProjectileKind projectileKind, bool repeatable = true, bool cloak = false)
+    {
+        NativeSpellDescriptor desc;
+        desc.bindingId = std::move(bindingId);
+        desc.displayName = "test";
+        desc.hasDamage = true;
+        desc.isProjectile = projectileKind == NativeProjectileKind::Missile;
+        desc.isRepeatable = repeatable;
+        desc.delivery = delivery;
+        desc.projectileKind = projectileKind;
+        desc.hasCloak = cloak;
+        return desc;
+    }
+}
+
+POE_TEST("P4b-3 meta native spell picker check gives the rejection reason for each blocked spell and slot")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.CastOnCriticalStrike"] = 1;
+    inv.plainCounts["gem.Spark"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
+
+    const auto aimed = MakeMetaPickerSpell("spell:Skyrim.esm|012FD0", NativeDelivery::Aimed, NativeProjectileKind::Missile);
+    const auto selfCast = MakeMetaPickerSpell("spell:Skyrim.esm|01C789", NativeDelivery::Self, NativeProjectileKind::None);
+    const auto beam = MakeMetaPickerSpell("spell:Skyrim.esm|02B96C", NativeDelivery::Aimed, NativeProjectileKind::Beam);
+    const auto check = [&](std::size_t slot, const NativeSpellDescriptor& desc, std::uint32_t generation = 1,
+                           const GemReadyCheck& ready = kAllGen1Ready) {
+        return GemTransaction::EvaluateNativeSpellForMetaSlot(slots[slot], desc, pack, generation, ready);
+    };
+
+    // 담을 수 있는 갈래: 조준 Missile·Beam, 자기 대상(결정 305)
+    for (const auto* desc : { &aimed, &selfCast, &beam }) {
+        const auto ok = check(0, *desc);
+        POE_CHECK(ok.ok && ok.reason.empty());
+    }
+
+    // 칸·세대·메타 젬 쪽 거절
+    POE_CHECK(check(0, aimed, 0).reason == "세대 0에서는 메타 젬에 스카이림 원본 주문을 연결할 수 없습니다.");
+    POE_CHECK(check(2, aimed).reason == "대상 스킬 칸이 비어 있습니다.");
+    POE_CHECK(check(1, aimed).reason == "스카이림 원본 주문을 담을 메타 젬이 필요합니다.");
+    const auto unready = check(0, aimed, 1, kNoGen1Ready);
+    POE_CHECK(!unready.ok && unready.reason == GemForms::UseReasonText(GemForms::GemUseReason::NotReady));
+    POE_CHECK(check(0, aimed, 1, {}).ok);  // 기본 준비 판정: 치명타 시 시전은 이제 ready
+
+    // 주문 쪽 거절: 바인딩 키, 집중 주문, 확인 전 전달 방식(지면 대상·대상 지정·접촉·망토·조준 Lobber)
+    const auto malformed = check(0, MakeMetaPickerSpell("spell:Skyrim.esm|XYZ", NativeDelivery::Aimed, NativeProjectileKind::Missile));
+    POE_CHECK(!malformed.ok && malformed.reason == "올바르지 않은 스카이림 주문 바인딩 키입니다.");
+    const auto channel = check(0, MakeMetaPickerSpell("spell:Skyrim.esm|012FD1", NativeDelivery::Aimed, NativeProjectileKind::Flame, false));
+    POE_CHECK(!channel.ok && channel.reason == "집중 주문은 메타 젬에 담을 수 없습니다.");
+    const std::string unverifiedReason =
+        "확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)이라 아직 메타 젬에 담을 수 없습니다(결정 305).";
+    for (const auto& desc : {
+             MakeMetaPickerSpell("spell:Skyrim.esm|0A26E1", NativeDelivery::TargetLocation, NativeProjectileKind::Lobber),
+             MakeMetaPickerSpell("spell:Skyrim.esm|0A26E2", NativeDelivery::TargetActor, NativeProjectileKind::None),
+             MakeMetaPickerSpell("spell:Skyrim.esm|0A26E3", NativeDelivery::Touch, NativeProjectileKind::None),
+             MakeMetaPickerSpell("spell:Skyrim.esm|0A26E4", NativeDelivery::Self, NativeProjectileKind::None, true, true),
+             MakeMetaPickerSpell("spell:Skyrim.esm|0A26E5", NativeDelivery::Aimed, NativeProjectileKind::Lobber) }) {
+        const auto blocked = check(0, desc);
+        POE_CHECK(!blocked.ok && blocked.reason == unverifiedReason);
+    }
+
+    // 숨은 보조 필터 거절: 시험용으로 숨은 보조가 Projectile을 더 요구하게 바꾼 팩에서 자기 대상 주문
+    auto coreJson = LoadJsonFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json");
+    coreJson["gems"]["gem.CastOnCriticalStrike"]["effects"][1]["requireSkillTypes"] =
+        nlohmann::json::array({ "Spell", "Triggerable", "AND", "Projectile", "AND" });
+    DataPack strictPack;
+    POE_CHECK(strictPack.LoadFromJsonString(coreJson.dump()));
+    const auto filtered = GemTransaction::EvaluateNativeSpellForMetaSlot(slots[0], selfCast, strictPack, 1, kAllGen1Ready);
+    POE_CHECK(!filtered.ok && filtered.reason == "이 메타 젬에 담을 수 없는 스카이림 원본 주문입니다.");
+    POE_CHECK(GemTransaction::EvaluateNativeSpellForMetaSlot(slots[0], aimed, strictPack, 1, kAllGen1Ready).ok);
+}
+
+POE_TEST("P4b-3 meta native spell UI transaction stores the descriptor key and rejects without consuming ids")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.CastOnElementalAilment"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 3, {}, "gem.CastOnElementalAilment", 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto takesBefore = inv.takeCalls;
+    const auto returnsBefore = inv.returnCalls;
+    const auto firstChildId = nextId;
+
+    const auto rune = MakeMetaPickerSpell("spell:Skyrim.esm|0A26E1", NativeDelivery::TargetLocation, NativeProjectileKind::Lobber);
+    const auto runeResult = GemTransaction::BindNativeSpellDescriptorInMeta(slots, nextId, 3, rune, pack, 1, kAllGen1Ready);
+    POE_CHECK(!runeResult.ok && runeResult.message.find("결정 305") != std::string::npos);
+    const auto outOfRange = GemTransaction::BindNativeSpellDescriptorInMeta(
+        slots, nextId, static_cast<std::uint8_t>(kSkillSlotCount), rune, pack, 1, kAllGen1Ready);
+    POE_CHECK(!outOfRange.ok && outOfRange.message == "잘못된 스킬 칸 번호입니다.");
+    const auto unready = GemTransaction::BindNativeSpellDescriptorInMeta(
+        slots, nextId, 3, MakeMetaPickerSpell("spell:Skyrim.esm|012FD0", NativeDelivery::Aimed, NativeProjectileKind::Missile), pack, 1,
+        kNoGen1Ready);
+    POE_CHECK(!unready.ok && unready.message == GemForms::UseReasonText(GemForms::GemUseReason::NotReady));
+    POE_CHECK(nextId == firstChildId && slots[3].gem.socketedGems.empty());
+
+    // 결정 301: 같은 주문을 한 메타에 두 번 담을 수 있고, 소켓이 차면 거래가 거절한다.
+    const auto fireBolt = MakeMetaPickerSpell("spell:Skyrim.esm|012FD0", NativeDelivery::Aimed, NativeProjectileKind::Missile);
+    for (int i = 0; i < 2; ++i) {
+        const auto bound = GemTransaction::BindNativeSpellDescriptorInMeta(slots, nextId, 3, fireBolt, pack, 1, kAllGen1Ready);
+        POE_CHECK(bound.ok && !bound.returnedKey);
+        POE_CHECK(slots[3].gem.socketedGems.back().gemId == fireBolt.bindingId);
+    }
+    const auto full = GemTransaction::BindNativeSpellDescriptorInMeta(slots, nextId, 3, fireBolt, pack, 1, kAllGen1Ready);
+    POE_CHECK(!full.ok && full.message.find("남은 보조 소켓") != std::string::npos);
+    POE_CHECK(nextId == firstChildId + 2);
+    POE_CHECK(inv.takeCalls == takesBefore && inv.returnCalls == returnsBefore);
+
+    // 원본 주문 연결 해제는 실물 반환 없이 연결만 푼다(F0).
+    const auto unbound = GemTransaction::UnsocketSubGem(slots, 3, -1, 0, inv, 1);
+    POE_CHECK(unbound.ok && !unbound.returnedKey && slots[3].gem.socketedGems.size() == 1);
+    POE_CHECK(inv.returnCalls == returnsBefore);
+}
+
+POE_TEST("P4b-3 meta socket gem candidates show the same reason as the socket transaction")
+{
+    POE_CHECK(GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Support).empty());
+    POE_CHECK(GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Trigger) == "메타 젬 안에는 다른 메타 젬을 장착할 수 없습니다.");
+    POE_CHECK(GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Spell) == "메타 젬에는 스카이림 원본 주문만 담을 수 있습니다.");
+    POE_CHECK(GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Aura) == "이 메타 젬에 담을 수 없는 스킬 젬입니다.");
+    POE_CHECK(GemTransaction::Gen1MetaChildGemBlockReason(GemKind::AttackMelee) == "이 메타 젬에 담을 수 없는 스킬 젬입니다.");
+
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.CastOnCriticalStrike"] = 2;
+    inv.plainCounts["gem.Spark"] = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto spark = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!spark.ok && spark.message == GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Spell));
+    const auto metaInMeta = GemTransaction::SocketSubGem(
+        slots, nextId, 0, -1, {}, "gem.CastOnCriticalStrike", 2, pack, inv, 1, kAllGen1Ready);
+    POE_CHECK(!metaInMeta.ok && metaInMeta.message == GemTransaction::Gen1MetaChildGemBlockReason(GemKind::Trigger));
+    POE_CHECK(inv.plainCounts["gem.Spark"] == 1 && inv.plainCounts["gem.CastOnCriticalStrike"] == 1);
 }
 
 POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up across all 4 targets")

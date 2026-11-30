@@ -442,6 +442,77 @@ namespace SkyrimPoE::Core
         return { true, "메타 젬에 스카이림 원본 주문을 연결했습니다.", std::nullopt };
     }
 
+    MetaNativeSpellCheck GemTransaction::EvaluateNativeSpellForMetaSlot(
+        const SkillSlot& slot,
+        const NativeSpellDescriptor& desc,
+        const DataPack& pack,
+        std::uint32_t generation,
+        const GemReadyCheck& readyOverride)
+    {
+        if (generation == 0) {
+            return { false, "세대 0에서는 메타 젬에 스카이림 원본 주문을 연결할 수 없습니다." };
+        }
+        if (!slot.occupied) {
+            return { false, "대상 스킬 칸이 비어 있습니다." };
+        }
+        const auto use = EvaluateGemUse(generation, slot.gem.gemId, readyOverride);
+        if (!use.equip) {
+            return { false, std::string(GemForms::UseReasonText(use.reason)) };
+        }
+        const auto* metaDef = pack.FindGem(slot.gem.gemId, generation);
+        if (!metaDef || metaDef->kind != GemKind::Trigger) {
+            return { false, "스카이림 원본 주문을 담을 메타 젬이 필요합니다." };
+        }
+        if (!ParseSpellBindingId(desc.bindingId).has_value()) {
+            return { false, "올바르지 않은 스카이림 주문 바인딩 키입니다." };
+        }
+        // 집중 주문은 Triggerable이 없어 숨은 보조 필터에서도 걸리지만, 사유를 따로 보인다.
+        if (!desc.isRepeatable) {
+            return { false, "집중 주문은 메타 젬에 담을 수 없습니다." };
+        }
+        if (ClassifyNativeMetaDelivery(desc) == NativeMetaDelivery::Unverified) {
+            return { false, "확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)이라 아직 메타 젬에 담을 수 없습니다(결정 305)." };
+        }
+        if (!CanMetaSocketNativeSpell(*metaDef, InferNativeSpellSkillTypes(desc))) {
+            return { false, "이 메타 젬에 담을 수 없는 스카이림 원본 주문입니다." };
+        }
+        return { true, {} };
+    }
+
+    GemTransactionResult GemTransaction::BindNativeSpellDescriptorInMeta(
+        std::array<SkillSlot, kSkillSlotCount>& slots,
+        std::uint64_t& nextInstanceId,
+        std::uint8_t slotIndex,
+        const NativeSpellDescriptor& desc,
+        const DataPack& pack,
+        std::uint32_t generation,
+        const GemReadyCheck& readyOverride)
+    {
+        if (slotIndex >= kSkillSlotCount) {
+            return { false, "잘못된 스킬 칸 번호입니다.", std::nullopt };
+        }
+        const auto check = EvaluateNativeSpellForMetaSlot(slots[slotIndex], desc, pack, generation, readyOverride);
+        if (!check.ok) {
+            return { false, check.reason, std::nullopt };
+        }
+        return BindNativeSpellInMeta(slots, nextInstanceId, slotIndex, desc.bindingId,
+            InferNativeSpellSkillTypes(desc), pack, generation, readyOverride);
+    }
+
+    std::string_view GemTransaction::Gen1MetaChildGemBlockReason(GemKind kind) noexcept
+    {
+        switch (kind) {
+        case GemKind::Support:
+            return {};
+        case GemKind::Trigger:
+            return "메타 젬 안에는 다른 메타 젬을 장착할 수 없습니다.";
+        case GemKind::Spell:
+            return "메타 젬에는 스카이림 원본 주문만 담을 수 있습니다.";
+        default:
+            return "이 메타 젬에 담을 수 없는 스킬 젬입니다.";
+        }
+    }
+
     GemTransactionResult GemTransaction::UnequipSkillGem(
         std::array<SkillSlot, kSkillSlotCount>& slots,
         std::uint8_t slotIndex,
@@ -580,14 +651,8 @@ namespace SkyrimPoE::Core
             }
 
             if (rootDef->kind == GemKind::Trigger) {
-                if (subDef->kind == GemKind::Trigger) {
-                    return { false, "메타 젬 안에는 다른 메타 젬을 장착할 수 없습니다.", std::nullopt };
-                }
-                if (subDef->kind == GemKind::Spell) {
-                    return { false, "메타 젬에는 스카이림 원본 주문만 담을 수 있습니다.", std::nullopt };
-                }
-                if (subDef->kind != GemKind::Support) {
-                    return { false, "이 메타 젬에 담을 수 없는 스킬 젬입니다.", std::nullopt };
+                if (const auto blocked = Gen1MetaChildGemBlockReason(subDef->kind); !blocked.empty()) {
+                    return { false, std::string(blocked), std::nullopt };
                 }
             } else if (subDef->kind != GemKind::Support) {
                 return { false, "이 소켓에는 보조 젬만 장착할 수 있습니다.", std::nullopt };

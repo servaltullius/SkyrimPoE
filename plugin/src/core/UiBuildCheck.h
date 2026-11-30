@@ -8,7 +8,9 @@
 namespace SkyrimPoE::Core::UiBuildCheck
 {
     // 2(P4b-1, 결정 268): 미가공 젬 명령(uncutEngrave·uncutLevelUp)과 패널의 gemGeneration·uncutGems.
-    inline constexpr std::uint64_t kUiProtocolVersion = 2;
+    // 3(P4b-3 작업 순서 6): 메타 젬에 원본 주문을 담는 bindNativeSpellInMeta 명령과 패널의 칸별 meta·buff·powerSlot,
+    //   원본 주문의 metaChecks·metaSlots, 인벤토리의 metaBlock, 스킬 탭 실시간 갱신(poeUpdateSkillRuntime).
+    inline constexpr std::uint64_t kUiProtocolVersion = 3;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -19,6 +21,7 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "switchTab", OperationKind::ReadOnly },
         { "equip", OperationKind::StateChanging },
         { "bindNativeSpell", OperationKind::StateChanging },
+        { "bindNativeSpellInMeta", OperationKind::StateChanging },
         { "unequip", OperationKind::StateChanging },
         { "socket", OperationKind::StateChanging },
         { "unsocket", OperationKind::StateChanging },

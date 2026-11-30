@@ -2,6 +2,7 @@
 
 #include "core/DataPack.h"
 #include "core/GemForms.h"
+#include "core/NativeBinding.h"
 #include "core/Types.h"
 
 #include <array>
@@ -62,6 +63,13 @@ namespace SkyrimPoE::Core
         std::vector<std::size_t> appliedSpellSocketIndices;
         bool hasTarget = false;
         std::string statusReason;  // hasTarget ? "" : "적용 대상 없음"
+    };
+
+    // 메타 칸에 스카이림 원본 주문 하나를 담을 수 있는지(P4b-3 작업 순서 6, 결정 299·305)
+    struct MetaNativeSpellCheck
+    {
+        bool ok = false;
+        std::string reason;  // ok ? "" : 사용자에게 보일 사유
     };
 
     // 결정 59, 105~108, 131, 132, 137(마), 145, 269~271:
@@ -142,6 +150,29 @@ namespace SkyrimPoE::Core
             const DataPack& pack,
             std::uint32_t generation = 1,
             const GemReadyCheck& readyOverride = {});
+
+        // 메타 칸 slot에 원본 주문 desc를 담을 수 있는지 판정한다. 피커 행 직렬화와 UI 연산(bindNativeSpellInMeta)이 같이 쓴다.
+        // 칸·세대·메타 젬 준비·메타 젬 종류·바인딩 키·집중 주문·확인 전 전달 방식(결정 305)·숨은 보조 필터를 본다.
+        // 남은 소켓 수는 보지 않는다(칸 단위로 UI가 보이고, 거래가 다시 확인한다).
+        [[nodiscard]] static MetaNativeSpellCheck EvaluateNativeSpellForMetaSlot(
+            const SkillSlot& slot,
+            const NativeSpellDescriptor& desc,
+            const DataPack& pack,
+            std::uint32_t generation = 1,
+            const GemReadyCheck& readyOverride = {});
+
+        // EvaluateNativeSpellForMetaSlot을 통과한 원본 주문만 BindNativeSpellInMeta로 연결한다(UI 연산 경로).
+        static GemTransactionResult BindNativeSpellDescriptorInMeta(
+            std::array<SkillSlot, kSkillSlotCount>& slots,
+            std::uint64_t& nextInstanceId,
+            std::uint8_t slotIndex,
+            const NativeSpellDescriptor& desc,
+            const DataPack& pack,
+            std::uint32_t generation = 1,
+            const GemReadyCheck& readyOverride = {});
+
+        // 세대 1 메타 젬 직속 소켓에 이 종류의 젬을 넣을 수 없는 사유. 보조 젬이면 빈 값(결정 269·299).
+        [[nodiscard]] static std::string_view Gen1MetaChildGemBlockReason(GemKind kind) noexcept;
 
         // 메인 스킬 칸(0..8)의 젬 탈착(보조 젬·발동 안 주문/보조 함께 보관해 인벤토리로 반환)
         static GemTransactionResult UnequipSkillGem(
