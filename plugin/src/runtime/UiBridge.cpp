@@ -615,7 +615,8 @@ namespace SkyrimPoE::Runtime
         }
 
         // 표시 값 자리 맞춤: 쌓이는 값은 내림(최대에 닿기 전 최대로 보이지 않게), 남은 시간은 올림, 나머지는 반올림.
-        double FloorTenth(double v) { return std::floor(v * 10.0) / 10.0; }
+        // 1e-6: 33.3 × 10 = 332.99…처럼 이진 오차로 상한값이 한 자리 내려가지 않게 한다.
+        double FloorTenth(double v) { return std::floor(v * 10.0 + 1e-6) / 10.0; }
         double CeilTenth(double v) { return std::ceil(v * 10.0) / 10.0; }
         double RoundTenth(double v) { return std::round(v * 10.0) / 10.0; }
         double RoundHundredth(double v) { return std::round(v * 100.0) / 100.0; }
@@ -703,6 +704,15 @@ namespace SkyrimPoE::Runtime
                 return true;
             }
             return false;
+        }
+
+        // 보유 젬을 세대 1 메타 젬 직속 소켓에 넣을 수 없는 사유(SocketSubGem과 같은 문구, 넣을 수 있으면 빈 값).
+        std::string MetaSocketBlockText(const std::string& gemId, Core::GemKind kind, std::uint32_t gemGeneration)
+        {
+            if (!g_dataPack || !g_dataPack->FindGem(gemId, gemGeneration)) {
+                return "알 수 없는 젬입니다.";
+            }
+            return std::string(Core::GemTransaction::Gen1MetaChildGemBlockReason(kind));
         }
 
         // 스킬 탭이 열려 있는 동안 메타 에너지·버프 상태만 따로 보낸다(전체 패널을 다시 만들지 않음).
@@ -1197,7 +1207,7 @@ namespace SkyrimPoE::Runtime
                 }
                 tj["kind"] = GemKindStr(kind);
                 if (gemGeneration >= 1) {
-                    tj["metaBlock"] = Core::GemTransaction::Gen1MetaChildGemBlockReason(kind);
+                    tj["metaBlock"] = MetaSocketBlockText(t.gem.gemId, kind, gemGeneration);
                 }
                 invArr.push_back(std::move(tj));
             }
@@ -1224,7 +1234,7 @@ namespace SkyrimPoE::Runtime
                 pj["count"] = p.count;
                 pj["kind"] = GemKindStr(kind);
                 if (gemGeneration >= 1) {
-                    pj["metaBlock"] = Core::GemTransaction::Gen1MetaChildGemBlockReason(kind);
+                    pj["metaBlock"] = MetaSocketBlockText(p.gemId, kind, gemGeneration);
                 }
                 invArr.push_back(std::move(pj));
             }
