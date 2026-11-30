@@ -3,11 +3,11 @@
   "gameVersion": "0.5",
   "pobVersion": "0.23.1",
   "effectCounts": {
-    "implemented": 6,
-    "partial": 0,
-    "unsupported": 334,
+    "implemented": 124,
+    "partial": 1,
+    "unsupported": 214,
     "notApplicable": 195,
-    "deferred": 138
+    "deferred": 139
   },
   "gems": [
     {
@@ -118,10 +118,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -201,10 +204,12 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -214,10 +219,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -227,10 +235,12 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 1,
           "key": "duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -240,10 +250,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 1,
           "key": "base_skill_effect_duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 effective stats merge constantStats, honor levelValuesIncludeConstants, and classify infusion statSets",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -668,39 +681,13 @@
         }
       ],
       "effectCounts": {
-        "implemented": 3,
+        "implemented": 8,
         "partial": 0,
-        "unsupported": 5,
+        "unsupported": 0,
         "notApplicable": 11,
         "deferred": 23
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SparkPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "SparkPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "SparkPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "SparkPlayer",
-          "statSet": 1,
-          "key": "duration"
-        },
-        {
-          "grantedEffectId": "SparkPlayer",
-          "statSet": 1,
-          "key": "base_skill_effect_duration"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
       "ready": true,
       "storage": {
@@ -715,7 +702,7 @@
       "name": "화염구",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -755,10 +742,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_fire_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -773,10 +763,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_fire_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -791,10 +784,15 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -887,10 +885,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -900,10 +901,15 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -952,10 +958,14 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "projectile_maximum_range_override",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -965,10 +975,14 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_fire_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -983,10 +997,14 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_fire_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1001,10 +1019,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1097,10 +1118,14 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1110,10 +1135,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1123,10 +1151,14 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1136,10 +1168,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1188,10 +1223,12 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "projectile_maximum_range_override",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1201,10 +1238,15 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP4_FireballHitAndExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1466,91 +1508,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 15,
         "partial": 0,
-        "unsupported": 15,
+        "unsupported": 0,
         "notApplicable": 16,
         "deferred": 20
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_fire_damage"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_fire_damage"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 1,
-          "key": "projectile_maximum_range_override"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "spell_minimum_base_fire_damage"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "spell_maximum_base_fire_damage"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "projectile_maximum_range_override"
-        },
-        {
-          "grantedEffectId": "FireballPlayer",
-          "statSet": 2,
-          "key": "active_skill_base_area_of_effect_radius"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -1563,7 +1529,7 @@
       "name": "서리 구체",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -1603,10 +1569,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1621,10 +1590,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1639,10 +1611,14 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "active_skill_chill_effect_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1652,10 +1628,15 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1670,10 +1651,15 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "always_pierce",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: pierce budget does not double count support pierce chance",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1740,10 +1726,12 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1753,10 +1741,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1766,10 +1757,12 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1779,10 +1772,15 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP5_FrostBoltPierceChill"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1792,10 +1790,14 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 1,
           "key": "base_skill_effect_duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1849,10 +1851,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP6_FrostBoltTerrainExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1867,10 +1872,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP6_FrostBoltTerrainExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1885,10 +1893,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "active_skill_chill_effect_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1898,10 +1909,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1968,10 +1982,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP6_FrostBoltTerrainExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1981,10 +1998,12 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1994,10 +2013,12 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2007,10 +2028,13 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2059,10 +2083,14 @@
           "grantedEffectId": "FrostboltPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP6_FrostBoltTerrainExplosion"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2070,111 +2098,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 19,
         "partial": 0,
-        "unsupported": 19,
+        "unsupported": 0,
         "notApplicable": 14,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "active_skill_chill_effect_+%_final"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "always_pierce"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "duration"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 1,
-          "key": "base_skill_effect_duration"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "spell_minimum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "spell_maximum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "active_skill_chill_effect_+%_final"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FrostboltPlayer",
-          "statSet": 2,
-          "key": "active_skill_base_area_of_effect_radius"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -2187,7 +2119,7 @@
       "name": "서리 화살침",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -2227,10 +2159,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2245,10 +2180,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2263,10 +2201,15 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2346,10 +2289,15 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "never_freeze_or_chill",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2359,10 +2307,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2372,10 +2322,15 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2385,10 +2340,15 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "base_number_of_projectiles",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 effective stats merge constantStats, honor levelValuesIncludeConstants, and classify infusion statSets",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2691,10 +2651,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "spell_minimum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2709,10 +2671,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "spell_maximum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2727,10 +2691,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2810,10 +2777,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "never_freeze_or_chill",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2823,10 +2793,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2836,10 +2808,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "random_projectile_direction",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2849,10 +2824,14 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "number_of_projectiles_cannot_be_modified",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2862,10 +2841,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2875,10 +2856,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2888,10 +2872,12 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2940,10 +2926,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2953,10 +2942,14 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "skill_mortar_minimum_projectile_distance",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2966,10 +2959,14 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "skill_mortar_maximum_projectile_distance",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2979,10 +2976,14 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "base_number_of_projectiles",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP7_FrostDartsIceChunks"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2995,121 +2996,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 21,
         "partial": 0,
-        "unsupported": 21,
+        "unsupported": 0,
         "notApplicable": 14,
         "deferred": 20
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "never_freeze_or_chill"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 1,
-          "key": "base_number_of_projectiles"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "spell_minimum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "spell_maximum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "never_freeze_or_chill"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "random_projectile_direction"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "number_of_projectiles_cannot_be_modified"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "active_skill_base_area_of_effect_radius"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "skill_mortar_minimum_projectile_distance"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "skill_mortar_maximum_projectile_distance"
-        },
-        {
-          "grantedEffectId": "FrostDartsPlayer",
-          "statSet": 3,
-          "key": "base_number_of_projectiles"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -3122,7 +3017,7 @@
       "name": "구형 번개",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -3162,10 +3057,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_lightning_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3180,10 +3078,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_lightning_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3198,10 +3099,15 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3216,10 +3122,14 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3281,10 +3191,12 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3294,10 +3206,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3307,10 +3222,15 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3320,10 +3240,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "active_skill_shock_chance_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3372,10 +3295,15 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3385,10 +3313,15 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "ball_lightning_base_hit_frequency_ms",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ball lightning pulse timer counts periodic hits",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+            "autotest:SP8_BallLightningPulses"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3997,66 +3930,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 10,
         "partial": 0,
-        "unsupported": 10,
+        "unsupported": 0,
         "notApplicable": 6,
         "deferred": 43
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_lightning_damage"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_lightning_damage"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "active_skill_shock_chance_+%_final"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "active_skill_base_area_of_effect_radius"
-        },
-        {
-          "grantedEffectId": "BallLightningPlayer",
-          "statSet": 1,
-          "key": "ball_lightning_base_hit_frequency_ms"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -4069,7 +3951,7 @@
       "name": "연쇄 번개",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -4109,10 +3991,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_lightning_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP9_ArcChain"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4127,10 +4012,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_lightning_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP9_ArcChain"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4145,10 +4033,14 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "number_of_chains",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP9_ArcChain"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4163,10 +4055,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "base_is_projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4285,10 +4180,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4298,10 +4196,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "chaining",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP9_ArcChain"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4311,10 +4212,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "projectile",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4389,10 +4293,13 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "shock_effect_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4400,56 +4307,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 8,
         "partial": 0,
-        "unsupported": 8,
+        "unsupported": 0,
         "notApplicable": 10,
         "deferred": 3
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_lightning_damage"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_lightning_damage"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "number_of_chains"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "base_is_projectile"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "chaining"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "projectile"
-        },
-        {
-          "grantedEffectId": "ArcPlayer",
-          "statSet": 1,
-          "key": "shock_effect_+%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -4462,7 +4328,7 @@
       "name": "얼음 폭발",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -4502,10 +4368,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "spell_minimum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4520,10 +4389,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "spell_maximum_base_cold_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4538,10 +4410,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4551,10 +4427,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "active_skill_chill_effect_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4564,10 +4444,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4577,10 +4461,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "global_knockback",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4616,10 +4504,12 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "spell",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4629,10 +4519,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "area",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4642,10 +4535,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "generic_knockback_+%_final_at_min_distance",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4655,10 +4552,14 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "generic_knockback_+%_final_at_max_distance",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4668,11 +4569,15 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "generic_knockback_distance_limit",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "autotest:SP10_IceNovaKnockback"
+          ],
+          "gap": "거리 한도를 밀치기 세기 보간 기준으로 씀(결정 287). 밀려나는 거리의 상한인지는 PoB에 설명이 없어 미확인",
           "evidence": {
             "reads": []
           }
@@ -4681,10 +4586,15 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SP10_IceNovaKnockback"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4746,9 +4656,9 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "base_skill_effect_duration",
-          "status": "unsupported",
-          "reason": null,
-          "stage": null,
+          "status": "deferred",
+          "reason": "냉기 주입 때 남는 냉각 지면의 지속으로 보여 주입 전에는 쓸 곳이 없음(결정 288)",
+          "stage": "later.infusion",
           "test": null,
           "gap": null,
           "evidence": {
@@ -5063,79 +4973,13 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 13,
+        "implemented": 11,
+        "partial": 1,
+        "unsupported": 0,
         "notApplicable": 4,
-        "deferred": 24
+        "deferred": 25
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "spell_minimum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "spell_maximum_base_cold_damage"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "active_skill_hit_damage_freeze_multiplier_+%_final"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "active_skill_chill_effect_+%_final"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "global_knockback"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "spell"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "generic_knockback_+%_final_at_min_distance"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "generic_knockback_+%_final_at_max_distance"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "generic_knockback_distance_limit"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "active_skill_base_area_of_effect_radius"
-        },
-        {
-          "grantedEffectId": "IceNovaPlayer",
-          "statSet": 1,
-          "key": "base_skill_effect_duration"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [
         {
           "ref": "IceNovaPlayerOnFrostbolt",
@@ -5143,7 +4987,7 @@
           "reason": "PoB 0.23.1 Skills에 정의 없음"
         }
       ],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11622,7 +11466,7 @@
       "name": "다중 사격 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -11658,10 +11502,15 @@
           "grantedEffectId": "SupportMultishotPlayer",
           "statSet": 1,
           "key": "number_of_additional_projectiles",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS04_Multishot1",
+            "autotest:SPR3_MultishotProjectiles"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11676,13 +11525,22 @@
           "grantedEffectId": "SupportMultishotPlayer",
           "statSet": 1,
           "key": "support_multiple_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS04_Multishot1"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_multiple_damage_+%_final"
+              }
+            ]
           }
         },
         {
@@ -11702,42 +11560,35 @@
           "grantedEffectId": "SupportMultishotPlayer",
           "statSet": 1,
           "key": "support_scattershot_skill_speed_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS04_Multishot1"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_scattershot_skill_speed_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 3,
         "partial": 0,
-        "unsupported": 3,
+        "unsupported": 0,
         "notApplicable": 1,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportMultishotPlayer",
-          "statSet": 1,
-          "key": "number_of_additional_projectiles"
-        },
-        {
-          "grantedEffectId": "SupportMultishotPlayer",
-          "statSet": 1,
-          "key": "support_multiple_damage_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportMultishotPlayer",
-          "statSet": 1,
-          "key": "support_scattershot_skill_speed_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11750,7 +11601,7 @@
       "name": "연쇄 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -11786,10 +11637,15 @@
           "grantedEffectId": "SupportChainPlayer",
           "statSet": 1,
           "key": "number_of_chains",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS02_Chain1",
+            "autotest:SPR2_ChainPlusOne"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11804,10 +11660,15 @@
           "grantedEffectId": "SupportChainPlayer",
           "statSet": 1,
           "key": "support_chain_hit_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+            "autotest:SPS02_Chain1"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11820,26 +11681,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportChainPlayer",
-          "statSet": 1,
-          "key": "number_of_chains"
-        },
-        {
-          "grantedEffectId": "SupportChainPlayer",
-          "statSet": 1,
-          "key": "support_chain_hit_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11852,7 +11702,7 @@
       "name": "갈래",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -11888,10 +11738,15 @@
           "grantedEffectId": "SupportForkPlayer",
           "statSet": 1,
           "key": "projectiles_fork",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS01_Fork",
+            "autotest:SPR1_ForkProjectiles"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11919,37 +11774,36 @@
           "grantedEffectId": "SupportForkPlayer",
           "statSet": 1,
           "key": "support_fork_forked_projectile_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+            "autotest:SPS01_Fork"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_fork_forked_projectile_damage_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 1,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportForkPlayer",
-          "statSet": 1,
-          "key": "projectiles_fork"
-        },
-        {
-          "grantedEffectId": "SupportForkPlayer",
-          "statSet": 1,
-          "key": "support_fork_forked_projectile_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11962,7 +11816,7 @@
       "name": "관통 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -11998,50 +11852,61 @@
           "grantedEffectId": "SupportPiercePlayer",
           "statSet": 1,
           "key": "base_chance_to_pierce_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: pierce budget does not double count support pierce chance",
+            "autotest:SPS03_Pierce1",
+            "autotest:SPR6_PierceOnce"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_chance_to_pierce_%"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportPiercePlayer",
           "statSet": 1,
           "key": "support_pierce_projectile_damage_+%_final_if_pierced_enemy",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+            "autotest:SPS03_Pierce1",
+            "autotest:SPR6_PierceOnce"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_pierce_projectile_damage_+%_final_if_pierced_enemy"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportPiercePlayer",
-          "statSet": 1,
-          "key": "base_chance_to_pierce_%"
-        },
-        {
-          "grantedEffectId": "SupportPiercePlayer",
-          "statSet": 1,
-          "key": "support_pierce_projectile_damage_+%_final_if_pierced_enemy"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12054,7 +11919,7 @@
       "name": "주문 메아리",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -12090,10 +11955,14 @@
           "grantedEffectId": "SupportSpellEchoPlayer",
           "statSet": 1,
           "key": "support_multicast_cast_speed_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS05_SpellEcho"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -12108,55 +11977,61 @@
           "grantedEffectId": "SupportSpellEchoPlayer",
           "statSet": 1,
           "key": "support_spell_echo_number_of_echo_cascades",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+            "autotest:SPS05_SpellEcho",
+            "autotest:SPR4_EchoRepeat"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_spell_echo_number_of_echo_cascades"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportSpellEchoPlayer",
           "statSet": 1,
           "key": "echoed_spell_area_of_effect_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+            "autotest:SPS05_SpellEcho"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "echoed_spell_area_of_effect_+%"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 3,
         "partial": 0,
-        "unsupported": 3,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportSpellEchoPlayer",
-          "statSet": 1,
-          "key": "support_multicast_cast_speed_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportSpellEchoPlayer",
-          "statSet": 1,
-          "key": "support_spell_echo_number_of_echo_cascades"
-        },
-        {
-          "grantedEffectId": "SupportSpellEchoPlayer",
-          "statSet": 1,
-          "key": "echoed_spell_area_of_effect_+%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12169,7 +12044,7 @@
       "name": "촉발",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12205,104 +12080,132 @@
           "grantedEffectId": "SupportUnleashPlayer",
           "statSet": 1,
           "key": "base_skill_is_sealed_skill",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "autotest:SPS06_Unleash",
+            "autotest:SPR5_SealRepeats"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_skill_is_sealed_skill"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportUnleashPlayer",
           "statSet": 1,
           "key": "support_spell_rapid_fire_repeat_use_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+            "autotest:SPS06_Unleash",
+            "autotest:SPR5_SealRepeats"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_spell_rapid_fire_repeat_use_damage_+%_final"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportUnleashPlayer",
           "statSet": 1,
           "key": "support_%_of_total_cast_time_as_base_skill_seal_gain_interval",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+            "autotest:SPS06_Unleash"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_%_of_total_cast_time_as_base_skill_seal_gain_interval"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportUnleashPlayer",
           "statSet": 1,
           "key": "base_maximum_seals_for_skill",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+            "autotest:SPS06_Unleash",
+            "autotest:SPR5_SealRepeats"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_maximum_seals_for_skill"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportUnleashPlayer",
           "statSet": 1,
           "key": "skill_rapid_fire_repeats_per_broken_seal",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+            "autotest:SPS06_Unleash",
+            "autotest:SPR5_SealRepeats"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "skill_rapid_fire_repeats_per_broken_seal"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 5,
         "partial": 0,
-        "unsupported": 5,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportUnleashPlayer",
-          "statSet": 1,
-          "key": "base_skill_is_sealed_skill"
-        },
-        {
-          "grantedEffectId": "SupportUnleashPlayer",
-          "statSet": 1,
-          "key": "support_spell_rapid_fire_repeat_use_damage_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportUnleashPlayer",
-          "statSet": 1,
-          "key": "support_%_of_total_cast_time_as_base_skill_seal_gain_interval"
-        },
-        {
-          "grantedEffectId": "SupportUnleashPlayer",
-          "statSet": 1,
-          "key": "base_maximum_seals_for_skill"
-        },
-        {
-          "grantedEffectId": "SupportUnleashPlayer",
-          "statSet": 1,
-          "key": "skill_rapid_fire_repeats_per_broken_seal"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12315,7 +12218,7 @@
       "name": "제어된 파괴",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12351,50 +12254,58 @@
           "grantedEffectId": "SupportControlledDestructionPlayer",
           "statSet": 1,
           "key": "global_cannot_crit",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "autotest:SPS07_ControlledDestruction"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "global_cannot_crit"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportControlledDestructionPlayer",
           "statSet": 1,
           "key": "support_controlled_destruction_spell_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS07_ControlledDestruction"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_controlled_destruction_spell_damage_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportControlledDestructionPlayer",
-          "statSet": 1,
-          "key": "global_cannot_crit"
-        },
-        {
-          "grantedEffectId": "SupportControlledDestructionPlayer",
-          "statSet": 1,
-          "key": "support_controlled_destruction_spell_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12407,7 +12318,7 @@
       "name": "범위 확대 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12443,10 +12354,14 @@
           "grantedEffectId": "SupportMagnifiedAreaPlayer",
           "statSet": 1,
           "key": "base_skill_area_of_effect_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS08_MagnifiedArea1"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -12461,37 +12376,35 @@
           "grantedEffectId": "SupportMagnifiedAreaPlayer",
           "statSet": 1,
           "key": "support_increased_area_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS08_MagnifiedArea1"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_increased_area_damage_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportMagnifiedAreaPlayer",
-          "statSet": 1,
-          "key": "base_skill_area_of_effect_+%"
-        },
-        {
-          "grantedEffectId": "SupportMagnifiedAreaPlayer",
-          "statSet": 1,
-          "key": "support_increased_area_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12504,7 +12417,7 @@
       "name": "범위 집중",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12540,10 +12453,14 @@
           "grantedEffectId": "SupportConcentratedAreaPlayer",
           "statSet": 1,
           "key": "support_concentrated_effect_skill_area_of_effect_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS09_ConcentratedArea"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -12558,10 +12475,15 @@
           "grantedEffectId": "SupportConcentratedAreaPlayer",
           "statSet": 1,
           "key": "support_area_concentrate_area_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+            "autotest:SPS09_ConcentratedArea"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -12574,26 +12496,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportConcentratedAreaPlayer",
-          "statSet": 1,
-          "key": "support_concentrated_effect_skill_area_of_effect_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportConcentratedAreaPlayer",
-          "statSet": 1,
-          "key": "support_area_concentrate_area_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12606,7 +12517,7 @@
       "name": "핵심 조준 치명타",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12642,50 +12553,57 @@
           "grantedEffectId": "SupportPinpointCriticalPlayer",
           "statSet": 1,
           "key": "support_pinpoint_critical_strike_chance_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS10_PinpointCritical"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_pinpoint_critical_strike_chance_+%_final"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SupportPinpointCriticalPlayer",
           "statSet": 1,
           "key": "support_pinpoint_critical_strike_multiplier_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS10_PinpointCritical"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_pinpoint_critical_strike_multiplier_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportPinpointCriticalPlayer",
-          "statSet": 1,
-          "key": "support_pinpoint_critical_strike_chance_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportPinpointCriticalPlayer",
-          "statSet": 1,
-          "key": "support_pinpoint_critical_strike_multiplier_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12925,7 +12843,7 @@
       "name": "화염 관통 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -12961,32 +12879,36 @@
           "grantedEffectId": "SupportFirePenetrationPlayer",
           "statSet": 1,
           "key": "base_reduce_enemy_fire_resistance_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+            "autotest:SPS11_FirePenetration1"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_reduce_enemy_fire_resistance_%"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportFirePenetrationPlayer",
-          "statSet": 1,
-          "key": "base_reduce_enemy_fire_resistance_%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12999,7 +12921,7 @@
       "name": "냉기 관통",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -13035,32 +12957,36 @@
           "grantedEffectId": "SupportColdPenetrationPlayer",
           "statSet": 1,
           "key": "base_reduce_enemy_cold_resistance_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+            "autotest:SPS12_ColdPenetration"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_reduce_enemy_cold_resistance_%"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportColdPenetrationPlayer",
-          "statSet": 1,
-          "key": "base_reduce_enemy_cold_resistance_%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -13073,7 +12999,7 @@
       "name": "번개 관통",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -13109,32 +13035,35 @@
           "grantedEffectId": "SupportLightningPenetrationPlayer",
           "statSet": 1,
           "key": "base_reduce_enemy_lightning_resistance_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS13_LightningPenetration"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_reduce_enemy_lightning_resistance_%"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportLightningPenetrationPlayer",
-          "statSet": 1,
-          "key": "base_reduce_enemy_lightning_resistance_%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -13392,7 +13321,7 @@
       "name": "빠른 시전 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -13428,32 +13357,35 @@
           "grantedEffectId": "SupportRapidCastingPlayer",
           "statSet": 1,
           "key": "base_cast_speed_+%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+            "autotest:SPS14_RapidCasting1"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_cast_speed_+%"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportRapidCastingPlayer",
-          "statSet": 1,
-          "key": "base_cast_speed_+%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,

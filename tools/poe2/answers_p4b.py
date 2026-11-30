@@ -27,16 +27,89 @@ GEN0_CORE_PATH = ROOT / "data/packs/gen0/core.json"
 
 GEMS_LUA = "Data/Gems.lua"
 COSTS_LUA = "Data/Costs.lua"
+MISC_LUA = "Data/Misc.lua"
+SKILL_STAT_MAP = "Data/SkillStatMap.lua"
 MOD_STORE = "Classes/ModStore.lua"
+MOD_LIST = "Classes/ModList.lua"
 CALC_TOOLS = "Modules/CalcTools.lua"
+CALC_SETUP = "Modules/CalcSetup.lua"
 COMMON = "Modules/Common.lua"
 CALC_ACTIVE = "Modules/CalcActiveSkill.lua"
 CALC_PERFORM = "Modules/CalcPerform.lua"
 CALC_OFFENCE = "Modules/CalcOffence.lua"
 CALC_DEFENCE = "Modules/CalcDefence.lua"
 SKILL_STAT_DESC = "Data/StatDescriptions/skill_stat_descriptions.lua"
+GEM_STAT_DESC = "Data/StatDescriptions/gem_stat_descriptions.lua"
 META_STAT_DESC = "Data/StatDescriptions/meta_gem_stat_descriptions.lua"
 ARCHMAGE_STAT_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/archmage.lua"
+FROST_DARTS_SS2_DESC = "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/frost_darts_statset_2.lua"
+
+# Decision 284: Skyrim distance = PoE2 distance unit x 10 (radius, range, mortar/knockback distance).
+SKYRIM_DISTANCE_SCALE = 10
+SPELL_HIT_LEVELS = (1, 5, 10, 15, 20)
+
+# P4b-2 non-infusion damage sources (statSets) for the 6 target spells.
+P4B2_SPELL_HIT_SOURCES = (
+    ("gem.Fireball", 1, "projectile", "Projectile"),
+    ("gem.Fireball", 2, "explosion", "Explosion"),
+    ("gem.FrostBolt", 1, "projectile", "Projectile"),
+    ("gem.FrostBolt", 2, "explosion", "Explosion"),
+    ("gem.FrostDarts", 1, "projectile", "Projectile"),
+    ("gem.FrostDarts", 3, "ice-chunk", "Ice Chunk"),
+    ("gem.BallLightning", 1, "ball-lightning", "Ball Lightning"),
+    ("gem.Arc", 1, "arc", "Arc"),
+    ("gem.IceNova", 1, "ice-nova", "Ice Nova"),
+)
+
+P4B2_SPELL_SUPPORTS = (
+    "sup.Fork",
+    "sup.Chain1",
+    "sup.Pierce1",
+    "sup.Multishot1",
+    "sup.SpellEcho",
+    "sup.Unleash",
+    "sup.ControlledDestruction",
+    "sup.MagnifiedArea1",
+    "sup.ConcentratedArea",
+    "sup.PinpointCritical",
+    "sup.FirePenetration1",
+    "sup.ColdPenetration",
+    "sup.LightningPenetration",
+    "sup.RapidCasting1",
+)
+
+# Representative compatible (active, statSetIndex, level, supports) combinations for P4b-2.
+P4B2_SUPPORT_APPLIED_COMBOS = (
+    ("fireball-explosion-magnified-concentrated", "gem.Fireball", 2, 20, ("sup.MagnifiedArea1", "sup.ConcentratedArea")),
+    ("ice-nova-magnified-concentrated", "gem.IceNova", 1, 20, ("sup.MagnifiedArea1", "sup.ConcentratedArea")),
+    ("ice-nova-magnified-area", "gem.IceNova", 1, 20, ("sup.MagnifiedArea1",)),
+    ("ball-lightning-concentrated-area", "gem.BallLightning", 1, 20, ("sup.ConcentratedArea",)),
+    ("fireball-projectile-concentrated-area", "gem.Fireball", 1, 20, ("sup.ConcentratedArea",)),
+    ("fireball-explosion-concentrated-controlled-destruction", "gem.Fireball", 2, 20, ("sup.ConcentratedArea", "sup.ControlledDestruction")),
+    ("fireball-projectile-fork", "gem.Fireball", 1, 20, ("sup.Fork",)),
+    ("arc-chain", "gem.Arc", 1, 20, ("sup.Chain1",)),
+    ("fireball-projectile-chain", "gem.Fireball", 1, 20, ("sup.Chain1",)),
+    ("frost-darts-projectile-pierce", "gem.FrostDarts", 1, 20, ("sup.Pierce1",)),
+    ("frost-bolt-projectile-pierce", "gem.FrostBolt", 1, 20, ("sup.Pierce1",)),
+    ("frost-darts-projectile-multishot", "gem.FrostDarts", 1, 20, ("sup.Multishot1",)),
+    ("frost-darts-ice-chunk-multishot", "gem.FrostDarts", 3, 20, ("sup.Multishot1",)),
+    ("fireball-projectile-multishot-controlled-destruction", "gem.Fireball", 1, 20, ("sup.Multishot1", "sup.ControlledDestruction")),
+    ("ice-nova-spell-echo", "gem.IceNova", 1, 20, ("sup.SpellEcho",)),
+    ("ice-nova-spell-echo-rapid-casting", "gem.IceNova", 1, 20, ("sup.SpellEcho", "sup.RapidCasting1")),
+    ("arc-unleash", "gem.Arc", 1, 20, ("sup.Unleash",)),
+    ("fireball-projectile-unleash", "gem.Fireball", 1, 20, ("sup.Unleash",)),
+    ("arc-controlled-destruction", "gem.Arc", 1, 20, ("sup.ControlledDestruction",)),
+    ("frost-darts-projectile-pinpoint-critical", "gem.FrostDarts", 1, 20, ("sup.PinpointCritical",)),
+    ("fireball-projectile-fire-penetration", "gem.Fireball", 1, 20, ("sup.FirePenetration1",)),
+    ("frost-bolt-projectile-cold-penetration", "gem.FrostBolt", 1, 20, ("sup.ColdPenetration",)),
+    ("arc-lightning-penetration", "gem.Arc", 1, 20, ("sup.LightningPenetration",)),
+    ("ball-lightning-rapid-casting", "gem.BallLightning", 1, 20, ("sup.RapidCasting1",)),
+    ("fireball-projectile-rapid-casting-multishot", "gem.Fireball", 1, 20, ("sup.RapidCasting1", "sup.Multishot1")),
+    # 결정 289: 서리 화살 투사체 statSet은 baseFlags.area만 있고 is_area_damage가 없다. 범위 피해 MORE가 붙는지 본다.
+    ("frost-bolt-projectile-concentrated-area", "gem.FrostBolt", 1, 20, ("sup.ConcentratedArea",)),
+    # 봉인 간격은 기본 시전 시간 기준(PoB CalcOffence.lua:1142 grantedEffect.castTime). 빠른 시전이 있어도 간격은 그대로.
+    ("fireball-projectile-unleash-rapid-casting", "gem.Fireball", 1, 20, ("sup.Unleash", "sup.RapidCasting1")),
+)
 
 ARCHMAGE_MANA_COST_STAT = "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost"
 ARCHMAGE_GAIN_LIGHTNING_STAT = (
@@ -102,6 +175,53 @@ def case(name: str, inputs: dict, expected: dict, provenance: dict, tolerance: f
 def pob_round(value: float) -> int:
     """PoB Modules/Common.lua:648-654 round(val)."""
     return math.floor(value + 0.5)
+
+
+def pob_round_dec(value: float, dec: int) -> float:
+    """PoB Modules/Common.lua:648-654 round(val, dec)."""
+    mult = 10 ** dec
+    return math.floor(value * mult + 0.5) / mult
+
+
+def pob_calc_radius(base_radius: int | float, area_mod: float) -> int:
+    """PoB Modules/CalcOffence.lua:161-163 calcRadius(baseRadius, areaMod)."""
+    return math.floor(base_radius * math.floor(100 * math.sqrt(area_mod)) / 100)
+
+
+def pob_area_mod(inc_pct: int | float, more_pcts: list[int | float]) -> tuple[Decimal, float]:
+    """PoB Modules/CalcOffence.lua:420-421 + Classes/ModList.lua:143 AreaOfEffectMod."""
+    inc_dec = Decimal(1) + Decimal(str(inc_pct)) / Decimal(100)
+    more_exact = Decimal(1)
+    for pct in more_pcts:
+        more_exact *= Decimal(1) + Decimal(str(pct)) / Decimal(100)
+    exact = inc_dec * more_exact
+    more_pob = pob_round_dec(float(more_exact), 2)
+    pob_mod = pob_round_dec(pob_round_dec(float(inc_dec) * more_pob, 10), 2)
+    return exact, pob_mod
+
+
+def pob_more_multiplier(more_pcts: list[int | float]) -> tuple[Decimal, float]:
+    """PoB Classes/ModList.lua:118-150 MoreInternal product and 2-dp rounding."""
+    exact = Decimal(1)
+    for pct in more_pcts:
+        exact *= Decimal(1) + Decimal(str(pct)) / Decimal(100)
+    return exact, pob_round_dec(float(exact), 2)
+
+
+def pob_penetration_effective_resist(enemy_resist: int, pen: int, min_pen: int = 0) -> int:
+    """PoB Modules/CalcOffence.lua:4193-4195 calcPenResist."""
+    return max(enemy_resist - pen, min_pen) if enemy_resist > min_pen else enemy_resist
+
+
+def dedup_refs(refs: list[dict]) -> list[dict]:
+    seen: set[tuple] = set()
+    unique: list[dict] = []
+    for item in refs:
+        key = tuple(sorted(item.items()))
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
 
 
 def pob_floor_dec(value: float, dec: int) -> float:
@@ -364,6 +484,14 @@ def verify_pob_formulas(files: InputFiles) -> dict[str, dict]:
     if stat_map_div_line is None:
         raise ValueError(f"{CALC_ACTIVE}: statMap div 적용 줄을 찾지 못했습니다")
 
+    # 결정 289: statSet의 baseFlags.area가 그 statSet 전체에 ModFlag.Area를 건다(범위 피해 MORE의 대상).
+    area_flag_line = next(
+        (i + 1 for i, line in enumerate(calc_active_lines) if line.strip() == "if skillFlags.area then"),
+        None,
+    )
+    if area_flag_line is None or "ModFlag.Area" not in calc_active_lines[area_flag_line]:
+        raise ValueError(f"{CALC_ACTIVE}: skillFlags.area → ModFlag.Area 줄을 찾지 못했습니다")
+
     global_buff_span = find_line_span(
         calc_perform_lines, r'elseif buff\.type == "Buff" then', r'elseif buff\.type == "Guard" then',
         CALC_PERFORM, "GlobalEffect Buff",
@@ -421,6 +549,209 @@ def verify_pob_formulas(files: InputFiles) -> dict[str, dict]:
     if deal_no_damage_line is None:
         raise ValueError(f"{CALC_OFFENCE}: DealNoDamage 판정 줄을 찾지 못했습니다")
 
+    mod_list_lines = files.lua(Path(MOD_LIST)).splitlines()
+    calc_setup_lines = files.lua(Path(CALC_SETUP)).splitlines()
+    misc_lines = files.lua(Path(MISC_LUA)).splitlines()
+
+    build_stats_span = find_line_span(
+        calc_tools_lines, r"^function calcLib\.buildSkillInstanceStats\(", r"^end$",
+        CALC_TOOLS, "buildSkillInstanceStats",
+    )
+    build_stats_body = "\n".join(calc_tools_lines[build_stats_span[0] - 1:build_stats_span[1]])
+    if "stats[stat] = (stats[stat] or 0) + statValue" not in build_stats_body or "stats[stat[1]] = (stats[stat[1]] or 0) + (stat[2] or 0)" not in build_stats_body:
+        raise ValueError(f"{CALC_TOOLS}:{build_stats_span[0]}: buildSkillInstanceStats 합산 공식이 달라졌습니다")
+
+    calc_radius_span = find_line_span(
+        calc_offence_lines, r"^local function calcRadius\(", r"^end$",
+        CALC_OFFENCE, "calcRadius",
+    )
+    if "m_floor(baseRadius * m_floor(100 * m_sqrt(areaMod)) / 100)" not in "\n".join(
+        calc_offence_lines[calc_radius_span[0] - 1:calc_radius_span[1]]
+    ):
+        raise ValueError(f"{CALC_OFFENCE}:{calc_radius_span[0]}: calcRadius 공식이 달라졌습니다")
+
+    calc_aoe_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines) if "local function calcAreaOfEffect(" in line),
+        None,
+    )
+    calc_aoe_end = next(
+        (i + 1 for i in range((calc_aoe_start or 1) - 1, len(calc_offence_lines))
+         if "output.AreaOfEffectRadius = calcRadius(baseRadius, output.AreaOfEffectMod)" in calc_offence_lines[i]),
+        None,
+    )
+    if calc_aoe_start is None or calc_aoe_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: calcAreaOfEffect 블록을 찾지 못했습니다")
+    if "output.AreaOfEffectMod = round(round(incArea * moreArea, 10), 2)" not in "\n".join(
+        calc_offence_lines[calc_aoe_start - 1:calc_aoe_end]
+    ):
+        raise ValueError(f"{CALC_OFFENCE}:{calc_aoe_start}: AreaOfEffectMod 반올림 공식이 달라졌습니다")
+
+    cast_speed_line = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if "output.Speed = 1 / (baseTime / round((1 + inc/100) * more, 2)" in line),
+        None,
+    )
+    cast_time_line = next(
+        (i + 1 for i in range((cast_speed_line or 1) - 1, min(len(calc_offence_lines), (cast_speed_line or 1) + 90))
+         if "output.Time = 1 / output.Speed" in calc_offence_lines[i]),
+        None,
+    )
+    if cast_speed_line is None or cast_time_line is None:
+        raise ValueError(f"{CALC_OFFENCE}: 시전 속도/시간 계산 줄을 찾지 못했습니다")
+
+    mod_list_more_span = find_line_span(
+        mod_list_lines, r"^function ModListClass:MoreInternal\(", r"^end$",
+        MOD_LIST, "MoreInternal",
+    )
+    if "result = result * round(modResult, 2)" not in "\n".join(
+        mod_list_lines[mod_list_more_span[0] - 1:mod_list_more_span[1]]
+    ):
+        raise ValueError(f"{MOD_LIST}:{mod_list_more_span[0]}: MoreInternal 2자리 반올림 공식이 달라졌습니다")
+
+    proj_count_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'if skillModList:Flag(skillCfg, "NoAdditionalProjectiles") then' in line),
+        None,
+    )
+    proj_count_end = next(
+        (i + 1 for i in range((proj_count_start or 1) - 1, min(len(calc_offence_lines), (proj_count_start or 1) + 15))
+         if "output.ProjectileCount = projBase * projMore" in calc_offence_lines[i]),
+        None,
+    )
+    if proj_count_start is None or proj_count_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: ProjectileCount 계산 줄을 찾지 못했습니다")
+
+    chain_max_line = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'output.ChainMax = (skillModList:Sum("BASE", skillCfg, "ChainCountMax"' in line),
+        None,
+    )
+    if chain_max_line is None:
+        raise ValueError(f"{CALC_OFFENCE}: ChainMax 계산 줄을 찾지 못했습니다")
+
+    fork_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'elseif skillModList:Flag(skillCfg, "ForkOnce") then' in line),
+        None,
+    )
+    fork_end = next(
+        (i + 1 for i in range((fork_start or 1) - 1, min(len(calc_offence_lines), (fork_start or 1) + 15))
+         if "output.ForkRemaining = m_max(0, output.ForkCountMax - output.ForkedCount)" in calc_offence_lines[i]),
+        None,
+    )
+    if fork_start is None or fork_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: Fork 계산 블록을 찾지 못했습니다")
+
+    pierce_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'if skillModList:Flag(skillCfg, "PierceAllTargets")' in line),
+        None,
+    )
+    pierce_end = next(
+        (i + 1 for i in range((pierce_start or 1) - 1, min(len(calc_offence_lines), (pierce_start or 1) + 15))
+         if "output.PiercedCount = m_min(output.PierceCount" in calc_offence_lines[i]),
+        None,
+    )
+    if pierce_start is None or pierce_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: Pierce 계산 블록을 찾지 못했습니다")
+
+    repeats_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'output.Repeats = 1 + (repeatSkillTypesCheck(activeSkill.skillTypes)' in line),
+        None,
+    )
+    repeats_end = next(
+        (i + 1 for i in range((repeats_start or 1) - 1, min(len(calc_offence_lines), (repeats_start or 1) + 20))
+         if 'skillModList:NewMod("AreaOfEffect", "INC", modValue' in calc_offence_lines[i]),
+        None,
+    )
+    if repeats_start is None or repeats_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: Repeats/RepeatAreaOfEffect 계산 블록을 찾지 못했습니다")
+
+    seals_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'if skillModList:Flag(nil, "HasSeals")' in line),
+        None,
+    )
+    seals_end = next(
+        (i + 1 for i in range((seals_start or 1) - 1, min(len(calc_offence_lines), (seals_start or 1) + 12))
+         if "output.TimeMaxSeals = output.SealCooldown * output.SealMax" in calc_offence_lines[i]),
+        None,
+    )
+    if seals_start is None or seals_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: HasSeals 계산 블록을 찾지 못했습니다")
+
+    never_crit_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'if skillModList:Flag(cfg, "NeverCrit") then' in line),
+        None,
+    )
+    never_crit_end = next(
+        (i + 1 for i in range((never_crit_start or 1) - 1, min(len(calc_offence_lines), (never_crit_start or 1) + 10))
+         if "output.CritEffect = 1" in calc_offence_lines[i]),
+        None,
+    )
+    if never_crit_start is None or never_crit_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: NeverCrit 판정 블록을 찾지 못했습니다")
+
+    crit_chance_line = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if "output.CritChance = (baseCrit + base) * (1 + inc / 100) * more" in line),
+        None,
+    )
+    if crit_chance_line is None:
+        raise ValueError(f"{CALC_OFFENCE}: CritChance 계산 줄을 찾지 못했습니다")
+
+    crit_mult_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines)
+         if 'local extraDamage = skillModList:Sum("BASE", cfg, "CritMultiplier") / 100' in line),
+        None,
+    )
+    crit_mult_end = next(
+        (i + 1 for i in range((crit_mult_start or 1) - 1, min(len(calc_offence_lines), (crit_mult_start or 1) + 60))
+         if "output.CritMultiplier = 1 + m_max(0, extraDamage)" in calc_offence_lines[i]),
+        None,
+    )
+    if crit_mult_start is None or crit_mult_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: CritMultiplier 계산 블록을 찾지 못했습니다")
+
+    pen_start = next(
+        (i + 1 for i, line in enumerate(calc_offence_lines) if "local calcPenResist = function(resist)" in line),
+        None,
+    )
+    pen_end = next(
+        (i + 1 for i in range((pen_start or 1) - 1, min(len(calc_offence_lines), (pen_start or 1) + 20))
+         if "effMult = effMult * (1 - effectiveResist / 100)" in calc_offence_lines[i]),
+        None,
+    )
+    if pen_start is None or pen_end is None:
+        raise ValueError(f"{CALC_OFFENCE}: 관통 저항 계산 블록을 찾지 못했습니다")
+
+    base_proj_line = next(
+        (i + 1 for i, line in enumerate(calc_setup_lines)
+         if 'modDB:NewMod("ProjectileCount", "BASE", 1, "Base")' in line),
+        None,
+    )
+    base_crit_mult_line = next(
+        (i + 1 for i, line in enumerate(calc_setup_lines)
+         if 'modDB:NewMod("CritMultiplier", "BASE", data.characterConstants["base_critical_hit_damage_bonus"], "Base")' in line),
+        None,
+    )
+    if base_proj_line is None or base_crit_mult_line is None:
+        raise ValueError(f"{CALC_SETUP}: 기본 ProjectileCount 또는 CritMultiplier 줄을 찾지 못했습니다")
+
+    char_const_start = next(
+        (i + 1 for i, line in enumerate(misc_lines) if "data.characterConstants = {" in line),
+        None,
+    )
+    base_crit_bonus_line = next(
+        (i + 1 for i in range((char_const_start or 1) - 1, len(misc_lines))
+         if '["base_critical_hit_damage_bonus"] = 100,' in misc_lines[i]),
+        None,
+    )
+    if char_const_start is None or base_crit_bonus_line is None:
+        raise ValueError(f"{MISC_LUA}: characterConstants.base_critical_hit_damage_bonus = 100을 찾지 못했습니다")
+
     return {
         "doesTypeExpressionMatch": ref(CALC_TOOLS, *does_match_span),
         "canSupport": ref(CALC_TOOLS, does_match_span[0], can_support_span[1]),
@@ -436,6 +767,7 @@ def verify_pob_formulas(files: InputFiles) -> dict[str, dict]:
         "percentStat": ref(MOD_STORE, *percent_stat_span),
         "skillTypeTag": ref(MOD_STORE, *skill_type_tag_span),
         "statMapDiv": ref(CALC_ACTIVE, stat_map_div_line, stat_map_div_line),
+        "skillFlagArea": ref(CALC_ACTIVE, area_flag_line, area_flag_line + 1),
         "globalBuff": ref(CALC_PERFORM, *global_buff_span),
         "applyBuffs": ref(CALC_PERFORM, apply_buffs_line, apply_buffs_line + 2),
         "offenceManaCostNoMult": ref(CALC_OFFENCE, offence_mult_line, cost_after_inc_line),
@@ -444,7 +776,44 @@ def verify_pob_formulas(files: InputFiles) -> dict[str, dict]:
         "offenceCalcDamage": ref(CALC_OFFENCE, *calc_damage_span),
         "offenceSummedDamage": ref(CALC_OFFENCE, summed_base_start, summed_base_end),
         "offenceDealNoDamage": ref(CALC_OFFENCE, deal_no_damage_line, deal_no_damage_line),
+        "buildSkillInstanceStats": ref(CALC_TOOLS, *build_stats_span),
+        "calcRadius": ref(CALC_OFFENCE, *calc_radius_span),
+        "calcAreaOfEffect": ref(CALC_OFFENCE, calc_aoe_start, calc_aoe_end),
+        "offenceCastSpeed": ref(CALC_OFFENCE, cast_speed_line, cast_time_line),
+        "modListMore": ref(MOD_LIST, *mod_list_more_span),
+        "offenceProjectileCount": ref(CALC_OFFENCE, proj_count_start, proj_count_end),
+        "offenceChainMax": ref(CALC_OFFENCE, chain_max_line, chain_max_line),
+        "offenceFork": ref(CALC_OFFENCE, fork_start, fork_end),
+        "offencePierce": ref(CALC_OFFENCE, pierce_start, pierce_end),
+        "offenceRepeats": ref(CALC_OFFENCE, repeats_start, repeats_end),
+        "offenceSeals": ref(CALC_OFFENCE, seals_start, seals_end),
+        "offenceNeverCrit": ref(CALC_OFFENCE, never_crit_start, never_crit_end),
+        "offenceCritChance": ref(CALC_OFFENCE, crit_chance_line, crit_chance_line),
+        "offenceCritMultiplier": ref(CALC_OFFENCE, crit_mult_start, crit_mult_end),
+        "offencePenetration": ref(CALC_OFFENCE, pen_start, pen_end),
+        "baseProjectileCount": ref(CALC_SETUP, base_proj_line, base_proj_line),
+        "baseCritMultiplier": ref(CALC_SETUP, base_crit_mult_line, base_crit_mult_line),
+        "baseCritDamageBonus": ref(MISC_LUA, base_crit_bonus_line, base_crit_bonus_line),
     }
+
+
+def index_skill_stat_map(files: InputFiles) -> dict[str, dict]:
+    """Index 1-based line spans for entries in Data/SkillStatMap.lua."""
+    lines = files.lua(Path(SKILL_STAT_MAP)).splitlines()
+    entry_re = re.compile(r'^\t\["([^"]+)"\] = \{$')
+    result: dict[str, dict] = {}
+    current_key: str | None = None
+    start_line = 0
+    for idx, line in enumerate(lines, 1):
+        match = entry_re.match(line)
+        if match:
+            current_key = match.group(1)
+            start_line = idx
+        elif current_key is not None and line == "\t},":
+            # Keep the last definition (Lua table assignment semantics).
+            result[current_key] = ref(SKILL_STAT_MAP, start_line, idx)
+            current_key = None
+    return result
 
 
 def index_gem_blocks(gems_lua_text: str) -> dict[str, tuple[int, int]]:
@@ -468,9 +837,11 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
     """Index line ranges of skill entries, their level rows, castTime, and statSet rows."""
     header_re = re.compile(r'^skills\["([^"]+)"\] = \{$')
     level_re = re.compile(r'^\t\t\[(\d+)\] = \{')
+    statset_re = re.compile(r'^\t\t\[(\d+)\] = \{$')
     stat_level_re = re.compile(r'^\t\t\t\t\[(\d+)\] = \{')
     const_stat_re = re.compile(r'^\t\t\t\t\{ "([^"]+)",')
     stat_name_re = re.compile(r'^\t\t\t\t"([^"]+)",$')
+    statmap_key_re = re.compile(r'^\t\t\t\t\["([^"]+)"\] = \{$')
     indexed: dict[str, dict] = {}
 
     for rel_path in files.files("Data/Skills", "*.lua"):
@@ -489,6 +860,7 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
                 "file": filename,
                 "span": (start_line, end_line),
                 "levels": {},
+                "statSets": {},
                 "statSet1Levels": {},
                 "statSet1ConstantStats": {},
                 "statSet1ConstantStatsSpan": None,
@@ -498,13 +870,17 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
             }
             in_levels = False
             in_statsets = False
-            in_statset1 = False
-            in_statset1_levels = False
-            in_statset1_const = False
-            in_statset1_statmap = False
-            in_statset1_stats = False
+            cur_ss_idx: int | None = None
+            cur_ss_info: dict | None = None
+            cur_ss_start: int | None = None
+            in_ss_levels = False
+            in_ss_const = False
+            in_ss_statmap = False
+            in_ss_stats = False
             const_start: int | None = None
             statmap_start: int | None = None
+            cur_statmap_key: str | None = None
+            cur_statmap_key_start: int | None = None
             for line_no in range(start_line, end_line + 1):
                 line = lines[line_no - 1]
                 if line.startswith("\tcastTime = "):
@@ -525,60 +901,123 @@ def index_skill_blocks(files: InputFiles) -> dict[str, dict]:
                 if in_statsets:
                     if line in ("\t}", "\t},"):
                         in_statsets = False
-                        in_statset1 = False
-                        in_statset1_levels = False
-                        in_statset1_const = False
-                        in_statset1_statmap = False
-                        in_statset1_stats = False
-                    elif line == "\t\t[1] = {":
-                        in_statset1 = True
-                    elif in_statset1:
+                        cur_ss_idx = None
+                        cur_ss_info = None
+                        in_ss_levels = False
+                        in_ss_const = False
+                        in_ss_statmap = False
+                        in_ss_stats = False
+                        cur_statmap_key = None
+                    elif cur_ss_idx is None:
+                        ssm = statset_re.match(line)
+                        if ssm:
+                            cur_ss_idx = int(ssm.group(1))
+                            cur_ss_start = line_no
+                            cur_ss_info = {
+                                "span": (line_no, line_no),
+                                "levels": {},
+                                "constantStats": {},
+                                "constantStatsSpan": None,
+                                "statMapSpan": None,
+                                "statMapKeys": {},
+                                "stats": {},
+                            }
+                            info["statSets"][cur_ss_idx] = cur_ss_info
+                    else:
+                        assert cur_ss_info is not None
                         if line == "\t\t},":
-                            in_statset1 = False
-                            in_statset1_levels = False
-                            in_statset1_const = False
-                            in_statset1_statmap = False
-                            in_statset1_stats = False
+                            if cur_ss_start is not None:
+                                cur_ss_info["span"] = (cur_ss_start, line_no)
+                            cur_ss_idx = None
+                            cur_ss_info = None
+                            cur_ss_start = None
+                            in_ss_levels = False
+                            in_ss_const = False
+                            in_ss_statmap = False
+                            in_ss_stats = False
+                            cur_statmap_key = None
                         elif line == "\t\t\tstatMap = {":
-                            in_statset1_statmap = True
+                            in_ss_statmap = True
                             statmap_start = line_no
-                        elif in_statset1_statmap:
+                            cur_statmap_key = None
+                        elif in_ss_statmap:
                             if line == "\t\t\t},":
-                                in_statset1_statmap = False
+                                in_ss_statmap = False
+                                cur_statmap_key = None
                                 if statmap_start is not None:
-                                    info["statSet1StatMapSpan"] = (statmap_start, line_no)
+                                    cur_ss_info["statMapSpan"] = (statmap_start, line_no)
+                                    if cur_ss_idx == 1:
+                                        info["statSet1StatMapSpan"] = (statmap_start, line_no)
+                            elif cur_statmap_key is None:
+                                km = statmap_key_re.match(line)
+                                if km:
+                                    cur_statmap_key = km.group(1)
+                                    cur_statmap_key_start = line_no
+                            elif line == "\t\t\t\t},":
+                                if cur_statmap_key_start is not None:
+                                    cur_ss_info["statMapKeys"][cur_statmap_key] = (cur_statmap_key_start, line_no)
+                                cur_statmap_key = None
+                                cur_statmap_key_start = None
                         elif line == "\t\t\tconstantStats = {":
-                            in_statset1_const = True
+                            in_ss_const = True
                             const_start = line_no
-                        elif in_statset1_const:
+                        elif in_ss_const:
                             if line == "\t\t\t},":
-                                in_statset1_const = False
+                                in_ss_const = False
                                 if const_start is not None:
-                                    info["statSet1ConstantStatsSpan"] = (const_start, line_no)
+                                    cur_ss_info["constantStatsSpan"] = (const_start, line_no)
+                                    if cur_ss_idx == 1:
+                                        info["statSet1ConstantStatsSpan"] = (const_start, line_no)
                             else:
                                 cm = const_stat_re.match(line)
                                 if cm:
-                                    info["statSet1ConstantStats"][cm.group(1)] = line_no
+                                    cur_ss_info["constantStats"].setdefault(cm.group(1), []).append(line_no)
+                                    if cur_ss_idx == 1:
+                                        info["statSet1ConstantStats"][cm.group(1)] = line_no
                         elif line == "\t\t\tstats = {":
-                            in_statset1_stats = True
-                        elif in_statset1_stats:
+                            in_ss_stats = True
+                        elif in_ss_stats:
                             if line == "\t\t\t},":
-                                in_statset1_stats = False
+                                in_ss_stats = False
                             else:
                                 nm = stat_name_re.match(line)
                                 if nm:
-                                    info["statSet1Stats"][nm.group(1)] = line_no
+                                    cur_ss_info["stats"].setdefault(nm.group(1), []).append(line_no)
+                                    if cur_ss_idx == 1:
+                                        info["statSet1Stats"][nm.group(1)] = line_no
                         elif line == "\t\t\tlevels = {":
-                            in_statset1_levels = True
-                        elif in_statset1_levels:
+                            in_ss_levels = True
+                        elif in_ss_levels:
                             if line == "\t\t\t},":
-                                in_statset1_levels = False
+                                in_ss_levels = False
                             else:
                                 sm = stat_level_re.match(line)
                                 if sm:
-                                    info["statSet1Levels"][int(sm.group(1))] = line_no
+                                    cur_ss_info["levels"][int(sm.group(1))] = line_no
+                                    if cur_ss_idx == 1:
+                                        info["statSet1Levels"][int(sm.group(1))] = line_no
             indexed[skill_id] = info
     return indexed
+
+
+def find_stat_description_block_ref(files: InputFiles, rel_file: str, stat_name: str, expected_text: str) -> dict:
+    """Find a stat description block matching both stat_name and expected_text."""
+    lines = files.lua(Path(rel_file)).splitlines()
+    needle = f'="{stat_name}"'
+    for idx, line in enumerate(lines):
+        if needle not in line:
+            continue
+        stat_line = idx + 1
+        block_start = next(
+            (i + 1 for i in range(stat_line - 1, max(0, stat_line - 80), -1) if re.match(r"^\t\[\d+\]=\{$", lines[i])),
+            None,
+        )
+        if block_start is None:
+            continue
+        block_text = "\n".join(lines[block_start - 1:stat_line + 1])
+        if expected_text in block_text:
+            return ref(rel_file, block_start, stat_line)
+    raise ValueError(f"{rel_file}: 스탯 설명 {stat_name} ({expected_text})을 찾지 못했습니다")
 
 
 def find_stat_description_ref(files: InputFiles, rel_file: str, stat_name: str, expected_formatter: str) -> dict:
@@ -684,6 +1123,54 @@ def read_statset_level_stat(stat_set, stat_name: str, level: int) -> int | float
     return numeric_key(values[stat_idx])
 
 
+def build_statset_stats(stat_set, level: int) -> dict[str, int | float]:
+    """PoB Modules/CalcTools.lua:138-206 buildSkillInstanceStats (quality=0, static interpolation=1)."""
+    stats_names = table_array(field(stat_set, "stats")) if field(stat_set, "stats") is not None else []
+    levels_tbl = dict(table_fields(field(stat_set, "levels"))) if field(stat_set, "levels") is not None else {}
+    lv_row = levels_tbl.get(level, levels_tbl.get(1))
+    lv_values = table_array(lv_row) if lv_row is not None else []
+    interp_tbl = field(lv_row, "statInterpolation") if lv_row is not None else None
+    interp = [numeric_key(x) for x in table_array(interp_tbl)] if interp_tbl is not None else []
+
+    accumulated: dict[str, int | float] = {}
+    for index, stat_name in enumerate(stats_names):
+        if index < len(interp) and interp[index] != 1:
+            raise ValueError(f"statSet.stats[{index}]({stat_name}) 레벨 {level} 보간이 1이 아닙니다: {interp[index]}")
+        stat_value = numeric_key(lv_values[index]) if index < len(lv_values) else 1
+        accumulated[stat_name] = accumulated.get(stat_name, 0) + stat_value
+
+    const_tbl = field(stat_set, "constantStats")
+    if const_tbl is not None:
+        for entry in table_array(const_tbl):
+            pair = table_array(entry)
+            if len(pair) >= 2:
+                accumulated[pair[0]] = accumulated.get(pair[0], 0) + numeric_key(pair[1])
+    return accumulated
+
+
+def read_statset_crit_chance(skill_val, stat_set, level: int) -> int | float:
+    """Resolve base crit chance from statSet.levels[lv] overriding grantedEffect.levels[lv]."""
+    ss_levels = dict(table_fields(field(stat_set, "levels"))) if field(stat_set, "levels") is not None else {}
+    if level in ss_levels:
+        ss_crit = field(ss_levels[level], "critChance")
+        if ss_crit is not None:
+            return numeric_key(ss_crit)
+    sk_levels = dict(table_fields(field(skill_val, "levels")))
+    if level not in sk_levels:
+        raise ValueError(f"스킬 levels에 레벨 {level}이 없습니다")
+    crit = field(sk_levels[level], "critChance")
+    if crit is None:
+        raise ValueError(f"스킬 levels[{level}]에 critChance가 없습니다")
+    return numeric_key(crit)
+
+
+def read_base_flags(stat_set) -> set[str]:
+    bf = field(stat_set, "baseFlags")
+    if bf is None:
+        return set()
+    return {str(k) for k, v in table_fields(bf) if v is True}
+
+
 def load_sources(
     pob: Path,
     game_tables: Path,
@@ -714,8 +1201,18 @@ def load_sources(
     gems_table = dict(table_fields(returned(files, GEMS_LUA)))
 
     skill_index = index_skill_blocks(files)
+    skill_stat_map = index_skill_stat_map(files)
     sk_raw = skills(files)
     skills_table = {entry["key"]: (entry["file"], entry["value"]) for entry in sk_raw["entries"]}
+    misc_text = files.lua(Path(MISC_LUA))
+    misc_char_match = re.search(
+        r'data\.characterConstants\s*=\s*\{.*?\["base_critical_hit_damage_bonus"\]\s*=\s*(\d+)',
+        misc_text,
+        re.S,
+    )
+    if misc_char_match is None:
+        raise ValueError(f"{MISC_LUA}: characterConstants.base_critical_hit_damage_bonus 값을 읽지 못했습니다")
+    base_crit_damage_bonus = int(misc_char_match.group(1))
 
     bundle = json.loads(bundle_path.read_bytes())
     if len(bundle) != 43:
@@ -792,6 +1289,18 @@ def load_sources(
         "archmageGainLightning": find_stat_description_ref(
             files, ARCHMAGE_STAT_DESC, ARCHMAGE_GAIN_LIGHTNING_STAT,
             "Gain {0}% of Damage as extra Lightning damage for each 100 maximum Mana you have",
+        ),
+        "frostDartsIceChunks": find_stat_description_block_ref(
+            files, FROST_DARTS_SS2_DESC, "base_number_of_projectiles",
+            "Each dart creates {0} ice chunks",
+        ),
+        "magnifiedAreaDamage": find_stat_description_block_ref(
+            files, GEM_STAT_DESC, "support_increased_area_damage_+%_final",
+            "Supported Skills deal {0}% more Area Damage",
+        ),
+        "unleashRepeatsPerSeal": find_stat_description_block_ref(
+            files, GEM_STAT_DESC, "skill_rapid_fire_repeats_per_broken_seal",
+            "Supported Skills Repeat {0} time per Seal broken",
         ),
     }
 
@@ -984,6 +1493,8 @@ def load_sources(
         "gems": parsed_gems,
         "skills": skills_table,
         "skillIndex": skill_index,
+        "skillStatMap": skill_stat_map,
+        "baseCritDamageBonus": base_crit_damage_bonus,
         "formulaRefs": formula_refs,
         "statDescRefs": stat_desc_refs,
         "supportFamilyRuleRef": ref(
@@ -1860,6 +2371,836 @@ def build_archmage_cases(src: dict) -> list[dict]:
     return cases
 
 
+def _append_stat_refs(refs: list[dict], skill_file: str, ss_lines: dict, stat_name: str, skill_stat_map: dict[str, dict]) -> None:
+    for line_no in ss_lines["constantStats"].get(stat_name, ()):
+        refs.append(ref(skill_file, line_no, line_no))
+    for line_no in ss_lines["stats"].get(stat_name, ()):
+        refs.append(ref(skill_file, line_no, line_no))
+    if stat_name in ss_lines["statMapKeys"]:
+        refs.append(ref(skill_file, *ss_lines["statMapKeys"][stat_name]))
+    elif stat_name in skill_stat_map:
+        refs.append(skill_stat_map[stat_name])
+
+
+def build_spell_hit_cases(src: dict) -> list[dict]:
+    cases: list[dict] = []
+    frefs = src["formulaRefs"]
+    smap = src["skillStatMap"]
+
+    element_stats = (
+        ("fire", "spell_minimum_base_fire_damage", "spell_maximum_base_fire_damage"),
+        ("cold", "spell_minimum_base_cold_damage", "spell_maximum_base_cold_damage"),
+        ("lightning", "spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage"),
+    )
+
+    for gem_id, ss_idx, slug, expected_label in P4B2_SPELL_HIT_SOURCES:
+        gem = src["gems"][gem_id]
+        sk_file = gem["skillFile"]
+        sk_lines = gem["skillLines"]
+        stat_sets = dict(table_fields(field(gem["skillVal"], "statSets")))
+        if ss_idx not in stat_sets:
+            raise ValueError(f"{gem_id}: statSet {ss_idx}이 없습니다")
+        ss = stat_sets[ss_idx]
+        actual_label = field(ss, "label")
+        if actual_label != expected_label:
+            raise ValueError(f"{gem_id} statSet {ss_idx}: label={actual_label!r}, 기대값 {expected_label!r}")
+        ss_lines = sk_lines["statSets"][ss_idx]
+        base_flags = read_base_flags(ss)
+        cast_time_dec = gem["castTime"]
+        if cast_time_dec is None or sk_lines["castTimeLine"] is None:
+            raise ValueError(f"{gem_id}: castTime 정보가 없습니다")
+
+        for lv in SPELL_HIT_LEVELS:
+            stats = build_statset_stats(ss, lv)
+            crit_chance = read_statset_crit_chance(gem["skillVal"], ss, lv)
+
+            expected: dict = {}
+            refs: list[dict] = [
+                ref(sk_file, sk_lines["levels"][lv], sk_lines["levels"][lv]),
+                ref(sk_file, sk_lines["castTimeLine"], sk_lines["castTimeLine"]),
+                ref(sk_file, ss_lines["levels"][lv], ss_lines["levels"][lv]),
+                frefs["buildSkillInstanceStats"],
+            ]
+            uses_skyrim_distance = False
+            is_unmodifiable_multi_proj = False
+
+            for elem, min_key, max_key in element_stats:
+                if min_key in stats or max_key in stats:
+                    min_val = stats.get(min_key, 0)
+                    max_val = stats.get(max_key, 0)
+                    if min_val > 0 or max_val > 0:
+                        expected[f"{elem}DamageMin"] = clean_number(Decimal(str(min_val)))
+                        expected[f"{elem}DamageMax"] = clean_number(Decimal(str(max_val)))
+                        _append_stat_refs(refs, sk_file, ss_lines, min_key, smap)
+                        _append_stat_refs(refs, sk_file, ss_lines, max_key, smap)
+
+            expected["baseCritChancePercent"] = clean_number(Decimal(str(crit_chance)))
+            expected["castTimeSeconds"] = clean_number(cast_time_dec)
+
+            is_projectile = ("base_is_projectile" in stats) or ("projectile" in base_flags)
+            if is_projectile:
+                if "base_number_of_projectiles" in stats:
+                    proj_count = int(stats["base_number_of_projectiles"])
+                    _append_stat_refs(refs, sk_file, ss_lines, "base_number_of_projectiles", smap)
+                    if "number_of_projectiles_cannot_be_modified" in stats and proj_count != 1:
+                        is_unmodifiable_multi_proj = True
+                        refs.append(src["statDescRefs"]["frostDartsIceChunks"])
+                        refs.append(frefs["offenceProjectileCount"])
+                else:
+                    proj_count = 1
+                    refs.append(frefs["baseProjectileCount"])
+                expected["projectileCount"] = proj_count
+                if "base_is_projectile" in stats:
+                    _append_stat_refs(refs, sk_file, ss_lines, "base_is_projectile", smap)
+
+            if "number_of_chains" in stats:
+                expected["chainCount"] = int(stats["number_of_chains"])
+                _append_stat_refs(refs, sk_file, ss_lines, "number_of_chains", smap)
+
+            if "always_pierce" in stats:
+                expected["alwaysPierce"] = True
+                _append_stat_refs(refs, sk_file, ss_lines, "always_pierce", smap)
+
+            # 결정 289: 범위 피해 여부 = baseFlags.area 또는 is_area_damage(PoB CalcActiveSkill의 skillFlags.area → ModFlag.Area)
+            if "area" in base_flags or "is_area_damage" in stats:
+                expected["isAreaDamage"] = True
+                if "is_area_damage" in stats:
+                    _append_stat_refs(refs, sk_file, ss_lines, "is_area_damage", smap)
+                if "area" in base_flags:
+                    refs.append(frefs["skillFlagArea"])
+
+            if "active_skill_base_area_of_effect_radius" in stats:
+                base_radius = int(stats["active_skill_base_area_of_effect_radius"])
+                expected["baseRadiusPoe"] = base_radius
+                expected["baseRadiusSkyrim"] = base_radius * SKYRIM_DISTANCE_SCALE
+                uses_skyrim_distance = True
+                _append_stat_refs(refs, sk_file, ss_lines, "active_skill_base_area_of_effect_radius", smap)
+
+            if "projectile_maximum_range_override" in stats:
+                max_range = int(stats["projectile_maximum_range_override"])
+                expected["maxRangePoe"] = max_range
+                expected["maxRangeSkyrim"] = max_range * SKYRIM_DISTANCE_SCALE
+                uses_skyrim_distance = True
+                _append_stat_refs(refs, sk_file, ss_lines, "projectile_maximum_range_override", smap)
+
+            if "base_skill_effect_duration" in stats:
+                expected["durationMs"] = int(stats["base_skill_effect_duration"])
+                _append_stat_refs(refs, sk_file, ss_lines, "base_skill_effect_duration", smap)
+
+            if "ball_lightning_base_hit_frequency_ms" in stats:
+                expected["hitFrequencyMs"] = int(stats["ball_lightning_base_hit_frequency_ms"])
+                _append_stat_refs(refs, sk_file, ss_lines, "ball_lightning_base_hit_frequency_ms", smap)
+
+            if "active_skill_chill_effect_+%_final" in stats:
+                expected["chillEffectMorePercent"] = int(stats["active_skill_chill_effect_+%_final"])
+                _append_stat_refs(refs, sk_file, ss_lines, "active_skill_chill_effect_+%_final", smap)
+
+            if "active_skill_hit_damage_freeze_multiplier_+%_final" in stats:
+                expected["freezeBuildupMorePercent"] = int(stats["active_skill_hit_damage_freeze_multiplier_+%_final"])
+                _append_stat_refs(refs, sk_file, ss_lines, "active_skill_hit_damage_freeze_multiplier_+%_final", smap)
+
+            if "active_skill_shock_chance_+%_final" in stats:
+                expected["shockChanceMorePercent"] = int(stats["active_skill_shock_chance_+%_final"])
+                _append_stat_refs(refs, sk_file, ss_lines, "active_skill_shock_chance_+%_final", smap)
+
+            if "shock_effect_+%" in stats:
+                expected["shockEffectIncreasedPercent"] = int(stats["shock_effect_+%"])
+                _append_stat_refs(refs, sk_file, ss_lines, "shock_effect_+%", smap)
+
+            if "global_knockback" in stats:
+                expected["globalKnockback"] = True
+                _append_stat_refs(refs, sk_file, ss_lines, "global_knockback", smap)
+
+            if "generic_knockback_+%_final_at_min_distance" in stats:
+                expected["knockbackMorePercentAtMinDistance"] = int(stats["generic_knockback_+%_final_at_min_distance"])
+                _append_stat_refs(refs, sk_file, ss_lines, "generic_knockback_+%_final_at_min_distance", smap)
+
+            if "generic_knockback_+%_final_at_max_distance" in stats:
+                expected["knockbackMorePercentAtMaxDistance"] = int(stats["generic_knockback_+%_final_at_max_distance"])
+                _append_stat_refs(refs, sk_file, ss_lines, "generic_knockback_+%_final_at_max_distance", smap)
+
+            if "generic_knockback_distance_limit" in stats:
+                kb_limit = int(stats["generic_knockback_distance_limit"])
+                expected["knockbackDistanceLimitPoe"] = kb_limit
+                expected["knockbackDistanceLimitSkyrim"] = kb_limit * SKYRIM_DISTANCE_SCALE
+                uses_skyrim_distance = True
+                _append_stat_refs(refs, sk_file, ss_lines, "generic_knockback_distance_limit", smap)
+
+            if "skill_mortar_minimum_projectile_distance" in stats:
+                mortar_min = int(stats["skill_mortar_minimum_projectile_distance"])
+                expected["mortarMinDistancePoe"] = mortar_min
+                expected["mortarMinDistanceSkyrim"] = mortar_min * SKYRIM_DISTANCE_SCALE
+                uses_skyrim_distance = True
+                _append_stat_refs(refs, sk_file, ss_lines, "skill_mortar_minimum_projectile_distance", smap)
+
+            if "skill_mortar_maximum_projectile_distance" in stats:
+                mortar_max = int(stats["skill_mortar_maximum_projectile_distance"])
+                expected["mortarMaxDistancePoe"] = mortar_max
+                expected["mortarMaxDistanceSkyrim"] = mortar_max * SKYRIM_DISTANCE_SCALE
+                uses_skyrim_distance = True
+                _append_stat_refs(refs, sk_file, ss_lines, "skill_mortar_maximum_projectile_distance", smap)
+
+            if "never_freeze_or_chill" in stats:
+                expected["neverFreezeOrChill"] = True
+                _append_stat_refs(refs, sk_file, ss_lines, "never_freeze_or_chill", smap)
+
+            if "random_projectile_direction" in stats:
+                expected["randomProjectileDirection"] = True
+                _append_stat_refs(refs, sk_file, ss_lines, "random_projectile_direction", smap)
+
+            if "number_of_projectiles_cannot_be_modified" in stats:
+                expected["numberOfProjectilesCannotBeModified"] = True
+                _append_stat_refs(refs, sk_file, ss_lines, "number_of_projectiles_cannot_be_modified", smap)
+
+            provenance: dict = {
+                "grade": "gameData" if is_unmodifiable_multi_proj else "pob",
+                "references": dedup_refs(refs),
+            }
+            if uses_skyrim_distance:
+                provenance["decisions"] = [284]
+            if is_unmodifiable_multi_proj:
+                provenance["note"] = (
+                    "PoB CalcOffence.lua의 NoAdditionalProjectiles 분기는 ProjectileCount를 1로 덮어쓰나, "
+                    "원본 constantStats(base_number_of_projectiles=2)와 frost_darts_statset_2.lua 설명"
+                    "('Each dart creates {0} ice chunks')에 따라 수정 불가 기본 투사체 2를 채택함."
+                )
+
+            cases.append(case(
+                f"spell-hit-{gem_id}-ss{ss_idx}-{slug}-lv{lv}",
+                {
+                    "gemId": gem_id,
+                    "statSetIndex": ss_idx,
+                    "statSetLabel": actual_label,
+                    "level": lv,
+                },
+                expected,
+                provenance,
+            ))
+    return cases
+
+
+def build_support_effect_cases(src: dict) -> list[dict]:
+    cases: list[dict] = []
+    frefs = src["formulaRefs"]
+    smap = src["skillStatMap"]
+
+    def req_stat(sup_id: str, stats: dict, stat_name: str) -> int | float:
+        if stat_name not in stats:
+            raise ValueError(f"{sup_id}: statSet 1에 {stat_name}가 없습니다")
+        return stats[stat_name]
+
+    def mult_from_pct(pct: int | float) -> int | float:
+        return clean_number(Decimal(1) + Decimal(str(pct)) / Decimal(100))
+
+    for sup_id in P4B2_SPELL_SUPPORTS:
+        sup = src["gems"][sup_id]
+        sk_file = sup["skillFile"]
+        ss1 = dict(table_fields(field(sup["skillVal"], "statSets")))[1]
+        ss_lines = sup["skillLines"]["statSets"][1]
+        stats = build_statset_stats(ss1, 1)
+
+        expected: dict = {}
+        refs: list[dict] = []
+        used_stats: list[str] = []
+        extra_refs: list[dict] = []
+
+        if sup_id == "sup.Fork":
+            req_stat(sup_id, stats, "projectiles_fork")
+            dmg_pct = int(req_stat(sup_id, stats, "support_fork_forked_projectile_damage_+%_final"))
+            expected = {
+                "projectilesFork": True,
+                "forkedProjectileDamageMorePercent": dmg_pct,
+                "forkedProjectileDamageMultiplier": mult_from_pct(dmg_pct),
+            }
+            used_stats = ["projectiles_fork", "support_fork_forked_projectile_damage_+%_final"]
+        elif sup_id == "sup.Chain1":
+            chains = int(req_stat(sup_id, stats, "number_of_chains"))
+            dmg_pct = int(req_stat(sup_id, stats, "support_chain_hit_damage_+%_final"))
+            expected = {
+                "additionalChains": chains,
+                "hitDamageMorePercent": dmg_pct,
+                "hitDamageMultiplier": mult_from_pct(dmg_pct),
+            }
+            used_stats = ["number_of_chains", "support_chain_hit_damage_+%_final"]
+        elif sup_id == "sup.Pierce1":
+            chance = int(req_stat(sup_id, stats, "base_chance_to_pierce_%"))
+            dmg_pct = int(req_stat(sup_id, stats, "support_pierce_projectile_damage_+%_final_if_pierced_enemy"))
+            expected = {
+                "pierceChancePercent": chance,
+                "pierceCount": clean_number(Decimal(chance) / Decimal(100)),
+                "piercedEnemyDamageMorePercent": dmg_pct,
+                "piercedEnemyDamageMultiplier": mult_from_pct(dmg_pct),
+            }
+            used_stats = ["base_chance_to_pierce_%", "support_pierce_projectile_damage_+%_final_if_pierced_enemy"]
+            extra_refs.append(frefs["statMapDiv"])
+        elif sup_id == "sup.Multishot1":
+            add_proj = int(req_stat(sup_id, stats, "number_of_additional_projectiles"))
+            dmg_pct = int(req_stat(sup_id, stats, "support_multiple_damage_+%_final"))
+            spd_pct = int(req_stat(sup_id, stats, "support_scattershot_skill_speed_+%_final"))
+            expected = {
+                "additionalProjectiles": add_proj,
+                "damageMorePercent": dmg_pct,
+                "damageMultiplier": mult_from_pct(dmg_pct),
+                "skillSpeedMorePercent": spd_pct,
+                "skillSpeedMultiplier": mult_from_pct(spd_pct),
+            }
+            used_stats = [
+                "number_of_additional_projectiles",
+                "support_multiple_damage_+%_final",
+                "support_scattershot_skill_speed_+%_final",
+            ]
+        elif sup_id == "sup.SpellEcho":
+            echoes = int(req_stat(sup_id, stats, "support_spell_echo_number_of_echo_cascades"))
+            aoe_pct = int(req_stat(sup_id, stats, "echoed_spell_area_of_effect_+%"))
+            spd_pct = int(req_stat(sup_id, stats, "support_multicast_cast_speed_+%_final"))
+            expected = {
+                "echoCascades": echoes,
+                "echoedAreaOfEffectIncreasedPercent": aoe_pct,
+                "castSpeedMorePercent": spd_pct,
+                "castSpeedMultiplier": mult_from_pct(spd_pct),
+            }
+            used_stats = [
+                "support_spell_echo_number_of_echo_cascades",
+                "echoed_spell_area_of_effect_+%",
+                "support_multicast_cast_speed_+%_final",
+            ]
+        elif sup_id == "sup.Unleash":
+            req_stat(sup_id, stats, "base_skill_is_sealed_skill")
+            max_seals = int(req_stat(sup_id, stats, "base_maximum_seals_for_skill"))
+            interval_pct = int(req_stat(sup_id, stats, "support_%_of_total_cast_time_as_base_skill_seal_gain_interval"))
+            repeats_per_seal = int(req_stat(sup_id, stats, "skill_rapid_fire_repeats_per_broken_seal"))
+            repeat_dmg_pct = int(req_stat(sup_id, stats, "support_spell_rapid_fire_repeat_use_damage_+%_final"))
+            expected = {
+                "isSealedSkill": True,
+                "maxSeals": max_seals,
+                "sealGainIntervalPercentOfCastTime": interval_pct,
+                "repeatsPerBrokenSeal": repeats_per_seal,
+                "repeatUseDamageMorePercent": repeat_dmg_pct,
+                "repeatUseDamageMultiplier": mult_from_pct(repeat_dmg_pct),
+            }
+            used_stats = [
+                "base_skill_is_sealed_skill",
+                "base_maximum_seals_for_skill",
+                "support_%_of_total_cast_time_as_base_skill_seal_gain_interval",
+                "skill_rapid_fire_repeats_per_broken_seal",
+                "support_spell_rapid_fire_repeat_use_damage_+%_final",
+            ]
+            extra_refs.append(src["statDescRefs"]["unleashRepeatsPerSeal"])
+        elif sup_id == "sup.ControlledDestruction":
+            req_stat(sup_id, stats, "global_cannot_crit")
+            dmg_pct = int(req_stat(sup_id, stats, "support_controlled_destruction_spell_damage_+%_final"))
+            expected = {
+                "cannotCrit": True,
+                "spellHitDamageMorePercent": dmg_pct,
+                "spellHitDamageMultiplier": mult_from_pct(dmg_pct),
+            }
+            used_stats = ["global_cannot_crit", "support_controlled_destruction_spell_damage_+%_final"]
+        elif sup_id == "sup.MagnifiedArea1":
+            aoe_pct = int(req_stat(sup_id, stats, "base_skill_area_of_effect_+%"))
+            area_dmg_pct = int(req_stat(sup_id, stats, "support_increased_area_damage_+%_final"))
+            expected = {
+                "areaOfEffectIncreasedPercent": aoe_pct,
+                "areaDamageMorePercent": area_dmg_pct,
+                "areaDamageMultiplier": mult_from_pct(area_dmg_pct),
+            }
+            used_stats = ["base_skill_area_of_effect_+%", "support_increased_area_damage_+%_final"]
+            extra_refs.append(src["statDescRefs"]["magnifiedAreaDamage"])
+        elif sup_id == "sup.ConcentratedArea":
+            aoe_pct = int(req_stat(sup_id, stats, "support_concentrated_effect_skill_area_of_effect_+%_final"))
+            area_dmg_pct = int(req_stat(sup_id, stats, "support_area_concentrate_area_damage_+%_final"))
+            expected = {
+                "areaOfEffectMorePercent": aoe_pct,
+                "areaOfEffectMultiplier": mult_from_pct(aoe_pct),
+                "areaDamageMorePercent": area_dmg_pct,
+                "areaDamageMultiplier": mult_from_pct(area_dmg_pct),
+            }
+            used_stats = [
+                "support_concentrated_effect_skill_area_of_effect_+%_final",
+                "support_area_concentrate_area_damage_+%_final",
+            ]
+        elif sup_id == "sup.PinpointCritical":
+            crit_chance_pct = int(req_stat(sup_id, stats, "support_pinpoint_critical_strike_chance_+%_final"))
+            crit_bonus_pct = int(req_stat(sup_id, stats, "support_pinpoint_critical_strike_multiplier_+%_final"))
+            expected = {
+                "critChanceMorePercent": crit_chance_pct,
+                "critChanceMultiplier": mult_from_pct(crit_chance_pct),
+                "critDamageBonusMorePercent": crit_bonus_pct,
+                "critDamageBonusMultiplier": mult_from_pct(crit_bonus_pct),
+            }
+            used_stats = [
+                "support_pinpoint_critical_strike_chance_+%_final",
+                "support_pinpoint_critical_strike_multiplier_+%_final",
+            ]
+        elif sup_id == "sup.FirePenetration1":
+            pen = int(req_stat(sup_id, stats, "base_reduce_enemy_fire_resistance_%"))
+            expected = {"firePenetrationPercent": pen}
+            used_stats = ["base_reduce_enemy_fire_resistance_%"]
+        elif sup_id == "sup.ColdPenetration":
+            pen = int(req_stat(sup_id, stats, "base_reduce_enemy_cold_resistance_%"))
+            expected = {"coldPenetrationPercent": pen}
+            used_stats = ["base_reduce_enemy_cold_resistance_%"]
+        elif sup_id == "sup.LightningPenetration":
+            pen = int(req_stat(sup_id, stats, "base_reduce_enemy_lightning_resistance_%"))
+            expected = {"lightningPenetrationPercent": pen}
+            used_stats = ["base_reduce_enemy_lightning_resistance_%"]
+        elif sup_id == "sup.RapidCasting1":
+            cast_inc = int(req_stat(sup_id, stats, "base_cast_speed_+%"))
+            expected = {"castSpeedIncreasedPercent": cast_inc}
+            used_stats = ["base_cast_speed_+%"]
+        else:
+            raise ValueError(f"지원하지 않는 보조 젬입니다: {sup_id}")
+
+        for st in used_stats:
+            _append_stat_refs(refs, sk_file, ss_lines, st, smap)
+        refs.append(frefs["buildSkillInstanceStats"])
+        refs.extend(extra_refs)
+
+        cases.append(case(
+            f"support-effect-{sup_id}-lv1",
+            {"supportId": sup_id, "level": 1},
+            expected,
+            {"grade": "pob", "references": dedup_refs(refs)},
+            tolerance=1e-9,
+        ))
+    return cases
+
+
+def build_support_applied_cases(src: dict) -> list[dict]:
+    cases: list[dict] = []
+    frefs = src["formulaRefs"]
+    smap = src["skillStatMap"]
+    base_crit_bonus_pct = src["baseCritDamageBonus"]
+
+    element_stats = (
+        ("fire", "Fire", "spell_minimum_base_fire_damage", "spell_maximum_base_fire_damage"),
+        ("cold", "Cold", "spell_minimum_base_cold_damage", "spell_maximum_base_cold_damage"),
+        ("lightning", "Lightning", "spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage"),
+    )
+
+    for slug, active_id, ss_idx, lv, support_ids in P4B2_SUPPORT_APPLIED_COMBOS:
+        act = src["gems"][active_id]
+        sup_objs = [src["gems"][sid] for sid in support_ids]
+
+        compat = evaluate_support_group(act, sup_objs)
+        if not all(compat):
+            raise ValueError(
+                f"supportApplied 조합 {slug}에 호환되지 않는 보조가 있습니다: {list(zip(support_ids, compat))}"
+            )
+        families = [sup["gemFamily"] for sup in sup_objs]
+        if len(set(families)) != len(families):
+            raise ValueError(f"supportApplied 조합 {slug}에 같은 계열 보조가 겹칩니다: {families}")
+
+        act_file = act["skillFile"]
+        act_lines = act["skillLines"]
+        ss = dict(table_fields(field(act["skillVal"], "statSets")))[ss_idx]
+        ss_label = field(ss, "label")
+        ss_lines = act_lines["statSets"][ss_idx]
+        base_flags = read_base_flags(ss)
+        base_stats = build_statset_stats(ss, lv)
+        base_crit = read_statset_crit_chance(act["skillVal"], ss, lv)
+        base_cast_time = act["castTime"]
+        if base_cast_time is None or act_lines["castTimeLine"] is None:
+            raise ValueError(f"{active_id}: castTime이 없습니다")
+
+        refs: list[dict] = [
+            ref(act_file, act_lines["levels"][lv], act_lines["levels"][lv]),
+            ref(act_file, act_lines["castTimeLine"], act_lines["castTimeLine"]),
+            ref(act_file, ss_lines["levels"][lv], ss_lines["levels"][lv]),
+            frefs["canSupport"],
+            frefs["supportPasses"],
+            frefs["buildSkillInstanceStats"],
+        ]
+
+        # Collect support stats and references directly from PoB support definitions.
+        sup_stats_list: list[tuple[dict, dict, dict]] = []
+        for sup in sup_objs:
+            sup_ss1 = dict(table_fields(field(sup["skillVal"], "statSets")))[1]
+            sup_ss_lines = sup["skillLines"]["statSets"][1]
+            sup_stats = build_statset_stats(sup_ss1, 1)
+            sup_stats_list.append((sup, sup_ss_lines, sup_stats))
+            refs.append(sup["skillRef"])
+
+        expected: dict = {}
+        uses_skyrim_distance = False
+        is_unmodifiable_multi_proj = False
+
+        # 1. Projectiles
+        is_projectile = ("base_is_projectile" in base_stats) or ("projectile" in base_flags)
+        if is_projectile:
+            base_proj = int(base_stats["base_number_of_projectiles"]) if "base_number_of_projectiles" in base_stats else 1
+            add_proj = 0
+            for sup, sup_ss_lines, sup_stats in sup_stats_list:
+                if "number_of_additional_projectiles" in sup_stats:
+                    add_proj += int(sup_stats["number_of_additional_projectiles"])
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "number_of_additional_projectiles", smap)
+            if "number_of_projectiles_cannot_be_modified" in base_stats:
+                expected["numberOfProjectilesCannotBeModified"] = True
+                expected["projectileCount"] = base_proj
+                _append_stat_refs(refs, act_file, ss_lines, "number_of_projectiles_cannot_be_modified", smap)
+                if "base_number_of_projectiles" in base_stats:
+                    _append_stat_refs(refs, act_file, ss_lines, "base_number_of_projectiles", smap)
+                if base_proj != 1:
+                    is_unmodifiable_multi_proj = True
+                    refs.append(src["statDescRefs"]["frostDartsIceChunks"])
+                refs.append(frefs["offenceProjectileCount"])
+            else:
+                expected["projectileCount"] = base_proj + add_proj
+                if "base_number_of_projectiles" in base_stats:
+                    _append_stat_refs(refs, act_file, ss_lines, "base_number_of_projectiles", smap)
+                else:
+                    refs.append(frefs["baseProjectileCount"])
+                refs.append(frefs["offenceProjectileCount"])
+
+        # 2. Chains
+        base_chains = int(base_stats.get("number_of_chains", 0))
+        add_chains = 0
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "number_of_chains" in sup_stats:
+                add_chains += int(sup_stats["number_of_chains"])
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "number_of_chains", smap)
+        if "number_of_chains" in base_stats or add_chains > 0:
+            if "number_of_chains" in base_stats:
+                _append_stat_refs(refs, act_file, ss_lines, "number_of_chains", smap)
+            expected["chainCount"] = base_chains + add_chains
+            refs.append(frefs["offenceChainMax"])
+
+        # 3. Fork
+        fork_enabled = any("projectiles_fork" in sup_stats for _, _, sup_stats in sup_stats_list)
+        if fork_enabled:
+            expected["projectilesFork"] = True
+            expected["forkCountMax"] = 1
+            refs.append(frefs["offenceFork"])
+            fork_more_pcts = []
+            for sup, sup_ss_lines, sup_stats in sup_stats_list:
+                if "projectiles_fork" in sup_stats:
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "projectiles_fork", smap)
+                if "support_fork_forked_projectile_damage_+%_final" in sup_stats:
+                    val = int(sup_stats["support_fork_forked_projectile_damage_+%_final"])
+                    fork_more_pcts.append(val)
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "support_fork_forked_projectile_damage_+%_final", smap)
+            if fork_more_pcts:
+                _, pob_fork_mult = pob_more_multiplier(fork_more_pcts)
+                expected["forkedProjectileDamageMorePercent"] = fork_more_pcts[0] if len(fork_more_pcts) == 1 else sum(fork_more_pcts)
+                expected["forkedProjectileDamageMultiplier"] = clean_number(Decimal(str(pob_fork_mult)))
+
+        # 4. Pierce
+        always_pierce = "always_pierce" in base_stats
+        pierce_chance = 0
+        pierced_dmg_more_pcts: list[int] = []
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "base_chance_to_pierce_%" in sup_stats:
+                pierce_chance += int(sup_stats["base_chance_to_pierce_%"])
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "base_chance_to_pierce_%", smap)
+                refs.append(frefs["statMapDiv"])
+            if "support_pierce_projectile_damage_+%_final_if_pierced_enemy" in sup_stats:
+                pierced_dmg_more_pcts.append(int(sup_stats["support_pierce_projectile_damage_+%_final_if_pierced_enemy"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines,
+                    "support_pierce_projectile_damage_+%_final_if_pierced_enemy", smap,
+                )
+        if always_pierce or pierce_chance > 0:
+            if always_pierce:
+                expected["alwaysPierce"] = True
+                _append_stat_refs(refs, act_file, ss_lines, "always_pierce", smap)
+            if pierce_chance > 0:
+                expected["pierceChancePercent"] = pierce_chance
+            expected["pierceCount"] = 100 if always_pierce else clean_number(Decimal(pierce_chance) / Decimal(100))
+            refs.append(frefs["offencePierce"])
+            if pierced_dmg_more_pcts:
+                _, pob_pierce_mult = pob_more_multiplier(pierced_dmg_more_pcts)
+                expected["piercedEnemyDamageMorePercent"] = pierced_dmg_more_pcts[0]
+                expected["piercedEnemyDamageMultiplier"] = clean_number(Decimal(str(pob_pierce_mult)))
+
+        # 5. Area of Effect / Radius (PoB CalcOffence.lua:161-163, 419-435)
+        area_inc_pct = 0
+        area_more_pcts: list[int] = []
+        echo_aoe_inc_pct = 0
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "base_skill_area_of_effect_+%" in sup_stats:
+                area_inc_pct += int(sup_stats["base_skill_area_of_effect_+%"])
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "base_skill_area_of_effect_+%", smap)
+            if "support_concentrated_effect_skill_area_of_effect_+%_final" in sup_stats:
+                area_more_pcts.append(int(sup_stats["support_concentrated_effect_skill_area_of_effect_+%_final"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines,
+                    "support_concentrated_effect_skill_area_of_effect_+%_final", smap,
+                )
+            if "echoed_spell_area_of_effect_+%" in sup_stats:
+                echo_aoe_inc_pct += int(sup_stats["echoed_spell_area_of_effect_+%"])
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "echoed_spell_area_of_effect_+%", smap)
+
+        if "active_skill_base_area_of_effect_radius" in base_stats:
+            base_radius = int(base_stats["active_skill_base_area_of_effect_radius"])
+            _append_stat_refs(refs, act_file, ss_lines, "active_skill_base_area_of_effect_radius", smap)
+            exact_aoe_mod, pob_aoe_mod_val = pob_area_mod(area_inc_pct, area_more_pcts)
+            radius_poe = pob_calc_radius(base_radius, pob_aoe_mod_val)
+            expected["baseRadiusPoe"] = base_radius
+            expected["areaOfEffectMod"] = clean_number(Decimal(str(pob_aoe_mod_val)))
+            if exact_aoe_mod != Decimal(str(pob_aoe_mod_val)):
+                expected["exactAreaOfEffectMod"] = clean_number(exact_aoe_mod)
+            expected["radiusPoe"] = radius_poe
+            expected["radiusSkyrim"] = radius_poe * SKYRIM_DISTANCE_SCALE
+            uses_skyrim_distance = True
+            refs.extend([frefs["calcRadius"], frefs["calcAreaOfEffect"], frefs["round"]])
+            if area_more_pcts:
+                refs.append(frefs["modListMore"])
+
+            if echo_aoe_inc_pct != 0:
+                _, echoed_aoe_mod = pob_area_mod(area_inc_pct + echo_aoe_inc_pct, area_more_pcts)
+                echoed_radius_poe = pob_calc_radius(base_radius, echoed_aoe_mod)
+                expected["echoedAreaOfEffectIncreasedPercent"] = echo_aoe_inc_pct
+                expected["echoedAreaOfEffectMod"] = clean_number(Decimal(str(echoed_aoe_mod)))
+                expected["echoedRadiusPoe"] = echoed_radius_poe
+                expected["echoedRadiusSkyrim"] = echoed_radius_poe * SKYRIM_DISTANCE_SCALE
+
+        # 6. Cast Speed / Cast Time (PoB CalcOffence.lua:2835-2913)
+        cast_speed_inc_pct = 0
+        cast_speed_more_pcts: list[int] = []
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "base_cast_speed_+%" in sup_stats:
+                cast_speed_inc_pct += int(sup_stats["base_cast_speed_+%"])
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "base_cast_speed_+%", smap)
+            if "support_scattershot_skill_speed_+%_final" in sup_stats:
+                cast_speed_more_pcts.append(int(sup_stats["support_scattershot_skill_speed_+%_final"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_scattershot_skill_speed_+%_final", smap,
+                )
+            if "support_multicast_cast_speed_+%_final" in sup_stats:
+                cast_speed_more_pcts.append(int(sup_stats["support_multicast_cast_speed_+%_final"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_multicast_cast_speed_+%_final", smap,
+                )
+
+        inc_speed_dec = Decimal(1) + Decimal(cast_speed_inc_pct) / Decimal(100)
+        exact_speed_more, pob_speed_more = pob_more_multiplier(cast_speed_more_pcts)
+        exact_speed_mod = inc_speed_dec * exact_speed_more
+        pob_speed_mod = pob_round_dec(float(inc_speed_dec) * pob_speed_more, 2)
+        pob_speed_dec = Decimal(str(pob_speed_mod))
+        pob_cast_time_dec = base_cast_time / pob_speed_dec
+        pob_cast_time = (
+            clean_number(pob_cast_time_dec)
+            if pob_cast_time_dec * pob_speed_dec == base_cast_time
+            else float(base_cast_time) / pob_speed_mod
+        )
+        exact_cast_time_dec = base_cast_time / exact_speed_mod
+        exact_cast_time = (
+            clean_number(exact_cast_time_dec)
+            if exact_cast_time_dec * exact_speed_mod == base_cast_time
+            else float(base_cast_time) / float(exact_speed_mod)
+        )
+
+        expected["baseCastTimeSeconds"] = clean_number(base_cast_time)
+        expected["castSpeedMod"] = clean_number(pob_speed_dec)
+        expected["castTimeSeconds"] = pob_cast_time
+        if exact_speed_mod != pob_speed_dec:
+            expected["exactCastSpeedMod"] = clean_number(exact_speed_mod)
+            expected["exactCastTimeSeconds"] = exact_cast_time
+        refs.extend([frefs["offenceCastSpeed"], frefs["round"]])
+        if cast_speed_more_pcts:
+            refs.append(frefs["modListMore"])
+
+        # 7. Spell Echo Repeats
+        echo_cascades = 0
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "support_spell_echo_number_of_echo_cascades" in sup_stats:
+                echo_cascades += int(sup_stats["support_spell_echo_number_of_echo_cascades"])
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_spell_echo_number_of_echo_cascades", smap,
+                )
+        if echo_cascades > 0:
+            expected["echoCascades"] = echo_cascades
+            expected["totalRepeats"] = 1 + echo_cascades
+            refs.append(frefs["offenceRepeats"])
+
+        # 8. Unleash Seals
+        unleash_repeat_mult: Decimal | None = None
+        if any("base_skill_is_sealed_skill" in sup_stats for _, _, sup_stats in sup_stats_list):
+            max_seals = 0
+            interval_pct = 0
+            repeats_per_seal = 0
+            repeat_dmg_more_pcts: list[int] = []
+            for sup, sup_ss_lines, sup_stats in sup_stats_list:
+                if "base_skill_is_sealed_skill" in sup_stats:
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "base_skill_is_sealed_skill", smap)
+                if "base_maximum_seals_for_skill" in sup_stats:
+                    max_seals += int(sup_stats["base_maximum_seals_for_skill"])
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "base_maximum_seals_for_skill", smap)
+                if "support_%_of_total_cast_time_as_base_skill_seal_gain_interval" in sup_stats:
+                    interval_pct += int(sup_stats["support_%_of_total_cast_time_as_base_skill_seal_gain_interval"])
+                    _append_stat_refs(
+                        refs, sup["skillFile"], sup_ss_lines,
+                        "support_%_of_total_cast_time_as_base_skill_seal_gain_interval", smap,
+                    )
+                if "skill_rapid_fire_repeats_per_broken_seal" in sup_stats:
+                    repeats_per_seal += int(sup_stats["skill_rapid_fire_repeats_per_broken_seal"])
+                    _append_stat_refs(
+                        refs, sup["skillFile"], sup_ss_lines, "skill_rapid_fire_repeats_per_broken_seal", smap,
+                    )
+                    refs.append(src["statDescRefs"]["unleashRepeatsPerSeal"])
+                if "support_spell_rapid_fire_repeat_use_damage_+%_final" in sup_stats:
+                    repeat_dmg_more_pcts.append(int(sup_stats["support_spell_rapid_fire_repeat_use_damage_+%_final"]))
+                    _append_stat_refs(
+                        refs, sup["skillFile"], sup_ss_lines,
+                        "support_spell_rapid_fire_repeat_use_damage_+%_final", smap,
+                    )
+            seal_interval = base_cast_time * Decimal(interval_pct) / Decimal(100)
+            time_max_seals = seal_interval * Decimal(max_seals)
+            unleash_repeat_mult, _ = pob_more_multiplier(repeat_dmg_more_pcts)
+            expected["isSealedSkill"] = True
+            expected["maxSeals"] = max_seals
+            expected["repeatsPerBrokenSeal"] = repeats_per_seal
+            expected["sealGainIntervalPercentOfCastTime"] = interval_pct
+            expected["sealGainIntervalSeconds"] = clean_number(seal_interval)
+            expected["timeToMaxSealsSeconds"] = clean_number(time_max_seals)
+            expected["repeatUseDamageMorePercent"] = repeat_dmg_more_pcts[0]
+            expected["repeatUseDamageMultiplier"] = clean_number(unleash_repeat_mult)
+            refs.append(frefs["offenceSeals"])
+
+        # 9. Unconditional Damage MORE Multiplier & Scaled Base Hit Damage
+        # 결정 289: 범위 피해 여부 = baseFlags.area 또는 is_area_damage
+        is_area_damage = "area" in base_flags or "is_area_damage" in base_stats
+        dmg_more_pcts: list[int] = []
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            for st in (
+                "support_multiple_damage_+%_final",
+                "support_chain_hit_damage_+%_final",
+                "support_controlled_destruction_spell_damage_+%_final",
+            ):
+                if st in sup_stats:
+                    dmg_more_pcts.append(int(sup_stats[st]))
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, st, smap)
+            if "support_area_concentrate_area_damage_+%_final" in sup_stats:
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_area_concentrate_area_damage_+%_final", smap,
+                )
+                if is_area_damage:
+                    dmg_more_pcts.append(int(sup_stats["support_area_concentrate_area_damage_+%_final"]))
+                    if "is_area_damage" in base_stats:
+                        _append_stat_refs(refs, act_file, ss_lines, "is_area_damage", smap)
+                    if "area" in base_flags:
+                        refs.append(frefs["skillFlagArea"])
+            if "support_increased_area_damage_+%_final" in sup_stats and is_area_damage:
+                val = int(sup_stats["support_increased_area_damage_+%_final"])
+                if val != 0:
+                    dmg_more_pcts.append(val)
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_increased_area_damage_+%_final", smap,
+                )
+
+        exact_dmg_more, pob_dmg_more = pob_more_multiplier(dmg_more_pcts)
+        expected["damageMoreMultiplier"] = clean_number(Decimal(str(pob_dmg_more)))
+        if exact_dmg_more != Decimal(str(pob_dmg_more)):
+            expected["exactDamageMoreMultiplier"] = clean_number(exact_dmg_more)
+        if dmg_more_pcts:
+            refs.extend([frefs["modListMore"], frefs["offenceCalcDamage"], frefs["round"]])
+
+        for elem, cap_elem, min_key, max_key in element_stats:
+            if min_key in base_stats or max_key in base_stats:
+                base_min = int(base_stats.get(min_key, 0))
+                base_max = int(base_stats.get(max_key, 0))
+                if base_min > 0 or base_max > 0:
+                    scaled_min = Decimal(base_min) * exact_dmg_more
+                    scaled_max = Decimal(base_max) * exact_dmg_more
+                    expected[f"base{cap_elem}DamageMin"] = base_min
+                    expected[f"base{cap_elem}DamageMax"] = base_max
+                    expected[f"{elem}DamageMin"] = clean_number(scaled_min)
+                    expected[f"{elem}DamageMax"] = clean_number(scaled_max)
+                    expected[f"pobRounded{cap_elem}DamageMin"] = pob_round(base_min * pob_dmg_more)
+                    expected[f"pobRounded{cap_elem}DamageMax"] = pob_round(base_max * pob_dmg_more)
+                    if unleash_repeat_mult is not None:
+                        rep_min = scaled_min * unleash_repeat_mult
+                        rep_max = scaled_max * unleash_repeat_mult
+                        expected[f"repeat{cap_elem}DamageMin"] = clean_number(rep_min)
+                        expected[f"repeat{cap_elem}DamageMax"] = clean_number(rep_max)
+
+        # 10. Critical Strike Modifications
+        cannot_crit = any("global_cannot_crit" in sup_stats for _, _, sup_stats in sup_stats_list)
+        crit_chance_more_pcts: list[int] = []
+        crit_bonus_more_pcts: list[int] = []
+        for sup, sup_ss_lines, sup_stats in sup_stats_list:
+            if "global_cannot_crit" in sup_stats:
+                _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, "global_cannot_crit", smap)
+            if "support_pinpoint_critical_strike_chance_+%_final" in sup_stats:
+                crit_chance_more_pcts.append(int(sup_stats["support_pinpoint_critical_strike_chance_+%_final"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_pinpoint_critical_strike_chance_+%_final", smap,
+                )
+            if "support_pinpoint_critical_strike_multiplier_+%_final" in sup_stats:
+                crit_bonus_more_pcts.append(int(sup_stats["support_pinpoint_critical_strike_multiplier_+%_final"]))
+                _append_stat_refs(
+                    refs, sup["skillFile"], sup_ss_lines, "support_pinpoint_critical_strike_multiplier_+%_final", smap,
+                )
+        if cannot_crit:
+            expected["cannotCrit"] = True
+            expected["effectiveCritChancePercent"] = 0
+            expected["effectiveCritMultiplier"] = 0
+            refs.append(frefs["offenceNeverCrit"])
+        elif crit_chance_more_pcts or crit_bonus_more_pcts:
+            _, pob_cc_more = pob_more_multiplier(crit_chance_more_pcts)
+            _, pob_cb_more = pob_more_multiplier(crit_bonus_more_pcts)
+            eff_cc = Decimal(str(base_crit)) * Decimal(str(pob_cc_more))
+            eff_bonus = Decimal(base_crit_bonus_pct) * Decimal(str(pob_cb_more))
+            eff_mult = Decimal(1) + eff_bonus / Decimal(100)
+            expected["baseCritChancePercent"] = clean_number(Decimal(str(base_crit)))
+            expected["effectiveCritChancePercent"] = clean_number(eff_cc)
+            expected["baseCritDamageBonusPercent"] = base_crit_bonus_pct
+            expected["effectiveCritDamageBonusPercent"] = clean_number(eff_bonus)
+            expected["effectiveCritMultiplier"] = clean_number(eff_mult)
+            refs.extend([
+                frefs["offenceCritChance"],
+                frefs["offenceCritMultiplier"],
+                frefs["baseCritMultiplier"],
+                frefs["baseCritDamageBonus"],
+                frefs["modListMore"],
+            ])
+
+        # 11. Elemental Penetration (PoE2 clamp at minPen=0, CalcOffence.lua:4193-4195)
+        for elem, pen_stat in (
+            ("fire", "base_reduce_enemy_fire_resistance_%"),
+            ("cold", "base_reduce_enemy_cold_resistance_%"),
+            ("lightning", "base_reduce_enemy_lightning_resistance_%"),
+        ):
+            pen_total = 0
+            for sup, sup_ss_lines, sup_stats in sup_stats_list:
+                if pen_stat in sup_stats:
+                    pen_total += int(sup_stats[pen_stat])
+                    _append_stat_refs(refs, sup["skillFile"], sup_ss_lines, pen_stat, smap)
+            if pen_total > 0:
+                expected[f"{elem}PenetrationPercent"] = pen_total
+                expected["effectiveEnemyResistAt50"] = pob_penetration_effective_resist(50, pen_total)
+                expected["effectiveEnemyResistAt20"] = pob_penetration_effective_resist(20, pen_total)
+                expected["effectiveEnemyResistAt0"] = pob_penetration_effective_resist(0, pen_total)
+                refs.append(frefs["offencePenetration"])
+
+        provenance: dict = {
+            "grade": "gameData" if is_unmodifiable_multi_proj else "pob",
+            "references": dedup_refs(refs),
+        }
+        if uses_skyrim_distance:
+            provenance["decisions"] = [284]
+        if is_unmodifiable_multi_proj:
+            provenance["note"] = (
+                "PoB CalcOffence.lua의 NoAdditionalProjectiles 분기는 ProjectileCount를 1로 덮어쓰나, "
+                "Frost Darts 얼음 덩이(statSet 3)는 base_number_of_projectiles=2이며 수정 불가"
+                "(number_of_projectiles_cannot_be_modified)이므로 다중 사격 적용 시에도 2를 유지함."
+            )
+
+        cases.append(case(
+            f"support-applied-{slug}-lv{lv}",
+            {
+                "activeId": active_id,
+                "statSetIndex": ss_idx,
+                "statSetLabel": ss_label,
+                "level": lv,
+                "supportIds": list(support_ids),
+            },
+            expected,
+            provenance,
+            tolerance=1e-9,
+        ))
+    return cases
+
+
 def generate_answers(
     pob: Path,
     game_tables: Path,
@@ -1876,6 +3217,9 @@ def generate_answers(
         "metaEnergy": build_meta_energy_cases(src),
         "uncutGems": build_uncut_gem_cases(src),
         "archmage": build_archmage_cases(src),
+        "spellHit": build_spell_hit_cases(src),
+        "supportEffect": build_support_effect_cases(src),
+        "supportApplied": build_support_applied_cases(src),
     }
 
 

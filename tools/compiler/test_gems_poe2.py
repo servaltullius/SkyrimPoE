@@ -25,15 +25,18 @@ POE1 = Path("G:/poe/PathOfBuilding-2.68.1")
 # P4b-1 래칫(결정 271): ready 젬의 미구현 required 효과 목록을 고정한다.
 # 이 목록이 늘어나면 실패하고, 구현이 끝나 줄어들면 이 상수를 함께 줄여야 한다.
 READY_GEM_BLOCKERS = {
-    "gem.Spark": [
-        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "base_is_projectile"},
-        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "spell"},
-        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "projectile"},
-        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "duration"},
-        {"grantedEffectId": "SparkPlayer", "statSet": 1, "key": "base_skill_effect_duration"},
-    ],
+    # P4b-2: 남아 있던 다섯 효과를 statSet 플래그 시험(주문·투사체 피해 증가가 피해원에 붙음)과
+    # 지속 시험(데이터 지속 2초 → 수명, 지속 증가 +50% → 3초)에 연결해 0이 됨.
+    "gem.Spark": [],
     # P4b-1(결정 281): 필수 효과 3개가 모두 시험에 연결된 뒤 ready로 켬. 새 ready 젬은 차단 항목 0으로만 켠다.
     "gem.Archmage": [],
+    # P4b-2: 주문 6종과 주문 보조 14종. 효과 선택 목록의 필수 효과를 모두 시험에 연결한 뒤 켬(결정 288·289 반영).
+    **{content_id: [] for content_id in (
+        "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.BallLightning", "gem.Arc", "gem.IceNova",
+        "sup.Fork", "sup.Chain1", "sup.Pierce1", "sup.Multishot1", "sup.SpellEcho", "sup.Unleash",
+        "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
+        "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1",
+    )},
 }
 
 
@@ -82,7 +85,7 @@ def test_bundle_ids_plans_inputs_and_ready(bundle, catalog):
     assert Counter(row["form"]["plan"] for row in bundle) == {"keep": 9, "new": 34}
     assert len({row["form"]["formId"] for row in bundle}) == 43
     assert len({row["form"]["editorId"] for row in bundle}) == 43
-    assert {row["contentId"] for row in bundle if row["ready"]} == {"gem.Spark", "gem.Archmage"}
+    assert {row["contentId"] for row in bundle if row["ready"]} == READY_GEM_BLOCKERS.keys()
     assert all(type(row["dropCandidate"]) is bool for row in bundle)
     assert {row["shape"] for row in bundle} == {f"S{index}" for index in range(1, 13)}
     ids = [row["contentId"] for row in bundle]
@@ -276,7 +279,11 @@ def test_ice_nova_missing_reference_in_catalog_and_report(catalog, report):
 def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bundle, report):
     assert len(report["gems"]) == 43
     assert [row["contentId"] for row in report["gems"]] == [row["contentId"] for row in bundle]
-    assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == ["gem.Spark", "gem.Archmage"]
+    # 드롭 후보 = ready 젬(묶음 순서). 세대 1은 P5 전까지 드롭이 꺼져 있다(ContentFeatures.itemDrops).
+    assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == [
+        row["contentId"] for row in bundle if row["ready"]
+    ]
+    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 22
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
@@ -321,8 +328,9 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert report["effectCounts"] == {status: total[status] for status in STATUSES}
     assert sum(report["effectCounts"].values()) == 673
     assert report["effectCounts"]["notApplicable"] == 195
-    assert report["effectCounts"]["deferred"] == 138
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 340
+    # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
+    assert report["effectCounts"]["deferred"] == 139
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 339
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):

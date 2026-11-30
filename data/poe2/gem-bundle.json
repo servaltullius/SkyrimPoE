@@ -43,7 +43,7 @@
       "editorId": "SPOE_Gem_Fireball"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "FireballExplosionPlayer": {
         "condition": "On projectile impact",
@@ -73,7 +73,7 @@
       "editorId": "SPOE_Gem_FrostBolt"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "FrostboltExplosionPlayer": {
         "condition": "On terrain collision",
@@ -99,7 +99,7 @@
       "editorId": "SPOE_Gem_FrostDarts"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "FrostDartsExplodePlayer": {
         "condition": "Projectiles lodged in enemies after consuming a Cold Infusion explode",
@@ -129,7 +129,7 @@
       "editorId": "SPOE_Gem_BallLightning"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "BallLightningInfusedExplosionPlayer": {
         "condition": "After a Fire-Infused orb dissipates",
@@ -159,7 +159,7 @@
       "editorId": "SPOE_Gem_Arc"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "gem.IceNova",
@@ -179,7 +179,7 @@
       "editorId": "SPOE_Gem_IceNova"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "IceNovaPlayerOnFrostbolt": {
         "condition": "When targeting near a Frostbolt Projectile, use the projectile as the origin",
@@ -645,7 +645,7 @@
       "editorId": "SPOE_Gem_SupMultishot1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Chain1",
@@ -665,7 +665,7 @@
       "editorId": "SPOE_Gem_SupChain1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Fork",
@@ -685,7 +685,7 @@
       "editorId": "SPOE_Gem_SupFork"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Pierce1",
@@ -705,7 +705,7 @@
       "editorId": "SPOE_Gem_SupPierce1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.SpellEcho",
@@ -725,7 +725,7 @@
       "editorId": "SPOE_Gem_SupSpellEcho"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Unleash",
@@ -745,7 +745,7 @@
       "editorId": "SPOE_Gem_SupUnleash"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.ControlledDestruction",
@@ -765,7 +765,7 @@
       "editorId": "SPOE_Gem_SupControlledDestruction"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.MagnifiedArea1",
@@ -785,7 +785,7 @@
       "editorId": "SPOE_Gem_SupMagnifiedArea1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.ConcentratedArea",
@@ -805,7 +805,7 @@
       "editorId": "SPOE_Gem_SupConcentratedArea"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.PinpointCritical",
@@ -825,7 +825,7 @@
       "editorId": "SPOE_Gem_SupPinpointCritical"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Brutality1",
@@ -885,7 +885,7 @@
       "editorId": "SPOE_Gem_SupFirePenetration1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.ColdPenetration",
@@ -905,7 +905,7 @@
       "editorId": "SPOE_Gem_SupColdPenetration"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.LightningPenetration",
@@ -925,7 +925,7 @@
       "editorId": "SPOE_Gem_SupLightningPenetration"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.DeadlyHerald",
@@ -1005,6 +1005,6 @@
       "editorId": "SPOE_Gem_SupRapidCasting1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   }
 ]

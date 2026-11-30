@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "2341c2ffe81819bbc18be795414d8ee5c249fd94c71fefaa43b48bf4000ac760",
+      "data/packs/gen1/gems.json": "2c2bcf7e69e53cdb10496f79efe80c27a06ffac639b09d8235f88d91f9740054",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -5162,7 +5162,7 @@
       "displayGrade": null,
       "shape": "S1",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.FrostBolt": {
       "name": "Frostbolt",
@@ -7047,7 +7047,7 @@
       "displayGrade": null,
       "shape": "S1",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.FrostDarts": {
       "name": "Frost Darts",
@@ -9452,7 +9452,7 @@
       "displayGrade": null,
       "shape": "S1",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.BallLightning": {
       "name": "Ball Lightning",
@@ -12025,7 +12025,7 @@
       "displayGrade": null,
       "shape": "S1",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.Arc": {
       "name": "Arc",
@@ -13310,7 +13310,7 @@
       "displayGrade": null,
       "shape": "S2",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.IceNova": {
       "name": "Ice Nova",
@@ -15416,7 +15416,7 @@
       "displayGrade": null,
       "shape": "S3",
       "defaultInput": "proxySpell",
-      "ready": false
+      "ready": true
     },
     "gem.Boneshatter": {
       "name": "Boneshatter",
@@ -36264,7 +36264,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Chain1": {
       "name": "Chain I",
@@ -36378,7 +36378,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Fork": {
       "name": "Fork",
@@ -36509,7 +36509,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Pierce1": {
       "name": "Pierce I",
@@ -36605,7 +36605,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.SpellEcho": {
       "name": "Spell Echo",
@@ -36724,7 +36724,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Unleash": {
       "name": "Unleash",
@@ -36855,7 +36855,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.ControlledDestruction": {
       "name": "Controlled Destruction",
@@ -36963,7 +36963,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.MagnifiedArea1": {
       "name": "Magnified Area I",
@@ -37059,7 +37059,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.ConcentratedArea": {
       "name": "Concentrated Area",
@@ -37179,7 +37179,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.PinpointCritical": {
       "name": "Pinpoint Critical",
@@ -37295,7 +37295,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Brutality1": {
       "name": "Brutality I",
@@ -37619,7 +37619,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.ColdPenetration": {
       "name": "Cold Penetration",
@@ -37711,7 +37711,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.LightningPenetration": {
       "name": "Lightning Penetration",
@@ -37803,7 +37803,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.DeadlyHerald": {
       "name": "Deadly Herald",
@@ -38196,7 +38196,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     }
   }
 }

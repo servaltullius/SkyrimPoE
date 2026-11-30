@@ -3515,6 +3515,71 @@
       "retiredGeneration": null,
       "firstPlan": "keep",
       "decidedIn": "결정 268·231"
+    },
+    {
+      "formId": "0x00090D",
+      "editorId": "SPOE_Proj_FrostBolt",
+      "type": "PROJ",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "P4b-2"
+    },
+    {
+      "formId": "0x00090E",
+      "editorId": "SPOE_Proj_FrostDarts",
+      "type": "PROJ",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "P4b-2"
+    },
+    {
+      "formId": "0x00090F",
+      "editorId": "SPOE_Proj_BallLightning",
+      "type": "PROJ",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "P4b-2"
+    },
+    {
+      "formId": "0x000910",
+      "editorId": "SPOE_Proj_IceChunk",
+      "type": "PROJ",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "P4b-2"
+    },
+    {
+      "formId": "0x000911",
+      "editorId": "SPOE_Vfx_ArcBolt",
+      "type": "EXPL",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "P4b-2"
     }
   ]
 }

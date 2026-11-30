@@ -18,8 +18,9 @@ param(
     # newgame이면 메인 메뉴의 StartNewGame 콜백으로 세대 1 새 게임에 들어가(캐릭터 생성 창은 사람이 마침) 패널을 처음 열 때의 시작 지급·저장 재로드를 돈다(-Save 금지, -OutSave 필수).
     # preserve이면 -PreserveSaves 목록을 차례로 불러와 보존 판정·무정리·무지급·<stem>_out 저장을 돈다(-Save 금지).
     # gen1gate이면 세대 1 게이트(C5)·세대 0 양성 대조를 돈다(-Save 필수, 세대 1 패키지는 -OutSave 필수·세대 0 패키지는 -OutSave 금지).
+    # spells이면 세대 1 주문 6종 시전·주문 보조 14종·미가공 보조 젬 새기기(P4b-2, SP·SPS·SPR)와 저장 재로드를 돈다(-Save 필수, 세대 1 패키지).
     # 기존 위치 인자 호출(다섯 번째가 TimeoutSec)이 깨지지 않게 맨 뒤에 둔다.
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate")]
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -44,7 +45,7 @@ function Normalize-SaveStem([string]$Name, [string]$ParamName) {
 function Assert-AutoTestSaveSlots([string]$Baseline, [string]$Temporary, [string]$Mode, [string]$Out = "") {
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     $checkpointPattern = '^' + [regex]::Escape($Temporary) + '_h_restore(?:_[0-9]+_[0-9]+)?$'
-    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall"
+    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells"
     $effectiveOut = if (-not [string]::IsNullOrWhiteSpace($Out)) { $Out } elseif ($usesFinalSlot) { $Temporary + '_final' } else { "" }
     if ($Temporary.Equals($Baseline, $comparison) -or
         (-not [string]::IsNullOrWhiteSpace($effectiveOut) -and $effectiveOut.Equals($Baseline, $comparison)) -or
@@ -81,7 +82,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

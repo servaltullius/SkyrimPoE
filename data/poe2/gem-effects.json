@@ -133,6 +133,59 @@
       ]
     },
     {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_gem_generation.cpp::Spark hand cast takes cost, lightning range and projectile count from the world catalog"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+      ]
+    },
+    {
+      "contentId": "gem.Spark",
+      "grantedEffectId": "SparkPlayer",
+      "statSet": 1,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 effective stats merge constantStats, honor levelValuesIncludeConstants, and classify infusion statSets",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+      ]
+    },
+    {
       "contentId": "gem.Archmage",
       "grantedEffectId": "ArchmagePlayer",
       "statSet": 1,
@@ -164,6 +217,1363 @@
         "unit:plugin/tests/test_gem_generation.cpp::P4b-1 Archmage applies mana cost and extra lightning gain to non-channelling spells matching p4b.json",
         "pytest:tools/poe2/test_answers_p4b.py::test_archmage_group_hand_calculations_and_provenance"
       ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_fire_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_fire_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 1,
+      "key": "projectile_maximum_range_override",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "spell_minimum_base_fire_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "spell_maximum_base_fire_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "projectile_maximum_range_override",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.Fireball",
+      "grantedEffectId": "FireballPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP4_FireballHitAndExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "active_skill_chill_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "always_pierce",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: pierce budget does not double count support pierce chance",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP5_FrostBoltPierceChill"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: source duration includes increased skill effect duration (PoB calcSkillDuration)"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "spell_minimum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP6_FrostBoltTerrainExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "spell_maximum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP6_FrostBoltTerrainExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "active_skill_chill_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP6_FrostBoltTerrainExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP6_FrostBoltTerrainExplosion"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "never_freeze_or_chill",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 1,
+      "key": "base_number_of_projectiles",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 effective stats merge constantStats, honor levelValuesIncludeConstants, and classify infusion statSets",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "spell_minimum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "spell_maximum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "never_freeze_or_chill",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "random_projectile_direction",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "number_of_projectiles_cannot_be_modified",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "skill_mortar_minimum_projectile_distance",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "skill_mortar_maximum_projectile_distance",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ice chunk landing uses injected random direction and mortar distance",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values"
+      ]
+    },
+    {
+      "contentId": "gem.FrostDarts",
+      "grantedEffectId": "FrostDartsPlayer",
+      "statSet": 3,
+      "key": "base_number_of_projectiles",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP7_FrostDartsIceChunks"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "active_skill_shock_chance_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.BallLightning",
+      "grantedEffectId": "BallLightningPlayer",
+      "statSet": 1,
+      "key": "ball_lightning_base_hit_frequency_ms",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: ball lightning pulse timer counts periodic hits",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: projectile plans come from source roles and values",
+        "autotest:SP8_BallLightningPulses"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP9_ArcChain"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_lightning_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP9_ArcChain"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "number_of_chains",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP9_ArcChain"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "chaining",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP9_ArcChain"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources"
+      ]
+    },
+    {
+      "contentId": "gem.Arc",
+      "grantedEffectId": "ArcPlayer",
+      "statSet": 1,
+      "key": "shock_effect_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "spell_minimum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "spell_maximum_base_cold_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "active_skill_chill_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock; neutral defaults change nothing"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "global_knockback",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "spell",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: statSet spell and projectile flags let spell and projectile damage increases reach each damage source"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "generic_knockback_+%_final_at_min_distance",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "generic_knockback_+%_final_at_max_distance",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "generic_knockback_distance_limit",
+      "status": "required",
+      "gap": "거리 한도를 밀치기 세기 보간 기준으로 씀(결정 287). 밀려나는 거리의 상한인지는 PoB에 설명이 없어 미확인",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: knockback strength interpolates between the near and far bonuses",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SP10_IceNovaKnockback"
+      ]
+    },
+    {
+      "contentId": "sup.Multishot1",
+      "grantedEffectId": "SupportMultishotPlayer",
+      "statSet": 1,
+      "key": "number_of_additional_projectiles",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS04_Multishot1",
+        "autotest:SPR3_MultishotProjectiles"
+      ]
+    },
+    {
+      "contentId": "sup.Multishot1",
+      "grantedEffectId": "SupportMultishotPlayer",
+      "statSet": 1,
+      "key": "support_multiple_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS04_Multishot1"
+      ]
+    },
+    {
+      "contentId": "sup.Multishot1",
+      "grantedEffectId": "SupportMultishotPlayer",
+      "statSet": 1,
+      "key": "support_scattershot_skill_speed_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS04_Multishot1"
+      ]
+    },
+    {
+      "contentId": "sup.Chain1",
+      "grantedEffectId": "SupportChainPlayer",
+      "statSet": 1,
+      "key": "number_of_chains",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS02_Chain1",
+        "autotest:SPR2_ChainPlusOne"
+      ]
+    },
+    {
+      "contentId": "sup.Chain1",
+      "grantedEffectId": "SupportChainPlayer",
+      "statSet": 1,
+      "key": "support_chain_hit_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+        "autotest:SPS02_Chain1"
+      ]
+    },
+    {
+      "contentId": "sup.Fork",
+      "grantedEffectId": "SupportForkPlayer",
+      "statSet": 1,
+      "key": "projectiles_fork",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS01_Fork",
+        "autotest:SPR1_ForkProjectiles"
+      ]
+    },
+    {
+      "contentId": "sup.Fork",
+      "grantedEffectId": "SupportForkPlayer",
+      "statSet": 1,
+      "key": "support_fork_forked_projectile_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+        "autotest:SPS01_Fork"
+      ]
+    },
+    {
+      "contentId": "sup.Pierce1",
+      "grantedEffectId": "SupportPiercePlayer",
+      "statSet": 1,
+      "key": "base_chance_to_pierce_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: pierce budget does not double count support pierce chance",
+        "autotest:SPS03_Pierce1",
+        "autotest:SPR6_PierceOnce"
+      ]
+    },
+    {
+      "contentId": "sup.Pierce1",
+      "grantedEffectId": "SupportPiercePlayer",
+      "statSet": 1,
+      "key": "support_pierce_projectile_damage_+%_final_if_pierced_enemy",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports",
+        "autotest:SPS03_Pierce1",
+        "autotest:SPR6_PierceOnce"
+      ]
+    },
+    {
+      "contentId": "sup.SpellEcho",
+      "grantedEffectId": "SupportSpellEchoPlayer",
+      "statSet": 1,
+      "key": "support_multicast_cast_speed_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS05_SpellEcho"
+      ]
+    },
+    {
+      "contentId": "sup.SpellEcho",
+      "grantedEffectId": "SupportSpellEchoPlayer",
+      "statSet": 1,
+      "key": "support_spell_echo_number_of_echo_cascades",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+        "autotest:SPS05_SpellEcho",
+        "autotest:SPR4_EchoRepeat"
+      ]
+    },
+    {
+      "contentId": "sup.SpellEcho",
+      "grantedEffectId": "SupportSpellEchoPlayer",
+      "statSet": 1,
+      "key": "echoed_spell_area_of_effect_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+        "autotest:SPS05_SpellEcho"
+      ]
+    },
+    {
+      "contentId": "sup.Unleash",
+      "grantedEffectId": "SupportUnleashPlayer",
+      "statSet": 1,
+      "key": "base_skill_is_sealed_skill",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "autotest:SPS06_Unleash",
+        "autotest:SPR5_SealRepeats"
+      ]
+    },
+    {
+      "contentId": "sup.Unleash",
+      "grantedEffectId": "SupportUnleashPlayer",
+      "statSet": 1,
+      "key": "support_spell_rapid_fire_repeat_use_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: echo and seal repeats are planned in order with echoed radius and repeat damage",
+        "autotest:SPS06_Unleash",
+        "autotest:SPR5_SealRepeats"
+      ]
+    },
+    {
+      "contentId": "sup.Unleash",
+      "grantedEffectId": "SupportUnleashPlayer",
+      "statSet": 1,
+      "key": "support_%_of_total_cast_time_as_base_skill_seal_gain_interval",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+        "autotest:SPS06_Unleash"
+      ]
+    },
+    {
+      "contentId": "sup.Unleash",
+      "grantedEffectId": "SupportUnleashPlayer",
+      "statSet": 1,
+      "key": "base_maximum_seals_for_skill",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+        "autotest:SPS06_Unleash",
+        "autotest:SPR5_SealRepeats"
+      ]
+    },
+    {
+      "contentId": "sup.Unleash",
+      "grantedEffectId": "SupportUnleashPlayer",
+      "statSet": 1,
+      "key": "skill_rapid_fire_repeats_per_broken_seal",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: seal state gains one seal per interval up to the maximum and breaks all on cast",
+        "autotest:SPS06_Unleash",
+        "autotest:SPR5_SealRepeats"
+      ]
+    },
+    {
+      "contentId": "sup.ControlledDestruction",
+      "grantedEffectId": "SupportControlledDestructionPlayer",
+      "statSet": 1,
+      "key": "global_cannot_crit",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "autotest:SPS07_ControlledDestruction"
+      ]
+    },
+    {
+      "contentId": "sup.ControlledDestruction",
+      "grantedEffectId": "SupportControlledDestructionPlayer",
+      "statSet": 1,
+      "key": "support_controlled_destruction_spell_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS07_ControlledDestruction"
+      ]
+    },
+    {
+      "contentId": "sup.MagnifiedArea1",
+      "grantedEffectId": "SupportMagnifiedAreaPlayer",
+      "statSet": 1,
+      "key": "base_skill_area_of_effect_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS08_MagnifiedArea1"
+      ]
+    },
+    {
+      "contentId": "sup.MagnifiedArea1",
+      "grantedEffectId": "SupportMagnifiedAreaPlayer",
+      "statSet": 1,
+      "key": "support_increased_area_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS08_MagnifiedArea1"
+      ]
+    },
+    {
+      "contentId": "sup.ConcentratedArea",
+      "grantedEffectId": "SupportConcentratedAreaPlayer",
+      "statSet": 1,
+      "key": "support_concentrated_effect_skill_area_of_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS09_ConcentratedArea"
+      ]
+    },
+    {
+      "contentId": "sup.ConcentratedArea",
+      "grantedEffectId": "SupportConcentratedAreaPlayer",
+      "statSet": 1,
+      "key": "support_area_concentrate_area_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+        "autotest:SPS09_ConcentratedArea"
+      ]
+    },
+    {
+      "contentId": "sup.PinpointCritical",
+      "grantedEffectId": "SupportPinpointCriticalPlayer",
+      "statSet": 1,
+      "key": "support_pinpoint_critical_strike_chance_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS10_PinpointCritical"
+      ]
+    },
+    {
+      "contentId": "sup.PinpointCritical",
+      "grantedEffectId": "SupportPinpointCriticalPlayer",
+      "statSet": 1,
+      "key": "support_pinpoint_critical_strike_multiplier_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS10_PinpointCritical"
+      ]
+    },
+    {
+      "contentId": "sup.FirePenetration1",
+      "grantedEffectId": "SupportFirePenetrationPlayer",
+      "statSet": 1,
+      "key": "base_reduce_enemy_fire_resistance_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 ModFlag.Area isolation, per-skill penetration isolation, and generation-zero invariance",
+        "autotest:SPS11_FirePenetration1"
+      ]
+    },
+    {
+      "contentId": "sup.ColdPenetration",
+      "grantedEffectId": "SupportColdPenetrationPlayer",
+      "statSet": 1,
+      "key": "base_reduce_enemy_cold_resistance_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "unit:plugin/tests/test_p4b2_spell_delivery.cpp::P4b-2 delivery: cast data copies every damage source with per-source crit, penetration and seals",
+        "autotest:SPS12_ColdPenetration"
+      ]
+    },
+    {
+      "contentId": "sup.LightningPenetration",
+      "grantedEffectId": "SupportLightningPenetrationPlayer",
+      "statSet": 1,
+      "key": "base_reduce_enemy_lightning_resistance_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS13_LightningPenetration"
+      ]
+    },
+    {
+      "contentId": "sup.RapidCasting1",
+      "grantedEffectId": "SupportRapidCastingPlayer",
+      "statSet": 1,
+      "key": "base_cast_speed_+%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportEffect (14 cases) match SummarizeGen1SupportEffect",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations",
+        "autotest:SPS14_RapidCasting1"
+      ]
+    },
+    {
+      "contentId": "gem.FrostBolt",
+      "grantedEffectId": "FrostboltPlayer",
+      "statSet": 1,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources",
+        "unit:plugin/tests/test_p4b2_spell_calc.cpp::P4b-2 p4b.json supportApplied (27 cases) match StatEngine calculations"
+      ]
+    },
+    {
+      "contentId": "gem.IceNova",
+      "grantedEffectId": "IceNovaPlayer",
+      "statSet": 1,
+      "key": "base_skill_effect_duration",
+      "status": "deferred",
+      "stage": "later.infusion",
+      "reason": "냉기 주입 때 남는 냉각 지면의 지속으로 보여 주입 전에는 쓸 곳이 없음(결정 288)"
     },
     { "contentId": "gem.IceNova", "ref": "IceNovaPlayerOnFrostbolt", "status": "deferred", "stage": "P7", "reason": "PoB 0.23.1 Skills에 정의가 없는 추가 효과(원천 누락). 1.0 데이터에서 다시 봄" }
   ]

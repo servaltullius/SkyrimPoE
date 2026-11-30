@@ -22,7 +22,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -50,6 +50,26 @@
         "field_path": "Flags",
         "op": "Add",
         "value": "NoArea"
+      },
+      {
+        "field_path": "Sounds",
+        "op": "ReplaceAll",
+        "composes": [
+          {
+            "type": "MagicEffectSound",
+            "fields": {
+              "Type": "SheathDraw",
+              "Sound": "03F208:Skyrim.esm"
+            }
+          },
+          {
+            "type": "MagicEffectSound",
+            "fields": {
+              "Type": "Release",
+              "Sound": "03F206:Skyrim.esm"
+            }
+          }
+        ]
       }
     ]
   },
@@ -121,7 +141,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -146,7 +166,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -187,7 +207,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -212,7 +232,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -253,7 +273,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -278,7 +298,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -319,7 +339,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -344,7 +364,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -385,7 +405,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -410,7 +430,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -451,7 +471,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -476,7 +496,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -517,7 +537,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -542,7 +562,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -583,7 +603,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -608,7 +628,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -649,7 +669,7 @@
       },
       {
         "field_path": "CastType",
-        "value": "FireAndForget"
+        "value": "Concentration"
       },
       {
         "field_path": "TargetType",
@@ -674,7 +694,7 @@
       },
       {
         "field_path": "ChargeTime",
-        "value": "0.5"
+        "value": "0"
       },
       {
         "field_path": "Effects",
@@ -1431,7 +1451,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\ExplosionFrost01.nif"
+        "value": "SkyrimPoE\\vfx\\ice_nova.nif"
       },
       {
         "field_path": "Sound1",
@@ -1439,7 +1459,7 @@
       },
       {
         "field_path": "Radius",
-        "value": "160"
+        "value": "280"
       },
       {
         "field_path": "Damage",
@@ -1463,6 +1483,10 @@
         "field_path": "Flags",
         "op": "Add",
         "value": "NoControllerVibration"
+      },
+      {
+        "field_path": "Light",
+        "value": "10FBF0:Skyrim.esm"
       }
     ]
   },
@@ -1476,7 +1500,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\ExplosionShockMass01.nif"
+        "value": "SkyrimPoE\\vfx\\shock_burst.nif"
       },
       {
         "field_path": "Sound1",
@@ -1508,6 +1532,10 @@
         "field_path": "Flags",
         "op": "Add",
         "value": "NoControllerVibration"
+      },
+      {
+        "field_path": "Light",
+        "value": "056ACA:Skyrim.esm"
       }
     ]
   },
@@ -4523,7 +4551,7 @@
       },
       {
         "field_path": "CollisionRadius",
-        "value": "10"
+        "value": "18"
       },
       {
         "field_path": "Model.File",
@@ -4566,6 +4594,10 @@
       {
         "field_path": "Model.File",
         "value": "Magic\\IceVolleyProjectile.nif"
+      },
+      {
+        "field_path": "FadeDuration",
+        "value": "0.15"
       }
     ]
   },
@@ -4591,15 +4623,23 @@
       },
       {
         "field_path": "CollisionRadius",
-        "value": "10"
+        "value": "14"
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\LightSpellProjectile.nif"
+        "value": "SkyrimPoE\\vfx\\spark_proj.nif"
       },
       {
         "field_path": "Light",
-        "value": "03FA58:Skyrim.esm"
+        "value": "056ACA:Skyrim.esm"
+      },
+      {
+        "field_path": "Sound",
+        "value": "057C6C:Skyrim.esm"
+      },
+      {
+        "field_path": "FadeDuration",
+        "value": "0.1"
       }
     ]
   },
@@ -4613,7 +4653,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\FireBallExp01.nif"
+        "value": "SkyrimPoE\\vfx\\fire_burst.nif"
       },
       {
         "field_path": "Sound1",
@@ -4634,6 +4674,25 @@
       {
         "field_path": "Damage",
         "value": "0"
+      },
+      {
+        "field_path": "Light",
+        "value": "01CBB3:Skyrim.esm"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "AlwaysUsesWorldOrientation"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "IgnoreImageSpaceSwap"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "NoControllerVibration"
       }
     ]
   },
@@ -6732,6 +6791,206 @@
       {
         "field_path": "Weight",
         "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "Projectile",
+    "editorid": "SPOE_Proj_FrostBolt",
+    "ops": [
+      {
+        "field_path": "Type",
+        "value": "Missile"
+      },
+      {
+        "field_path": "Speed",
+        "value": "700"
+      },
+      {
+        "field_path": "Range",
+        "value": "8000"
+      },
+      {
+        "field_path": "Gravity",
+        "value": "0"
+      },
+      {
+        "field_path": "CollisionRadius",
+        "value": "18"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Magic\\FXIceStormProjectile.nif"
+      },
+      {
+        "field_path": "Sound",
+        "value": "03E5CB:Skyrim.esm"
+      },
+      {
+        "field_path": "Light",
+        "value": "020BF4:Skyrim.esm"
+      }
+    ]
+  },
+  {
+    "record_type": "Projectile",
+    "editorid": "SPOE_Proj_FrostDarts",
+    "ops": [
+      {
+        "field_path": "Type",
+        "value": "Missile"
+      },
+      {
+        "field_path": "Speed",
+        "value": "1600"
+      },
+      {
+        "field_path": "Range",
+        "value": "8000"
+      },
+      {
+        "field_path": "Gravity",
+        "value": "0"
+      },
+      {
+        "field_path": "CollisionRadius",
+        "value": "14"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "SkyrimPoE\\vfx\\frost_dart.nif"
+      },
+      {
+        "field_path": "Light",
+        "value": "10FBF0:Skyrim.esm"
+      },
+      {
+        "field_path": "Sound",
+        "value": "0EA342:Skyrim.esm"
+      },
+      {
+        "field_path": "FadeDuration",
+        "value": "0.15"
+      }
+    ]
+  },
+  {
+    "record_type": "Projectile",
+    "editorid": "SPOE_Proj_BallLightning",
+    "ops": [
+      {
+        "field_path": "Type",
+        "value": "Missile"
+      },
+      {
+        "field_path": "Speed",
+        "value": "500"
+      },
+      {
+        "field_path": "Range",
+        "value": "8000"
+      },
+      {
+        "field_path": "Gravity",
+        "value": "0"
+      },
+      {
+        "field_path": "CollisionRadius",
+        "value": "12"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "SkyrimPoE\\vfx\\ball_lightning.nif"
+      },
+      {
+        "field_path": "Light",
+        "value": "056ACA:Skyrim.esm"
+      },
+      {
+        "field_path": "Sound",
+        "value": "058E2E:Skyrim.esm"
+      },
+      {
+        "field_path": "FadeDuration",
+        "value": "0.15"
+      }
+    ]
+  },
+  {
+    "record_type": "Projectile",
+    "editorid": "SPOE_Proj_IceChunk",
+    "ops": [
+      {
+        "field_path": "Type",
+        "value": "Lobber"
+      },
+      {
+        "field_path": "Speed",
+        "value": "600"
+      },
+      {
+        "field_path": "Range",
+        "value": "2000"
+      },
+      {
+        "field_path": "Gravity",
+        "value": "1"
+      },
+      {
+        "field_path": "CollisionRadius",
+        "value": "6"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "SkyrimPoE\\vfx\\frost_dart.nif"
+      },
+      {
+        "field_path": "Light",
+        "value": "10FBF0:Skyrim.esm"
+      },
+      {
+        "field_path": "Sound",
+        "value": "0EA342:Skyrim.esm"
+      },
+      {
+        "field_path": "FadeDuration",
+        "value": "0.15"
+      }
+    ]
+  },
+  {
+    "record_type": "Explosion",
+    "editorid": "SPOE_Vfx_ArcBolt",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "PoE 연쇄 번개 줄기 연출"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "SkyrimPoE\\vfx\\arc_bolt.nif"
+      },
+      {
+        "field_path": "Radius",
+        "value": "200"
+      },
+      {
+        "field_path": "Damage",
+        "value": "0"
+      },
+      {
+        "field_path": "Force",
+        "value": "0"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "IgnoreImageSpaceSwap"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "NoControllerVibration"
       }
     ]
   }
