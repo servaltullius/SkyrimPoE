@@ -9,6 +9,7 @@
 #include "runtime/ModState.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/PrismaUIApi.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
@@ -24,6 +25,7 @@
 #include "core/ItemFormatter.h"
 #include "core/KillTracker.h"
 #include "core/MapSystem.h"
+#include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/Config.h"
 #include "core/RulesPack.h"
@@ -584,18 +586,56 @@ namespace SkyrimPoE::Runtime
             };
         }
 
-        json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap, std::uint32_t depth = 0)
+        json NativeDescriptorTagsJson(const Core::NativeSpellDescriptor& desc)
+        {
+            json tags = json::array();
+            if (desc.isProjectile) tags.push_back("투사체");
+            if (desc.isArea) tags.push_back("범위");
+            if (desc.isFire) tags.push_back("화염");
+            if (desc.isCold) tags.push_back("냉기");
+            if (desc.isLightning) tags.push_back("번개");
+            if (desc.isRepeatable) tags.push_back("반복");
+            return tags;
+        }
+
+        json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
+            std::uint32_t depth = 0, std::optional<std::uint8_t> slotIndex = std::nullopt)
         {
             json j;
             j["instanceId"] = gem.instanceId;
             j["gemId"] = gem.gemId;
-            j["name"] = DisplayGemName(gem.gemId);
             j["level"] = gem.level;
             j["xp"] = gem.xp;
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
             j["reqXp"] = gemGeneration == 0 ? Core::KillTracker::RequiredXpForNextGemLevel(gem.level) : 0;
-            j["reason"] = Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(gemGeneration, gem.gemId).reason);
             j["socketCount"] = gem.socketCount;
+
+            if (depth == 0 && gemGeneration >= 1 && Core::IsNativeSpellId(gem.gemId)) {
+                const auto bound = slotIndex ? NativeSpellRuntime::FindBoundSlot(*slotIndex) : std::nullopt;
+                const auto descOpt = bound
+                    ? std::optional<Core::NativeSpellDescriptor>(bound->desc)
+                    : NativeSpellRuntime::DescribeBindingId(gem.gemId);
+                j["kind"] = "nativeSpell";
+                j["name"] = descOpt ? descOpt->displayName : gem.gemId;
+                j["school"] = descOpt ? descOpt->schoolName : std::string();
+                j["tags"] = descOpt ? NativeDescriptorTagsJson(*descOpt) : json::array();
+                j["reason"] = descOpt ? "" : "로드 순서에서 주문을 찾을 수 없음";
+
+                json children = json::array();
+                for (std::size_t i = 0; i < gem.socketedGems.size(); ++i) {
+                    auto child = SerializeGemInstance(gem.socketedGems[i], snap, depth + 1);
+                    if (bound && i < bound->aug.supportRows.size()) {
+                        child["hasTarget"] = bound->aug.supportRows[i].applied;
+                        child["statusReason"] = bound->aug.supportRows[i].reason;
+                    }
+                    children.push_back(std::move(child));
+                }
+                j["socketedGems"] = std::move(children);
+                return j;
+            }
+
+            j["name"] = DisplayGemName(gem.gemId);
+            j["reason"] = Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(gemGeneration, gem.gemId).reason);
             Core::GemKind kind = Core::GemKind::Unknown;
             if (g_dataPack) {
                 if (const auto* def = g_dataPack->FindGem(gem.gemId, gemGeneration)) {
@@ -943,15 +983,50 @@ namespace SkyrimPoE::Runtime
                 sj["auraRequested"] = (state.activeAuraMask & bit) != 0;
                 sj["auraActive"] = snap && ((snap->effectiveActiveAuraMask & bit) != 0);
                 if (s.occupied) {
-                    // 켜기 버튼: 세대 1은 예약 유형(HasReservation, 결정 272), 세대 0은 오라·전령. ToggleAuraSlot과 같은 기준.
                     const auto worldGeneration = SaveLoad::WorldGemGeneration();
-                    const auto* def = g_dataPack ? g_dataPack->FindGem(s.gem.gemId, worldGeneration) : nullptr;
-                    sj["reservable"] = def != nullptr && (worldGeneration >= 1
-                        ? def->skillTypes.contains("HasReservation")
-                        : (def->kind == Core::GemKind::Aura || def->kind == Core::GemKind::Herald));
-                    sj["gem"] = SerializeGemInstance(s.gem, snap.get());
-                    if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
-                        sj["computed"] = SerializeComputedStats(snap->slotStats[i], *snap);
+                    if (worldGeneration >= 1 && Core::IsNativeSpellId(s.gem.gemId)) {
+                        sj["reservable"] = false;
+                        sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
+                        if (const auto bound = NativeSpellRuntime::FindBoundSlot(static_cast<std::uint8_t>(i))) {
+                            const auto& a = bound->aug;
+                            double maxPen = 0.0;
+                            for (const double p : a.penetrationPct) {
+                                maxPen = std::max(maxPen, p);
+                            }
+                            sj["nativeComputed"] = json{
+                                { "damageMult", std::round(a.damageMult * 100.0) / 100.0 },
+                                { "areaDamageMult", std::round(a.areaDamageMult * 100.0) / 100.0 },
+                                { "critPct", a.cannotCrit ? 0.0 : (std::round(a.critChancePct * 10.0) / 10.0) },
+                                { "cannotCrit", a.cannotCrit },
+                                { "additionalProjectiles", a.additionalProjectiles },
+                                { "pierceCount", a.pierceCount },
+                                { "pierceChancePct", std::round(a.pierceChancePct) },
+                                { "forkEnabled", a.forkEnabled },
+                                { "chainCount", a.chainCount },
+                                { "echoCascades", a.echoCascades },
+                                { "maxSeals", a.maxSeals },
+                                { "castSpeedMult", std::round(a.castSpeedMult * 100.0) / 100.0 },
+                                { "areaMult", std::round(a.areaMult * 100.0) / 100.0 },
+                                { "manaCostMult", std::round(a.manaCostMult * 100.0) / 100.0 },
+                                { "penetrationPct", std::round(maxPen) },
+                                // 결정 297: 갈래 투사체·관통한 뒤·촉발 반복이 받는 적중 배율, 원본 주문에 적용되지 않는 범위 크기 보조
+                                { "forkedDamageMult", std::round(a.forkedDamageMult * 100.0) / 100.0 },
+                                { "piercedEnemyDamageMult", std::round(a.piercedEnemyDamageMult * 100.0) / 100.0 },
+                                { "repeatDamageMult", std::round(a.repeatDamageMult * 100.0) / 100.0 },
+                                { "isSealedSkill", a.isSealedSkill },
+                                { "areaSizeIgnored", Core::NativeAreaSizeSupportIgnored(a) }
+                            };
+                        }
+                    } else {
+                        // 켜기 버튼: 세대 1은 예약 유형(HasReservation, 결정 272), 세대 0은 오라·전령. ToggleAuraSlot과 같은 기준.
+                        const auto* def = g_dataPack ? g_dataPack->FindGem(s.gem.gemId, worldGeneration) : nullptr;
+                        sj["reservable"] = def != nullptr && (worldGeneration >= 1
+                            ? def->skillTypes.contains("HasReservation")
+                            : (def->kind == Core::GemKind::Aura || def->kind == Core::GemKind::Herald));
+                        sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
+                        if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
+                            sj["computed"] = SerializeComputedStats(snap->slotStats[i], *snap);
+                        }
                     }
                 }
                 slotsArr.push_back(std::move(sj));
@@ -1007,6 +1082,35 @@ namespace SkyrimPoE::Runtime
                 invArr.push_back(std::move(pj));
             }
             root["inventory"] = std::move(invArr);
+
+            // 방향 C(결정 296): 플레이어가 배운 스카이림 원본 주문 목록 (세대 1)
+            json nativeSpellsArr = json::array();
+            if (gemGeneration >= 1) {
+                std::unordered_map<std::string, int> boundSlotById;
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (state.slots[i].occupied && Core::IsNativeSpellId(state.slots[i].gem.gemId)) {
+                        boundSlotById.emplace(state.slots[i].gem.gemId, static_cast<int>(i));
+                    }
+                }
+                for (const auto& sp : NativeSpellRuntime::EnumeratePlayerNativeSpells(player)) {
+                    int boundSlot = -1;
+                    if (const auto it = boundSlotById.find(sp.bindingId); it != boundSlotById.end()) {
+                        boundSlot = it->second;
+                    }
+                    nativeSpellsArr.push_back(json{
+                        { "bindingId", sp.bindingId },
+                        { "name", sp.displayName },
+                        { "school", sp.schoolName },
+                        { "tags", NativeDescriptorTagsJson(sp) },
+                        { "hasDamage", sp.hasDamage },
+                        { "isProjectile", sp.isProjectile },
+                        { "isArea", sp.isArea },
+                        { "isRepeatable", sp.isRepeatable },
+                        { "boundSlot", boundSlot }
+                    });
+                }
+            }
+            root["nativeSpells"] = std::move(nativeSpellsArr);
 
             // 결정 268(계획 4.10): 세대 1 미가공 젬. 묶음마다 새길 젬(같은 종류 전부, 못 하면 사유)과 레벨을 올릴 대상.
             json uncutArr = json::array();
@@ -1293,22 +1397,32 @@ namespace SkyrimPoE::Runtime
                         continue;
                     }
                     // 세계 세대에서 쓸 수 없는 젬(구판·미준비)은 쥬얼러 대상이 아니다.
-                    if (!Core::GemForms::AllowsExecution(gemGeneration, s.gem.gemId)) {
+                    const bool isNativeSpell = gemGeneration >= 1 && Core::IsNativeSpellId(s.gem.gemId);
+                    if (!isNativeSpell && !Core::GemForms::AllowsExecution(gemGeneration, s.gem.gemId)) {
                         continue;
                     }
                     Core::GemKind rootKind = Core::GemKind::Unknown;
-                    if (g_dataPack) {
+                    if (isNativeSpell) {
+                        rootKind = Core::GemKind::Spell;
+                    } else if (g_dataPack) {
                         if (const auto* def = g_dataPack->FindGem(s.gem.gemId, gemGeneration)) {
                             rootKind = def->kind;
                         }
                     }
                     if (rootKind != Core::GemKind::Support && rootKind != Core::GemKind::Aura &&
                         rootKind != Core::GemKind::Herald && rootKind != Core::GemKind::Unknown) {
-                        const auto rootName = DisplayGemName(s.gem.gemId);
+                        std::string rootName = DisplayGemName(s.gem.gemId);
+                        if (isNativeSpell) {
+                            if (const auto desc = NativeSpellRuntime::DescribeBindingId(s.gem.gemId)) {
+                                rootName = desc->displayName;
+                            }
+                        }
                         jewArr.push_back(json{
                             { "slotIndex", i },
                             { "triggeredSpellInstanceId", 0 },
-                            { "label", std::format("칸 {} · {} Lv.{}", i + 1, rootName, s.gem.level) },
+                            { "label", isNativeSpell
+                                ? std::format("칸 {} · {}", i + 1, rootName)
+                                : std::format("칸 {} · {} Lv.{}", i + 1, rootName, s.gem.level) },
                             { "gemId", s.gem.gemId },
                             { "name", rootName },
                             { "level", s.gem.level },
@@ -2455,15 +2569,38 @@ namespace SkyrimPoE::Runtime
                         txRes = Core::GemTransaction::EquipSkillGem(
                             st.slots, st.nextGemInstanceId, slot, readItemKey(), gemId, defaultSockets,
                             *g_dataPack, adapter, gemGeneration);
+                    } else if (op == "bindNativeSpell") {
+                        const std::string bindingId = cmd.contains("bindingId") && cmd["bindingId"].is_string()
+                            ? cmd["bindingId"].get<std::string>() : "";
+                        if (gemGeneration < 1) {
+                            txRes = { false, "스카이림 주문 연동은 세대 1 세계에서만 사용할 수 있습니다.", std::nullopt };
+                        } else if (!Core::ParseSpellBindingId(bindingId) ||
+                                   !NativeSpellRuntime::CanPlayerBindNativeSpell(player, bindingId)) {
+                            txRes = { false, "연결할 수 있는 보유 스카이림 주문을 찾을 수 없습니다.", std::nullopt };
+                        } else {
+                            txRes = Core::GemTransaction::BindNativeSkill(
+                                st.slots, st.nextGemInstanceId, slot, bindingId, defaultSockets, adapter);
+                        }
                     } else if (op == "unequip") {
                         txRes = Core::GemTransaction::UnequipSkillGem(st.slots, slot, adapter);
                     } else if (op == "socket") {
                         std::int64_t spellIdx = -1;
                         (void)ReadBoundedInt(cmd, "spellIdx", -1, 16, spellIdx);
                         const std::string gemId = cmd.contains("gemId") && cmd["gemId"].is_string() ? cmd["gemId"].get<std::string>() : "";
+                        std::unordered_set<std::string> nativeTargetTypes;
+                        const std::unordered_set<std::string>* nativeTargetPtr = nullptr;
+                        if (gemGeneration >= 1 && st.slots[slot].occupied && Core::IsNativeSpellId(st.slots[slot].gem.gemId)) {
+                            const auto desc = NativeSpellRuntime::DescribeBindingId(st.slots[slot].gem.gemId);
+                            if (!desc) {
+                                txRes = { false, "연결된 스카이림 주문을 찾을 수 없어 보조를 꽂을 수 없습니다.", std::nullopt };
+                                return;
+                            }
+                            nativeTargetTypes = Core::InferNativeSpellSkillTypes(*desc);
+                            nativeTargetPtr = &nativeTargetTypes;
+                        }
                         txRes = Core::GemTransaction::SocketSubGem(
                             st.slots, st.nextGemInstanceId, slot, static_cast<std::int32_t>(spellIdx),
-                            readItemKey(), gemId, defaultSockets, *g_dataPack, adapter, gemGeneration);
+                            readItemKey(), gemId, defaultSockets, *g_dataPack, adapter, gemGeneration, {}, nativeTargetPtr);
                     } else if (op == "unsocket") {
                         std::int64_t spellIdx = -1;
                         std::int64_t socketIdx = 0;
@@ -2495,7 +2632,7 @@ namespace SkyrimPoE::Runtime
                             cur.slots = st.slots;
                             cur.nextGemInstanceId = std::max(cur.nextGemInstanceId, st.nextGemInstanceId);
                             // 검수 M8: 스킬 칸 교체·탈착 시 이전 오라 토글 비트를 정리해 새 오라 자동 ON을 방지
-                            if (op == "equip" || op == "unequip") {
+                            if (op == "equip" || op == "unequip" || op == "bindNativeSpell") {
                                 cur.activeAuraMask &= static_cast<std::uint16_t>(~(1u << slot));
                                 // 계획 4.7: 칸에서 젬을 빼거나 바꾸면 그 칸의 입력 배정을 푼다(결정 274).
                                 if (const auto cleared = Core::SaveRecord::ClearInputAssignmentsForSlot(cur, slot); cleared > 0) {
@@ -2504,18 +2641,23 @@ namespace SkyrimPoE::Runtime
                                 }
                             }
                         });
-                    } else if (st.nextGemInstanceId > 0) {
-                        // C-6: 롤백으로 새 instanceId가 인벤토리에 반환된 경우에도 단조 증가값을 보존해 ID 중복을 막는다.
+                    } else if (txRes.partialSlotMutation || st.nextGemInstanceId > 0) {
+                        // C-6 + 검수: 롤백 시 단조 증가 ID 보존, 네이티브 슬롯 다중 보조 반환이 부분 실패한 경우
+                        // 이미 인벤토리에 반환된 보조 젬이 슬롯 사본에서 제거된 상태를 저장해 복제를 막는다.
                         SaveLoad::UpdateState([&](PersistentState& cur) {
+                            if (txRes.partialSlotMutation) {
+                                cur.slots = st.slots;
+                            }
                             cur.nextGemInstanceId = std::max(cur.nextGemInstanceId, st.nextGemInstanceId);
                         });
                     }
                 });
 
-                if (txRes.ok) {
+                if (txRes.ok || txRes.partialSlotMutation) {
                     SaveLoad::SyncStateToStatEngine();
                     (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
                     ProxySpellRuntime::SyncProxySpellsFromState();
+                    NativeSpellRuntime::SyncBoundSpells();
                 }
                 if (gemResult) {
                     *gemResult = { txRes.ok, txRes.message };

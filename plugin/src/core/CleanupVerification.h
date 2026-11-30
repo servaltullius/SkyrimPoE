@@ -23,11 +23,42 @@ namespace SkyrimPoE::Core
     };
 
     // 독립 기대표: 생산 표(ReadyStarterContent)와 따로 적고, 지급 순서(FormID 순)대로 둔다.
-    // P4b-1(결정 281): Archmage를 ready로 켜면서 추가.
-    inline constexpr std::array<Gen1StarterExpectation, 2> kGen1StarterExpectations{{
+    // P4b-1(결정 281): Archmage를 ready로 켜면서 추가. P4b-2: 주문 6종·주문 보조 14종(FormID는 data/poe2/gem-bundle.json의 form).
+    inline constexpr std::array<Gen1StarterExpectation, 22> kGen1StarterExpectations{{
+        { "gem.IceNova", 0x000816u, 1 },
+        { "gem.Fireball", 0x00087Du, 1 },
+        { "gem.Arc", 0x00087Fu, 1 },
         { "gem.Spark", 0x000880u, 1 },
-        { "gem.Archmage", 0x0008CAu, 1 }
+        { "sup.Fork", 0x000883u, 1 },
+        { "sup.SpellEcho", 0x000885u, 1 },
+        { "gem.FrostBolt", 0x0008C0u, 1 },
+        { "gem.FrostDarts", 0x0008C1u, 1 },
+        { "gem.BallLightning", 0x0008C2u, 1 },
+        { "gem.Archmage", 0x0008CAu, 1 },
+        { "sup.Multishot1", 0x0008D1u, 1 },
+        { "sup.Chain1", 0x0008D2u, 1 },
+        { "sup.Pierce1", 0x0008D3u, 1 },
+        { "sup.Unleash", 0x0008D4u, 1 },
+        { "sup.ControlledDestruction", 0x0008D5u, 1 },
+        { "sup.MagnifiedArea1", 0x0008D6u, 1 },
+        { "sup.ConcentratedArea", 0x0008D7u, 1 },
+        { "sup.PinpointCritical", 0x0008D8u, 1 },
+        { "sup.FirePenetration1", 0x0008DBu, 1 },
+        { "sup.ColdPenetration", 0x0008DCu, 1 },
+        { "sup.LightningPenetration", 0x0008DDu, 1 },
+        { "sup.RapidCasting1", 0x0008E1u, 1 }
     }};
+
+    // 독립 기대표에서 한 젬의 시작 지급 수(없으면 0)
+    [[nodiscard]] constexpr std::int32_t ExpectedGen1StarterCount(std::string_view contentId) noexcept
+    {
+        for (const auto& item : kGen1StarterExpectations) {
+            if (item.contentId == contentId) {
+                return item.count;
+            }
+        }
+        return 0;
+    }
 
     struct StarterExpectationCheckResult
     {
@@ -153,7 +184,9 @@ namespace SkyrimPoE::Core
         out.expectedStarterSparkDelta = in.giveStarterGems ? 1 : 0;
         out.expectedSparkDelta = static_cast<std::int32_t>(in.plannedSlottedSpark) + out.expectedStarterSparkDelta;
         out.expectedOldChainDelta = static_cast<std::int32_t>(in.plannedOldChain);
-        out.expectedNewChainDelta = 0;
+        // 구판 Chain(0x882) 반환은 신판 Chain I(0x8D2)로 바뀌지 않는다. 신판 Chain I의 증분은 독립 기대표의 시작 지급 몫뿐이다
+        // (P4b-2에서 sup.Chain1이 ready가 되어 시작 지급에 들어감, 그 전에는 +0).
+        out.expectedNewChainDelta = in.giveStarterGems ? ExpectedGen1StarterCount("sup.Chain1") : 0;
 
         out.sparkCountOk = (in.sparkActual == in.sparkPre + out.expectedSparkDelta);
         out.oldChainCountOk = (in.oldChainActual == in.oldChainPre + out.expectedOldChainDelta);
@@ -198,13 +231,13 @@ namespace SkyrimPoE::Core
         out.summary = std::format(
             "GiveStarterGems={}, Spark(0x880)[pre={}, indepExp={} (+{}), actual={}, lost={}], "
             "oldChain(0x882)[pre={}, planned={}, indepExp={} (+{}), actual={}, lost={}], "
-            "newChainI(0x8D2)[pre={}, indepExp={} (+0), actual={}, lost={}], "
+            "newChainI(0x8D2)[pre={}, indepExp={} (+{} 시작 지급만), actual={}, lost={}], "
             "starterSparkDelta={}/{} (ok={})",
             in.giveStarterGems,
             in.sparkPre, in.sparkPre + out.expectedSparkDelta, out.expectedSparkDelta, in.sparkActual, in.sparkLost,
             in.oldChainPre, in.plannedOldChain, in.oldChainPre + out.expectedOldChainDelta, out.expectedOldChainDelta,
             in.oldChainActual, in.oldChainLost,
-            in.newChainPre, in.newChainPre, in.newChainActual, in.newChainLost,
+            in.newChainPre, in.newChainPre + out.expectedNewChainDelta, out.expectedNewChainDelta, in.newChainActual, in.newChainLost,
             out.actualStarterSparkDelta, out.expectedStarterSparkDelta, out.starterGrantOk);
         return out;
     }

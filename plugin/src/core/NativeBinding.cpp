@@ -1,0 +1,307 @@
+#include "core/NativeBinding.h"
+
+#include "core/Gen1SpellDelivery.h"
+#include "core/GemForms.h"
+#include "core/RulesPack.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <format>
+
+namespace SkyrimPoE::Core
+{
+    bool IsNativeSpellId(std::string_view gemId) noexcept
+    {
+        return gemId.starts_with(kNativeSpellPrefix) && gemId.size() > kNativeSpellPrefix.size();
+    }
+
+    bool IsNativeBindingId(std::string_view gemId) noexcept
+    {
+        return IsNativeSpellId(gemId);
+    }
+
+    std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId)
+    {
+        if (pluginName.empty() || localFormId == 0) {
+            return {};
+        }
+        return std::format("{}{}|{:06X}", kNativeSpellPrefix, pluginName, localFormId & 0x00FFFFFFu);
+    }
+
+    std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId)
+    {
+        if (!IsNativeSpellId(bindingId)) {
+            return std::nullopt;
+        }
+        const auto rest = bindingId.substr(kNativeSpellPrefix.size());
+        const auto bar = rest.rfind('|');
+        if (bar == std::string_view::npos || bar == 0 || bar + 1 >= rest.size()) {
+            return std::nullopt;
+        }
+        const auto plugin = rest.substr(0, bar);
+        const auto hexStr = rest.substr(bar + 1);
+        if (hexStr.size() > 6) {
+            return std::nullopt;
+        }
+        std::uint32_t localId = 0;
+        const auto [ptr, ec] = std::from_chars(hexStr.data(), hexStr.data() + hexStr.size(), localId, 16);
+        if (ec != std::errc{} || ptr != hexStr.data() + hexStr.size() || localId == 0 || localId > 0x00FFFFFFu) {
+            return std::nullopt;
+        }
+        return ParsedSpellKey{ std::string(plugin), localId };
+    }
+
+    std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc)
+    {
+        std::unordered_set<std::string> types;
+        types.insert("Spell");
+        if (desc.hasDamage) {
+            types.insert("Damage");
+        }
+        if (desc.isProjectile) {
+            types.insert("Projectile");
+            types.insert("ProjectileNumber");
+        }
+        if (desc.isArea) {
+            types.insert("Area");
+        }
+        if (desc.isRepeatable) {
+            types.insert("Cascadable");
+            types.insert("Unleashable");
+        } else {
+            types.insert("Channel");
+        }
+        if (desc.isFire) {
+            types.insert("Fire");
+        }
+        if (desc.isCold) {
+            types.insert("Cold");
+        }
+        if (desc.isLightning) {
+            types.insert("Lightning");
+        }
+        return types;
+    }
+
+    NativeSpellAugmentStats ComputeNativeSpellAugment(
+        const SkillSlot& slot,
+        const NativeSpellDescriptor& desc,
+        const DataPack& pack,
+        const StatSnapshot* snap,
+        bool enforceRequirements,
+        std::uint32_t generation)
+    {
+        NativeSpellAugmentStats out;
+        if (!slot.occupied || !IsNativeSpellId(slot.gem.gemId)) {
+            return out;
+        }
+        out.valid = true;
+        out.slotIndex = slot.slotIndex;
+        out.bindingId = slot.gem.gemId;
+
+        const auto baseTypes = InferNativeSpellSkillTypes(desc);
+        std::unordered_set<std::string> extraTypes;
+        std::unordered_set<std::string> seenFamilies;
+
+        double dmgMore = 1.0;
+        double areaDmgMore = 1.0;
+        double areaMore = 1.0;
+        double incAreaPct = 0.0;
+        double castSpeedIncPct = 0.0;
+        double castSpeedMore = 1.0;
+        double critChanceMore = 1.0;
+        double critBonusMore = 1.0;
+        double manaMult = 1.0;
+        double pierceChanceSum = 0.0;
+        std::int32_t flatPierce = 0;
+        std::int32_t addProj = 0;
+        std::int32_t addChains = 0;
+        std::int32_t echoCascades = 0;
+        double echoedAreaIncPct = 0.0;
+        std::int32_t maxSeals = 0;
+        double sealIntervalPct = 0.0;
+        std::int32_t repeatsPerSeal = 0;
+        double forkDmgMult = 1.0;
+        double pierceDmgMult = 1.0;
+        double repeatDmgMult = 1.0;
+
+        for (std::size_t idx = 0; idx < slot.gem.socketedGems.size(); ++idx) {
+            const auto& supInst = slot.gem.socketedGems[idx];
+            NativeSupportEvalRow row{ idx, supInst.gemId, false, {} };
+            const auto* supDef = pack.FindGem(supInst.gemId, generation);
+            if (!supDef || !supDef->isSupport) {
+                row.reason = "알 수 없는 보조 젬";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            const auto useInfo = GemForms::ClassifyUse(generation, supInst.gemId);
+            if (generation != 0 && !useInfo.socket) {
+                row.reason = std::string(GemForms::UseReasonText(useInfo.reason));
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            const auto* supLv = supDef->GetLevel(supInst.level);
+            if (!supLv) {
+                row.reason = "레벨 데이터 없음";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            if (enforceRequirements && snap &&
+                (snap->exileLevel < supLv->levelRequirement || snap->str < supLv->reqStr ||
+                 snap->dex < supLv->reqDex || snap->intel < supLv->reqInt)) {
+                row.reason = "요구치 미달";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            if (!supDef->gemFamily.empty() && !seenFamilies.insert(supDef->gemFamily).second) {
+                row.reason = "같은 계열 보조 중복";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            if (!pack.CanSupportApplyToTypes(supDef->id, baseTypes, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
+                row.reason = "이 주문에 적용 불가";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+
+            row.applied = true;
+            out.supportRows.push_back(std::move(row));
+            for (const auto& added : supDef->addSkillTypes) {
+                extraTypes.insert(added);
+            }
+
+            if (supLv->costMultiplier > 0.0 && std::isfinite(supLv->costMultiplier)) {
+                manaMult *= supLv->costMultiplier;
+            }
+            const auto s = SummarizeGen1SupportEffect(*supLv);
+            if (s.projectilesFork) {
+                out.forkEnabled = true;
+            }
+            if (s.forkedProjectileDamageMorePct != 0.0) {
+                forkDmgMult *= (1.0 + s.forkedProjectileDamageMorePct / 100.0);
+            }
+            addChains += s.additionalChains;
+            if (s.hitDamageMorePct != 0.0) {
+                dmgMore *= (1.0 + s.hitDamageMorePct / 100.0);
+            }
+            pierceChanceSum += s.pierceChancePct;
+            flatPierce += static_cast<std::int32_t>(
+                std::llround(supLv->GetStat("projectile_base_number_of_targets_to_pierce", 0.0)));
+            if (s.piercedEnemyDamageMorePct != 0.0) {
+                pierceDmgMult *= (1.0 + s.piercedEnemyDamageMorePct / 100.0);
+            }
+            addProj += s.additionalProjectiles;
+            if (s.damageMorePct != 0.0) {
+                dmgMore *= (1.0 + s.damageMorePct / 100.0);
+            }
+            if (s.skillSpeedMorePct != 0.0) {
+                castSpeedMore *= (1.0 + s.skillSpeedMorePct / 100.0);
+            }
+            echoCascades += s.echoCascades;
+            echoedAreaIncPct += s.echoedAreaOfEffectIncPct;
+            if (s.castSpeedMorePct != 0.0) {
+                castSpeedMore *= (1.0 + s.castSpeedMorePct / 100.0);
+            }
+            if (s.isSealedSkill) {
+                out.isSealedSkill = true;
+            }
+            maxSeals += s.maxSeals;
+            sealIntervalPct += s.sealGainIntervalPctOfCastTime;
+            repeatsPerSeal += s.repeatsPerBrokenSeal;
+            if (s.repeatUseDamageMorePct != 0.0) {
+                repeatDmgMult *= (1.0 + s.repeatUseDamageMorePct / 100.0);
+            }
+            if (s.cannotCrit) {
+                out.cannotCrit = true;
+            }
+            if (s.spellHitDamageMorePct != 0.0) {
+                dmgMore *= (1.0 + s.spellHitDamageMorePct / 100.0);
+            }
+            incAreaPct += s.areaOfEffectIncPct;
+            if (s.areaOfEffectMorePct != 0.0) {
+                areaMore *= (1.0 + s.areaOfEffectMorePct / 100.0);
+            }
+            if (const double v = supLv->GetStat("support_area_concentrate_area_damage_+%_final", 0.0); v != 0.0) {
+                areaDmgMore *= (1.0 + v / 100.0);
+            }
+            if (const double v = supLv->GetStat("support_increased_area_damage_+%_final", 0.0); v != 0.0) {
+                areaDmgMore *= (1.0 + v / 100.0);
+            }
+            if (s.critChanceMorePct != 0.0) {
+                critChanceMore *= (1.0 + s.critChanceMorePct / 100.0);
+            }
+            if (s.critDamageBonusMorePct != 0.0) {
+                critBonusMore *= (1.0 + s.critDamageBonusMorePct / 100.0);
+            }
+            for (std::size_t dt = 0; dt < out.penetrationPct.size(); ++dt) {
+                out.penetrationPct[dt] += s.penetrationPct[dt];
+            }
+            castSpeedIncPct += s.castSpeedIncPct;
+        }
+
+        // 패시브 트리·장비 보정(치명타 불가만 반영; 전역 원소 관통은 MonsterRuntime이 snap->penetrationPct로 직접 적용하므로 이중 합산 금지)
+        constexpr double kBaseNativeSpellCritPct = 5.0;
+        const double baseCritBonusPct = ActiveRuleValues().critical.playerBonusPercent;
+        if (snap && snap->resoluteTechnique) {
+            out.cannotCrit = true;
+        }
+
+        out.damageMult = std::clamp(dmgMore * (desc.isArea ? areaDmgMore : 1.0), 0.10, 10.0);
+        out.areaDamageMult = std::clamp(areaDmgMore, 0.10, 5.0);
+        out.critChancePct = out.cannotCrit ? 0.0 : std::clamp(kBaseNativeSpellCritPct * critChanceMore, 0.0, 100.0);
+        out.critDamageBonusPct = std::max(0.0, baseCritBonusPct * critBonusMore);
+
+        out.additionalProjectiles = static_cast<std::uint8_t>(std::clamp(addProj, 0, 12));
+        out.pierceCount = static_cast<std::uint8_t>(std::clamp<std::int32_t>(
+            flatPierce + static_cast<std::int32_t>(std::floor(pierceChanceSum / 100.0)), 0, 100));
+        out.pierceChancePct = std::clamp(pierceChanceSum - std::floor(pierceChanceSum / 100.0) * 100.0, 0.0, 100.0);
+        out.piercedEnemyDamageMult = std::clamp(pierceDmgMult, 0.10, 5.0);
+        out.forkedDamageMult = std::clamp(forkDmgMult, 0.10, 5.0);
+        out.chainCount = static_cast<std::uint8_t>(std::clamp(addChains, 0, 12));
+
+        out.echoCascades = static_cast<std::uint8_t>(std::clamp(echoCascades, 0, 4));
+        const double baseAreaFactor = std::max(0.10, (1.0 + incAreaPct / 100.0) * areaMore);
+        out.areaMult = std::sqrt(baseAreaFactor);
+        const double echoAreaFactor = std::max(0.10, (1.0 + (incAreaPct + echoedAreaIncPct) / 100.0) * areaMore);
+        out.echoedAreaMult = std::sqrt(echoAreaFactor);
+
+        out.maxSeals = static_cast<std::uint8_t>(std::clamp(maxSeals, 0, 6));
+        const double effectiveCastSec = std::max(0.15, desc.baseChargeTime > 0.0 ? desc.baseChargeTime : 0.65);
+        out.castSpeedMult = std::clamp((1.0 + castSpeedIncPct / 100.0) * castSpeedMore, 0.25, 4.0);
+        const double scaledCastSec = effectiveCastSec / out.castSpeedMult;
+        out.sealGainIntervalSec = (sealIntervalPct > 0.0)
+            ? std::max(0.20, scaledCastSec * (sealIntervalPct / 100.0))
+            : std::max(0.50, scaledCastSec * 2.0);
+        out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));
+        out.repeatDamageMult = std::clamp(repeatDmgMult, 0.10, 5.0);
+        out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
+        return out;
+    }
+
+    double NativeShotDamageScale(
+        const NativeSpellAugmentStats& aug, bool forkedProjectile, bool piercedBefore, bool sealRepeat) noexcept
+    {
+        if (!aug.valid) {
+            return 1.0;
+        }
+        return NativeShotDamageScale(aug.forkedDamageMult, aug.piercedEnemyDamageMult, aug.repeatDamageMult,
+            forkedProjectile, piercedBefore, sealRepeat);
+    }
+
+    double NativeShotDamageScale(double forkedDamageMult, double piercedEnemyDamageMult, double repeatDamageMult,
+        bool forkedProjectile, bool piercedBefore, bool sealRepeat) noexcept
+    {
+        double scale = ProjectileHitDamageMultiplier(forkedDamageMult, piercedEnemyDamageMult, forkedProjectile, piercedBefore);
+        if (sealRepeat && std::isfinite(repeatDamageMult)) {
+            scale *= std::max(0.0, repeatDamageMult);
+        }
+        return std::isfinite(scale) ? std::clamp(scale, 0.01, 10.0) : 1.0;
+    }
+
+    bool NativeAreaSizeSupportIgnored(const NativeSpellAugmentStats& aug) noexcept
+    {
+        constexpr double kEps = 0.005;
+        return aug.valid && (std::abs(aug.areaMult - 1.0) > kEps || std::abs(aug.echoedAreaMult - aug.areaMult) > kEps);
+    }
+}

@@ -271,7 +271,9 @@ namespace SkyrimPoE::Core
         const auto add = [&st, &in, &rules, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
             const auto& mods = in.modifiers[Index(kind)];
             const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
-            magnitude *= std::max(0.0, 1.0 + (in.ailmentMagnitudeIncPct + mods.magnitudeIncPct) / 100.0) * speed;
+            // 스킬의 감전 효과 증가(shock_effect_+%)는 다른 효과 증가와 더한다.
+            const double skillEffectInc = kind == AilmentKind::Shock ? in.skill.shockEffectIncPct : 0.0;
+            magnitude *= std::max(0.0, 1.0 + (in.ailmentMagnitudeIncPct + mods.magnitudeIncPct + skillEffectInc) / 100.0) * speed;
             duration *= std::max(0.0, 1.0 + mods.durationIncPct / 100.0) / speed;
             if (kind == AilmentKind::Chill) {
                 const double chillPercent = std::min(magnitude * 100.0, rules.chill.maxPercent);
@@ -295,23 +297,26 @@ namespace SkyrimPoE::Core
                 }
             }
 
-            if (coldHit > 0.0) {
-                res.appliedChill = add(AilmentKind::Chill, RawChillPercent(coldHit, ailmentThreshold) / 100.0,
+            if (coldHit > 0.0 && !in.skill.neverFreezeOrChill) {
+                const double chillMore = std::max(0.0, 1.0 + in.skill.chillEffectMorePct / 100.0);
+                res.appliedChill = add(AilmentKind::Chill, RawChillPercent(coldHit, ailmentThreshold) / 100.0 * chillMore,
                     rules.chill.enemyDurationSeconds);
             }
 
             const double shockBase = lightningHit + (in.starforgeShock ? physHit : 0.0);
             const double shockChance = ThresholdAilmentChance(shockBase, ailmentThreshold,
-                rules.shock.chanceMultiplier, Positive(in.shockChancePct), chanceInc(AilmentKind::Shock));
+                rules.shock.chanceMultiplier, Positive(in.shockChancePct), chanceInc(AilmentKind::Shock),
+                std::max(0.0, 1.0 + in.skill.shockChanceMorePct / 100.0));
             if (shockBase > 0.0 && RollsHit(shockChance, in.shockRoll01)) {
                 res.appliedShock = add(AilmentKind::Shock, rules.shock.effectPercent / 100.0, rules.shock.enemyDurationSeconds);
             }
         }
 
         if (!in.targetElementalImmune) {
-            if (!in.targetFreezeImmune) {
+            if (!in.targetFreezeImmune && !in.skill.neverFreezeOrChill) {
                 const double effectiveColdHit = coldHit * Positive(in.coldDamageAfterResistanceMultiplier) *
-                    std::max(0.0, 1.0 + in.freezeBuildupIncPct / 100.0);
+                    std::max(0.0, 1.0 + in.freezeBuildupIncPct / 100.0) *
+                    std::max(0.0, 1.0 + in.skill.freezeBuildupMorePct / 100.0);
                 const double duration = rules.freeze.enemyDurationSeconds *
                     std::max(0.0, 1.0 + in.modifiers[Index(AilmentKind::Freeze)].durationIncPct / 100.0);
                 res.appliedFreeze = AddPoiseBuildup(st.poise[Index(PoiseKind::Freeze)], effectiveColdHit,

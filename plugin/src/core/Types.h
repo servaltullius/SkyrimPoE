@@ -15,6 +15,8 @@ namespace SkyrimPoE::Core
     inline constexpr std::uint32_t kMaxGemSockets = 5;
     inline constexpr std::uint8_t kClassCount = 7;  // PoE1 UI command bound until P3d
     inline constexpr std::uint32_t kMaxAscendancyPoints = 8;
+    // 결정 284: 스카이림 거리 = PoE2 거리 단위 × 10(반경·사거리·박격/밀치기 거리)
+    inline constexpr double kPoe2ToSkyrimDistanceScale = 10.0;
 
     // 3단계 패시브 트리 영구 상태(코세이브 'TREE' 레코드)
     struct PassiveTreeState

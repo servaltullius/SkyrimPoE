@@ -405,6 +405,11 @@ html, body {
   color: #bfb29a;
 }
 
+.slot-native-note {
+  color: #c9a46a;
+  font-style: italic;
+}
+
 .link-row {
   margin-top: 6px;
   display: flex;
@@ -477,6 +482,44 @@ html, body {
   margin-left: auto;
   font-size: 11px;
   color: #c2b49a;
+}
+
+.picker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.picker-tab {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  border: 1px solid rgba(143, 114, 64, 0.35);
+  background: rgba(18, 16, 23, 0.85);
+  color: #c2b49a;
+  cursor: pointer;
+}
+
+.picker-tab.active {
+  background: rgba(143, 114, 64, 0.32);
+  border-color: #d4ad62;
+  color: #f3e6cc;
+}
+
+.badge-native-spell {
+  background: rgba(48, 134, 158, 0.36);
+  color: #b7f1ff;
+  border-color: #4ea8c4;
+}
+
+.native-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #d6cbb7;
 }
 
 /* 결정 268: 미가공 젬 고르기·확인.

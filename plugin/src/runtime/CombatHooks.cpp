@@ -7,6 +7,8 @@
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
+#include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
@@ -86,6 +88,37 @@ namespace SkyrimPoE::Runtime
         std::atomic<std::uint64_t> g_mapMagicDeathClamps{ 0 };
         std::atomic<std::uint64_t> g_mapPhysicalDeathRepeatClamps{ 0 };
         std::atomic<std::uint64_t> g_mapMagicDeathRepeatClamps{ 0 };
+
+        // 자동 시험 전용 마법 피해 탐침(결정 297). 효과 갱신이 주 스레드가 아닐 수 있어 잠금으로 보호한다.
+        std::mutex g_magicProbeMutex;
+        std::atomic<bool> g_magicProbeActive{ false };
+        std::unordered_map<RE::FormID, CombatHooks::MagicProbeResult> g_magicProbe;
+
+        void RecordMagicProbeHit(RE::FormID targetId, const RE::MagicItem* spell, double raw) noexcept
+        {
+            if (targetId == 0 || !g_magicProbeActive.load(std::memory_order_acquire)) {
+                return;
+            }
+            std::scoped_lock lk(g_magicProbeMutex);
+            const auto it = g_magicProbe.find(targetId);
+            if (it == g_magicProbe.end()) {
+                return;
+            }
+            auto& r = it->second;
+            if (r.hits == 0) {
+                r.firstRaw = raw;
+                r.firstHitAt = std::chrono::steady_clock::now();
+            }
+            ++r.hits;
+            r.rawSum += raw;
+            r.lastSpell = spell ? spell->GetFormID() : 0;
+            if (r.rawHits.size() < 256) {
+                try {
+                    r.rawHits.push_back(raw);
+                } catch (...) {
+                }
+            }
+        }
 
         bool CanApplyCombatEffects(std::uint64_t generation) noexcept
         {
@@ -829,6 +862,7 @@ namespace SkyrimPoE::Runtime
                     // 결정 81·172: kRecover(만료 때 엔진이 원래 크기로 되돌리는 일시 체력 감소)는 피해가 아니므로
                     // 생명 배율·ES·희귀도 보정을 걸지 않는다. 걸 때만 줄이면 되돌릴 때 체력이 늘어난 채 남는다.
                     if (baseEffect && baseEffect->IsDetrimental() && !recoversOnExpiry) {
+                        RecordMagicProbeHit(targetId, self->spell, static_cast<double>(-value));
                         if (!SkillExecution::IsAllyOfPlayer(player, actor)) {
                             MonsterRuntime::NoteEngagedEnemy(targetId, MonsterRuntime::EngagementSource::PlayerMagic,
                                 self->spell ? self->spell->GetFormID() : 0, baseEffect->GetFormID());  // 결정 185: 적 ES 표시의 마지막 교전 적
@@ -841,6 +875,39 @@ namespace SkyrimPoE::Runtime
                         const bool dot = self->effect->effectItem.duration > 0 &&
                             (!spell || spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration);
                         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+
+                        // 방향 C(결정 296, Q2=A): PoE 스킬 칸에 바인딩된 스카이림 원본 주문이면
+                        // 원본 피해를 존중하면서 PoE 보조 젬 배율·치명타·원소 관통(MonsterRuntime 경유)을 적용한다.
+                        bool nativeIsCrit = false;
+                        Core::DamageTypeValues nativeSkillPen{};
+                        bool hasNativeSkillPen = false;
+                        if (const auto boundSpell = NativeSpellRuntime::FindBoundSpell(spell);
+                            boundSpell && boundSpell->aug.valid) {
+                            const auto& aug = boundSpell->aug;
+                            magDmg *= aug.damageMult;
+                            if (!dot && !aug.cannotCrit && aug.critChancePct > 0.0) {
+                                thread_local std::mt19937_64 nativeCritRng(0x504F4532ULL ^
+                                    static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+                                std::uniform_real_distribution<double> u01(0.0, 100.0);
+                                if (u01(nativeCritRng) < aug.critChancePct) {
+                                    nativeIsCrit = true;
+                                    magDmg *= (1.0 + aug.critDamageBonusPct / 100.0);
+                                    if (monDmgType == Core::DamageType::Fire ||
+                                        monDmgType == Core::DamageType::Cold ||
+                                        monDmgType == Core::DamageType::Lightning) {
+                                        CombatHooks::NotifyPlayerElementalCrit();
+                                    }
+                                }
+                            }
+                            if (!dot) {
+                                for (std::size_t dt = 0; dt < aug.penetrationPct.size(); ++dt) {
+                                    if (aug.penetrationPct[dt] > 0.0) {
+                                        nativeSkillPen[dt] = aug.penetrationPct[dt];
+                                        hasNativeSkillPen = true;
+                                    }
+                                }
+                            }
+                        }
                         std::optional<Core::DamagePacket> convertedHit;
                         bool bypassEs = false;
                         if (snap && snap->poe2Passives) {
@@ -881,12 +948,13 @@ namespace SkyrimPoE::Runtime
                         const auto hitRes = MonsterRuntime::ApplyPlayerHitToMonster(
                             targetId, magDmg, monDmgType, bypassEs,
                             actor, SkillExecution::GetDifficultyMultiplier(false), generation,
-                            convertedHit ? &*convertedHit : nullptr, dot || bypassEs, false, snap.get());
+                            convertedHit ? &*convertedHit : nullptr, dot || bypassEs, false, snap.get(),
+                            hasNativeSkillPen ? &nativeSkillPen : nullptr);
                         if (hitRes.absorbedByEs > 0.0 && g_killTracker) {
                             g_killTracker->ConfirmDamageContribution(targetId, hitRes.absorbedByEs);
                         }
                         QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
-                            static_cast<double>(-value), false, snap.get(), hitRes, generation);
+                            magDmg, nativeIsCrit, snap.get(), hitRes, generation);
                         return -static_cast<float>(std::max(0.0, hitRes.remainingHealthDamage));
                     }
                 } else if (!recoversOnExpiry && MapDeviceRuntime::IsActiveArena4Boss(actor->GetFormID())) {
@@ -1749,6 +1817,25 @@ namespace SkyrimPoE::Runtime
     std::uint64_t CombatHooks::GetMapDeathRepeatClampCount(bool magic) noexcept
     {
         return (magic ? g_mapMagicDeathRepeatClamps : g_mapPhysicalDeathRepeatClamps).load(std::memory_order_relaxed);
+    }
+
+    void CombatHooks::SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds)
+    {
+        std::scoped_lock lk(g_magicProbeMutex);
+        g_magicProbe.clear();
+        for (const auto id : targetIds) {
+            if (id != 0) {
+                g_magicProbe.emplace(id, MagicProbeResult{});
+            }
+        }
+        g_magicProbeActive.store(!g_magicProbe.empty(), std::memory_order_release);
+    }
+
+    CombatHooks::MagicProbeResult CombatHooks::GetMagicProbeForTest(RE::FormID targetId)
+    {
+        std::scoped_lock lk(g_magicProbeMutex);
+        const auto it = g_magicProbe.find(targetId);
+        return it != g_magicProbe.end() ? it->second : MagicProbeResult{};
     }
 
     double CombatHooks::DamageWithEnemyArmourBreak(RE::Actor* target, double damage,

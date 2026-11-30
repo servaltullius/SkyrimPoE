@@ -7,6 +7,7 @@
 #include "core/PassiveStatParser.h"
 #include "core/Types.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -109,6 +110,70 @@ namespace SkyrimPoE::Core
         const PassiveStatTotals& passives, bool isAttack, bool isSpell, bool bloodMagic,
         bool phylacteryWithoutEnergyShield = false) noexcept;
 
+    // PoB Modules/Common.lua:648-654 round(val) / round(val, dec)
+    [[nodiscard]] double PobRound(double value) noexcept;
+    [[nodiscard]] double PobRoundDec(double value, int decimals) noexcept;
+    // PoB Modules/CalcOffence.lua:161-163 calcRadius(baseRadius, areaMod)
+    [[nodiscard]] double PobCalcRadius(double baseRadius, double areaMod) noexcept;
+    // PoB Modules/CalcOffence.lua:4193-4195 calcPenResist(resist, pen, minPen)
+    [[nodiscard]] double PobPenetrationEffectiveResist(
+        double enemyResist, double penetrationPct, double minPen = 0.0) noexcept;
+
+    // 세대 1(PoE2) 보조 젬 1건의 해석된 효과(StatEngine 계산과 단위 시험 공용)
+    struct Gen1SupportEffectSummary
+    {
+        bool projectilesFork = false;
+        double forkedProjectileDamageMorePct = 0.0;
+        double forkedProjectileDamageMult = 1.0;
+
+        std::int32_t additionalChains = 0;
+        double hitDamageMorePct = 0.0;
+        double hitDamageMult = 1.0;
+
+        double pierceChancePct = 0.0;
+        double pierceCount = 0.0;
+        double piercedEnemyDamageMorePct = 0.0;
+        double piercedEnemyDamageMult = 1.0;
+
+        std::int32_t additionalProjectiles = 0;
+        double damageMorePct = 0.0;
+        double damageMult = 1.0;
+        double skillSpeedMorePct = 0.0;
+        double skillSpeedMult = 1.0;
+
+        std::int32_t echoCascades = 0;
+        double echoedAreaOfEffectIncPct = 0.0;
+        double castSpeedMorePct = 0.0;
+        double castSpeedMult = 1.0;
+
+        bool isSealedSkill = false;
+        std::int32_t maxSeals = 0;
+        double sealGainIntervalPctOfCastTime = 0.0;
+        std::int32_t repeatsPerBrokenSeal = 0;
+        double repeatUseDamageMorePct = 0.0;
+        double repeatUseDamageMult = 1.0;
+
+        bool cannotCrit = false;
+        double spellHitDamageMorePct = 0.0;
+        double spellHitDamageMult = 1.0;
+
+        double areaOfEffectIncPct = 0.0;
+        double areaOfEffectMorePct = 0.0;
+        double areaOfEffectMult = 1.0;
+        double areaDamageMorePct = 0.0;
+        double areaDamageMult = 1.0;
+
+        double critChanceMorePct = 0.0;
+        double critChanceMult = 1.0;
+        double critDamageBonusMorePct = 0.0;
+        double critDamageBonusMult = 1.0;
+
+        DamageTypeValues penetrationPct{};
+        double castSpeedIncPct = 0.0;
+    };
+
+    [[nodiscard]] Gen1SupportEffectSummary SummarizeGen1SupportEffect(const GemLevelData& supportLevel) noexcept;
+
     struct TargetAilmentHitDamage
     {
         DamagePacket basis;  // Converted and gained damage after more multipliers, before increases.
@@ -124,6 +189,69 @@ namespace SkyrimPoE::Core
             return againstElementalAilmentsPct != 0.0 || againstAnyAilmentsPct != 0.0 ||
                 againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0;
         }
+    };
+
+    struct SkillDamageSource
+    {
+        std::uint32_t statSetIndex = 1;
+        DamageSourceRole role = DamageSourceRole::Primary;
+        std::string label;
+        std::string condition;
+
+        DamagePacket baseDamage;           // statSet 원천 기본 피해(보조·패시브 반영 전)
+        DamagePacket hitDamage;            // 최종 적중 피해(패시브·Archmage·무조건 MORE 정확곱)
+        DamagePacket pobRoundedHitDamage;  // PoB 2자리 반올림 배율 + PoB 정수 반올림 적중 피해
+        DamagePacket repeatHitDamage;      // 봉인(Unleash) 반복 시전 피해(isSealedSkill일 때)
+        TargetAilmentHitDamage targetAilmentHitDamage;
+
+        double damageMoreMult = 1.0;       // 무조건 피해 MORE 배율(PoB 2자리 반올림)
+        double exactDamageMoreMult = 1.0;  // 무조건 피해 MORE 정확 배율
+
+        double baseCritChancePct = 0.0;
+        double baseCastTimeSec = 0.0;
+        double castTimeSec = 0.0;
+
+        bool isProjectile = false;
+        std::uint8_t projectileCount = 0;
+        bool numberOfProjectilesCannotBeModified = false;
+        std::uint8_t chainCount = 0;
+        bool alwaysPierce = false;
+        std::uint8_t pierceCount = 0;      // alwaysPierce면 100, 아니면 관통 횟수 합
+
+        bool isAreaDamage = false;
+        double baseRadiusPoe = 0.0;        // PoE2 거리 단위
+        double baseRadiusSkyrim = 0.0;     // 스카이림 거리 단위(×10, 결정 284)
+        double areaOfEffectMod = 1.0;      // PoB 2자리 반올림 AoE 배율
+        double exactAreaOfEffectMod = 1.0; // AoE 배율 정확값
+        double radiusPoe = 0.0;            // 보조 반영 뒤 반경(PoE2 단위)
+        double radiusSkyrim = 0.0;         // 보조 반영 뒤 반경(스카이림 단위)
+        double echoedAreaOfEffectMod = 1.0;// 메아리 AoE 배율(PoB 2자리 반올림)
+        double echoedRadiusPoe = 0.0;      // 메아리 반경(PoE2 단위)
+        double echoedRadiusSkyrim = 0.0;   // 메아리 반경(스카이림 단위)
+
+        double maxRangePoe = 0.0;
+        double maxRangeSkyrim = 0.0;
+        std::uint32_t durationMs = 0;
+        std::uint32_t hitFrequencyMs = 0;
+
+        double chillEffectMorePct = 0.0;
+        double freezeBuildupMorePct = 0.0;
+        double shockChanceMorePct = 0.0;
+        double shockEffectIncPct = 0.0;
+
+        bool globalKnockback = false;
+        double knockbackMorePctAtMinDist = 0.0;
+        double knockbackMorePctAtMaxDist = 0.0;
+        double knockbackDistanceLimitPoe = 0.0;
+        double knockbackDistanceLimitSkyrim = 0.0;
+
+        double mortarMinDistancePoe = 0.0;
+        double mortarMinDistanceSkyrim = 0.0;
+        double mortarMaxDistancePoe = 0.0;
+        double mortarMaxDistanceSkyrim = 0.0;
+
+        bool neverFreezeOrChill = false;
+        bool randomProjectileDirection = false;
     };
 
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
@@ -176,10 +304,91 @@ namespace SkyrimPoE::Core
         double moltenShellDurationSec = 3.0;
         double moltenShellReflectPct = 100.0;
 
+        // P4b-2: 세대 1(PoE2) 주문·보조 계산 결과
+        double baseCastTimeSec = 0.0;
+        double castTimeSec = 0.0;
+        double exactCastSpeedMult = 1.0;
+        double exactCastTimeSec = 0.0;
+
+        bool cannotCrit = false;
+        double critChanceMoreMult = 1.0;
+        double critDamageBonusMoreMult = 1.0;
+        double baseCritDamageBonusPct = 100.0;
+
+        double areaOfEffectMod = 1.0;
+        double exactAreaOfEffectMod = 1.0;
+
+        // 스킬별 원소 관통(저항 감소 %, 스냅숏 전역 관통과 별도)
+        DamageTypeValues penetrationPct{};
+
+        // 적중 시점 조건부 배율(기본 피해에 미리 곱하지 않음)
+        std::uint8_t forkCountMax = 0;
+        double forkedProjectileDamageMorePct = 0.0;
+        double forkedProjectileDamageMult = 1.0;
+        double supportPierceChancePct = 0.0;
+        double piercedEnemyDamageMorePct = 0.0;
+        double piercedEnemyDamageMult = 1.0;
+
+        // 주문 메아리(Spell Echo)
+        std::uint8_t echoCascades = 0;
+        std::uint8_t totalRepeats = 1;
+        double echoedAreaOfEffectIncPct = 0.0;
+
+        // 봉인(Unleash)
+        bool isSealedSkill = false;
+        std::uint8_t maxSeals = 0;
+        std::uint8_t repeatsPerBrokenSeal = 0;
+        double sealGainIntervalPctOfCastTime = 0.0;
+        double sealGainIntervalSec = 0.0;
+        double timeToMaxSealsSec = 0.0;
+        double repeatUseDamageMorePct = 0.0;
+        double repeatUseDamageMult = 1.0;
+
+        // statSet별 피해원 목록(주입 statSet 제외, statSet 1이 주 피해원)
+        std::vector<SkillDamageSource> damageSources;
+
+        [[nodiscard]] const SkillDamageSource* FindDamageSource(std::uint32_t statSetIndex) const noexcept
+        {
+            for (const auto& src : damageSources) {
+                if (src.statSetIndex == statSetIndex) {
+                    return &src;
+                }
+            }
+            return nullptr;
+        }
+
         [[nodiscard]] double EffectiveCritChancePct() const noexcept
         {
-            const double pct = baseCritChancePct * (1.0 + critChanceIncPct / 100.0);
+            if (cannotCrit) {
+                return 0.0;
+            }
+            const double pct = baseCritChancePct * (1.0 + critChanceIncPct / 100.0) * critChanceMoreMult;
             return pct < 0.0 ? 0.0 : (pct > 100.0 ? 100.0 : pct);
+        }
+
+        [[nodiscard]] double EffectiveCritChancePctFor(const SkillDamageSource& source) const noexcept
+        {
+            if (cannotCrit) {
+                return 0.0;
+            }
+            const double pct = source.baseCritChancePct * (1.0 + critChanceIncPct / 100.0) * critChanceMoreMult;
+            return pct < 0.0 ? 0.0 : (pct > 100.0 ? 100.0 : pct);
+        }
+
+        [[nodiscard]] double EffectiveCritDamageBonusPct() const noexcept
+        {
+            if (cannotCrit) {
+                return 0.0;
+            }
+            return std::max(0.0, critMultiplierPct - 100.0);
+        }
+
+        [[nodiscard]] double EffectiveCritMultiplier() const noexcept
+        {
+            if (cannotCrit) {
+                return 0.0;
+            }
+            return critMultiplierPct / 100.0;
         }
     };
 

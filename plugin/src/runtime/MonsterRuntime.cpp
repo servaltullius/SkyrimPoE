@@ -470,7 +470,8 @@ namespace SkyrimPoE::Runtime
         const Core::DamagePacket* hitTypes,
         bool isDamageOverTime,
         bool isAttack,
-        const Core::StatSnapshot* hitSnapshot)
+        const Core::StatSnapshot* hitSnapshot,
+        const Core::DamageTypeValues* skillPenetrationPct)
     {
         double adjustedDmg = std::max(0.0, std::isfinite(rawSkyrimDamage) ? rawSkyrimDamage : 0.0);
         const auto current = !hitSnapshot && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
@@ -484,6 +485,12 @@ namespace SkyrimPoE::Runtime
             if (isAttack) {
                 for (const auto type : { Core::DamageType::Fire, Core::DamageType::Cold, Core::DamageType::Lightning }) {
                     resistance.penetrationPct[static_cast<std::size_t>(type)] += snap->attackElementalPenetrationPct;
+                }
+            }
+            // P4b-2: 이 스킬의 원소 관통을 전역 관통에 더한다(PoE2 규칙: 양수 저항만 낮추고 하한 0, ApplyResistancePenetration).
+            if (skillPenetrationPct) {
+                for (std::size_t i = 0; i < resistance.penetrationPct.size(); ++i) {
+                    resistance.penetrationPct[i] += (*skillPenetrationPct)[i];
                 }
             }
         }

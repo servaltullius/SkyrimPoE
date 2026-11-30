@@ -12,6 +12,7 @@
 #include "runtime/MainUpdateHook.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -23,6 +24,7 @@
 #include "core/ItemFormatter.h"
 #include "core/MapSystem.h"
 #include "core/Migration.h"
+#include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/Config.h"
 #include "core/RulesPack.h"
@@ -3180,7 +3182,7 @@ namespace SkyrimPoE::Runtime
     {
         std::size_t CountGemAndSockets(const Core::GemInstance& gem)
         {
-            std::size_t count = 1;
+            std::size_t count = Core::IsNativeBindingId(gem.gemId) ? 0 : 1;
             for (const auto& socketed : gem.socketedGems) {
                 count += CountGemAndSockets(socketed);
             }
@@ -3429,6 +3431,7 @@ namespace SkyrimPoE::Runtime
         }
 
         ProxySpellRuntime::RemoveAllProxySpells(player);
+        NativeSpellRuntime::ResetOnRevert();
         AilmentRuntime::ClearPlayerAilments();
         AilmentRuntime::RevertAllTrackedSpeedsNow();
         MonsterRuntime::RevertAllHasteSpeedsNow();

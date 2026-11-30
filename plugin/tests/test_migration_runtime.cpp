@@ -196,6 +196,35 @@ POE_TEST("Gems and firstinstall markers reject overwritten save names, missing b
     POE_CHECK(allParsed && !allParsed->UsesTestSession());
 }
 
+POE_TEST("Spells marker parses as a session mode with a protected final slot and rejects conflicts")
+{
+    // P4b-2 spells: 입력 세이브 필수, 출력은 out_save(없으면 <temp_save>_final), 다른 모드와 함께 켤 수 없음.
+    std::istringstream valid("only=spells\nsave=p4b_save\ntemp_save=p4btmp\nout_save=p4b_spells\nquit=true\n");
+    const auto parsed = ParseMarker(valid);
+    POE_CHECK(parsed && parsed->spellsOnly && !parsed->gemsOnly && !parsed->saveOnly && parsed->UsesTestSession());
+    POE_CHECK(parsed->baselineSave == "p4b_save" && parsed->EffectiveOutSave() == "p4b_spells");
+
+    std::istringstream defaultOut("only=SPELLS\nsave=p4b_save.ess\ntemp_save=Probe\n");
+    const auto defaultParsed = ParseMarker(defaultOut);
+    POE_CHECK(defaultParsed && defaultParsed->spellsOnly && defaultParsed->EffectiveOutSave() == "Probe_final");
+
+    for (const auto* bad : {
+        "only=spells\nquit=true\n",                                        // 입력 세이브 없음
+        "only=spells\nsave=p4b_save\nquit=false\n",                        // 시험 세션은 끝나면 종료
+        "only=spells\nsave=p4b_save\nout_save=P4B_SAVE.ess\nquit=true\n",  // 출력이 입력을 덮음
+        "only=spells\nsave=Probe_final\ntemp_save=Probe\nquit=true\n",     // 기본 출력이 입력을 덮음
+        "only=spells\nsave=p4b_save\ntemp_save=P4B_SAVE\nquit=true\n",     // 임시 슬롯이 입력을 덮음
+        "only=spells\nonly=gems\nsave=p4b_save\nquit=true\n",              // 다른 모드와 함께
+        "only=save\nonly=spells\nsave=p4b_save\nquit=true\n",
+        "only=spells\nsave=p4b_save\npreserve_saves=a\nquit=true\n",
+    }) {
+        std::istringstream in(bad);
+        POE_CHECK(!ParseMarker(in));
+    }
+    std::istringstream repeated("only=spells\nonly=spells\nsave=p4b_save\nquit=true\n");
+    POE_CHECK(ParseMarker(repeated).has_value());
+}
+
 namespace
 {
     std::vector<std::uint8_t> EncodeMapRun(std::uint32_t version, const ActiveMapState& run)
@@ -456,9 +485,14 @@ POE_TEST("Ready starter content and pending diff select only ungranted ready gen
     POE_CHECK(ReadyStarterContent(0).empty());
     POE_CHECK(ReadyStarterContent(2).empty());
     const auto ready = ReadyStarterContent(1);
-    // P4b-1(결정 281): Archmage가 ready에 더해짐(FormID 순).
-    POE_CHECK(ready.size() == 2 && ready[0].contentId == "gem.Spark" && ready[0].localFormId == 0x000880u &&
-        ready[1].contentId == "gem.Archmage" && ready[1].localFormId == 0x0008CAu);
+    // P4b-1(결정 281): Archmage, P4b-2: 주문 6종·주문 보조 14종이 ready에 더해짐(FormID 순, 22종).
+    POE_CHECK(ready.size() == 22 && ready.front().contentId == "gem.IceNova" && ready.front().localFormId == 0x000816u &&
+        ready[3].contentId == "gem.Spark" && ready[3].localFormId == 0x000880u &&
+        ready[9].contentId == "gem.Archmage" && ready[9].localFormId == 0x0008CAu &&
+        ready.back().contentId == "sup.RapidCasting1" && ready.back().localFormId == 0x0008E1u);
+    for (std::size_t i = 1; i < ready.size(); ++i) {
+        POE_CHECK(ready[i - 1].localFormId < ready[i].localFormId);
+    }
     POE_CHECK(StarterForms(0).size() == 28 && StarterForms(1).empty());
 
     const std::array<StarterContentItem, 4> futureReady{{
@@ -616,8 +650,9 @@ POE_TEST("Cleanup step order runs GrantStarter once between ClearCosave and Fini
         POE_CHECK(clearPos != ops.called.end() && grantPos != ops.called.end() && finishPos != ops.called.end());
         POE_CHECK(clearPos < grantPos && grantPos < finishPos);
         POE_CHECK(state.starterGranted && ops.diag.RanInCleanupTick());
-        POE_CHECK(ops.diag.report.GrantedCount() == 2 && ops.diag.report.FailedCount() == 0);
-        POE_CHECK((ops.diag.recordedIds == std::vector<std::string>{ "gem.Spark", "gem.Archmage" }));
+        POE_CHECK(ops.diag.report.GrantedCount() == kGen1StarterExpectations.size() && ops.diag.report.FailedCount() == 0);
+        // 지급 기록은 ready 표 순서(FormID 순) 그대로: 독립 기대표의 ID 목록과 같다.
+        POE_CHECK(ops.diag.recordedIds == ExpectedGen1StarterIdsForConfig(true));
         POE_CHECK(ops.stateStarterIds == ops.diag.recordedIds);
         // 지급 결과가 상태에 들어가지 않았거나 다른 프레임에 기록되면 증거가 성립하지 않는다.
         auto notCommitted = ops.diag;
@@ -641,7 +676,7 @@ POE_TEST("Cleanup step order runs GrantStarter once between ClearCosave and Fini
 
         POE_CHECK(CompleteCleanup(state, ops) == StepOutcome::Done && state.starterGranted);
         POE_CHECK(ops.diag.RanInCleanupTick());
-        POE_CHECK(ops.diag.report.DisabledCount() == 2 && ops.diag.report.GrantedCount() == 0);
+        POE_CHECK(ops.diag.report.DisabledCount() == kGen1StarterExpectations.size() && ops.diag.report.GrantedCount() == 0);
         POE_CHECK(ops.diag.recordedIds.empty() && ops.stateStarterIds.empty());
     }
 
@@ -758,23 +793,20 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
         StarterGrantReport r;
         r.generation = 1;
         r.configEnabled = enabled;
-        r.entries.push_back({
-            .contentId = "gem.Spark",
-            .localFormId = 0x880,
-            .status = enabled ? StarterGrantStatus::Granted : StarterGrantStatus::DisabledByConfig,
-            .countDelta = sparkDelta,
-        });
-        // P4b-1: 독립 기대표의 다른 시작 젬(Archmage)도 같은 보고에 들어간다.
-        r.entries.push_back({
-            .contentId = "gem.Archmage",
-            .localFormId = 0x8CA,
-            .status = enabled ? StarterGrantStatus::Granted : StarterGrantStatus::DisabledByConfig,
-            .countDelta = enabled ? 1 : 0,
-        });
+        // 독립 기대표의 시작 젬마다 한 항목(P4b-1 Archmage, P4b-2 주문 6종·보조 14종). Spark만 증분을 바꿔 본다.
+        for (const auto& item : kGen1StarterExpectations) {
+            r.entries.push_back({
+                .contentId = std::string(item.contentId),
+                .localFormId = item.localFormId,
+                .status = enabled ? StarterGrantStatus::Granted : StarterGrantStatus::DisabledByConfig,
+                .countDelta = item.contentId == "gem.Spark" ? sparkDelta : (enabled ? item.count : 0),
+            });
+        }
         return r;
     };
 
-    // 정상: 소켓 Spark 1, 소켓/보조 Chain 1, GiveStarterGems=true -> Spark +2, oldChain +1, newChain +0, 손실 0.
+    // 정상: 소켓 Spark 1, 소켓/보조 Chain 1, GiveStarterGems=true -> Spark +2, oldChain +1,
+    // newChain(0x8D2) +1(P4b-2부터 sup.Chain1의 시작 지급 몫뿐, 구판 반환은 0), 손실 0.
     CleanupItemExpectationInput base{};
     base.plannedSlottedSpark = 1;
     base.plannedOldChain = 1;
@@ -784,16 +816,18 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
     base.oldChainPre = 0;
     base.oldChainActual = 1;
     base.newChainPre = 0;
-    base.newChainActual = 0;
+    base.newChainActual = 1;
     base.starterReport = makeReport(true, 1);
     const auto okRes = EvaluateCleanupItemExpectation(base);
-    POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 0);
-    POE_CHECK((ExpectedGen1StarterIdsForConfig(true) == std::vector<std::string>{ "gem.Spark", "gem.Archmage" }));
+    POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 1);
+    const auto starterIds = ExpectedGen1StarterIdsForConfig(true);
+    POE_CHECK(starterIds.size() == 22 && starterIds.front() == "gem.IceNova" && starterIds[3] == "gem.Spark" &&
+        starterIds[9] == "gem.Archmage" && starterIds[11] == "sup.Chain1" && starterIds.back() == "sup.RapidCasting1");
 
     // 기대표 밖 항목, 기대표 젬의 빠짐·중복은 시작 지급 실패다.
     {
         auto extra = base;
-        extra.starterReport.entries.push_back({ .contentId = "gem.Fireball", .localFormId = 0x87D,
+        extra.starterReport.entries.push_back({ .contentId = "gem.IceShot", .localFormId = 0x8C8,
             .status = StarterGrantStatus::Granted, .countDelta = 1 });
         POE_CHECK(!EvaluateCleanupItemExpectation(extra).starterGrantOk);
         auto missing = base;
@@ -826,11 +860,11 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
         POE_CHECK(!res.ok && !res.inputRequirementMet);
     }
 
-    // 구판 Chain이 신판 폼(0x8D2)으로 돌아오면 실패.
+    // 구판 Chain이 신판 폼(0x8D2)으로 돌아오면 실패(신판은 시작 지급 +1에 구판 반환 +1이 더해져 +2).
     {
         auto wrongForm = base;
         wrongForm.oldChainActual = wrongForm.oldChainPre;
-        wrongForm.newChainActual = wrongForm.newChainPre + 1;
+        wrongForm.newChainActual = wrongForm.newChainPre + 2;
         const auto res = EvaluateCleanupItemExpectation(wrongForm);
         POE_CHECK(!res.ok && !res.oldChainCountOk && !res.newChainCountOk);
     }
@@ -850,9 +884,13 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
         auto off = base;
         off.giveStarterGems = false;
         off.sparkActual = off.sparkPre + 1;
+        off.newChainActual = off.newChainPre;  // 시작 지급이 꺼지면 신판 Chain I도 +0
         off.starterReport = makeReport(false, 0);
         const auto res = EvaluateCleanupItemExpectation(off);
-        POE_CHECK(res.ok && res.expectedSparkDelta == 1 && res.expectedStarterSparkDelta == 0);
+        POE_CHECK(res.ok && res.expectedSparkDelta == 1 && res.expectedStarterSparkDelta == 0 && res.expectedNewChainDelta == 0);
+        auto offChain = off;
+        offChain.newChainActual = offChain.newChainPre + 1;
+        POE_CHECK(!EvaluateCleanupItemExpectation(offChain).ok);
 
         auto offTooMany = off;
         offTooMany.sparkActual = offTooMany.sparkPre + 2;

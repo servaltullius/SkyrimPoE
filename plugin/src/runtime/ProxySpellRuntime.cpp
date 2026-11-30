@@ -3,6 +3,7 @@
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -31,6 +32,7 @@ namespace SkyrimPoE::Runtime
             std::atomic<std::uint64_t> lastToastMs{ 0 };
             std::atomic<bool> isSpellActive{ false };
             std::atomic<bool> isPowerActive{ false };
+            std::atomic<double> castIntervalSec{ 0.65 };
         };
 
         // 검수 M2: 캐스터(왼손/오른손/포효) 단위로 CheckCast 승인을 분리해 양손 동시 시전 경합과 2초 조준 타임아웃 불발을 방지
@@ -52,6 +54,8 @@ namespace SkyrimPoE::Runtime
         std::array<ProxySlotBinding, Core::kSkillSlotCount> g_bindings{};
         std::mutex g_authMutex;
         std::unordered_map<const RE::MagicCaster*, PendingCastAuth> g_pendingAuthByCaster;
+        std::unordered_map<const RE::MagicCaster*, double> g_casterNextCastSec;
+        double g_unpausedClockSec = 0.0;
         std::atomic<std::uint64_t> g_handCastCount{ 0 };
         std::atomic<std::uint64_t> g_guardActivationCount{ 0 };
         std::atomic<std::uint64_t> g_dllMagickaChargeCount{ 0 };
@@ -186,7 +190,7 @@ namespace SkyrimPoE::Runtime
                 std::uint8_t slotIdx = 0;
                 bool isPower = false;
                 if (!MatchProxyForm(spell, slotIdx, isPower)) {
-                    return origOk;
+                    return NativeSpellRuntime::OnNativeCheckCast(caster, spell, dualCast, reason);
                 }
 
                 if (!g_statEngine || !g_skillSystem || !g_config) {
@@ -293,6 +297,8 @@ namespace SkyrimPoE::Runtime
             static void Thunk(RE::MagicCaster* caster, bool doCast, std::uint32_t arg2, RE::MagicItem* spell)
             {
                 const auto generation = g_queue ? g_queue->CurrentGeneration() : 0;
+                // 검수: original() 내부에서 kDualCasting 플래그가 지워질 수 있으므로 호출 전 상태를 보존한다.
+                const bool wasDualCasting = caster && caster->GetIsDualCasting();
                 original(caster, doCast, arg2, spell);
                 if (g_castTrace.load(std::memory_order_relaxed) && IsPlayerCaster(caster)) {
                     SKSE::log::info("ProxySpellRuntime trace: SpellCast spell=0x{:08X} doCast={} arg2={}",
@@ -305,6 +311,7 @@ namespace SkyrimPoE::Runtime
                 std::uint8_t slotIdx = 0;
                 bool isPower = false;
                 if (!MatchProxyForm(spell, slotIdx, isPower)) {
+                    NativeSpellRuntime::OnNativeSpellCast(caster, spell, wasDualCasting);
                     return;
                 }
 
@@ -331,6 +338,19 @@ namespace SkyrimPoE::Runtime
                 }
                 if (!authorized) {
                     return;
+                }
+
+                // 집중형(Concentration) 대리 주문: 누르는 즉시 1발 발사하되 시전 간격(castIntervalSec)보다
+                // 빠른 연타는 차단한다(누르고 있으면 Tick에서 간격 도달 시 자동 연사).
+                if (!isPower) {
+                    const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
+                    std::scoped_lock lk(g_authMutex);
+                    const bool bypassThrottle = g_castTrace.load(std::memory_order_relaxed);
+                    auto& nextAllowed = g_casterNextCastSec[caster];
+                    if (!bypassThrottle && g_unpausedClockSec < nextAllowed) {
+                        return;
+                    }
+                    nextAllowed = g_unpausedClockSec + intervalSec;
                 }
 
                 // C-24: 시전 직후 시점의 조준 원점·방향·이중 시전 여부를 캡처해 주 갱신 이연 실행으로 전달
@@ -372,9 +392,30 @@ namespace SkyrimPoE::Runtime
     // 버렸고, 그래서 MagicItem::GetCostliestEffectItem()이 null이었다(AE 1.6.1170 디컴파일: 효과 목록이 비면 null).
     // 이 값을 확인하지 않고 읽는 다른 모드(DynamicMagicModificationFramework의 RequestCast 훅)는 손 시전 때 튕겼다.
     // ESP에 EFIT(크기·범위·지속 0)를 넣어 고쳤고, 여기서는 그것이 실제로 불러와졌는지만 확인한다.
+    namespace
+    {
+        // 방향 C 빠른 시전(2026-11-30 검수): 플레이어가 연결한 원본 주문을 충전하는 동안만 시간 증분을 키운다.
+        // SE·AE 빌드(VR 끔, CMakeLists)라 ActorMagicCaster::Update는 vtable 0x1D.
+        struct CasterUpdateHook
+        {
+            static constexpr std::size_t kIndex = 0x1D;
+
+            static void Thunk(RE::ActorMagicCaster* self, float delta)
+            {
+                original(self, NativeSpellRuntime::ScaleChargeDelta(self, delta));
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> original;
+        };
+    }
+
     void ProxySpellRuntime::SetCastTraceForTest(bool enabled)
     {
         g_castTrace.store(enabled, std::memory_order_relaxed);
+        if (enabled) {
+            std::scoped_lock lk(g_authMutex);
+            g_casterNextCastSec.clear();
+        }
         SKSE::log::info("ProxySpellRuntime trace: {}.", enabled ? "on" : "off");
     }
 
@@ -418,8 +459,9 @@ namespace SkyrimPoE::Runtime
             REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_ActorMagicCaster[0] };
             CheckCastHook::original = vtable.write_vfunc(CheckCastHook::kIndex, CheckCastHook::Thunk);
             SpellCastHook::original = vtable.write_vfunc(SpellCastHook::kIndex, SpellCastHook::Thunk);
+            CasterUpdateHook::original = vtable.write_vfunc(CasterUpdateHook::kIndex, CasterUpdateHook::Thunk);
             g_hooksInstalled = true;
-            SKSE::log::info("ProxySpellRuntime: installed ActorMagicCaster CheckCast(0x0A) + SpellCast(0x09) hooks.");
+            SKSE::log::info("ProxySpellRuntime: installed ActorMagicCaster CheckCast(0x0A) + SpellCast(0x09) + Update(0x1D) hooks.");
         }
         return true;
     }
@@ -485,7 +527,10 @@ namespace SkyrimPoE::Runtime
                     sp->data.costOverride = skyrimCost;
                     sp->data.flags.set(RE::SpellItem::SpellFlag::kCostOverride);
                     const double baseCast = (def->castTime > 0.0) ? def->castTime : 0.65;
-                    sp->data.chargeTime = static_cast<float>(std::clamp(baseCast / std::max(0.25, sstat.castSpeedMult), 0.15, 1.5));
+                    const double intervalSec = std::clamp(baseCast / std::max(0.25, sstat.castSpeedMult), 0.12, 1.5);
+                    g_bindings[i].castIntervalSec.store(intervalSec, std::memory_order_release);
+                    // 집중형(Concentration) 대리 주문: 차징 대기 0초 즉발, 연사 간격은 castIntervalSec로 제어.
+                    sp->data.chargeTime = 0.0f;
 
                     if (!player->HasSpell(sp)) {
                         player->AddSpell(sp);
@@ -494,7 +539,8 @@ namespace SkyrimPoE::Runtime
                 } else {
                     sp->fullName = std::format("PoE 주문 칸 {}", i + 1).c_str();
                     sp->data.costOverride = 10;
-                    sp->data.chargeTime = 0.5f;
+                    sp->data.chargeTime = 0.0f;
+                    g_bindings[i].castIntervalSec.store(0.65, std::memory_order_release);
                     if (player->HasSpell(sp)) {
                         player->RemoveSpell(sp);
                     }
@@ -579,6 +625,8 @@ namespace SkyrimPoE::Runtime
             Core::ScaleDamagePacket(castOpt->poeBaseHitDamage, multipliers);
             Core::ScaleDamagePacket(castOpt->targetAilmentHitDamage.basis, multipliers);
             castOpt->areaMult *= 1.15;
+            // 세대 1은 피해원별 피해·반경으로 실행하므로 같은 배율을 피해원에도 곱한다.
+            Core::ScaleGen1Cast(castOpt->gen1, kDualCastDamageMult, 1.15);
         }
 
         if (castOpt->skyrimHealthCost > 0.0) {
@@ -656,11 +704,130 @@ namespace SkyrimPoE::Runtime
 
     void ProxySpellRuntime::Tick(double deltaSec, bool gamePaused)
     {
-        // 검수 M1: StatSnapshot::version 변화 감지 시 대리 주문 18종(습득/제거/비용/시전시간/[칸 N]) 자동 동기화
+        if (!gamePaused && std::isfinite(deltaSec) && deltaSec > 0.0) {
+            std::scoped_lock lk(g_authMutex);
+            g_unpausedClockSec += deltaSec;
+        }
+
+        // 검수 M1: StatSnapshot::version 변화 감지 시 대리 주문 18종(습득/제거/비용/시전간격/[칸 N]) 자동 동기화
         if (!gamePaused && g_statEngine) {
             if (const auto snap = g_statEngine->GetSnapshot(); snap && snap->version != g_lastSyncedSnapVersion) {
                 g_lastSyncedSnapVersion = snap->version;
                 SyncProxySpellsFromState();
+            }
+        }
+
+        // 집중형(Concentration) 대리 주문 꾹 누름 자동 연사: PoE 시전 속도(castIntervalSec)마다 발사
+        if (!gamePaused && !MapDeviceRuntime::IsUninstallCleanupActive() && g_statEngine && g_skillSystem && g_config) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            auto* controls = RE::ControlMap::GetSingleton();
+            const bool canCastNow = player && player->Is3DLoaded() && !player->IsDead() &&
+                !player->IsInKillMove() && !player->IsInRagdollState() &&
+                (!ui || !ui->GameIsPaused()) &&
+                (!controls || controls->IsFightingControlsEnabled());
+            if (canCastNow) {
+                auto* rightCaster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
+                auto* leftCaster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand);
+                const auto isHoldingProxySpell = [](RE::MagicCaster* c, std::uint8_t& outSlot) -> bool {
+                    if (!c || c->state != RE::MagicCaster::State::kCasting || !c->currentSpell) {
+                        return false;
+                    }
+                    bool isPower = false;
+                    return MatchProxyForm(c->currentSpell, outSlot, isPower) && !isPower;
+                };
+                std::uint8_t rightSlot = 0;
+                const bool rightHoldingDual = isHoldingProxySpell(rightCaster, rightSlot) && rightCaster->GetIsDualCasting();
+
+                const std::array<RE::MagicCaster*, 2> hands = { rightCaster, leftCaster };
+                for (RE::MagicCaster* caster : hands) {
+                    std::uint8_t slotIdx = 0;
+                    if (!isHoldingProxySpell(caster, slotIdx)) {
+                        continue;
+                    }
+                    const bool dualCast = caster->GetIsDualCasting();
+                    if (caster == leftCaster && dualCast && rightHoldingDual) {
+                        continue;
+                    }
+
+                    double nowSec = 0.0;
+                    double nextAllowedSec = 0.0;
+                    {
+                        std::scoped_lock lk(g_authMutex);
+                        nowSec = g_unpausedClockSec;
+                        auto it = g_casterNextCastSec.find(caster);
+                        if (it != g_casterNextCastSec.end()) {
+                            nextAllowedSec = it->second;
+                        }
+                    }
+                    if (nowSec < nextAllowedSec) {
+                        continue;
+                    }
+
+                    const auto snap = g_statEngine->GetSnapshot();
+                    const auto gemGeneration = SaveLoad::WorldGemGeneration();
+                    const auto queueGen = g_queue ? g_queue->CurrentGeneration() : 0;
+                    bool keepCasting = snap && snap->gemGeneration == gemGeneration &&
+                        g_bindings[slotIdx].isSpellActive.load(std::memory_order_acquire);
+                    if (keepCasting) {
+                        const auto& slotStat = snap->slotStats[slotIdx];
+                        if (slotStat.gemId.empty()) {
+                            keepCasting = false;
+                        } else if (gemGeneration != 0) {
+                            const auto use = Core::GemForms::ClassifyUse(gemGeneration, slotStat.gemId);
+                            if (!use.execute || !ProjectileRuntime::HasSpellDelivery(gemGeneration, slotStat.gemId)) {
+                                keepCasting = false;
+                            }
+                        }
+                        if (keepCasting && g_config->enforceGemRequirements && !slotStat.requirementMet) {
+                            MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 스킬 젬 요구치를 충족하지 못했습니다.");
+                            keepCasting = false;
+                        }
+                        if (keepCasting) {
+                            const double remCd = g_skillSystem->RemainingCooldown(slotStat.gemInstanceId);
+                            if (remCd > 0.0) {
+                                MaybeQueueCooldownNotice(queueGen, slotIdx,
+                                    std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", remCd));
+                                keepCasting = false;
+                            }
+                        }
+                        if (keepCasting && (snap->poe2Passives || snap->bloodMagic)) {
+                            if (auto* av = player->AsActorValueOwner()) {
+                                const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
+                                const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
+                                const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
+                                    ReadDualCastMagickaMultiplier(dualCast));
+                                if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth))) {
+                                    MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
+                                    keepCasting = false;
+                                } else if (!costs.CanPayMagicka(av->GetActorValue(RE::ActorValue::kMagicka))) {
+                                    MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 매지카가 부족합니다.");
+                                    keepCasting = false;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!keepCasting) {
+                        caster->InterruptCast(false);
+                        std::scoped_lock lk(g_authMutex);
+                        g_casterNextCastSec[caster] = g_unpausedClockSec + 0.20;
+                        continue;
+                    }
+
+                    RE::NiPoint3 origin{}, dir{};
+                    ProjectileRuntime::ComputePlayerAim(player, origin, dir);
+                    if (ExecuteHandCastSlot(slotIdx, false, &origin, &dir, dualCast)) {
+                        caster->PlayReleaseSound(caster->currentSpell);
+                        const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
+                        std::scoped_lock lk(g_authMutex);
+                        g_casterNextCastSec[caster] = g_unpausedClockSec + intervalSec;
+                    } else {
+                        caster->InterruptCast(false);
+                        std::scoped_lock lk(g_authMutex);
+                        g_casterNextCastSec[caster] = g_unpausedClockSec + 0.20;
+                    }
+                }
             }
         }
 
@@ -688,6 +855,14 @@ namespace SkyrimPoE::Runtime
         return g_guardActivationCount.load(std::memory_order_relaxed);
     }
 
+    double ProxySpellRuntime::EffectiveCastIntervalSec(std::uint8_t slotIndex) noexcept
+    {
+        if (slotIndex >= Core::kSkillSlotCount) {
+            return 0.65;
+        }
+        return g_bindings[slotIndex].castIntervalSec.load(std::memory_order_acquire);
+    }
+
     ProxySpellRuntime::MagickaChargeDiagnostics ProxySpellRuntime::GetMagickaChargeDiagnostics() noexcept
     {
         const auto count = g_dllMagickaChargeCount.load(std::memory_order_acquire);
@@ -703,11 +878,14 @@ namespace SkyrimPoE::Runtime
         {
             std::scoped_lock lk(g_authMutex);
             g_pendingAuthByCaster.clear();
+            g_casterNextCastSec.clear();
+            g_unpausedClockSec = 0.0;
         }
         for (auto& b : g_bindings) {
             b.lastToastMs.store(0, std::memory_order_relaxed);
             b.isSpellActive.store(false, std::memory_order_relaxed);
             b.isPowerActive.store(false, std::memory_order_relaxed);
+            b.castIntervalSec.store(0.65, std::memory_order_release);
         }
         g_lastSyncedSnapVersion = 0;
         SyncGuardArmourToLayer2(0.0);

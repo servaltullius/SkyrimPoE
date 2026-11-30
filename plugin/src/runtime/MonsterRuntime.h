@@ -79,7 +79,8 @@ namespace SkyrimPoE::Runtime
             const Core::DamagePacket* hitTypes = nullptr,
             bool isDamageOverTime = false,
             bool isAttack = false,
-            const Core::StatSnapshot* hitSnapshot = nullptr);
+            const Core::StatSnapshot* hitSnapshot = nullptr,
+            const Core::DamageTypeValues* skillPenetrationPct = nullptr);
         [[nodiscard]] static Core::MonsterOutgoingModifier GetOutgoingModifier(RE::FormID actorId);
 
         // DeathListener 주 갱신 스레드 호출: 처치된 적의 프로필 반환 및 헤드헌터 훔치기 실행

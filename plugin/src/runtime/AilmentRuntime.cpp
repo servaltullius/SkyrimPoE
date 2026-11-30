@@ -393,7 +393,8 @@ namespace SkyrimPoE::Runtime
         double igniteChancePct, bool starforgeShock)
     {
         return ApplyPlayerHitAilments(target, damage, isCrit, kind, igniteChancePct, starforgeShock, 0.0,
-            0.0, 0.0, damage.fireSpell, damage.projectileAilmentChanceIncPct);
+            0.0, 0.0, damage.fireSpell, damage.projectileAilmentChanceIncPct, damage.skillAilments,
+            &damage.skillPenetrationPct);
     }
 
     Core::AilmentApplyResult AilmentRuntime::ApplyPlayerHitAilments(
@@ -407,7 +408,9 @@ namespace SkyrimPoE::Runtime
         double poisonChancePct,
         double shockChancePct,
         bool fireSpell,
-        double projectileAilmentChanceIncPct)
+        double projectileAilmentChanceIncPct,
+        const Core::SkillAilmentModifiers& skillAilments,
+        const Core::DamageTypeValues* skillPenetrationPct)
     {
         Core::AilmentApplyResult res{};
         if (MapDeviceRuntime::IsUninstallCleanupActive() ||
@@ -424,6 +427,7 @@ namespace SkyrimPoE::Runtime
 
         std::uniform_real_distribution<double> u01(0.0, 1.0);
         Core::HitAilmentInput in{};
+        in.skill = skillAilments;
         in.ailmentChanceIncPct = projectileAilmentChanceIncPct;
         in.physHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average();
         in.fireHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Fire)].Average();
@@ -446,6 +450,11 @@ namespace SkyrimPoE::Runtime
             coldDefence.penetrationPct = snap->penetrationPct;
             if (hitKind == HitKind::Attack) {
                 coldDefence.penetrationPct[static_cast<std::size_t>(Core::DamageType::Cold)] += snap->attackElementalPenetrationPct;
+            }
+            if (skillPenetrationPct) {
+                // P4b-2: 이 스킬의 냉기 관통도 동결 누적의 저항 계산에 더한다(피해 적용과 같은 값).
+                coldDefence.penetrationPct[static_cast<std::size_t>(Core::DamageType::Cold)] +=
+                    (*skillPenetrationPct)[static_cast<std::size_t>(Core::DamageType::Cold)];
             }
             if (mapActor.runId != 0) {
                 Core::MapModSummary mapMods;

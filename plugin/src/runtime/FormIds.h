@@ -101,6 +101,62 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kUniqueSealedToken = 0x0008AC;
     inline constexpr RE::FormID kLootBeamUnique = 0x0008AD;
 
+    // 7단계 P4b-2(결정 285): 세대 1 새 투사체 폼(바닐라 연출). 아직 ESP에 없고 houseCARL로 만든 뒤 번호가 다르면 여기를 고친다.
+    inline constexpr RE::FormID kProjFrostBolt = 0x00090D;
+    inline constexpr RE::FormID kProjFrostDarts = 0x00090E;
+    inline constexpr RE::FormID kProjBallLightning = 0x00090F;
+    inline constexpr RE::FormID kProjIceChunk = 0x000910;  // 포물선(Lobber): 냉각·동결 적중 피해원(얼음 덩이)의 연출
+    inline constexpr RE::FormID kVfxArcBolt = 0x000911;    // 방향성 연쇄 번개(Arc) 줄기 연출 EXPL (AlwaysUsesWorldOrientation OFF)
+
+    struct EditorForm
+    {
+        std::string_view editorId;
+        RE::FormID localId = 0;
+    };
+
+    // 세대 1 시작 검사(VerifyEspForms)가 PROJ 타입으로 확인하는 새 투사체 폼
+    inline constexpr std::array<EditorForm, 4> kGen1NewProjectileForms = { {
+        { "SPOE_Proj_FrostBolt", kProjFrostBolt },
+        { "SPOE_Proj_FrostDarts", kProjFrostDarts },
+        { "SPOE_Proj_BallLightning", kProjBallLightning },
+        { "SPOE_Proj_IceChunk", kProjIceChunk },
+    } };
+
+    struct Gen1SpellProjectile
+    {
+        std::string_view contentId;
+        RE::FormID projectile = 0;
+        float spreadStepRad = 0.12f;  // 여러 발을 부채꼴로 벌리는 간격(세대 0과 같은 값: Spark 0.24, 그 밖 0.12)
+    };
+
+    // 세대 1 투사체 주문(실행 방식 S1)의 콘텐츠 ID → 투사체 폼과 부채꼴 간격. 세대 1 주문 콘텐츠 ID를 런타임에 적는 유일한 표다.
+    inline constexpr std::array<Gen1SpellProjectile, 5> kGen1SpellProjectiles = { {
+        { "gem.Spark", kProjSpark, 0.24f },
+        { "gem.Fireball", kProjFireball, 0.12f },
+        { "gem.FrostBolt", kProjFrostBolt, 0.12f },
+        { "gem.FrostDarts", kProjFrostDarts, 0.12f },
+        { "gem.BallLightning", kProjBallLightning, 0.12f },
+    } };
+
+    // 냉각·동결 적중 피해원(OnChilledOrFrozenHit)이 날리는 포물선 투사체
+    inline constexpr RE::FormID kProjGen1MortarChunk = kProjIceChunk;
+
+    [[nodiscard]] constexpr const Gen1SpellProjectile* FindGen1SpellProjectile(std::string_view contentId) noexcept
+    {
+        for (const auto& entry : kGen1SpellProjectiles) {
+            if (entry.contentId == contentId) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] constexpr RE::FormID Gen1SpellProjectileFor(std::string_view contentId) noexcept
+    {
+        const auto* entry = FindGen1SpellProjectile(contentId);
+        return entry ? entry->projectile : 0;
+    }
+
     // 6단계(결정 166): 지도 아이템 T1..T16 (0x0008AE..0x0008BD), 4차 전직 공물 (0x0008BE), 지도 빛기둥 (0x0008BF)
     inline constexpr RE::FormID kMapItemBase = 0x0008AE;
     inline constexpr std::size_t kMapItemCount = 16;

@@ -85,8 +85,26 @@ namespace SkyrimPoE::Core
     bool ResolveTargetAilmentHit(DamagePacket& packet, const TargetAilmentHitDamage& modifiers,
         const ActorAilmentState* state, DamagePacket& ailmentDamage) noexcept;
 
+    // P4b-2: 세대 1(PoE2) 피해원 한 건이 상태 이상에 거는 스킬 스탯. 기본값은 아무 영향이 없다(세대 0 경로 그대로).
+    struct SkillAilmentModifiers
+    {
+        double chillEffectMorePct = 0.0;    // active_skill_chill_effect_+%_final
+        double freezeBuildupMorePct = 0.0;  // active_skill_hit_damage_freeze_multiplier_+%_final
+        double shockChanceMorePct = 0.0;    // active_skill_shock_chance_+%_final
+        double shockEffectIncPct = 0.0;     // shock_effect_+%
+        bool neverFreezeOrChill = false;    // never_freeze_or_chill
+
+        [[nodiscard]] bool IsNeutral() const noexcept
+        {
+            return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
+                shockEffectIncPct == 0.0 && !neverFreezeOrChill;
+        }
+    };
+
     struct HitAilmentInput
     {
+        SkillAilmentModifiers skill{};
+
         double physHitPoe = 0.0;
         double fireHitPoe = 0.0;
         double coldHitPoe = 0.0;

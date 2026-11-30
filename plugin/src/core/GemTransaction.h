@@ -46,6 +46,9 @@ namespace SkyrimPoE::Core
         bool ok = false;
         std::string message;
         std::optional<InventoryItemKey> returnedKey;
+        // 네이티브 슬롯의 다중 보조 젬 반환 도중 일부만 인벤토리에 들어간 채 중단된 경우 true.
+        // 호출자는 실패 시에도 이미 반환된 보조 젬이 슬롯 사본에서 제거된 상태를 저장해야 복제를 막는다.
+        bool partialSlotMutation = false;
     };
 
     // 세대 1 메타 젬 한 묶음 소켓(결정 269) 안의 보조 젬 적용 대상 판정 결과
@@ -114,6 +117,16 @@ namespace SkyrimPoE::Core
             std::uint32_t generation = 0,
             const GemReadyCheck& readyOverride = {});
 
+        // 방향 C(결정 296): 스카이림 원본 주문("spell:Plugin|Hex")을 메인 스킬 칸(0..8)에 직접 바인딩한다.
+        // 기존 칸에 있던 PoE 젬 또는 네이티브 바인딩 안의 보조 젬은 모두 인벤토리로 안전 반환한다.
+        static GemTransactionResult BindNativeSkill(
+            std::array<SkillSlot, kSkillSlotCount>& slots,
+            std::uint64_t& nextInstanceId,
+            std::uint8_t slotIndex,
+            std::string_view bindingId,
+            std::uint8_t defaultSockets,
+            IGemInventoryAdapter& inventory);
+
         // 메인 스킬 칸(0..8)의 젬 탈착(보조 젬·발동 안 주문/보조 함께 보관해 인벤토리로 반환)
         static GemTransactionResult UnequipSkillGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
@@ -138,7 +151,8 @@ namespace SkyrimPoE::Core
             const DataPack& pack,
             IGemInventoryAdapter& inventory,
             std::uint32_t generation = 0,
-            const GemReadyCheck& readyOverride = {});
+            const GemReadyCheck& readyOverride = {},
+            const std::unordered_set<std::string>* nativeTargetTypes = nullptr);
 
         // 소켓 탈착: 보조 젬 또는 발동/메타 안 주문 젬을 인벤토리로 반환(세대 1에서 triggeredSpellIndex >= 0은 거절)
         static GemTransactionResult UnsocketSubGem(

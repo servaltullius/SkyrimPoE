@@ -9,8 +9,10 @@
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace SkyrimPoE::Runtime
 {
@@ -87,5 +89,19 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::uint64_t GetMapDeathDamageClampCount(bool magic) noexcept;
         // Positive damage suppressed because the death escape was already in flight.
         [[nodiscard]] static std::uint64_t GetMapDeathRepeatClampCount(bool magic) noexcept;
+
+        // 자동 시험 전용: 플레이어가 지정 표적들에 건 마법의 체력 피해를, 모드 보정 전 엔진 값으로 표적마다 모은다(결정 297 배율 전달 확인).
+        struct MagicProbeResult
+        {
+            std::uint32_t hits = 0;
+            double rawSum = 0.0;     // 엔진이 넘긴 체력 감소(양수) 합
+            double firstRaw = 0.0;
+            std::optional<std::chrono::steady_clock::time_point> firstHitAt;
+            RE::FormID lastSpell = 0;
+            std::vector<double> rawHits;  // 적중마다의 값(앞 256개)
+        };
+        // 빈 목록이면 끈다. 부를 때마다 모은 값을 비운다.
+        static void SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds);
+        [[nodiscard]] static MagicProbeResult GetMagicProbeForTest(RE::FormID targetId);
     };
 }

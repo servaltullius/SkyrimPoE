@@ -43,6 +43,9 @@ namespace SkyrimPoE::Runtime
         {
             bool fireSpell = false;
             double projectileAilmentChanceIncPct = 0.0;
+            // P4b-2: 세대 1 피해원의 상태 이상 스탯과 스킬별 원소 관통(기본값은 영향 없음, 세대 0 그대로)
+            Core::SkillAilmentModifiers skillAilments{};
+            Core::DamageTypeValues skillPenetrationPct{};
         };
 
         struct SpellHit
@@ -76,7 +79,9 @@ namespace SkyrimPoE::Runtime
             double poisonChancePct = 0.0,
             double shockChancePct = 0.0,
             bool fireSpell = false,
-            double projectileAilmentChanceIncPct = 0.0);
+            double projectileAilmentChanceIncPct = 0.0,
+            const Core::SkillAilmentModifiers& skillAilments = {},
+            const Core::DamageTypeValues* skillPenetrationPct = nullptr);
         static Core::AilmentApplyResult ApplyPlayerHitAilments(
             RE::Actor* target, const SpellDamage& damage, bool isCrit, HitKind kind,
             double igniteChancePct, bool starforgeShock);

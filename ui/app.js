@@ -129,6 +129,8 @@
   let requestedBuildCheck = false;
   let lastManualTabSwitchAt = 0;
   let selectedTarget = null; // { mode: "equip"|"socket", slot: number, spellIdx: number, label: string }
+  let pickerSource = "gems"; // "gems" | "nativeSpells"
+  let nativeSpellFilter = "all"; // "all" | "projectile" | "area"
 
   function sendCommand(payload) {
     window.poeSendCommand(payload);
@@ -198,6 +200,7 @@
       case "attack_bow": return { text: "활 공격", cls: "badge-attack" };
       case "trigger": return { text: "발동", cls: "badge-trigger" };
       case "spell": return { text: "주문", cls: "badge-spell" };
+      case "nativeSpell": return { text: "내 마법", cls: "badge-native-spell" };
       case "support": return { text: "보조", cls: "badge-support" };
       case "aura": return { text: "오라", cls: "badge-aura" };
       case "herald": return { text: "전령", cls: "badge-herald" };
@@ -256,6 +259,8 @@
   function updateTargetIndicator() {
     if (!selectedTarget) {
       targetIndicator.textContent = "장착 대상을 먼저 선택하세요";
+    } else if (selectedTarget.mode === "equip") {
+      targetIndicator.textContent = `선택됨: ${selectedTarget.label} (오른쪽 [내 마법] 또는 [보유 젬] 클릭)`;
     } else {
       targetIndicator.textContent = `선택됨: ${selectedTarget.label} (오른쪽 인벤토리 젬 클릭)`;
     }
@@ -303,8 +308,12 @@
         btnSelect.type = "button";
         btnSelect.onclick = () => {
           selectedTarget = { mode: "equip", slot: slot.slotIndex, spellIdx: -1, label: `칸 ${slot.slotIndex + 1} 스킬 장착` };
+          if (gen1 && (data.nativeSpells || []).length > 0 && pickerSource !== "nativeSpells") {
+            pickerSource = "nativeSpells";
+          }
           updateTargetIndicator();
           renderSlots(data);
+          renderInventory(data);
         };
         actions.appendChild(btnSelect);
         top.appendChild(actions);
@@ -314,9 +323,15 @@
       }
 
       const gem = slot.gem;
+      const isNativeSpell = gem.kind === "nativeSpell";
       const kb = kindBadge(gem.kind);
       top.appendChild(el("span", `badge ${kb.cls}`, kb.text));
-      top.appendChild(el("span", "gem-name", `${gem.name} Lv.${gem.level}`));
+      top.appendChild(el("span", "gem-name", isNativeSpell ? gem.name : `${gem.name} Lv.${gem.level}`));
+      if (isNativeSpell && Array.isArray(gem.tags)) {
+        for (const t of gem.tags.slice(0, 4)) {
+          top.appendChild(el("span", "native-tag", t));
+        }
+      }
       displayGemReason(top, gem);
       const hasSockets = gen1 ? gem.socketCount > 0 : (gem.kind !== "aura" && gem.kind !== "herald");
       if (hasSockets) {
@@ -351,6 +366,8 @@
           sendCommand({ op: "toggleAura", reqId: window.poeNextReqId(), slot: slot.slotIndex });
         };
         actions.appendChild(btnAura);
+      } else if (isNativeSpell) {
+        actions.appendChild(el("span", "badge badge-native-spell", "원본 주문 연동"));
       } else if (gem.kind === "spell") {
         actions.appendChild(el("span", "badge badge-spell", `주문 칸 ${slot.slotIndex + 1}`));
       } else if (gem.kind === "guard") {
@@ -368,8 +385,10 @@
             spellIdx: -1,
             label: `칸 ${slot.slotIndex + 1} ${gem.name} ${gem.kind === "trigger" ? (gen1 ? "주문·보조 소켓" : "주문 소켓") : "보조 소켓"}`
           };
+          pickerSource = "gems";
           updateTargetIndicator();
           renderSlots(data);
+          renderInventory(data);
         };
         actions.appendChild(btnAddSub);
       }
@@ -385,7 +404,35 @@
       top.appendChild(actions);
       card.appendChild(top);
 
-      if (slot.computed) {
+      if (isNativeSpell && slot.nativeComputed) {
+        const nc = slot.nativeComputed;
+        const parts = [
+          `원본 피해 ×${nc.damageMult}`,
+          nc.cannotCrit ? "치명타 불가" : `치명타 ${nc.critPct}%`,
+          `마나 ×${nc.manaCostMult}`
+        ];
+        if ((nc.areaDamageMult ?? 1) > 1.005) parts.push(`범위 피해 ×${nc.areaDamageMult}`);
+        if (Math.abs((nc.castSpeedMult ?? 1) - 1) > 0.005) parts.push(`시전 ×${nc.castSpeedMult}`);
+        if ((nc.penetrationPct ?? 0) > 0) parts.push(`저항 관통 ${nc.penetrationPct}%`);
+        // 결정 297: 갈래 투사체·관통한 뒤·촉발 반복은 그 투사체에만 붙는 적중 배율을 함께 보인다.
+        const hitMult = (m) => (Math.abs((m ?? 1) - 1) > 0.005 ? ` ×${m}` : "");
+        const extras = [];
+        if ((nc.additionalProjectiles ?? 0) > 0) extras.push(`투사체 +${nc.additionalProjectiles}`);
+        if ((nc.pierceCount ?? 0) > 0 || (nc.pierceChancePct ?? 0) > 0) {
+          const pierceText = (nc.pierceCount ?? 0) > 0 ? `관통 +${nc.pierceCount}` : `관통 확률 ${nc.pierceChancePct}%`;
+          extras.push(`${pierceText}(관통 뒤${hitMult(nc.piercedEnemyDamageMult)})`);
+        }
+        if (nc.forkEnabled) extras.push(`갈래(갈래 투사체${hitMult(nc.forkedDamageMult)})`);
+        if ((nc.chainCount ?? 0) > 0) extras.push(`연쇄 +${nc.chainCount}`);
+        if ((nc.echoCascades ?? 0) > 0) extras.push(`메아리 +${nc.echoCascades}`);
+        if ((nc.maxSeals ?? 0) > 0) extras.push(`촉발 봉인 ${nc.maxSeals}(반복${hitMult(nc.repeatDamageMult)})`);
+        if (extras.length > 0) parts.push(extras.join("/"));
+        card.appendChild(el("div", "slot-stats-line", parts.join(" · ")));
+        if (nc.areaSizeIgnored) {
+          card.appendChild(el("div", "slot-stats-line slot-native-note",
+            "범위 크기 보조(범위 확대·범위 집중의 범위·메아리 범위)는 스카이림 원본 주문에 적용되지 않습니다."));
+        }
+      } else if (slot.computed) {
         const c = slot.computed;
         let line = "";
         if (reservable) {
@@ -548,7 +595,96 @@
 
   function renderInventory(data) {
     inventoryList.textContent = "";
+    const gen1 = (data.gemGeneration ?? 0) >= 1;
     const items = data.inventory || [];
+    const nativeSpells = gen1 ? (data.nativeSpells || []) : [];
+
+    if (!gen1 && pickerSource !== "gems") {
+      pickerSource = "gems";
+    }
+
+    if (gen1) {
+      const tabs = el("div", "picker-tabs");
+      const btnGems = el("button", `picker-tab${pickerSource === "gems" ? " active" : ""}`, `보유 젬 (${items.length})`);
+      btnGems.type = "button";
+      btnGems.onclick = () => {
+        pickerSource = "gems";
+        renderInventory(data);
+      };
+      tabs.appendChild(btnGems);
+
+      const btnNative = el("button", `picker-tab${pickerSource === "nativeSpells" ? " active" : ""}`, `내 스카이림 마법 (${nativeSpells.length})`);
+      btnNative.type = "button";
+      btnNative.onclick = () => {
+        pickerSource = "nativeSpells";
+        renderInventory(data);
+      };
+      tabs.appendChild(btnNative);
+      inventoryList.appendChild(tabs);
+    }
+
+    if (gen1 && pickerSource === "nativeSpells") {
+      const filters = el("div", "picker-tabs");
+      const filterDefs = [
+        { key: "all", label: "전체" },
+        { key: "projectile", label: "투사체" },
+        { key: "area", label: "범위" }
+      ];
+      for (const f of filterDefs) {
+        const fb = el("button", `picker-tab${nativeSpellFilter === f.key ? " active" : ""}`, f.label);
+        fb.type = "button";
+        fb.onclick = () => {
+          nativeSpellFilter = f.key;
+          renderInventory(data);
+        };
+        filters.appendChild(fb);
+      }
+      inventoryList.appendChild(filters);
+
+      const filtered = nativeSpells.filter(sp => {
+        if (nativeSpellFilter === "projectile") return Boolean(sp.isProjectile);
+        if (nativeSpellFilter === "area") return Boolean(sp.isArea);
+        return true;
+      });
+      if (filtered.length === 0) {
+        inventoryList.appendChild(el("div", "section-sub", "표시할 스카이림 마법이 없습니다."));
+        return;
+      }
+
+      for (const sp of filtered) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "inv-item";
+        if (sp.boundSlot >= 0) {
+          btn.style.opacity = "0.7";
+        }
+        btn.appendChild(el("span", "badge badge-native-spell", "내 마법"));
+        btn.appendChild(el("span", "gem-name", sp.name));
+        if (Array.isArray(sp.tags)) {
+          for (const t of sp.tags.slice(0, 3)) {
+            btn.appendChild(el("span", "native-tag", t));
+          }
+        }
+        const rightText = sp.boundSlot >= 0 ? `칸 ${sp.boundSlot + 1} 연결됨` : (sp.school || "주문");
+        btn.appendChild(el("span", "inv-right", rightText));
+
+        btn.onclick = () => {
+          if (!selectedTarget || selectedTarget.mode !== "equip") {
+            showToast(false, "먼저 왼쪽 빈 스킬 칸에서 [+ 스킬 장착]을 선택하세요.");
+            return;
+          }
+          sendCommand({
+            op: "bindNativeSpell",
+            reqId: window.poeNextReqId(),
+            slot: selectedTarget.slot,
+            bindingId: sp.bindingId
+          });
+        };
+        inventoryList.appendChild(btn);
+      }
+      return;
+    }
+
     if (items.length === 0) {
       inventoryList.appendChild(el("div", "section-sub", "인벤토리에 보관 중인 젬이 없습니다."));
       return;

@@ -2,6 +2,7 @@
 #include "core/DataPack.h"
 #include "core/GemForms.h"
 #include "core/Migration.h"
+#include "core/NativeBinding.h"
 #include "core/SaveCapPolicy.h"
 
 #include <algorithm>
@@ -54,11 +55,13 @@ namespace SkyrimPoE::Core::SaveRecord
                 [intfc](const void* data, std::uint32_t size) { return intfc->WriteRecordData(data, size); }, str);
         }
 
-        bool ValidGemKey(std::uint32_t generation, std::string_view key) noexcept
+        bool ValidGemKey(std::uint32_t generation, std::string_view key, bool allowNativeRoot = false) noexcept
         {
             // Legacy cleanup reads raw keys, including keys unknown to the current catalog.
             if (generation == 0) return !key.starts_with("gem.") && !key.starts_with("sup.");
-            return generation == 1 && GemForms::FindContent(key);
+            if (generation != 1) return false;
+            if (GemForms::FindContent(key) != nullptr) return true;
+            return allowNativeRoot && ParseSpellBindingId(key).has_value();
         }
 
         [[nodiscard]] constexpr bool IsGen1SpellExecution(GemForms::GemExecution execution) noexcept
@@ -84,9 +87,9 @@ namespace SkyrimPoE::Core::SaveRecord
         }
 
         bool WriteGemInstance(RecordBuffer* intfc, const Core::GemInstance& gem, std::uint32_t generation,
-            std::uint32_t depth = 0)
+            std::uint32_t depth = 0, bool allowNativeRoot = false)
         {
-            if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId)) {
+            if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId, depth == 0 && allowNativeRoot)) {
                 return false;
             }
             if (!intfc->WriteRecordData(&gem.instanceId, sizeof(gem.instanceId))) return false;
@@ -99,7 +102,7 @@ namespace SkyrimPoE::Core::SaveRecord
             const auto childCount = static_cast<std::uint32_t>(std::min<std::size_t>(gem.socketedGems.size(), kMaxListLen));
             if (!intfc->WriteRecordData(&childCount, sizeof(childCount))) return false;
             for (std::uint32_t i = 0; i < childCount; ++i) {
-                if (!WriteGemInstance(intfc, gem.socketedGems[i], generation, depth + 1)) {
+                if (!WriteGemInstance(intfc, gem.socketedGems[i], generation, depth + 1, false)) {
                     return false;
                 }
             }
@@ -342,7 +345,8 @@ namespace SkyrimPoE::Core::SaveRecord
     namespace
     {
         bool ReadGemTree(std::span<const std::uint8_t>& bytes, GemInstance& out, GemKeyValidation* validation,
-            std::uint32_t depth = 0, std::optional<GemForms::GemExecution> parentExecution = std::nullopt)
+            std::uint32_t depth = 0, std::optional<GemForms::GemExecution> parentExecution = std::nullopt,
+            bool allowNativeRoot = false)
         {
             if (depth > kMaxGemDepth) {
                 return false;
@@ -366,9 +370,22 @@ namespace SkyrimPoE::Core::SaveRecord
             std::optional<GemForms::GemExecution> currentExecution;
             if (validation) {
                 if (validation->generation == 1) {
-                    const auto* content = GemForms::FindContent(out.gemId);
-                    if (!content) {
+                    const bool isNativeRoot = depth == 0 && allowNativeRoot && ParseSpellBindingId(out.gemId).has_value();
+                    const auto* content = isNativeRoot ? nullptr : GemForms::FindContent(out.gemId);
+                    if (!isNativeRoot && !content) {
                         validation->valid = false;
+                    } else if (isNativeRoot) {
+                        // 방향 C(결정 296): 스카이림 원본 주문 바인딩 루트는 S1 주문처럼 취급해 보조(S11) 자식만 허용.
+                        currentExecution = GemForms::GemExecution::S1;
+                        if (rawLevel < 1 || rawLevel > Core::kMaxGemLevel) {
+                            validation->valid = false;
+                        }
+                        if (rawSocketCount > Core::kMaxGemSockets) {
+                            validation->valid = false;
+                        }
+                        if (childCount > rawSocketCount) {
+                            validation->valid = false;
+                        }
                     } else {
                         currentExecution = content->execution;
                         const bool isSupport = *currentExecution == GemForms::GemExecution::S11;
@@ -407,7 +424,7 @@ namespace SkyrimPoE::Core::SaveRecord
                             }
                         }
                     }
-                } else if (!ValidGemKey(validation->generation, out.gemId)) {
+                } else if (!ValidGemKey(validation->generation, out.gemId, depth == 0 && allowNativeRoot)) {
                     validation->valid = false;
                 }
             }
@@ -419,7 +436,7 @@ namespace SkyrimPoE::Core::SaveRecord
             out.socketedGems.reserve(childCount);
             for (std::uint32_t i = 0; i < childCount; ++i) {
                 Core::GemInstance child;
-                if (!ReadGemTree(bytes, child, validation, depth + 1, currentExecution)) {
+                if (!ReadGemTree(bytes, child, validation, depth + 1, currentExecution, false)) {
                     return false;
                 }
                 out.socketedGems.push_back(std::move(child));
@@ -506,7 +523,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 slot.slotIndex = static_cast<std::uint8_t>(i);
                 slot.occupied = occupiedByte != 0;
                 slot.linkedAttackSlot = (linked >= 0 && linked < static_cast<std::int8_t>(kSkillSlotCount)) ? linked : -1;
-                if (slot.occupied && !ReadGemTree(bytes, slot.gem, validation)) {
+                if (slot.occupied && !ReadGemTree(bytes, slot.gem, validation, 0, std::nullopt, true)) {
                     return false;
                 }
             }
@@ -904,7 +921,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 ok = ok && intfc->WriteRecordData(&occupiedByte, sizeof(occupiedByte));
                 ok = ok && intfc->WriteRecordData(&slot.linkedAttackSlot, sizeof(slot.linkedAttackSlot));
                 if (slot.occupied) {
-                    ok = ok && WriteGemInstance(intfc, slot.gem, generation.contentGeneration);
+                    ok = ok && WriteGemInstance(intfc, slot.gem, generation.contentGeneration, 0, true);
                 }
             }
             if (coreVersion == kCoreVersion) {

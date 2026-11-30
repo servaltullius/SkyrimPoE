@@ -2,6 +2,7 @@
 
 #include "core/DamageConversion.h"
 #include "core/DataPack.h"
+#include "core/Gen1SpellDelivery.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
@@ -61,7 +62,18 @@ namespace SkyrimPoE::Core
         double additionalForkProjectileChancePct = 0.0;
         double projectileSpeedMult = 1.0;
         double projectileAilmentChanceIncPct = 0.0;
+
+        // P4b-2: 세대 1(PoE2) 피해원·보조 효과. 세대 0 시전은 active=false이고 위 필드만 쓴다.
+        // 세대 1에서도 위의 poeBaseHitDamage·targetAilmentHitDamage·effectiveCritChancePct·투사체 수·연쇄 수는 주 피해원 값이다.
+        Gen1CastData gen1;
     };
+
+    // P4b-2: 세대 1 시전 값을 채운다(두 빌더 공용). 세대 0(generation 0)이나 피해원이 없는 계산 결과는 건드리지 않는다.
+    // isHandCast=false(발동 주문)이면 세대 0 규칙처럼 메아리 반복을 넣지 않는다.
+    void FillGen1CastData(TriggeredSpellCast& cast, const ComputedSkillStats& stats, std::uint32_t generation);
+
+    // 피해원 하나를 굴릴 시전 사본: 피해·표적 상태 이상 피해·치명타 확률을 그 피해원 값으로 바꾼다.
+    [[nodiscard]] TriggeredSpellCast Gen1SourceHitCast(const TriggeredSpellCast& cast, const Gen1CastSource& source);
 
     // 5단계(결정 163): Molten Shell 가드 버프 상태 스냅샷
     struct GuardShieldSnapshot

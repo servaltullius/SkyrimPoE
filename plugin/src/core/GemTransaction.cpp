@@ -1,5 +1,6 @@
 #include "core/GemTransaction.h"
 #include "core/GemForms.h"
+#include "core/NativeBinding.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -173,7 +174,27 @@ namespace SkyrimPoE::Core
                     ++it;
                 }
             }
+            if (IsNativeBindingId(gem.gemId)) {
+                return gem.socketedGems.empty();
+            }
             return gem.socketedGems.empty() && returnOrDiscard(gem);
+        }
+
+        bool ReturnNativeSlotChildren(GemInstance& nativeSlotGem, IGemInventoryAdapter& inventory,
+            std::optional<InventoryItemKey>& lastReturnedKey, bool& anyReturned)
+        {
+            anyReturned = false;
+            for (auto it = nativeSlotGem.socketedGems.begin(); it != nativeSlotGem.socketedGems.end();) {
+                GemInstance copy = *it;
+                auto key = inventory.ReturnGem(std::move(copy));
+                if (!key) {
+                    return false;
+                }
+                anyReturned = true;
+                lastReturnedKey = key;
+                it = nativeSlotGem.socketedGems.erase(it);
+            }
+            return true;
         }
     }
 
@@ -279,16 +300,24 @@ namespace SkyrimPoE::Core
             taken->socketCount = 0;
         }
 
-        // 2. 기존 칸이 차 있으면 기존 젬을 인벤토리로 반환(반환 실패 시 새 젬을 되돌리고 롤백)
+        // 2. 기존 칸이 차 있으면 기존 젬(또는 네이티브 바인딩의 보조 젬들)을 인벤토리로 반환
         auto& slot = slots[slotIndex];
         std::optional<InventoryItemKey> returnedKey;
         if (slot.occupied) {
-            GemInstance oldGem = std::move(slot.gem);
-            returnedKey = inventory.ReturnGem(oldGem);
-            if (!returnedKey) {
-                slot.gem = std::move(oldGem);
-                (void)inventory.ReturnGem(std::move(*taken));
-                return { false, "기존 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", std::nullopt };
+            if (IsNativeBindingId(slot.gem.gemId)) {
+                bool anyReturned = false;
+                if (!ReturnNativeSlotChildren(slot.gem, inventory, returnedKey, anyReturned)) {
+                    (void)inventory.ReturnGem(std::move(*taken));
+                    return { false, "기존 칸의 보조 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", returnedKey, anyReturned };
+                }
+            } else {
+                GemInstance oldGem = std::move(slot.gem);
+                returnedKey = inventory.ReturnGem(oldGem);
+                if (!returnedKey) {
+                    slot.gem = std::move(oldGem);
+                    (void)inventory.ReturnGem(std::move(*taken));
+                    return { false, "기존 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", std::nullopt };
+                }
             }
             UnlinkTriggersPointingTo(slots, slotIndex);
         }
@@ -298,6 +327,59 @@ namespace SkyrimPoE::Core
         slot.gem = std::move(*taken);
         slot.linkedAttackSlot = -1;
         return { true, "스킬 젬을 장착했습니다.", returnedKey };
+    }
+
+    GemTransactionResult GemTransaction::BindNativeSkill(
+        std::array<SkillSlot, kSkillSlotCount>& slots,
+        std::uint64_t& nextInstanceId,
+        std::uint8_t slotIndex,
+        std::string_view bindingId,
+        std::uint8_t defaultSockets,
+        IGemInventoryAdapter& inventory)
+    {
+        if (slotIndex >= kSkillSlotCount) {
+            return { false, "잘못된 스킬 칸 번호입니다.", std::nullopt };
+        }
+        if (!ParseSpellBindingId(bindingId).has_value()) {
+            return { false, "올바르지 않은 스카이림 주문 바인딩 키입니다.", std::nullopt };
+        }
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            if (i != slotIndex && slots[i].occupied && slots[i].gem.gemId == bindingId) {
+                return { false, "이미 다른 스킬 칸에 연결된 주문입니다.", std::nullopt };
+            }
+        }
+
+        auto& slot = slots[slotIndex];
+        std::optional<InventoryItemKey> returnedKey;
+        if (slot.occupied) {
+            if (IsNativeBindingId(slot.gem.gemId)) {
+                bool anyReturned = false;
+                if (!ReturnNativeSlotChildren(slot.gem, inventory, returnedKey, anyReturned)) {
+                    return { false, "기존 칸의 보조 젬을 인벤토리로 반환하지 못했습니다.", returnedKey, anyReturned };
+                }
+            } else {
+                GemInstance oldGem = std::move(slot.gem);
+                returnedKey = inventory.ReturnGem(oldGem);
+                if (!returnedKey) {
+                    slot.gem = std::move(oldGem);
+                    return { false, "기존 젬을 인벤토리로 반환하지 못해 연결을 취소했습니다.", std::nullopt };
+                }
+            }
+            UnlinkTriggersPointingTo(slots, slotIndex);
+        }
+
+        GemInstance bound{};
+        bound.instanceId = nextInstanceId++;
+        bound.gemId = std::string(bindingId);
+        bound.level = 1;
+        bound.quality = 0;
+        bound.xp = 0;
+        bound.socketCount = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(defaultSockets, 2, kMaxGemSockets));
+        slot.slotIndex = slotIndex;
+        slot.occupied = true;
+        slot.gem = std::move(bound);
+        slot.linkedAttackSlot = -1;
+        return { true, "스카이림 주문을 스킬 칸에 연결했습니다.", returnedKey };
     }
 
     GemTransactionResult GemTransaction::UnequipSkillGem(
@@ -311,6 +393,16 @@ namespace SkyrimPoE::Core
         auto& slot = slots[slotIndex];
         if (!slot.occupied) {
             return { false, "비어 있는 스킬 칸입니다.", std::nullopt };
+        }
+
+        if (IsNativeBindingId(slot.gem.gemId)) {
+            std::optional<InventoryItemKey> lastKey;
+            bool anyReturned = false;
+            if (!ReturnNativeSlotChildren(slot.gem, inventory, lastKey, anyReturned)) {
+                return { false, "보조 젬을 인벤토리로 반환하지 못했습니다.", lastKey, anyReturned };
+            }
+            ClearSkillSlot(slots, slotIndex);
+            return { true, "스카이림 주문 연결을 해제했습니다.", lastKey };
         }
 
         // 결정 106, 107, 145: 장착된 보조 젬·발동 안 주문/보조를 그대로 보존해 인벤토리로 반환
@@ -346,7 +438,8 @@ namespace SkyrimPoE::Core
         const DataPack& pack,
         IGemInventoryAdapter& inventory,
         std::uint32_t generation,
-        const GemReadyCheck& readyOverride)
+        const GemReadyCheck& readyOverride,
+        const std::unordered_set<std::string>* nativeTargetTypes)
     {
         if (generation != 0) {
             const auto use = EvaluateGemUse(generation, gemId, readyOverride);
@@ -359,6 +452,40 @@ namespace SkyrimPoE::Core
         }
 
         auto& rootGem = slots[slotIndex].gem;
+        // 방향 C(결정 296): 스카이림 원본 주문 바인딩 슬롯에 PoE2 보조 젬 장착
+        if (IsNativeBindingId(rootGem.gemId)) {
+            if (generation == 0 || triggeredSpellIndex >= 0) {
+                return { false, "이 소켓에는 보조 젬을 장착할 수 없습니다.", std::nullopt };
+            }
+            if (rootGem.socketedGems.size() >= rootGem.socketCount) {
+                return { false, "남은 보조 소켓이 없습니다.", std::nullopt };
+            }
+            const auto* subDef = pack.FindGem(std::string(gemId), generation);
+            if (!subDef || subDef->kind != GemKind::Support) {
+                return { false, "스카이림 주문 소켓에는 보조 젬만 장착할 수 있습니다.", std::nullopt };
+            }
+            if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
+                return { false, "같은 계열의 보조 젬이 이미 있습니다.", std::nullopt };
+            }
+            const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
+            if (!nativeTargetTypes ||
+                !pack.CanSupportApplyToTypes(subDef->id, *nativeTargetTypes, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
+                return { false, "대상 스카이림 주문과 호환되지 않는 보조 젬입니다.", std::nullopt };
+            }
+            auto taken = inventory.TakeGem(itemKey, gemId, 0, nextInstanceId);
+            if (!taken) {
+                return { false, "인벤토리에 해당 보조 젬이 남아 있지 않습니다.", std::nullopt };
+            }
+            const auto* takenDef = pack.FindGem(taken->gemId, generation);
+            if (!takenDef || taken->gemId != subDef->id || takenDef->kind != GemKind::Support) {
+                (void)inventory.ReturnGem(std::move(*taken));
+                return { false, "인벤토리 보조 젬 정보가 요청과 일치하지 않습니다.", std::nullopt };
+            }
+            taken->socketCount = 0;
+            rootGem.socketedGems.push_back(std::move(*taken));
+            return { true, "스카이림 주문에 보조 젬을 장착했습니다.", std::nullopt };
+        }
+
         if (generation != 0) {
             const auto use = EvaluateGemUse(generation, rootGem.gemId, readyOverride);
             if (!use.equip) {

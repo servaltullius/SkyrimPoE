@@ -66,11 +66,27 @@ namespace SkyrimPoE::Core
         [[nodiscard]] double GetStat(const std::string& key, double fallback = 0.0) const;
     };
 
+    enum class DamageSourceRole : std::uint8_t
+    {
+        Primary = 0,
+        OnProjectileImpact = 1,
+        OnTerrainCollision = 2,
+        OnChilledOrFrozenHit = 3,
+        Secondary = 4
+    };
+
+    // 조건 문자열이 주입(Infusion / Infused) statSet인지 판별한다(대소문자 무시 "infusion" / "infused").
+    [[nodiscard]] bool IsInfusionStatSetCondition(std::string_view condition) noexcept;
+
+    // statSet 번호와 조건 문자열로부터 피해원 역할을 판별한다.
+    [[nodiscard]] DamageSourceRole ClassifyStatSetRole(std::uint32_t statSetIndex, std::string_view condition) noexcept;
+
     struct SkillStatSetDefinition
     {
         std::uint32_t index = 1;
         std::string label;
         std::string condition;
+        bool levelValuesIncludeConstants = false;
         std::unordered_set<std::string> baseFlags;
         std::unordered_map<std::string, double> constantStats;
         double baseEffectiveness = 1.0;
@@ -80,6 +96,11 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] const StatSetLevelData* GetLevel(std::uint8_t lv) const;
         [[nodiscard]] double GetConstantStat(const std::string& key, double fallback = 0.0) const;
+        // PoB Modules/CalcTools.lua:138-206 buildSkillInstanceStats: 레벨 스탯 + 상수(같은 키 합산).
+        // levelValuesIncludeConstants=true이면 상수를 다시 더하지 않는다.
+        [[nodiscard]] std::unordered_map<std::string, double> BuildEffectiveStats(std::uint8_t lv) const;
+        [[nodiscard]] double GetEffectiveStat(std::uint8_t lv, const std::string& key, double fallback = 0.0) const;
+        [[nodiscard]] bool HasEffectiveStat(std::uint8_t lv, const std::string& key) const;
     };
 
     struct AdditionalSkillEffectDefinition
@@ -166,6 +187,13 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool CanSupportApply(
             const std::string& supportGemId,
             const std::string& activeGemId,
+            const std::unordered_set<std::string>* extraSkillTypes = nullptr,
+            std::uint32_t generation = 0) const;
+
+        // 방향 C(결정 296): 스카이림 원본 주문 등에서 자동 추론한 스킬 타입 집합에 보조 젬이 적용 가능한지 판정한다.
+        [[nodiscard]] bool CanSupportApplyToTypes(
+            const std::string& supportGemId,
+            const std::unordered_set<std::string>& targetSkillTypes,
             const std::unordered_set<std::string>* extraSkillTypes = nullptr,
             std::uint32_t generation = 0) const;
 

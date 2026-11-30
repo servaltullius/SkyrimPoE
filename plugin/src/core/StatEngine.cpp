@@ -42,6 +42,150 @@ namespace SkyrimPoE::Core
         };
     }
 
+    double PobRound(double value) noexcept
+    {
+        return std::floor(value + 0.5);
+    }
+
+    double PobRoundDec(double value, int decimals) noexcept
+    {
+        const double mult = std::pow(10.0, static_cast<double>(decimals));
+        return std::floor(value * mult + 0.5) / mult;
+    }
+
+    double PobCalcRadius(double baseRadius, double areaMod) noexcept
+    {
+        if (baseRadius <= 0.0 || areaMod <= 0.0) {
+            return 0.0;
+        }
+        return std::floor(baseRadius * std::floor(100.0 * std::sqrt(areaMod)) / 100.0);
+    }
+
+    double PobPenetrationEffectiveResist(double enemyResist, double penetrationPct, double minPen) noexcept
+    {
+        return enemyResist > minPen ? std::max(enemyResist - penetrationPct, minPen) : enemyResist;
+    }
+
+    Gen1SupportEffectSummary SummarizeGen1SupportEffect(const GemLevelData& supportLevel) noexcept
+    {
+        Gen1SupportEffectSummary s;
+        const auto moreMultFromPct = [](double pct) noexcept {
+            return PobRoundDec(1.0 + pct / 100.0, 10);
+        };
+
+        // 분기 (Fork)
+        if (supportLevel.GetStat("projectiles_fork", 0.0) > 0.0) {
+            s.projectilesFork = true;
+        }
+        if (const double v = supportLevel.GetStat("support_fork_forked_projectile_damage_+%_final", 0.0); v != 0.0) {
+            s.forkedProjectileDamageMorePct = v;
+            s.forkedProjectileDamageMult = moreMultFromPct(v);
+        }
+
+        // 연쇄 (Chain)
+        s.additionalChains = static_cast<std::int32_t>(std::llround(supportLevel.GetStat("number_of_chains", 0.0)));
+        if (const double v = supportLevel.GetStat("support_chain_hit_damage_+%_final", 0.0); v != 0.0) {
+            s.hitDamageMorePct = v;
+            s.hitDamageMult = moreMultFromPct(v);
+        }
+
+        // 관통 (Pierce): PoB SkillStatMap div=100
+        if (const double v = supportLevel.GetStat("base_chance_to_pierce_%", 0.0); v != 0.0) {
+            s.pierceChancePct = v;
+            s.pierceCount = PobRoundDec(v / 100.0, 10);
+        }
+        if (const double v = supportLevel.GetStat("support_pierce_projectile_damage_+%_final_if_pierced_enemy", 0.0); v != 0.0) {
+            s.piercedEnemyDamageMorePct = v;
+            s.piercedEnemyDamageMult = moreMultFromPct(v);
+        }
+
+        // 다중 사격 (Multishot)
+        s.additionalProjectiles = static_cast<std::int32_t>(
+            std::llround(supportLevel.GetStat("number_of_additional_projectiles", 0.0)));
+        if (const double v = supportLevel.GetStat("support_multiple_damage_+%_final", 0.0); v != 0.0) {
+            s.damageMorePct = v;
+            s.damageMult = moreMultFromPct(v);
+        }
+        if (const double v = supportLevel.GetStat("support_scattershot_skill_speed_+%_final", 0.0); v != 0.0) {
+            s.skillSpeedMorePct = v;
+            s.skillSpeedMult = moreMultFromPct(v);
+        }
+
+        // 주문 메아리 (Spell Echo)
+        s.echoCascades = static_cast<std::int32_t>(
+            std::llround(supportLevel.GetStat("support_spell_echo_number_of_echo_cascades", 0.0)));
+        s.echoedAreaOfEffectIncPct = supportLevel.GetStat("echoed_spell_area_of_effect_+%", 0.0);
+        if (const double v = supportLevel.GetStat("support_multicast_cast_speed_+%_final", 0.0); v != 0.0) {
+            s.castSpeedMorePct = v;
+            s.castSpeedMult = moreMultFromPct(v);
+        }
+
+        // 봉인 해제 (Unleash)
+        if (supportLevel.GetStat("base_skill_is_sealed_skill", 0.0) > 0.0) {
+            s.isSealedSkill = true;
+        }
+        s.maxSeals = static_cast<std::int32_t>(std::llround(supportLevel.GetStat("base_maximum_seals_for_skill", 0.0)));
+        s.sealGainIntervalPctOfCastTime =
+            supportLevel.GetStat("support_%_of_total_cast_time_as_base_skill_seal_gain_interval", 0.0);
+        s.repeatsPerBrokenSeal = static_cast<std::int32_t>(
+            std::llround(supportLevel.GetStat("skill_rapid_fire_repeats_per_broken_seal", 0.0)));
+        if (const double v = supportLevel.GetStat("support_spell_rapid_fire_repeat_use_damage_+%_final", 0.0); v != 0.0) {
+            s.repeatUseDamageMorePct = v;
+            s.repeatUseDamageMult = moreMultFromPct(v);
+        }
+
+        // 제어된 파괴 (Controlled Destruction)
+        if (supportLevel.GetStat("global_cannot_crit", 0.0) > 0.0) {
+            s.cannotCrit = true;
+        }
+        if (const double v = supportLevel.GetStat("support_controlled_destruction_spell_damage_+%_final", 0.0); v != 0.0) {
+            s.spellHitDamageMorePct = v;
+            s.spellHitDamageMult = moreMultFromPct(v);
+        }
+
+        // 범위 확대 / 집중 효과 (Magnified Area / Concentrated Area)
+        s.areaOfEffectIncPct = supportLevel.GetStat("base_skill_area_of_effect_+%", 0.0);
+        if (const double v = supportLevel.GetStat("support_concentrated_effect_skill_area_of_effect_+%_final", 0.0); v != 0.0) {
+            s.areaOfEffectMorePct = v;
+            s.areaOfEffectMult = moreMultFromPct(v);
+        }
+        double areaDmgMore = 0.0;
+        double areaDmgMult = 1.0;
+        if (const double v = supportLevel.GetStat("support_area_concentrate_area_damage_+%_final", 0.0); v != 0.0) {
+            areaDmgMore += v;
+            areaDmgMult *= (1.0 + v / 100.0);
+        }
+        if (const double v = supportLevel.GetStat("support_increased_area_damage_+%_final", 0.0); v != 0.0) {
+            areaDmgMore += v;
+            areaDmgMult *= (1.0 + v / 100.0);
+        }
+        s.areaDamageMorePct = areaDmgMore;
+        s.areaDamageMult = PobRoundDec(areaDmgMult, 10);
+
+        // 정밀 치명타 (Pinpoint Critical)
+        if (const double v = supportLevel.GetStat("support_pinpoint_critical_strike_chance_+%_final", 0.0); v != 0.0) {
+            s.critChanceMorePct = v;
+            s.critChanceMult = moreMultFromPct(v);
+        }
+        if (const double v = supportLevel.GetStat("support_pinpoint_critical_strike_multiplier_+%_final", 0.0); v != 0.0) {
+            s.critDamageBonusMorePct = v;
+            s.critDamageBonusMult = moreMultFromPct(v);
+        }
+
+        // 원소 관통 (Fire / Cold / Lightning Penetration)
+        s.penetrationPct[static_cast<std::size_t>(DamageType::Fire)] =
+            supportLevel.GetStat("base_reduce_enemy_fire_resistance_%", 0.0);
+        s.penetrationPct[static_cast<std::size_t>(DamageType::Cold)] =
+            supportLevel.GetStat("base_reduce_enemy_cold_resistance_%", 0.0);
+        s.penetrationPct[static_cast<std::size_t>(DamageType::Lightning)] =
+            supportLevel.GetStat("base_reduce_enemy_lightning_resistance_%", 0.0);
+
+        // 시전 속도 (Rapid Casting)
+        s.castSpeedIncPct = supportLevel.GetStat("base_cast_speed_+%", 0.0);
+
+        return s;
+    }
+
     namespace
     {
         // PoE 3.30(PoB 2.68.1 Data/Misc.lua) 기본 충전 보너스:
@@ -508,6 +652,102 @@ namespace SkyrimPoE::Core
                 std::ranges::any_of(def.levels, [](const auto& entry) { return entry.second.spiritCost.value_or(0) > 0; });
         }
 
+        struct MoreMultiplierPair
+        {
+            double exact = 1.0;
+            double pobRounded = 1.0;
+        };
+
+        MoreMultiplierPair ComputeMoreMultiplier(const std::vector<double>& morePcts) noexcept
+        {
+            double exact = 1.0;
+            for (const double pct : morePcts) {
+                exact *= (1.0 + pct / 100.0);
+            }
+            const double cleanExact = PobRoundDec(exact, 10);
+            return { cleanExact, PobRoundDec(cleanExact, 2) };
+        }
+
+        MoreMultiplierPair ComputeAreaMod(double incPct, const std::vector<double>& morePcts) noexcept
+        {
+            const double incMult = std::max(0.0, 1.0 + incPct / 100.0);
+            const auto more = ComputeMoreMultiplier(morePcts);
+            const double exact = PobRoundDec(incMult * more.exact, 10);
+            const double pob = PobRoundDec(PobRoundDec(incMult * more.pobRounded, 10), 2);
+            return { exact, pob };
+        }
+
+        MoreMultiplierPair ComputeSpeedMod(double incPct, const std::vector<double>& morePcts) noexcept
+        {
+            const double incMult = std::max(0.1, 1.0 + incPct / 100.0);
+            const auto more = ComputeMoreMultiplier(morePcts);
+            const double exact = std::max(0.1, PobRoundDec(incMult * more.exact, 10));
+            const double pob = std::max(0.1, PobRoundDec(PobRoundDec(incMult * more.pobRounded, 10), 2));
+            return { exact, pob };
+        }
+
+        double GetMapStat(
+            const std::unordered_map<std::string, double>& stats,
+            const std::string& key,
+            double fallback = 0.0) noexcept
+        {
+            const auto it = stats.find(key);
+            return it == stats.end() ? fallback : it->second;
+        }
+
+        bool HasMapStat(const std::unordered_map<std::string, double>& stats, const std::string& key) noexcept
+        {
+            return stats.contains(key);
+        }
+
+        void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept
+        {
+            if (noElemental) {
+                damage.randomElementExtra = {};
+                damage.targetAilmentExtra = {};
+                damage.byType[static_cast<std::size_t>(DamageType::Fire)] = {};
+                damage.byType[static_cast<std::size_t>(DamageType::Cold)] = {};
+                damage.byType[static_cast<std::size_t>(DamageType::Lightning)] = {};
+            }
+            if (noChaos) {
+                damage.byType[static_cast<std::size_t>(DamageType::Chaos)] = {};
+            }
+        }
+
+        void RoundDamagePacketPob(DamagePacket& damage) noexcept
+        {
+            for (auto& r : damage.byType) {
+                r.min = PobRound(r.min);
+                r.max = PobRound(r.max);
+            }
+            for (auto& r : damage.randomElementExtra) {
+                r.min = PobRound(r.min);
+                r.max = PobRound(r.max);
+            }
+            for (auto& r : damage.targetAilmentExtra) {
+                r.min = PobRound(r.min);
+                r.max = PobRound(r.max);
+            }
+        }
+
+        DamagePacket ScaleDamagePacketUniform(const DamagePacket& src, double mult) noexcept
+        {
+            DamagePacket out = src;
+            for (auto& r : out.byType) {
+                r.min *= mult;
+                r.max *= mult;
+            }
+            for (auto& r : out.randomElementExtra) {
+                r.min *= mult;
+                r.max *= mult;
+            }
+            for (auto& r : out.targetAilmentExtra) {
+                r.min *= mult;
+                r.max *= mult;
+            }
+            return out;
+        }
+
         ComputedSkillStats ComputeSingleSkill(
             const GemInstance& gemInst,
             const DataPack& pack,
@@ -568,6 +808,7 @@ namespace SkyrimPoE::Core
             if (!snap.chaosInoculation && p.painAttunement && l2.lowLife) {
                 moreSpellDmgMult *= 1.30;
             }
+            const double baseSpellNonSupportMore = moreSpellDmgMult;
             double moreAllDmgMult = 1.0 + (clampedFrenzy * kFrenzySpeedAndMore) / 100.0;
             double moreAtkSpeedMult = 1.0;
             double moreCastSpeedMult = 1.0;
@@ -586,75 +827,224 @@ namespace SkyrimPoE::Core
             bool alwaysPierce = lv->GetStat("always_pierce", 0.0) > 0.0;
             std::int32_t repeatCount = 0;
 
+            // 세대 1(PoE2) 보조 누적 상태(l1.gemGeneration != 0 전용)
+            std::int32_t gen1SupportAddProj = 0;
+            std::int32_t gen1SupportAddChains = 0;
+            double gen1SupportPierceChancePct = 0.0;
+            std::int32_t gen1SupportFlatPierce = 0;
+            double gen1SupportCastSpeedIncPct = 0.0;
+            std::int32_t gen1EchoCascades = 0;
+            double gen1EchoedAreaOfEffectIncPct = 0.0;
+            bool gen1IsSealedSkill = false;
+            std::int32_t gen1MaxSeals = 0;
+            double gen1SealGainIntervalPctOfCastTime = 0.0;
+            std::int32_t gen1RepeatsPerBrokenSeal = 0;
+            bool gen1CannotCrit = false;
+            double gen1ForkDmgMorePctSum = 0.0;
+            double gen1PiercedDmgMorePctSum = 0.0;
+            double gen1RepeatDmgMorePctSum = 0.0;
+            std::vector<double> gen1UnconditionalDmgMorePcts;
+            std::vector<double> gen1SpellHitDmgMorePcts;
+            std::vector<double> gen1AreaDmgMorePcts;
+            std::vector<double> gen1AreaMorePcts;
+            std::vector<double> gen1CastSpeedMorePcts;
+            std::vector<double> gen1SkillSpeedMorePcts;
+            std::vector<double> gen1CritChanceMorePcts;
+            std::vector<double> gen1CritBonusMorePcts;
+            std::vector<double> gen1ForkDmgMorePcts;
+            std::vector<double> gen1PiercedDmgMorePcts;
+            std::vector<double> gen1RepeatDmgMorePcts;
+
             // 보조 젬 적용(호환되는 보조 젬만 반영, 6.1)
             for (const auto& entry : collectedSupports.applied) {
                 const auto* supLv = entry.level;
-                if (l1.gemGeneration != 0) {
+                if (l1.gemGeneration == 0) {
+                    if (supLv->manaMultiplier != 0.0) {
+                        manaMult *= (1.0 + supLv->manaMultiplier / 100.0);
+                    }
+
+                    // 치명타 확률 증가: additional_base_critical_strike_chance(100분의 1%) + critical_strike_chance_+%
+                    addBaseCritPct += supLv->GetStat("additional_base_critical_strike_chance", 0.0) / 100.0;
+                    incCritPct += supLv->GetStat("critical_strike_chance_+%", 0.0);
+
+                    // 근접 물리 피해
+                    if (const double v = supLv->GetStat("support_melee_physical_damage_+%_final", 0.0); v != 0.0) {
+                        morePhysMult *= (1.0 + v / 100.0);
+                    }
+                    if (const double v = supLv->GetStat("support_melee_physical_damage_attack_speed_+%_final", 0.0); v != 0.0) {
+                        moreAtkSpeedMult *= (1.0 + v / 100.0);
+                    }
+
+                    // 포악함
+                    if (const double v = supLv->GetStat("support_brutality_physical_damage_+%_final", 0.0); v != 0.0) {
+                        morePhysMult *= (1.0 + v / 100.0);
+                    }
+                    if (supLv->GetStat("deal_no_elemental_damage", 0.0) > 0.0) {
+                        noElemental = true;
+                    }
+                    if (supLv->GetStat("base_deal_no_chaos_damage", 0.0) > 0.0) {
+                        noChaos = true;
+                    }
+
+                    // 효과 범위 증가 / 집중 효과
+                    incAreaPct += supLv->GetStat("base_skill_area_of_effect_+%", 0.0);
+                    if (const double v = supLv->GetStat("support_concentrated_effect_skill_area_of_effect_+%_final", 0.0); v != 0.0) {
+                        moreAreaMult *= (1.0 + v / 100.0);
+                    }
+                    if (const double v = supLv->GetStat("support_area_concentrate_area_damage_+%_final", 0.0); v != 0.0) {
+                        moreAreaDmgMult *= (1.0 + v / 100.0);
+                    }
+
+                    // 5단계 보조 젬: 상위 다중 투사체 / 연쇄 / 분기 / 관통 / 주문 메아리
+                    projCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("number_of_additional_projectiles", 0.0)));
+                    if (const double v = supLv->GetStat("support_multiple_projectile_damage_+%_final", 0.0); v != 0.0) {
+                        moreProjDmgMult *= (1.0 + v / 100.0);
+                    }
+                    chainCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("number_of_chains", 0.0)));
+                    if (const double v = supLv->GetStat("support_chain_hit_damage_+%_final", 0.0); v != 0.0) {
+                        moreHitDmgMult *= (1.0 + v / 100.0);
+                    }
+                    if (supLv->GetStat("projectiles_fork", 0.0) > 0.0) {
+                        forkEnabled = true;
+                    }
+                    if (const double v = supLv->GetStat("support_fork_projectile_damage_+%_final", 0.0); v != 0.0) {
+                        moreProjDmgMult *= (1.0 + v / 100.0);
+                    }
+                    pierceCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("projectile_base_number_of_targets_to_pierce", 0.0)));
+                    if (const double v = supLv->GetStat("support_pierce_projectile_damage_+%_final", 0.0); v != 0.0) {
+                        moreProjDmgMult *= (1.0 + v / 100.0);
+                    }
+                    repeatCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("base_spell_repeat_count", 0.0)));
+                    if (const double v = supLv->GetStat("support_multicast_cast_speed_+%_final", 0.0); v != 0.0) {
+                        moreCastSpeedMult *= (1.0 + v / 100.0);
+                    }
+                    if (const double v = supLv->GetStat("support_echo_damage_+%_final", 0.0); v != 0.0) {
+                        moreSpellDmgMult *= (1.0 + v / 100.0);
+                    }
+                } else {
                     if (supLv->costMultiplier > 0.0 && std::isfinite(supLv->costMultiplier)) {
                         manaMult *= supLv->costMultiplier;
                     }
-                } else if (supLv->manaMultiplier != 0.0) {
-                    manaMult *= (1.0 + supLv->manaMultiplier / 100.0);
-                }
 
-                // 치명타 확률 증가: additional_base_critical_strike_chance(100분의 1%) + critical_strike_chance_+%
-                addBaseCritPct += supLv->GetStat("additional_base_critical_strike_chance", 0.0) / 100.0;
-                incCritPct += supLv->GetStat("critical_strike_chance_+%", 0.0);
+                    // 공용 치명타·근접·포악함 키
+                    addBaseCritPct += supLv->GetStat("additional_base_critical_strike_chance", 0.0) / 100.0;
+                    incCritPct += supLv->GetStat("critical_strike_chance_+%", 0.0);
+                    if (const double v = supLv->GetStat("support_melee_physical_damage_+%_final", 0.0); v != 0.0) {
+                        morePhysMult *= (1.0 + v / 100.0);
+                    }
+                    if (const double v = supLv->GetStat("support_melee_physical_damage_attack_speed_+%_final", 0.0); v != 0.0) {
+                        moreAtkSpeedMult *= (1.0 + v / 100.0);
+                    }
+                    if (const double v = supLv->GetStat("support_brutality_physical_damage_+%_final", 0.0); v != 0.0) {
+                        morePhysMult *= (1.0 + v / 100.0);
+                    }
+                    if (supLv->GetStat("deal_no_elemental_damage", 0.0) > 0.0) {
+                        noElemental = true;
+                    }
+                    if (supLv->GetStat("base_deal_no_chaos_damage", 0.0) > 0.0) {
+                        noChaos = true;
+                    }
 
-                // 근접 물리 피해
-                if (const double v = supLv->GetStat("support_melee_physical_damage_+%_final", 0.0); v != 0.0) {
-                    morePhysMult *= (1.0 + v / 100.0);
+                    // 세대 1(PoE2) 주문 보조 14종 키
+                    const auto s = SummarizeGen1SupportEffect(*supLv);
+                    if (s.projectilesFork) {
+                        forkEnabled = true;
+                    }
+                    if (s.forkedProjectileDamageMorePct != 0.0) {
+                        gen1ForkDmgMorePcts.push_back(s.forkedProjectileDamageMorePct);
+                        gen1ForkDmgMorePctSum += s.forkedProjectileDamageMorePct;
+                    }
+                    gen1SupportAddChains += s.additionalChains;
+                    if (s.hitDamageMorePct != 0.0) {
+                        gen1UnconditionalDmgMorePcts.push_back(s.hitDamageMorePct);
+                    }
+                    gen1SupportPierceChancePct += s.pierceChancePct;
+                    gen1SupportFlatPierce += static_cast<std::int32_t>(
+                        std::llround(supLv->GetStat("projectile_base_number_of_targets_to_pierce", 0.0)));
+                    if (s.piercedEnemyDamageMorePct != 0.0) {
+                        gen1PiercedDmgMorePcts.push_back(s.piercedEnemyDamageMorePct);
+                        gen1PiercedDmgMorePctSum += s.piercedEnemyDamageMorePct;
+                    }
+                    gen1SupportAddProj += s.additionalProjectiles;
+                    if (s.damageMorePct != 0.0) {
+                        gen1UnconditionalDmgMorePcts.push_back(s.damageMorePct);
+                    }
+                    if (s.skillSpeedMorePct != 0.0) {
+                        gen1SkillSpeedMorePcts.push_back(s.skillSpeedMorePct);
+                        moreAtkSpeedMult *= (1.0 + s.skillSpeedMorePct / 100.0);
+                    }
+                    gen1EchoCascades += s.echoCascades;
+                    gen1EchoedAreaOfEffectIncPct += s.echoedAreaOfEffectIncPct;
+                    if (s.castSpeedMorePct != 0.0) {
+                        gen1CastSpeedMorePcts.push_back(s.castSpeedMorePct);
+                    }
+                    if (s.isSealedSkill) {
+                        gen1IsSealedSkill = true;
+                    }
+                    gen1MaxSeals += s.maxSeals;
+                    gen1SealGainIntervalPctOfCastTime += s.sealGainIntervalPctOfCastTime;
+                    gen1RepeatsPerBrokenSeal += s.repeatsPerBrokenSeal;
+                    if (s.repeatUseDamageMorePct != 0.0) {
+                        gen1RepeatDmgMorePcts.push_back(s.repeatUseDamageMorePct);
+                        gen1RepeatDmgMorePctSum += s.repeatUseDamageMorePct;
+                    }
+                    if (s.cannotCrit) {
+                        gen1CannotCrit = true;
+                    }
+                    if (s.spellHitDamageMorePct != 0.0) {
+                        gen1SpellHitDmgMorePcts.push_back(s.spellHitDamageMorePct);
+                    }
+                    incAreaPct += s.areaOfEffectIncPct;
+                    if (s.areaOfEffectMorePct != 0.0) {
+                        gen1AreaMorePcts.push_back(s.areaOfEffectMorePct);
+                    }
+                    if (const double v = supLv->GetStat("support_area_concentrate_area_damage_+%_final", 0.0); v != 0.0) {
+                        gen1AreaDmgMorePcts.push_back(v);
+                    }
+                    if (const double v = supLv->GetStat("support_increased_area_damage_+%_final", 0.0); v != 0.0) {
+                        gen1AreaDmgMorePcts.push_back(v);
+                    }
+                    if (s.critChanceMorePct != 0.0) {
+                        gen1CritChanceMorePcts.push_back(s.critChanceMorePct);
+                    }
+                    if (s.critDamageBonusMorePct != 0.0) {
+                        gen1CritBonusMorePcts.push_back(s.critDamageBonusMorePct);
+                    }
+                    for (std::size_t dt = 0; dt < out.penetrationPct.size(); ++dt) {
+                        out.penetrationPct[dt] += s.penetrationPct[dt];
+                    }
+                    gen1SupportCastSpeedIncPct += s.castSpeedIncPct;
                 }
-                if (const double v = supLv->GetStat("support_melee_physical_damage_attack_speed_+%_final", 0.0); v != 0.0) {
-                    moreAtkSpeedMult *= (1.0 + v / 100.0);
-                }
+            }
 
-                // 포악함
-                if (const double v = supLv->GetStat("support_brutality_physical_damage_+%_final", 0.0); v != 0.0) {
-                    morePhysMult *= (1.0 + v / 100.0);
-                }
-                if (supLv->GetStat("deal_no_elemental_damage", 0.0) > 0.0) {
-                    noElemental = true;
-                }
-                if (supLv->GetStat("base_deal_no_chaos_damage", 0.0) > 0.0) {
-                    noChaos = true;
-                }
-
-                // 효과 범위 증가 / 집중 효과
-                incAreaPct += supLv->GetStat("base_skill_area_of_effect_+%", 0.0);
-                if (const double v = supLv->GetStat("support_concentrated_effect_skill_area_of_effect_+%_final", 0.0); v != 0.0) {
-                    moreAreaMult *= (1.0 + v / 100.0);
-                }
-                if (const double v = supLv->GetStat("support_area_concentrate_area_damage_+%_final", 0.0); v != 0.0) {
-                    moreAreaDmgMult *= (1.0 + v / 100.0);
-                }
-
-                // 5단계 보조 젬: 상위 다중 투사체 / 연쇄 / 분기 / 관통 / 주문 메아리
-                projCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("number_of_additional_projectiles", 0.0)));
-                if (const double v = supLv->GetStat("support_multiple_projectile_damage_+%_final", 0.0); v != 0.0) {
-                    moreProjDmgMult *= (1.0 + v / 100.0);
-                }
-                chainCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("number_of_chains", 0.0)));
-                if (const double v = supLv->GetStat("support_chain_hit_damage_+%_final", 0.0); v != 0.0) {
-                    moreHitDmgMult *= (1.0 + v / 100.0);
-                }
-                if (supLv->GetStat("projectiles_fork", 0.0) > 0.0) {
-                    forkEnabled = true;
-                }
-                if (const double v = supLv->GetStat("support_fork_projectile_damage_+%_final", 0.0); v != 0.0) {
-                    moreProjDmgMult *= (1.0 + v / 100.0);
-                }
-                pierceCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("projectile_base_number_of_targets_to_pierce", 0.0)));
-                if (const double v = supLv->GetStat("support_pierce_projectile_damage_+%_final", 0.0); v != 0.0) {
-                    moreProjDmgMult *= (1.0 + v / 100.0);
-                }
-                repeatCount += static_cast<std::int32_t>(std::llround(supLv->GetStat("base_spell_repeat_count", 0.0)));
-                if (const double v = supLv->GetStat("support_multicast_cast_speed_+%_final", 0.0); v != 0.0) {
-                    moreCastSpeedMult *= (1.0 + v / 100.0);
-                }
-                if (const double v = supLv->GetStat("support_echo_damage_+%_final", 0.0); v != 0.0) {
-                    moreSpellDmgMult *= (1.0 + v / 100.0);
-                }
+            if (l1.gemGeneration != 0) {
+                moreHitDmgMult *= ComputeMoreMultiplier(gen1UnconditionalDmgMorePcts).exact;
+                moreAreaDmgMult *= ComputeMoreMultiplier(gen1AreaDmgMorePcts).exact;
+                moreSpellDmgMult *= ComputeMoreMultiplier(gen1SpellHitDmgMorePcts).exact;
+                projCount += gen1SupportAddProj;
+                chainCount += gen1SupportAddChains;
+                pierceCount += gen1SupportFlatPierce +
+                    static_cast<std::int32_t>(std::llround(gen1SupportPierceChancePct / 100.0));
+                out.cannotCrit = gen1CannotCrit;
+                out.critChanceMoreMult = ComputeMoreMultiplier(gen1CritChanceMorePcts).pobRounded;
+                out.critDamageBonusMoreMult = ComputeMoreMultiplier(gen1CritBonusMorePcts).pobRounded;
+                out.baseCritDamageBonusPct = ActiveRuleValues().critical.playerBonusPercent;
+                out.forkCountMax = forkEnabled ? 1 : 0;
+                out.forkedProjectileDamageMorePct = gen1ForkDmgMorePctSum;
+                out.forkedProjectileDamageMult = ComputeMoreMultiplier(gen1ForkDmgMorePcts).pobRounded;
+                out.supportPierceChancePct = gen1SupportPierceChancePct;
+                out.piercedEnemyDamageMorePct = gen1PiercedDmgMorePctSum;
+                out.piercedEnemyDamageMult = ComputeMoreMultiplier(gen1PiercedDmgMorePcts).pobRounded;
+                out.echoCascades = static_cast<std::uint8_t>(std::clamp<std::int32_t>(gen1EchoCascades, 0, 16));
+                out.totalRepeats = static_cast<std::uint8_t>(1 + out.echoCascades);
+                out.echoedAreaOfEffectIncPct = gen1EchoedAreaOfEffectIncPct;
+                out.isSealedSkill = gen1IsSealedSkill;
+                out.maxSeals = static_cast<std::uint8_t>(std::clamp<std::int32_t>(gen1MaxSeals, 0, 16));
+                out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp<std::int32_t>(gen1RepeatsPerBrokenSeal, 0, 16));
+                out.sealGainIntervalPctOfCastTime = gen1SealGainIntervalPctOfCastTime;
+                out.repeatUseDamageMorePct = gen1RepeatDmgMorePctSum;
+                out.repeatUseDamageMult = ComputeMoreMultiplier(gen1RepeatDmgMorePcts).pobRounded;
+                out.baseCastTimeSec = def->castTime;
             }
 
             const bool isArea = def->skillTypes.contains("Area") || extraSkillTypes.contains("Area");
@@ -912,12 +1302,39 @@ namespace SkyrimPoE::Core
                     lv->GetStat("spell_maximum_base_chaos_damage", 0.0) + gear.addedSpellChaosMax * lv->damageEffectiveness,
                     0.0, 1.0, p.incChaosDamagePct + gear.incChaosDamagePct);
 
-                out.castSpeedMult = std::max(0.1,
-                    (1.0 + (p.incCastSpeedPct + gear.incCastSpeedPct + aura.incCastSpeedPct +
-                            clampedFrenzy * kFrenzySpeedAndMore + channelSpeedInc + elementalSkillSpeed +
-                            (isColdSkill ? p.coldCastSpeedIncPct : 0.0) +
-                            (l2.fullLife ? p.fullLifeCastSpeedIncPct : 0.0) +
-                            (lowLife ? p.lowLifeCastSpeedIncPct : 0.0)) / 100.0) * moreCastSpeedMult * moreSkillSpeed);
+                if (l1.gemGeneration != 0) {
+                    const double totalCastSpeedIncPct =
+                        p.incCastSpeedPct + gear.incCastSpeedPct + aura.incCastSpeedPct +
+                        gen1SupportCastSpeedIncPct + clampedFrenzy * kFrenzySpeedAndMore +
+                        channelSpeedInc + elementalSkillSpeed +
+                        (isColdSkill ? p.coldCastSpeedIncPct : 0.0) +
+                        (l2.fullLife ? p.fullLifeCastSpeedIncPct : 0.0) +
+                        (lowLife ? p.lowLifeCastSpeedIncPct : 0.0);
+                    std::vector<double> allCastSpeedMorePcts = gen1CastSpeedMorePcts;
+                    allCastSpeedMorePcts.insert(
+                        allCastSpeedMorePcts.end(), gen1SkillSpeedMorePcts.begin(), gen1SkillSpeedMorePcts.end());
+                    if (danceWithDeath && p.moreOneHandEmptyOffHandSpeedPct != 0.0) {
+                        allCastSpeedMorePcts.push_back(p.moreOneHandEmptyOffHandSpeedPct);
+                    }
+                    const auto speedPair = ComputeSpeedMod(totalCastSpeedIncPct, allCastSpeedMorePcts);
+                    out.castSpeedMult = speedPair.pobRounded;
+                    out.exactCastSpeedMult = speedPair.exact;
+                    out.castTimeSec = def->castTime > 0.0 ? (def->castTime / out.castSpeedMult) : 0.0;
+                    out.exactCastTimeSec = def->castTime > 0.0 ? (def->castTime / out.exactCastSpeedMult) : 0.0;
+                    if (out.isSealedSkill) {
+                        // PoB CalcOffence.lua:1142 SealCooldown = grantedEffect.castTime(기본 시전 시간) × SealGainFrequency BASE / 100.
+                        // 시전 속도는 봉인 간격에 들어가지 않는다(SealGainFrequency의 INC·MORE는 지금 보조 14종에 없음).
+                        out.sealGainIntervalSec = out.baseCastTimeSec * out.sealGainIntervalPctOfCastTime / 100.0;
+                        out.timeToMaxSealsSec = out.sealGainIntervalSec * static_cast<double>(out.maxSeals);
+                    }
+                } else {
+                    out.castSpeedMult = std::max(0.1,
+                        (1.0 + (p.incCastSpeedPct + gear.incCastSpeedPct + aura.incCastSpeedPct +
+                                clampedFrenzy * kFrenzySpeedAndMore + channelSpeedInc + elementalSkillSpeed +
+                                (isColdSkill ? p.coldCastSpeedIncPct : 0.0) +
+                                (l2.fullLife ? p.fullLifeCastSpeedIncPct : 0.0) +
+                                (lowLife ? p.lowLifeCastSpeedIncPct : 0.0)) / 100.0) * moreCastSpeedMult * moreSkillSpeed);
+                }
                 incCritPct += p.incSpellCritChancePct + gear.incSpellCritChancePct;
                 out.baseCritChancePct = snap.resoluteTechnique ? 0.0 : (lv->critChance + addBaseCritPct);
                 const bool isElemSpell = def->skillTypes.contains("Fire") || def->skillTypes.contains("Cold") || def->skillTypes.contains("Lightning");
@@ -948,8 +1365,9 @@ namespace SkyrimPoE::Core
                     (isAttack ? p.attackCritBonusIncPct + weaponPassives.critBonusIncPct : p.spellCritBonusIncPct);
                 const double lifeFactor = l2.fullLife ? p.fullLifeCritBonusMult :
                     (!snap.chaosInoculation && l2.lowLife ? p.lowLifeCritBonusMult : 1.0);
+                const double critBonusMore = (l1.gemGeneration != 0) ? out.critDamageBonusMoreMult : 1.0;
                 out.critMultiplierPct = 100.0 + (out.critMultiplierPct - 100.0) *
-                    std::max(0.0, 1.0 + critInc / 100.0) * lifeFactor;
+                    std::max(0.0, 1.0 + critInc / 100.0) * lifeFactor * critBonusMore;
                 if (usePoe2Damage) {
                     ConvertPassiveHitDamage(out.baseHitDamage, p, isFireSpell, extraDamage, typeIncreasedPct,
                         typeMoreMultipliers, isAttack, &out.targetAilmentHitDamage);
@@ -963,16 +1381,7 @@ namespace SkyrimPoE::Core
             }
 
             for (auto* damage : { &out.baseHitDamage, &out.targetAilmentHitDamage.basis }) {
-                if (noElemental) {
-                    damage->randomElementExtra = {};
-                    damage->targetAilmentExtra = {};
-                    damage->byType[static_cast<std::size_t>(DamageType::Fire)] = {};
-                    damage->byType[static_cast<std::size_t>(DamageType::Cold)] = {};
-                    damage->byType[static_cast<std::size_t>(DamageType::Lightning)] = {};
-                }
-                if (noChaos) {
-                    damage->byType[static_cast<std::size_t>(DamageType::Chaos)] = {};
-                }
+                FilterDamagePacket(*damage, noElemental, noChaos);
             }
 
             out.dealNoElemental = noElemental;
@@ -1001,8 +1410,239 @@ namespace SkyrimPoE::Core
             out.igniteChancePct = lv->GetStat("base_chance_to_ignite_%", 0.0);
             out.arcRemainingChainMorePct = lv->GetStat("arc_damage_+%_final_for_each_remaining_chain", 0.0);
 
-            const double totalAreaFactor = std::max(0.05, (1.0 + incAreaPct / 100.0) * moreAreaMult);
-            out.areaMult = std::sqrt(totalAreaFactor);
+            if (l1.gemGeneration != 0) {
+                const auto aoePair = ComputeAreaMod(incAreaPct, gen1AreaMorePcts);
+                out.areaOfEffectMod = std::max(0.05, aoePair.pobRounded);
+                out.exactAreaOfEffectMod = std::max(0.05, aoePair.exact);
+                out.areaMult = std::sqrt(out.areaOfEffectMod);
+                out.spellRepeatCount = static_cast<std::uint8_t>(
+                    std::clamp<std::int32_t>(repeatCount + gen1EchoCascades, 0, 4));
+                if (isProj) {
+                    out.projectilePierceChancePct += gen1SupportPierceChancePct;
+                }
+
+                if (isSpell && !def->statSets.empty()) {
+                    const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
+                    const double spellAreaDmgIncAll = p.incAreaDamagePct + gear.incAreaDamagePct + p.spellAreaDamageIncPct;
+                    const double spellProjDmgIncAll = gear.incProjectileDamagePct + p.projectileDamageIncPct;
+                    const double spellPhysOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct + aura.incPhysicalDamagePct;
+                    const double spellFireInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incFireDamagePct + gear.incFireDamagePct;
+                    const double spellColdInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incColdDamagePct + gear.incColdDamagePct;
+                    const double spellLightInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incLightningDamagePct + gear.incLightningDamagePct;
+                    const double spellChaosInc = p.incChaosDamagePct + gear.incChaosDamagePct;
+                    const std::int32_t passiveAddProj = static_cast<std::int32_t>(std::clamp(p.additionalProjectiles, 0.0, 15.0));
+                    const std::int32_t supportPierceCount = gen1SupportFlatPierce +
+                        static_cast<std::int32_t>(std::llround(gen1SupportPierceChancePct / 100.0));
+
+                    for (const auto& ss : def->statSets) {
+                        if (IsInfusionStatSetCondition(ss.condition)) {
+                            continue;
+                        }
+                        const auto effStats = ss.BuildEffectiveStats(gemInst.level);
+                        const auto* ssLv = ss.GetLevel(gemInst.level);
+
+                        SkillDamageSource src;
+                        src.statSetIndex = ss.index;
+                        src.role = ClassifyStatSetRole(ss.index, ss.condition);
+                        src.label = ss.label;
+                        src.condition = ss.condition;
+                        // 스킬 기본 치명타(위의 out.baseCritChancePct)와 같은 규칙: Resolute Technique이면 0,
+                        // 아니면 statSet 원천 치명타 + 추가 기본 치명타(패시브·보조).
+                        src.baseCritChancePct = snap.resoluteTechnique ? 0.0
+                            : ((ssLv && ssLv->critChance.has_value()) ? *ssLv->critChance : lv->critChance) + addBaseCritPct;
+                        src.baseCastTimeSec = out.baseCastTimeSec;
+                        src.castTimeSec = out.castTimeSec;
+
+                        src.isProjectile = HasMapStat(effStats, "base_is_projectile") || ss.baseFlags.contains("projectile");
+                        src.numberOfProjectilesCannotBeModified =
+                            GetMapStat(effStats, "number_of_projectiles_cannot_be_modified", 0.0) > 0.0;
+                        if (src.isProjectile) {
+                            const std::int32_t baseProj = HasMapStat(effStats, "base_number_of_projectiles")
+                                ? static_cast<std::int32_t>(std::llround(GetMapStat(effStats, "base_number_of_projectiles", 1.0)))
+                                : 1;
+                            if (src.numberOfProjectilesCannotBeModified) {
+                                src.projectileCount = static_cast<std::uint8_t>(std::clamp<std::int32_t>(baseProj, 1, 255));
+                            } else {
+                                src.projectileCount = static_cast<std::uint8_t>(
+                                    std::clamp<std::int32_t>(baseProj + gen1SupportAddProj + passiveAddProj, 1, 255));
+                            }
+                        }
+
+                        const std::int32_t baseChains = static_cast<std::int32_t>(
+                            std::llround(GetMapStat(effStats, "number_of_chains", 0.0)));
+                        src.chainCount = static_cast<std::uint8_t>(
+                            std::clamp<std::int32_t>(baseChains + gen1SupportAddChains, 0, 255));
+
+                        src.alwaysPierce = GetMapStat(effStats, "always_pierce", 0.0) > 0.0;
+                        if (src.alwaysPierce) {
+                            src.pierceCount = 100;
+                        } else {
+                            const std::int32_t basePierce = static_cast<std::int32_t>(
+                                std::llround(GetMapStat(effStats, "projectile_base_number_of_targets_to_pierce", 0.0)));
+                            src.pierceCount = static_cast<std::uint8_t>(
+                                std::clamp<std::int32_t>(basePierce + supportPierceCount, 0, 100));
+                        }
+
+                        // 결정 289: 범위 피해 여부 = statSet baseFlags.area 또는 is_area_damage
+                        // (PoB CalcActiveSkill.lua:584-585가 skillFlags.area면 그 statSet에 ModFlag.Area를 검).
+                        src.isAreaDamage = ss.baseFlags.contains("area") || GetMapStat(effStats, "is_area_damage", 0.0) > 0.0;
+                        src.baseRadiusPoe = GetMapStat(effStats, "active_skill_base_area_of_effect_radius", 0.0);
+                        src.baseRadiusSkyrim = src.baseRadiusPoe * kPoe2ToSkyrimDistanceScale;
+                        src.areaOfEffectMod = out.areaOfEffectMod;
+                        src.exactAreaOfEffectMod = out.exactAreaOfEffectMod;
+                        if (src.baseRadiusPoe > 0.0) {
+                            src.radiusPoe = PobCalcRadius(src.baseRadiusPoe, src.areaOfEffectMod);
+                            src.radiusSkyrim = src.radiusPoe * kPoe2ToSkyrimDistanceScale;
+                            if (gen1EchoedAreaOfEffectIncPct != 0.0) {
+                                const auto echoAoePair = ComputeAreaMod(incAreaPct + gen1EchoedAreaOfEffectIncPct, gen1AreaMorePcts);
+                                src.echoedAreaOfEffectMod = std::max(0.05, echoAoePair.pobRounded);
+                                src.echoedRadiusPoe = PobCalcRadius(src.baseRadiusPoe, src.echoedAreaOfEffectMod);
+                                src.echoedRadiusSkyrim = src.echoedRadiusPoe * kPoe2ToSkyrimDistanceScale;
+                            } else {
+                                src.echoedAreaOfEffectMod = src.areaOfEffectMod;
+                                src.echoedRadiusPoe = src.radiusPoe;
+                                src.echoedRadiusSkyrim = src.radiusSkyrim;
+                            }
+                        }
+
+                        src.maxRangePoe = GetMapStat(effStats, "projectile_maximum_range_override", 0.0);
+                        src.maxRangeSkyrim = src.maxRangePoe * kPoe2ToSkyrimDistanceScale;
+                        // PoB CalcOffence.lua:365-372 calcSkillDuration: 기본 지속 × calcLib.mod(Duration, PrimaryDuration ...)
+                        // (INC 합 × MORE, 하한 0). 지금 지속에 들어오는 수정치는 패시브의 스킬 효과 지속 증가(주 경로의
+                        // Molten Shell 지속과 같은 skillDurationIncPct)뿐이다. 1848-1857행의 서버 틱 올림(표시용 Duration)은 넣지 않는다.
+                        src.durationMs = static_cast<std::uint32_t>(std::max<std::int64_t>(
+                            0, std::llround(GetMapStat(effStats, "base_skill_effect_duration", 0.0) *
+                                std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0))));
+                        src.hitFrequencyMs = static_cast<std::uint32_t>(std::max<std::int64_t>(
+                            0, std::llround(GetMapStat(effStats, "ball_lightning_base_hit_frequency_ms", 0.0))));
+
+                        src.chillEffectMorePct = GetMapStat(effStats, "active_skill_chill_effect_+%_final", 0.0);
+                        src.freezeBuildupMorePct = GetMapStat(effStats, "active_skill_hit_damage_freeze_multiplier_+%_final", 0.0);
+                        src.shockChanceMorePct = GetMapStat(effStats, "active_skill_shock_chance_+%_final", 0.0);
+                        src.shockEffectIncPct = GetMapStat(effStats, "shock_effect_+%", 0.0);
+
+                        src.globalKnockback = GetMapStat(effStats, "global_knockback", 0.0) > 0.0;
+                        src.knockbackMorePctAtMinDist = GetMapStat(effStats, "generic_knockback_+%_final_at_min_distance", 0.0);
+                        src.knockbackMorePctAtMaxDist = GetMapStat(effStats, "generic_knockback_+%_final_at_max_distance", 0.0);
+                        src.knockbackDistanceLimitPoe = GetMapStat(effStats, "generic_knockback_distance_limit", 0.0);
+                        src.knockbackDistanceLimitSkyrim = src.knockbackDistanceLimitPoe * kPoe2ToSkyrimDistanceScale;
+
+                        src.mortarMinDistancePoe = GetMapStat(effStats, "skill_mortar_minimum_projectile_distance", 0.0);
+                        src.mortarMinDistanceSkyrim = src.mortarMinDistancePoe * kPoe2ToSkyrimDistanceScale;
+                        src.mortarMaxDistancePoe = GetMapStat(effStats, "skill_mortar_maximum_projectile_distance", 0.0);
+                        src.mortarMaxDistanceSkyrim = src.mortarMaxDistancePoe * kPoe2ToSkyrimDistanceScale;
+
+                        src.neverFreezeOrChill = GetMapStat(effStats, "never_freeze_or_chill", 0.0) > 0.0;
+                        src.randomProjectileDirection = GetMapStat(effStats, "random_projectile_direction", 0.0) > 0.0;
+
+                        std::vector<double> srcDmgMorePcts = gen1UnconditionalDmgMorePcts;
+                        srcDmgMorePcts.insert(
+                            srcDmgMorePcts.end(), gen1SpellHitDmgMorePcts.begin(), gen1SpellHitDmgMorePcts.end());
+                        if (src.isAreaDamage) {
+                            srcDmgMorePcts.insert(
+                                srcDmgMorePcts.end(), gen1AreaDmgMorePcts.begin(), gen1AreaDmgMorePcts.end());
+                        }
+                        const auto srcMorePair = ComputeMoreMultiplier(srcDmgMorePcts);
+                        src.damageMoreMult = srcMorePair.pobRounded;
+                        src.exactDamageMoreMult = srcMorePair.exact;
+
+                        const double srcCommonSpellInc = p.incGlobalDamagePct + gear.incGenericDamagePct - lowLifeDmgPenalty +
+                            p.incSpellDamagePct + gear.incSpellDamagePct +
+                            (src.isAreaDamage ? spellAreaDmgIncAll : 0.0) +
+                            (src.isProjectile ? spellProjDmgIncAll : 0.0) + channelInc +
+                            (isTriggered ? p.triggeredSpellDamageIncPct : 0.0) +
+                            (meleeWeapon ? p.meleeWeaponSpellDamageIncPct : 0.0) +
+                            (out.poeLifeCost > 0.0 ? p.lifeCostSpellDamageIncPct : 0.0);
+
+                        src.baseDamage.byType[static_cast<std::size_t>(DamageType::Physical)] = {
+                            GetMapStat(effStats, "spell_minimum_base_physical_damage", 0.0),
+                            GetMapStat(effStats, "spell_maximum_base_physical_damage", 0.0)
+                        };
+                        src.baseDamage.byType[static_cast<std::size_t>(DamageType::Fire)] = {
+                            GetMapStat(effStats, "spell_minimum_base_fire_damage", 0.0),
+                            GetMapStat(effStats, "spell_maximum_base_fire_damage", 0.0)
+                        };
+                        src.baseDamage.byType[static_cast<std::size_t>(DamageType::Cold)] = {
+                            GetMapStat(effStats, "spell_minimum_base_cold_damage", 0.0),
+                            GetMapStat(effStats, "spell_maximum_base_cold_damage", 0.0)
+                        };
+                        src.baseDamage.byType[static_cast<std::size_t>(DamageType::Lightning)] = {
+                            GetMapStat(effStats, "spell_minimum_base_lightning_damage", 0.0),
+                            GetMapStat(effStats, "spell_maximum_base_lightning_damage", 0.0)
+                        };
+                        src.baseDamage.byType[static_cast<std::size_t>(DamageType::Chaos)] = {
+                            GetMapStat(effStats, "spell_minimum_base_chaos_damage", 0.0),
+                            GetMapStat(effStats, "spell_maximum_base_chaos_damage", 0.0)
+                        };
+
+                        const auto buildSourceDamage = [&](double supportMoreMult, TargetAilmentHitDamage* targetOut) {
+                            DamagePacket pkt = src.baseDamage;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Fire)].min +=
+                                (gear.addedSpellFireMin + aura.addedSpellFireMin) * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Fire)].max +=
+                                (gear.addedSpellFireMax + aura.addedSpellFireMax) * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Cold)].min +=
+                                (gear.addedSpellColdMin + aura.addedSpellColdMin) * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Cold)].max +=
+                                (gear.addedSpellColdMax + aura.addedSpellColdMax) * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Lightning)].min +=
+                                gear.addedSpellLightningMin * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Lightning)].max +=
+                                gear.addedSpellLightningMax * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Chaos)].min +=
+                                gear.addedSpellChaosMin * lv->damageEffectiveness;
+                            pkt.byType[static_cast<std::size_t>(DamageType::Chaos)].max +=
+                                gear.addedSpellChaosMax * lv->damageEffectiveness;
+
+                            const double commonMore = baseSpellNonSupportMore * moreAllDmgMult * supportMoreMult;
+                            DamageTypeValues srcInc{};
+                            DamageTypeValues srcMore{};
+                            srcInc[static_cast<std::size_t>(DamageType::Physical)] = srcCommonSpellInc + spellPhysOnlyInc;
+                            srcMore[static_cast<std::size_t>(DamageType::Physical)] = commonMore * morePhysMult;
+                            srcInc[static_cast<std::size_t>(DamageType::Fire)] = srcCommonSpellInc + spellFireInc;
+                            srcMore[static_cast<std::size_t>(DamageType::Fire)] = commonMore * eoElemMoreMult;
+                            srcInc[static_cast<std::size_t>(DamageType::Cold)] = srcCommonSpellInc + spellColdInc;
+                            srcMore[static_cast<std::size_t>(DamageType::Cold)] = commonMore * eoElemMoreMult;
+                            srcInc[static_cast<std::size_t>(DamageType::Lightning)] = srcCommonSpellInc + spellLightInc;
+                            srcMore[static_cast<std::size_t>(DamageType::Lightning)] = commonMore * eoElemMoreMult * aura.moreSpellLightMult;
+                            srcInc[static_cast<std::size_t>(DamageType::Chaos)] = srcCommonSpellInc + spellChaosInc;
+                            srcMore[static_cast<std::size_t>(DamageType::Chaos)] = commonMore;
+
+                            ConvertPassiveHitDamage(pkt, p, isFireSpell, extraDamage, srcInc, srcMore, false, targetOut);
+                            return pkt;
+                        };
+
+                        const bool srcDealNoDamage = GetMapStat(effStats, kBaseDealNoDamageStat, 0.0) > 0.0;
+                        if (!srcDealNoDamage) {
+                            src.hitDamage = buildSourceDamage(src.exactDamageMoreMult, &src.targetAilmentHitDamage);
+                            src.pobRoundedHitDamage = buildSourceDamage(src.damageMoreMult, nullptr);
+                            FilterDamagePacket(src.hitDamage, noElemental, noChaos);
+                            FilterDamagePacket(src.pobRoundedHitDamage, noElemental, noChaos);
+                            FilterDamagePacket(src.targetAilmentHitDamage.basis, noElemental, noChaos);
+                            RoundDamagePacketPob(src.pobRoundedHitDamage);
+                            if (out.isSealedSkill) {
+                                src.repeatHitDamage = ScaleDamagePacketUniform(src.hitDamage, out.repeatUseDamageMult);
+                            }
+                        }
+
+                        out.damageSources.push_back(std::move(src));
+                    }
+
+                    if (const auto* primary = out.FindDamageSource(1)) {
+                        out.baseHitDamage = primary->hitDamage;
+                        out.targetAilmentHitDamage = primary->targetAilmentHitDamage;
+                        out.projectileCount = primary->isProjectile
+                            ? static_cast<std::uint8_t>(std::clamp<std::uint8_t>(primary->projectileCount, 1, 16))
+                            : static_cast<std::uint8_t>(1);
+                        out.chainCount = primary->chainCount;
+                        out.alwaysPierce = primary->alwaysPierce;
+                        out.pierceCount = primary->pierceCount;
+                    }
+                }
+            } else {
+                const double totalAreaFactor = std::max(0.05, (1.0 + incAreaPct / 100.0) * moreAreaMult);
+                out.areaMult = std::sqrt(totalAreaFactor);
+            }
             const double baseCd = (def->kind == GemKind::Guard) ? std::max(lv->cooldown, 4.0) : lv->cooldown;
             out.cooldownSec = std::max(baseCd, triggerMinCooldown) /
                 std::max(0.1, 1.0 + p.cooldownRecoveryIncPct / 100.0);

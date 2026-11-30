@@ -32,6 +32,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/HitReaction.h"
@@ -287,11 +288,24 @@ namespace
         check(RE::TESObjectMISC::FORMTYPE, "SPOE_Tribute_Ascendancy4", kAscendancy4Tribute);
         check(RE::TESObjectSTAT::FORMTYPE, "SPOE_LootBeam_Map", kLootBeamMap);
 
-        // 7단계 P4b 폼(세대 1 이상: 미가공 젬 MISC 폼)
+        // 7단계 P4b 폼(세대 1 이상: 미가공 젬 MISC 폼, P4b-2 새 투사체 PROJ 폼 4종)
         if (contentGeneration >= 1) {
             for (const auto& entry : Core::UncutForms::kForms) {
                 check(RE::TESObjectMISC::FORMTYPE, entry.contentId, entry.localFormId);
             }
+            for (const auto& entry : kGen1NewProjectileForms) {
+                check(RE::BGSProjectile::FORMTYPE, entry.editorId, entry.localId);
+                // 엔진은 대부분의 폼에서 EditorID를 버린다(EditorID를 남기는 모드가 있을 때만 읽힘). 읽힐 때만 대조한다.
+                const auto* form = data ? data->LookupForm(entry.localId, kPluginName) : nullptr;
+                const char* rawEditorId = form ? form->GetFormEditorID() : nullptr;
+                const std::string_view editorId = rawEditorId ? rawEditorId : "";
+                if (!editorId.empty() && editorId != entry.editorId) {
+                    observations.back().typeMatches = false;
+                    SKSE::log::error("{} form 0x{:06X}: EditorID '{}' (expected '{}').",
+                        kPluginName, entry.localId, editorId, entry.editorId);
+                }
+            }
+            check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_ArcBolt", kVfxArcBolt);
         }
 
         auto result = Core::CheckEspForms(observations);
@@ -359,6 +373,8 @@ namespace
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         (void)Runtime::ProxySpellRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
+        Runtime::NativeSpellRuntime::Initialize(
+            &g_commandQueue, &g_statEngine, &g_dataPack, &g_config);
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, &g_charmSystem);
@@ -372,6 +388,7 @@ namespace
             Runtime::AilmentRuntime::ResetOnRevert();
             Runtime::ProjectileRuntime::ResetOnRevert();
             Runtime::ProxySpellRuntime::ResetOnRevert();
+            Runtime::NativeSpellRuntime::ResetOnRevert();
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
@@ -388,6 +405,7 @@ namespace
                 Runtime::AilmentRuntime::Tick(dt, paused);
                 Runtime::ProjectileRuntime::Tick(dt, paused);
                 Runtime::ProxySpellRuntime::Tick(dt, paused);
+                Runtime::NativeSpellRuntime::Tick(dt, paused);
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
             }

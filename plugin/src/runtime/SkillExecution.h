@@ -59,8 +59,16 @@ namespace SkyrimPoE::Runtime
             RE::FormID vfxExplosionLocalId,
             Core::DamageType dominantType = Core::DamageType::Cold);
 
-        // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용)
-        static void SpawnHarmlessVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId);
+        // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
+        // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
+        // scale: 1.0 이외의 양수면 Explosion::Setup3D 배율(unk138)에 반영.
+        // lifetimeSec: 양수면 기본 수명(3초)을 줄여 동적 조명 페이드를 NIF 재생 시간과 맞춘다.
+        static void SpawnHarmlessVfx(
+            const RE::NiPoint3& origin,
+            RE::FormID vfxExplosionLocalId,
+            const RE::NiPoint3& rotation = {},
+            float scale = 1.0f,
+            float lifetimeSec = 0.0f);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
         static bool DealDirectSkillDamage(
@@ -71,6 +79,7 @@ namespace SkyrimPoE::Runtime
             bool bypassesMonsterEs = false,
             bool isDamageOverTime = false,
             std::optional<double> physicalHitFraction = std::nullopt,
-            const Core::DamagePacket* hitTypes = nullptr);
+            const Core::DamagePacket* hitTypes = nullptr,
+            const Core::DamageTypeValues* skillPenetrationPct = nullptr);
     };
 }

@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -111,6 +112,7 @@ namespace SkyrimPoE::Core
             ss.index = ssJson.at("index").get<std::uint32_t>();
             ss.label = ssJson.value("label", std::string{});
             ss.condition = condition;
+            ss.levelValuesIncludeConstants = ssJson.value("levelValuesIncludeConstants", false);
             ss.baseFlags = ParseBaseFlags(ssJson);
             ss.constantStats = ParseConstantStats(ssJson);
             ss.baseEffectiveness = ssJson.value("baseEffectiveness", 1.0);
@@ -190,8 +192,14 @@ namespace SkyrimPoE::Core
                     if (requireBaseStatRow && statIt == primaryStatSet->levels.end()) {
                         throw std::runtime_error("Ready gem has no base stat row at level " + levelStr + ": " + id);
                     }
+                    values.stats = primaryStatSet->BuildEffectiveStats(values.level);
                     if (statIt != primaryStatSet->levels.end()) {
-                        values.stats = statIt->second.stats;
+                        if (statIt->second.baseMultiplier.has_value()) {
+                            values.baseMultiplier = *statIt->second.baseMultiplier;
+                        }
+                        if (statIt->second.critChance.has_value()) {
+                            values.critChance = *statIt->second.critChance;
+                        }
                     }
                 }
                 levels.emplace(values.level, std::move(values));
@@ -377,6 +385,53 @@ namespace SkyrimPoE::Core
             const auto idx = static_cast<std::size_t>(level - 1);
             return std::min(idx, size - 1);
         }
+        bool ContainsAsciiInsensitive(std::string_view haystack, std::string_view needle) noexcept
+        {
+            if (needle.empty()) {
+                return true;
+            }
+            if (haystack.size() < needle.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+                bool match = true;
+                for (std::size_t j = 0; j < needle.size(); ++j) {
+                    const auto a = static_cast<unsigned char>(haystack[i + j]);
+                    const auto b = static_cast<unsigned char>(needle[j]);
+                    if (std::tolower(a) != std::tolower(b)) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    bool IsInfusionStatSetCondition(std::string_view condition) noexcept
+    {
+        return !condition.empty() &&
+            (ContainsAsciiInsensitive(condition, "infusion") || ContainsAsciiInsensitive(condition, "infused"));
+    }
+
+    DamageSourceRole ClassifyStatSetRole(std::uint32_t statSetIndex, std::string_view condition) noexcept
+    {
+        if (statSetIndex == 1 && condition.empty()) {
+            return DamageSourceRole::Primary;
+        }
+        if (ContainsAsciiInsensitive(condition, "on projectile impact")) {
+            return DamageSourceRole::OnProjectileImpact;
+        }
+        if (ContainsAsciiInsensitive(condition, "on terrain collision")) {
+            return DamageSourceRole::OnTerrainCollision;
+        }
+        if (ContainsAsciiInsensitive(condition, "chilled or frozen")) {
+            return DamageSourceRole::OnChilledOrFrozenHit;
+        }
+        return DamageSourceRole::Secondary;
     }
 
     double GemLevelData::GetStat(const std::string& key, double fallback) const
@@ -400,6 +455,47 @@ namespace SkyrimPoE::Core
     {
         const auto it = constantStats.find(key);
         return it == constantStats.end() ? fallback : it->second;
+    }
+
+    std::unordered_map<std::string, double> SkillStatSetDefinition::BuildEffectiveStats(std::uint8_t lv) const
+    {
+        std::unordered_map<std::string, double> merged;
+        if (const auto* row = GetLevel(lv)) {
+            merged = row->stats;
+        }
+        if (!levelValuesIncludeConstants) {
+            for (const auto& [k, v] : constantStats) {
+                merged[k] += v;
+            }
+        }
+        return merged;
+    }
+
+    double SkillStatSetDefinition::GetEffectiveStat(std::uint8_t lv, const std::string& key, double fallback) const
+    {
+        bool found = false;
+        double sum = 0.0;
+        if (const auto* row = GetLevel(lv)) {
+            if (const auto it = row->stats.find(key); it != row->stats.end()) {
+                sum += it->second;
+                found = true;
+            }
+        }
+        if (!levelValuesIncludeConstants) {
+            if (const auto it = constantStats.find(key); it != constantStats.end()) {
+                sum += it->second;
+                found = true;
+            }
+        }
+        return found ? sum : fallback;
+    }
+
+    bool SkillStatSetDefinition::HasEffectiveStat(std::uint8_t lv, const std::string& key) const
+    {
+        if (const auto* row = GetLevel(lv); row && row->stats.contains(key)) {
+            return true;
+        }
+        return !levelValuesIncludeConstants && constantStats.contains(key);
     }
 
     const GemLevelData* AdditionalSkillEffectDefinition::GetLevel(std::uint8_t lv) const
@@ -733,7 +829,19 @@ namespace SkyrimPoE::Core
         if (!sup || !act || !sup->isSupport || sup->kind == GemKind::Trigger || act->isSupport) {
             return false;
         }
-        auto types = act->skillTypes;
+        return CanSupportApplyToTypes(supportGemId, act->skillTypes, extraSkillTypes, generation);
+    }
+
+    bool DataPack::CanSupportApplyToTypes(
+        const std::string& supportGemId,
+        const std::unordered_set<std::string>& targetSkillTypes,
+        const std::unordered_set<std::string>* extraSkillTypes, std::uint32_t generation) const
+    {
+        const auto* sup = FindGem(supportGemId, generation);
+        if (!sup || !sup->isSupport || sup->kind == GemKind::Trigger) {
+            return false;
+        }
+        auto types = targetSkillTypes;
         if (extraSkillTypes) {
             types.insert(extraSkillTypes->begin(), extraSkillTypes->end());
         }

@@ -14,6 +14,8 @@ unset(POE_ESP_FILE CACHE)
 set(POE_MAPS_PACK_DIR "G:/skyrim-build/SkyrimPoE-maps" CACHE PATH "지도 팩 ESP와 목록 파일 폴더")
 set(POE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ui" CACHE PATH "Prisma UI 화면 폴더")
 set(POE_OAR_PACKAGER "${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_oar.py" CACHE FILEPATH "사이클론 OAR 패키징 스크립트")
+set(POE_VFX_GENERATOR "${CMAKE_CURRENT_SOURCE_DIR}/../tools/vfx/build_vfx_nifs.py" CACHE FILEPATH "절차적 VFX NIF 생성기")
+set(POE_VFX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/vfx" CACHE PATH "절차적 VFX NIF 폴더")
 
 if(POE_CONTENT_GENERATION STREQUAL "0")
     set(POE_ESP_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../esp/gen0/SkyrimPoE.esp")
@@ -80,6 +82,8 @@ add_library(skyrimpoe_core STATIC
     src/core/EnergyShield.cpp
     src/core/CycloneState.cpp
     src/core/SkillSystem.cpp
+    src/core/Gen1SpellDelivery.cpp
+    src/core/NativeBinding.cpp
     src/core/KillTracker.cpp
     src/core/GemTransaction.cpp
     src/core/UncutGems.cpp
@@ -144,6 +148,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/AilmentRuntime.cpp
         src/runtime/ProjectileRuntime.cpp
         src/runtime/ProxySpellRuntime.cpp
+        src/runtime/NativeSpellRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/DeathListener.cpp
@@ -179,6 +184,9 @@ add_executable(skyrimpoe_tests
     tests/test_gem_transaction.cpp
     tests/test_gem_generation.cpp
     tests/test_p4b_gem_core.cpp
+    tests/test_p4b2_spell_calc.cpp
+    tests/test_p4b2_spell_delivery.cpp
+    tests/test_native_binding.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp
     tests/test_passive_stats.cpp
@@ -326,6 +334,17 @@ add_custom_target(package_mod
         "${POE_UI_DIR}/maps.js"
         "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/maps.js"
     COMMAND "${Python3_EXECUTABLE}" "${POE_OAR_PACKAGER}" --package-dir "${POE_PACKAGE_DIR}"
+    COMMAND "${Python3_EXECUTABLE}" -I "${POE_VFX_GENERATOR}" --out-dir "${POE_VFX_DIR}" --check
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_VFX_DIR}/ball_lightning.nif"
+        "${POE_VFX_DIR}/spark_proj.nif"
+        "${POE_VFX_DIR}/ice_nova.nif"
+        "${POE_VFX_DIR}/fire_burst.nif"
+        "${POE_VFX_DIR}/shock_burst.nif"
+        "${POE_VFX_DIR}/arc_bolt.nif"
+        "${POE_VFX_DIR}/frost_dart.nif"
+        "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_PACK_SOURCE_DIR}/core.json"
         "${POE_PACK_SOURCE_DIR}/tree.json"

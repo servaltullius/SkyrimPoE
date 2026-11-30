@@ -2,11 +2,15 @@
 
 #include "core/CommandQueue.h"
 #include "core/DataPack.h"
+#include "core/NativeBinding.h"
 #include "core/SkillSystem.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace SkyrimPoE::Runtime
 {
@@ -15,6 +19,8 @@ namespace SkyrimPoE::Runtime
     // - -a_velocity 부호 반전, 원자적 단회 적중 가드, CommandQueue 주 갱신 이연 실행
     // - 관통·분기·연쇄·아군 통과(결정 111) 전 경로 shooter=hitActor + clearance + lift 재발사
     // - Arc 즉발 연쇄, SpellEcho 0.18초 반복 시전, HeraldOfIce/HeraldOfAsh 처치 폭발
+    // - P4b-2: 세대 1 주문은 생성 표의 실행 방식(S1 투사체·S2 연쇄·S3 노바)과 콘텐츠 ID → 투사체 폼 표로 실행하고,
+    //   계산 엔진의 피해원(주 피해·충돌 폭발·지형 폭발·냉각/동결 적중)과 보조 효과를 적중에 반영한다(Core::Gen1SpellDelivery).
     class ProjectileRuntime
     {
     public:
@@ -33,13 +39,33 @@ namespace SkyrimPoE::Runtime
             const RE::NiPoint3& aimOrigin,
             const RE::NiPoint3& aimDir);
 
+        // 방향 C(결정 296): 바인딩된 스카이림 원본 주문의 BGSProjectile 그대로 다중 투사체/메아리/촉발 발사.
+        // skipCenterShot=true이면 원본 0번 발은 엔진이 쐈으므로 좌우 추가 탄(±s, ±2s...)만 발사한다.
+        // sealRepeat=true(촉발 반복)이면 반복 피해 배율을 투사체 power로 싣는다(결정 297).
+        static void LaunchNativeSpellVolley(
+            RE::SpellItem* spell,
+            const Core::NativeSpellAugmentStats& aug,
+            const RE::NiPoint3& aimOrigin,
+            const RE::NiPoint3& aimDir,
+            std::uint8_t count,
+            bool skipCenterShot,
+            bool sealRepeat,
+            float basePower = 1.0f);
+
+        // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
+        // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.
+        [[nodiscard]] static float FindRecentEngineSpellPower(const RE::SpellItem* spell, float fallback);
+
+
         // 주 갱신 스레드 전용: 플레이어 시선/손 기준 발사 원점·방향 산출 헬퍼
         static void ComputePlayerAim(
             RE::PlayerCharacter* player,
             RE::NiPoint3& outOrigin,
             RE::NiPoint3& outDir) noexcept;
 
-        // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리
+        // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리.
+        // 세대 1(P4b-2): 투사체 수명·사거리 끝 처리, 주기 적중, 얼음 덩이 착지, 봉인 누적, 메아리·봉인 반복.
+        // 범위 피해는 CommandQueue로 넘겨 주 갱신 예산(MainUpdateBudgetMs) 안에서 실행한다.
         static void Tick(double deltaSec, bool gamePaused);
 
         // DeathListener 호출: 얼음의 전령·재의 전령 처치 폭발
@@ -51,9 +77,29 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::uint64_t TotalImpactCount() noexcept;
         [[nodiscard]] static std::uint64_t TotalRelaunchCount() noexcept;
 
-        // Main-thread diagnostics for the generation-one Spark game test.
+        // 세대 1 주문 적중 기록 한 줄: 젬 콘텐츠 ID × 피해원 역할
+        struct Gen1RoleHits
+        {
+            std::string gemId;
+            Core::DamageSourceRole role = Core::DamageSourceRole::Primary;
+            unsigned hits = 0;            // 피해가 들어간 적중 수(모든 대상)
+            unsigned crits = 0;
+            double skyrimDamage = 0.0;    // 계산된 스카이림 피해 합(모든 대상, 저항·난이도 적용 전)
+            unsigned targetHits = 0;      // 지정 표적에 들어간 적중 수
+            double targetHpLost = 0.0;    // 지정 표적의 실제 생명력 감소 합
+            // spells 시험: 지정 표적의 첫 적중 생명력 감소(상태 이상 전), 모든 대상 적중의 계산 피해 최소·최대
+            double firstTargetHpLost = 0.0;
+            double minSkyrimDamage = 0.0;
+            double maxSkyrimDamage = 0.0;
+            // 피해가 들어간 대상의 FormID(중복 없이, 최대 16개). 지정 표적 밖의 대상이 누구였는지 진단한다.
+            std::vector<std::uint32_t> actorIds;
+        };
+
+        // Main-thread diagnostics for generation-one spell game tests (SetHitTargetForTest로 켜고 끔).
+        // 시험 표적이 지정된 동안 세대 1 주문은 치명타가 나지 않는다(피해 범위 판정용, 기존 Spark 계측과 같은 규칙).
         struct TestHitResult
         {
+            // 주 피해원 투사체(첫 세대·조준 발사) 기준. 기존 Spark 시험이 읽는 필드라 의미를 유지한다.
             unsigned launched = 0;
             unsigned hits = 0;
             double firstHpLost = 0.0;
@@ -64,9 +110,42 @@ namespace SkyrimPoE::Runtime
             unsigned nonActorImpacts = 0;
             unsigned targetDealFailures = 0;
             double lastTargetSkyrimDamage = 0.0;
+
+            // P4b-2: 세대 1 주문 전체(투사체·노바·연쇄·폭발·주기 적중·얼음 덩이)
+            std::vector<Gen1RoleHits> gen1Hits;
+            unsigned gen1Casts = 0;        // 실행된 세대 1 시전(반복 포함)
+            unsigned gen1EchoRepeats = 0;  // 실행된 메아리 반복
+            unsigned gen1SealRepeats = 0;  // 실행된 봉인 반복
+            unsigned gen1Pulses = 0;       // 구형 번개 주기 적중(범위 실행 수)
+            unsigned gen1IceChunks = 0;    // 예약된 얼음 덩이
+            unsigned gen1Knockbacks = 0;   // 밀치기 요청 수
+            unsigned gen1Expired = 0;      // 사거리·수명 끝에서 끝난 투사체
+            unsigned gen1Forks = 0;        // 분기로 새로 나간 투사체
+            unsigned gen1Chains = 0;       // 투사체 연쇄로 새로 나간 투사체
+            unsigned gen1Pierces = 0;      // 관통으로 다시 나간 투사체(적 관통 재발사)
+            // 투사체 속도 관찰(판정 아님): 첫 세대 조준탄이 추적되는 동안 지나간 거리와 시간의 합
+            double gen1PrimaryTravelSkyrim = 0.0;
+            double gen1PrimaryTravelSec = 0.0;
+            // 같은 조준탄을 엔진 값으로 본 것: 투사체가 스스로 센 이동 거리(distanceMoved)와 생존 시간(livingTime).
+            // 위의 값은 주 갱신의 실제 시간(steady clock)으로 재서, 게임 시간이 실제 시간보다 느리게 흐르면 속도가 낮게 나온다.
+            double gen1PrimaryEngineDistance = 0.0;
+            double gen1PrimaryEngineLivingSec = 0.0;
+            unsigned gen1CorpsePasses = 0;  // 시체를 지나간 재발사(세대 1 투사체는 시체와 충돌하지 않음)
+
+            [[nodiscard]] const Gen1RoleHits* FindGen1(std::string_view gemId, Core::DamageSourceRole role) const noexcept
+            {
+                for (const auto& row : gen1Hits) {
+                    if (row.gemId == gemId && row.role == role) {
+                        return &row;
+                    }
+                }
+                return nullptr;
+            }
         };
         static void SetHitTargetForTest(RE::FormID actorId);
         [[nodiscard]] static TestHitResult GetHitForTest();
+        // 자동 시험 전용(주 갱신 스레드): 스카이림 원본 주문 투사체를 원점·방향·power로 한 발 쏜다(결정 297 배율 전달 확인).
+        static bool LaunchNativeSpellForTest(RE::SpellItem* spell, const RE::NiPoint3& origin, const RE::NiPoint3& dir, float power);
         static void ResetOnRevert();
     };
 }

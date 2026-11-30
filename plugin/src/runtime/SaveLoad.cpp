@@ -12,6 +12,7 @@
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/UniqueIdUtil.h"
 #include "runtime/WorldDropTracker.h"
 
@@ -1769,6 +1770,7 @@ namespace SkyrimPoE::Runtime
             }
             // 5단계(결정 163): 로드된 스킬 칸에 맞춰 대리 주문·파워 18종 동기화
             ProxySpellRuntime::SyncProxySpellsFromState();
+            NativeSpellRuntime::SyncBoundSpells();
             {
                 std::scoped_lock lock(g_cosaveMutex);
                 ++g_lastPostLoadInit.sequence;

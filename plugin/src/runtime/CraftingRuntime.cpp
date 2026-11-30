@@ -10,6 +10,7 @@
 #include "core/Config.h"
 #include "core/ItemCrafting.h"
 #include "core/MapSystem.h"
+#include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/RulesPack.h"
 
@@ -1082,13 +1083,18 @@ namespace SkyrimPoE::Runtime
                 }
             }
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
-            if (!Core::GemForms::AllowsExecution(gemGeneration, targetGem->gemId)) {
-                res.message = std::string(Core::GemForms::UseReasonText(
-                    Core::GemForms::ClassifyUse(gemGeneration, targetGem->gemId).reason));
-                return;
+            Core::GemKind kind = Core::GemKind::Unknown;
+            if (gemGeneration >= 1 && Core::IsNativeSpellId(targetGem->gemId)) {
+                kind = Core::GemKind::Spell;
+            } else {
+                if (!Core::GemForms::AllowsExecution(gemGeneration, targetGem->gemId)) {
+                    res.message = std::string(Core::GemForms::UseReasonText(
+                        Core::GemForms::ClassifyUse(gemGeneration, targetGem->gemId).reason));
+                    return;
+                }
+                const auto* def = g_dataPack->FindGem(targetGem->gemId, gemGeneration);
+                kind = def ? def->kind : Core::GemKind::Unknown;
             }
-            const auto* def = g_dataPack->FindGem(targetGem->gemId, gemGeneration);
-            const auto kind = def ? def->kind : Core::GemKind::Unknown;
             const auto out = Core::ItemCrafting::ApplyJewellerToGem(*targetGem, kind);
             if (!out.IsOk()) {
                 res.message = out.message;

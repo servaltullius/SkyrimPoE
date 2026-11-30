@@ -35,6 +35,37 @@ namespace SkyrimPoE::Core
         return costs;
     }
 
+    void FillGen1CastData(TriggeredSpellCast& cast, const ComputedSkillStats& stats, std::uint32_t generation)
+    {
+        if (generation == 0) {
+            return;
+        }
+        cast.gen1 = BuildGen1CastData(stats);
+        if (!cast.gen1.active) {
+            return;
+        }
+        if (const auto* primary = FindGen1Source(cast.gen1, DamageSourceRole::Primary)) {
+            cast.effectiveCritChancePct = primary->effectiveCritChancePct;
+        }
+        // StatEngine은 세대 1의 spellRepeatCount에도 메아리 수를 더한다. 세대 1 메아리는 gen1.echoCascades로만 실행해
+        // 세대 0의 0.18초 재조준 반복과 겹치지 않게 한다.
+        cast.spellRepeatCount = 0;
+        if (!cast.isHandCast) {
+            cast.gen1.echoCascades = 0;
+            cast.gen1.isSealedSkill = false;
+        }
+    }
+
+    TriggeredSpellCast Gen1SourceHitCast(const TriggeredSpellCast& cast, const Gen1CastSource& source)
+    {
+        TriggeredSpellCast out = cast;
+        out.gen1.sources.clear();
+        out.poeBaseHitDamage = source.hitDamage;
+        out.targetAilmentHitDamage = source.targetAilmentHitDamage;
+        out.effectiveCritChancePct = source.effectiveCritChancePct;
+        return out;
+    }
+
     void SkillSystem::TickCooldowns(double deltaSec, bool gamePaused)
     {
         if (gamePaused || !std::isfinite(deltaSec) || deltaSec <= 0.0) {
@@ -175,6 +206,7 @@ namespace SkyrimPoE::Core
             cast.additionalForkProjectileChancePct = stats.additionalForkProjectileChancePct;
             cast.projectileSpeedMult = stats.projectileSpeedMult;
             cast.projectileAilmentChanceIncPct = stats.projectileAilmentChanceIncPct;
+            FillGen1CastData(cast, stats, snapshot.gemGeneration);
             return cast;
         }
 
@@ -259,6 +291,7 @@ namespace SkyrimPoE::Core
         cast.additionalForkProjectileChancePct = stats.additionalForkProjectileChancePct;
         cast.projectileSpeedMult = stats.projectileSpeedMult;
         cast.projectileAilmentChanceIncPct = stats.projectileAilmentChanceIncPct;
+        FillGen1CastData(cast, stats, snapshot.gemGeneration);
         return cast;
     }
 

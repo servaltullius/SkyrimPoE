@@ -18,6 +18,7 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "treeSearchFocus", OperationKind::ReadOnly },
         { "switchTab", OperationKind::ReadOnly },
         { "equip", OperationKind::StateChanging },
+        { "bindNativeSpell", OperationKind::StateChanging },
         { "unequip", OperationKind::StateChanging },
         { "socket", OperationKind::StateChanging },
         { "unsocket", OperationKind::StateChanging },

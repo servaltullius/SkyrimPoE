@@ -1,0 +1,117 @@
+#pragma once
+
+#include "core/DataPack.h"
+#include "core/StatEngine.h"
+#include "core/Types.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+
+namespace SkyrimPoE::Core
+{
+    // 방향 C (결정 296): 스카이림 원본 주문·전투 행동을 9칸 스킬 슬롯에 직접 바인딩한다.
+    // 저장 키는 기존 SkillSlot::gem.gemId(CORE v4 문자열)에 "spell:<Plugin>|<6Hex>" 형식으로 기록한다.
+    inline constexpr std::string_view kNativeSpellPrefix = "spell:";
+
+    struct ParsedSpellKey
+    {
+        std::string pluginName;
+        std::uint32_t localFormId = 0;
+    };
+
+    struct NativeSpellDescriptor
+    {
+        std::string bindingId;      // "spell:Skyrim.esm|01C789"
+        std::string displayName;    // "화염구"
+        std::string schoolName;     // "파괴마법" 등
+        bool hasDamage = false;
+        bool isProjectile = false;  // Missile 또는 Lobber 투사체 보유
+        bool isArea = false;        // 효과 Area > 0 또는 투사체 Explosion 보유
+        bool isRepeatable = false;  // FireAndForget (Concentration 아님)
+        bool isFire = false;
+        bool isCold = false;
+        bool isLightning = false;
+        double baseChargeTime = 0.5;
+        double baseCost = 0.0;
+    };
+
+    struct NativeSupportEvalRow
+    {
+        std::size_t socketIndex = 0;
+        std::string gemId;
+        bool applied = false;
+        std::string reason;
+    };
+
+    struct NativeSpellAugmentStats
+    {
+        bool valid = false;
+        std::uint8_t slotIndex = 0;
+        std::string bindingId;
+
+        double damageMult = 1.0;          // 원본 스카이림 주문 피해에 곱하는 PoE 보조 배율
+        double areaDamageMult = 1.0;      // 범위 피해 추가 배율
+        double critChancePct = 5.0;       // PoE 치명타 확률(%)
+        double critDamageBonusPct = 50.0; // PoE 치명타 추가 피해(%)
+        bool cannotCrit = false;
+
+        std::array<double, static_cast<std::size_t>(DamageType::Count)> penetrationPct{};
+
+        std::uint8_t additionalProjectiles = 0;
+        std::uint8_t pierceCount = 0;
+        double pierceChancePct = 0.0;
+        double piercedEnemyDamageMult = 1.0;
+        bool forkEnabled = false;
+        double forkedDamageMult = 1.0;
+        std::uint8_t chainCount = 0;
+
+        std::uint8_t echoCascades = 0;
+        double echoedAreaMult = 1.0;
+        bool isSealedSkill = false;
+        std::uint8_t maxSeals = 0;
+        double sealGainIntervalSec = 1.0;
+        std::uint8_t repeatsPerBrokenSeal = 0;
+        double repeatDamageMult = 1.0;
+
+        double castSpeedMult = 1.0;
+        double areaMult = 1.0;
+        double manaCostMult = 1.0;
+
+        std::vector<NativeSupportEvalRow> supportRows;
+    };
+
+    [[nodiscard]] bool IsNativeSpellId(std::string_view gemId) noexcept;
+    [[nodiscard]] bool IsNativeBindingId(std::string_view gemId) noexcept;
+    [[nodiscard]] std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId);
+    [[nodiscard]] std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId);
+
+    // 스카이림 SpellItem 속성에서 PoE2 보조 호환성 판정용 스킬 타입 집합을 자동 추론한다.
+    [[nodiscard]] std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc);
+
+    // 원본 주문 투사체·반복 시전 한 번에 실어 보내는 피해 배율(결정 297). 투사체는 Projectile::LaunchData.power,
+    // 투사체가 아닌 반복 시전은 CastSpellImmediate의 effectiveness로 보낸다. 촉발 반복만 반복 피해 배율을 받는다(메아리는 받지 않음, 세대 1과 같음).
+    // 갈래·관통 뒤 규칙은 ProjectileHitDamageMultiplier. 결과는 [0.01, 10]으로 묶는다.
+    [[nodiscard]] double NativeShotDamageScale(
+        const NativeSpellAugmentStats& aug, bool forkedProjectile, bool piercedBefore, bool sealRepeat) noexcept;
+    // 같은 규칙을 배율 값으로(발사 때 칸의 배율을 투사체에 담아 두고 재발사 때 쓴다).
+    [[nodiscard]] double NativeShotDamageScale(double forkedDamageMult, double piercedEnemyDamageMult, double repeatDamageMult,
+        bool forkedProjectile, bool piercedBefore, bool sealRepeat) noexcept;
+
+    // 원본 주문 칸에서 범위 크기 보조(범위 확대·범위 집중의 범위·메아리 범위)가 계산상 무언가를 바꾸는지.
+    // 원본 폭발 폼은 공유라 바꾸지 않으므로 이 효과는 적용되지 않는다(결정 297). UI가 "적용 안 됨"으로 알린다.
+    [[nodiscard]] bool NativeAreaSizeSupportIgnored(const NativeSpellAugmentStats& aug) noexcept;
+
+    // 바인딩된 스카이림 주문 슬롯에 꽂힌 PoE2 보조 젬들의 합산 증폭 스탯을 계산한다.
+    [[nodiscard]] NativeSpellAugmentStats ComputeNativeSpellAugment(
+        const SkillSlot& slot,
+        const NativeSpellDescriptor& desc,
+        const DataPack& pack,
+        const StatSnapshot* snap,
+        bool enforceRequirements,
+        std::uint32_t generation = 1);
+}

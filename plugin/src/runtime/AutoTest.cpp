@@ -2,6 +2,7 @@
 #include "runtime/AutoTest.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/NativeSpellRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -53,6 +54,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <numbers>
 #include <optional>
 #include <tuple>
 #include <string>
@@ -96,6 +98,8 @@ namespace SkyrimPoE::Runtime
         constexpr RE::FormID kIronHelmetId = 0x00012E4D;     // IronHelmet (E4 장비 스탯 반영용)
         constexpr RE::FormID kEncSkeeverId = 0x00023AB7;     // EncSkeever (Skyrim.esm 순정, Aggressive, Lv1)
         constexpr RE::FormID kNeutralNpcId = 0x0010D13E;     // AADeleteWhenDoneTestJeremyRegular (순정, 무팩션·Unaggressive·NoCrime)
+        // 계획 4.11: gems GM3c·GM4와 save U2의 미준비 견본. P4b-1은 Frost Bolt, P4b-2부터 Ice Shot(활 묶음 P4b-5까지 미준비).
+        constexpr std::string_view kAutoTestNotReadyGen1Gem = "gem.IceShot";
         constexpr RE::FormID kGemsTargetNpcId = 0x00039D21;  // EncBandit06Melee1HNordM (Skyrim.esm, 결정 173 대조, Lv25, 사람 크기)
         constexpr RE::FormID kFireboltId = 0x00012FD0;       // Skyrim.esm Firebolt (프로토타입 6 대조 주문)
         // Skyrim.esm crSprigganPoisonClaw: 체력 값 변경(crSprigganClawFFContact, 독 저항) 2/초 10초, 조건 없음. 적 ES 진단용 지속 피해
@@ -219,6 +223,7 @@ namespace SkyrimPoE::Runtime
             EnemyEsOnly,
             ReactOnly,
             GemsOnly,
+            SpellsOnly,
             FirstInstallOnly,
             NewGameOnly,
             PreserveOnly,
@@ -351,6 +356,7 @@ namespace SkyrimPoE::Runtime
             case Phase::EnemyEsOnly: return "EnemyEsOnly";
             case Phase::ReactOnly: return "ReactOnly";
             case Phase::GemsOnly: return "GemsOnly";
+            case Phase::SpellsOnly: return "SpellsOnly";
             case Phase::FirstInstallOnly: return "FirstInstallOnly";
             case Phase::NewGameOnly: return "NewGameOnly";
             case Phase::PreserveOnly: return "PreserveOnly";
@@ -612,12 +618,12 @@ namespace SkyrimPoE::Runtime
         // 젬 시험(-Only gems): 전체 모드 G1~G5와 겹치지 않도록 GM 접두사를 쓴다.
         enum class GemsCheck : std::size_t {
             ContentReady, LoadNormal, SparkEquipped,
-            LegacyChainRejected, LegacyShockNovaRejected, NotReadyFrostboltRejected, NotReadyUi,
+            LegacyChainRejected, LegacyShockNovaRejected, NotReadyGemRejected, NotReadyUi,
             EngineCostZero, DllManaBilled, FourProjectiles, LightningHit, FinalSaveWritten, SparkReload
         };
         constexpr std::array kGen1GemsChecks{
             "GM0_ContentReady", "GM1_LoadNormal", "GM2_SparkEquipped",
-            "GM3a_LegacyChainRejected", "GM3b_LegacyShockNovaRejected", "GM3c_NotReadyFrostboltRejected",
+            "GM3a_LegacyChainRejected", "GM3b_LegacyShockNovaRejected", "GM3c_NotReadyIceShotRejected",
             "GM4_NotReadyUi", "GM5_EngineCostZero", "GM6_DllManaBilled",
             "GM7_FourProjectiles", "GM8_LightningHit", "GM9_FinalSaveWritten", "GM10_SparkReload"
         };
@@ -633,6 +639,92 @@ namespace SkyrimPoE::Runtime
             "Prepare", "Menu", "LoadInput", "CastSite", "EquipWait", "CastResult", "Target", "Save", "Reload"
         };
         static_assert(kGemsStepNames.size() == static_cast<std::size_t>(GemsStep::Reload) + 1);
+
+        // P4b-2 주문 시험(-Only spells, 계획 7장 P4b-2 행). 확인 이름 앞의 짧은 ID(SP·SPS·SPR)는
+        // 효과 선택 목록(data/poe2/gem-effects.json)의 test가 "autotest:<이름>"으로 가리킨다.
+        // 완료 조건 대응(계획 5장): C12 = SP2, C6 = SP3~SP11(주문 6종 실행·비용 1회·피해 범위·요구 미달 거절),
+        // C7 = SP12·SP13(미가공 보조 새기기·같은 계열 거절), SPS01~SPS14(보조 14종 계산 비율·개수), SPR1~SPR5(보조의 런타임 개수).
+        enum class SpellsCheck : std::size_t {
+            ContentReady, LoadNormal, PanelTopUp, SpellsSlotted,
+            Fireball, FrostBoltPierce, FrostBoltTerrain, FrostDartsChunks, BallLightning, ArcChain, IceNova,
+            RequirementRejected, UncutSupportEngrave, FamilyRejected,
+            SupFork, SupChain, SupPierce, SupMultishot, SupEcho, SupUnleash, SupControlledDestruction,
+            SupMagnifiedArea, SupConcentratedArea, SupPinpoint, SupFirePen, SupColdPen, SupLightningPen, SupRapidCasting,
+            ForkRuntime, ChainRuntime, MultishotRuntime, EchoRuntime, SealRuntime, PierceRuntime,
+            NativeClonePowerDirect, NativeClonePowerExplosion, NativeForkedShotDamage, NativePiercedShotDamage, NativeSealRepeatDamage, NativePierceSkipsHitTarget, NativePierceTightCredited,
+            FinalSaveWritten, ReloadState
+        };
+        constexpr std::array kSpellsChecks{
+            "SP0_ContentReady", "SP1_LoadNormal", "SP2_PanelStarterTopUp", "SP3_SpellsSlotted",
+            "SP4_FireballHitAndExplosion", "SP5_FrostBoltPierceChill", "SP6_FrostBoltTerrainExplosion",
+            "SP7_FrostDartsIceChunks", "SP8_BallLightningPulses", "SP9_ArcChain", "SP10_IceNovaKnockback",
+            "SP11_RequirementRejected", "SP12_UncutSupportEngrave", "SP13_SupportFamilyRejected",
+            "SPS01_Fork", "SPS02_Chain1", "SPS03_Pierce1", "SPS04_Multishot1", "SPS05_SpellEcho", "SPS06_Unleash",
+            "SPS07_ControlledDestruction", "SPS08_MagnifiedArea1", "SPS09_ConcentratedArea", "SPS10_PinpointCritical",
+            "SPS11_FirePenetration1", "SPS12_ColdPenetration", "SPS13_LightningPenetration", "SPS14_RapidCasting1",
+            "SPR1_ForkProjectiles", "SPR2_ChainPlusOne", "SPR3_MultishotProjectiles", "SPR4_EchoRepeat", "SPR5_SealRepeats",
+            "SPR6_PierceOnce",
+            "NVP1_ClonePowerScalesDirectHit", "NVP2_ClonePowerScalesExplosion",
+            "NVR1_ForkedShotDamage", "NVR2_PiercedShotDamage", "NVR3_SealRepeatDamage", "NVR4_PierceSkipsHitTarget", "NVR5_PierceTightTargetCredited",
+            "SP14_FinalSaveWritten", "SP15_ReloadState"
+        };
+        static_assert(kSpellsChecks.size() == static_cast<std::size_t>(SpellsCheck::ReloadState) + 1);
+
+        enum class SpellsStep { Prepare, Menu, LoadInput, Panel, CastSite, Supports, Jobs, Save, Reload };
+        constexpr std::array kSpellsStepNames{
+            "Prepare", "Menu", "LoadInput", "Panel", "CastSite", "Supports", "Jobs", "Save", "Reload"
+        };
+        static_assert(kSpellsStepNames.size() == static_cast<std::size_t>(SpellsStep::Reload) + 1);
+
+        // 시험하는 젬(계획 12.2 범위). 순서는 칸에 넣는 순서다.
+        constexpr std::array<std::string_view, 6> kSpellsGemIds{
+            "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.BallLightning", "gem.Arc", "gem.IceNova"
+        };
+        constexpr std::array<std::string_view, 14> kSpellsSupportIds{
+            "sup.Fork", "sup.Chain1", "sup.Pierce1", "sup.Multishot1", "sup.SpellEcho", "sup.Unleash",
+            "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
+            "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1"
+        };
+
+        // 시전 하나의 실행 내용. 판정은 kind별로 JudgeSpellJob이 한다.
+        enum class SpellJobKind {
+            Fireball, FrostBoltPierce, FrostBoltTerrain, DartsFresh, BoltChill, DartsChilled, BallLightning, Arc, IceNova,
+            Requirement, Fork, Chain, Multishot, Echo, Seal, Pierce
+        };
+        // Clear: 앞 장면 표적이 실제로 사라질 때까지 기다림(다음 장면의 연쇄·범위 판정에 섞이지 않게).
+        enum class SpellJobPhase { Clear, Setup, Targets, Hand, PreCast, Observe };
+
+        struct SpellJob
+        {
+            SpellJobKind kind = SpellJobKind::Fireball;
+            std::string gemId;
+            std::vector<std::string> supports;
+            // 기준 방향(시험 시작 때 플레이어가 본 방향) 기준 (앞, 오른쪽) 거리. 사람 크기 표적(산적)을 둔다.
+            std::vector<std::pair<float, float>> targets;
+            bool reuseTargets = false;  // 앞 작업의 표적을 그대로 쓴다(냉각 상태 유지)
+            bool keepTargets = false;   // 다음 작업이 쓰도록 표적을 지우지 않는다
+            int watch = 0;              // 실제 생명력 감소를 재는 표적 번호
+            std::optional<int> aimTarget;  // watch와 다른 표적을 직접 조준할 때 표적 번호
+            std::optional<std::pair<float, float>> aimGround;  // 발밑 높이의 땅 지점을 조준(지형 폭발)
+            std::optional<std::pair<float, float>> aimPoint;   // 표적 높이의 빈 지점을 조준(표적 옆을 지나가게)
+            double observeSec = 2.5;
+            bool waitSeals = false;     // 봉인이 다 찰 때까지 기다린 뒤 시전
+            bool expectRejected = false;
+        };
+
+        struct SpellCastMeasure
+        {
+            std::uint8_t slot = 0;
+            float initialMana = 0.0f;
+            float minimumMana = 0.0f;
+            std::uint64_t handCastsBefore = 0;
+            std::uint64_t launchesBefore = 0;
+            std::uint64_t relaunchesBefore = 0;
+            std::uint64_t chargesBefore = 0;
+            double expectedMana = 0.0;
+            bool castIssued = false;
+            std::shared_ptr<const Core::StatSnapshot> snap;
+        };
 
         // 처음 설치 시험(-Only firstinstall): 세대 1 실제 패키지에서 모드 기록 없는 세이브(.skse 없음 / 타 모드 .skse만)를 검증.
         enum class FirstInstallCheck : std::size_t { Content, Decision, Grant, Save, Reload };
@@ -841,11 +933,99 @@ namespace SkyrimPoE::Runtime
             float magickaDelta = 0;
             std::optional<bool> godMode;
             RE::ActorHandle target{};
-            bool frostboltAdded = false;
+            bool notReadyAdded = false;
             std::string buildId;
             std::string finalSlot;
         };
         GemsTestState g_gems;
+
+        struct SpellsAllyOrigin
+        {
+            RE::FormID actorId = 0;
+            RE::ActorHandle handle{};
+            RE::NiPoint3 position{};
+        };
+
+        struct SpellsTestState
+        {
+            SpellsStep step = SpellsStep::Prepare;
+            Clock::time_point since{};
+            Clock::time_point nextStatus{};
+            Clock::time_point nextDialogueClose{};
+            GemsRetry retry{ 3 };
+            std::uint64_t loadStartsAtStep = 0;
+            std::array<bool, kSpellsChecks.size()> checked{};
+            std::string buildId;
+            std::string finalSlot;
+            std::map<std::string, std::uint8_t> spellSlots;
+            std::map<std::string, std::uint64_t> spellInstances;
+            float baseYaw = 0.0f;
+            bool archmageTurnedOff = false;
+            // 시전 준비(시험 동안만): 신 모드 끔, 매지카 재생 0
+            std::optional<bool> godMode;
+            float regenDelta = 0.0f;
+            std::uint64_t castQueueGeneration = 0;
+            GemsRetry clearHands{ 5 };
+            GemsRetry equipHand{ 5 };
+            GemsRetry drawHand{ 5 };
+            std::vector<SpellJob> jobs;
+            std::size_t jobIndex = 0;
+            SpellJobPhase phase = SpellJobPhase::Clear;
+            Clock::time_point phaseSince{};
+            std::optional<Clock::time_point> targetsLoadedAt;
+            std::vector<RE::ActorHandle> targets;
+            std::vector<RE::ActorHandle> retiredTargets;  // 지웠지만 아직 월드에서 사라졌는지 확인 전인 앞 장면 표적
+            std::vector<SpellsAllyOrigin> allyOrigins;    // 사선 밖으로 옮긴 아군의 원래 자리(끝날 때 되돌림)
+            int placeAttempts = 0;                        // 표적 자리 다시 맞추기 횟수
+            std::optional<Clock::time_point> placeCheckAt;
+            std::vector<std::pair<float, float>> placement;  // 지금 표적들의 목표 자리(앞, 오른쪽). 표적을 이어 쓰는 장면도 같은 자리
+            std::optional<Clock::time_point> preCastPlacedAt;  // 시전 직전 다시 놓은 시각(자리 잡을 0.3초)
+            int chillAttempts = 0;                        // 냉각용 서리 화살 다시 쏜 횟수(최대 2)
+            std::optional<RE::NiPoint3> sceneFeet;        // 장면 방향을 고른 때의 플레이어 발밑(방향 검사가 이 자리 기준)
+            std::optional<Clock::time_point> finalClearSince;  // 마지막 작업 뒤 표적 정리 대기 시작
+            std::vector<SpellsAllyOrigin> disabledOutsiders;  // 시험 동안 비활성으로 둔 장면 밖 액터(적대·비적대 구경꾼, 끝날 때 되살림)
+            Clock::time_point lastSampleAt{};
+            std::vector<RE::NiPoint3> lastSamplePos;
+            int sampleLines = 0;
+            std::string sceneOutsiders;                   // 시전 직전 근처에 있던, 이 장면이 소환하지 않은 적대 액터(진단)
+            SpellCastMeasure measure;
+            // 서리 다트 3단계(냉각 안 된 표적 → 서리 화살로 냉각 → 냉각된 표적) 중간 결과
+            bool dartsFreshDone = false;
+            bool dartsFreshOk = false;
+            std::string dartsFreshDetail;
+            bool boltChilled = false;
+            // 요구 미달 시전(SP11): 미가공 스킬 젬으로 새긴 화염구
+            std::optional<std::uint8_t> reqSlot;
+            std::string reqGemId;
+            std::uint64_t reqInstance = 0;
+            std::uint8_t reqLevel = 0;
+            std::string reqSetupDetail;
+            // 수량 보고(계획 4.11): 시험이 지급한 미가공 젬과 새긴 젬
+            std::map<std::string, std::int32_t> uncutGranted;
+            std::map<std::string, std::int32_t> uncutAtStart;
+            std::map<std::string, std::int32_t> plainAtStart;
+            std::vector<std::string> observations;
+            // 저장·재로드 비교
+            std::map<std::string, std::int32_t> plainBeforeSave;
+            std::map<std::string, std::int32_t> uncutBeforeSave;
+            std::uint16_t auraMaskBeforeSave = 0;
+            // 방향 C 배율 전달(결정 297, NVP1·NVP2·NVR1~NVR3): 원본 주문 투사체의 엔진 피해 값을 표적마다 비교
+            struct NativeProbe
+            {
+                std::size_t index = 0;
+                int phase = 0;
+                Clock::time_point since{};
+                std::vector<RE::ActorHandle> targets;
+                std::optional<std::uint8_t> boundSlot;
+                bool socketed = false;
+                bool done = false;
+                std::vector<RE::SpellItem*> addedSpells;
+                std::vector<std::vector<CombatHooks::MagicProbeResult>> results;  // 경우 × 표적
+                std::vector<double> expected;
+                std::vector<std::string> notes;
+            } nativeProbe;
+        };
+        SpellsTestState g_spells;
         constexpr double kEnemyEsWaitSec = 2.0;
         constexpr double kEnemyEsTestMaxEs = 300.0;
         // 결정 185의 유지 시간. 제품 상수(Core::kEnemyEsEngagedHoldSec)가 바뀌면 시험이 잡도록 따로 둔다.
@@ -1919,6 +2099,14 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        void CheckSpells(SpellsCheck check, bool passed, const std::string& detail)
+        {
+            const auto index = static_cast<std::size_t>(check);
+            if (!std::exchange(g_spells.checked[index], true)) {
+                Check(kSpellsChecks[index], passed, detail);
+            }
+        }
+
         void CheckFirstInstall(FirstInstallCheck check, bool passed, const std::string& detail)
         {
             const auto index = static_cast<std::size_t>(check);
@@ -1957,6 +2145,7 @@ namespace SkyrimPoE::Runtime
         }
 
         void ReleaseGemsCastState();
+        void ReleaseSpellsState();
         void ReleaseGen1GateState(bool removeTempGear);
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
@@ -1986,6 +2175,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
                 g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size()) :
                 g_cfg.gemsOnly ? static_cast<int>(g_gems.packageGeneration == 0 ? kGen0GemsChecks.size() : kGen1GemsChecks.size()) :
+                g_cfg.spellsOnly ? static_cast<int>(kSpellsChecks.size()) :
                 g_cfg.cleanupOnly ? static_cast<int>(kCleanupCheckNames.size()) :
                 g_cfg.saveOnly ? static_cast<int>(kSaveCheckNames.size()) :
                 g_cfg.routeOnly ? 2 : g_cfg.enemyEsOnly ? kEnemyEsOnlyChecks :
@@ -1995,6 +2185,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
                 g_cfg.firstInstall ? " (first-install run)" : g_cfg.gemsOnly ? " (gems-only run)" :
+                g_cfg.spellsOnly ? " (spells run)" :
                 g_cfg.cleanupOnly ? " (cleanup-only migration run)" :
                 g_cfg.saveOnly ? " (save-only round-trip run)" :
                 g_cfg.routeOnly ? " (route-only investigation run)" : g_cfg.enemyEsOnly ? " (enemy-ES investigation run)" :
@@ -2100,6 +2291,15 @@ namespace SkyrimPoE::Runtime
                 const auto count = g_gems.packageGeneration == 0 ? kGen0GemsChecks.size() : kGen1GemsChecks.size();
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGems(static_cast<GemsCheck>(i), false, std::format("건너뜀. {}", reason));
+                }
+            } else if (g_cfg.spellsOnly) {
+                ReleaseSpellsState();
+                if (g_config && std::exchange(g_hasSavedEnforceGemReq, false)) {
+                    g_config->enforceGemRequirements = g_savedEnforceGemReq;
+                }
+                for (std::size_t i = 0; i < kSpellsChecks.size(); ++i) {
+                    CheckSpells(static_cast<SpellsCheck>(i), false,
+                        std::format("건너뜀 ({}). {}", kSpellsStepNames[static_cast<std::size_t>(g_spells.step)], reason));
                 }
             } else if (g_cfg.cleanupOnly) {
                 for (std::size_t i = 0; i < kCleanupCheckNames.size(); ++i) {
@@ -4044,8 +4244,15 @@ namespace SkyrimPoE::Runtime
                     startSpark.gem.level < Core::kMaxUncutSkillLevel;
                 const auto slotUncutId = std::format("uncut.Skill{}", slotTarget);
 
+                // U2의 미준비 견본(계획 4.11: P4b-2부터 Ice Shot)은 그 젬의 새기기 등급과 같은 미가공 스킬 젬으로 시도해
+                // 거절 사유가 등급 초과가 아니라 미준비가 되게 한다(등급은 데이터에서 읽음).
+                const auto* notReadyDef = g_dataPack ? g_dataPack->FindGem(std::string(kAutoTestNotReadyGen1Gem), 1) : nullptr;
+                const auto notReadyTier = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(
+                    notReadyDef ? notReadyDef->craftingTier : 1u, 1u, Core::kMaxUncutSkillLevel));
+                const auto notReadyUncutId = std::format("uncut.Skill{}", notReadyTier);
                 std::map<std::string, std::int32_t> grants{
-                    { "uncut.Spirit13", 1 }, { "uncut.Spirit14", 1 }, { "uncut.Skill1", 1 }, { "uncut.Skill5", 2 } };
+                    { "uncut.Spirit13", 1 }, { "uncut.Spirit14", 1 }, { "uncut.Skill1", 1 }, { "uncut.Skill5", 1 } };
+                grants[notReadyUncutId] += 1;
                 if (slotRaisable) {
                     grants[slotUncutId] += 2;
                 }
@@ -4080,13 +4287,13 @@ namespace SkyrimPoE::Runtime
                         { "op", "uncutEngrave" }, { "uncut", "uncut.Spirit13" }, { "gemId", "gem.Archmage" } });
                     expect(!ok && uncutCount("uncut.Spirit13") == before, std::format("U1 등급 거절 ok={} '{}'", ok, msg));
                 }
-                // U2 미준비: Skill 5 → Frost Bolt(Tier 5, 미준비) 거절, 미소모, 사유는 미준비.
+                // U2 미준비: Skill(등급) → 미준비 견본(Ice Shot) 거절, 미소모, 사유는 미준비.
                 {
-                    const auto before = uncutCount("uncut.Skill5");
-                    const auto [ok, msg] = sendGemCmd(json{
-                        { "op", "uncutEngrave" }, { "uncut", "uncut.Skill5" }, { "gemId", "gem.FrostBolt" } });
-                    expect(!ok && uncutCount("uncut.Skill5") == before && msg.find("구현") != std::string::npos,
-                        std::format("U2 미준비 거절 ok={} '{}'", ok, msg));
+                    const auto before = uncutCount(notReadyUncutId);
+                    const auto [ok, msg] = sendGemCmd(json{ { "op", "uncutEngrave" }, { "uncut", notReadyUncutId },
+                        { "gemId", std::string(kAutoTestNotReadyGen1Gem) } });
+                    expect(notReadyDef && !ok && uncutCount(notReadyUncutId) == before && msg.find("구현") != std::string::npos,
+                        std::format("U2 미준비({}, 등급 {}) 거절 ok={} '{}'", kAutoTestNotReadyGen1Gem, notReadyTier, ok, msg));
                 }
                 // U3 Spirit 14 → Archmage 레벨 14 추적 젬.
                 {
@@ -4417,9 +4624,13 @@ namespace SkyrimPoE::Runtime
                     LogInfo("PrepareGemsHandCast 실패: 세대 1인데 snap->poe2Passives가 거짓입니다.");
                     return false;
                 }
-                const auto* def = g_dataPack->FindGem("gem.Spark", 1);
-                const auto* level = def ? def->GetLevel(1) : nullptr;
-                const double poeManaCost = level ? level->manaCost : 5.0;
+                // 칸의 계산 비용을 쓴다. 입력 세이브에서 Archmage가 켜져 있으면 추가 비용이 붙는다(결정 281).
+                if (g_gems.slot >= snap->slotStats.size() || snap->slotStats[g_gems.slot].gemId != "gem.Spark" ||
+                    !(snap->slotStats[g_gems.slot].poeManaCost > 0.0)) {
+                    LogInfo("PrepareGemsHandCast 실패: 세대 1 Spark 칸의 계산 비용을 찾지 못했습니다.");
+                    return false;
+                }
+                const double poeManaCost = snap->slotStats[g_gems.slot].poeManaCost;
                 const double base = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                 g_gems.expectedMana = Core::ComputeMagickaScaling(base, snap->poeMaxMana, poeManaCost, snap->expectedPoeMana).skyrimSkillCost;
                 ProxySpellRuntime::SyncProxySpellsFromState();
@@ -4453,10 +4664,12 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
-        bool PumpGemsHand(RE::PlayerCharacter& player, double elapsed, std::string& failure)
+        // 오른손에 칸의 대리 주문을 들고 마법 손을 꺼낸다(gems·spells 공용). 준비되면 true, 실패면 failure에 사유.
+        bool PumpHandProxy(RE::PlayerCharacter& player, std::uint8_t slot, GemsRetry& clearHands, GemsRetry& equipHand,
+            GemsRetry& drawHand, double elapsed, std::string& failure)
         {
             using Action = GemsRetry::Action;
-            auto* spell = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[g_gems.slot]);
+            auto* spell = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[slot]);
             auto* equip = RE::ActorEquipManager::GetSingleton();
             const auto* rightSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x013F42);
             const auto* leftSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x013F43);
@@ -4475,17 +4688,17 @@ namespace SkyrimPoE::Runtime
             };
             const bool clearRight = isTwoHanded(right);
             if (clearRight || isTwoHanded(left)) {
-                switch (g_gems.clearHands.Poll(elapsed)) {
+                switch (clearHands.Poll(elapsed)) {
                 case Action::Request: {
                     auto* weapon = (clearRight ? right : left)->As<RE::TESObjectWEAP>();
                     const auto* hand = weapon->GetEquipSlot();
                     if (!hand) hand = clearRight ? rightSlot : leftSlot;
                     const bool changed = equip->UnequipObject(&player, weapon, nullptr, 1, hand, false, true, false, true);
                     LogInfo(std::format("Gems two-handed weapon unequip request {}: {} hand={}, accepted={}.",
-                        g_gems.clearHands.Attempts(), clearRight ? "right" : "left", DescribeGemsHandForm(weapon), changed));
+                        clearHands.Attempts(), clearRight ? "right" : "left", DescribeGemsHandForm(weapon), changed));
                     break;
                 }
-                case Action::Exhausted: failure = g_gems.clearHands.ExhaustionMessage("Two-handed weapon unequip"); break;
+                case Action::Exhausted: failure = clearHands.ExhaustionMessage("Two-handed weapon unequip"); break;
                 case Action::Wait: break;
                 }
                 return false;
@@ -4493,16 +4706,16 @@ namespace SkyrimPoE::Runtime
 
             const auto* selected = player.GetActorRuntimeData().selectedSpells[RE::Actor::SlotTypes::kRightHand];
             if (!player.HasSpell(spell) || !AutoTestMarker::IsGemsProxyInHand(right != nullptr, right == spell, selected == spell)) {
-                switch (g_gems.equipHand.Poll(elapsed)) {
+                switch (equipHand.Poll(elapsed)) {
                 case Action::Request:
                     if (!player.HasSpell(spell)) {
                         ProxySpellRuntime::SyncProxySpellsFromState();
                     }
                     equip->EquipSpell(&player, spell, rightSlot);
                     LogInfo(std::format("Gems right-hand EquipSpell request {}: proxy={}, HasSpell={}.",
-                        g_gems.equipHand.Attempts(), DescribeGemsHandForm(spell), player.HasSpell(spell)));
+                        equipHand.Attempts(), DescribeGemsHandForm(spell), player.HasSpell(spell)));
                     break;
-                case Action::Exhausted: failure = g_gems.equipHand.ExhaustionMessage("Right-hand proxy equip"); break;
+                case Action::Exhausted: failure = equipHand.ExhaustionMessage("Right-hand proxy equip"); break;
                 case Action::Wait: break;
                 }
                 return false;
@@ -4511,15 +4724,20 @@ namespace SkyrimPoE::Runtime
             if (actorState->IsWeaponDrawn() && actorState->GetWeaponState() == RE::WEAPON_STATE::kDrawn) {
                 return true;
             }
-            switch (g_gems.drawHand.Poll(elapsed)) {
+            switch (drawHand.Poll(elapsed)) {
             case Action::Request:
                 player.DrawWeaponMagicHands(true);
-                LogInfo(std::format("Gems DrawWeaponMagicHands request {}.", g_gems.drawHand.Attempts()));
+                LogInfo(std::format("Gems DrawWeaponMagicHands request {}.", drawHand.Attempts()));
                 break;
-            case Action::Exhausted: failure = g_gems.drawHand.ExhaustionMessage("Magic hands draw"); break;
+            case Action::Exhausted: failure = drawHand.ExhaustionMessage("Magic hands draw"); break;
             case Action::Wait: break;
             }
             return false;
+        }
+
+        bool PumpGemsHand(RE::PlayerCharacter& player, double elapsed, std::string& failure)
+        {
+            return PumpHandProxy(player, g_gems.slot, g_gems.clearHands, g_gems.equipHand, g_gems.drawHand, elapsed, failure);
         }
 
         void AimGemsAtTarget(RE::PlayerCharacter* player)
@@ -4605,7 +4823,8 @@ namespace SkyrimPoE::Runtime
             auto* spark = FormIds::Lookup<RE::TESObjectMISC>(0x880);
             auto* oldChain = FormIds::Lookup<RE::TESObjectMISC>(0x882);
             auto* shockNova = FormIds::Lookup<RE::TESObjectMISC>(0x817);
-            auto* frostbolt = FormIds::Lookup<RE::TESObjectMISC>(0x8C0);
+            const auto* notReadyEntry = Core::GemForms::FindContent(kAutoTestNotReadyGen1Gem);
+            auto* notReadyGem = notReadyEntry ? FormIds::Lookup<RE::TESObjectMISC>(notReadyEntry->localFormId) : nullptr;
 
             if (!signaled && (g_gems.step == Step::LoadInput || g_gems.step == Step::Reload)) {
                 CloseGemsDialogue(ui);
@@ -4634,7 +4853,7 @@ namespace SkyrimPoE::Runtime
                 const auto pack = SaveLoad::GetContentGeneration();
                 g_gems.packageGeneration = pack ? pack->contentGeneration : 1;
                 const bool allowedGen = pack && (pack->contentGeneration == 0 || pack->contentGeneration == 1);
-                const bool formsOk = spark && (g_gems.packageGeneration == 0 || (oldChain && shockNova && frostbolt));
+                const bool formsOk = spark && (g_gems.packageGeneration == 0 || (oldChain && shockNova && notReadyGem));
                 const std::string allowedSlot = g_gems.packageGeneration == 1 ? g_gems.finalSlot : std::string{};
                 const bool sessionOk = allowedGen && ModState::AllowsGameplay() && BeginAutoTestSession(allowedSlot);
                 const bool ok = allowedGen && formsOk && sessionOk;
@@ -4738,23 +4957,25 @@ namespace SkyrimPoE::Runtime
                     "구판 ShockNova(0x817 count={}) equip 거부={}, 실행 거부={}.",
                     shockCount, shockOk, noDelivery));
 
-                // 미준비 세대 1 젬 하나(gem.FrostBolt)는 시험이 가방에 넣어 거부·UI 표시를 확인한다.
-                const auto frostboltBefore = player->GetItemCount(frostbolt);
-                player->AddObjectToContainer(frostbolt, nullptr, 1, nullptr);
-                g_gems.frostboltAdded = player->GetItemCount(frostbolt) == frostboltBefore + 1;
+                // 미준비 세대 1 젬 하나(계획 4.11: P4b-2부터 Ice Shot)는 시험이 가방에 넣어 거부·UI 표시를 확인한다.
+                const auto notReadyBefore = player->GetItemCount(notReadyGem);
+                player->AddObjectToContainer(notReadyGem, nullptr, 1, nullptr);
+                g_gems.notReadyAdded = player->GetItemCount(notReadyGem) == notReadyBefore + 1;
                 constexpr auto notReadyReason = "PoE2 젬: 아직 구현 안 됨"sv;
-                const bool frostRejected = g_gems.frostboltAdded &&
-                    CheckGemsRejection(player, "equip", "gem.FrostBolt", frostbolt, notReadyReason);
-                CheckGems(CheckId::NotReadyFrostboltRejected, frostRejected, std::format(
-                    "gem.FrostBolt(0x8C0) 추가={}, equip 거부='{}'.", g_gems.frostboltAdded, notReadyReason));
+                const bool notReadyRejected = g_gems.notReadyAdded &&
+                    CheckGemsRejection(player, "equip", kAutoTestNotReadyGen1Gem, notReadyGem, notReadyReason);
+                CheckGems(CheckId::NotReadyGemRejected, notReadyRejected, std::format(
+                    "{}(0x{:X}) 추가={}, equip 거부='{}'.", kAutoTestNotReadyGen1Gem,
+                    notReadyEntry ? notReadyEntry->localFormId : 0u, g_gems.notReadyAdded, notReadyReason));
                 const auto inventory = json::parse(UiBridge::BuildPanelJsonForTestOnMainThread()).at("inventory");
-                const bool frostVisible = std::ranges::any_of(inventory, [notReadyReason](const auto& entry) {
-                    return entry.value("gemId", "") == "gem.FrostBolt" && entry.value("reason", "") == notReadyReason;
+                const bool notReadyVisible = std::ranges::any_of(inventory, [notReadyReason](const auto& entry) {
+                    return entry.value("gemId", "") == kAutoTestNotReadyGen1Gem && entry.value("reason", "") == notReadyReason;
                 });
-                CheckGems(CheckId::NotReadyUi, frostVisible, "UI 인벤토리 페이로드에 gem.FrostBolt와 미구현 사유가 포함되어야 합니다.");
-                if (g_gems.frostboltAdded) {
-                    player->RemoveItem(frostbolt, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-                    g_gems.frostboltAdded = false;
+                CheckGems(CheckId::NotReadyUi, notReadyVisible, std::format("UI 인벤토리 페이로드에 {}와 미구현 사유가 포함되어야 합니다.",
+                    kAutoTestNotReadyGen1Gem));
+                if (g_gems.notReadyAdded) {
+                    player->RemoveItem(notReadyGem, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    g_gems.notReadyAdded = false;
                 }
                 NextGems(Step::Target);
                 break;
@@ -4786,8 +5007,21 @@ namespace SkyrimPoE::Runtime
                     ProjectileRuntime::SetHitTargetForTest(target->GetFormID());
                     const auto snap = g_statEngine->GetSnapshot();
                     const auto difficulty = SkillExecution::GetDifficultyMultiplier(false);
-                    g_gems.expectedMinHit = Core::ConvertOffenseHit(1, snap->exileLevel, *g_dataPack, *g_config) * difficulty;
-                    g_gems.expectedMaxHit = Core::ConvertOffenseHit(10, snap->exileLevel, *g_dataPack, *g_config) * difficulty;
+                    // 칸의 계산 피해(패시브 증가 등 반영)를 쓴다. 칸 계산을 못 찾으면 고정값으로 대신하지 않고 준비 실패로 끝낸다(GM6과 같음).
+                    double hitMin = 0.0;
+                    double hitMax = 0.0;
+                    if (snap && g_gems.slot < snap->slotStats.size() && snap->slotStats[g_gems.slot].gemId == "gem.Spark") {
+                        const auto& light = snap->slotStats[g_gems.slot].baseHitDamage.byType[
+                            static_cast<std::size_t>(Core::DamageType::Lightning)];
+                        hitMin = light.min;
+                        hitMax = light.max;
+                    }
+                    if (!(hitMax > 0.0)) {
+                        fail(std::format("칸 {}의 Spark 계산 피해를 찾지 못해 기대 범위를 정할 수 없습니다.", g_gems.slot + 1));
+                        break;
+                    }
+                    g_gems.expectedMinHit = Core::ConvertOffenseHit(hitMin, snap->exileLevel, *g_dataPack, *g_config) * difficulty;
+                    g_gems.expectedMaxHit = Core::ConvertOffenseHit(hitMax, snap->exileLevel, *g_dataPack, *g_config) * difficulty;
                     LogInfo(std::format("Target {:08X}: Normal, ES 0, difficulty={:.3f}, expectedHit=[{:.4f}, {:.4f}].",
                         target->GetFormID(), difficulty, g_gems.expectedMinHit, g_gems.expectedMaxHit));
                     if (!PrepareGemsHandCast(player)) {
@@ -4948,6 +5182,2889 @@ namespace SkyrimPoE::Runtime
                         g_gems.slot + 1, slot.gem.gemId, slot.gem.level, slot.gem.instanceId, g_gems.instance, generation));
                     g_session.completedNormally = true;
                     FinishAndScheduleQuit("세대 1 젬 시험을 마쳤습니다.");
+                }
+                break;
+            }
+        }
+
+        // ---- P4b-2 주문 시험(-Only spells, 계획 7장 P4b-2 행) ----
+        // 입력은 세대 1 Sorceress 세이브(p4b_save). 요구치를 강제한 채(지능 20, 젬 레벨 1은 요구 0) 실제 UI 명령으로
+        // 칸에 넣고 보조를 꽂으며, 시전은 gems 모드처럼 CheckCast·SpellCast 직접 호출로 강제한다(결정 234 경로).
+        // 판정 자료는 ProjectileRuntime 시험 계측(젬 × 피해원 역할별 적중·계산 피해·실제 생명력 감소와 시전·반복·주기·얼음 덩이·
+        // 밀치기·분기·연쇄 횟수)과 DLL 매지카 청구 진단이다.
+
+        // 보조 14종의 계산 확인(SPS) 짝: 정답표(p4b.json supportApplied)가 호환을 확인한 주문에 꽂는다.
+        struct SpellsSupportPlan
+        {
+            SpellsCheck check;
+            std::string_view supportId;
+            std::string_view spellId;
+        };
+        constexpr std::array<SpellsSupportPlan, 14> kSpellsSupportPlan{ {
+            { SpellsCheck::SupFork, "sup.Fork", "gem.Fireball" },
+            { SpellsCheck::SupChain, "sup.Chain1", "gem.Fireball" },
+            { SpellsCheck::SupPierce, "sup.Pierce1", "gem.FrostDarts" },
+            { SpellsCheck::SupMultishot, "sup.Multishot1", "gem.Fireball" },
+            { SpellsCheck::SupEcho, "sup.SpellEcho", "gem.IceNova" },
+            { SpellsCheck::SupUnleash, "sup.Unleash", "gem.Arc" },
+            { SpellsCheck::SupControlledDestruction, "sup.ControlledDestruction", "gem.Fireball" },
+            { SpellsCheck::SupMagnifiedArea, "sup.MagnifiedArea1", "gem.Fireball" },
+            { SpellsCheck::SupConcentratedArea, "sup.ConcentratedArea", "gem.Fireball" },
+            { SpellsCheck::SupPinpoint, "sup.PinpointCritical", "gem.FrostDarts" },
+            { SpellsCheck::SupFirePen, "sup.FirePenetration1", "gem.Fireball" },
+            { SpellsCheck::SupColdPen, "sup.ColdPenetration", "gem.FrostBolt" },
+            { SpellsCheck::SupLightningPen, "sup.LightningPenetration", "gem.Arc" },
+            { SpellsCheck::SupRapidCasting, "sup.RapidCasting1", "gem.Fireball" },
+        } };
+
+        // 보조 효과의 기대값. 독립 정답표 p4b.json supportEffect(PoB-PoE2 0.23.1, 보조 레벨 1)의 값을 시험 기대표로 둔다.
+        // 생산 코드(SummarizeGen1SupportEffect)에서 읽지 않는다. P7(1.0 데이터)에서 값이 바뀌면 이 표를 함께 고친다.
+        namespace SpellsSupportExpect
+        {
+            constexpr double kForkedDamageMult = 0.7;        // sup.Fork: 분기한 투사체 피해 −30%
+            constexpr std::uint32_t kForkProjectiles = 2;    // 분기 한 번에 새로 나가는 투사체(PoE2 Fork)
+            constexpr std::int32_t kAdditionalChains = 1;    // sup.Chain1
+            constexpr double kChainHitDamageMult = 0.7;
+            constexpr double kPierceChancePct = 100.0;       // sup.Pierce1
+            constexpr std::int32_t kPierceCount = 1;
+            constexpr double kPiercedDamageMult = 0.8;
+            constexpr std::int32_t kAdditionalProjectiles = 2;  // sup.Multishot1
+            constexpr double kMultishotDamageMult = 0.65;
+            constexpr double kMultishotSpeedMult = 0.8;
+            constexpr std::uint8_t kEchoCascades = 1;        // sup.SpellEcho
+            constexpr double kEchoedAreaIncPct = 40.0;
+            constexpr double kEchoCastSpeedMult = 0.7;
+            constexpr std::uint8_t kMaxSeals = 2;            // sup.Unleash
+            constexpr double kSealIntervalPctOfCastTime = 200.0;
+            constexpr std::uint8_t kRepeatsPerSeal = 1;
+            constexpr double kRepeatDamageMult = 0.5;
+            constexpr double kControlledDestructionMult = 1.25;  // sup.ControlledDestruction(치명타 불가)
+            constexpr double kMagnifiedAreaIncPct = 35.0;    // sup.MagnifiedArea1(범위 피해 MORE 0)
+            constexpr double kConcentratedAreaMult = 0.5;    // sup.ConcentratedArea
+            constexpr double kConcentratedDamageMult = 1.3;
+            constexpr double kPinpointCritChanceMult = 1.6;  // sup.PinpointCritical
+            constexpr double kPinpointCritBonusMult = 0.7;
+            constexpr double kPenetrationPct = 30.0;         // 화염·냉기·번개 관통
+            constexpr double kRapidCastingIncPct = 15.0;     // sup.RapidCasting1
+        }
+
+        void NextSpells(SpellsStep step)
+        {
+            g_spells.step = step;
+            g_spells.since = Clock::now();
+            g_spells.nextStatus = g_spells.since;
+            g_spells.retry = GemsRetry(3);
+        }
+
+        void BeginSpellsLoad(SpellsStep step)
+        {
+            std::scoped_lock lock(g_msgMutex);
+            g_expectedLoadStem.clear();
+            g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
+            g_spells.loadStartsAtStep = g_sessionLoadStarts;
+            NextSpells(step);
+        }
+
+        void BeginSpellsFinalSave()
+        {
+            std::scoped_lock lock(g_msgMutex);
+            g_expectedSaveStem = g_spells.finalSlot;
+            g_saveMatched = false;
+            g_sessionSaveRequested = false;
+            NextSpells(SpellsStep::Save);
+        }
+
+        void DespawnSpellsTargets()
+        {
+            for (auto& handle : g_spells.targets) {
+                if (const auto target = handle.get()) {
+                    target->Disable();
+                    target->SetDelete(true);
+                    g_spells.retiredTargets.push_back(handle);
+                }
+            }
+            g_spells.targets.clear();
+            g_spells.targetsLoadedAt.reset();
+        }
+
+        // 지운 표적이 월드에서 빠졌는지(참조가 없거나 삭제됐거나, 비활성이고 3D가 내려감)
+        bool SpellsRetiredTargetGone(const RE::ActorHandle& handle)
+        {
+            const auto actor = handle.get();
+            return !actor || actor->IsDeleted() || (actor->IsDisabled() && !actor->Is3DLoaded());
+        }
+
+        std::string DescribeSpellsActor(RE::FormID id, RE::PlayerCharacter* player)
+        {
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (!actor) {
+                return std::format("{:08X}(없음)", id);
+            }
+            const auto* base = actor->GetActorBase();
+            const float dist = player ? actor->GetPosition().GetDistance(player->GetPosition()) : -1.0f;
+            return std::format("{:08X} '{}'(기본 {:08X}, 거리 {:.0f}, 죽음 {}, 비활성 {}, 적대 {})", id, actor->GetDisplayFullName(),
+                base ? base->GetFormID() : 0u, dist, actor->IsDead(), actor->IsDisabled(),
+                player && actor->IsHostileToActor(player));
+        }
+
+        std::vector<RE::FormID> SpellsSceneTargetIds()
+        {
+            std::vector<RE::FormID> ids;
+            for (const auto& handle : g_spells.targets) {
+                if (const auto actor = handle.get()) {
+                    ids.push_back(actor->GetFormID());
+                }
+            }
+            return ids;
+        }
+
+        // 시전 직전: 플레이어 둘레 2500 안의 살아 있는 적대 액터 가운데 이 장면이 소환하지 않은 것(연쇄·범위에 섞일 수 있음)
+        std::string DescribeSpellsOutsiders(RE::PlayerCharacter* player)
+        {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!player || !lists) {
+                return {};
+            }
+            const auto scene = SpellsSceneTargetIds();
+            std::vector<std::string> found;
+            for (const auto& handle : lists->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || actor.get() == player || actor->IsDead() || actor->IsDisabled() ||
+                    std::ranges::find(scene, actor->GetFormID()) != scene.end() || !actor->IsHostileToActor(player) ||
+                    actor->GetPosition().GetDistance(player->GetPosition()) > 2500.0f) {
+                    continue;
+                }
+                found.push_back(DescribeSpellsActor(actor->GetFormID(), player));
+            }
+            std::string out;
+            for (const auto& item : found) {
+                out += (out.empty() ? "" : ", ") + item;
+            }
+            return out;
+        }
+
+        // 피해원 적중 줄의 대상(actorIds)을 이 장면 표적과 그 밖으로 나눈다. 대상마다 한 번만 기록된다.
+        struct SpellsSceneHits
+        {
+            unsigned scene = 0;
+            std::vector<RE::FormID> sceneIds;
+            std::vector<RE::FormID> others;
+        };
+
+        SpellsSceneHits SplitSpellsSceneHits(const ProjectileRuntime::Gen1RoleHits* row)
+        {
+            SpellsSceneHits out;
+            if (!row) {
+                return out;
+            }
+            const auto scene = SpellsSceneTargetIds();
+            for (const auto id : row->actorIds) {
+                if (std::ranges::find(scene, id) != scene.end()) {
+                    ++out.scene;
+                    out.sceneIds.push_back(id);
+                } else {
+                    out.others.push_back(id);
+                }
+            }
+            return out;
+        }
+
+        void RestoreSpellsAllies();
+        void RestoreSpellsOutsiders();
+        void ReleaseNativeProbeBinding(RE::PlayerCharacter* player);
+
+        void ReleaseSpellsState()
+        {
+            ProxySpellRuntime::SetCastTraceForTest(false);
+            ProjectileRuntime::SetHitTargetForTest(0);
+            if (const auto god = std::exchange(g_spells.godMode, std::nullopt)) {
+                SetPlayerGodModeFlag(*god);
+            }
+            if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                if (auto* av = player->AsActorValueOwner();
+                    av && g_queue && g_queue->CurrentGeneration() == g_spells.castQueueGeneration) {
+                    if (const auto delta = std::exchange(g_spells.regenDelta, 0.0f); delta != 0.0f) {
+                        av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kMagickaRateMult, -delta);
+                    }
+                }
+            }
+            g_spells.regenDelta = 0.0f;
+            CombatHooks::SetMagicProbeTargetsForTest({});
+            if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                ReleaseNativeProbeBinding(player);  // 시험이 도중에 끝나도 원본 주문 칸과 더한 주문을 되돌린다
+            }
+            DespawnSpellsTargets();
+            RestoreSpellsAllies();
+            RestoreSpellsOutsiders();
+        }
+
+        std::pair<bool, std::string> SendSpellsGemCommand(json cmd)
+        {
+            cmd["buildId"] = g_spells.buildId;
+            cmd["uiProtocol"] = Core::UiBuildCheck::kUiProtocolVersion;
+            return UiBridge::ExecuteGemCommandForTestOnMainThread(cmd.dump());
+        }
+
+        std::shared_ptr<const Core::StatSnapshot> RebuildSpellsSnapshot()
+        {
+            SaveLoad::SyncStateToStatEngine();
+            if (g_statEngine && g_dataPack && g_config) {
+                (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+            }
+            return g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        }
+
+        // 그 젬 폼의 가방 실물 전체(데이터 없는 것 + 추적 젬). 칸·소켓에서 빼면 레벨 1 보조도 추적 젬으로 돌아오므로
+        // (GemInventory::ReturnGemToPlayerInventory) 데이터 없는 더미만 세면 안 된다.
+        std::int32_t CountGemItems(RE::PlayerCharacter* player, std::string_view gemId)
+        {
+            const auto* entry = Core::GemForms::FindContent(gemId);
+            auto* form = entry ? FormIds::Lookup<RE::TESObjectMISC>(entry->localFormId) : nullptr;
+            return player && form ? player->GetItemCount(form) : 0;
+        }
+
+        // 시험하는 20종의 가방 실물 수량(데이터 없는 것 + 추적 젬)
+        std::map<std::string, std::int32_t> CaptureSpellsGemCounts(RE::PlayerCharacter* player)
+        {
+            std::map<std::string, std::int32_t> counts;
+            for (const auto id : kSpellsGemIds) {
+                counts[std::string(id)] = CountGemItems(player, id);
+            }
+            for (const auto id : kSpellsSupportIds) {
+                counts[std::string(id)] = CountGemItems(player, id);
+            }
+            return counts;
+        }
+
+        std::string DescribeCountMap(const std::map<std::string, std::int32_t>& counts)
+        {
+            std::string out;
+            for (const auto& [id, n] : counts) {
+                out += std::format("{}{}={}", out.empty() ? "" : " ", id, n);
+            }
+            return out.empty() ? "없음" : out;
+        }
+
+        std::string JoinStrings(const std::vector<std::string>& items, std::string_view separator = "; ")
+        {
+            std::string out;
+            for (const auto& item : items) {
+                if (!out.empty()) {
+                    out += separator;
+                }
+                out += item;
+            }
+            return out;
+        }
+
+        // 칸 젬의 보조 하나를 뺀다(UI 명령). 성공하면 true.
+        bool UnsocketSpellsSupport(std::uint8_t slot, std::string_view supportId, std::string& message)
+        {
+            const auto state = SaveLoad::GetStateCopy();
+            const auto& socketed = state.slots[slot].gem.socketedGems;
+            const auto it = std::ranges::find(socketed, supportId, &Core::GemInstance::gemId);
+            if (it == socketed.end()) {
+                message = std::format("칸 {}에 {}가 꽂혀 있지 않음", slot + 1, supportId);
+                return false;
+            }
+            const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unsocket" }, { "slot", slot }, { "spellIdx", -1 },
+                { "socketIdx", static_cast<std::int64_t>(std::distance(socketed.begin(), it)) } });
+            message = msg;
+            return ok;
+        }
+
+        // 가방의 그 보조 하나를 꽂는다. 데이터 없는 더미가 있으면 그것을, 없으면 보조가 없는 추적 젬의 키를 쓴다
+        // (앞서 뺀 보조는 추적 젬으로 돌아와 있다).
+        bool SocketSpellsSupport(std::uint8_t slot, std::string_view supportId, std::string& message)
+        {
+            const auto key = FindCleanGemKeyInPlayerInventory(RE::PlayerCharacter::GetSingleton(), supportId);
+            const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "socket" }, { "slot", slot }, { "spellIdx", -1 },
+                { "ownerFormId", key.ownerFormId }, { "uniqueId", key.uniqueId }, { "gemId", std::string(supportId) } });
+            message = msg;
+            return ok;
+        }
+
+        // 계산된 스카이림 피해 범위(난이도·대상 상태 이상 전). 피해원 hitDamage의 유형별 최소·최대 합에 환산과 적중 배율을 곱한다.
+        struct SpellsHitBounds
+        {
+            double lo = 0.0;
+            double hi = 0.0;
+        };
+
+        SpellsHitBounds SpellsSourceBounds(const Core::SkillDamageSource* src, std::uint32_t exileLevel, double mult)
+        {
+            if (!src || !g_dataPack || !g_config) {
+                return {};
+            }
+            double lo = 0.0;
+            double hi = 0.0;
+            for (const auto& range : src->hitDamage.byType) {
+                lo += range.min;
+                hi += range.max;
+            }
+            const double perPoe = Core::ConvertOffenseHit(1.0, exileLevel, *g_dataPack, *g_config);
+            return { lo * perPoe * mult, hi * perPoe * mult };
+        }
+
+        // 모든 대상 적중의 계산 피해가 [lo, hi × 여유] 안
+        bool SpellsRowComputedInRange(const ProjectileRuntime::Gen1RoleHits* row, SpellsHitBounds b, double hiSlack = 1.0)
+        {
+            return row && row->hits > 0 && b.hi > 0.0 &&
+                row->minSkyrimDamage + 0.02 >= b.lo * 0.999 && row->maxSkyrimDamage <= b.hi * hiSlack * 1.001 + 0.02;
+        }
+
+        // 지정 표적 첫 적중(상태 이상 전)의 실제 생명력 감소가 [lo, hi × 여유] × 난이도 안
+        bool SpellsRowFirstHpInRange(const ProjectileRuntime::Gen1RoleHits* row, SpellsHitBounds b, double difficulty,
+            double hiSlack = 1.0)
+        {
+            return row && row->targetHits > 0 && b.hi > 0.0 &&
+                row->firstTargetHpLost + 0.02 >= b.lo * difficulty * 0.999 &&
+                row->firstTargetHpLost <= b.hi * hiSlack * difficulty * 1.001 + 0.02;
+        }
+
+        std::string DescribeSpellsRow(std::string_view label, const ProjectileRuntime::Gen1RoleHits* row,
+            SpellsHitBounds b, double difficulty)
+        {
+            if (!row) {
+                return std::format("{}: 기록 없음(계산 피해 기대 [{:.3f}, {:.3f}])", label, b.lo, b.hi);
+            }
+            return std::format("{}: 적중 {}(지정 표적 {}), 계산 피해 [{:.3f}, {:.3f}](기대 [{:.3f}, {:.3f}]), "
+                "표적 첫 생명력 감소 {:.3f}(기대 [{:.3f}, {:.3f}])",
+                label, row->hits, row->targetHits, row->minSkyrimDamage, row->maxSkyrimDamage, b.lo, b.hi,
+                row->firstTargetHpLost, b.lo * difficulty, b.hi * difficulty);
+        }
+
+        struct SpellsCostResult
+        {
+            bool ok = false;
+            std::string detail;
+        };
+
+        // 비용 1회 청구: 손 시전 1, DLL 청구 1회, 청구액 = 칸 계산 비용의 환산액, 실제 매지카 감소 = 청구액(재생 0).
+        // 거절을 기대하면 청구 0·매지카 그대로.
+        SpellsCostResult JudgeSpellsCost(bool expectCharge)
+        {
+            const auto& m = g_spells.measure;
+            const auto diag = ProxySpellRuntime::GetMagickaChargeDiagnostics();
+            const auto casts = ProxySpellRuntime::HandCastCount() - m.handCastsBefore;
+            const auto charges = diag.chargeCount - m.chargesBefore;
+            const double paid = static_cast<double>(m.initialMana) - static_cast<double>(m.minimumMana);
+            SpellsCostResult out;
+            if (expectCharge) {
+                out.ok = casts == 1 && charges == 1 && diag.lastChargedSlot == m.slot && m.expectedMana > 0.0 &&
+                    std::abs(diag.lastChargedAmount - m.expectedMana) < 0.02 && std::abs(paid - diag.lastChargedAmount) < 0.02;
+            } else {
+                out.ok = charges == 0 && std::abs(paid) < 0.02;
+            }
+            out.detail = std::format("손 시전 {}, DLL 청구 {}회(마지막 {:.4f}, 칸 {}), 기대 {:.4f}, 실제 매지카 감소 {:.4f}",
+                casts, charges, diag.lastChargedAmount, diag.lastChargedSlot + 1, m.expectedMana, paid);
+            return out;
+        }
+
+        RE::NiPoint3 SpellsOffsetPoint(RE::PlayerCharacter* player, float forward, float side, float heightAboveFeet)
+        {
+            const float fx = std::sin(g_spells.baseYaw);
+            const float fy = std::cos(g_spells.baseYaw);
+            auto pos = player->GetPosition();
+            pos.x += fx * forward + fy * side;
+            pos.y += fy * forward - fx * side;
+            pos.z += heightAboveFeet;
+            return pos;
+        }
+
+        RE::NiPoint3 SpellsActorCenter(RE::Actor* actor)
+        {
+            auto pos = actor->GetPosition();
+            pos.z += (actor->GetBoundMax().z + actor->GetBoundMin().z) / 2.0f;
+            return pos;
+        }
+
+        void AimPlayerAtPoint(RE::PlayerCharacter* player, const RE::NiPoint3& to)
+        {
+            const auto from = player->GetPosition();
+            // ProjectileRuntime::ComputePlayerAim의 발사 높이(발밑 + 110)에서 조준점을 향하게 한다.
+            const float pitch = -std::atan2(to.z - from.z - 110.0f, std::hypot(to.x - from.x, to.y - from.y));
+            player->SetAngle({ pitch, 0.0f, std::atan2(to.x - from.x, to.y - from.y) });
+        }
+
+        RE::Actor* SpellsTarget(std::size_t index)
+        {
+            return index < g_spells.targets.size() ? g_spells.targets[index].get().get() : nullptr;
+        }
+
+        // ---- 장면 방향 고르기(시험 장소가 실내·가구·동료 곁이어도 투사체 경로가 열려 있게) ----
+
+        // 기준 방향 yaw에서 (앞, 오른쪽, 발밑 위 높이) 지점. 오른쪽 벡터는 SpawnNpcInFrontOfPlayer와 같다.
+        RE::NiPoint3 SpellsPointAtYaw(const RE::NiPoint3& feet, float yaw, float forward, float side, float height)
+        {
+            const float fx = std::sin(yaw);
+            const float fy = std::cos(yaw);
+            return { feet.x + fx * forward + fy * side, feet.y + fy * forward - fx * side, feet.z + height };
+        }
+
+        // 투사체가 통과하는 것으로 보는 충돌 층(트리거·구역·소리 공간 등은 실제 투사체를 막지 않음)
+        bool SpellsRayIgnorableLayer(RE::COL_LAYER layer) noexcept
+        {
+            switch (layer) {
+            case RE::COL_LAYER::kTrigger:
+            case RE::COL_LAYER::kNonCollidable:
+            case RE::COL_LAYER::kCloudTrap:
+            case RE::COL_LAYER::kPortal:
+            case RE::COL_LAYER::kAcousticSpace:
+            case RE::COL_LAYER::kActorZone:
+            case RE::COL_LAYER::kProjectileZone:
+            case RE::COL_LAYER::kGasTrap:
+            case RE::COL_LAYER::kAvoidBox:
+            case RE::COL_LAYER::kCameraSphere:
+            case RE::COL_LAYER::kDoorDetection:
+            case RE::COL_LAYER::kSpellExplosion:
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        struct SpellsRayResult
+        {
+            bool checked = false;  // 셀의 havok 월드가 있어 실제로 검사했는지
+            bool blocked = false;
+            float hitDistance = 0.0f;
+            RE::FormID refId = 0;
+            int layer = -1;
+            bool actor = false;
+        };
+
+        // 엔진 광선 검사: 셀의 bhkWorld::PickObject(CommonLibSSE-NG RE/B/bhkWorld.h·bhkPickData.h)에 투사체 충돌 층(kProjectile)으로
+        // 광선을 쏴서, 실제 투사체가 부딪힐 정적 물체·가구·지형·액터를 찾는다. 통과하는 층과 플레이어 자신은 건너뛰고 이어서 쏜다.
+        SpellsRayResult CastSpellsRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to)
+        {
+            SpellsRayResult out;
+            auto* cell = player ? player->GetParentCell() : nullptr;
+            auto* world = cell ? cell->GetbhkWorld() : nullptr;
+            const auto total = to - from;
+            const float length = total.Length();
+            if (!world || !(length > 1.0f)) {
+                return out;
+            }
+            out.checked = true;
+            const auto dir = total / length;
+            const float scale = RE::bhkWorld::GetWorldScale();
+            float travelled = 0.0f;
+            for (int attempt = 0; attempt < 8 && travelled < length; ++attempt) {
+                RE::bhkPickData pick;
+                pick.rayInput.from = RE::hkVector4(from * scale);
+                pick.rayInput.to = RE::hkVector4(to * scale);
+                pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kProjectile);
+                {
+                    RE::BSReadLockGuard lock(world->worldLock);
+                    world->PickObject(pick);
+                }
+                if (!pick.rayOutput.HasHit()) {
+                    return out;
+                }
+                const float hitAt = pick.rayOutput.hitFraction * (to - from).Length();
+                const auto* collidable = pick.rayOutput.rootCollidable;
+                auto* ref = collidable ? RE::TESHavokUtilities::FindCollidableRef(*collidable) : nullptr;
+                const auto layer = collidable ? collidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified;
+                // 플레이어 자신과 아군(장면마다 뒤로 옮김)은 막힘으로 보지 않고 지나간다.
+                const auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
+                const bool passable = ref == player || SpellsRayIgnorableLayer(layer) ||
+                    (hitActor && SkillExecution::IsAllyOfPlayer(player, hitActor));
+                if (!passable) {
+                    out.blocked = true;
+                    out.hitDistance = travelled + hitAt;
+                    out.refId = ref ? ref->GetFormID() : 0;
+                    out.layer = static_cast<int>(layer);
+                    out.actor = ref && ref->As<RE::Actor>();
+                    return out;
+                }
+                const float advance = hitAt + 5.0f;
+                travelled += advance;
+                from = from + dir * advance;
+            }
+            return out;
+        }
+
+        struct SpellsDirectionScore
+        {
+            float yaw = 0.0f;
+            int rays = 0;
+            int blocked = 0;
+            int actorsInCone = 0;
+            bool rayChecked = false;
+            std::vector<std::string> blocks;
+        };
+
+        // 한 방향에서 장면을 미리 본다.
+        // - 광선: 발사 원점(발밑 + 110, 앞 60, ProjectileRuntime::ComputePlayerAim과 같은 높이)에서 표적 자리(발밑 + 60)·조준점까지,
+        //   연쇄 장면은 첫 표적에서 나머지 표적까지. 지형 조준은 바닥에 닿기 전(끝 60 전)에 막히면 막힘.
+        // - 바닥: 표적 자리 위 100에서 아래 250까지 광선이 발밑 높이 ±100 안에서 바닥에 닿아야 함.
+        // - 액터: 살아 있는 다른 액터가 발사 원점에서 1700 안, 이 방향과 내적 0.8 이상(아크 첫 표적이 비적대도 고르는 0.85보다 넓게)이면 셈.
+        SpellsDirectionScore ScoreSpellsDirection(RE::PlayerCharacter* player, const SpellJob& job, float yaw)
+        {
+            SpellsDirectionScore score;
+            score.yaw = yaw;
+            const auto feet = player->GetPosition();
+            const auto origin = SpellsPointAtYaw(feet, yaw, 60.0f, 0.0f, 110.0f);
+            const auto ray = [&](const RE::NiPoint3& from, const RE::NiPoint3& to, float allowEnd, std::string_view label) {
+                ++score.rays;
+                const auto hit = CastSpellsRay(player, from, to);
+                score.rayChecked |= hit.checked;
+                const float length = (to - from).Length();
+                if (hit.blocked && hit.hitDistance < length - allowEnd) {
+                    ++score.blocked;
+                    score.blocks.push_back(std::format("{} {:.0f}/{:.0f}에서 {:08X}(층 {}{})", label, hit.hitDistance, length,
+                        hit.refId, hit.layer, hit.actor ? ", 액터" : ""));
+                }
+            };
+            for (std::size_t i = 0; i < job.targets.size(); ++i) {
+                const auto [forward, side] = job.targets[i];
+                const auto center = SpellsPointAtYaw(feet, yaw, forward, side, 60.0f);
+                ray(origin, center, 40.0f, std::format("표적{}", i + 1));
+                const auto floorHit = CastSpellsRay(player, SpellsPointAtYaw(feet, yaw, forward, side, 100.0f),
+                    SpellsPointAtYaw(feet, yaw, forward, side, -250.0f));
+                ++score.rays;
+                // 시작점이 발밑 위 100이라 바닥이 발밑 높이 ±60 안이면 거리 40~160
+                if (floorHit.checked && (!floorHit.blocked || floorHit.hitDistance < 40.0f || floorHit.hitDistance > 160.0f)) {
+                    ++score.blocked;
+                    score.blocks.push_back(std::format("표적{} 바닥 없음·높이 다름({:.0f})", i + 1, floorHit.blocked ? floorHit.hitDistance : -1.0f));
+                }
+            }
+            if (job.aimGround) {
+                ray(origin, SpellsPointAtYaw(feet, yaw, job.aimGround->first, job.aimGround->second, 0.0f), 60.0f, "지형 조준");
+            }
+            if (job.aimPoint) {
+                ray(origin, SpellsPointAtYaw(feet, yaw, job.aimPoint->first, job.aimPoint->second, 60.0f), 40.0f, "조준점");
+            }
+            if (job.kind == SpellJobKind::Chain && !job.targets.empty()) {
+                const auto first = SpellsPointAtYaw(feet, yaw, job.targets[0].first, job.targets[0].second, 60.0f);
+                for (std::size_t i = 1; i < job.targets.size(); ++i) {
+                    ray(first, SpellsPointAtYaw(feet, yaw, job.targets[i].first, job.targets[i].second, 60.0f), 40.0f,
+                        std::format("연쇄 1→{}", i + 1));
+                }
+            }
+            if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                const float fx = std::sin(yaw);
+                const float fy = std::cos(yaw);
+                const auto scene = SpellsSceneTargetIds();
+                for (const auto& handle : lists->highActorHandles) {
+                    const auto actor = handle.get();
+                    // 아군은 장면마다 플레이어 뒤로 옮기므로 세지 않는다(비적대 NPC·장면 밖 적대만).
+                    if (!actor || actor.get() == player || actor->IsDead() || actor->IsDisabled() ||
+                        std::ranges::find(scene, actor->GetFormID()) != scene.end() ||
+                        SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                        continue;
+                    }
+                    const auto d = actor->GetPosition() - origin;
+                    const float flat = std::hypot(d.x, d.y);
+                    if (flat < 1.0f || flat > 1700.0f) {
+                        continue;
+                    }
+                    if ((d.x * fx + d.y * fy) / flat >= 0.8f) {
+                        ++score.actorsInCone;
+                        score.blocks.push_back(std::format("사선 근처 액터 {}", DescribeSpellsActor(actor->GetFormID(), player)));
+                    }
+                }
+            }
+            return score;
+        }
+
+        // 24방향(15°)을 보고 막힘이 가장 적고, 다음으로 사선 근처 액터가 적고, 다음으로 지금 방향에 가까운 방향을 고른다.
+        // 모든 방향이 막혀도 가장 덜 막힌 방향을 쓰고(판정은 그대로) 로그에 남긴다.
+        float PickSpellsDirection(RE::PlayerCharacter* player, const SpellJob& job)
+        {
+            constexpr int kDirections = 24;
+            const float start = g_spells.baseYaw;
+            std::optional<SpellsDirectionScore> best;
+            int bestStep = 0;
+            int clearCount = 0;
+            for (int i = 0; i < kDirections; ++i) {
+                // 0, +15°, −15°, +30° … 순서로 보며 같은 점수면 먼저 본(지금 방향에 가까운) 쪽을 둔다.
+                const int step = (i + 1) / 2 * ((i % 2 == 1) ? 1 : -1);
+                const float yaw = start + static_cast<float>(step) * (2.0f * std::numbers::pi_v<float> / kDirections);
+                auto score = ScoreSpellsDirection(player, job, yaw);
+                clearCount += (score.blocked == 0 && score.actorsInCone == 0) ? 1 : 0;
+                if (!best || score.blocked < best->blocked ||
+                    (score.blocked == best->blocked && score.actorsInCone < best->actorsInCone)) {
+                    best = std::move(score);
+                    bestStep = step;
+                }
+            }
+            const float yaw = std::fmod(best->yaw + 4.0f * std::numbers::pi_v<float>, 2.0f * std::numbers::pi_v<float>);
+            const bool clean = best->blocked == 0 && best->actorsInCone == 0;
+            const auto message = std::format("Spells 방향({}): yaw {:.3f}(이전 {:+}×15°), 광선 {}개 중 막힘 {}, 사선 근처 액터 {}, "
+                "깨끗한 방향 {}/{}{}{}{}.", static_cast<int>(job.kind), yaw, bestStep, best->rays, best->blocked, best->actorsInCone,
+                clearCount, kDirections, best->rayChecked ? "" : ", 광선 검사 불가(havok 월드 없음)",
+                best->blocks.empty() ? "" : ": ", JoinStrings(best->blocks, ", "));
+            if (clean) {
+                LogInfo(message);
+            } else {
+                LogWarn(message + " 모든 방향이 막혀 가장 덜 막힌 방향을 씀(판정은 그대로).");
+            }
+            return yaw;
+        }
+
+        // 동료·아군을 플레이어 뒤로 옮긴다(장면 사선 밖). 처음 옮길 때 원래 자리를 적어 두고 시험 끝(ReleaseSpellsState)에 되돌린다.
+        void MoveSpellsAlliesBehind(RE::PlayerCharacter* player)
+        {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!player || !lists) {
+                return;
+            }
+            const auto feet = player->GetPosition();
+            const auto scene = SpellsSceneTargetIds();
+            int index = 0;
+            std::vector<std::string> moved;
+            for (const auto& handle : lists->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || actor.get() == player || actor->IsDead() || actor->IsDisabled() || !actor->Is3DLoaded() ||
+                    std::ranges::find(scene, actor->GetFormID()) != scene.end() ||
+                    actor->GetPosition().GetDistance(feet) > 2500.0f || !SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                    continue;
+                }
+                const float back = 220.0f + 80.0f * static_cast<float>(index / 2);
+                const float side = (index % 2 == 0) ? 70.0f : -70.0f;
+                ++index;
+                const auto spot = SpellsPointAtYaw(feet, g_spells.baseYaw, -back, side, 0.0f);
+                // 그 자리에 바닥이 있고(발밑 ±100) 플레이어에서 그 자리까지 막히지 않을 때만 옮긴다.
+                const auto floorHit = CastSpellsRay(player, RE::NiPoint3{ spot.x, spot.y, spot.z + 100.0f },
+                    RE::NiPoint3{ spot.x, spot.y, spot.z - 250.0f });
+                const auto pathHit = CastSpellsRay(player, RE::NiPoint3{ feet.x, feet.y, feet.z + 60.0f },
+                    RE::NiPoint3{ spot.x, spot.y, spot.z + 60.0f });
+                if (floorHit.checked && (!floorHit.blocked || floorHit.hitDistance < 40.0f || floorHit.hitDistance > 160.0f ||
+                        (pathHit.blocked && !pathHit.actor))) {
+                    // 뒤쪽 자리가 없으면 사선에 남는다(2026-11-30 원본 주문 탐침이 동료에게 막힘). 장면 동안 비활성으로 두고 끝에 되살린다.
+                    moved.push_back(std::format("{:08X} 비활성(뒤쪽 자리 부적합)", actor->GetFormID()));
+                    g_spells.disabledOutsiders.push_back({ actor->GetFormID(), actor->GetHandle(), actor->GetPosition() });
+                    actor->Disable();
+                    continue;
+                }
+                const auto id = actor->GetFormID();
+                if (std::ranges::find(g_spells.allyOrigins, id, &SpellsAllyOrigin::actorId) == g_spells.allyOrigins.end()) {
+                    g_spells.allyOrigins.push_back({ id, actor->GetHandle(), actor->GetPosition() });
+                }
+                const RE::NiPoint3 to{ spot.x, spot.y, floorHit.blocked ? spot.z + 100.0f - floorHit.hitDistance + 5.0f : spot.z };
+                actor->SetPosition(to, true);
+                moved.push_back(std::format("{:08X} '{}' → 뒤 {:.0f}·옆 {:.0f}", id, actor->GetDisplayFullName(), back, side));
+            }
+            if (!moved.empty()) {
+                LogInfo(std::format("Spells 아군 자리: {}.", JoinStrings(moved, ", ")));
+            }
+        }
+
+        void RestoreSpellsAllies()
+        {
+            for (const auto& origin : g_spells.allyOrigins) {
+                if (const auto actor = origin.handle.get(); actor && !actor->IsDeleted()) {
+                    actor->SetPosition(origin.position, true);
+                }
+            }
+            if (!g_spells.allyOrigins.empty()) {
+                LogInfo(std::format("Spells: 아군 {}명을 원래 자리로 되돌림.", g_spells.allyOrigins.size()));
+            }
+            g_spells.allyOrigins.clear();
+        }
+
+        // 표적의 실제 자리(기준 방향의 앞·오른쪽·발밑 높이 차)
+        std::string DescribeSpellsPlacement(RE::PlayerCharacter* player, const SpellJob* job)
+        {
+            const float fx = std::sin(g_spells.baseYaw);
+            const float fy = std::cos(g_spells.baseYaw);
+            const auto feet = player->GetPosition();
+            std::vector<std::string> placed;
+            for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                if (const auto* t = SpellsTarget(i)) {
+                    const auto d = t->GetPosition() - feet;
+                    std::string want;
+                    if (job && i < g_spells.placement.size()) {
+                        want = std::format("(목표 {:.0f}·{:.0f})", g_spells.placement[i].first, g_spells.placement[i].second);
+                    }
+                    placed.push_back(std::format("#{} {:08X} 앞 {:.0f} 옆 {:.0f}{} 높이 {:+.0f}", i + 1, t->GetFormID(),
+                        d.x * fx + d.y * fy, d.x * fy - d.y * fx, want, d.z));
+                }
+            }
+            return JoinStrings(placed, ", ");
+        }
+
+        // 표적 하나의 상태(이동 원인 진단): AI 켜짐, 전투, 경직, 넘어짐 상태, 래그돌, 움직임·달리기, 냉각
+        std::string DescribeSpellsTargetState(RE::Actor* t)
+        {
+            if (!t) {
+                return "없음";
+            }
+            const auto* state = t->AsActorState();
+            return std::format("AI {} 전투 {} 경직 {} 넘어짐 {} 래그돌 {} 움직임 {} 질주 {} 냉각 {}", t->IsAIEnabled(), t->IsInCombat(),
+                state && state->IsStaggered(), state ? static_cast<int>(state->GetKnockState()) : -1, t->IsInRagdollState(),
+                t->IsMoving(), state && state->IsSprinting(), AilmentRuntime::IsChilledOrFrozen(t->GetFormID()));
+        }
+
+        std::string DescribeSpellsTargetStates()
+        {
+            std::vector<std::string> states;
+            for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                states.push_back(std::format("#{} {}", i + 1, DescribeSpellsTargetState(SpellsTarget(i))));
+            }
+            return JoinStrings(states, ", ");
+        }
+
+        // 장면 밖 액터(1500 안, 살아 있음, 아군·장면 표적 아님)를 시험 동안 비활성으로 둔다. 시험 끝(ReleaseSpellsState, 최종 저장 전)에 Enable.
+        // - 적대: 되살리기가 확실한 것만. 필수·보호·고유 액터는 건드리지 않고 로그만 남긴다.
+        // - 비적대 구경꾼(NPC가 장면 사선을 걸어 다님, 2026-11-30 SPR5·SPR6 실패): 고유·필수여도 비활성으로 둔다.
+        //   적대가 아니라 비활성 동안 전투·AI 상태가 꼬일 일이 없고, 입력 세이브는 쓰지 않으며 출력 세이브 전에 되살린다.
+        void DisableSpellsOutsiders(RE::PlayerCharacter* player)
+        {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!player || !lists) {
+                return;
+            }
+            const auto scene = SpellsSceneTargetIds();
+            std::vector<std::string> done;
+            for (const auto& handle : lists->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || actor.get() == player || actor->IsDisabled() ||
+                    std::ranges::find(scene, actor->GetFormID()) != scene.end() ||
+                    actor->GetPosition().GetDistance(player->GetPosition()) > 1500.0f) {
+                    continue;
+                }
+                // 시체도 투사체를 막는다(2026-11-30 원본 주문 촉발 반복이 시체에 맞음). 죽은 액터는 적대·고유 여부와 관계없이 비활성.
+                if (actor->IsDead()) {
+                    done.push_back(std::format("{} 비활성(시체)", DescribeSpellsActor(actor->GetFormID(), player)));
+                    g_spells.disabledOutsiders.push_back({ actor->GetFormID(), actor->GetHandle(), actor->GetPosition() });
+                    actor->Disable();
+                    continue;
+                }
+                if (SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                    continue;
+                }
+                const bool hostile = actor->IsHostileToActor(player);
+                const auto* base = actor->GetActorBase();
+                const bool special = actor->IsEssential() || actor->IsProtected() || (base && base->IsUnique());
+                if (hostile && special) {
+                    done.push_back(std::format("{} 그대로(적대·필수·보호·고유)", DescribeSpellsActor(actor->GetFormID(), player)));
+                    continue;
+                }
+                done.push_back(std::format("{} 비활성({}{})", DescribeSpellsActor(actor->GetFormID(), player),
+                    hostile ? "적대" : "비적대", special ? "·필수·보호·고유" : ""));
+                g_spells.disabledOutsiders.push_back({ actor->GetFormID(), actor->GetHandle(), actor->GetPosition() });
+                actor->Disable();
+            }
+            if (!done.empty()) {
+                LogInfo(std::format("Spells 장면 밖 액터: {}.", JoinStrings(done, ", ")));
+            }
+        }
+
+        void RestoreSpellsOutsiders()
+        {
+            for (const auto& entry : g_spells.disabledOutsiders) {
+                if (const auto actor = entry.handle.get(); actor && !actor->IsDeleted() && actor->IsDisabled()) {
+                    actor->Enable(false);
+                }
+            }
+            if (!g_spells.disabledOutsiders.empty()) {
+                LogInfo(std::format("Spells: 비활성으로 둔 장면 밖 액터 {}명을 되살림.", g_spells.disabledOutsiders.size()));
+            }
+            g_spells.disabledOutsiders.clear();
+        }
+
+        // 표적을 목표 자리(g_spells.placement, 높이는 지금 높이)와 대조해 다시 놓는다. 어긋남이 앞 30·옆 20 안이면 true.
+        // force면 어긋남과 관계없이 정확한 자리로 놓는다(시전 직전).
+        bool ReplaceSpellsTargets(RE::PlayerCharacter* player, bool move, std::string& detail, bool force = false)
+        {
+            const float fx = std::sin(g_spells.baseYaw);
+            const float fy = std::cos(g_spells.baseYaw);
+            const auto feet = player->GetPosition();
+            bool allOk = true;
+            std::vector<std::string> off;
+            for (std::size_t i = 0; i < g_spells.targets.size() && i < g_spells.placement.size(); ++i) {
+                auto* t = SpellsTarget(i);
+                if (!t) {
+                    continue;
+                }
+                const auto& want = g_spells.placement[i];
+                const auto d = t->GetPosition() - feet;
+                const float forward = d.x * fx + d.y * fy;
+                const float side = d.x * fy - d.y * fx;
+                const float dForward = forward - want.first;
+                const float dSide = side - want.second;
+                const bool within = std::abs(dForward) <= 30.0f && std::abs(dSide) <= 20.0f;
+                if (within && !force) {
+                    continue;
+                }
+                if (!within) {
+                    allOk = false;
+                    off.push_back(std::format("#{} 앞 {:+.0f} 옆 {:+.0f}", i + 1, dForward, dSide));
+                }
+                if (move) {
+                    auto spot = SpellsPointAtYaw(feet, g_spells.baseYaw, want.first, want.second, 0.0f);
+                    spot.z = t->GetPosition().z;
+                    t->SetPosition(spot, true);
+                }
+            }
+            detail = JoinStrings(off, ", ");
+            return allOk;
+        }
+
+        std::optional<SpellsCheck> SpellsJobCheck(SpellJobKind kind)
+        {
+            switch (kind) {
+            case SpellJobKind::Fireball: return SpellsCheck::Fireball;
+            case SpellJobKind::FrostBoltPierce: return SpellsCheck::FrostBoltPierce;
+            case SpellJobKind::FrostBoltTerrain: return SpellsCheck::FrostBoltTerrain;
+            case SpellJobKind::DartsChilled: return SpellsCheck::FrostDartsChunks;
+            case SpellJobKind::BallLightning: return SpellsCheck::BallLightning;
+            case SpellJobKind::Arc: return SpellsCheck::ArcChain;
+            case SpellJobKind::IceNova: return SpellsCheck::IceNova;
+            case SpellJobKind::Requirement: return SpellsCheck::RequirementRejected;
+            case SpellJobKind::Fork: return SpellsCheck::ForkRuntime;
+            case SpellJobKind::Chain: return SpellsCheck::ChainRuntime;
+            case SpellJobKind::Multishot: return SpellsCheck::MultishotRuntime;
+            case SpellJobKind::Echo: return SpellsCheck::EchoRuntime;
+            case SpellJobKind::Seal: return SpellsCheck::SealRuntime;
+            case SpellJobKind::Pierce: return SpellsCheck::PierceRuntime;
+            case SpellJobKind::DartsFresh:
+            case SpellJobKind::BoltChill:
+                return std::nullopt;
+            }
+            return std::nullopt;
+        }
+
+        // 표적 배치(기준 방향 기준 앞·오른쪽 거리, 시험 표적은 gems와 같은 사람 크기 산적·생명력 +2500·AI 끔·일반 등급).
+        // - 화염구: 400 앞 1명(투사체 적중 + 충돌 폭발이 같은 표적에)
+        // - 서리 화살 관통: 300·520 앞 일렬 2명(조준선이 둘을 지남)
+        // - 서리 화살 지형 폭발: 표적은 260 앞·오른쪽 160, 조준은 260 앞 발밑 땅(경로에 표적 없음, 폭발 반경 240 안에 표적)
+        // - 서리 다트: 160 앞 1명(부채꼴 3발이 모두 닿는 거리) → 냉각 안 된 상태로 1번, 서리 화살로 냉각한 뒤 1번
+        // - 구형 번개: 표적은 320 앞·오른쪽 70, 조준은 320 앞(구체가 표적 옆을 지나며 반경 180 주기 적중)
+        // - 아크: 300 앞, 420 앞·오른쪽 200, 540 앞 3명(연쇄 탐색 반경 700 안, 서로 약 230 떨어짐)
+        // - 얼음 노바: 220 앞(조준점), 340 앞·오른쪽 60 2명(조준점 중심 반경 320 안)
+        // - 분기: 400 앞 1명 / 연쇄 +1: 400 앞, 400 앞·오른쪽 260, 400 앞·왼쪽 560 3명(가까운 둘째만 연쇄, 셋째는 상한 확인용)
+        std::vector<SpellJob> BuildSpellsJobs()
+        {
+            std::vector<SpellJob> jobs;
+            const auto add = [&](SpellJob job) { jobs.push_back(std::move(job)); };
+            add({ .kind = SpellJobKind::Fireball, .gemId = "gem.Fireball", .targets = { { 400.0f, 0.0f } } });
+            // 일렬: 두 표적을 시전 직전 기준 방향 직선(옆 0)에 다시 놓고, 조준도 첫 표적이 아니라 그 선(300 앞, 표적 높이)으로.
+            add({ .kind = SpellJobKind::FrostBoltPierce, .gemId = "gem.FrostBolt",
+                .targets = { { 300.0f, 0.0f }, { 520.0f, 0.0f } }, .aimPoint = std::pair{ 300.0f, 0.0f }, .observeSec = 5.0 });
+            add({ .kind = SpellJobKind::FrostBoltTerrain, .gemId = "gem.FrostBolt", .targets = { { 260.0f, 160.0f } },
+                .aimGround = std::pair{ 260.0f, 0.0f }, .observeSec = 3.0 });
+            add({ .kind = SpellJobKind::DartsFresh, .gemId = "gem.FrostDarts", .targets = { { 160.0f, 0.0f } },
+                .keepTargets = true, .observeSec = 2.0 });
+            add({ .kind = SpellJobKind::BoltChill, .gemId = "gem.FrostBolt", .reuseTargets = true, .keepTargets = true,
+                .observeSec = 1.0 });
+            add({ .kind = SpellJobKind::DartsChilled, .gemId = "gem.FrostDarts", .reuseTargets = true, .observeSec = 2.5 });
+            add({ .kind = SpellJobKind::BallLightning, .gemId = "gem.BallLightning", .targets = { { 320.0f, 70.0f } },
+                .aimPoint = std::pair{ 320.0f, 0.0f }, .observeSec = 9.0 });
+            add({ .kind = SpellJobKind::Arc, .gemId = "gem.Arc",
+                .targets = { { 300.0f, 0.0f }, { 420.0f, 200.0f }, { 540.0f, 0.0f } }, .observeSec = 1.5 });
+            add({ .kind = SpellJobKind::IceNova, .gemId = "gem.IceNova",
+                .targets = { { 220.0f, 0.0f }, { 340.0f, 60.0f } }, .observeSec = 1.5 });
+            // 요구 미달 시전(SP11): 젬은 준비 단계가 데이터로 고른다(g_spells.reqGemId).
+            add({ .kind = SpellJobKind::Requirement, .targets = { { 400.0f, 0.0f } },
+                .observeSec = 1.5, .expectRejected = true });
+            add({ .kind = SpellJobKind::Fork, .gemId = "gem.Fireball", .supports = { "sup.Fork" },
+                .targets = { { 400.0f, 0.0f } }, .observeSec = 3.0 });
+            add({ .kind = SpellJobKind::Chain, .gemId = "gem.Fireball", .supports = { "sup.Chain1" },
+                .targets = { { 400.0f, 0.0f }, { 400.0f, 260.0f }, { 400.0f, -560.0f } }, .observeSec = 3.5 });
+            add({ .kind = SpellJobKind::Multishot, .gemId = "gem.Fireball", .supports = { "sup.Multishot1" },
+                .targets = { { 400.0f, 0.0f } } });
+            // 메아리: 조준점 180 앞 표적(#0)은 첫 노바(반경 320)에, 거기서 345 뒤인 525 앞 표적(#1, 지정)은 메아리(반경 370, +40% 범위)에서만 닿는다.
+            // 노바 중심은 조준 광선에 맞은 #0의 실제 발밑이라, 시전 직전에 #1을 #0의 실제 자리 기준 345로 다시 놓는다(경계 여유가 25뿐).
+            add({ .kind = SpellJobKind::Echo, .gemId = "gem.IceNova", .supports = { "sup.SpellEcho" },
+                .targets = { { 180.0f, 0.0f }, { 525.0f, 0.0f } }, .watch = 1, .aimTarget = 0, .observeSec = 1.5 });
+            // 봉인: 화염구(레벨 1 피해 8~12)라 반복 피해 ×0.5(4~6)가 첫 시전 범위와 겹치지 않아 배율이 실측으로 갈린다.
+            add({ .kind = SpellJobKind::Seal, .gemId = "gem.Fireball", .supports = { "sup.Unleash" },
+                .targets = { { 400.0f, 0.0f } }, .observeSec = 2.5, .waitSeals = true });
+            // 관통 I(확정 1회): 일렬 표적 셋(220 간격, 화염구 폭발 반경 170 밖)에 쏘면 첫·둘째만 직접 맞고 셋째는 안 맞는다.
+            // 지정 표적은 둘째(관통한 뒤 피해 ×0.8).
+            add({ .kind = SpellJobKind::Pierce, .gemId = "gem.Fireball", .supports = { "sup.Pierce1" },
+                .targets = { { 300.0f, 0.0f }, { 520.0f, 0.0f }, { 740.0f, 0.0f } }, .watch = 1,
+                .aimPoint = std::pair{ 300.0f, 0.0f }, .observeSec = 3.0 });
+            return jobs;
+        }
+
+        // SP3: 주문 6종을 칸에 둔다. 이미 그 젬이 있는 칸(다시 돌린 세이브)은 그대로 쓰고 꽂힌 보조는 뺀다.
+        // 없으면 시작 지급된 가방의 데이터 없는 레벨 1 젬을 빈 칸에 UI 명령으로 넣는다. 요구치는 강제 상태여야 한다.
+        void SlotSpellsGems(RE::PlayerCharacter* player)
+        {
+            std::vector<std::string> fails;
+            std::string info;
+            g_spells.spellSlots.clear();
+            g_spells.spellInstances.clear();
+            for (const auto id : kSpellsGemIds) {
+                const std::string gemId(id);
+                auto state = SaveLoad::GetStateCopy();
+                std::optional<std::uint8_t> slot;
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (state.slots[i].occupied && state.slots[i].gem.gemId == gemId) {
+                        slot = static_cast<std::uint8_t>(i);
+                        break;
+                    }
+                }
+                if (slot) {
+                    while (!SaveLoad::GetStateCopy().slots[*slot].gem.socketedGems.empty()) {
+                        const auto supId = SaveLoad::GetStateCopy().slots[*slot].gem.socketedGems.front().gemId;
+                        std::string msg;
+                        if (!UnsocketSpellsSupport(*slot, supId, msg)) {
+                            fails.push_back(std::format("칸 {} {}의 보조 {} 빼기 실패: {}", *slot + 1, gemId, supId, msg));
+                            break;
+                        }
+                    }
+                } else {
+                    const auto freeIt = std::ranges::find(state.slots, false, &Core::SkillSlot::occupied);
+                    if (freeIt == state.slots.end()) {
+                        fails.push_back(std::format("{}를 넣을 빈 칸이 없음", gemId));
+                        continue;
+                    }
+                    const auto freeSlot = static_cast<std::uint8_t>(std::distance(state.slots.begin(), freeIt));
+                    const auto plainBefore = CountGemItems(player, gemId);
+                    const auto key = FindCleanGemKeyInPlayerInventory(player, gemId);
+                    const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "equip" }, { "slot", freeSlot }, { "spellIdx", -1 },
+                        { "ownerFormId", key.ownerFormId }, { "uniqueId", key.uniqueId }, { "gemId", gemId } });
+                    if (!ok || CountGemItems(player, gemId) != plainBefore - 1) {
+                        fails.push_back(std::format("{} 장착 실패(칸 {}): '{}', 가방 {} -> {}",
+                            gemId, freeSlot + 1, msg, plainBefore, CountGemItems(player, gemId)));
+                        continue;
+                    }
+                    slot = freeSlot;
+                }
+                const auto placed = SaveLoad::GetStateCopy().slots[*slot];
+                g_spells.spellSlots[gemId] = *slot;
+                g_spells.spellInstances[gemId] = placed.gem.instanceId;
+                info += std::format("{}{}=칸{} Lv{}", info.empty() ? "" : ", ", gemId, *slot + 1, placed.gem.level);
+            }
+            const auto snap = RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            for (const auto& [gemId, slot] : g_spells.spellSlots) {
+                const auto& stats = snap ? snap->slotStats[slot] : Core::ComputedSkillStats{};
+                const auto placed = SaveLoad::GetStateCopy().slots[slot];
+                if (!snap || stats.gemId != gemId || !stats.requirementMet || stats.damageSources.empty() ||
+                    !placed.gem.socketedGems.empty()) {
+                    fails.push_back(std::format("{} 칸 {}: 계산 젬 '{}', 요구 충족 {}, 피해원 {}, 보조 {}", gemId, slot + 1,
+                        stats.gemId, stats.requirementMet, stats.damageSources.size(), placed.gem.socketedGems.size()));
+                }
+            }
+            const bool enforced = g_config && g_config->enforceGemRequirements;
+            if (!enforced) {
+                fails.emplace_back("요구치 강제가 꺼져 있음");
+            }
+            CheckSpells(SpellsCheck::SpellsSlotted, fails.empty() && g_spells.spellSlots.size() == kSpellsGemIds.size(),
+                std::format("{} [{}], 요구치 강제 {}, 지능 {}, 캐릭터 레벨 {}.", fails.empty() ? "6종 칸 배치." : JoinStrings(fails),
+                    info, enforced, snap ? snap->intel : 0, snap ? snap->exileLevel : 0));
+        }
+
+        // SP12: 미가공 보조 젬 새기기의 등급 경계. 분기(Fork)의 등급 N에 대해 등급 N−1은 거절·미소모, 등급 N은 데이터 없는 Fork 1개.
+        // 새긴 Fork는 SP13(같은 계열 거절)의 두 번째 사본이 된다.
+        void RunSpellsUncutSupportEngrave(RE::PlayerCharacter* player)
+        {
+            std::vector<std::string> fails;
+            const auto* forkDef = g_dataPack ? g_dataPack->FindGem("sup.Fork", 1) : nullptr;
+            const std::uint32_t tier = forkDef ? forkDef->craftingTier : 0;
+            if (!forkDef || tier < 2 || tier > Core::kMaxUncutSupportLevel) {
+                CheckSpells(SpellsCheck::UncutSupportEngrave, false,
+                    std::format("sup.Fork 등급 {}로는 경계(N−1, N)를 볼 수 없음", tier));
+                return;
+            }
+            const auto lowId = std::format("uncut.Support{}", tier - 1);
+            const auto okId = std::format("uncut.Support{}", tier);
+            const auto uncutCount = [&](const std::string& id) {
+                const auto counts = CaptureUncutCounts(player);
+                const auto it = counts.find(id);
+                return it == counts.end() ? 0 : it->second;
+            };
+            for (const auto& id : { lowId, okId }) {
+                const auto spec = Core::ParseUncutContentId(id);
+                const auto given = spec ? UncutGemRuntime::GiveUncutGems(player, *spec, 1) : 0;
+                g_spells.uncutGranted[id] += given;
+                if (given != 1) {
+                    fails.push_back(std::format("{} 지급 {}개(기대 1)", id, given));
+                }
+            }
+            {
+                const auto before = uncutCount(lowId);
+                const auto forkBefore = CountGemItems(player, "sup.Fork");
+                const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "uncutEngrave" }, { "uncut", lowId }, { "gemId", "sup.Fork" } });
+                if (ok || uncutCount(lowId) != before || CountGemItems(player, "sup.Fork") != forkBefore ||
+                    msg.find("등급") == std::string::npos) {
+                    fails.push_back(std::format("{} → Fork(등급 {}) 거절 기대: ok={} '{}', 미가공 {} -> {}",
+                        lowId, tier, ok, msg, before, uncutCount(lowId)));
+                }
+            }
+            {
+                const auto before = uncutCount(okId);
+                const auto forkBefore = CountGemItems(player, "sup.Fork");
+                const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "uncutEngrave" }, { "uncut", okId }, { "gemId", "sup.Fork" } });
+                if (!ok || uncutCount(okId) != before - 1 || CountGemItems(player, "sup.Fork") != forkBefore + 1) {
+                    fails.push_back(std::format("{} → Fork 새기기: ok={} '{}', 미가공 {} -> {}, Fork {} -> {}",
+                        okId, ok, msg, before, uncutCount(okId), forkBefore, CountGemItems(player, "sup.Fork")));
+                }
+            }
+            CheckSpells(SpellsCheck::UncutSupportEngrave, fails.empty(), std::format("{} Fork 등급 {}, 남은 미가공 [{}], 가방 Fork {}.",
+                fails.empty() ? std::string("등급 경계 통과.") : JoinStrings(fails), tier,
+                DescribeCountMap(CaptureUncutCounts(player)), CountGemItems(player, "sup.Fork")));
+        }
+
+        // SP13: 같은 보조 두 개(같은 계열) 꽂기. 첫째는 받고 둘째는 "같은 계열" 사유로 거절·상태 그대로, 끝나면 첫째를 뺀다.
+        void RunSpellsFamilyRejection(RE::PlayerCharacter* player)
+        {
+            std::vector<std::string> fails;
+            const auto slotIt = g_spells.spellSlots.find("gem.Fireball");
+            if (slotIt == g_spells.spellSlots.end()) {
+                CheckSpells(SpellsCheck::FamilyRejected, false, "화염구 칸이 없음");
+                return;
+            }
+            const auto slot = slotIt->second;
+            const auto forkBefore = CountGemItems(player, "sup.Fork");
+            if (forkBefore < 2) {
+                fails.push_back(std::format("가방의 Fork {}개(2개 필요: 시작 지급 1 + SP12 새김 1)", forkBefore));
+            } else {
+                std::string msg;
+                const bool first = SocketSpellsSupport(slot, "sup.Fork", msg);
+                if (!first) {
+                    fails.push_back(std::format("첫 Fork 꽂기 실패: {}", msg));
+                } else {
+                    const auto slotBefore = SaveLoad::GetStateCopy().slots[slot];
+                    const auto bagBefore = CountGemItems(player, "sup.Fork");
+                    std::string second;
+                    const bool secondOk = SocketSpellsSupport(slot, "sup.Fork", second);
+                    const auto slotAfter = SaveLoad::GetStateCopy().slots[slot];
+                    constexpr auto familyReason = "같은 계열의 보조 젬이 이미 있습니다."sv;
+                    if (secondOk || second != familyReason || slotAfter.gem.socketedGems.size() != slotBefore.gem.socketedGems.size() ||
+                        CountGemItems(player, "sup.Fork") != bagBefore) {
+                        fails.push_back(std::format("둘째 Fork: ok={} '{}'(기대 '{}'), 소켓 {} -> {}, 가방 {} -> {}", secondOk, second,
+                            familyReason, slotBefore.gem.socketedGems.size(), slotAfter.gem.socketedGems.size(), bagBefore,
+                            CountGemItems(player, "sup.Fork")));
+                    }
+                    std::string removeMsg;
+                    if (!UnsocketSpellsSupport(slot, "sup.Fork", removeMsg)) {
+                        fails.push_back(std::format("첫 Fork 빼기 실패: {}", removeMsg));
+                    }
+                }
+            }
+            CheckSpells(SpellsCheck::FamilyRejected, fails.empty(), std::format("{} 화염구 칸 {}, 가방 Fork {} -> {}.",
+                fails.empty() ? std::string("같은 계열 둘째 거절.") : JoinStrings(fails), slot + 1, forkBefore,
+                CountGemItems(player, "sup.Fork")));
+        }
+
+        // SPS: 보조 하나를 꽂은 계산 결과와 꽂기 전 결과의 비율·개수를 기대표와 비교하고, 빼면 원래대로 돌아오는지 본다.
+        void RunSpellsSupportSnapshot(RE::PlayerCharacter* player, const SpellsSupportPlan& plan)
+        {
+            namespace E = SpellsSupportExpect;
+            std::vector<std::string> fails;
+            const auto slotIt = g_spells.spellSlots.find(std::string(plan.spellId));
+            if (slotIt == g_spells.spellSlots.end()) {
+                CheckSpells(plan.check, false, std::format("{} 칸이 없음", plan.spellId));
+                return;
+            }
+            const auto slot = slotIt->second;
+            auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[slot]);
+            const auto bagBefore = CountGemItems(player, plan.supportId);
+            const auto beforeSnap = RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            const double castIntervalBefore = ProxySpellRuntime::EffectiveCastIntervalSec(slot);
+            if (!beforeSnap) {
+                CheckSpells(plan.check, false, "계산 스냅숏이 없음");
+                return;
+            }
+            const Core::ComputedSkillStats before = beforeSnap->slotStats[slot];
+            std::string socketMsg;
+            if (!SocketSpellsSupport(slot, plan.supportId, socketMsg)) {
+                CheckSpells(plan.check, false, std::format("{}를 {} 칸 {}에 꽂지 못함: {}", plan.supportId, plan.spellId, slot + 1, socketMsg));
+                return;
+            }
+            const auto afterSnap = RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            const double castIntervalAfter = ProxySpellRuntime::EffectiveCastIntervalSec(slot);
+            const float chargeAfter = proxy ? proxy->data.chargeTime : -1.0f;
+            const Core::ComputedSkillStats after = afterSnap ? afterSnap->slotStats[slot] : Core::ComputedSkillStats{};
+
+            const auto nearRel = [](double a, double b) { return std::isfinite(a) && std::isfinite(b) &&
+                std::abs(a - b) <= 1e-6 * std::max(1.0, std::abs(b)); };
+            const auto ratio = [](double a, double b) { return b != 0.0 ? a / b : std::numeric_limits<double>::quiet_NaN(); };
+            const auto expect = [&](bool ok, std::string what) {
+                if (!ok) {
+                    fails.push_back(std::move(what));
+                }
+            };
+            const auto* bP = before.FindDamageSource(1);
+            const auto* aP = after.FindDamageSource(1);
+            const auto* bE = before.FindDamageSource(2);
+            const auto* aE = after.FindDamageSource(2);
+            if (!bP || !aP) {
+                fails.emplace_back("주 피해원(statSet 1)이 없음");
+            }
+            std::string info;
+            if (bP && aP) {
+                switch (plan.check) {
+                case SpellsCheck::SupFork:
+                    expect(after.forkEnabled && !before.forkEnabled, std::format("분기 {} -> {}", before.forkEnabled, after.forkEnabled));
+                    expect(nearRel(after.forkedProjectileDamageMult, E::kForkedDamageMult),
+                        std::format("분기 투사체 피해 배율 {}(기대 {})", after.forkedProjectileDamageMult, E::kForkedDamageMult));
+                    info = std::format("분기 최대 {}회", after.forkCountMax);
+                    break;
+                case SpellsCheck::SupChain:
+                    expect(aP->chainCount == bP->chainCount + E::kAdditionalChains,
+                        std::format("연쇄 {} -> {}(기대 +{})", bP->chainCount, aP->chainCount, E::kAdditionalChains));
+                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), E::kChainHitDamageMult),
+                        std::format("피해 MORE {} -> {}(기대 ×{})", bP->damageMoreMult, aP->damageMoreMult, E::kChainHitDamageMult));
+                    break;
+                case SpellsCheck::SupPierce:
+                    expect(nearRel(after.supportPierceChancePct - before.supportPierceChancePct, E::kPierceChancePct),
+                        std::format("보조 관통 확률 {} -> {}", before.supportPierceChancePct, after.supportPierceChancePct));
+                    expect(aP->pierceCount == bP->pierceCount + E::kPierceCount,
+                        std::format("관통 수 {} -> {}(기대 +{})", bP->pierceCount, aP->pierceCount, E::kPierceCount));
+                    expect(nearRel(after.piercedEnemyDamageMult, E::kPiercedDamageMult),
+                        std::format("관통한 뒤 피해 배율 {}(기대 {})", after.piercedEnemyDamageMult, E::kPiercedDamageMult));
+                    break;
+                case SpellsCheck::SupMultishot:
+                    expect(aP->projectileCount == bP->projectileCount + E::kAdditionalProjectiles,
+                        std::format("투사체 {} -> {}(기대 +{})", bP->projectileCount, aP->projectileCount, E::kAdditionalProjectiles));
+                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), E::kMultishotDamageMult),
+                        std::format("피해 MORE {} -> {}(기대 ×{})", bP->damageMoreMult, aP->damageMoreMult, E::kMultishotDamageMult));
+                    expect(nearRel(ratio(after.exactCastSpeedMult, before.exactCastSpeedMult), E::kMultishotSpeedMult),
+                        std::format("시전 속도 {} -> {}(기대 ×{})", before.exactCastSpeedMult, after.exactCastSpeedMult, E::kMultishotSpeedMult));
+                    break;
+                case SpellsCheck::SupEcho:
+                    expect(after.echoCascades == before.echoCascades + E::kEchoCascades,
+                        std::format("메아리 {} -> {}", before.echoCascades, after.echoCascades));
+                    expect(nearRel(after.echoedAreaOfEffectIncPct - before.echoedAreaOfEffectIncPct, E::kEchoedAreaIncPct),
+                        std::format("메아리 범위 증가 {} -> {}", before.echoedAreaOfEffectIncPct, after.echoedAreaOfEffectIncPct));
+                    expect(nearRel(ratio(after.exactCastSpeedMult, before.exactCastSpeedMult), E::kEchoCastSpeedMult),
+                        std::format("시전 속도 {} -> {}(기대 ×{})", before.exactCastSpeedMult, after.exactCastSpeedMult, E::kEchoCastSpeedMult));
+                    expect(aP->echoedRadiusSkyrim > aP->radiusSkyrim && aP->radiusSkyrim > 0.0,
+                        std::format("메아리 반경 {} > 반경 {}", aP->echoedRadiusSkyrim, aP->radiusSkyrim));
+                    info = std::format("반경 {:.1f}, 메아리 반경 {:.1f}", aP->radiusSkyrim, aP->echoedRadiusSkyrim);
+                    break;
+                case SpellsCheck::SupUnleash:
+                    expect(after.isSealedSkill && !before.isSealedSkill, std::format("봉인 {} -> {}", before.isSealedSkill, after.isSealedSkill));
+                    expect(after.maxSeals == E::kMaxSeals && after.repeatsPerBrokenSeal == E::kRepeatsPerSeal,
+                        std::format("최대 봉인 {}, 봉인당 반복 {}", after.maxSeals, after.repeatsPerBrokenSeal));
+                    expect(nearRel(after.sealGainIntervalSec, after.castTimeSec * E::kSealIntervalPctOfCastTime / 100.0),
+                        std::format("봉인 간격 {}초(시전 시간 {}초의 {}%)", after.sealGainIntervalSec, after.castTimeSec, E::kSealIntervalPctOfCastTime));
+                    expect(nearRel(after.repeatUseDamageMult, E::kRepeatDamageMult) &&
+                            nearRel(aP->repeatHitDamage.TotalAverage(), aP->hitDamage.TotalAverage() * E::kRepeatDamageMult),
+                        std::format("반복 피해 배율 {}, 반복 평균 {} / 평균 {}", after.repeatUseDamageMult,
+                            aP->repeatHitDamage.TotalAverage(), aP->hitDamage.TotalAverage()));
+                    info = std::format("봉인 다 차는 시간 {:.2f}초", after.timeToMaxSealsSec);
+                    break;
+                case SpellsCheck::SupControlledDestruction:
+                    expect(after.cannotCrit && after.EffectiveCritChancePct() == 0.0 && before.EffectiveCritChancePct() > 0.0,
+                        std::format("치명타 불가 {}, 치명타 확률 {} -> {}", after.cannotCrit, before.EffectiveCritChancePct(),
+                            after.EffectiveCritChancePct()));
+                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), E::kControlledDestructionMult),
+                        std::format("투사체 피해 MORE {} -> {}", bP->damageMoreMult, aP->damageMoreMult));
+                    expect(bE && aE && nearRel(ratio(aE->damageMoreMult, bE->damageMoreMult), E::kControlledDestructionMult),
+                        std::format("폭발 피해 MORE {} -> {}", bE ? bE->damageMoreMult : 0.0, aE ? aE->damageMoreMult : 0.0));
+                    break;
+                case SpellsCheck::SupMagnifiedArea:
+                    // 범위 증가는 더함이라 꽂은 뒤 정확 배율이 0.35만큼 늘어난다(범위 MORE가 없는 칸 기준).
+                    expect(nearRel(after.exactAreaOfEffectMod - before.exactAreaOfEffectMod, E::kMagnifiedAreaIncPct / 100.0),
+                        std::format("범위 배율 {} -> {}(기대 +{})", before.exactAreaOfEffectMod, after.exactAreaOfEffectMod,
+                            E::kMagnifiedAreaIncPct / 100.0));
+                    expect(bE && aE && aE->radiusSkyrim > bE->radiusSkyrim && nearRel(ratio(aE->damageMoreMult, bE->damageMoreMult), 1.0),
+                        std::format("폭발 반경 {} -> {}, 폭발 피해 MORE {} -> {}", bE ? bE->radiusSkyrim : 0.0, aE ? aE->radiusSkyrim : 0.0,
+                            bE ? bE->damageMoreMult : 0.0, aE ? aE->damageMoreMult : 0.0));
+                    break;
+                case SpellsCheck::SupConcentratedArea:
+                    expect(nearRel(ratio(after.exactAreaOfEffectMod, before.exactAreaOfEffectMod), E::kConcentratedAreaMult),
+                        std::format("범위 배율 {} -> {}(기대 ×{})", before.exactAreaOfEffectMod, after.exactAreaOfEffectMod, E::kConcentratedAreaMult));
+                    expect(bE && aE && nearRel(ratio(aE->damageMoreMult, bE->damageMoreMult), E::kConcentratedDamageMult) &&
+                            aE->radiusSkyrim < bE->radiusSkyrim,
+                        std::format("폭발 피해 MORE {} -> {}, 반경 {} -> {}", bE ? bE->damageMoreMult : 0.0, aE ? aE->damageMoreMult : 0.0,
+                            bE ? bE->radiusSkyrim : 0.0, aE ? aE->radiusSkyrim : 0.0));
+                    // 범위 피해가 아닌 투사체 적중(statSet 1)은 그대로(ModFlag.Area 분리)
+                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), 1.0),
+                        std::format("투사체 피해 MORE {} -> {}(기대 그대로)", bP->damageMoreMult, aP->damageMoreMult));
+                    break;
+                case SpellsCheck::SupPinpoint:
+                    expect(before.EffectiveCritChancePct() > 0.0 &&
+                            nearRel(ratio(after.EffectiveCritChancePct(), before.EffectiveCritChancePct()), E::kPinpointCritChanceMult),
+                        std::format("치명타 확률 {} -> {}(기대 ×{})", before.EffectiveCritChancePct(), after.EffectiveCritChancePct(),
+                            E::kPinpointCritChanceMult));
+                    expect(nearRel(ratio(after.EffectiveCritDamageBonusPct(), before.EffectiveCritDamageBonusPct()), E::kPinpointCritBonusMult),
+                        std::format("치명타 피해 보너스 {} -> {}(기대 ×{})", before.EffectiveCritDamageBonusPct(),
+                            after.EffectiveCritDamageBonusPct(), E::kPinpointCritBonusMult));
+                    break;
+                case SpellsCheck::SupFirePen:
+                case SpellsCheck::SupColdPen:
+                case SpellsCheck::SupLightningPen: {
+                    const auto type = plan.check == SpellsCheck::SupFirePen ? Core::DamageType::Fire
+                        : plan.check == SpellsCheck::SupColdPen ? Core::DamageType::Cold : Core::DamageType::Lightning;
+                    for (std::size_t i = 0; i < after.penetrationPct.size(); ++i) {
+                        const double want = before.penetrationPct[i] + (i == static_cast<std::size_t>(type) ? E::kPenetrationPct : 0.0);
+                        expect(nearRel(after.penetrationPct[i], want),
+                            std::format("관통[{}] {} -> {}(기대 {})", i, before.penetrationPct[i], after.penetrationPct[i], want));
+                    }
+                    break;
+                }
+                case SpellsCheck::SupRapidCasting: {
+                    // 시전 속도 증가는 더함이라 정확 배율이 0.15만큼 늘고(시전 속도 MORE가 없는 칸 기준),
+                    // 집중형 대리 주문의 연사 간격(EffectiveCastIntervalSec)이 새 배율로 줄고 chargeTime은 0(즉발)을 유지한다.
+                    expect(nearRel(after.exactCastSpeedMult - before.exactCastSpeedMult, E::kRapidCastingIncPct / 100.0),
+                        std::format("시전 속도 {} -> {}(기대 +{})", before.exactCastSpeedMult, after.exactCastSpeedMult,
+                            E::kRapidCastingIncPct / 100.0));
+                    const auto* def = g_dataPack ? g_dataPack->FindGem(std::string(plan.spellId), 1) : nullptr;
+                    const double baseCast = def && def->castTime > 0.0 ? def->castTime : 0.65;
+                    const double wantInterval = std::clamp(baseCast / std::max(0.25, after.castSpeedMult), 0.12, 1.5);
+                    expect(proxy && std::abs(chargeAfter) < 1e-4f &&
+                            std::abs(castIntervalAfter - wantInterval) < 1e-4 && castIntervalAfter < castIntervalBefore,
+                        std::format("대리 주문 연사 간격 {:.4f} -> {:.4f}(기대 {:.4f}, chargeTime {:.2f})",
+                            castIntervalBefore, castIntervalAfter, wantInterval, chargeAfter));
+                    break;
+                }
+                default:
+                    fails.emplace_back("알 수 없는 보조 확인");
+                    break;
+                }
+            }
+
+            std::string removeMsg;
+            const bool removed = UnsocketSpellsSupport(slot, plan.supportId, removeMsg);
+            const auto restoredSnap = RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            const auto* restored = restoredSnap ? &restoredSnap->slotStats[slot] : nullptr;
+            const auto* rP = restored ? restored->FindDamageSource(1) : nullptr;
+            const bool back = removed && restored && rP && bP && SaveLoad::GetStateCopy().slots[slot].gem.socketedGems.empty() &&
+                CountGemItems(player, plan.supportId) == bagBefore && nearRel(restored->exactCastSpeedMult, before.exactCastSpeedMult) &&
+                nearRel(rP->hitDamage.TotalAverage(), bP->hitDamage.TotalAverage()) && rP->projectileCount == bP->projectileCount &&
+                rP->chainCount == bP->chainCount && restored->echoCascades == before.echoCascades &&
+                restored->isSealedSkill == before.isSealedSkill && restored->cannotCrit == before.cannotCrit;
+            expect(back, std::format("빼고 원래대로 아님: 빼기 {} '{}', 가방 실물(더미+추적) {} -> {}", removed, removeMsg, bagBefore,
+                CountGemItems(player, plan.supportId)));
+            CheckSpells(plan.check, fails.empty(), std::format("{} {} on {}(칸 {}){}{}.",
+                fails.empty() ? std::string("기대 비율·개수 일치, 빼면 원래대로.") : JoinStrings(fails),
+                plan.supportId, plan.spellId, slot + 1, info.empty() ? "" : ", ", info));
+        }
+
+        // SP11 준비: 시험하는 주문 6종 가운데 새기기 등급이 낮은 것부터, 요구 레벨이 지금 캐릭터 레벨보다 높고
+        // 능력치 요구는 채우는 가장 낮은 레벨(등급 이상, 2 이상)을 찾아 미가공 스킬 젬으로 새겨(추적 젬) 빈 칸에 넣는다.
+        // 그 칸은 계산에서 요구 미달이어야 한다. 고른 젬은 g_spells.reqGemId(판정이 그 젬의 기록을 본다).
+        bool PrepareSpellsRequirementSlot(RE::PlayerCharacter* player, std::string& failure)
+        {
+            const auto snap = RebuildSpellsSnapshot();
+            const auto state = SaveLoad::GetStateCopy();
+            if (!g_dataPack || !snap) {
+                failure = "젬 데이터 또는 계산 스냅숏이 없음";
+                return false;
+            }
+            std::vector<const Core::SkillEffectDefinition*> candidates;
+            for (const auto id : kSpellsGemIds) {
+                if (const auto* candidate = g_dataPack->FindGem(std::string(id), 1)) {
+                    candidates.push_back(candidate);
+                }
+            }
+            std::ranges::stable_sort(candidates, {}, [](const Core::SkillEffectDefinition* d) { return d->craftingTier; });
+            const Core::SkillEffectDefinition* def = nullptr;
+            std::uint8_t level = 0;
+            for (const auto* candidate : candidates) {
+                for (std::uint32_t lv = std::max<std::uint32_t>(2u, candidate->craftingTier); lv <= Core::kMaxUncutSkillLevel; ++lv) {
+                    const auto* row = candidate->GetLevel(static_cast<std::uint8_t>(lv));
+                    if (row && row->levelRequirement > state.exileLevel && row->reqStr <= snap->str && row->reqDex <= snap->dex &&
+                        row->reqInt <= snap->intel) {
+                        def = candidate;
+                        level = static_cast<std::uint8_t>(lv);
+                        break;
+                    }
+                }
+                if (def) {
+                    break;
+                }
+            }
+            if (!def || level == 0) {
+                failure = std::format("캐릭터 레벨 {}·지능 {}에서 요구 레벨만 모자란 주문 젬 레벨이 없음(주문 6종, 등급 이상)",
+                    state.exileLevel, snap->intel);
+                return false;
+            }
+            const std::string gemId = def->id;
+            g_spells.reqGemId = gemId;
+            std::set<std::uint8_t> used;
+            for (const auto& [id, slot] : g_spells.spellSlots) {
+                used.insert(slot);
+            }
+            std::optional<std::uint8_t> freeSlot;
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                if (!state.slots[i].occupied && !used.contains(static_cast<std::uint8_t>(i))) {
+                    freeSlot = static_cast<std::uint8_t>(i);
+                    break;
+                }
+            }
+            if (!freeSlot) {
+                failure = "요구 미달 젬을 넣을 빈 칸이 없음";
+                return false;
+            }
+            const auto uncutId = std::format("uncut.Skill{}", level);
+            const auto spec = Core::ParseUncutContentId(uncutId);
+            const auto given = spec ? UncutGemRuntime::GiveUncutGems(player, *spec, 1) : 0;
+            g_spells.uncutGranted[uncutId] += given;
+            if (given != 1) {
+                failure = std::format("{} 지급 {}개(기대 1)", uncutId, given);
+                return false;
+            }
+            std::set<std::uint64_t> trackedBefore;
+            for (const auto& t : GemInventory::ListPlayerGems(player).trackedGems) {
+                trackedBefore.insert(t.gem.instanceId);
+            }
+            const auto [engraved, engraveMsg] = SendSpellsGemCommand(json{
+                { "op", "uncutEngrave" }, { "uncut", uncutId }, { "gemId", gemId } });
+            std::optional<Core::InventoryItemKey> key;
+            for (const auto& t : GemInventory::ListPlayerGems(player).trackedGems) {
+                if (!trackedBefore.contains(t.gem.instanceId) && t.gem.gemId == gemId && t.gem.level == level) {
+                    key = t.key;
+                    g_spells.reqInstance = t.gem.instanceId;
+                }
+            }
+            if (!engraved || !key) {
+                failure = std::format("{} → {} Lv{} 새기기 실패: '{}'", uncutId, gemId, level, engraveMsg);
+                return false;
+            }
+            const auto [equipped, equipMsg] = SendSpellsGemCommand(json{ { "op", "equip" }, { "slot", *freeSlot }, { "spellIdx", -1 },
+                { "ownerFormId", key->ownerFormId }, { "uniqueId", key->uniqueId }, { "gemId", gemId } });
+            const auto after = RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            const auto placed = SaveLoad::GetStateCopy().slots[*freeSlot];
+            if (equipped && placed.occupied) {
+                // 장착됐으면 실패해도 작업 끝 정리(FinishSpellJob)가 칸을 비우게 한다.
+                g_spells.reqSlot = freeSlot;
+            }
+            if (!equipped || !placed.occupied || placed.gem.instanceId != g_spells.reqInstance || !after) {
+                failure = std::format("요구 미달 {} 장착 실패(칸 {}): '{}'", gemId, *freeSlot + 1, equipMsg);
+                return false;
+            }
+            if (after->slotStats[*freeSlot].requirementMet) {
+                failure = std::format("{} Lv{}(요구 레벨 {})가 캐릭터 레벨 {}에서 요구 충족으로 계산됨",
+                    gemId, level, def->GetLevel(level)->levelRequirement, state.exileLevel);
+                return false;
+            }
+            g_spells.reqLevel = level;
+            g_spells.reqSetupDetail = std::format("{}로 새긴 {} Lv{}(등급 {}, 요구 레벨 {}, 캐릭터 {}) 칸 {}", uncutId, gemId, level,
+                def->craftingTier,
+                def->GetLevel(level)->levelRequirement, state.exileLevel, *freeSlot + 1);
+            return true;
+        }
+
+        // 작업 하나의 판정. 결과 행은 젬 콘텐츠 ID × 피해원 역할로 찾는다(다른 젬의 남은 투사체가 섞이지 않게).
+        void JudgeSpellJob(const SpellJob& job)
+        {
+            using Role = Core::DamageSourceRole;
+            const auto hit = ProjectileRuntime::GetHitForTest();
+            const auto& m = g_spells.measure;
+            const auto snap = m.snap;
+            const auto difficulty = SkillExecution::GetDifficultyMultiplier(false);
+            const auto& stats = snap ? snap->slotStats[m.slot] : Core::ComputedSkillStats{};
+            const auto exile = snap ? snap->exileLevel : 1u;
+            const auto bounds = [&](std::uint32_t statSet, double mult = 1.0) {
+                return SpellsSourceBounds(stats.FindDamageSource(statSet), exile, mult);
+            };
+            const auto& gemId = job.kind == SpellJobKind::Requirement ? g_spells.reqGemId : job.gemId;
+            const auto* primary = hit.FindGen1(gemId, Role::Primary);
+            const auto launches = ProjectileRuntime::TotalLaunchedCount() - m.launchesBefore;
+            const auto relaunches = ProjectileRuntime::TotalRelaunchCount() - m.relaunchesBefore;
+            const bool expectCharge = !job.expectRejected;
+            const auto cost = JudgeSpellsCost(expectCharge);
+            const auto counters = std::format("시전 {}(메아리 {}, 봉인 {}), 발사 {}(첫 세대 {}·재발사 {}), 관통 {}, 분기 {}, 연쇄 {}, "
+                "주기 {}, 얼음 덩이 {}, 밀치기 {}, 만료 {}",
+                hit.gen1Casts, hit.gen1EchoRepeats, hit.gen1SealRepeats, launches, hit.launched, relaunches, hit.gen1Pierces,
+                hit.gen1Forks, hit.gen1Chains, hit.gen1Pulses, hit.gen1IceChunks, hit.gen1Knockbacks, hit.gen1Expired);
+            // 투사체 속도 관찰(C14, 판정 아님)
+            // 엔진 계측(투사체 자신의 이동 거리·생존 시간)을 먼저 쓴다. 주 갱신 실제 시간 측정은 발사 직후 정지 프레임 때문에 낮게 나온다.
+            if (hit.gen1PrimaryEngineLivingSec > 0.05) {
+                g_spells.observations.push_back(std::format("{}({}): 엔진 계측 조준탄 {:.0f} 단위 / {:.2f}초 = {:.0f} 단위/초",
+                    job.gemId, static_cast<int>(job.kind), hit.gen1PrimaryEngineDistance, hit.gen1PrimaryEngineLivingSec,
+                    hit.gen1PrimaryEngineDistance / hit.gen1PrimaryEngineLivingSec));
+            } else if (hit.gen1PrimaryTravelSec > 0.05) {
+                g_spells.observations.push_back(std::format("{}({}): 주 갱신 계측 조준탄 {:.0f} 단위 / {:.2f}초 = {:.0f} 단위/초(엔진 값 없음)",
+                    job.gemId, static_cast<int>(job.kind), hit.gen1PrimaryTravelSkyrim, hit.gen1PrimaryTravelSec,
+                    hit.gen1PrimaryTravelSkyrim / hit.gen1PrimaryTravelSec));
+            }
+            std::vector<std::string> fails;
+            const auto expect = [&](bool ok, std::string what) {
+                if (!ok) {
+                    fails.push_back(std::move(what));
+                }
+            };
+            expect(cost.ok, std::format("비용: {}", cost.detail));
+            std::string rows;
+            const auto rangeChecks = [&](std::string_view label, const ProjectileRuntime::Gen1RoleHits* row, SpellsHitBounds b,
+                                         bool requireWatched, double hiSlack = 1.0) {
+                rows += (rows.empty() ? "" : " / ") + DescribeSpellsRow(label, row, b, difficulty);
+                expect(SpellsRowComputedInRange(row, b, hiSlack), std::format("{} 계산 피해가 범위 밖이거나 적중 없음", label));
+                if (requireWatched) {
+                    expect(SpellsRowFirstHpInRange(row, b, difficulty, hiSlack), std::format("{} 표적 첫 생명력 감소가 범위 밖", label));
+                }
+            };
+            LogInfo(std::format("Spells 판정 직전 {}({}) 표적 자리: [{}], 상태 [{}].", gemId, static_cast<int>(job.kind),
+                DescribeSpellsPlacement(RE::PlayerCharacter::GetSingleton(), &job), DescribeSpellsTargetStates()));
+            const auto sceneHits = SplitSpellsSceneHits(primary);
+            if (!sceneHits.others.empty()) {
+                std::vector<std::string> names;
+                for (const auto id : sceneHits.others) {
+                    names.push_back(DescribeSpellsActor(id, RE::PlayerCharacter::GetSingleton()));
+                }
+                rows += std::format("{}장면 밖 적중(판정에서 뺌): {}", rows.empty() ? "" : " / ", JoinStrings(names, ", "));
+                // 장면 밖 적중은 판정에서 빼고 정보로만 남긴다(시험 장소 탓이라 요약 결과를 실패로 만들지 않음).
+                LogInfo(std::format("Spells {}: 이 장면이 소환하지 않은 대상이 맞음(판정에서 뺌): {}", gemId, JoinStrings(names, ", ")));
+            }
+            const auto chilled = [](std::size_t index) {
+                const auto* t = SpellsTarget(index);
+                return t && AilmentRuntime::IsChilledOrFrozen(t->GetFormID());
+            };
+
+            switch (job.kind) {
+            case SpellJobKind::Fireball:
+                expect(hit.launched == 1 && hit.gen1Casts == 1, std::format("발사 {}·시전 {}(기대 1·1)", hit.launched, hit.gen1Casts));
+                expect(primary && primary->targetHits == 1, "투사체 직접 적중이 표적에 1번이 아님");
+                rangeChecks("투사체", primary, bounds(1), true);
+                rangeChecks("충돌 폭발", hit.FindGen1(job.gemId, Role::OnProjectileImpact), bounds(2), true);
+                break;
+            case SpellJobKind::FrostBoltPierce:
+                expect(hit.launched == 1, std::format("발사 {}(기대 1)", hit.launched));
+                expect(sceneHits.scene == 2 && hit.gen1Pierces >= 1,
+                    std::format("일렬 표적 둘 관통: 장면 표적 직접 적중 {}(기대 2), 관통 재발사 {}", sceneHits.scene, hit.gen1Pierces));
+                // 둘째 표적이 직접 적중 대신 같은 화살의 지형 폭발로 맞았으면 따로 적는다(관통 확인이 목적이라 실패는 그대로).
+                if (const auto* second = SpellsTarget(1)) {
+                    const auto secondId = second->GetFormID();
+                    const bool direct = std::ranges::find(sceneHits.sceneIds, secondId) != sceneHits.sceneIds.end();
+                    const auto* terrain = hit.FindGen1(gemId, Role::OnTerrainCollision);
+                    const bool byExplosion = terrain && std::ranges::find(terrain->actorIds, secondId) != terrain->actorIds.end();
+                    if (!direct && byExplosion) {
+                        fails.push_back(std::format("둘째 표적 {:08X}는 직접 적중 없이 지형 폭발로만 맞음", secondId));
+                    }
+                }
+                expect(chilled(0) && chilled(1), std::format("냉각 {}·{}(둘 다 기대)", chilled(0), chilled(1)));
+                rangeChecks("투사체", primary, bounds(1), true);
+                break;
+            case SpellJobKind::FrostBoltTerrain: {
+                const auto* terrain = hit.FindGen1(job.gemId, Role::OnTerrainCollision);
+                expect(!primary || primary->targetHits == 0, "경로 밖 표적이 투사체에 직접 맞음");
+                expect(terrain && terrain->targetHits >= 1, "지형 폭발이 표적에 닿지 않음");
+                rangeChecks("지형 폭발", terrain, bounds(2), true);
+                break;
+            }
+            case SpellJobKind::DartsFresh: {
+                const auto* chunk = stats.FindDamageSource(3);
+                const unsigned wantDarts = stats.FindDamageSource(1) ? stats.FindDamageSource(1)->projectileCount : 0u;
+                const bool firstOk = SpellsRowFirstHpInRange(primary, bounds(1), difficulty) && SpellsRowComputedInRange(primary, bounds(1));
+                g_spells.dartsFreshDone = true;
+                g_spells.dartsFreshOk = cost.ok && wantDarts == 3 && hit.launched == wantDarts && primary && primary->targetHits >= 1 &&
+                    !chilled(0) && hit.gen1IceChunks == 0 && firstOk && chunk && chunk->projectileCount > 0;
+                g_spells.dartsFreshDetail = std::format("냉각 전: 발사 {}(데이터 {}), 표적 적중 {}, 냉각 {}(기대 없음), 얼음 덩이 {}(기대 0), "
+                    "피해 범위 {}, {}; {}", hit.launched, wantDarts, primary ? primary->targetHits : 0u, chilled(0), hit.gen1IceChunks,
+                    firstOk, cost.detail, DescribeSpellsRow("다트", primary, bounds(1), difficulty));
+                return;
+            }
+            case SpellJobKind::BoltChill:
+                g_spells.boltChilled = chilled(0);
+                g_spells.dartsFreshDetail += std::format("; 서리 화살로 냉각 {}", g_spells.boltChilled);
+                return;
+            case SpellJobKind::DartsChilled: {
+                const auto* chunkSrc = stats.FindDamageSource(3);
+                const unsigned perHit = chunkSrc ? chunkSrc->projectileCount : 0u;
+                const auto chilledHits = primary ? primary->targetHits : 0u;
+                expect(g_spells.dartsFreshDone && g_spells.dartsFreshOk, std::format("냉각 전 단계 실패: {}", g_spells.dartsFreshDetail));
+                expect(g_spells.boltChilled, "서리 화살로 표적을 냉각하지 못함");
+                expect(hit.launched == (stats.FindDamageSource(1) ? static_cast<unsigned>(stats.FindDamageSource(1)->projectileCount) : 0u),
+                    std::format("발사 {}", hit.launched));
+                expect(perHit == 2u && chilledHits >= 1 && hit.gen1IceChunks == perHit * chilledHits,
+                    std::format("얼음 덩이 {}(냉각된 적중 {} × {} 기대)", hit.gen1IceChunks, chilledHits, perHit));
+                // 얼음 덩이는 맞은 적 둘레 50~170에 떨어지고 반경 80이라 표적에 닿는 것은 확률이다. 닿았으면 피해 범위를 본다.
+                if (const auto* chunkRow = hit.FindGen1(job.gemId, Role::OnChilledOrFrozenHit); chunkRow && chunkRow->hits > 0) {
+                    rangeChecks("얼음 덩이", chunkRow, bounds(3), false);
+                } else {
+                    rows += " / 얼음 덩이 적중 없음(관찰)";
+                }
+                break;
+            }
+            case SpellJobKind::BallLightning:
+                // 주기 적중은 여러 번이어야 한다(한 번이면 주기가 아니라 단발과 구별 못 함).
+                expect(hit.launched == 1 && hit.gen1Pulses >= 2, std::format("발사 {}, 주기 적중 {}(기대 2 이상)", hit.launched, hit.gen1Pulses));
+                expect(primary && primary->targetHits >= 2,
+                    std::format("구체가 표적 옆을 지나며 넣은 주기 적중 {}(기대 2 이상)", primary ? primary->targetHits : 0u));
+                rangeChecks("주기 적중", primary, bounds(1), true);
+                break;
+            case SpellJobKind::Arc: {
+                const double slack = 1.0 + static_cast<double>(stats.FindDamageSource(1) ? stats.FindDamageSource(1)->chainCount : 0) *
+                    std::max(0.0, stats.arcRemainingChainMorePct) / 100.0;
+                expect(sceneHits.scene == 3 && primary && primary->targetHits == 1,
+                    std::format("장면 표적 3명 연쇄 적중 {}(지정 표적 {}, 장면 밖 {})", sceneHits.scene,
+                        primary ? primary->targetHits : 0u, sceneHits.others.size()));
+                rangeChecks("아크", primary, bounds(1), true, slack);
+                break;
+            }
+            case SpellJobKind::IceNova:
+                expect(hit.gen1Casts == 1 && sceneHits.scene == 2,
+                    std::format("시전 {}, 반경 안 장면 표적 적중 {}(기대 2)", hit.gen1Casts, sceneHits.scene));
+                // 밀치기는 맞은 대상마다 한 번(장면 밖 대상 포함, 보스·용 제외)이라 장면 표적 수 이상, 전체 적중 수 이하
+                expect(primary && hit.gen1Knockbacks >= sceneHits.scene && hit.gen1Knockbacks <= primary->hits,
+                    std::format("밀치기 {}(장면 표적 {}, 전체 적중 {})", hit.gen1Knockbacks, sceneHits.scene, primary ? primary->hits : 0u));
+                rangeChecks("노바", primary, bounds(1), true);
+                break;
+            case SpellJobKind::Requirement:
+                expect(snap && !stats.requirementMet, "요구 미달로 계산되지 않음");
+                expect(launches == 0 && hit.gen1Casts == 0 && (!primary || primary->hits == 0),
+                    std::format("거절 기대인데 실행됨(발사 {}, 시전 {})", launches, hit.gen1Casts));
+                rows = std::format("{}, CheckCast 통과 {}", g_spells.reqSetupDetail, m.castIssued);
+                break;
+            case SpellJobKind::Fork:
+                expect(hit.gen1Forks == SpellsSupportExpect::kForkProjectiles && relaunches >= SpellsSupportExpect::kForkProjectiles,
+                    std::format("분기 투사체 {}(기대 {}), 재발사 {}", hit.gen1Forks, SpellsSupportExpect::kForkProjectiles, relaunches));
+                expect(primary && primary->targetHits == 1, "투사체가 표적에 맞지 않음");
+                break;
+            case SpellJobKind::Chain: {
+                // 연쇄 0인 화염구 + 연쇄 I = 1. 표적 셋 가운데 둘만 맞아야 상한까지 확인된다.
+                // 진단(2026-11-30 2차 실행 실패: 둘째 표적이 경직된 채 밀려남): 맞은 장면 표적 번호와 장면 밖 대상을 함께 남긴다.
+                const auto sceneIds = SpellsSceneTargetIds();
+                std::vector<std::string> hitIdx;
+                for (const auto id : sceneHits.sceneIds) {
+                    const auto it = std::ranges::find(sceneIds, id);
+                    hitIdx.push_back(it != sceneIds.end()
+                        ? std::format("#{}", static_cast<int>(std::distance(sceneIds.begin(), it)) + 1)
+                        : std::format("{:08X}", id));
+                }
+                std::vector<std::string> outsiderNames;
+                for (const auto id : sceneHits.others) {
+                    outsiderNames.push_back(DescribeSpellsActor(id, RE::PlayerCharacter::GetSingleton()));
+                }
+                expect(hit.gen1Chains == static_cast<unsigned>(SpellsSupportExpect::kAdditionalChains) && sceneHits.scene == 2 &&
+                        primary && primary->targetHits == 1,
+                    std::format("연쇄 재발사 {}(기대 1), 장면 표적 투사체 적중 {}(기대 2, 표적 셋: 맞은 표적 [{}], 장면 밖 [{}])",
+                        hit.gen1Chains, sceneHits.scene, JoinStrings(hitIdx, ", "), JoinStrings(outsiderNames, ", ")));
+                break;
+            }
+            case SpellJobKind::Multishot: {
+                const unsigned want = stats.FindDamageSource(1) ? stats.FindDamageSource(1)->projectileCount : 0u;
+                expect(want == 1u + static_cast<unsigned>(SpellsSupportExpect::kAdditionalProjectiles) && hit.launched == want,
+                    std::format("첫 세대 발사 {}(계산 {}, 기대 {})", hit.launched, want, 1 + SpellsSupportExpect::kAdditionalProjectiles));
+                break;
+            }
+            case SpellJobKind::Echo: {
+                expect(hit.gen1Casts == 1u + SpellsSupportExpect::kEchoCascades && hit.gen1EchoRepeats == SpellsSupportExpect::kEchoCascades,
+                    std::format("시전 {}, 메아리 반복 {}(기대 {})", hit.gen1Casts, hit.gen1EchoRepeats, SpellsSupportExpect::kEchoCascades));
+                // 첫 시전은 가까운 표적, 메아리는 반경이 넓어진 구간(320~370)의 지정 표적까지 닿는다. 지정 표적은 메아리에서만 맞아야 한다.
+                const auto* nearTarget = SpellsTarget(0);
+                const bool nearHit = nearTarget &&
+                    std::ranges::find(sceneHits.sceneIds, nearTarget->GetFormID()) != sceneHits.sceneIds.end();
+                const auto* src = stats.FindDamageSource(1);
+                expect(nearHit, "첫 노바가 가까운 장면 표적에 닿지 않음");
+                expect(primary && primary->targetHits == 1,
+                    std::format("메아리 반경 구간의 지정 표적 적중 {}(기대 1: 메아리에서만, 반경 {:.0f} / 메아리 반경 {:.0f})",
+                        primary ? primary->targetHits : 0u, src ? src->radiusSkyrim : 0.0, src ? src->echoedRadiusSkyrim : 0.0));
+                expect(primary && primary->hits >= 2, std::format("두 시전의 장면 적중 합 {}(기대 2 이상)", primary ? primary->hits : 0u));
+                break;
+            }
+            case SpellJobKind::Seal: {
+                const auto want = static_cast<unsigned>(SpellsSupportExpect::kMaxSeals) * SpellsSupportExpect::kRepeatsPerSeal;
+                expect(hit.gen1SealRepeats == want && hit.gen1Casts == 1 + want,
+                    std::format("봉인 반복 {}(기대 {}), 시전 {}", hit.gen1SealRepeats, want, hit.gen1Casts));
+                // 첫 시전과 반복 둘이 모두 표적에 맞고, 반복의 실제 생명력 감소 평균은 반복 배율(×0.5) 범위 안이어야 한다.
+                expect(primary && primary->targetHits == 1 + want,
+                    std::format("표적 적중 {}(기대 {}: 첫 시전 + 반복)", primary ? primary->targetHits : 0u, 1 + want));
+                // 계산 피해는 첫 시전(×1)과 반복(×0.5)이 섞여 [lo×0.5, hi], 첫 시전의 실제 감소는 ×1 범위.
+                if (primary) {
+                    const auto full = bounds(1);
+                    const auto half = bounds(1, SpellsSupportExpect::kRepeatDamageMult);
+                    rows += (rows.empty() ? "" : " / ") + DescribeSpellsRow("첫 시전", primary, full, difficulty);
+                    expect(primary->minSkyrimDamage + 0.02 >= half.lo * 0.999 && primary->maxSkyrimDamage <= full.hi * 1.001 + 0.02,
+                        std::format("계산 피해 [{:.3f}, {:.3f}](기대 [{:.3f}, {:.3f}])", primary->minSkyrimDamage, primary->maxSkyrimDamage,
+                            half.lo, full.hi));
+                    expect(SpellsRowFirstHpInRange(primary, full, difficulty), "첫 시전 표적 생명력 감소가 범위 밖");
+                }
+                if (primary && primary->targetHits > 1) {
+                    const auto repeat = bounds(1, SpellsSupportExpect::kRepeatDamageMult);
+                    const double repeatAvg = (primary->targetHpLost - primary->firstTargetHpLost) / (primary->targetHits - 1);
+                    expect(repeatAvg + 0.02 >= repeat.lo * difficulty * 0.999 && repeatAvg <= repeat.hi * difficulty * 1.001 + 0.02,
+                        std::format("반복 평균 생명력 감소 {:.3f}(반복 배율 ×{} 기대 [{:.3f}, {:.3f}])", repeatAvg,
+                            SpellsSupportExpect::kRepeatDamageMult, repeat.lo * difficulty, repeat.hi * difficulty));
+                    rows += std::format(" / 반복 평균 생명력 감소 {:.3f}(기대 [{:.3f}, {:.3f}])", repeatAvg, repeat.lo * difficulty,
+                        repeat.hi * difficulty);
+                }
+                break;
+            }
+            case SpellJobKind::Pierce: {
+                // 관통 I: 확정 1회. 첫 표적을 관통해 둘째에 맞고(×0.8) 셋째에는 직접 맞지 않는다.
+                const auto* third = SpellsTarget(2);
+                const bool thirdHit = third &&
+                    std::ranges::find(sceneHits.sceneIds, third->GetFormID()) != sceneHits.sceneIds.end();
+                expect(hit.gen1Pierces == static_cast<unsigned>(SpellsSupportExpect::kPierceCount),
+                    std::format("관통 재발사 {}(기대 {})", hit.gen1Pierces, SpellsSupportExpect::kPierceCount));
+                expect(sceneHits.scene == 2 && !thirdHit,
+                    std::format("일렬 셋 가운데 직접 적중 {}(기대 2: 첫·둘째), 셋째 적중 {}", sceneHits.scene, thirdHit));
+                expect(primary && primary->targetHits == 1, "둘째(지정) 표적에 관통한 투사체가 맞지 않음");
+                rows += (rows.empty() ? "" : " / ") +
+                    DescribeSpellsRow("관통한 뒤 투사체(둘째)", primary, bounds(1, SpellsSupportExpect::kPiercedDamageMult), difficulty);
+                if (primary) {
+                    // 계산 피해: 첫 표적은 ×1, 둘째는 ×0.8이라 전체 범위는 [lo×0.8, hi]. 지정(둘째) 표적의 실제 감소는 ×0.8 범위.
+                    const auto full = bounds(1);
+                    const auto pierced = bounds(1, SpellsSupportExpect::kPiercedDamageMult);
+                    expect(primary->minSkyrimDamage + 0.02 >= pierced.lo * 0.999 && primary->maxSkyrimDamage <= full.hi * 1.001 + 0.02,
+                        std::format("투사체 계산 피해 [{:.3f}, {:.3f}](기대 [{:.3f}, {:.3f}])", primary->minSkyrimDamage,
+                            primary->maxSkyrimDamage, pierced.lo, full.hi));
+                    expect(SpellsRowFirstHpInRange(primary, pierced, difficulty),
+                        std::format("둘째 표적 생명력 감소 {:.3f}(관통한 뒤 ×{} 기대 [{:.3f}, {:.3f}])", primary->firstTargetHpLost,
+                            SpellsSupportExpect::kPiercedDamageMult, pierced.lo * difficulty, pierced.hi * difficulty));
+                }
+                break;
+            }
+            }
+            if (const auto check = SpellsJobCheck(job.kind)) {
+                CheckSpells(*check, fails.empty(), std::format("{} {} 칸 {}{}: {}{}{}. {}", fails.empty() ? "통과." : JoinStrings(fails),
+                    gemId, m.slot + 1, job.supports.empty() ? std::string{} : " + " + JoinStrings(job.supports), cost.detail,
+                    rows.empty() ? "" : " / ", rows, counters));
+            }
+        }
+
+        void FailSpellJob(const SpellJob& job, const std::string& reason)
+        {
+            if (const auto check = SpellsJobCheck(job.kind)) {
+                const auto& gemId = job.kind == SpellJobKind::Requirement ? g_spells.reqGemId : job.gemId;
+                CheckSpells(*check, false, std::format("{} 작업 실패: {}", gemId.empty() ? "요구 미달 젬" : gemId, reason));
+            } else {
+                g_spells.dartsFreshOk = false;
+                g_spells.dartsFreshDone = true;
+                g_spells.dartsFreshDetail += std::format("; {} 작업 실패: {}", job.gemId, reason);
+            }
+        }
+
+        // 작업이 끝나면(판정·실패 모두) 꽂은 보조를 빼고, 요구 미달 칸을 비우고, 표적을 정리하고 다음 작업으로 간다.
+        void FinishSpellJob(const SpellJob& job)
+        {
+            ProxySpellRuntime::SetCastTraceForTest(false);
+            ProjectileRuntime::SetHitTargetForTest(0);
+            const auto slotIt = g_spells.spellSlots.find(job.gemId);
+            if (job.kind != SpellJobKind::Requirement && slotIt != g_spells.spellSlots.end()) {
+                for (auto it = job.supports.rbegin(); it != job.supports.rend(); ++it) {
+                    std::string msg;
+                    if (!UnsocketSpellsSupport(slotIt->second, *it, msg)) {
+                        LogWarn(std::format("Spells: {} 칸 {}에서 {} 빼기 실패: {}", job.gemId, slotIt->second + 1, *it, msg));
+                    }
+                }
+            }
+            if (job.kind == SpellJobKind::Requirement && g_spells.reqSlot) {
+                const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unequip" }, { "slot", *g_spells.reqSlot } });
+                LogInfo(std::format("Spells: 요구 미달 화염구 칸 {} 비우기 {} '{}'.", *g_spells.reqSlot + 1, ok, msg));
+                g_spells.reqSlot.reset();
+            }
+            (void)RebuildSpellsSnapshot();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+            if (!job.keepTargets) {
+                DespawnSpellsTargets();
+            }
+            ++g_spells.jobIndex;
+            g_spells.phase = SpellJobPhase::Clear;
+            g_spells.phaseSince = Clock::now();
+            g_spells.clearHands = GemsRetry(5);
+            g_spells.equipHand = GemsRetry(5);
+            g_spells.drawHand = GemsRetry(5);
+            g_spells.measure = {};
+            g_spells.lastSamplePos.clear();
+            g_spells.sampleLines = 0;
+            g_spells.preCastPlacedAt.reset();
+        }
+
+        // 작업 진행. 모든 작업이 끝나면 true.
+        // ---- 방향 C 배율 전달(결정 297, NVP1·NVP2·NVR1~NVR3) ----
+        // NVP: 원본 주문 투사체의 power가 엔진 피해에 곱해지는지(구현이 기대는 엔진 동작).
+        // NVR: 원본 주문(화염 화살)을 빈 칸에 연결하고 보조를 꽂아, 갈래·관통한 뒤·촉발 반복 투사체가 받은 엔진 피해 비율을 잰다.
+        // CombatHooks 탐침이 모드 보정(보조 피해 배율·치명타·PoE 방어) 전의 엔진 값을 표적마다 모은다.
+        enum class NativeProbeMode { Clone, BoundVolley };
+        enum class NativeProbeLayout { Single, Line, LineTight, Fork };
+        struct NativeProbeCase
+        {
+            std::string_view label;
+            std::uint32_t localId = 0;  // Skyrim.esm
+            NativeProbeMode mode = NativeProbeMode::Clone;
+            float scale = 1.0f;
+            std::string_view support;
+            NativeProbeLayout layout = NativeProbeLayout::Single;
+        };
+        constexpr std::uint32_t kVanillaFirebolt = 0x012FD0;  // MAG_Firebolt(직격)
+        constexpr std::uint32_t kVanillaFireball = 0x01C789;  // MAG_Fireball(충돌 폭발)
+        constexpr std::array kNativeProbeCases{
+            NativeProbeCase{ "화염 화살 복제 발사 power 1.0", kVanillaFirebolt, NativeProbeMode::Clone, 1.0f },
+            NativeProbeCase{ "화염 화살 복제 발사 power 0.5", kVanillaFirebolt, NativeProbeMode::Clone, 0.5f },
+            NativeProbeCase{ "화염구 복제 발사 power 1.0", kVanillaFireball, NativeProbeMode::Clone, 1.0f },
+            NativeProbeCase{ "화염구 복제 발사 power 0.5", kVanillaFireball, NativeProbeMode::Clone, 0.5f },
+            NativeProbeCase{ "연결한 화염 화살 + 갈래", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f, "sup.Fork",
+                NativeProbeLayout::Fork },
+            NativeProbeCase{ "연결한 화염 화살 + 관통 1", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f, "sup.Pierce1",
+                NativeProbeLayout::Line },
+            NativeProbeCase{ "연결한 화염 화살 + 촉발", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f, "sup.Unleash",
+                NativeProbeLayout::Single },
+            // 바짝 붙은 둘째 적(첫 적 중심에서 100): 관통한 발이 첫 갱신 안(맞은 적이 발사자인 동안)에 맞혀도
+            // 플레이어 피해로 계산되는지(2026-11-30 검수 1). 70이면 둘째 적 몸이 재발사 시작 지점과 겹쳐 감지되지 않음(결정 297 한계).
+            NativeProbeCase{ "연결한 화염 화살 + 관통 1(바짝 붙은 둘째)", kVanillaFirebolt, NativeProbeMode::BoundVolley, 1.0f,
+                "sup.Pierce1", NativeProbeLayout::LineTight },
+        };
+        enum NativeProbePhase : int {
+            kProbeClear = 0, kProbeSocket, kProbeSpawn, kProbeLoad, kProbeSeals, kProbeFire, kProbeObserve
+        };
+        constexpr double kNativeProbeObserveSec = 4.0;
+        constexpr double kNativeDirectHitMin = 1.0;  // 화염 화살 직격(20)과 화상 틱(약 0.03)을 가르는 경계
+        constexpr float kNativeForkSideDist = 260.0f;  // 갈래(±60°) 표적: 첫 표적에서 그 방향으로 260
+
+        std::vector<double> NativeDirectHits(const CombatHooks::MagicProbeResult& r)
+        {
+            std::vector<double> out;
+            for (const double v : r.rawHits) {
+                if (v >= kNativeDirectHitMin) {
+                    out.push_back(v);
+                }
+            }
+            return out;
+        }
+
+        std::string DescribeNativeProbeCase(std::size_t i)
+        {
+            const auto& np = g_spells.nativeProbe;
+            std::vector<std::string> per;
+            for (std::size_t t = 0; t < np.results[i].size(); ++t) {
+                const auto& r = np.results[i][t];
+                std::vector<std::string> direct;
+                for (const double v : NativeDirectHits(r)) {
+                    direct.push_back(std::format("{:.2f}", v));
+                }
+                per.push_back(std::format("#{} 적중 {}·합 {:.3f}·직격 [{}]", t + 1, r.hits, r.rawSum, JoinStrings(direct, ", ")));
+            }
+            return std::format("{}: {}{}", kNativeProbeCases[i].label, JoinStrings(per, " / "),
+                np.notes[i].empty() ? "" : std::format(" ({})", np.notes[i]));
+        }
+
+        void JudgeNativeProbes()
+        {
+            auto& np = g_spells.nativeProbe;
+            const auto first = [&](std::size_t i, std::size_t t) {
+                return (i < np.results.size() && t < np.results[i].size()) ? np.results[i][t] : CombatHooks::MagicProbeResult{};
+            };
+            const auto withinTol = [](double v, double want, double tol) { return std::abs(v - want) <= tol; };
+            // NVP1·NVP2: power 0.5의 엔진 피해 합이 1.0의 절반(직격과 화상 틱, 폭발)
+            const auto pair = [&](SpellsCheck check, std::size_t full, std::size_t half) {
+                const auto a = first(full, 0);
+                const auto b = first(half, 0);
+                const double ratio = a.rawSum > 0.0 ? b.rawSum / a.rawSum : 0.0;
+                CheckSpells(check, a.hits > 0 && b.hits > 0 && withinTol(ratio, 0.5, 0.05),
+                    std::format("0.5/1.0 비율 {:.3f}(기대 0.45~0.55). {} / {}", ratio, DescribeNativeProbeCase(full),
+                        DescribeNativeProbeCase(half)));
+            };
+            pair(SpellsCheck::NativeClonePowerDirect, 0, 1);
+            pair(SpellsCheck::NativeClonePowerExplosion, 2, 3);
+
+            // NVR1: 갈래로 나온 투사체(옆 표적)의 직격 / 첫 표적 직격 = 갈래 투사체 피해 배율
+            {
+                const std::size_t i = 4;
+                const auto a = NativeDirectHits(first(i, 0));
+                std::vector<double> ratios;
+                for (std::size_t t = 1; t <= 2; ++t) {
+                    const auto side = NativeDirectHits(first(i, t));
+                    if (!a.empty() && !side.empty()) {
+                        ratios.push_back(side.front() / a.front());
+                    }
+                }
+                const double want = np.expected[i];
+                const bool ok = !ratios.empty() && std::ranges::all_of(ratios, [&](double r) { return withinTol(r, want, 0.03); });
+                std::vector<std::string> shown;
+                for (const double r : ratios) {
+                    shown.push_back(std::format("{:.3f}", r));
+                }
+                CheckSpells(SpellsCheck::NativeForkedShotDamage, ok, std::format("갈래 투사체 / 첫 투사체 [{}](기대 {:.3f}±0.03). {}",
+                    JoinStrings(shown, ", "), want, DescribeNativeProbeCase(i)));
+            }
+            // NVR2: 관통한 뒤 둘째 표적 직격 / 첫 표적 직격 = 관통한 뒤 피해 배율
+            {
+                const std::size_t i = 5;
+                const auto a = NativeDirectHits(first(i, 0));
+                const auto b = NativeDirectHits(first(i, 1));
+                const double pierced = !b.empty() ? b.front() : (a.size() >= 2 ? a[1] : 0.0);
+                const double ratio = (!a.empty() && pierced > 0.0) ? pierced / a.front() : 0.0;
+                const double want = np.expected[i];
+                CheckSpells(SpellsCheck::NativePiercedShotDamage, withinTol(ratio, want, 0.03),
+                    std::format("관통한 발 / 첫 발 {:.3f}(기대 {:.3f}±0.03, 관통한 발이 {}). {}", ratio, want,
+                        !b.empty() ? "둘째 표적에 맞음" : (a.size() >= 2 ? "첫 표적을 다시 맞힘" : "어디에도 안 맞음"),
+                        DescribeNativeProbeCase(i)));
+                // 알려진 결함 확인(결정 297 기록): 관통한 발이 맞은 적을 다시 맞히지 않고 다음 적에 닿아야 한다.
+                CheckSpells(SpellsCheck::NativePierceSkipsHitTarget, a.size() == 1 && !b.empty(),
+                    std::format("첫 표적 직격 {}회(기대 1), 둘째 표적 직격 {}회(기대 1 이상). {}", a.size(), b.size(),
+                        DescribeNativeProbeCase(i)));
+            }
+            // NVR3: 촉발 반복의 직격 / 첫 시전 직격 = 반복 피해 배율. 반복이 한 번 이상 있어야 한다.
+            {
+                const std::size_t i = 6;
+                const auto hits = NativeDirectHits(first(i, 0));
+                std::vector<double> ratios;
+                for (std::size_t k = 1; k < hits.size(); ++k) {
+                    ratios.push_back(hits[k] / hits.front());
+                }
+                const double want = np.expected[i];
+                const bool ok = !ratios.empty() && std::ranges::all_of(ratios, [&](double r) { return withinTol(r, want, 0.03); });
+                std::vector<std::string> shown;
+                for (const double r : ratios) {
+                    shown.push_back(std::format("{:.3f}", r));
+                }
+                CheckSpells(SpellsCheck::NativeSealRepeatDamage, ok, std::format("반복 / 첫 시전 [{}](기대 {:.3f}±0.03). {}",
+                    JoinStrings(shown, ", "), want, DescribeNativeProbeCase(i)));
+            }
+            // NVR5: 바짝 붙은 둘째 적의 관통 적중이 플레이어 피해로 기록(탐침은 플레이어 피해 경로에서만 적음)되고 관통 뒤 배율인지
+            {
+                const std::size_t i = 7;
+                const auto a = NativeDirectHits(first(i, 0));
+                const auto b = NativeDirectHits(first(i, 1));
+                const double ratio = (!a.empty() && !b.empty()) ? b.front() / a.front() : 0.0;
+                const double want = np.expected[i];
+                CheckSpells(SpellsCheck::NativePierceTightCredited, a.size() == 1 && withinTol(ratio, want, 0.03),
+                    std::format("둘째 표적(100 뒤) / 첫 표적 {:.3f}(기대 {:.3f}±0.03), 첫 표적 직격 {}회(기대 1). {}", ratio, want, a.size(),
+                        DescribeNativeProbeCase(i)));
+            }
+        }
+
+        // 원본 주문을 칸에서 빼고, 시험이 더한 주문을 지운다(끝 정리, 시험이 실패해도 부름).
+        void ReleaseNativeProbeBinding(RE::PlayerCharacter* player)
+        {
+            auto& np = g_spells.nativeProbe;
+            if (np.boundSlot) {
+                const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unequip" }, { "slot", *np.boundSlot } });
+                LogInfo(std::format("Spells 탐침: 원본 주문 칸 {} 비우기 {} '{}'.", *np.boundSlot + 1, ok, msg));
+                if (ok) {
+                    np.boundSlot.reset();  // 실패면 끝 정리(ReleaseSpellsState)에서 한 번 더 시도한다
+                }
+            }
+            for (auto& handle : np.targets) {
+                if (const auto t = handle.get()) {
+                    t->Disable();
+                    t->SetDelete(true);
+                    g_spells.retiredTargets.push_back(handle);
+                }
+            }
+            np.targets.clear();
+            for (auto* added : np.addedSpells) {
+                player->RemoveSpell(added);
+            }
+            np.addedSpells.clear();
+        }
+
+        // true를 돌려주면 탐침이 모두 끝난 것이다.
+        bool PumpNativeProbes(RE::PlayerCharacter* player, bool ready, bool dialogue)
+        {
+            auto& np = g_spells.nativeProbe;
+            if (np.done) {
+                return true;
+            }
+            const auto now = Clock::now();
+            const auto to = [&](int phase) {
+                np.phase = phase;
+                np.since = Clock::now();
+            };
+            if (np.results.size() != kNativeProbeCases.size()) {
+                np.results.assign(kNativeProbeCases.size(), {});
+                np.notes.assign(kNativeProbeCases.size(), {});
+                np.expected.assign(kNativeProbeCases.size(), 0.0);
+                to(kProbeClear);
+            }
+            const double elapsed = std::chrono::duration<double>(now - np.since).count();
+            const auto despawn = [&]() {
+                for (auto& handle : np.targets) {
+                    if (const auto t = handle.get()) {
+                        t->Disable();
+                        t->SetDelete(true);
+                        g_spells.retiredTargets.push_back(handle);
+                    }
+                }
+                np.targets.clear();
+            };
+            const auto finishCase = [&](std::string note) {
+                CombatHooks::SetMagicProbeTargetsForTest({});
+                ProjectileRuntime::SetHitTargetForTest(0);
+                const auto& c = kNativeProbeCases[np.index];
+                if (!note.empty()) {
+                    np.notes[np.index] = std::move(note);
+                    LogWarn(std::format("Spells 탐침 {}: {}.", c.label, np.notes[np.index]));
+                }
+                if (np.boundSlot && !c.support.empty() && np.socketed) {
+                    std::string msg;
+                    if (!UnsocketSpellsSupport(*np.boundSlot, c.support, msg)) {
+                        LogWarn(std::format("Spells 탐침: 칸 {}에서 {} 빼기 실패: {}", *np.boundSlot + 1, c.support, msg));
+                    }
+                }
+                np.socketed = false;
+                despawn();
+                ++np.index;
+                to(kProbeClear);
+            };
+            if (np.index >= kNativeProbeCases.size()) {
+                ReleaseNativeProbeBinding(player);
+                JudgeNativeProbes();
+                np.done = true;
+                return true;
+            }
+            if (!ready || dialogue) {
+                return false;
+            }
+            const auto& c = kNativeProbeCases[np.index];
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            auto* spell = handler ? handler->LookupForm<RE::SpellItem>(c.localId, "Skyrim.esm") : nullptr;
+            switch (np.phase) {
+            case kProbeClear:
+                DespawnSpellsTargets();
+                std::erase_if(g_spells.retiredTargets, SpellsRetiredTargetGone);
+                if (!g_spells.retiredTargets.empty() && elapsed < 5.0) {
+                    return false;
+                }
+                g_spells.retiredTargets.clear();
+                if (!spell) {
+                    finishCase("Skyrim.esm 주문을 찾지 못함");
+                    return false;
+                }
+                if (!player->HasSpell(spell)) {
+                    player->AddSpell(spell);
+                    np.addedSpells.push_back(spell);
+                }
+                to(c.mode == NativeProbeMode::BoundVolley ? kProbeSocket : kProbeSpawn);
+                return false;
+            case kProbeSocket: {
+                // 빈 칸 하나에 원본 주문을 한 번 연결하고, 이 경우의 보조를 꽂는다.
+                if (!np.boundSlot) {
+                    const auto state = SaveLoad::GetStateCopy();
+                    std::optional<std::uint8_t> freeSlot;
+                    for (std::uint8_t i = 0; i < state.slots.size(); ++i) {
+                        if (!state.slots[i].occupied) {
+                            freeSlot = i;
+                            break;
+                        }
+                    }
+                    if (!freeSlot) {
+                        finishCase("원본 주문을 연결할 빈 칸이 없음");
+                        return false;
+                    }
+                    const auto bindingId = Core::FormatSpellBindingId("Skyrim.esm", c.localId);
+                    const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "bindNativeSpell" }, { "slot", *freeSlot },
+                        { "bindingId", bindingId } });
+                    LogInfo(std::format("Spells 탐침: 칸 {}에 {} 연결 {} '{}'.", *freeSlot + 1, bindingId, ok, msg));
+                    if (!ok) {
+                        finishCase(std::format("원본 주문 연결 실패: {}", msg));
+                        return false;
+                    }
+                    np.boundSlot = freeSlot;
+                }
+                std::string msg;
+                if (!SocketSpellsSupport(*np.boundSlot, c.support, msg)) {
+                    finishCase(std::format("{} 꽂기 실패: {}", c.support, msg));
+                    return false;
+                }
+                np.socketed = true;
+                const auto bound = NativeSpellRuntime::FindBoundSlot(*np.boundSlot);
+                if (!bound || !bound->aug.valid || bound->spell != spell) {
+                    finishCase("연결한 칸의 보조 계산이 없음");
+                    return false;
+                }
+                const auto& aug = bound->aug;
+                np.expected[np.index] = c.support == "sup.Fork" ? aug.forkedDamageMult
+                    : c.support == "sup.Pierce1" ? aug.piercedEnemyDamageMult : aug.repeatDamageMult;
+                LogInfo(std::format("Spells 탐침 {}: 기대 배율 {:.3f}(갈래 {}, 관통 {}, 봉인 {}개·{:.2f}초마다, 반복 {}회/봉인).", c.label,
+                    np.expected[np.index], aug.forkEnabled, aug.pierceCount, aug.maxSeals, aug.sealGainIntervalSec,
+                    aug.repeatsPerBrokenSeal));
+                to(kProbeSpawn);
+                return false;
+            }
+            case kProbeSpawn: {
+                DisableSpellsOutsiders(player);
+                std::vector<std::pair<float, float>> spots;
+                switch (c.layout) {
+                case NativeProbeLayout::Single: spots = { { 400.0f, 0.0f } }; break;
+                case NativeProbeLayout::Line: spots = { { 300.0f, 0.0f }, { 520.0f, 0.0f } }; break;
+                case NativeProbeLayout::LineTight: spots = { { 300.0f, 0.0f }, { 400.0f, 0.0f } }; break;
+                case NativeProbeLayout::Fork: {
+                    // 첫 표적(400 앞)에서 갈래가 ±60°로 나가므로, 그 방향 260 자리에 둘을 둔다.
+                    const float s = std::sin(std::numbers::pi_v<float> / 3.0f) * kNativeForkSideDist;
+                    const float f = std::cos(std::numbers::pi_v<float> / 3.0f) * kNativeForkSideDist;
+                    spots = { { 400.0f, 0.0f }, { 400.0f + f, s }, { 400.0f + f, -s } };
+                    break;
+                }
+                }
+                // 표적 자리까지 막힘 없는 방향을 고르고(세대 1 장면과 같은 검사), 동료를 그 반대쪽으로 옮긴다.
+                {
+                    SpellJob probeJob{};
+                    probeJob.targets = spots;
+                    g_spells.sceneFeet = player->GetPosition();
+                    g_spells.baseYaw = PickSpellsDirection(player, probeJob);
+                }
+                player->SetAngle({ 0.0f, 0.0f, g_spells.baseYaw });
+                MoveSpellsAlliesBehind(player);
+                for (const auto& [forward, side] : spots) {
+                    const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, forward, side, 2500.0f, false);
+                    if (!handle) {
+                        finishCase(std::format("표적 소환 실패(앞 {}, 옆 {})", forward, side));
+                        return false;
+                    }
+                    np.targets.push_back(handle);
+                }
+                to(kProbeLoad);
+                return false;
+            }
+            case kProbeLoad: {
+                for (const auto& handle : np.targets) {
+                    const auto t = handle.get();
+                    if (!t || !t->Is3DLoaded()) {
+                        if (elapsed > 12.0) {
+                            finishCase("표적 3D 로드 시간 초과");
+                        }
+                        return false;
+                    }
+                    t->EnableAI(false);
+                }
+                if (elapsed < 1.5) {
+                    return false;
+                }
+                to(c.support == "sup.Unleash" ? kProbeSeals : kProbeFire);
+                return false;
+            }
+            case kProbeSeals: {
+                // 촉발: 봉인이 다 찰 때까지 기다린다(봉인은 NativeSpellRuntime::Tick이 채운다).
+                const auto bound = np.boundSlot ? NativeSpellRuntime::FindBoundSlot(*np.boundSlot) : std::nullopt;
+                const double fillSec = bound ? bound->aug.sealGainIntervalSec * static_cast<double>(bound->aug.maxSeals) : 0.0;
+                if (!bound || bound->aug.maxSeals == 0) {
+                    finishCase("촉발 봉인 계산이 없음");
+                    return false;
+                }
+                if (elapsed < std::min(12.0, fillSec + 0.5)) {
+                    return false;
+                }
+                to(kProbeFire);
+                return false;
+            }
+            case kProbeFire: {
+                const auto t = np.targets.empty() ? RE::NiPointer<RE::Actor>{} : np.targets.front().get();
+                auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
+                if (!t || t->IsDead() || !caster) {
+                    finishCase("표적이나 오른손 시전자가 없음");
+                    return false;
+                }
+                std::vector<RE::FormID> ids;
+                for (const auto& handle : np.targets) {
+                    if (const auto a = handle.get()) {
+                        a->StopCombat();
+                        a->EnableAI(false);
+                        ids.push_back(a->GetFormID());
+                    }
+                }
+                RestorePlayerVitals(player, true, false);
+                AimPlayerAtPoint(player, SpellsActorCenter(t.get()));
+                ProjectileRuntime::SetHitTargetForTest(t->GetFormID());
+                CombatHooks::SetMagicProbeTargetsForTest(ids);
+                RE::NiPoint3 origin{};
+                RE::NiPoint3 dir{};
+                ProjectileRuntime::ComputePlayerAim(player, origin, dir);
+                if ((c.layout == NativeProbeLayout::Line || c.layout == NativeProbeLayout::LineTight) && np.targets.size() >= 2) {
+                    // 관통한 발은 첫 적의 실제 자리에서 실제 조준 방향으로 나간다. 소환 자리(기준 방향)에 둔 둘째가 그 선에서
+                    // 비켜 있으면 맞지 않으므로(2026-11-30 최종 실행 NVR2 실패), 첫 적의 지금 자리 기준으로 다시 놓는다.
+                    const float travelYaw = std::atan2(dir.x, dir.y);
+                    const float gap = c.layout == NativeProbeLayout::Line ? 220.0f : 100.0f;
+                    if (const auto second = np.targets[1].get()) {
+                        auto spot = SpellsPointAtYaw(t->GetPosition(), travelYaw, gap, 0.0f, 0.0f);
+                        spot.z = second->GetPosition().z;
+                        second->SetPosition(spot, true);
+                    }
+                }
+                if (c.layout == NativeProbeLayout::Fork && np.targets.size() >= 3) {
+                    // 갈래 발은 맞은 자리에서 실제 진행 방향 ±60°로 나간다. 소환 자리(기준 방향)와 실제 조준이 몇 도 어긋나면
+                    // 옆 표적을 비켜 가므로, 첫 표적의 지금 자리와 지금 조준 방향으로 다시 놓는다.
+                    const float travelYaw = std::atan2(dir.x, dir.y);
+                    const auto anchor = t->GetPosition();
+                    for (std::size_t k = 1; k <= 2; ++k) {
+                        if (const auto side = np.targets[k].get()) {
+                            const float yaw = travelYaw + (k == 1 ? 1.0f : -1.0f) * std::numbers::pi_v<float> / 3.0f;
+                            auto spot = SpellsPointAtYaw(anchor, yaw, kNativeForkSideDist, 0.0f, 0.0f);
+                            spot.z = side->GetPosition().z;
+                            side->SetPosition(spot, true);
+                        }
+                    }
+                }
+                if (c.mode == NativeProbeMode::Clone) {
+                    if (!ProjectileRuntime::LaunchNativeSpellForTest(spell, origin, dir, c.scale)) {
+                        finishCase("발사 실패");
+                        return false;
+                    }
+                } else {
+                    // 엔진 손 시전 대신 원본 0번 발을 DLL 일제 발사로 쏘고(다중 사격 추가분·메아리·촉발이 쓰는 경로),
+                    // 촉발은 시전 훅(SpellCast)이 부르는 OnNativeSpellCast를 직접 불러 봉인을 깬다(결정 234와 같은 방식).
+                    const auto bound = NativeSpellRuntime::FindBoundSlot(*np.boundSlot);
+                    if (!bound || !bound->aug.valid) {
+                        finishCase("연결한 칸의 보조 계산이 없음");
+                        return false;
+                    }
+                    ProjectileRuntime::LaunchNativeSpellVolley(spell, bound->aug, origin, dir, 1, false, false);
+                    if (bound->aug.isSealedSkill) {
+                        NativeSpellRuntime::OnNativeSpellCast(caster, spell, false);
+                    }
+                }
+                to(kProbeObserve);
+                return false;
+            }
+            case kProbeObserve: {
+                if (elapsed < kNativeProbeObserveSec) {
+                    return false;
+                }
+                auto& out = np.results[np.index];
+                out.clear();
+                for (const auto& handle : np.targets) {
+                    const auto a = handle.get();
+                    out.push_back(a ? CombatHooks::GetMagicProbeForTest(a->GetFormID()) : CombatHooks::MagicProbeResult{});
+                }
+                LogInfo(std::format("Spells 탐침 {}.", DescribeNativeProbeCase(np.index)));
+                finishCase({});
+                return false;
+            }
+            default:
+                finishCase("알 수 없는 단계");
+                return false;
+            }
+        }
+
+        bool PumpSpellJobs(RE::PlayerCharacter* player, bool ready, bool dialogue)
+        {
+            if (g_spells.jobIndex >= g_spells.jobs.size()) {
+                return true;
+            }
+            const auto& job = g_spells.jobs[g_spells.jobIndex];
+            const auto now = Clock::now();
+            const double phaseElapsed = std::chrono::duration<double>(now - g_spells.phaseSince).count();
+            const auto advance = [&](SpellJobPhase next) {
+                g_spells.phase = next;
+                g_spells.phaseSince = Clock::now();
+            };
+            const auto fail = [&](const std::string& reason) {
+                FailSpellJob(job, reason);
+                FinishSpellJob(job);
+            };
+            if (!ready || dialogue) {
+                if (phaseElapsed > 60.0) {
+                    fail("60초 동안 월드가 준비되지 않음");
+                }
+                return false;
+            }
+            switch (g_spells.phase) {
+            case SpellJobPhase::Clear: {
+                // 앞 장면 표적(새 표적을 쓰는 장면만)을 지우고 월드에서 실제로 빠질 때까지 최대 5초 기다린다.
+                if (!job.reuseTargets) {
+                    DespawnSpellsTargets();
+                }
+                std::erase_if(g_spells.retiredTargets, SpellsRetiredTargetGone);
+                if (!g_spells.retiredTargets.empty()) {
+                    if (phaseElapsed < 5.0) {
+                        return false;
+                    }
+                    std::vector<std::string> left;
+                    for (const auto& handle : g_spells.retiredTargets) {
+                        if (const auto actor = handle.get()) {
+                            left.push_back(DescribeSpellsActor(actor->GetFormID(), player));
+                        }
+                    }
+                    LogWarn(std::format("Spells: 앞 장면 표적 {}명이 5초 뒤에도 월드에 남음: {}", left.size(), JoinStrings(left, ", ")));
+                    g_spells.retiredTargets.clear();
+                }
+                advance(SpellJobPhase::Setup);
+                return false;
+            }
+            case SpellJobPhase::Setup: {
+                std::uint8_t slot = 0;
+                if (job.kind == SpellJobKind::Requirement) {
+                    std::string failure;
+                    if (!PrepareSpellsRequirementSlot(player, failure)) {
+                        fail(failure);
+                        return false;
+                    }
+                    slot = *g_spells.reqSlot;
+                } else {
+                    const auto it = g_spells.spellSlots.find(job.gemId);
+                    if (it == g_spells.spellSlots.end()) {
+                        fail("주문 칸이 없음");
+                        return false;
+                    }
+                    slot = it->second;
+                    for (const auto& sup : job.supports) {
+                        std::string msg;
+                        if (!SocketSpellsSupport(slot, sup, msg)) {
+                            fail(std::format("{} 꽂기 실패: {}", sup, msg));
+                            return false;
+                        }
+                    }
+                    (void)RebuildSpellsSnapshot();
+                    ProxySpellRuntime::SyncProxySpellsFromState();
+                }
+                g_spells.measure = {};
+                g_spells.measure.slot = slot;
+                if (!job.reuseTargets) {
+                    DespawnSpellsTargets();
+                    // 장소에 맞춰 막힘 없는 방향을 고르고, 아군을 그 반대쪽(플레이어 뒤)으로 옮긴 뒤 그 방향 기준으로 표적을 놓는다.
+                    DisableSpellsOutsiders(player);
+                    g_spells.sceneFeet = player->GetPosition();
+                    g_spells.baseYaw = PickSpellsDirection(player, job);
+                    player->SetAngle({ 0.0f, 0.0f, g_spells.baseYaw });
+                    MoveSpellsAlliesBehind(player);
+                    g_spells.placeAttempts = 0;
+                    g_spells.placeCheckAt.reset();
+                    g_spells.placement = job.targets;
+                    for (const auto& [forward, side] : job.targets) {
+                        const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, forward, side, 2500.0f, false);
+                        if (!handle) {
+                            fail(std::format("표적 소환 실패(앞 {}, 옆 {})", forward, side));
+                            return false;
+                        }
+                        g_spells.targets.push_back(handle);
+                    }
+                }
+                if (g_spells.targets.empty()) {
+                    fail("표적이 없음");
+                    return false;
+                }
+                advance(SpellJobPhase::Targets);
+                return false;
+            }
+            case SpellJobPhase::Targets: {
+                for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                    const auto* t = SpellsTarget(i);
+                    if (!t || !t->Is3DLoaded()) {
+                        if (phaseElapsed > 12.0) {
+                            fail(std::format("표적 {} 3D 로드 시간 초과", i + 1));
+                        }
+                        return false;
+                    }
+                    if (t->IsDead()) {
+                        fail(std::format("표적 {}이 죽어 있음", i + 1));
+                        return false;
+                    }
+                }
+                if (!g_spells.targetsLoadedAt) {
+                    for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                        auto* t = SpellsTarget(i);
+                        t->EnableAI(false);
+                        MonsterRuntime::ForcePromoteForTest(t, Core::MonsterRarity::Normal, 0, -1.0);
+                    }
+                    g_spells.targetsLoadedAt = now;
+                    return false;
+                }
+                // 소환 직후 떨어져 자리 잡을 시간
+                if (std::chrono::duration<double>(now - *g_spells.targetsLoadedAt).count() < 1.0) {
+                    return false;
+                }
+                // 소환 뒤 미끄러진 표적은 목표 자리로 다시 놓는다(최대 3번, 0.5초 간격). 일렬 장면은 옆 어긋남 20 안이어야 경로에 든다.
+                if (!job.reuseTargets) {
+                    if (g_spells.placeCheckAt && std::chrono::duration<double>(now - *g_spells.placeCheckAt).count() < 0.5) {
+                        return false;
+                    }
+                    std::string offDetail;
+                    const bool canMove = g_spells.placeAttempts < 3;
+                    if (!ReplaceSpellsTargets(player, canMove, offDetail)) {
+                        if (canMove) {
+                            ++g_spells.placeAttempts;
+                            g_spells.placeCheckAt = now;
+                            LogInfo(std::format("Spells 표적 자리 다시 맞춤 {}회: {}.", g_spells.placeAttempts, offDetail));
+                            return false;
+                        }
+                        LogWarn(std::format("Spells: 표적 자리를 3번 다시 맞춰도 어긋남({}). 실제 자리로 판정함.", offDetail));
+                    }
+                }
+                for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                    auto* t = SpellsTarget(i);
+                    if (!t->IsHostileToActor(player) || MonsterRuntime::GetProfileCopy(t->GetFormID()) ||
+                        MapDeviceRuntime::GetActiveRunId() != 0) {
+                        fail(std::format("표적 {}: 적대 {}, 등급 승격 {}, 지도 회차 {}(적대·일반 등급·지도 밖이어야 함)", i + 1,
+                            t->IsHostileToActor(player), MonsterRuntime::GetProfileCopy(t->GetFormID()).has_value(),
+                            MapDeviceRuntime::GetActiveRunId()));
+                        return false;
+                    }
+                }
+                advance(SpellJobPhase::Hand);
+                return false;
+            }
+            case SpellJobPhase::Hand: {
+                const auto* actorState = player->AsActorState();
+                if (!actorState || actorState->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || player->IsOnMount()) {
+                    return false;
+                }
+                std::string failure;
+                if (!PumpHandProxy(*player, g_spells.measure.slot, g_spells.clearHands, g_spells.equipHand, g_spells.drawHand,
+                        phaseElapsed, failure)) {
+                    if (!failure.empty()) {
+                        fail(failure);
+                    }
+                    return false;
+                }
+                auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[g_spells.measure.slot]);
+                if (!proxy || !proxy->GetCostliestEffectItem()) {
+                    fail("대리 주문에 가장 비싼 효과가 없음");
+                    return false;
+                }
+                // 아군은 플레이어를 따라 움직이므로 시전 직전에 한 번 더 뒤로 옮긴다.
+                MoveSpellsAlliesBehind(player);
+                g_spells.preCastPlacedAt.reset();
+                advance(SpellJobPhase::PreCast);
+                return false;
+            }
+            case SpellJobPhase::PreCast: {
+                // 봉인은 칸에 꽂힌 동안 매 프레임 쌓인다. 다 차는 시간 + 1초를 기다린다.
+                if (job.waitSeals) {
+                    const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                    const double wait = snap ? snap->slotStats[g_spells.measure.slot].timeToMaxSealsSec + 1.0 : 1.0;
+                    if (phaseElapsed < wait) {
+                        return false;
+                    }
+                } else if (phaseElapsed < 0.3) {
+                    return false;
+                }
+                // 시전 직전: 표적을 목표 자리에 정확히 다시 놓고(앞 장면의 맞음 반응·전투로 움직였을 수 있음) AI 끄기를 다시 걸고
+                // 전투를 멈춘다. 장면 밖 적대도 다시 본다. 0.3초 자리 잡을 시간을 둔 뒤 쏜다.
+                if (!g_spells.preCastPlacedAt) {
+                    // 플레이어도 장면 사이에 밀려 움직인 일이 있다(3차 실행 약 200). 방향 검사를 한 자리로 되돌린다.
+                    if (g_spells.sceneFeet) {
+                        const float drift = player->GetPosition().GetDistance(*g_spells.sceneFeet);
+                        if (drift > 30.0f) {
+                            const auto* ps = player->AsActorState();
+                            LogInfo(std::format("Spells: 플레이어가 장면 자리에서 {:.0f} 움직여 되돌림(전투 {}, 경직 {}, 넘어짐 {}).", drift,
+                                player->IsInCombat(), ps && ps->IsStaggered(), ps ? static_cast<int>(ps->GetKnockState()) : -1));
+                            player->SetPosition(*g_spells.sceneFeet, true);
+                        }
+                    }
+                    LogInfo(std::format("Spells 시전 전 표적 상태 {}: 자리 [{}], 상태 [{}].", job.gemId,
+                        DescribeSpellsPlacement(player, &job), DescribeSpellsTargetStates()));
+                    for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                        if (auto* t = SpellsTarget(i)) {
+                            t->StopCombat();
+                            t->EnableAI(false);
+                        }
+                    }
+                    std::string offDetail;
+                    if (!ReplaceSpellsTargets(player, true, offDetail, true)) {
+                        LogInfo(std::format("Spells 시전 전 표적 다시 놓음: {}.", offDetail));
+                    }
+                    DisableSpellsOutsiders(player);
+                    g_spells.preCastPlacedAt = now;
+                    return false;
+                }
+                if (std::chrono::duration<double>(now - *g_spells.preCastPlacedAt).count() < 0.3) {
+                    return false;
+                }
+                auto& m = g_spells.measure;
+                auto* watched = SpellsTarget(static_cast<std::size_t>(std::max(0, job.watch)));
+                if (!watched) {
+                    fail("지정 표적이 없음");
+                    return false;
+                }
+                if (job.aimGround) {
+                    AimPlayerAtPoint(player, SpellsOffsetPoint(player, job.aimGround->first, job.aimGround->second, 0.0f));
+                } else if (job.aimTarget) {
+                    auto* aimActor = SpellsTarget(static_cast<std::size_t>(std::max(0, *job.aimTarget)));
+                    AimPlayerAtPoint(player, SpellsActorCenter(aimActor ? aimActor : watched));
+                } else if (job.aimPoint) {
+                    const float height = SpellsActorCenter(watched).z - player->GetPosition().z;
+                    AimPlayerAtPoint(player, SpellsOffsetPoint(player, job.aimPoint->first, job.aimPoint->second, height));
+                } else {
+                    AimPlayerAtPoint(player, SpellsActorCenter(watched));
+                }
+                // 메아리 장면: 노바 중심(조준 광선에 맞은 #0의 발밑, ResolveAimedNovaCenter)이 #0과 함께 움직이므로,
+                // #1을 #0의 지금 자리 기준 목표 간격으로 다시 놓는다. 2026-11-30 2차 실행에서 #0이 25 밀려 #1이 첫 노바 반경 경계에 걸림.
+                if (job.kind == SpellJobKind::Echo && job.targets.size() >= 2) {
+                    auto* anchor = SpellsTarget(0);
+                    auto* ring = SpellsTarget(1);
+                    if (anchor && ring) {
+                        const float gapForward = job.targets[1].first - job.targets[0].first;
+                        const float gapSide = job.targets[1].second - job.targets[0].second;
+                        auto spot = SpellsPointAtYaw(anchor->GetPosition(), g_spells.baseYaw, gapForward, gapSide, 0.0f);
+                        spot.z = ring->GetPosition().z;
+                        ring->SetPosition(spot, true);
+                        const auto a = anchor->GetPosition();
+                        const auto r = ring->GetPosition();
+                        LogInfo(std::format("Spells 메아리 표적을 첫 표적 기준으로 다시 놓음: 수평 간격 {:.0f}(목표 {:.0f}).",
+                            std::hypot(r.x - a.x, r.y - a.y), std::hypot(gapForward, gapSide)));
+                    }
+                }
+                RestorePlayerVitals(player, true, false);
+                m.snap = RebuildSpellsSnapshot();
+                ProxySpellRuntime::SyncProxySpellsFromState();
+                if (!m.snap) {
+                    fail("계산 스냅숏이 없음");
+                    return false;
+                }
+                const auto& stats = m.snap->slotStats[m.slot];
+                m.expectedMana = Core::ComputeMagickaScaling(CombatHooks::GetBaseSkyrimMaxMagicka(player), m.snap->poeMaxMana,
+                    stats.poeManaCost, m.snap->expectedPoeMana).skyrimSkillCost;
+                m.initialMana = m.minimumMana = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+                m.handCastsBefore = ProxySpellRuntime::HandCastCount();
+                m.launchesBefore = ProjectileRuntime::TotalLaunchedCount();
+                m.relaunchesBefore = ProjectileRuntime::TotalRelaunchCount();
+                m.chargesBefore = ProxySpellRuntime::GetMagickaChargeDiagnostics().chargeCount;
+                // 진단: 표적 자리(기준 방향의 앞·오른쪽, 발밑 높이 차)와 시전 직전 근처의 다른 적대 액터
+                {
+                    g_spells.sceneOutsiders = DescribeSpellsOutsiders(player);
+                    LogInfo(std::format("Spells 장면 {}({}): 기준 yaw {:.3f}, 조준 pitch {:.3f} yaw {:.3f}, 표적 [{}], 장면 밖 적대 [{}].",
+                        stats.gemId, static_cast<int>(job.kind), g_spells.baseYaw, player->GetAngleX(), player->GetAngleZ(),
+                        DescribeSpellsPlacement(player, &job), g_spells.sceneOutsiders.empty() ? "없음" : g_spells.sceneOutsiders));
+                }
+                ProjectileRuntime::SetHitTargetForTest(watched->GetFormID());
+                ProxySpellRuntime::SetCastTraceForTest(true);
+                auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
+                auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[m.slot]);
+                float strength = 0.0f;
+                auto reason = RE::MagicSystem::CannotCastReason::kOK;
+                const bool allowed = caster && proxy && caster->CheckCast(proxy, false, &strength, &reason, false);
+                LogInfo(std::format("Spells {} 칸 {}: CheckCast={}, reason={}, 기대 청구 {:.4f}.", stats.gemId, m.slot + 1, allowed,
+                    static_cast<std::uint32_t>(reason), m.expectedMana));
+                if (!allowed) {
+                    if (!job.expectRejected) {
+                        fail(std::format("CheckCast가 대리 주문 시전을 거부함(reason {})", static_cast<std::uint32_t>(reason)));
+                        return false;
+                    }
+                } else {
+                    caster->SpellCast(true, 0, proxy);
+                    m.castIssued = true;
+                }
+                advance(SpellJobPhase::Observe);
+                return false;
+            }
+            case SpellJobPhase::Observe: {
+                auto& m = g_spells.measure;
+                m.minimumMana = std::min(m.minimumMana, player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka));
+                // 표적 이동 원인 진단: 0.25초마다 표적이 40 넘게 움직였으면 자리와 상태를 남긴다(장면당 20줄까지).
+                if (now - g_spells.lastSampleAt >= std::chrono::milliseconds(250)) {
+                    g_spells.lastSampleAt = now;
+                    g_spells.lastSamplePos.resize(g_spells.targets.size());
+                    for (std::size_t i = 0; i < g_spells.targets.size(); ++i) {
+                        auto* t = SpellsTarget(i);
+                        if (!t) {
+                            continue;
+                        }
+                        const auto pos = t->GetPosition();
+                        const float moved = pos.GetDistance(g_spells.lastSamplePos[i]);
+                        const auto& prev = g_spells.lastSamplePos[i];
+                        const bool hasPrev = prev.x != 0.0f || prev.y != 0.0f || prev.z != 0.0f;
+                        if (hasPrev && moved > 40.0f && g_spells.sampleLines < 20) {
+                            ++g_spells.sampleLines;
+                            LogInfo(std::format("Spells 표적 이동 {} {:.1f}초: #{} {:08X} 0.25초에 {:.0f} 움직임, {}.", job.gemId, phaseElapsed,
+                                i + 1, t->GetFormID(), moved, DescribeSpellsTargetState(t)));
+                        }
+                        g_spells.lastSamplePos[i] = pos;
+                    }
+                }
+                if (phaseElapsed < job.observeSec) {
+                    return false;
+                }
+                // 냉각용 서리 화살이 냉각을 걸지 못했으면 다시 쏜다(최대 2번). 얼음 덩이 판정은 냉각된 표적에 맞은 다트 수 × 2 그대로.
+                if (job.kind == SpellJobKind::BoltChill && g_spells.chillAttempts < 2) {
+                    const auto* t = SpellsTarget(0);
+                    if (t && !AilmentRuntime::IsChilledOrFrozen(t->GetFormID())) {
+                        ++g_spells.chillAttempts;
+                        LogInfo(std::format("Spells: 냉각 안 됨, 냉각용 서리 화살 다시 쏨 {}회. 상태 [{}].", g_spells.chillAttempts,
+                            DescribeSpellsTargetState(SpellsTarget(0))));
+                        ProjectileRuntime::SetHitTargetForTest(0);
+                        g_spells.preCastPlacedAt.reset();
+                        advance(SpellJobPhase::PreCast);
+                        return false;
+                    }
+                }
+                JudgeSpellJob(job);
+                FinishSpellJob(job);
+                return false;
+            }
+            }
+            return false;
+        }
+
+        void TickSpellsOnly()
+        {
+            using Step = SpellsStep;
+            using CheckId = SpellsCheck;
+            using Action = GemsRetry::Action;
+            bool loading = false, signaled = false, succeeded = false, saveMatched = false;
+            bool unexpectedLoad = false, unexpectedSave = false;
+            std::uint64_t before = 0;
+            std::uint64_t currentLoadStarts = 0;
+            {
+                std::scoped_lock lock(g_msgMutex);
+                loading = g_preLoadMatched;
+                signaled = g_postLoadSignaled;
+                succeeded = g_postLoadSucceeded;
+                saveMatched = g_saveMatched;
+                before = g_saveSequenceAtMessage;
+                unexpectedLoad = g_sessionUnexpectedLoad;
+                unexpectedSave = g_sessionUnexpectedSave;
+                currentLoadStarts = g_sessionLoadStarts;
+            }
+            const bool loadStartedInStep = loading || (currentLoadStarts > g_spells.loadStartsAtStep);
+            const auto now = Clock::now();
+            const auto elapsed = std::chrono::duration<double>(now - g_spells.since).count();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            const auto stepName = kSpellsStepNames[static_cast<std::size_t>(g_spells.step)];
+            const auto describe = [&] {
+                return std::format("step={}, job={}/{}, phase={}, elapsed={:.1f}s, loadStarted={}, loadFinished={}, loadSucceeded={}, "
+                    "saveMatched={}, mode='{}'", stepName, g_spells.jobIndex, g_spells.jobs.size(), static_cast<int>(g_spells.phase),
+                    elapsed, loading, signaled, succeeded, saveMatched, ModState::Get()->reason);
+            };
+            const auto fail = [&](std::string_view detail) {
+                FinishAndScheduleQuit(std::format("{} {}", detail, describe()));
+            };
+            // 작업 단계는 작업마다 시간 한도를 따로 둔다(PumpSpellJobs). 그 밖의 단계는 90초.
+            const bool stepTimedOut = g_spells.step != Step::Jobs && elapsed > 90.0;
+            if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || stepTimedOut ||
+                std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
+                fail((unexpectedLoad || unexpectedSave) ? "주문 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
+                    signaled && !succeeded ? "주문 시험 세이브 로드에 실패했습니다." : "주문 시험 대기 시간이 초과되었습니다.");
+                return;
+            }
+            if (now >= g_spells.nextStatus) {
+                g_spells.nextStatus = now + std::chrono::seconds(2);
+                LogInfo(std::format("Spells waiting: {}", describe()));
+            }
+            const bool ready = IsPlayerReadyInWorld() && ui && !ui->GameIsPaused() && player && !player->IsDead();
+            const bool mainMenu = ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME);
+            const bool dialogue = ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME);
+            const bool engineIdle = !loading && ui && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) &&
+                (mainMenu ? !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) :
+                    !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
+            const auto generation = SaveLoad::WorldGemGeneration();
+            const auto closeDialogue = [&] {
+                if (!ui || !dialogue || now < g_spells.nextDialogueClose) {
+                    return;
+                }
+                if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                    g_spells.nextDialogueClose = now + std::chrono::seconds(2);
+                    queue->AddMessage(RE::DialogueMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+                    LogInfo("Spells requested Dialogue Menu close.");
+                }
+            };
+
+            if (!signaled && (g_spells.step == Step::LoadInput || g_spells.step == Step::Reload)) {
+                closeDialogue();
+                const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+                if (loadStartedInStep || !engineIdle || dialogue || !(mainMenu || ready) || (manager && manager->GetRuntimeData().thread.isBusy)) {
+                    return;
+                }
+                switch (g_spells.retry.Poll(elapsed, 4.0)) {
+                case Action::Request: {
+                    const auto& stem = g_spells.step == Step::Reload ? g_spells.finalSlot : g_cfg.baselineSave;
+                    std::string loadReason;
+                    const bool sent = RequestLoadSave(stem, &loadReason);
+                    LogInfo(std::format("Spells {} load request {} for '{}', sent={} ({}).",
+                        stepName, g_spells.retry.Attempts(), stem, sent, loadReason));
+                    break;
+                }
+                case Action::Exhausted: fail(g_spells.retry.ExhaustionMessage("Load start")); break;
+                case Action::Wait: break;
+                }
+                return;
+            }
+
+            switch (g_spells.step) {
+            case Step::Prepare: {
+                const auto pack = SaveLoad::GetContentGeneration();
+                const bool gen1 = pack && pack->contentGeneration == 1;
+                std::vector<std::string> problems;
+                if (!gen1) {
+                    problems.emplace_back("spells 모드는 세대 1 패키지에서만 돈다");
+                }
+                for (const auto id : kSpellsGemIds) {
+                    const auto use = Core::GemForms::ClassifyUse(1, id);
+                    const auto* entry = Core::GemForms::FindContent(id);
+                    if (!use.execute || !entry || !FormIds::Lookup<RE::TESObjectMISC>(entry->localFormId) ||
+                        !ProjectileRuntime::HasSpellDelivery(1, id)) {
+                        problems.push_back(std::format("{}: 실행 {}, 폼 {}, 실행 수단 {}", id, use.execute,
+                            entry && FormIds::Lookup<RE::TESObjectMISC>(entry->localFormId), ProjectileRuntime::HasSpellDelivery(1, id)));
+                    }
+                }
+                for (const auto id : kSpellsSupportIds) {
+                    const auto use = Core::GemForms::ClassifyUse(1, id);
+                    const auto* entry = Core::GemForms::FindContent(id);
+                    if (!use.socket || !entry || !FormIds::Lookup<RE::TESObjectMISC>(entry->localFormId)) {
+                        problems.push_back(std::format("{}: 소켓 {}, 폼 {}", id, use.socket,
+                            entry && FormIds::Lookup<RE::TESObjectMISC>(entry->localFormId)));
+                    }
+                }
+                for (const auto& form : FormIds::kGen1NewProjectileForms) {
+                    if (!FormIds::Lookup<RE::BGSProjectile>(form.localId)) {
+                        problems.push_back(std::format("투사체 폼 {}(0x{:06X}) 없음", form.editorId, form.localId));
+                    }
+                }
+                const bool sessionOk = problems.empty() && ModState::AllowsGameplay() && BeginAutoTestSession(g_spells.finalSlot);
+                if (problems.empty() && !sessionOk) {
+                    problems.emplace_back("시험 세션 보호를 시작하지 못함");
+                }
+                CheckSpells(CheckId::ContentReady, problems.empty(), std::format("pack={}, gen={}, buildId='{}', 준비 젬 {}+{}종{}{}.",
+                    pack.has_value(), pack ? pack->contentGeneration : 0, pack ? pack->buildId : "", kSpellsGemIds.size(),
+                    kSpellsSupportIds.size(), problems.empty() ? "" : ": ", JoinStrings(problems)));
+                if (!problems.empty()) {
+                    fail("주문 시험 준비(세대 1 패키지·ready 20종·폼·시험 세션)에 실패했습니다.");
+                    break;
+                }
+                g_spells.buildId = pack->buildId;
+                NextSpells(Step::Menu);
+                break;
+            }
+            case Step::Menu:
+                if (elapsed >= 2.0 && engineIdle && (mainMenu || ready)) {
+                    BeginSpellsLoad(Step::LoadInput);
+                }
+                break;
+            case Step::LoadInput:
+                if (signaled && ready && elapsed >= 1.0) {
+                    BlockSessionManualSaves(*player);
+                    const auto load = SaveLoad::GetLastLoadDiagnostics();
+                    const bool normalDecision = load.decision && load.decision->disposition == Core::SaveDisposition::Normal;
+                    const bool ok = normalDecision && ModState::AllowsGameplay() && generation == 1 && load.collectionComplete;
+                    CheckSpells(CheckId::LoadNormal, ok, std::format(
+                        "save='{}', decision={} ({}), normalMode={}, worldGen={}, collectionComplete={}.",
+                        g_cfg.baselineSave, load.decision ? SaveDispositionName(load.decision->disposition) : "unavailable",
+                        load.decision ? load.decision->reason : "", ModState::AllowsGameplay(), generation, load.collectionComplete));
+                    if (!ok) {
+                        fail("입력 세이브의 로드 판정이 세대 1 Normal이 아닙니다.");
+                        break;
+                    }
+                    NextSpells(Step::Panel);
+                }
+                break;
+            case Step::Panel: {
+                // 계획 7장·결정 263(C12): 일반 로드의 시작 젬 보충은 패널을 처음 열 때다. UI 화면(DOM) 준비를 기다려 한 번 열고 닫는다.
+                // 기대 지급은 "로드 때 ready 기대표 − STRT"(save S9와 같은 판정)이고, 새로 받은 ID마다 가방 실물이 1개 늘어야 한다.
+                closeDialogue();
+                if (!ready || dialogue) {
+                    break;
+                }
+                const auto strtBefore = SaveLoad::GetStateCopy().starterGrantedIds;
+                const auto seqBefore = SaveLoad::GetLastPanelStarterGrantDiagnostics().sequence;
+                const auto plainBefore = CaptureSpellsGemCounts(player);
+                if (!UiBridge::IsDomReady() || !UiBridge::TryOpenPanelOnMainThread("skills")) {
+                    if (elapsed > 30.0) {
+                        CheckSpells(CheckId::PanelTopUp, false, std::format("30초 안에 패널을 열지 못함(domReady={}).", UiBridge::IsDomReady()));
+                        NextSpells(Step::CastSite);
+                    }
+                    break;
+                }
+                const auto diag = SaveLoad::GetLastPanelStarterGrantDiagnostics();
+                UiBridge::ClosePanelOnMainThread();
+                const auto strtAfter = SaveLoad::GetStateCopy().starterGrantedIds;
+                const auto plainAfter = CaptureSpellsGemCounts(player);
+                std::vector<std::string> expectedNew;
+                for (const auto& id : ExpectedGen1StarterIds()) {
+                    if (std::ranges::find(strtBefore, id) == strtBefore.end()) {
+                        expectedNew.push_back(id);
+                    }
+                }
+                const bool ran = diag.sequence > seqBefore;
+                const auto granted = ran ? diag.grantedCount : 0;
+                std::set<std::string> expectedSet(strtBefore.begin(), strtBefore.end());
+                expectedSet.insert(expectedNew.begin(), expectedNew.end());
+                const std::set<std::string> afterSet(strtAfter.begin(), strtAfter.end());
+                std::vector<std::string> bagFails;
+                for (const auto& id : expectedNew) {
+                    const auto b = plainBefore.find(id);
+                    const auto a = plainAfter.find(id);
+                    if (b != plainBefore.end() && a != plainAfter.end() && a->second != b->second + 1) {
+                        bagFails.push_back(std::format("{} {} -> {}", id, b->second, a->second));
+                    }
+                }
+                const bool ok = granted == expectedNew.size() && (expectedNew.empty() || ran) &&
+                    strtAfter.size() == expectedSet.size() && afterSet == expectedSet && bagFails.empty();
+                CheckSpells(CheckId::PanelTopUp, ok, std::format("패널 열기 지급 {}개(기대 {}, 지급 실행={}), STRT {} -> {}(기대 {}){}{}.",
+                    granted, expectedNew.size(), ran, strtBefore.size(), strtAfter.size(), expectedSet.size(),
+                    bagFails.empty() ? "" : ", 가방 수량 어긋남: ", JoinStrings(bagFails)));
+                NextSpells(Step::CastSite);
+                break;
+            }
+            case Step::CastSite: {
+                closeDialogue();
+                if (!ready || dialogue) {
+                    break;
+                }
+                const auto travel = MapDeviceRuntime::GetTravelStatus(player);
+                if (travel.kind) {
+                    break;
+                }
+                if (travel.inPackCell || travel.canRetryReturn) {
+                    switch (g_spells.retry.Poll(elapsed)) {
+                    case Action::Request: {
+                        const auto result = travel.unauthorized ?
+                            MapDeviceRuntime::SafeEscape(player) : MapDeviceRuntime::ReturnPortal(player);
+                        LogInfo(std::format("Spells map {} request {}: ok={}, {}.",
+                            travel.unauthorized ? "safe escape" : "return portal", g_spells.retry.Attempts(), result.ok, result.message));
+                        break;
+                    }
+                    case Action::Exhausted: fail(g_spells.retry.ExhaustionMessage("Map exit")); break;
+                    case Action::Wait: break;
+                    }
+                    break;
+                }
+                const auto* cell = player->GetParentCell();
+                if (!cell || !cell->IsAttached()) {
+                    break;
+                }
+                g_spells.baseYaw = player->GetAngleZ();
+                g_spells.uncutAtStart = CaptureUncutCounts(player);
+                g_spells.plainAtStart = CaptureSpellsGemCounts(player);
+                LogInfo(std::format("Spells cast site: cell={:08X}, yaw={:.3f}, 시작 미가공 [{}], 시작 실물 [{}].", cell->GetFormID(),
+                    g_spells.baseYaw, DescribeCountMap(g_spells.uncutAtStart), DescribeCountMap(g_spells.plainAtStart)));
+                // Archmage가 켜져 있으면 끈다(주문 비용·피해 기준을 Archmage 없이 잡고, P4b-3 meta가 Spirit 100을 쓰게).
+                {
+                    const auto state = SaveLoad::GetStateCopy();
+                    for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                        if (state.slots[i].occupied && state.slots[i].gem.gemId == "gem.Archmage" && (state.activeAuraMask & (1u << i))) {
+                            const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "toggleAura" }, { "slot", i } });
+                            g_spells.archmageTurnedOff = ok && !(SaveLoad::GetStateCopy().activeAuraMask & (1u << i));
+                            LogInfo(std::format("Spells: 칸 {} Archmage 끄기 {} '{}'.", i + 1, g_spells.archmageTurnedOff, msg));
+                        }
+                    }
+                }
+                SlotSpellsGems(player);
+                if (g_spells.spellSlots.size() != kSpellsGemIds.size()) {
+                    fail("주문 6종을 칸에 두지 못했습니다.");
+                    break;
+                }
+                // 시전 준비: 신 모드 끔, 매지카 재생 0(실제 감소를 청구액과 비교하려고). 저장 전에 되돌린다.
+                auto* av = player->AsActorValueOwner();
+                g_spells.godMode = RE::PlayerCharacter::IsGodMode();
+                SetPlayerGodModeFlag(false);
+                g_spells.castQueueGeneration = g_queue ? g_queue->CurrentGeneration() : 0;
+                g_spells.regenDelta = -av->GetActorValue(RE::ActorValue::kMagickaRateMult);
+                av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kMagickaRateMult, g_spells.regenDelta);
+                NextSpells(Step::Supports);
+                break;
+            }
+            case Step::Supports:
+                closeDialogue();
+                if (!ready || dialogue) {
+                    break;
+                }
+                // 미가공 보조 새기기(SP12) → 같은 계열 거절(SP13, SP12가 새긴 둘째 Fork 사용) → 보조 14종 계산 확인(SPS).
+                // UI 명령은 주 갱신 스레드에서 바로 처리되므로 한 틱에 모두 한다.
+                RunSpellsUncutSupportEngrave(player);
+                RunSpellsFamilyRejection(player);
+                for (const auto& plan : kSpellsSupportPlan) {
+                    RunSpellsSupportSnapshot(player, plan);
+                }
+                g_spells.jobs = BuildSpellsJobs();
+                g_spells.jobIndex = 0;
+                g_spells.chillAttempts = 0;
+                g_spells.phase = SpellJobPhase::Clear;
+                g_spells.phaseSince = Clock::now();
+                NextSpells(Step::Jobs);
+                break;
+            case Step::Jobs: {
+                closeDialogue();
+                if (!PumpSpellJobs(player, ready, dialogue)) {
+                    break;
+                }
+                if (!PumpNativeProbes(player, ready, dialogue)) {
+                    break;
+                }
+                // 끝 정리: 시험 준비를 되돌리고, 마지막 작업 표적이 월드에서 빠질 때까지(작업 사이 정리와 같이 최대 5초) 기다린 뒤
+                // 모든 주문 칸의 보조가 비었는지와 남은 수량(계획 4.11)을 보고하고 저장한다.
+                if (!g_spells.finalClearSince) {
+                    ReleaseSpellsState();
+                    g_spells.finalClearSince = now;
+                    break;
+                }
+                std::erase_if(g_spells.retiredTargets, SpellsRetiredTargetGone);
+                if (!g_spells.retiredTargets.empty()) {
+                    if (std::chrono::duration<double>(now - *g_spells.finalClearSince).count() < 5.0) {
+                        break;
+                    }
+                    std::vector<std::string> left;
+                    for (const auto& handle : g_spells.retiredTargets) {
+                        if (const auto actor = handle.get()) {
+                            left.push_back(DescribeSpellsActor(actor->GetFormID(), player));
+                        }
+                    }
+                    LogWarn(std::format("Spells: 마지막 작업 표적 {}명이 5초 뒤에도 월드에 남은 채 저장함: {}", left.size(),
+                        JoinStrings(left, ", ")));
+                    g_spells.retiredTargets.clear();
+                }
+                const auto state = SaveLoad::GetStateCopy();
+                for (const auto& [gemId, slot] : g_spells.spellSlots) {
+                    if (!state.slots[slot].gem.socketedGems.empty()) {
+                        LogWarn(std::format("Spells: 저장 전 {} 칸 {}에 보조 {}개가 남음.", gemId, slot + 1,
+                            state.slots[slot].gem.socketedGems.size()));
+                    }
+                }
+                g_spells.plainBeforeSave = CaptureSpellsGemCounts(player);
+                g_spells.uncutBeforeSave = CaptureUncutCounts(player);
+                g_spells.auraMaskBeforeSave = state.activeAuraMask;
+                std::string tracked;
+                for (const auto& t : GemInventory::ListPlayerGems(player).trackedGems) {
+                    if (t.gem.instanceId == g_spells.reqInstance) {
+                        tracked = std::format("{} Lv{}", t.gem.gemId, t.gem.level);
+                    }
+                }
+                for (const auto& note : g_spells.observations) {
+                    LogInfo(std::format("OBSERVE 투사체 속도: {}", note));
+                }
+                LogInfo(std::format("Spells 남은 수량: 시험 지급 미가공 [{}], 미가공 시작 [{}] -> 끝 [{}], 20종 실물 시작 [{}] -> 끝 [{}], "
+                    "새긴 추적 젬 [{}], Archmage 끔 {}.", DescribeCountMap(g_spells.uncutGranted), DescribeCountMap(g_spells.uncutAtStart),
+                    DescribeCountMap(g_spells.uncutBeforeSave), DescribeCountMap(g_spells.plainAtStart),
+                    DescribeCountMap(g_spells.plainBeforeSave), tracked.empty() ? "없음" : tracked, g_spells.archmageTurnedOff));
+                SaveLoad::SyncStateToStatEngine();
+                BeginSpellsFinalSave();
+                break;
+            }
+            case Step::Save: {
+                CloseDialogueWhileAwaitingSave(ui);
+                const auto write = SaveLoad::GetLastSaveDiagnostics();
+                if (!saveMatched || write.sequence == before) {
+                    if (elapsed >= kScenarioASaveTimeoutSec) {
+                        fail("출력 슬롯 저장이 코세이브 콜백에 도달하지 못했습니다.");
+                    } else if (!saveMatched && ready && engineIdle && !dialogue) {
+                        const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+                        if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        switch (g_spells.retry.Poll(elapsed)) {
+                        case Action::Request:
+                            if (!RequestSessionSave(g_spells.finalSlot)) fail("출력 슬롯 저장 요청에 실패했습니다.");
+                            break;
+                        case Action::Exhausted: fail(g_spells.retry.ExhaustionMessage("Final slot write")); break;
+                        case Action::Wait: break;
+                        }
+                    }
+                    break;
+                }
+                const bool ess = g_session.pendingSaveFiles &&
+                    SaveFileUpdated(g_session.pendingSaveFiles->ess, g_session.pendingSaveFiles->essBefore, g_session.pendingSaveRequestedAt);
+                const bool skse = g_session.pendingSaveFiles &&
+                    SaveFileUpdated(g_session.pendingSaveFiles->cosave, g_session.pendingSaveFiles->cosaveBefore, g_session.pendingSaveRequestedAt);
+                const bool hasStarterRec = std::ranges::find(write.recordTypes, Core::SaveRecord::kRecordStarter) != write.recordTypes.end();
+                const bool callback = write.sequence == before + 1 && write.complete && write.failedRecords == 0 &&
+                    write.generation && IsGen1Target(*write.generation) && write.generation->buildId == g_spells.buildId &&
+                    hasStarterRec && std::ranges::find(write.recordTypes, Core::kRecordMigration) == write.recordTypes.end();
+                if (callback && !(ess && skse) && elapsed < kScenarioASaveTimeoutSec) break;
+                CheckSpells(CheckId::FinalSaveWritten, callback && ess && skse, std::format(
+                    "save='{}', callback={}, STRT={}, essUpdated={}, skseUpdated={}.", g_spells.finalSlot, callback, hasStarterRec, ess, skse));
+                if (!callback || !ess || !skse) fail("출력 슬롯 저장 검증에 실패했습니다.");
+                else BeginSpellsLoad(Step::Reload);
+                break;
+            }
+            case Step::Reload:
+                if (signaled && ready && elapsed >= 1.0) {
+                    BlockSessionManualSaves(*player);
+                    const auto load = SaveLoad::GetLastLoadDiagnostics();
+                    const bool normalDecision = load.decision && load.decision->disposition == Core::SaveDisposition::Normal;
+                    const auto state = SaveLoad::GetStateCopy();
+                    std::vector<std::string> fails;
+                    for (const auto& [gemId, slot] : g_spells.spellSlots) {
+                        const auto& s = state.slots[slot];
+                        const auto inst = g_spells.spellInstances.find(gemId);
+                        if (!s.occupied || s.gem.gemId != gemId || inst == g_spells.spellInstances.end() ||
+                            s.gem.instanceId != inst->second || !s.gem.socketedGems.empty()) {
+                            fails.push_back(std::format("{} 칸 {}: '{}' #{} 보조 {}", gemId, slot + 1, s.gem.gemId, s.gem.instanceId,
+                                s.gem.socketedGems.size()));
+                        }
+                    }
+                    if (state.activeAuraMask != g_spells.auraMaskBeforeSave) {
+                        fails.push_back(std::format("켜짐 표시 {:04X} -> {:04X}", g_spells.auraMaskBeforeSave, state.activeAuraMask));
+                    }
+                    const auto plainAfter = CaptureSpellsGemCounts(player);
+                    const auto uncutAfter = CaptureUncutCounts(player);
+                    if (plainAfter != g_spells.plainBeforeSave) {
+                        fails.push_back(std::format("실물 [{}] -> [{}]", DescribeCountMap(g_spells.plainBeforeSave), DescribeCountMap(plainAfter)));
+                    }
+                    if (uncutAfter != g_spells.uncutBeforeSave) {
+                        fails.push_back(std::format("미가공 [{}] -> [{}]", DescribeCountMap(g_spells.uncutBeforeSave), DescribeCountMap(uncutAfter)));
+                    }
+                    const bool ok = normalDecision && ModState::AllowsGameplay() && load.collectionComplete && generation == 1 && fails.empty();
+                    CheckSpells(CheckId::ReloadState, ok, std::format("save='{}', decision={}, worldGen={}{}{}.", g_spells.finalSlot,
+                        load.decision ? SaveDispositionName(load.decision->disposition) : "unavailable", generation,
+                        fails.empty() ? ", 주문 칸·켜짐·수량 그대로" : ": ", JoinStrings(fails)));
+                    g_session.completedNormally = true;
+                    FinishAndScheduleQuit("세대 1 주문 시험을 마쳤습니다.");
                 }
                 break;
             }
@@ -5422,7 +8539,7 @@ namespace SkyrimPoE::Runtime
                 if (!g_newGame.panelOpened) {
                     if (!g_newGame.preOpenChecked) {
                         const auto pre = SaveLoad::GetStateCopy();
-                        // 기대표의 모든 시작 젬(P4b-1: Spark·Archmage)이 열기 전에는 0개여야 한다.
+                        // 기대표의 모든 시작 젬(P4b-2: 22종)이 열기 전에는 0개여야 한다.
                         std::int32_t starterBefore = 0;
                         for (const auto& [formId, count] : ExpectedGen1StarterByRuntimeForm(true)) {
                             (void)count;
@@ -5455,7 +8572,7 @@ namespace SkyrimPoE::Runtime
                     break;
                 }
                 const auto state = SaveLoad::GetStateCopy();
-                // A10: newgame 기대값은 독립 기대표 전체(P4b-1: Spark·Archmage).
+                // A10: newgame 기대값은 독립 기대표 전체(P4b-2: 22종).
                 const auto expectedIds = Core::ExpectedGen1StarterIdsForConfig(true);
                 if (state.starterGrantedIds != expectedIds && elapsed < 5.0) {
                     break;
@@ -6667,7 +9784,7 @@ namespace SkyrimPoE::Runtime
             auto* shockNovaForm = FormIds::Lookup<RE::TESObjectMISC>(0x817);
             const std::int32_t bagOldChain = (player && oldChainForm) ? player->GetItemCount(oldChainForm) : 0;
             const std::int32_t bagShockNova = (player && shockNovaForm) ? player->GetItemCount(shockNovaForm) : 0;
-            // F6(a): 구판 Chain(0x882)은 0x8D2 +0 판정이 반환 경로를 실제로 타도록 소켓/보조 젬에 1개 이상 필수(가방만으로는 부족).
+            // F6(a): 구판 Chain(0x882)은 0x8D2 판정(구판 반환 0, 시작 지급 몫만)이 반환 경로를 실제로 타도록 소켓/보조 젬에 1개 이상 필수(가방만으로는 부족).
             // 구판 Shock Nova(0x817)는 소켓/보조 젬 또는 가방에 1개 이상.
             const bool hasOldChainInReturn = plannedOldChain >= 1;
             const bool hasShockNova = (plannedShockNova + static_cast<std::size_t>(std::max<std::int32_t>(0, bagShockNova))) >= 1;
@@ -6761,7 +9878,7 @@ namespace SkyrimPoE::Runtime
                     formula = std::format("indep(pre={}+plannedChain={})", preIt->second, indep.expectedOldChainDelta);
                 } else if (runtimeId == newChainRuntimeId) {
                     want = preIt->second + indep.expectedNewChainDelta;
-                    formula = std::format("indep(pre={}+0)", preIt->second);
+                    formula = std::format("indep(pre={}+start{}, 구판 반환 0)", preIt->second, indep.expectedNewChainDelta);
                 } else {
                     const auto retIt = result.returnedByForm.find(runtimeId);
                     const auto returnedCount = retIt != result.returnedByForm.end() ? static_cast<std::int32_t>(retIt->second) : 0;
@@ -9573,6 +12690,7 @@ namespace SkyrimPoE::Runtime
         g_saveChecksReported.fill(false);
         g_cleanupTest = {};
         g_gems = {};
+        g_spells = {};
         g_firstInstall = {};
         g_newGame = {};
         g_preserve = {};
@@ -9596,7 +12714,8 @@ namespace SkyrimPoE::Runtime
             !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
-            g_config->enforceGemRequirements = g_cfg.gemsOnly;
+            // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
+            g_config->enforceGemRequirements = g_cfg.gemsOnly || g_cfg.spellsOnly;
         }
         g_enabled.store(true, std::memory_order_release);
 
@@ -9633,6 +12752,12 @@ namespace SkyrimPoE::Runtime
             g_gems.finalSlot = g_cfg.EffectiveOutSave();
             g_gems.since = Clock::now();
             EnterPhase(Phase::GemsOnly);
+            return;
+        }
+        if (g_cfg.spellsOnly) {
+            g_spells.finalSlot = g_cfg.EffectiveOutSave();
+            g_spells.since = Clock::now();
+            EnterPhase(Phase::SpellsOnly);
             return;
         }
         if (g_cfg.cleanupOnly) {
@@ -9861,6 +12986,17 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit(std::format("Gems AutoTest failed: {}", e.what()));
             } catch (...) {
                 FinishAndScheduleQuit("Gems AutoTest failed with an unknown exception.");
+            }
+            return;
+        }
+
+        if (g_cfg.spellsOnly) {
+            try {
+                TickSpellsOnly();
+            } catch (const std::exception& e) {
+                FinishAndScheduleQuit(std::format("Spells AutoTest failed: {}", e.what()));
+            } catch (...) {
+                FinishAndScheduleQuit("Spells AutoTest failed with an unknown exception.");
             }
             return;
         }

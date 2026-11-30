@@ -28,7 +28,13 @@ namespace SkyrimPoE::Runtime
             DirectDamageScope& operator=(const DirectDamageScope&) = delete;
         };
 
-        void SpawnHarmlessExplosionAt(RE::PlayerCharacter* player, const RE::NiPoint3& origin, RE::FormID vfxLocalId)
+        void SpawnHarmlessExplosionAt(
+            RE::PlayerCharacter* player,
+            const RE::NiPoint3& origin,
+            RE::FormID vfxLocalId,
+            const RE::NiPoint3& rotation = {},
+            float scale = 1.0f,
+            float lifetimeSec = 0.0f)
         {
             if (vfxLocalId == 0 || !player) {
                 return;
@@ -39,10 +45,10 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
-            (void)dataHandler->CreateReferenceAtLocation(
+            const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,
                 origin,
-                RE::NiPoint3{},
+                rotation,
                 player->GetParentCell(),
                 player->GetWorldspace(),
                 nullptr,
@@ -50,6 +56,20 @@ namespace SkyrimPoE::Runtime
                 RE::ObjectRefHandle{},
                 false,
                 true);
+            if (!handle) {
+                return;
+            }
+            if (auto ref = handle.get()) {
+                if (auto* explRef = ref->AsExplosion()) {
+                    auto& rt = explRef->GetExplosionRuntimeData();
+                    if (std::isfinite(scale) && scale > 0.0f && scale != 1.0f) {
+                        rt.unk138 = scale;  // AE +0x140: Explosion::Setup3D scale multiplier (0x7cfc5d)
+                    }
+                    if (std::isfinite(lifetimeSec) && lifetimeSec > 0.0f) {
+                        rt.lifetime = lifetimeSec;
+                    }
+                }
+            }
         }
     }
 
@@ -237,13 +257,18 @@ namespace SkyrimPoE::Runtime
         return result;
     }
 
-    void SkillExecution::SpawnHarmlessVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId)
+    void SkillExecution::SpawnHarmlessVfx(
+        const RE::NiPoint3& origin,
+        RE::FormID vfxExplosionLocalId,
+        const RE::NiPoint3& rotation,
+        float scale,
+        float lifetimeSec)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->Is3DLoaded() || player->IsDead()) {
             return;
         }
-        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId);
+        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
     }
 
     bool SkillExecution::DealDirectSkillDamage(
@@ -254,7 +279,8 @@ namespace SkyrimPoE::Runtime
         bool bypassesMonsterEs,
         bool isDamageOverTime,
         std::optional<double> physicalHitFraction,
-        const Core::DamagePacket* hitTypes)
+        const Core::DamagePacket* hitTypes,
+        const Core::DamageTypeValues* skillPenetrationPct)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !CanDamageTarget(player, target, isDirectHit)) {
@@ -291,7 +317,7 @@ namespace SkyrimPoE::Runtime
         const double engineDiffMult = GetDifficultyMultiplier(false);
         const auto hitRes = MonsterRuntime::ApplyPlayerHitToMonster(
             targetId, scaledDmg, dominantType, bypassesMonsterEs, target, engineDiffMult,
-            std::nullopt, hitTypes, isDamageOverTime, false, snap.get());
+            std::nullopt, hitTypes, isDamageOverTime, false, snap.get(), skillPenetrationPct);
         if (!hitRes.hadAnyImpact) {
             return false;
         }
@@ -354,7 +380,7 @@ namespace SkyrimPoE::Runtime
         }
         if (!SkillExecution::DealDirectSkillDamage(
                 target, skyrimDamage, dominantType, isDirectHit, false,
-                false, Core::PhysicalDamageFraction(damage), &damage)) {
+                false, Core::PhysicalDamageFraction(damage), &damage, &damage.skillPenetrationPct)) {
             return false;
         }
         // DoDamage can emit TESDeathEvent synchronously. The listener reads the
