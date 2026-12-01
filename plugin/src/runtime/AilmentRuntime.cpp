@@ -13,6 +13,7 @@
 #include "core/SkillSystem.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <mutex>
@@ -45,6 +46,12 @@ namespace SkyrimPoE::Runtime
         const Core::Config* g_config = nullptr;
 
         std::mutex g_mutex;
+        struct AilmentRollForTest
+        {
+            RE::FormID targetId = 0;
+            Core::AilmentKind kind = Core::AilmentKind::Count;
+        };
+        std::atomic<AilmentRollForTest> g_ailmentRollForTest{};
         Core::AilmentSystem g_ailments;
         std::unordered_map<RE::FormID, float> g_appliedSpeedDelta;  // 음수 델타 추적(원복 보장)
         std::unordered_map<RE::FormID, double> g_deadGraceElapsed;  // Q-3: 사망 직후 상태이상 유예 타이머
@@ -508,6 +515,15 @@ namespace SkyrimPoE::Runtime
         in.shockRoll01 = u01(AilmentRng());
         in.bleedRoll01 = u01(AilmentRng());
         in.poisonRoll01 = u01(AilmentRng());
+        if (const auto test = g_ailmentRollForTest.load(std::memory_order_relaxed);
+            test.targetId != 0 && test.targetId == targetId && hitKind == HitKind::Spell &&
+            generatesMetaEnergy && SaveLoad::IsTestSessionOpen()) {
+            if (test.kind == Core::AilmentKind::Ignite) {
+                in.igniteRoll01 = 0.0;
+            } else if (test.kind == Core::AilmentKind::Shock) {
+                in.shockRoll01 = 0.0;
+            }
+        }
 
         bool wasFrozenBefore = false;
         {
@@ -724,6 +740,11 @@ namespace SkyrimPoE::Runtime
         g_deadGraceElapsed.erase(actorId);
     }
 
+    void AilmentRuntime::SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept
+    {
+        g_ailmentRollForTest.store({ targetId, kind }, std::memory_order_relaxed);
+    }
+
     void AilmentRuntime::ClearPlayerAilments() noexcept
     {
         std::scoped_lock lk(g_mutex);
@@ -779,6 +800,7 @@ namespace SkyrimPoE::Runtime
 
     void AilmentRuntime::ResetOnRevert()
     {
+        g_ailmentRollForTest.store({}, std::memory_order_relaxed);
         // 검수 C1: SKSE OnRevert 콜백은 순수 메모리 정리만 수행(엔진 LookupByID/ModActorValue 절대 금지)
         std::scoped_lock lk(g_mutex);
         g_appliedSpeedDelta.clear();

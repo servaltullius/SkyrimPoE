@@ -31,6 +31,7 @@
 #include "core/CleanupVerification.h"
 #include "core/DamageConversion.h"
 #include "core/ContentCheck.h"
+#include "core/GemTransaction.h"
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
@@ -658,7 +659,9 @@ namespace SkyrimPoE::Runtime
             NativeBoundChill, NativeMetaFire,
             FinalSaveWritten, ReloadState,
             CritBuildsMetaEnergy, MetaSelfCastFires, MetaSkipsWithoutMagicka, ElementalAilmentMetaEnergy,
-            IronWardStoreRelease, ArcticArmourMeleeBurst, TimeOfNeedCleanse
+            IronWardStoreRelease, ArcticArmourMeleeBurst, TimeOfNeedCleanse,
+            MetaFiresBothChildren, SkillAndMetaMultipliersStaySeparate, IgniteMetaEnergy, ShockMetaEnergy,
+            ArcticArmourIgnoresArrows
         };
         constexpr std::array kSpellsChecks{
             "SP0_ContentReady", "SP1_LoadNormal", "SP2_PanelStarterTopUp", "SP3_SpellsSlotted",
@@ -675,9 +678,11 @@ namespace SkyrimPoE::Runtime
             "NVA1_BoundNativeAilmentRouted", "NVM1_MetaFiresNativeSpell",
             "SP14_FinalSaveWritten", "SP15_ReloadState",
             "NVM2_CritBuildsMetaEnergy", "NVM3_MetaSelfCastFires", "NVM4_MetaSkipsWithoutMagicka", "NVE1_ElementalAilmentMetaEnergy",
-            "BUF1_IronWardStoreRelease", "BUF2_ArcticArmourMeleeBurst", "BUF3_TimeOfNeedCleanse"
+            "BUF1_IronWardStoreRelease", "BUF2_ArcticArmourMeleeBurst", "BUF3_TimeOfNeedCleanse",
+            "NVM5_MetaFiresBothChildren", "NVM6_SkillAndMetaMultipliersStaySeparate",
+            "NVE2_IgniteMetaEnergy", "NVE3_ShockMetaEnergy", "BUF4_ArcticArmourIgnoresArrows"
         };
-        static_assert(kSpellsChecks.size() == static_cast<std::size_t>(SpellsCheck::TimeOfNeedCleanse) + 1);
+        static_assert(kSpellsChecks.size() == static_cast<std::size_t>(SpellsCheck::ArcticArmourIgnoresArrows) + 1);
 
         enum class SpellsStep { Prepare, Menu, LoadInput, Panel, CastSite, Supports, Jobs, Save, Reload };
         constexpr std::array kSpellsStepNames{
@@ -1026,6 +1031,7 @@ namespace SkyrimPoE::Runtime
                 Clock::time_point since{};
                 std::vector<RE::ActorHandle> targets;
                 std::optional<std::uint8_t> boundSlot;
+                bool temporaryBoundSlot = false;
                 bool socketed = false;
                 bool done = false;
                 std::vector<RE::SpellItem*> addedSpells;
@@ -1036,8 +1042,14 @@ namespace SkyrimPoE::Runtime
                 // NVM1(P4b-3 R2)
                 std::optional<std::uint8_t> metaSlot;
                 std::optional<std::uint8_t> retiredMetaSlot;
-                // NVM2: 원본 주문 칸과 메타 칸이 함께 필요해, 시전 작업이 끝난 주문 젬 칸 하나를 잠시 비워 빌린다.
+                std::vector<RE::SpellItem*> metaChildren;
+                RE::SpellItem* selfEffectSpellForCleanup = nullptr;
+                bool resetTargetAilments = false;
+                bool metaCompareFilled = false;  // NVM6: 스킬 칸 직격을 본 뒤 메타를 채웠는지
+                // 원본 주문 칸과 메타 칸이 함께 필요하면 시전 작업이 끝난 주문 젬 칸을 빌린다.
                 std::optional<std::uint8_t> borrowedSlot;
+                std::optional<Core::SkillSlot> borrowedSlotContents;
+                bool borrowedAuraActive = false;
                 std::string borrowedGemId;
                 std::uint64_t borrowedInstanceId = 0;
                 double metaScale = 0.0;
@@ -1067,9 +1079,15 @@ namespace SkyrimPoE::Runtime
                 std::optional<Clock::time_point> startedAt;
                 std::optional<std::uint8_t> slot;
                 std::optional<float> healthDamageBefore;
+                std::optional<float> magickaDamageBefore;
                 bool combatStarted = false;
                 float attackerHealthBefore = 0.0f;
+                float lowestAttackerHealth = 0.0f;
                 std::uint32_t stagesBefore = 0;
+                std::uint32_t previousStages = 0;
+                std::uint64_t burstsBefore = 0;
+                bool stageDecreased = false;
+                std::optional<Clock::time_point> firstArrowHitAt;
                 double wardRadius = 0.0;
                 std::optional<Clock::time_point> ailmentsAppliedAt;
                 double recoveryDueSec = 0.0;
@@ -5290,7 +5308,7 @@ namespace SkyrimPoE::Runtime
             constexpr double kSealIntervalPctOfCastTime = 200.0;
             constexpr std::uint8_t kRepeatsPerSeal = 1;
             constexpr double kRepeatDamageMult = 0.5;
-            constexpr double kControlledDestructionMult = 1.25;  // sup.ControlledDestruction(치명타 불가)
+            constexpr double kControlledDestructionMult = 1.25;  // support-effect-sup.ControlledDestruction-lv1
             constexpr double kMagnifiedAreaIncPct = 35.0;    // sup.MagnifiedArea1(범위 피해 MORE 0)
             constexpr double kConcentratedAreaMult = 0.5;    // sup.ConcentratedArea
             constexpr double kConcentratedDamageMult = 1.3;
@@ -6929,7 +6947,7 @@ namespace SkyrimPoE::Runtime
         // 오른손 즉시 시전(1차는 안 나가고 2차는 맞음, 즉시 시전자와 같은 결과라 정보가 없음).
         // MetaFire(P4b-3 R2): 빈 칸에 치명타 시 시전 젬과 그 안의 원본 주문을 시험 세션에서만 직접 넣고(미준비 우회),
         // 큰 치명타 사건 하나로 에너지를 채워 MetaRuntime이 발동하게 한다.
-        enum class NativeProbeMode { Clone, BoundVolley, CastInstant, CastSelf, MetaFire, MetaCritHit };
+        enum class NativeProbeMode { Clone, BoundVolley, CastInstant, CastSelf, MetaFire, MetaCritHit, MetaCompare, MetaAilmentHit };
         enum class NativeProbeLayout { Single, Line, Fork, Near };
         struct NativeProbeCase
         {
@@ -6942,6 +6960,7 @@ namespace SkyrimPoE::Runtime
             bool observeOnly = false;     // F1 관찰(점검 아님)
             double settleAfterSec = 0.0;  // 다음 경우 전에 기다릴 시간(위험 지대가 사라지게)
             std::optional<SpellsCheck> metaCheck;
+            std::array<std::uint32_t, 2> metaChildIds{};  // 첫 칸 0이면 localId를 담는다.
         };
         constexpr std::uint32_t kVanillaFirebolt = 0x012FD0;  // MAG_Firebolt(직격)
         constexpr std::uint32_t kVanillaFireball = 0x01C789;  // MAG_Fireball(충돌 폭발)
@@ -6988,12 +7007,22 @@ namespace SkyrimPoE::Runtime
             NativeProbeCase{ "F1 불꽃 망토 자기 시전 0.5", kVanillaFlameCloak, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true },
             NativeProbeCase{ "F1 눈보라 자기 시전 1.0", kVanillaBlizzard, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true, 20.0 },
             NativeProbeCase{ "F1 눈보라 자기 시전 0.5", kVanillaBlizzard, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true, 20.0 },
+            NativeProbeCase{ "메타의 화염 화살과 화염 폭풍 동시 발동", kVanillaFirebolt, NativeProbeMode::MetaFire, 1.0f, {},
+                NativeProbeLayout::Near, false, 0.0, SpellsCheck::MetaFiresBothChildren, { kVanillaFirebolt, kVanillaFireStorm } },
+            NativeProbeCase{ "스킬 칸과 메타의 화염 화살 배율", kVanillaFirebolt, NativeProbeMode::MetaCompare, 1.0f,
+                "sup.ControlledDestruction", NativeProbeLayout::Single, false, 0.0, SpellsCheck::SkillAndMetaMultipliersStaySeparate },
+            NativeProbeCase{ "화염 화살 직격의 점화 메타 에너지", kVanillaFirebolt, NativeProbeMode::MetaAilmentHit, 1.0f, {},
+                NativeProbeLayout::Single, false, 0.0, SpellsCheck::IgniteMetaEnergy },
+            NativeProbeCase{ "번개 화살 직격의 감전 메타 에너지", kVanillaLightningBolt, NativeProbeMode::MetaAilmentHit, 1.0f, {},
+                NativeProbeLayout::Single, false, 0.0, SpellsCheck::ShockMetaEnergy, { kVanillaFirebolt } },
         };
-        constexpr std::size_t kNativeJudgedCases = 13;  // 뒤는 F1 관찰
+        constexpr std::size_t kNativeJudgedCases = 13;  // 기존 판정 뒤에 F1 관찰
+        constexpr std::size_t kNativeFirstExtraCase = 25;  // F1 관찰 뒤에 추가 판정
+        constexpr std::size_t kNativeFireboltFullCase = 0;  // 보조 없는 동일 주문 직격의 기준
         constexpr std::size_t kNativeChillCase = 7;    // NVA1
         constexpr std::size_t kNativeMetaCase = 8;     // NVM1
-        static_assert(kNativeProbeCases.size() > kNativeJudgedCases && !kNativeProbeCases[kNativeJudgedCases - 1].observeOnly &&
-                      kNativeProbeCases[kNativeJudgedCases].observeOnly);
+        static_assert(!kNativeProbeCases[kNativeJudgedCases - 1].observeOnly && kNativeProbeCases[kNativeJudgedCases].observeOnly &&
+                      kNativeProbeCases[kNativeFirstExtraCase - 1].observeOnly && !kNativeProbeCases[kNativeFirstExtraCase].observeOnly);
         enum NativeProbePhase : int {
             kProbeClear = 0, kProbeSocket, kProbeSpawn, kProbeLoad, kProbeSeals, kProbeFire, kProbeFreezeEnergy, kProbeObserve
         };
@@ -7001,6 +7030,25 @@ namespace SkyrimPoE::Runtime
         constexpr double kSpellsMetaBuffProbeTimeoutSec = 25.0;
         constexpr double kNativeDirectHitMin = 1.0;  // 화염 화살 직격(20)과 화상 틱(약 0.03)을 가르는 경계
         constexpr float kNativeForkSideDist = 260.0f;  // 갈래(±60°) 표적: 첫 표적에서 그 방향으로 260
+        constexpr double kCritMetaDamageScale = 0.8;  // meta-damage-mod-gem.CastOnCriticalStrike
+        constexpr double kNativeEnergyPerSecond = 100.0;  // meta-max-native-energy-one-second
+        constexpr double kNativeZeroChargeEnergy = 65.0;  // meta-max-native-energy-fallback
+        constexpr double kNativeMinChargeEnergy = 15.0;  // meta-max-native-energy-floor
+        constexpr double kIgniteBaseEnergy = 1.0;  // meta-gain-ignite-lv1-power1, baseEnergyPerPower
+        constexpr double kShockEnergy = 1.0;  // meta-gain-shock-lv1-power1
+        constexpr double kMetaDisplayEnergyStep = 0.01;
+        constexpr double kMetaHitRelativeTolerance = 0.03;
+        constexpr double kMetaScaleRelativeTolerance = 0.01;
+        constexpr double kMetaMagickaTolerance = 0.02;  // JudgeSpellsCost와 같은 매지카 오차
+        constexpr float kMetaMagickaHeadroom = 1.0f;
+        constexpr double kNativeMaxEnergyTolerance = 1e-6;  // 시전 시간은 게임 폼의 float에서 읽는다.
+        constexpr double kMetaFillCritDamagePoe = 1.0e7;  // 한 사건으로 시험 젬을 채우는 완화 전 PoE 피해
+
+        bool UsesBoundMetaProbe(const NativeProbeCase& c)
+        {
+            return c.mode == NativeProbeMode::MetaCritHit || c.mode == NativeProbeMode::MetaCompare ||
+                c.mode == NativeProbeMode::MetaAilmentHit;
+        }
 
         std::vector<double> NativeDirectHits(const CombatHooks::MagicProbeResult& r)
         {
@@ -7164,16 +7212,33 @@ namespace SkyrimPoE::Runtime
             SaveLoad::SyncStateToStatEngine();
         }
 
-        // NVM2가 빌린 주문 젬 칸에 그 젬을 다시 끼운다(빌린 인스턴스를 먼저 찾고, 없으면 순정 더미에서).
+        // 빌린 주문 젬 칸에 그 젬을 다시 끼운다(빌린 인스턴스를 먼저 찾고, 없으면 순정 더미에서).
         void RestoreBorrowedSpellSlot(RE::PlayerCharacter* player)
         {
             auto& np = g_spells.nativeProbe;
-            if (!np.borrowedSlot || !player || !SpellsProbeInOriginalWorld()) {
+            if (!np.borrowedSlot || !SpellsProbeInOriginalWorld()) {
                 return;
             }
             const auto slot = *np.borrowedSlot;
             if (SaveLoad::GetStateCopy().slots[slot].occupied) {
                 LogWarn(std::format("Spells 탐침: 빌린 칸 {}이 아직 차 있어 {}를 다시 끼우지 못함.", slot + 1, np.borrowedGemId));
+                return;
+            }
+            if (np.borrowedSlotContents) {
+                SaveLoad::UpdateState([&](PersistentState& st) {
+                    st.slots[slot] = std::move(*np.borrowedSlotContents);
+                    if (np.borrowedAuraActive) {
+                        st.activeAuraMask |= static_cast<std::uint16_t>(1u << slot);
+                    }
+                });
+                np.borrowedSlotContents.reset();
+                np.borrowedAuraActive = false;
+                np.borrowedSlot.reset();
+                SaveLoad::SyncStateToStatEngine();
+                LogInfo(std::format("Spells 탐침: 빌린 칸 {} 복구(같은 인스턴스와 입력 배정).", slot + 1));
+                return;
+            }
+            if (!player) {
                 return;
             }
             Core::InventoryItemKey key{};
@@ -7217,6 +7282,8 @@ namespace SkyrimPoE::Runtime
             auto& np = g_spells.nativeProbe;
             MetaRuntime::SetTestAllowUnready(false);
             CombatHooks::SetTestCritOverride(-1);
+            AilmentRuntime::SetAilmentRollTargetForTest(0, Core::AilmentKind::Count);
+            np.metaChildren.clear();
             const auto manaDamage = std::exchange(np.magickaDamageBefore, std::nullopt);
             const float boost = std::exchange(np.magickaBoost, 0.0f);
             const auto slot = std::exchange(np.metaSlot, std::nullopt);
@@ -7242,7 +7309,21 @@ namespace SkyrimPoE::Runtime
         {
             auto& np = g_spells.nativeProbe;
             RemoveNativeProbeMetaSlot(player);
-            if (np.boundSlot && SpellsProbeInOriginalWorld()) {
+            if (auto* spell = std::exchange(np.selfEffectSpellForCleanup, nullptr);
+                spell && player && SpellsProbeInOriginalWorld()) {
+                if (auto* magicTarget = player->AsMagicTarget()) {
+                    auto self = player->GetHandle();
+                    magicTarget->DispelEffect(spell, self);
+                }
+            }
+            if (np.boundSlot && np.temporaryBoundSlot) {
+                const auto slot = std::exchange(np.boundSlot, std::nullopt);
+                np.temporaryBoundSlot = false;
+                if (SpellsProbeInOriginalWorld()) {
+                    ClearSpellsProbeSlot(*slot);
+                    NativeSpellRuntime::SyncBoundSpells();
+                }
+            } else if (np.boundSlot && SpellsProbeInOriginalWorld()) {
                 const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unequip" }, { "slot", *np.boundSlot } });
                 LogInfo(std::format("Spells 탐침: 원본 주문 칸 {} 비우기 {} '{}'.", *np.boundSlot + 1, ok, msg));
                 if (ok) {
@@ -7257,8 +7338,12 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             }
+            const bool resetAilments = std::exchange(np.resetTargetAilments, false) && SpellsProbeInOriginalWorld();
             for (auto& handle : np.targets) {
                 if (const auto t = handle.get()) {
+                    if (resetAilments) {
+                        AilmentRuntime::OnActorReset(t->GetFormID());
+                    }
                     t->Disable();
                     t->SetDelete(true);
                     g_spells.retiredTargets.push_back(handle);
@@ -7275,13 +7360,37 @@ namespace SkyrimPoE::Runtime
 
         std::string NativeProbeMetaGem(const NativeProbeCase& c)
         {
-            return c.metaCheck == SpellsCheck::ElementalAilmentMetaEnergy ? "gem.CastOnElementalAilment" : "gem.CastOnCriticalStrike";
+            return c.metaCheck == SpellsCheck::ElementalAilmentMetaEnergy || c.mode == NativeProbeMode::MetaAilmentHit
+                ? "gem.CastOnElementalAilment" : "gem.CastOnCriticalStrike";
         }
 
-        void SocketNativeProbeMeta(const NativeProbeCase& c, std::uint8_t slotIndex)
+        bool SocketNativeProbeMeta(RE::PlayerCharacter* player, const NativeProbeCase& c, std::uint8_t slotIndex)
         {
+            auto& np = g_spells.nativeProbe;
             const auto gemId = NativeProbeMetaGem(c);
-            const auto bindingId = Core::FormatSpellBindingId("Skyrim.esm", c.localId);
+            auto localIds = c.metaChildIds;
+            if (localIds.front() == 0) {
+                localIds.front() = c.localId;
+            }
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            std::vector<std::string> bindingIds;
+            for (const auto id : localIds) {
+                if (id == 0) {
+                    continue;
+                }
+                auto* child = handler ? handler->LookupForm<RE::SpellItem>(id, "Skyrim.esm") : nullptr;
+                if (!child) {
+                    LogWarn(std::format("Spells 탐침 {}: 메타 자식 Skyrim.esm|{:06X} 없음.", c.label, id));
+                    return false;
+                }
+                if (!player->HasSpell(child)) {
+                    np.addedSpells.push_back(child);
+                    player->AddSpell(child);
+                }
+                np.metaChildren.push_back(child);
+                bindingIds.push_back(Core::FormatSpellBindingId("Skyrim.esm", id));
+            }
+            np.metaSlot = slotIndex;
             SaveLoad::UpdateState([&](PersistentState& st) {
                 auto& slot = st.slots[slotIndex];
                 slot = Core::SkillSlot{};
@@ -7290,15 +7399,17 @@ namespace SkyrimPoE::Runtime
                 slot.linkedAttackSlot = -1;
                 slot.gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++, .gemId = gemId,
                     .level = 1, .quality = 0, .xp = 0, .socketCount = 2 };
-                slot.gem.socketedGems.push_back(Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
-                    .gemId = bindingId, .level = 1, .quality = 0, .xp = 0, .socketCount = 0 });
+                for (const auto& bindingId : bindingIds) {
+                    slot.gem.socketedGems.push_back(Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
+                        .gemId = bindingId, .level = 1, .quality = 0, .xp = 0, .socketCount = 0 });
+                }
                 st.activeAuraMask |= static_cast<std::uint16_t>(1u << slotIndex);
             });
             SaveLoad::SyncStateToStatEngine();
             MetaRuntime::SetTestAllowUnready(true);
-            g_spells.nativeProbe.metaSlot = slotIndex;
             LogInfo(std::format("Spells 탐침 {}: 칸 {}에 {} + {} 넣음(시험 세션 미준비 우회).", c.label,
-                slotIndex + 1, gemId, bindingId));
+                slotIndex + 1, gemId, JoinStrings(bindingIds, ", ")));
+            return true;
         }
 
         double ExpectedNativeProbeEnergy(RE::PlayerCharacter* player, RE::Actor* target, const NativeProbeCase& c,
@@ -7315,6 +7426,99 @@ namespace SkyrimPoE::Runtime
             const double damagePoe = Core::MapSystem::EstimateVanillaHitPoe(vanillaRaw, snap->exileLevel, *g_dataPack);
             return Core::ComputeMetaEnergyGain(*values, trigger, SkillExecution::IsBossOrDragon(target), damagePoe,
                 Core::MapSystem::AilmentThreshold(level));
+        }
+
+        void JudgeExtraNativeMetaProbe(RE::PlayerCharacter* player, const NativeProbeCase& c,
+            const MetaRuntime::SlotView& view, const CombatHooks::MagicProbeResult& result)
+        {
+            const auto& np = g_spells.nativeProbe;
+            const auto check = *c.metaCheck;
+            using Source = RE::MagicSystem::CastingSource;
+            const auto damageFrom = [&](const RE::SpellItem* spell, Source source) {
+                std::size_t count = 0;
+                double damage = 0.0;
+                bool crit = false;
+                for (const auto& hit : result.directHits) {
+                    if (hit.spellId == spell->GetFormID() && hit.source == source && hit.healthDamage > 0.0) {
+                        ++count;
+                        damage += hit.spellDamage;
+                        crit = crit || hit.crit;
+                    }
+                }
+                return std::tuple{ count, damage, crit };
+            };
+            if (check == SpellsCheck::MetaFiresBothChildren) {
+                double maxEnergy = 0.0;
+                bool bothHit = np.metaChildren.size() == 2 && view.children.size() == np.metaChildren.size();
+                std::vector<std::string> children;
+                for (std::size_t i = 0; i < np.metaChildren.size(); ++i) {
+                    const auto* spell = np.metaChildren[i];
+                    const double sec = spell->data.chargeTime;
+                    maxEnergy += sec > 0.0 ? std::max(kNativeMinChargeEnergy, sec * kNativeEnergyPerSecond)
+                                          : kNativeZeroChargeEnergy;
+                    const auto [hits, damage, crit] = damageFrom(spell, Source::kInstant);
+                    const bool valid = i < view.children.size() && view.children[i].valid;
+                    const double scale = valid ? view.children[i].damageScale : 0.0;
+                    bothHit = bothHit && hits > 0 && valid &&
+                        std::abs(scale - kCritMetaDamageScale) <= kCritMetaDamageScale * kMetaScaleRelativeTolerance;
+                    children.push_back(std::format("{:08X} 시전 {:.3f}초, 즉시 출처 직격 {}회(기대 ≥1), 피해 {:.2f}, 배율 {:.3f}(기대 {:.3f}±1%)",
+                        spell->GetFormID(), sec, hits, damage, scale, kCritMetaDamageScale));
+                }
+                const double paid = np.magickaBefore - player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+                CheckSpells(check, bothHit && view.triggers == 1 && view.skippedForMagicka == 0 && np.metaChildCost > 0.0 &&
+                        std::abs(paid - np.metaChildCost) < kMetaMagickaTolerance &&
+                        std::abs(view.maxEnergy - maxEnergy) <= kNativeMaxEnergyTolerance,
+                    std::format("발동 {}회(기대 1), 매지카 부족 {}회(기대 0), 매지카 감소 {:.3f}(기대 {:.3f}), 최대 에너지 {:.3f}(기대 {:.3f}). {}.",
+                        view.triggers, view.skippedForMagicka, paid, np.metaChildCost, view.maxEnergy, maxEnergy, JoinStrings(children, " / ")));
+                return;
+            }
+            const auto target = np.targets.front().get();
+            if (check == SpellsCheck::SkillAndMetaMultipliersStaySeparate) {
+                const auto& baseline = np.results[kNativeFireboltFullCase];
+                const auto baseHits = baseline.empty() ? std::vector<double>{} : NativeDirectHits(baseline.front());
+                const double base = baseHits.empty() ? 0.0 : baseHits.front();
+                const auto* spell = np.metaChildren.front();
+                const auto [boundHits, boundDamage, boundCrit] = damageFrom(spell, Source::kOther);
+                const auto [metaHits, metaDamage, metaCrit] = damageFrom(spell, Source::kInstant);
+                const double wantBound = base * SpellsSupportExpect::kControlledDestructionMult;
+                const double wantMeta = base * kCritMetaDamageScale;
+                CheckSpells(check, baseHits.size() == 1 && boundHits == 1 && metaHits == 1 && !boundCrit && !metaCrit &&
+                        view.triggers == 1 && std::abs(boundDamage - wantBound) <= wantBound * kMetaHitRelativeTolerance &&
+                        std::abs(metaDamage - wantMeta) <= wantMeta * kMetaHitRelativeTolerance,
+                    std::format("기본 직격 {:.3f}, 스킬 칸(기타) {}회(기대 1) 피해 {:.3f}(기대 {:.3f}±3%), "
+                        "메타(즉시 3) {}회(기대 1) 피해 {:.3f}(기대 {:.3f}±3%), 치명타 {}·{}(기대 각각 0), 발동 {}회(기대 1).",
+                        base, boundHits, boundDamage, wantBound, metaHits, metaDamage, wantMeta, boundCrit, metaCrit, view.triggers));
+                return;
+            }
+
+            const bool ignite = check == SpellsCheck::IgniteMetaEnergy;
+            const bool applied = ignite ? result.nativeAppliedIgnite : result.nativeAppliedShock;
+            const auto element = ignite ? Core::DamageType::Fire : Core::DamageType::Lightning;
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const auto* cell = player->GetParentCell();
+            const auto mapActor = target ? MapDeviceRuntime::GetMapKillContext(target->GetFormID(), cell ? cell->GetFormID() : 0)
+                                         : MapKillContext{};
+            const auto level = mapActor.rewardMonsterLevel != 0 ? mapActor.rewardMonsterLevel : (snap ? snap->exileLevel : 0u);
+            const double threshold = level > 0 ? Core::MapSystem::AilmentThreshold(level) : 0.0;
+            const bool normalMonster = target && !SkillExecution::IsBossOrDragon(target.get());
+            constexpr double kNormalMonsterPower = 1.0;
+            constexpr double kLevelOneEnergyMultiplier = 1.0;  // meta-gain-ignite-lv1-power1, 에너지 증가 0%
+            const double want = ignite ? (threshold > 0.0 ? kIgniteBaseEnergy * kNormalMonsterPower *
+                (result.nativeIgniteTotalPoe / threshold) * kLevelOneEnergyMultiplier : 0.0) : kShockEnergy;
+            const double tolerance = ignite ? std::max(kMetaDisplayEnergyStep, want * kMetaHitRelativeTolerance) : 0.0;
+            const bool measurable = want >= kMetaDisplayEnergyStep && view.energy > 0.0;
+            const bool boundHit = std::ranges::any_of(result.directHits,
+                [](const auto& hit) { return hit.source == Source::kOther && hit.healthDamage > 0.0; });
+            CheckSpells(check, normalMonster && boundHit && result.nativeAilmentCalls == 1 &&
+                    result.nativeAilmentElement == static_cast<int>(element) && applied && measurable &&
+                    std::abs(view.energy - want) <= tolerance && want < view.maxEnergy && view.energy < view.maxEnergy && view.triggers == 0,
+                std::format("연결 직격 {}(기대 1), 상태 이상 판정 {}회(기대 1), 원소 {}(기대 {}), {} 적용 {}(기대 1), "
+                    "보스·드래곤 아님 {}(기대 1, Power 1), 레벨 {}, 임계값 {:.3f}, 점화 총 피해 {:.3f} PoE, "
+                    "표시 에너지 {:.3f}(기대 {:.3f}±{:.3f}, 최대 {:.3f} 미만), 발동 {}회(기대 0).{}",
+                    boundHit, result.nativeAilmentCalls, result.nativeAilmentElement, static_cast<int>(element),
+                    ignite ? "점화" : "감전", applied, normalMonster, level, threshold, result.nativeIgniteTotalPoe,
+                    view.energy, want, tolerance, view.maxEnergy, view.triggers,
+                    ignite && applied && want < kMetaDisplayEnergyStep ? " 기대 에너지가 표시 최소 단위 미만이라 판정할 수 없음." : ""));
         }
 
         void JudgeNativeMetaProbe(RE::PlayerCharacter* player, const NativeProbeCase& c,
@@ -7427,10 +7631,10 @@ namespace SkyrimPoE::Runtime
         }
 
         // true를 돌려주면 탐침이 모두 끝난 것이다.
-        bool PumpNativeProbes(RE::PlayerCharacter* player, bool ready, bool dialogue)
+        bool PumpNativeProbes(RE::PlayerCharacter* player, bool ready, bool dialogue, bool extraCases)
         {
             auto& np = g_spells.nativeProbe;
-            if (np.done) {
+            if ((!extraCases && np.done) || np.index == kNativeProbeCases.size()) {
                 return true;
             }
             const auto now = Clock::now();
@@ -7445,6 +7649,12 @@ namespace SkyrimPoE::Runtime
                 np.chillSeen.reset();
                 np.caseStartedAt = now;
                 to(kProbeClear);
+            }
+            if (np.caseStartedAt == Clock::time_point{}) {
+                if (extraCases && std::chrono::duration<double>(now - np.since).count() < np.settleSec) {
+                    return false;
+                }
+                np.caseStartedAt = now;
             }
             const double elapsed = std::chrono::duration<double>(now - np.since).count();
             const auto despawn = [&]() {
@@ -7463,7 +7673,8 @@ namespace SkyrimPoE::Runtime
                 ProjectileRuntime::SetImpactProbeTargetForTest(0);
                 NativeSpellRuntime::SetSpellCastProbeForTest(0);
                 const auto& c = kNativeProbeCases[np.index];
-                if (c.mode == NativeProbeMode::CastSelf || c.metaCheck == SpellsCheck::MetaSelfCastFires) {
+                if (player && SpellsProbeInOriginalWorld() &&
+                    (c.mode == NativeProbeMode::CastSelf || c.metaCheck == SpellsCheck::MetaSelfCastFires)) {
                     // 망토·위험 지대 같은 자기 효과를 풀어 다음 경우의 표적에 닿지 않게 한다.
                     auto* dataHandler = RE::TESDataHandler::GetSingleton();
                     auto* selfSpell = dataHandler ? dataHandler->LookupForm<RE::SpellItem>(c.localId, "Skyrim.esm") : nullptr;
@@ -7476,7 +7687,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 np.settleSec = c.settleAfterSec;
-                if (c.mode == NativeProbeMode::MetaCritHit) {
+                if (extraCases || c.mode == NativeProbeMode::MetaCritHit) {
                     ReleaseNativeProbeBinding(player);
                 } else if (c.mode == NativeProbeMode::MetaFire) {
                     RemoveNativeProbeMetaSlot(player);
@@ -7500,15 +7711,20 @@ namespace SkyrimPoE::Runtime
                 np.caseStartedAt = now;
                 to(kProbeClear);
             };
-            if (np.index >= kNativeProbeCases.size()) {
+            if (!extraCases && np.index == kNativeFirstExtraCase) {
                 ReleaseNativeProbeBinding(player);
                 JudgeNativeProbes();
                 np.done = true;
+                np.caseStartedAt = {};
                 return true;
             }
             const auto& c = kNativeProbeCases[np.index];
             if (c.metaCheck && std::chrono::duration<double>(now - np.caseStartedAt).count() >= kSpellsMetaBuffProbeTimeoutSec) {
                 finishCase(std::format("{}초 제한 초과(단계 {})", kSpellsMetaBuffProbeTimeoutSec, np.phase));
+                return false;
+            }
+            if (extraCases && player && player->IsDead()) {
+                finishCase("플레이어 사망");
                 return false;
             }
             if (!ready || dialogue) {
@@ -7541,7 +7757,7 @@ namespace SkyrimPoE::Runtime
                     player->AddSpell(spell);
                     np.addedSpells.push_back(spell);
                 }
-                to(c.mode == NativeProbeMode::BoundVolley || c.mode == NativeProbeMode::MetaFire || c.mode == NativeProbeMode::MetaCritHit
+                to(c.mode == NativeProbeMode::BoundVolley || c.mode == NativeProbeMode::MetaFire || UsesBoundMetaProbe(c)
                         ? kProbeSocket : kProbeSpawn);
                 return false;
             case kProbeSocket: {
@@ -7561,7 +7777,10 @@ namespace SkyrimPoE::Runtime
                         finishCase("메타 젬을 넣을 빈 칸이 없음");
                         return false;
                     }
-                    SocketNativeProbeMeta(c, *freeSlot);
+                    if (!SocketNativeProbeMeta(player, c, *freeSlot)) {
+                        finishCase("메타 자식 주문 폼 조회 실패");
+                        return false;
+                    }
                     to(kProbeSpawn);
                     return false;
                 }
@@ -7587,6 +7806,10 @@ namespace SkyrimPoE::Runtime
                         return false;
                     }
                     const auto bindingId = Core::FormatSpellBindingId("Skyrim.esm", c.localId);
+                    if (extraCases) {
+                        np.boundSlot = freeSlot;
+                        np.temporaryBoundSlot = true;
+                    }
                     const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "bindNativeSpell" }, { "slot", *freeSlot },
                         { "bindingId", bindingId } });
                     LogInfo(std::format("Spells 탐침: 칸 {}에 {} 연결 {} '{}'.", *freeSlot + 1, bindingId, ok, msg));
@@ -7596,10 +7819,32 @@ namespace SkyrimPoE::Runtime
                     }
                     np.boundSlot = freeSlot;
                 }
-                std::string msg;
-                if (!c.support.empty() && !SocketSpellsSupport(*np.boundSlot, c.support, msg)) {
-                    finishCase(std::format("{} 꽂기 실패: {}", c.support, msg));
-                    return false;
+                if (c.mode == NativeProbeMode::MetaCompare) {
+                    // UI와 같은 호환 판정을 거친 시험용 보조. 사망으로 UI 거래가 막혀도 칸을 통째로 지울 수 있다.
+                    if (!g_dataPack) {
+                        finishCase("보조 호환 판정에 필요한 팩이 없음");
+                        return false;
+                    }
+                    const auto slot = *np.boundSlot;
+                    const auto state = SaveLoad::GetStateCopy();
+                    const auto types = Core::InferNativeSpellSkillTypes(NativeSpellRuntime::DescribeSpell(spell));
+                    const auto support = Core::GemTransaction::EvaluateSupportForSlot(
+                        state.slots[slot], c.support, *g_dataPack, SaveLoad::WorldGemGeneration(), true, {}, &types);
+                    if (!support.ok) {
+                        finishCase(std::format("{} 꽂기 실패: {}", c.support, support.reason));
+                        return false;
+                    }
+                    SaveLoad::UpdateState([&](PersistentState& st) {
+                        st.slots[slot].gem.socketedGems.push_back(Core::GemInstance{
+                            .instanceId = st.nextGemInstanceId++, .gemId = std::string(c.support), .level = 1, .socketCount = 0 });
+                    });
+                    NativeSpellRuntime::SyncBoundSpells();
+                } else if (!c.support.empty()) {
+                    std::string socketMessage;
+                    if (!SocketSpellsSupport(*np.boundSlot, c.support, socketMessage)) {
+                        finishCase(std::format("{} 꽂기 실패: {}", c.support, socketMessage));
+                        return false;
+                    }
                 }
                 np.socketed = true;
                 const auto bound = NativeSpellRuntime::FindBoundSlot(*np.boundSlot);
@@ -7607,34 +7852,48 @@ namespace SkyrimPoE::Runtime
                     finishCase("연결한 칸의 보조 계산이 없음");
                     return false;
                 }
-                if (c.mode == NativeProbeMode::MetaCritHit) {
+                if (UsesBoundMetaProbe(c)) {
                     auto metaSlot = FindSpellsProbeFreeSlot();
                     if (!metaSlot && !np.borrowedSlot) {
                         // 시험 세이브는 남는 칸이 하나뿐이고 그 칸은 원본 주문 연결이 쓴다. 시전 작업이 끝난 얼음 노바 칸을
-                        // 잠시 가방으로 내리고 빌린다(메타 칸을 지울 때 RestoreBorrowedSpellSlot이 다시 끼운다).
+                        // 잠시 빌린다. 새 장면은 인벤토리 거래 없이 보존해 중단 때도 정확히 복구한다.
                         constexpr std::string_view kBorrowGemId = "gem.IceNova";
                         const auto it = g_spells.spellSlots.find(std::string(kBorrowGemId));
                         const auto before = SaveLoad::GetStateCopy();
                         if (it != g_spells.spellSlots.end() && before.slots[it->second].occupied &&
                             before.slots[it->second].gem.gemId == kBorrowGemId && before.slots[it->second].gem.socketedGems.empty()) {
-                            const auto borrowInstance = before.slots[it->second].gem.instanceId;
-                            const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unequip" }, { "slot", it->second } });
-                            LogInfo(std::format("Spells 탐침 {}: 메타용으로 칸 {}의 {} 빌리기(가방으로 내림) {} '{}'.", c.label,
-                                it->second + 1, kBorrowGemId, ok, msg));
-                            if (ok) {
-                                np.borrowedSlot = it->second;
-                                np.borrowedGemId = std::string(kBorrowGemId);
-                                np.borrowedInstanceId = borrowInstance;
-                                metaSlot = it->second;
+                            const auto slot = it->second;
+                            if (extraCases) {
+                                np.borrowedSlotContents = before.slots[slot];
+                                np.borrowedAuraActive = (before.activeAuraMask & (1u << slot)) != 0;
+                                np.borrowedSlot = slot;
+                                metaSlot = slot;
+                                ClearSpellsProbeSlot(slot);
+                                LogInfo(std::format("Spells 탐침 {}: 메타용으로 칸 {}의 {} 빌리기.", c.label, slot + 1, kBorrowGemId));
+                            } else {
+                                const auto [ok, msg] = SendSpellsGemCommand(json{ { "op", "unequip" }, { "slot", slot } });
+                                LogInfo(std::format("Spells 탐침 {}: 메타용으로 칸 {}의 {} 빌리기(가방으로 내림) {} '{}'.", c.label,
+                                    slot + 1, kBorrowGemId, ok, msg));
+                                if (ok) {
+                                    np.borrowedSlot = slot;
+                                    np.borrowedGemId = std::string(kBorrowGemId);
+                                    np.borrowedInstanceId = before.slots[slot].gem.instanceId;
+                                    metaSlot = slot;
+                                }
                             }
                         }
                     }
                     const auto state = SaveLoad::GetStateCopy();
-                    if (!metaSlot || !state.slots[*np.boundSlot].gem.socketedGems.empty()) {
-                        finishCase("메타용 빈 칸 1개와 보조 없는 원본 주문 연결이 필요함");
+                    const auto& supports = state.slots[*np.boundSlot].gem.socketedGems;
+                    if (!metaSlot || (c.support.empty() && !supports.empty())) {
+                        finishCase(c.mode == NativeProbeMode::MetaCompare ? "메타용 빈 칸이 없음"
+                            : "메타용 빈 칸 1개와 보조 없는 원본 주문 연결이 필요함");
                         return false;
                     }
-                    SocketNativeProbeMeta(c, *metaSlot);
+                    if (!SocketNativeProbeMeta(player, c, *metaSlot)) {
+                        finishCase("메타 자식 주문 폼 조회 실패");
+                        return false;
+                    }
                     to(kProbeSpawn);
                     return false;
                 }
@@ -7716,7 +7975,7 @@ namespace SkyrimPoE::Runtime
             case kProbeFire: {
                 const auto t = np.targets.empty() ? RE::NiPointer<RE::Actor>{} : np.targets.front().get();
                 auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
-                if (!t || t->IsDead() || !caster) {
+                if (!t || t->IsDead() || (extraCases && !t->Is3DLoaded()) || !caster) {
                     finishCase("표적이나 오른손 시전자가 없음");
                     return false;
                 }
@@ -7736,7 +7995,7 @@ namespace SkyrimPoE::Runtime
                 }
                 AimPlayerAtPoint(player, SpellsActorCenter(t.get()));
                 ProjectileRuntime::SetHitTargetForTest(t->GetFormID());
-                CombatHooks::SetMagicProbeTargetsForTest(ids);
+                CombatHooks::SetMagicProbeTargetsForTest(ids, extraCases);
                 RE::NiPoint3 origin{};
                 RE::NiPoint3 dir{};
                 ProjectileRuntime::ComputePlayerAim(player, origin, dir);
@@ -7777,14 +8036,27 @@ namespace SkyrimPoE::Runtime
                     NativeSpellRuntime::SetSpellCastProbeForTest(spell->GetFormID());
                     ProjectileRuntime::SetImpactProbeTargetForTest(t->GetFormID());
                 }
-                if (c.mode == NativeProbeMode::MetaFire || c.mode == NativeProbeMode::MetaCritHit) {
+                if (c.mode == NativeProbeMode::MetaFire || UsesBoundMetaProbe(c)) {
                     // MetaRuntime이 칸을 계획할 때까지 기다린다(0.25초 주기).
                     const auto views = MetaRuntime::GetSlotViews();
                     const auto* view = np.metaSlot ? &views[*np.metaSlot] : nullptr;
                     const bool planned = view && view->isMeta && view->gemId == NativeProbeMetaGem(c) && view->active && view->maxEnergy > 0.0 &&
-                        !view->children.empty() && view->children.front().valid;
+                        !view->children.empty() && view->children.size() == np.metaChildren.size() &&
+                        std::ranges::all_of(view->children, &MetaRuntime::ChildView::valid);
                     if (!planned) {
                         if (elapsed > 6.0) {
+                            if (extraCases && view) {
+                                std::vector<std::string> invalid;
+                                for (const auto& child : view->children) {
+                                    if (!child.valid) {
+                                        invalid.push_back(std::format("{}: {}", child.bindingId, child.reason));
+                                    }
+                                }
+                                if (!invalid.empty()) {
+                                    finishCase(std::format("메타 자식 계획 실패({})", JoinStrings(invalid, " / ")));
+                                    return false;
+                                }
+                            }
                             finishCase(std::format("메타 계획 안 됨(메타 {}, 켜짐 {}, 최대 {:.1f}, 자식 {}{})",
                                 view && view->isMeta, view && view->active, view ? view->maxEnergy : 0.0,
                                 view ? view->children.size() : 0,
@@ -7814,18 +8086,33 @@ namespace SkyrimPoE::Runtime
                             } else {
                                 RestorePlayerVitals(player, true, false);
                                 // 대가 주문의 비용이 시험 세이브의 최대치보다 클 수 있다.
-                                np.magickaBoost = std::max(0.0f, static_cast<float>(np.metaChildCost) + 1.0f - av->GetActorValue(magicka));
+                                np.magickaBoost = std::max(0.0f,
+                                    static_cast<float>(np.metaChildCost) + kMetaMagickaHeadroom - av->GetActorValue(magicka));
                                 if (np.magickaBoost > 0.0f) {
                                     av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, magicka, np.magickaBoost);
                                 }
                             }
+                        } else if (c.metaCheck == SpellsCheck::MetaFiresBothChildren) {
+                            // NVM3처럼 자식마다 메타 연결의 비용 배율을 곱한다(자식 순서는 소켓 순서로 view와 같다).
+                            np.metaChildCost = 0.0;
+                            for (std::size_t i = 0; i < np.metaChildren.size(); ++i) {
+                                const double costMult = i < view->children.size() ? view->children[i].manaCostMult : 1.0;
+                                np.metaChildCost += np.metaChildren[i]->CalculateMagickaCost(player) * costMult;
+                            }
+                            const auto magicka = RE::ActorValue::kMagicka;
+                            np.magickaBoost = std::max(0.0f,
+                                static_cast<float>(np.metaChildCost) + kMetaMagickaHeadroom - av->GetActorValue(magicka));
+                            if (np.magickaBoost > 0.0f) {
+                                av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, magicka, np.magickaBoost);
+                            }
+                            np.selfEffectSpellForCleanup = np.metaChildren.back();  // 화염 폭풍의 자기 효과
                         } else if (!c.metaCheck) {
                             np.metaScale = view->children.front().damageScale;
                             np.metaMaxEnergy = view->maxEnergy;
                         }
                         np.magickaBefore = av->GetActorValue(RE::ActorValue::kMagicka);
                         // 큰 치명타 하나: 임계값보다 훨씬 큰 피해라 한 번에 최대를 넘긴다.
-                        MetaRuntime::ReportCrit(t.get(), 1.0e7, false);
+                        MetaRuntime::ReportCrit(t.get(), kMetaFillCritDamagePoe, false);
                         to(kProbeObserve);
                         return false;
                     }
@@ -7855,6 +8142,16 @@ namespace SkyrimPoE::Runtime
                     if (c.mode == NativeProbeMode::MetaCritHit) {
                         np.boundCritDamageMult = bound->aug.damageMult * (1.0 + bound->aug.critDamageBonusPct / 100.0);
                         CombatHooks::SetTestCritOverride(1);
+                    } else if (c.mode == NativeProbeMode::MetaCompare) {
+                        // 메타는 스킬 칸 직격이 맞은 뒤에 채운다(관찰 단계). 같은 주문의 두 발이 같은 프레임에 맞으면
+                        // 엔진 피해 호출이 한 번뿐이었다(2026-12-01 첫 실행: 착탄 2·피해 호출 1).
+                        CombatHooks::SetTestCritOverride(0);
+                        np.metaCompareFilled = false;
+                    } else if (c.mode == NativeProbeMode::MetaAilmentHit) {
+                        CombatHooks::SetTestCritOverride(0);
+                        AilmentRuntime::SetAilmentRollTargetForTest(t->GetFormID(), c.metaCheck == SpellsCheck::IgniteMetaEnergy
+                            ? Core::AilmentKind::Ignite : Core::AilmentKind::Shock);
+                        np.resetTargetAilments = true;
                     }
                     ProjectileRuntime::LaunchNativeSpellVolley(spell, bound->aug, origin, dir, 1, false, false);
                     if (bound->aug.isSealedSkill) {
@@ -7892,6 +8189,18 @@ namespace SkyrimPoE::Runtime
                 return false;
             }
             case kProbeObserve: {
+                if (c.mode == NativeProbeMode::MetaCompare && !np.metaCompareFilled && !np.targets.empty()) {
+                    if (const auto t = np.targets.front().get()) {
+                        const auto probe = CombatHooks::GetMagicProbeForTest(t->GetFormID());
+                        const bool boundHit = std::ranges::any_of(probe.directHits, [](const auto& hit) {
+                            return hit.source == RE::MagicSystem::CastingSource::kOther && hit.healthDamage > 0.0;
+                        });
+                        if (boundHit) {
+                            MetaRuntime::ReportCrit(t.get(), kMetaFillCritDamagePoe, false);
+                            np.metaCompareFilled = true;
+                        }
+                    }
+                }
                 if (elapsed < kNativeProbeObserveSec) {
                     return false;
                 }
@@ -7920,7 +8229,14 @@ namespace SkyrimPoE::Runtime
                     }
                     np.chillSeen = chilled;
                 }
-                if (c.metaCheck) {
+                if (extraCases) {
+                    if (!np.metaSlot || out.empty() || !np.targets.front().get()) {
+                        finishCase("메타 판정에 필요한 칸이나 표적이 없음");
+                        return false;
+                    }
+                    const auto view = MetaRuntime::GetSlotViews()[*np.metaSlot];
+                    JudgeExtraNativeMetaProbe(player, c, view, out.front());
+                } else if (c.metaCheck) {
                     JudgeNativeMetaProbe(player, c, out);
                 }
                 if (kNativeProbeCases[np.index].observeOnly) {
@@ -7938,17 +8254,39 @@ namespace SkyrimPoE::Runtime
         constexpr std::array kBuffProbes{
             std::pair{ SpellsCheck::IronWardStoreRelease, BuffRuntime::kIronWardGemId },
             std::pair{ SpellsCheck::ArcticArmourMeleeBurst, std::string_view("gem.ArcticArmour") },
-            std::pair{ SpellsCheck::TimeOfNeedCleanse, std::string_view("gem.TimeOfNeed") }
+            std::pair{ SpellsCheck::TimeOfNeedCleanse, std::string_view("gem.TimeOfNeed") },
+            std::pair{ SpellsCheck::ArcticArmourIgnoresArrows, std::string_view("gem.ArcticArmour") }
         };
+        // EncDraugr01MissileHeadM02(Skyrim.esm, 드라우그 세력 02430D, 덮는 모드 없음을 houseCARL로 확인). 처음 쓴 산적 궁수
+        // EncBandit06MissileNordM(037C47)은 산적 레코드를 덮는 모드 때문인지 회차에 따라 플레이어에게 적대가 아니어서 쏘지 않았다.
+        constexpr RE::FormID kBuffArcherNpcId = 0x000387C5;
+        // 궁수 거리. 600에서는 시험 장소의 모든 방향이 147 지점에서 막혀 화살이 한 발도 안 맞은 회차가 있었다
+        // (2026-12-01). 다른 장면의 표적처럼 400 안쪽에 둔다.
+        constexpr float kBuffArcherDistance = 350.0f;
+        constexpr double kBuffArrowSettleSec = 0.5;
+        constexpr float kBuffAttackerAggression = 2.0f;  // 스카이림 공격성 2: 적과 중립 모두 공격  // 화살 피격 뒤 버프 틱 여러 번이 돌 시간
         constexpr float kBuffProbePlayerHealth = 1000.0f;
+
+        std::string DescribeTimeOfNeedTicks(std::optional<std::uint8_t> slot)
+        {
+            const auto ticks = BuffRuntime::GetTickProbeForTest();
+            const auto row = slot ? ticks.slots[*slot] : BuffRuntime::TickProbeForTest::Slot{};
+            return std::format(" 버프 틱 dt 합 {:.2f}초, 일시정지 {}틱·{:.2f}초, 사망 {}틱, 3D 미로드 {}틱, 기타 중단 {}틱. "
+                "칸 {} 상태 생성 {}회(기대 1), 켜짐 변경 {}회(기대 0), 비활성 {}틱, 실제 진행 dt {:.2f}초.",
+                ticks.observedSec, ticks.pausedTicks, ticks.pausedSec, ticks.deadTicks, ticks.unloadedTicks, ticks.unavailableTicks,
+                slot ? std::to_string(*slot + 1) : "없음", row.recreations, row.activeChanges, row.inactiveTicks, row.advancedSec);
+        }
 
         void ReleaseBuffProbe(RE::PlayerCharacter* player)
         {
             auto& probe = g_spells.buffProbe;
             BuffRuntime::SetTestAllowUnready(false);
+            BuffRuntime::SetTickProbeForTest(false);
             CombatHooks::SetTestArmourInjection(0.0);
+            CombatHooks::SetArrowAttackerForTest(0);
             const auto slot = std::exchange(probe.slot, std::nullopt);
             const auto healthDamage = std::exchange(probe.healthDamageBefore, std::nullopt);
+            const auto magickaDamage = std::exchange(probe.magickaDamageBefore, std::nullopt);
             if (!SpellsProbeInOriginalWorld()) {
                 return;
             }
@@ -7964,7 +8302,7 @@ namespace SkyrimPoE::Runtime
                 }
                 ClearSpellsProbeSlot(*slot);
             }
-            if (std::exchange(probe.ailmentsAppliedAt, std::nullopt)) {
+            if (std::exchange(probe.ailmentsAppliedAt, std::nullopt) || (magickaDamage && probe.combatStarted)) {
                 AilmentRuntime::ClearPlayerAilments();
             }
             if (auto* av = player ? player->AsActorValueOwner() : nullptr; av && healthDamage) {
@@ -7973,23 +8311,34 @@ namespace SkyrimPoE::Runtime
                 av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, health, -kBuffProbePlayerHealth);
                 const float damageNow = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, health);
                 av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, health, *healthDamage - damageNow);
+                if (magickaDamage) {
+                    const auto magicka = RE::ActorValue::kMagicka;
+                    const float manaDamageNow = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, magicka);
+                    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, magicka, *magickaDamage - manaDamageNow);
+                }
             }
         }
 
-        bool PumpBuffProbes(RE::PlayerCharacter* player, bool ready, bool dialogue)
+        bool PumpBuffProbes(RE::PlayerCharacter* player, bool ready, bool dialogue, bool extraCase)
         {
             auto& probe = g_spells.buffProbe;
-            if (probe.index == kBuffProbes.size()) {
+            const auto end = extraCase ? kBuffProbes.size() : kBuffProbes.size() - 1;
+            if (probe.index >= end) {
                 return true;
             }
             const auto [check, gemId] = kBuffProbes[probe.index];
+            const bool archer = check == SpellsCheck::ArcticArmourIgnoresArrows;
             const auto now = Clock::now();
             if (!probe.startedAt) {
                 probe.startedAt = now;
+                if (check == SpellsCheck::TimeOfNeedCleanse) {
+                    BuffRuntime::SetTickProbeForTest(true);
+                }
             }
             const double elapsed = std::chrono::duration<double>(now - *probe.startedAt).count();
             const auto finish = [&](bool ok, const std::string& detail) {
-                CheckSpells(check, ok, std::format("{:.2f}초. {}", elapsed, detail));
+                const auto ticks = check == SpellsCheck::TimeOfNeedCleanse ? DescribeTimeOfNeedTicks(probe.slot) : std::string{};
+                CheckSpells(check, ok, std::format("{:.2f}초. {}{}", elapsed, detail, ticks));
                 ReleaseBuffProbe(player);
                 const auto next = probe.index + 1;
                 probe = {};
@@ -7998,10 +8347,27 @@ namespace SkyrimPoE::Runtime
             };
             const auto view = probe.slot ? BuffRuntime::GetBuffViews()[*probe.slot] : BuffRuntime::SlotView{};
             if (elapsed >= kSpellsMetaBuffProbeTimeoutSec || (player && player->IsDead())) {
+                // 공격자가 플레이어를 때리지 않은 회차의 원인을 가르려고 공격자 상태를 남긴다(2026-12-01 4차 실행에서
+                // BUF1·BUF2·BUF4가 함께 피격 0회로 끝남).
+                std::string attackerState = " 공격자 없음.";
+                if (const auto a = g_spells.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_spells.targets.front().get(); a && player) {
+                    const auto combatTarget = a->GetActorRuntimeData().currentCombatTarget.get();
+                    attackerState = std::format(" 공격자 거리 {:.0f}, 3D {}, AI {}, 전투 {}, 전투 대상 {:08X}(플레이어 {}), 플레이어에 적대 {}, 사망 {}.",
+                        a->GetPosition().GetDistance(player->GetPosition()), a->Is3DLoaded(), a->IsAIEnabled(), a->IsInCombat(),
+                        combatTarget ? combatTarget->GetFormID() : 0, combatTarget.get() == player, a->IsHostileToActor(player), a->IsDead());
+                }
+                if (archer) {
+                    const auto hits = CombatHooks::GetArrowHitsForTest();
+                    return finish(false, std::format("제한 {}초, 플레이어 사망 {}, 궁수 전투 시작 {}, 켜짐 {}(기대 1). "
+                        "화살 피격 {}회(기대 ≥1), 단계 {} → {}(기대 감소 없음), 폭발 {} → {}회(기대 증가 0).{}{}",
+                        kSpellsMetaBuffProbeTimeoutSec, player && player->IsDead(), probe.combatStarted, view.active,
+                        hits, probe.stagesBefore, view.stages, probe.burstsBefore, view.bursts,
+                        hits == 0 ? " 회피·막기를 지난 궁수 화살 피격을 관측하지 못함." : "", attackerState));
+                }
                 return finish(false, std::format("제한 {}초, 플레이어 사망 {}. 켜짐 {}(기대 1), 전투 시작 {}. 저장 {:.2f}(철의 수호 기대 >0), "
-                    "방출 {}회(기대 1), 단계 {}(한기의 방어구 준비 기대 ≥1), 폭발 {}회(기대 ≥1), 회복 {}회(긴요한 시기 기대 ≥1), 다음 회복 {:.2f}초.",
+                    "방출 {}회(기대 1), 단계 {}(한기의 방어구 준비 기대 ≥1), 폭발 {}회(기대 ≥1), 회복 {}회(긴요한 시기 기대 ≥1), 다음 회복 {:.2f}초.{}",
                     kSpellsMetaBuffProbeTimeoutSec, player && player->IsDead(), view.active, probe.combatStarted, view.storedDamagePoe,
-                    view.releases, view.stages, view.bursts, view.recoveries, view.nextRecoverySec));
+                    view.releases, view.stages, view.bursts, view.recoveries, view.nextRecoverySec, attackerState));
             }
             if (!ready || dialogue) {
                 return false;
@@ -8043,6 +8409,9 @@ namespace SkyrimPoE::Runtime
                 probe.slot = freeSlot;
                 const auto health = RE::ActorValue::kHealth;
                 probe.healthDamageBefore = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, health);
+                if (archer) {
+                    probe.magickaDamageBefore = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka);
+                }
                 player->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, health, kBuffProbePlayerHealth);
                 RestorePlayerVitals(player, false, true);
                 DisableSpellsOutsiders(player);
@@ -8083,14 +8452,22 @@ namespace SkyrimPoE::Runtime
             }
 
             if (g_spells.targets.empty()) {
-                if (check == SpellsCheck::ArcticArmourMeleeBurst && view.stages == 0) {
+                if ((archer || check == SpellsCheck::ArcticArmourMeleeBurst) && view.stages == 0) {
                     return false;
                 }
+                if (archer) {
+                    SpellJob archerScene{};
+                    archerScene.targets = { { kBuffArcherDistance, 0.0f } };
+                    g_spells.sceneFeet = player->GetPosition();
+                    g_spells.baseYaw = PickSpellsDirection(player, archerScene);
+                    player->SetAngle({ 0.0f, 0.0f, g_spells.baseYaw });
+                }
                 MoveSpellsAlliesBehind(player);
-                const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, 100.0f, 0.0f, 2500.0f, false);
+                const auto handle = SpawnNpcInFrontOfPlayer(player, archer ? kBuffArcherNpcId : kGemsTargetNpcId,
+                    archer ? kBuffArcherDistance : 100.0f, 0.0f, 2500.0f, false);
                 const auto attacker = handle.get();
                 if (!attacker) {
-                    return finish(false, "근접 공격자 소환 0명(기대 1명).");
+                    return finish(false, archer ? "궁수 공격자 소환 0명(기대 1명)." : "근접 공격자 소환 0명(기대 1명).");
                 }
                 attacker->EnableAI(false);
                 g_spells.targets.push_back(handle);
@@ -8098,7 +8475,7 @@ namespace SkyrimPoE::Runtime
             }
             const auto attacker = g_spells.targets.front().get();
             if (!attacker) {
-                return finish(false, "근접 공격자 0명(기대 1명).");
+                return finish(false, archer ? "궁수 공격자 0명(기대 1명)." : "근접 공격자 0명(기대 1명).");
             }
             if (!attacker->Is3DLoaded()) {
                 return false;
@@ -8106,12 +8483,47 @@ namespace SkyrimPoE::Runtime
             const auto health = RE::ActorValue::kHealth;
             const float attackerHealth = attacker->AsActorValueOwner()->GetActorValue(health);
             if (!probe.combatStarted) {
+                if (archer) {
+                    if (view.stages == 0) {
+                        return false;
+                    }
+                    probe.previousStages = view.stages;
+                    probe.burstsBefore = view.bursts;
+                    probe.lowestAttackerHealth = attackerHealth;
+                    CombatHooks::SetArrowAttackerForTest(attacker->GetFormID());
+                }
                 probe.attackerHealthBefore = attackerHealth;
                 probe.stagesBefore = view.stages;
+                // 산적이 플레이어에게 적대가 아닌 회차가 있었다(2026-12-01 4·5차: 적대 false·전투 false로 25초 동안 피격 0회,
+                // 산적 레코드를 덮는 모드 때문으로 추정). 공격성 2(중립도 공격)로 올려 전투가 풀리지 않게 한다.
+                // 공격자는 장면마다 새로 소환하고 끝에 지우므로 되돌리지 않는다.
+                attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, kBuffAttackerAggression);
                 attacker->EnableAI(true);
                 attacker->StartCombat(player);
                 probe.combatStarted = true;
                 return false;
+            }
+            if (archer) {
+                probe.stageDecreased = probe.stageDecreased || view.stages < probe.previousStages;
+                probe.previousStages = view.stages;
+                probe.lowestAttackerHealth = std::min(probe.lowestAttackerHealth, attackerHealth);
+                const auto hits = CombatHooks::GetArrowHitsForTest();
+                // 첫 피격 뒤 잠시 기다려 버프 갱신이 대기 사건(근접 피격 대기열)을 처리한 뒤에 판정한다.
+                if (!probe.firstArrowHitAt) {
+                    if (hits > 0) {
+                        probe.firstArrowHitAt = now;
+                    }
+                    return false;
+                }
+                if (std::chrono::duration<double>(now - *probe.firstArrowHitAt).count() < kBuffArrowSettleSec) {
+                    return false;
+                }
+                // 궁수 체력은 동료가 끼어들면 줄 수 있어 판정에 넣지 않고 기록만 한다(폭발 여부는 폭발 횟수로 본다).
+                return finish(hits > 0 && view.bursts == probe.burstsBefore && !probe.stageDecreased,
+                    std::format("화살 피격 {}회(기대 ≥1), 폭발 {} → {}회(기대 증가 0), 단계 {} → {}, 중간 감소 {}(기대 0), "
+                        "궁수 체력 {:.2f} → {:.2f}, 최저 {:.2f}(참고).",
+                        hits, probe.burstsBefore, view.bursts, probe.stagesBefore, view.stages, probe.stageDecreased,
+                        probe.attackerHealthBefore, attackerHealth, probe.lowestAttackerHealth));
             }
             if (check == SpellsCheck::ArcticArmourMeleeBurst) {
                 if (view.bursts >= 1) {
@@ -8767,10 +9179,16 @@ namespace SkyrimPoE::Runtime
                 if (!PumpSpellJobs(player, ready, dialogue)) {
                     break;
                 }
-                if (!PumpNativeProbes(player, ready, dialogue)) {
+                if (!PumpNativeProbes(player, ready, dialogue, false)) {
                     break;
                 }
-                if (!PumpBuffProbes(player, ready, dialogue)) {
+                if (!PumpBuffProbes(player, ready, dialogue, false)) {
+                    break;
+                }
+                if (!PumpNativeProbes(player, ready, dialogue, true)) {
+                    break;
+                }
+                if (!PumpBuffProbes(player, ready, dialogue, true)) {
                     break;
                 }
                 // 끝 정리: 시험 준비를 되돌리고, 마지막 작업 표적이 월드에서 빠질 때까지(작업 사이 정리와 같이 최대 5초) 기다린 뒤

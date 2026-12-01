@@ -72,13 +72,15 @@ namespace SkyrimPoE::Runtime
 
         // 칸과 상태 기계는 주 갱신 스레드 전용이다.
         std::array<SlotState, Core::kSkillSlotCount> g_slots{};
+        std::optional<BuffRuntime::TickProbeForTest> g_tickProbeForTest;
         std::optional<std::uint64_t> g_syncedSnapshotVersion;
         bool g_syncedAllowUnready = false;
         std::mutex g_viewMutex;
         std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> g_views{};
         std::uint16_t g_canReleaseMask = 0;
 
-        void SyncSlots(const Core::StatSnapshot& snap, const PersistentState& state, bool allowUnready)
+        void SyncSlots(const Core::StatSnapshot& snap, const PersistentState& state, bool allowUnready,
+            BuffRuntime::TickProbeForTest* probe)
         {
             for (std::size_t i = 0; i < g_slots.size(); ++i) {
                 auto& s = g_slots[i];
@@ -96,6 +98,12 @@ namespace SkyrimPoE::Runtime
                 if (s.signature == signature && s.instanceId == slot.gem.instanceId &&
                     s.quality == slot.gem.quality && s.active == active) {
                     continue;
+                }
+                if (probe) {
+                    ++probe->slots[i].recreations;
+                    if (s.instanceId == slot.gem.instanceId && s.active != active) {
+                        ++probe->slots[i].activeChanges;
+                    }
                 }
                 s = {};
                 s.signature = std::move(signature);
@@ -276,8 +284,22 @@ namespace SkyrimPoE::Runtime
 
     void BuffRuntime::Tick(double deltaSec, bool gamePaused)
     {
+        auto* probe = g_tickProbeForTest && SaveLoad::IsTestSessionOpen() ? &*g_tickProbeForTest : nullptr;
+        double probeDt = 0.0;
+        if (probe) {
+            probeDt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
+            probe->observedSec += probeDt;
+        }
         if (gamePaused || !g_statEngine || !g_dataPack || !g_config ||
             SaveLoad::WorldGemGeneration() != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) {
+            if (probe) {
+                if (gamePaused) {
+                    ++probe->pausedTicks;
+                    probe->pausedSec += probeDt;
+                } else {
+                    ++probe->unavailableTicks;
+                }
+            }
             return;
         }
         double mitigatedPoe;
@@ -290,22 +312,32 @@ namespace SkyrimPoE::Runtime
         const auto snap = g_statEngine->GetSnapshot();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!snap || snap->gemGeneration != 1 || !player) {
+            if (probe) {
+                ++probe->unavailableTicks;
+            }
             return;
         }
         const bool allowUnready = AllowsTestUnready();
         if (g_syncedSnapshotVersion != snap->version || g_syncedAllowUnready != allowUnready) {
-            SyncSlots(*snap, SaveLoad::GetStateCopy(), allowUnready);
+            SyncSlots(*snap, SaveLoad::GetStateCopy(), allowUnready, probe);
         }
-        if (!player->IsDead() && player->Is3DLoaded()) {
+        const bool dead = player->IsDead();
+        if (!dead && player->Is3DLoaded()) {
             const double dt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
             for (std::size_t slotIndex = 0; slotIndex < g_slots.size(); ++slotIndex) {
                 auto& s = g_slots[slotIndex];
                 if (!s.active) {
+                    if (probe) {
+                        ++probe->slots[slotIndex].inactiveTicks;
+                    }
                     continue;
                 }
                 if (auto* ward = std::get_if<IronWard>(&s.buff)) {
                     ward->state.Store(ward->values, mitigatedPoe);
                 } else if (auto* armour = std::get_if<ArcticArmour>(&s.buff)) {
+                    if (probe) {
+                        probe->slots[slotIndex].advancedSec += dt;
+                    }
                     armour->state.Advance(armour->values, dt);
                     for (const auto& handle : melee) {
                         const auto attacker = handle.get();
@@ -318,8 +350,17 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                 } else if (auto* need = std::get_if<TimeOfNeed>(&s.buff)) {
+                    if (probe) {
+                        probe->slots[slotIndex].advancedSec += dt;
+                    }
                     AdvanceTimeOfNeed(*need, dt, player, *snap);
                 }
+            }
+        } else if (probe) {
+            if (dead) {
+                ++probe->deadTicks;
+            } else {
+                ++probe->unloadedTicks;
             }
         }
         PublishViews();
@@ -333,6 +374,7 @@ namespace SkyrimPoE::Runtime
             g_pendingMelee.clear();
         }
         g_slots = {};
+        g_tickProbeForTest.reset();
         g_syncedSnapshotVersion.reset();
         PublishViews();
     }
@@ -393,6 +435,19 @@ namespace SkyrimPoE::Runtime
     bool BuffRuntime::AllowsTestUnready() noexcept
     {
         return g_testAllowUnready.load(std::memory_order_acquire) && SaveLoad::IsTestSessionOpen();
+    }
+
+    void BuffRuntime::SetTickProbeForTest(bool enabled) noexcept
+    {
+        g_tickProbeForTest.reset();
+        if (enabled && SaveLoad::IsTestSessionOpen()) {
+            g_tickProbeForTest.emplace();
+        }
+    }
+
+    BuffRuntime::TickProbeForTest BuffRuntime::GetTickProbeForTest() noexcept
+    {
+        return g_tickProbeForTest.value_or(TickProbeForTest{});
     }
 
     std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> BuffRuntime::GetBuffViews()
