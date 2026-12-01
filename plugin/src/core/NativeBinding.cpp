@@ -18,7 +18,106 @@ namespace SkyrimPoE::Core
 
     bool IsNativeBindingId(std::string_view gemId) noexcept
     {
-        return IsNativeSpellId(gemId);
+        return IsNativeSpellId(gemId) || IsNativeAttackId(gemId);
+    }
+
+    bool IsNativeAttackId(std::string_view gemId) noexcept
+    {
+        return ParseAttackBindingId(gemId).has_value();
+    }
+
+    std::optional<NativeAttackKind> ParseAttackBindingId(std::string_view bindingId) noexcept
+    {
+        for (const auto kind : { NativeAttackKind::MeleeStrike, NativeAttackKind::MeleeSlam }) {
+            if (bindingId == FormatAttackBindingId(kind)) {
+                return kind;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::string_view FormatAttackBindingId(NativeAttackKind kind) noexcept
+    {
+        switch (kind) {
+        case NativeAttackKind::MeleeStrike: return "attack:MeleeStrike";
+        case NativeAttackKind::MeleeSlam: return "attack:MeleeSlam";
+        }
+        return {};
+    }
+
+    std::unordered_set<std::string> InferNativeAttackSkillTypes(NativeAttackKind kind)
+    {
+        switch (kind) {
+        case NativeAttackKind::MeleeStrike: return { "Attack", "Melee", "MeleeSingleTarget" };
+        case NativeAttackKind::MeleeSlam: return { "Attack", "Melee", "Slam", "Area" };
+        }
+        return {};
+    }
+
+    NativeAttackAugmentStats ComputeNativeAttackAugment(
+        const SkillSlot& slot, const DataPack& pack, std::uint32_t generation, const GemReadyCheck& readyOverride)
+    {
+        NativeAttackAugmentStats out;
+        const auto kind = ParseAttackBindingId(slot.gem.gemId);
+        if (!slot.occupied || !kind || generation != 1) {
+            return out;
+        }
+        const auto baseTypes = InferNativeAttackSkillTypes(*kind);
+        std::unordered_set<std::string> extraTypes;
+        std::unordered_set<std::string> seenFamilies;
+
+        for (std::size_t i = 0; i < slot.gem.socketedGems.size(); ++i) {
+            const auto& child = slot.gem.socketedGems[i];
+            auto& row = out.supportRows.emplace_back(NativeSupportEvalRow{ i, child.gemId });
+            const auto* def = pack.FindGem(child.gemId, generation);
+            if (!def || !def->isSupport) {
+                row.reason = "알 수 없는 보조 젬";
+                continue;
+            }
+            const auto use = GemForms::ClassifyUseWithReady(generation, child.gemId,
+                [&](std::string_view id, bool ready) { return readyOverride ? readyOverride(id) : ready; });
+            if (!use.socket) {
+                row.reason = GemForms::UseReasonText(use.reason);
+                continue;
+            }
+            const auto levelIt = def->levels.find(child.level);
+            if (levelIt == def->levels.end()) {
+                row.reason = "레벨 데이터 없음";
+                continue;
+            }
+            const auto* level = &levelIt->second;
+            if (!pack.CanSupportApplyToTypes(def->id, baseTypes, &extraTypes, generation)) {
+                row.reason = "이 공격과 호환되지 않는 보조 젬";
+                continue;
+            }
+            const auto& family = def->gemFamily.empty() ? def->id : def->gemFamily;
+            if (!seenFamilies.insert(family).second) {
+                row.reason = "같은 계열 보조 중복";
+                continue;
+            }
+
+            row.applied = true;
+            extraTypes.insert(def->addSkillTypes.begin(), def->addSkillTypes.end());
+            out.physicalDamageMult *= 1.0 + level->GetStat("support_brutality_physical_damage_+%_final") / 100.0;
+            out.physicalDamageMult *= 1.0 + level->GetStat("support_melee_physical_damage_+%_final") / 100.0;
+            out.attackSpeedMult *= 1.0 + level->GetStat("support_melee_physical_damage_attack_speed_+%_final") / 100.0;
+            if (level->costMultiplier > 0.0 && std::isfinite(level->costMultiplier)) {
+                out.costMult *= level->costMultiplier;
+            }
+            out.dealNoElemental |= level->GetStat("deal_no_elemental_damage") != 0.0;
+            out.dealNoChaos |= level->GetStat("base_deal_no_chaos_damage") != 0.0;
+
+            if (*kind == NativeAttackKind::MeleeSlam) {
+                out.aftershockChancePct += level->GetStat("slam_aftershock_chance_%");
+                if (const double intervalMs = level->GetStat("ancestral_slam_interval_duration"); intervalMs > 0.0) {
+                    out.ancestralBoostIntervalSec = intervalMs / 1000.0;
+                    // PoB 0.23.1 Modules/CalcSetup.lua:731-732: Slam 조상 강화.
+                    out.ancestralBoostDamageMult = 1.3;
+                    out.ancestralBoostAreaIncPct = 25.0;
+                }
+            }
+        }
+        return out;
     }
 
     std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId)

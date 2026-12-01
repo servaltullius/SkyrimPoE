@@ -1,0 +1,1243 @@
+{
+  "herald": [
+    {
+      "id": "herald-ice-1",
+      "input": {
+        "herald": "ice",
+        "level": 1
+      },
+      "expected": {
+        "radius": 16,
+        "attackDamageMultiplier": 0.7,
+        "physicalConversionPct": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11883,
+            "endLine": 11883
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11870,
+            "endLine": 11873
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ice-5",
+      "input": {
+        "herald": "ice",
+        "level": 5
+      },
+      "expected": {
+        "radius": 16,
+        "attackDamageMultiplier": 1.02,
+        "physicalConversionPct": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11887,
+            "endLine": 11887
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11870,
+            "endLine": 11873
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ice-10",
+      "input": {
+        "herald": "ice",
+        "level": 10
+      },
+      "expected": {
+        "radius": 16,
+        "attackDamageMultiplier": 1.44,
+        "physicalConversionPct": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11892,
+            "endLine": 11892
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11870,
+            "endLine": 11873
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ice-20",
+      "input": {
+        "herald": "ice",
+        "level": 20
+      },
+      "expected": {
+        "radius": 16,
+        "attackDamageMultiplier": 2.86,
+        "physicalConversionPct": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11902,
+            "endLine": 11902
+          },
+          {
+            "file": "Data/Skills/act_int.lua",
+            "line": 11870,
+            "endLine": 11873
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ash-1",
+      "input": {
+        "herald": "ash",
+        "level": 1
+      },
+      "expected": {
+        "radius": 12,
+        "overkillThresholdPct": 20,
+        "overkillDamagePerMinutePct": 1000,
+        "overkillDamagePerSecondPct": 16.666666666666668,
+        "baseIgniteDamagePerSecondRatio": 0.16666666666666669,
+        "durationSec": 3.0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7413,
+            "endLine": 7413
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7403,
+            "endLine": 7406
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7347,
+            "endLine": 7349
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/herald_of_ash.lua",
+            "line": 78,
+            "endLine": 116
+          },
+          {
+            "file": "Modules/StatDescriber.lua",
+            "line": 153,
+            "endLine": 155
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7408,
+            "endLine": 7408
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ash-5",
+      "input": {
+        "herald": "ash",
+        "level": 5
+      },
+      "expected": {
+        "radius": 12,
+        "overkillThresholdPct": 20,
+        "overkillDamagePerMinutePct": 1080,
+        "overkillDamagePerSecondPct": 18.0,
+        "baseIgniteDamagePerSecondRatio": 0.18,
+        "durationSec": 3.0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7417,
+            "endLine": 7417
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7403,
+            "endLine": 7406
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7347,
+            "endLine": 7349
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/herald_of_ash.lua",
+            "line": 78,
+            "endLine": 116
+          },
+          {
+            "file": "Modules/StatDescriber.lua",
+            "line": 153,
+            "endLine": 155
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7408,
+            "endLine": 7408
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ash-10",
+      "input": {
+        "herald": "ash",
+        "level": 10
+      },
+      "expected": {
+        "radius": 12,
+        "overkillThresholdPct": 20,
+        "overkillDamagePerMinutePct": 1180,
+        "overkillDamagePerSecondPct": 19.666666666666668,
+        "baseIgniteDamagePerSecondRatio": 0.19666666666666668,
+        "durationSec": 3.0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7422,
+            "endLine": 7422
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7403,
+            "endLine": 7406
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7347,
+            "endLine": 7349
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/herald_of_ash.lua",
+            "line": 78,
+            "endLine": 116
+          },
+          {
+            "file": "Modules/StatDescriber.lua",
+            "line": 153,
+            "endLine": 155
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7408,
+            "endLine": 7408
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-ash-20",
+      "input": {
+        "herald": "ash",
+        "level": 20
+      },
+      "expected": {
+        "radius": 12,
+        "overkillThresholdPct": 20,
+        "overkillDamagePerMinutePct": 1380,
+        "overkillDamagePerSecondPct": 23.0,
+        "baseIgniteDamagePerSecondRatio": 0.23,
+        "durationSec": 3.0
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7432,
+            "endLine": 7432
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7403,
+            "endLine": 7406
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7347,
+            "endLine": 7349
+          },
+          {
+            "file": "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/herald_of_ash.lua",
+            "line": 78,
+            "endLine": 116
+          },
+          {
+            "file": "Modules/StatDescriber.lua",
+            "line": 153,
+            "endLine": 155
+          },
+          {
+            "file": "Data/Skills/act_str.lua",
+            "line": 7408,
+            "endLine": 7408
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-thunder-1",
+      "input": {
+        "herald": "thunder",
+        "level": 1
+      },
+      "expected": {
+        "radius": 10,
+        "attackDamageMultiplier": 0.3,
+        "physicalConversionPct": 100,
+        "maxHits": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3656,
+            "endLine": 3656
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3644,
+            "endLine": 3647
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3649,
+            "endLine": 3649
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-thunder-5",
+      "input": {
+        "herald": "thunder",
+        "level": 5
+      },
+      "expected": {
+        "radius": 10,
+        "attackDamageMultiplier": 0.44,
+        "physicalConversionPct": 100,
+        "maxHits": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3660,
+            "endLine": 3660
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3644,
+            "endLine": 3647
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3649,
+            "endLine": 3649
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-thunder-10",
+      "input": {
+        "herald": "thunder",
+        "level": 10
+      },
+      "expected": {
+        "radius": 10,
+        "attackDamageMultiplier": 0.62,
+        "physicalConversionPct": 100,
+        "maxHits": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3665,
+            "endLine": 3665
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3644,
+            "endLine": 3647
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3649,
+            "endLine": 3649
+          }
+        ]
+      }
+    },
+    {
+      "id": "herald-thunder-20",
+      "input": {
+        "herald": "thunder",
+        "level": 20
+      },
+      "expected": {
+        "radius": 10,
+        "attackDamageMultiplier": 1.22,
+        "physicalConversionPct": 100,
+        "maxHits": 3
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3675,
+            "endLine": 3675
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3644,
+            "endLine": 3647
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3649,
+            "endLine": 3649
+          }
+        ]
+      }
+    }
+  ],
+  "meleeSupport": [
+    {
+      "id": "melee-sup.Brutality1",
+      "input": {
+        "gemId": "sup.Brutality1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.2,
+        "physicalDamageMult": 1.25,
+        "dealNoElemental": true,
+        "dealNoChaos": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1229,
+            "endLine": 1229
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1232,
+            "endLine": 1253
+          }
+        ]
+      }
+    },
+    {
+      "id": "melee-sup.HeavySwing",
+      "input": {
+        "gemId": "sup.HeavySwing",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "physicalDamageMult": 1.35,
+        "attackSpeedMult": 0.9
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 4197,
+            "endLine": 4197
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 4200,
+            "endLine": 4224
+          }
+        ]
+      }
+    },
+    {
+      "id": "melee-sup.Aftershock1",
+      "input": {
+        "gemId": "sup.Aftershock1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "aftershockChancePct": 25
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 19,
+            "endLine": 19
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 22,
+            "endLine": 36
+          }
+        ]
+      }
+    },
+    {
+      "id": "melee-sup.FistOfWar1",
+      "input": {
+        "gemId": "sup.FistOfWar1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.5,
+        "ancestralBoostIntervalSec": 6.0,
+        "ancestralBoostMaxCount": 1,
+        "ancestralBoostDamageMorePct": 30,
+        "ancestralBoostAreaIncPct": 25,
+        "ancestralBoostAdditionalStrikeTargets": 2,
+        "ancestralBoostDamageMult": 1.3
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3750,
+            "endLine": 3750
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3753,
+            "endLine": 3768
+          },
+          {
+            "file": "Modules/CalcSetup.lua",
+            "line": 731,
+            "endLine": 731
+          },
+          {
+            "file": "Modules/CalcSetup.lua",
+            "line": 732,
+            "endLine": 732
+          },
+          {
+            "file": "Modules/CalcSetup.lua",
+            "line": 733,
+            "endLine": 733
+          }
+        ]
+      }
+    },
+    {
+      "id": "melee-sup.DeadlyHerald",
+      "input": {
+        "gemId": "sup.DeadlyHerald",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "damageMultiplier": 1.3,
+        "spiritAddition": 20
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 1698,
+            "endLine": 1698
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 1701,
+            "endLine": 1720
+          }
+        ]
+      }
+    }
+  ],
+  "nativeAttackCompat": [
+    {
+      "id": "attack:MeleeStrike-sup.Brutality1",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.Brutality1"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1219,
+            "endLine": 1229
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeStrike-sup.HeavySwing",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.HeavySwing"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 4187,
+            "endLine": 4197
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeStrike-sup.Aftershock1",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.Aftershock1"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 8,
+            "endLine": 19
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeStrike-sup.FistOfWar1",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.FistOfWar1"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3739,
+            "endLine": 3750
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeStrike-sup.DeadlyHerald",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.DeadlyHerald"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 1688,
+            "endLine": 1698
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeStrike-sup.Fork",
+      "input": {
+        "bindingId": "attack:MeleeStrike",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "MeleeSingleTarget"
+        ],
+        "gemId": "sup.Fork"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 366,
+            "endLine": 366
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2245,
+            "endLine": 2255
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.Brutality1",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.Brutality1"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1219,
+            "endLine": 1229
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.HeavySwing",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.HeavySwing"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 4187,
+            "endLine": 4197
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.Aftershock1",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.Aftershock1"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 8,
+            "endLine": 19
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.FistOfWar1",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.FistOfWar1"
+      },
+      "expected": {
+        "compatible": true
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3739,
+            "endLine": 3750
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.DeadlyHerald",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.DeadlyHerald"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 1688,
+            "endLine": 1698
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    },
+    {
+      "id": "attack:MeleeSlam-sup.Fork",
+      "input": {
+        "bindingId": "attack:MeleeSlam",
+        "skillTypes": [
+          "Attack",
+          "Melee",
+          "Slam",
+          "Area"
+        ],
+        "gemId": "sup.Fork"
+      },
+      "expected": {
+        "compatible": false
+      },
+      "tolerance": 0,
+      "provenance": {
+        "grade": "pob",
+        "decisions": [
+          321
+        ],
+        "references": [
+          {
+            "file": "Data/Global.lua",
+            "line": 346,
+            "endLine": 346
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 365,
+            "endLine": 365
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 438,
+            "endLine": 438
+          },
+          {
+            "file": "Data/Global.lua",
+            "line": 353,
+            "endLine": 353
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2245,
+            "endLine": 2255
+          },
+          {
+            "file": "Modules/CalcTools.lua",
+            "line": 61,
+            "endLine": 110
+          }
+        ]
+      }
+    }
+  ]
+}

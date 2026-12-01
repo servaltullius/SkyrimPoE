@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +18,11 @@ namespace SkyrimPoE::Core
     // 방향 C (결정 296): 스카이림 원본 주문·전투 행동을 9칸 스킬 슬롯에 직접 바인딩한다.
     // 저장 키는 기존 SkillSlot::gem.gemId(CORE v4 문자열)에 "spell:<Plugin>|<6Hex>" 형식으로 기록한다.
     inline constexpr std::string_view kNativeSpellPrefix = "spell:";
+    inline constexpr std::string_view kNativeAttackPrefix = "attack:";
+    enum class NativeAttackKind : std::uint8_t { MeleeStrike, MeleeSlam };
+
+    // 기본값은 생성 표의 준비 상태를 사용한다.
+    using GemReadyCheck = std::function<bool(std::string_view)>;
 
     struct ParsedSpellKey
     {
@@ -68,6 +74,20 @@ namespace SkyrimPoE::Core
         std::string reason;
     };
 
+    struct NativeAttackAugmentStats
+    {
+        double physicalDamageMult = 1.0;
+        double attackSpeedMult = 1.0;
+        double costMult = 1.0;
+        bool dealNoElemental = false;
+        bool dealNoChaos = false;
+        double aftershockChancePct = 0.0;
+        double ancestralBoostIntervalSec = 0.0;
+        double ancestralBoostDamageMult = 1.0;
+        double ancestralBoostAreaIncPct = 0.0;
+        std::vector<NativeSupportEvalRow> supportRows;
+    };
+
     struct NativeSpellAugmentStats
     {
         bool valid = false;
@@ -106,7 +126,14 @@ namespace SkyrimPoE::Core
     };
 
     [[nodiscard]] bool IsNativeSpellId(std::string_view gemId) noexcept;
+    [[nodiscard]] bool IsNativeAttackId(std::string_view gemId) noexcept;
     [[nodiscard]] bool IsNativeBindingId(std::string_view gemId) noexcept;
+    [[nodiscard]] std::optional<NativeAttackKind> ParseAttackBindingId(std::string_view bindingId) noexcept;
+    [[nodiscard]] std::string_view FormatAttackBindingId(NativeAttackKind kind) noexcept;
+    [[nodiscard]] std::unordered_set<std::string> InferNativeAttackSkillTypes(NativeAttackKind kind);
+    [[nodiscard]] NativeAttackAugmentStats ComputeNativeAttackAugment(
+        const SkillSlot& slot, const DataPack& pack, std::uint32_t generation = 1,
+        const GemReadyCheck& readyOverride = {});
     [[nodiscard]] std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId);
     [[nodiscard]] std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId);
 
