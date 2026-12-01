@@ -4,7 +4,9 @@
 #include "core/Gen1DropForms.h"
 #include "runtime/UncutFormTables.generated.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <vector>
 
 using namespace SkyrimPoE::Core;
 
@@ -88,6 +90,25 @@ POE_TEST("P5 drop forms preserve retained currency floor priority and reject mis
     POE_CHECK(!ResolveGen1DropForm(Gen1CurrencyDrop{ "currency.Fixture" }, unlisted, nullptr, 0));
     POE_CHECK(!resolve("currency.Unknown"));
     POE_CHECK(!IsGen1CurrencyLocalFormId(0));
+}
+
+POE_TEST("P5 every generation-1 pack currency resolves to its own ledger form")
+{
+    // 팩 화폐 ID 집합과 생성 표가 같다는 것은 tools/esp/test_gen_currency_tables.py가 본다.
+    const auto& pack = DropPack();
+    std::vector<std::uint32_t> seen;
+    for (const auto& entry : CurrencyForms::kForms) {
+        POE_CHECK(pack.FindCurrency(entry.contentId));
+        const auto form = ResolveGen1DropForm(Gen1CurrencyDrop{ std::string(entry.contentId) }, pack, nullptr, 0);
+        POE_CHECK(form && form->kind == Gen1DropFormKind::Currency);
+        POE_CHECK(form && form->localFormId == entry.localFormId);
+        POE_CHECK(std::ranges::find(seen, entry.localFormId) == seen.end());
+        seen.push_back(entry.localFormId);
+    }
+    POE_CHECK(seen.size() == 24);
+    for (const std::uint32_t retired : { 0x000822u, 0x000827u, 0x00082Au }) {
+        POE_CHECK(!IsGen1CurrencyLocalFormId(retired));
+    }
 }
 
 POE_TEST("P5 new currency floor priorities apply independently of form availability")

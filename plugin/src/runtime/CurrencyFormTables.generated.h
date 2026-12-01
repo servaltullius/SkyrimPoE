@@ -13,15 +13,30 @@ namespace SkyrimPoE::Core::CurrencyForms
         std::uint32_t localFormId;
     };
 
-    inline constexpr std::array<CurrencyForm, 9> kForms = {{
+    inline constexpr std::array<CurrencyForm, 24> kForms = {{
         { "currency.Alchemy", 0x000824 },
+        { "currency.Annulment", 0x00091C },
         { "currency.Augmentation", 0x000821 },
+        { "currency.Augmentation2", 0x000914 },
+        { "currency.Augmentation3", 0x000915 },
+        { "currency.Chance", 0x00091D },
         { "currency.Chaos", 0x000825 },
+        { "currency.Chaos2", 0x000918 },
+        { "currency.Chaos3", 0x000919 },
         { "currency.Divine", 0x000828 },
         { "currency.Exalted", 0x000826 },
+        { "currency.Exalted2", 0x00091A },
+        { "currency.Exalted3", 0x00091B },
+        { "currency.GreaterJeweller", 0x00091F },
+        { "currency.LesserJeweller", 0x00091E },
+        { "currency.PerfectJeweller", 0x000920 },
         { "currency.Regal", 0x000823 },
+        { "currency.Regal2", 0x000916 },
+        { "currency.Regal3", 0x000917 },
         { "currency.Regret", 0x000829 },
         { "currency.Transmutation", 0x000820 },
+        { "currency.Transmutation2", 0x000912 },
+        { "currency.Transmutation3", 0x000913 },
         { "currency.Wisdom", 0x00081F },
     }};
 }

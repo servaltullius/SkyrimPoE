@@ -1611,7 +1611,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "변화의 오브"
+        "value": "(구판) 변화의 오브"
       },
       {
         "field_path": "Model.File",
@@ -1721,7 +1721,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "정제의 오브"
+        "value": "(구판) 정제의 오브"
       },
       {
         "field_path": "Model.File",
@@ -1787,7 +1787,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "쥬얼러 오브"
+        "value": "(구판) 쥬얼러 오브"
       },
       {
         "field_path": "Model.File",
@@ -6991,6 +6991,336 @@
         "field_path": "Flags",
         "op": "Add",
         "value": "NoControllerVibration"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Transmutation2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 진화의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPetty01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "50"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Transmutation3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 진화의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPetty01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "100"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Augmentation2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 확장의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemLesser01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "70"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Augmentation3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 확장의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemLesser01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "140"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Regal2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 제왕의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "300"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Regal3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 제왕의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Garnet.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "600"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Chaos2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 카오스 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemCommon01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "400"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Chaos3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 카오스 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemCommon01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "800"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Exalted2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 엑잘티드 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemGrand01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "2000"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Exalted3",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 엑잘티드 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemGrand01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "4000"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Annulment",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "소멸의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "400"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_Chance",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "기회의 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Sapphire.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "60"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_LesserJeweller",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "하위 쥬얼러 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "60"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_GreaterJeweller",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "상위 쥬얼러 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "200"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Orb_PerfectJeweller",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "완벽한 쥬얼러 오브"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "600"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.0"
       }
     ]
   }
