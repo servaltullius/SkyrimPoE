@@ -23,6 +23,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
+#include "runtime/UncutFormTables.generated.h"
 #include "runtime/UncutGemRuntime.h"
 #include "runtime/UniqueIdUtil.h"
 #include "runtime/WorldDropTracker.h"
@@ -32,6 +33,7 @@
 #include "core/DamageConversion.h"
 #include "core/ContentCheck.h"
 #include "core/GemTransaction.h"
+#include "core/Gen1DropForms.h"
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
@@ -839,12 +841,13 @@ namespace SkyrimPoE::Runtime
         };
         PreserveTestState g_preserve;
 
-        // 세대 1 게이트 앞부분(-Only gen1gate, C5·결정 244·248·249·259) 및 세대 0 양성 대조.
+        // 세대 1 게이트 앞부분(-Only gen1gate, C5·결정 248·249·259) 및 세대 0 양성 대조.
+        // P5-2(결정 370·372·373) 뒤로 세대 1은 처치 드롭과 장비 수치가 켜져, G1·G2·G4는 막힘 대신 세대 1 동작을 본다.
         enum class Gen1GateCheck : std::size_t {
             LoadAndConfig, KillDropGate, DirectTributeGate, NaturalPromoAndEs, EquipmentSnapshots, StaleUi, SaveOutReload
         };
         constexpr std::array kGen1GateGen1Checks{
-            "GG0_LoadAndConfig", "GG1_KillDropGate", "GG2_DirectTributeAndBagDropGate",
+            "GG0_LoadAndConfig", "GG1_KillDropGen1Table", "GG2_DirectDropGen1FormsNoTribute",
             "GG3_NaturalPromotionGateAndForceEs", "GG4_EquipmentFourSnapshots",
             "GG5_StaleUiBuildMismatch", "GG6_SaveOutAndReload"
         };
@@ -915,6 +918,9 @@ namespace SkyrimPoE::Runtime
             // G6 저장·재로드 비교 기준
             std::map<RE::FormID, std::int32_t> bagBeforeSave;
             std::vector<std::string> strtBeforeSave;
+            Core::EquippedSlotInput mainBeforeSave{};
+            Core::EquippedSlotInput offBeforeSave{};
+            double attackBlockBeforeSave = 0.0;
         };
         Gen1GateTestState g_gen1Gate;
 
@@ -10300,25 +10306,82 @@ namespace SkyrimPoE::Runtime
             g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
         }
 
-        bool IsZeroEquipmentSlotContribution(const Core::EquippedSlotInput& slot) noexcept
+        // P5-2(결정 372·377): 추적 레코드가 없는 세대 1 장비는 유배자 레벨 곡선의 기본 수치만 받고 요구치는 없다.
+        bool HasUntrackedGen1Requirements(const Core::EquippedSlotInput& slot) noexcept
         {
-            const auto& s = slot.stats;
-            const auto nearZero = [](double v) noexcept { return std::abs(v) < 1e-9; };
-            return slot.reqLevel == 0 && slot.reqStr == 0 && slot.reqDex == 0 && slot.reqInt == 0 &&
-                nearZero(slot.baseArmour) && nearZero(slot.baseEvasion) && nearZero(slot.baseEnergyShield) &&
-                nearZero(slot.baseBlockChance) && nearZero(slot.baseWeaponPhysMin) && nearZero(slot.baseWeaponPhysMax) &&
-                nearZero(slot.baseWeaponCritChancePct) && nearZero(slot.baseWeaponAttackRate) &&
-                nearZero(s.localFlatPhysMin) && nearZero(s.localFlatPhysMax) && nearZero(s.localIncPhysPct) &&
-                nearZero(s.localFlatFireMin) && nearZero(s.localFlatFireMax) &&
-                nearZero(s.localFlatColdMin) && nearZero(s.localFlatColdMax) &&
-                nearZero(s.localFlatLightningMin) && nearZero(s.localFlatLightningMax) &&
-                nearZero(s.localFlatChaosMin) && nearZero(s.localFlatChaosMax) &&
-                nearZero(s.localIncAttackSpeedPct) && nearZero(s.localIncCritChancePct) &&
-                nearZero(s.localFlatArmour) && nearZero(s.localIncArmourPct) &&
-                nearZero(s.localFlatEvasion) && nearZero(s.localIncEvasionPct) &&
-                nearZero(s.localFlatEnergyShield) && nearZero(s.localIncEnergyShieldPct) &&
-                nearZero(s.localIncBlockPct) && nearZero(s.flatLife) && nearZero(s.flatMana) &&
-                nearZero(s.incAttackSpeedPct) && nearZero(s.attackBlockChance) && nearZero(s.spellBlockChance);
+            return slot.reqLevel != 0 || slot.reqStr != 0 || slot.reqDex != 0 || slot.reqInt != 0;
+        }
+
+        bool HasUntrackedGen1WeaponCurve(const Core::EquippedSlotInput& slot) noexcept
+        {
+            return !HasUntrackedGen1Requirements(slot) && slot.rarity == Core::ItemRarity::Normal &&
+                slot.baseWeaponPhysMin > 0.0 && slot.baseWeaponPhysMax >= slot.baseWeaponPhysMin &&
+                slot.baseWeaponAttackRate > 0.0;
+        }
+
+        bool HasUntrackedGen1DefenceCurve(const Core::EquippedSlotInput& slot) noexcept
+        {
+            return !HasUntrackedGen1Requirements(slot) && slot.rarity == Core::ItemRarity::Normal &&
+                slot.baseArmour + slot.baseEvasion + slot.baseEnergyShield > 0.0;
+        }
+
+        // P5-2(결정 360·373): 세대 1 처치 드롭으로 나올 수 있는 우리 폼과, 나오면 안 되는 우리 폼(전체 FormID).
+        struct Gen1DropFormSets
+        {
+            std::set<RE::FormID> allowed;
+            std::set<RE::FormID> forbidden;
+        };
+
+        Gen1DropFormSets BuildGen1DropFormSets()
+        {
+            Gen1DropFormSets sets;
+            const auto add = [](std::set<RE::FormID>& to, RE::FormID localId) {
+                if (auto* form = FormIds::Lookup<RE::TESObjectMISC>(localId)) {
+                    to.insert(form->GetFormID());
+                }
+            };
+            for (std::size_t off = 0; off < FormIds::kSealedTokenCount; ++off) {
+                add(sets.allowed, FormIds::kSealedTokenBase + static_cast<RE::FormID>(off));
+            }
+            add(sets.allowed, FormIds::kUniqueSealedToken);
+            for (const auto& entry : Core::CurrencyForms::kForms) {
+                add(sets.allowed, entry.localFormId);
+            }
+            for (const auto& entry : Core::UncutForms::kForms) {
+                add(sets.allowed, entry.localFormId);
+            }
+            for (const auto& entry : Core::GemForms::kPhysicalForms) {
+                add(sets.forbidden, entry.localFormId);
+            }
+            for (const auto localId : FormIds::kCurrencyOrbForms) {
+                if (!Core::IsGen1CurrencyLocalFormId(localId)) {
+                    add(sets.forbidden, localId);
+                }
+            }
+            add(sets.forbidden, FormIds::kAscendancy4Tribute);
+            for (const auto localId : FormIds::kMapItemForms) add(sets.forbidden, localId);
+            for (const auto localId : FormIds::kCharmForms) add(sets.forbidden, localId);
+            for (const auto localId : FormIds::kJewelBaseForms) add(sets.forbidden, localId);
+            for (const auto localId : FormIds::kBeltBaseForms) add(sets.forbidden, localId);
+            for (std::size_t off = 0; off < FormIds::kBeltTokenCount; ++off) {
+                add(sets.forbidden, FormIds::kBeltTokenBase + static_cast<RE::FormID>(off));
+            }
+            return sets;
+        }
+
+        std::map<RE::FormID, std::int32_t> CountFormsIn(RE::TESObjectREFR* ref, const std::set<RE::FormID>& forms)
+        {
+            std::map<RE::FormID, std::int32_t> counts;
+            if (!ref) {
+                return counts;
+            }
+            for (const auto& [item, count] : ref->GetInventoryCounts(
+                     [&](RE::TESBoundObject& object) { return forms.contains(object.GetFormID()); })) {
+                if (item && count > 0) {
+                    counts[item->GetFormID()] += count;
+                }
+            }
+            return counts;
         }
 
         void UnequipPlayerHandsForGate(RE::PlayerCharacter* player, RE::ActorEquipManager* equipMgr)
@@ -10541,28 +10604,15 @@ namespace SkyrimPoE::Runtime
                 const auto phys = dropAfter.physicalCreations - g_gen1Gate.dropBefore.physicalCreations;
 
                 if (g_gen1Gate.packageGeneration == 1) {
-                    std::set<RE::FormID> ourForms;
-                    for (const auto& entry : Core::GemForms::kPhysicalForms) {
-                        if (auto* f = FormIds::Lookup<RE::TESObjectMISC>(entry.localFormId)) {
-                            ourForms.insert(f->GetFormID());
-                        }
-                    }
-                    for (const auto localId : FormIds::kCurrencyOrbForms) {
-                        if (auto* f = FormIds::Lookup<RE::TESObjectMISC>(localId)) {
-                            ourForms.insert(f->GetFormID());
-                        }
-                    }
-                    if (auto* f = FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute)) {
-                        ourForms.insert(f->GetFormID());
-                    }
-                    std::int32_t corpseOurItems = 0;
+                    // P5-2(결정 360·370·373): 세대 1은 처치 드롭이 열려 세대 1 표로 굴린다. 공물·지도·완성 젬·호신부·주얼·벨트와
+                    // 폐기 화폐는 여전히 나오지 않는다. 드롭 개수는 확률이라 처치 3회에서는 세지 않고 G2의 가방 직접 지급으로 본다.
+                    const auto formSets = BuildGen1DropFormSets();
+                    std::int32_t corpseAllowed = 0;
+                    std::int32_t corpseForbidden = 0;
                     for (const auto& handle : g_gen1Gate.killCorpses) {
                         if (const auto corpse = handle.get()) {
-                            const auto inv = corpse->GetInventoryCounts(
-                                [&](RE::TESBoundObject& item) { return ourForms.contains(item.GetFormID()); });
-                            for (const auto& [_, cnt] : inv) {
-                                corpseOurItems += cnt;
-                            }
+                            corpseAllowed += SumCounts(CountFormsIn(corpse.get(), formSets.allowed));
+                            corpseForbidden += SumCounts(CountFormsIn(corpse.get(), formSets.forbidden));
                         }
                     }
                     const auto activeNow = WorldDropTracker::ActiveCount();
@@ -10570,16 +10620,16 @@ namespace SkyrimPoE::Runtime
                     const auto stNow = SaveLoad::GetStateCopy();
                     const bool g1Ok = g_gen1Gate.kills >= kTargetKills &&
                         g_gen1Gate.xpIncreasedKills == g_gen1Gate.kills &&
-                        calls == g_gen1Gate.kills && gateRej == g_gen1Gate.kills &&
-                        rolls == 0 && phys == 0 && corpseOurItems == 0 &&
-                        activeNow == g_gen1Gate.activeDropsBefore &&
+                        calls == g_gen1Gate.kills && gateRej == 0 && rolls == g_gen1Gate.kills &&
+                        corpseForbidden == 0 &&
                         bagNow == g_gen1Gate.bagBeforeKills &&
                         stNow.atlas.firstTributeGiven == g_gen1Gate.firstTributeBeforeKills;
                     CheckGen1Gate(static_cast<std::size_t>(Gen1GateCheck::KillDropGate), g1Ok, std::format(
-                        "kills={}, xpIncreasedKills={}, totalXp=+{}, calls={}, gateRej={}, rolls={}, phys={}, "
-                        "corpseOurItems={}, activeDrops={}->{}, bagSame={}, firstTribute={}->{}.",
+                        "kills={}, xpIncreasedKills={}, totalXp=+{}, calls={}, gateRej={}(기대 0), rolls={}(기대 처치 수), "
+                        "phys={}, corpseAllowed={}, corpseForbidden={}(기대 0), activeDrops={}->{}, bagSame={}, "
+                        "firstTribute={}->{}.",
                         g_gen1Gate.kills, g_gen1Gate.xpIncreasedKills, g_gen1Gate.totalXpGained,
-                        calls, gateRej, rolls, phys, corpseOurItems,
+                        calls, gateRej, rolls, phys, corpseAllowed, corpseForbidden,
                         g_gen1Gate.activeDropsBefore, activeNow, bagNow == g_gen1Gate.bagBeforeKills,
                         g_gen1Gate.firstTributeBeforeKills, stNow.atlas.firstTributeGiven));
 
@@ -10587,33 +10637,69 @@ namespace SkyrimPoE::Runtime
                     DisposePendingDeleteMobsNow(g_gen1Gate.killCorpses);
                     DisposePendingDeleteMobsNow(g_gen1Gate.killLoop.pendingDeleteMobs);
 
-                    // G2: 공물 자격·가방 직접 지급 경로 직접 호출 검증.
+                    // G2: 희귀 몬스터 처치를 가방 직접 지급으로 여러 번 불러, 세대 1 표의 물건만 생기고 공물은 생기지 않는지 본다.
+                    // 희귀 배수에서 한 번 부를 때 아무것도 안 나올 확률은 약 2.5%라 5회면 사실상 0이다.
+                    constexpr std::uint32_t kDirectCalls = 5;
                     const auto d2Before = WorldDropTracker::GetGateStatsForTest();
-                    const auto bag2Before = CaptureAllGemAndCurrencyCounts(player);
+                    const auto allowedBefore = CountFormsIn(player, formSets.allowed);
+                    const auto forbiddenBefore = CountFormsIn(player, formSets.forbidden);
                     const auto tribute2Before = MapDeviceRuntime::CountPlayerTributes(player);
                     const bool firstTribute2Before = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
-                    const bool directRet = WorldDropTracker::OnKillAwarded(
-                        RE::ActorHandle{}, 50, true, false, Core::MonsterRarity::Rare,
-                        6, 0.0, 0.0, /*guaranteeFirstTribute=*/true, /*deliverToPlayer=*/true);
+                    std::uint32_t trueReturns = 0;
+                    for (std::uint32_t i = 0; i < kDirectCalls; ++i) {
+                        if (WorldDropTracker::OnKillAwarded(
+                                RE::ActorHandle{}, 50, true, false, Core::MonsterRarity::Rare,
+                                6, 0.0, 0.0, /*guaranteeFirstTribute=*/true, /*deliverToPlayer=*/true)) {
+                            ++trueReturns;
+                        }
+                    }
                     const auto d2After = WorldDropTracker::GetGateStatsForTest();
-                    const auto bag2After = CaptureAllGemAndCurrencyCounts(player);
+                    const auto allowedAfter = CountFormsIn(player, formSets.allowed);
+                    const auto forbiddenAfter = CountFormsIn(player, formSets.forbidden);
                     const auto tribute2After = MapDeviceRuntime::CountPlayerTributes(player);
                     const bool firstTribute2After = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
-                    const bool g2Ok = !directRet &&
-                        (d2After.onKillAwardedCalls - d2Before.onKillAwardedCalls) == 1 &&
-                        (d2After.gen1GateRejections - d2Before.gen1GateRejections) == 1 &&
-                        (d2After.rollEntries - d2Before.rollEntries) == 0 &&
-                        (d2After.physicalCreations - d2Before.physicalCreations) == 0 &&
-                        bag2After == bag2Before && tribute2After == tribute2Before &&
+                    std::int32_t addedAllowed = 0;
+                    bool anyAllowedDecreased = false;
+                    std::map<RE::FormID, std::int32_t> added;
+                    for (const auto& [form, after] : allowedAfter) {
+                        const auto it = allowedBefore.find(form);
+                        const auto delta = after - (it == allowedBefore.end() ? 0 : it->second);
+                        if (delta > 0) {
+                            added[form] = delta;
+                            addedAllowed += delta;
+                        }
+                    }
+                    for (const auto& [form, beforeCount] : allowedBefore) {
+                        const auto it = allowedAfter.find(form);
+                        if ((it == allowedAfter.end() ? 0 : it->second) < beforeCount) {
+                            anyAllowedDecreased = true;
+                        }
+                    }
+                    const auto physDelta = d2After.physicalCreations - d2Before.physicalCreations;
+                    const bool g2Ok = trueReturns == 0 &&
+                        (d2After.onKillAwardedCalls - d2Before.onKillAwardedCalls) == kDirectCalls &&
+                        (d2After.gen1GateRejections - d2Before.gen1GateRejections) == 0 &&
+                        (d2After.rollEntries - d2Before.rollEntries) == kDirectCalls &&
+                        addedAllowed > 0 && !anyAllowedDecreased &&
+                        physDelta == static_cast<std::uint64_t>(addedAllowed) &&
+                        forbiddenAfter == forbiddenBefore && tribute2After == tribute2Before &&
                         firstTribute2After == firstTribute2Before;
                     CheckGen1Gate(static_cast<std::size_t>(Gen1GateCheck::DirectTributeGate), g2Ok, std::format(
-                        "ret={}, calls+={}, gateRej+={}, rolls+={}, phys+={}, bagSame={}, tributes={}->{}, firstTribute={}->{}.",
-                        directRet,
+                        "calls={}, trueReturns={}(기대 0), calls+={}, gateRej+={}(기대 0), rolls+={}(기대 {}), phys+={}, "
+                        "bagAllowed+={}(기대 phys+와 같고 >0), allowedDecreased={}, forbiddenSame={}, tributes={}->{}, "
+                        "firstTribute={}->{}.",
+                        kDirectCalls, trueReturns,
                         d2After.onKillAwardedCalls - d2Before.onKillAwardedCalls,
                         d2After.gen1GateRejections - d2Before.gen1GateRejections,
-                        d2After.rollEntries - d2Before.rollEntries,
-                        d2After.physicalCreations - d2Before.physicalCreations,
-                        bag2After == bag2Before, tribute2Before, tribute2After, firstTribute2Before, firstTribute2After));
+                        d2After.rollEntries - d2Before.rollEntries, kDirectCalls, physDelta,
+                        addedAllowed, anyAllowedDecreased, forbiddenAfter == forbiddenBefore,
+                        tribute2Before, tribute2After, firstTribute2Before, firstTribute2After));
+                    // 시험이 가방에 넣은 물건을 되돌려 뒤 단계(G6 저장 비교)와 출력 세이브에 남기지 않는다.
+                    for (const auto& [formId, count] : added) {
+                        if (auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(formId)) {
+                            player->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                        }
+                    }
                 } else {
                     const bool gp1Ok = g_gen1Gate.kills >= kTargetKills &&
                         calls == g_gen1Gate.kills && gateRej == 0 && rolls == g_gen1Gate.kills;
@@ -10799,8 +10885,8 @@ namespace SkyrimPoE::Runtime
                     const auto snap = g_statEngine->GetSnapshot();
                     return std::tuple{ gear, meta, snap };
                 };
-                // 세대 1에는 실행 가능한 공격 젬이 없어(ready는 gem.Spark 하나) 게임 안에서 공격 기본값을 비교할 수 없다.
-                // "무기를 들어도 맨손 기본값" 규칙은 단위 시험(test_content_features.cpp)이 맡고, 여기서는 장비 기여 0·막기·장착 사실만 본다.
+                // P5-2(결정 372·377): 시험 장비는 추적 레코드가 없어 유배자 레벨 곡선의 기본 수치만 받고 요구치는 없다.
+                // 무기는 곡선 피해·공격 속도, 방패는 방어값, 세대 1에는 PoE1 쌍수 막기 보너스가 없다(결정 370의 poe1DualWieldBonus).
 
                 // 1) 맨손
                 UnequipPlayerHandsForGate(player, equipMgr);
@@ -10815,7 +10901,7 @@ namespace SkyrimPoE::Runtime
                 const auto [tGear, tMeta, tSnap] = evalCombo();
                 const bool twoHandOk = tGear[mainIdx].occupied && tGear[mainIdx].isWeapon && tGear[mainIdx].isTwoHanded &&
                     tMeta[mainIdx].weaponTag == "TwoHandSword" && !tGear[offIdx].occupied &&
-                    IsZeroEquipmentSlotContribution(tGear[mainIdx]) &&
+                    HasUntrackedGen1WeaponCurve(tGear[mainIdx]) &&
                     tSnap && std::abs(tSnap->attackBlockChance) < 1e-9;
 
                 // 3) 쌍수 (IronSword 오른손 + IronDagger 왼손)
@@ -10827,7 +10913,7 @@ namespace SkyrimPoE::Runtime
                     dMeta[mainIdx].weaponTag == "OneHandSword" &&
                     dGear[offIdx].occupied && dGear[offIdx].isWeapon && !dGear[offIdx].isTwoHanded &&
                     dMeta[offIdx].weaponTag == "Dagger" &&
-                    IsZeroEquipmentSlotContribution(dGear[mainIdx]) && IsZeroEquipmentSlotContribution(dGear[offIdx]) &&
+                    HasUntrackedGen1WeaponCurve(dGear[mainIdx]) && HasUntrackedGen1WeaponCurve(dGear[offIdx]) &&
                     dSnap && std::abs(dSnap->attackBlockChance) < 1e-9;
 
                 // 4) 한손 + 방패 (IronSword 오른손 + ArmorIronShield 왼손) — 저장·재로드 검증을 위해 유지한다.
@@ -10839,18 +10925,29 @@ namespace SkyrimPoE::Runtime
                     sMeta[mainIdx].weaponTag == "OneHandSword" &&
                     sGear[offIdx].occupied && !sGear[offIdx].isWeapon &&
                     sMeta[offIdx].slotGroup == Core::TokenSlotGroup::Shield &&
-                    IsZeroEquipmentSlotContribution(sGear[mainIdx]) && IsZeroEquipmentSlotContribution(sGear[offIdx]) &&
-                    sSnap && std::abs(sSnap->attackBlockChance) < 1e-9;
+                    HasUntrackedGen1WeaponCurve(sGear[mainIdx]) && HasUntrackedGen1DefenceCurve(sGear[offIdx]) &&
+                    sGear[offIdx].baseBlockChance > 0.0 && sSnap;
 
+                const auto weaponText = [](const Core::EquippedSlotInput& slot) {
+                    return std::format("phys {:.1f}~{:.1f}, aps {:.2f}, req {}/{}/{}/{}", slot.baseWeaponPhysMin,
+                        slot.baseWeaponPhysMax, slot.baseWeaponAttackRate, slot.reqLevel, slot.reqStr, slot.reqDex,
+                        slot.reqInt);
+                };
                 CheckGen1Gate(static_cast<std::size_t>(Gen1GateCheck::EquipmentSnapshots),
                     unarmedOk && twoHandOk && dualOk && shieldOk,
                     std::format(
-                        "unarmed={} (blk={:.1f}), 2H={} (tag='{}', 2h={}, aps={:.2f}), "
-                        "dual={} (R='{}', L='{}', blk={:.1f}), 1H+shield={} (R='{}', Lgroup={}, blk={:.1f}).",
+                        "unarmed={} (blk={:.1f}), 2H={} (tag='{}', 2h={}, {}, blk={:.1f}), "
+                        "dual={} (R='{}' {}, L='{}' {}, blk={:.1f}(기대 0, PoE1 쌍수 보너스 없음)), "
+                        "1H+shield={} (R='{}' {}, Lgroup={}, 방어 {:.1f}/{:.1f}/{:.1f}, 방패 막기 {:.1f}, req {}, "
+                        "스냅숏 막기 {:.1f}).",
                         unarmedOk, uSnap ? uSnap->attackBlockChance : -1.0,
-                        twoHandOk, tMeta[mainIdx].weaponTag, tGear[mainIdx].isTwoHanded, tGear[mainIdx].baseWeaponAttackRate,
-                        dualOk, dMeta[mainIdx].weaponTag, dMeta[offIdx].weaponTag, dSnap ? dSnap->attackBlockChance : -1.0,
-                        shieldOk, sMeta[mainIdx].weaponTag, static_cast<int>(sMeta[offIdx].slotGroup),
+                        twoHandOk, tMeta[mainIdx].weaponTag, tGear[mainIdx].isTwoHanded, weaponText(tGear[mainIdx]),
+                        tSnap ? tSnap->attackBlockChance : -1.0,
+                        dualOk, dMeta[mainIdx].weaponTag, weaponText(dGear[mainIdx]), dMeta[offIdx].weaponTag,
+                        weaponText(dGear[offIdx]), dSnap ? dSnap->attackBlockChance : -1.0,
+                        shieldOk, sMeta[mainIdx].weaponTag, weaponText(sGear[mainIdx]),
+                        static_cast<int>(sMeta[offIdx].slotGroup), sGear[offIdx].baseArmour, sGear[offIdx].baseEvasion,
+                        sGear[offIdx].baseEnergyShield, sGear[offIdx].baseBlockChance, sGear[offIdx].reqLevel,
                         sSnap ? sSnap->attackBlockChance : -1.0));
 
                 // G5: 낡은 UI (buildId 불일치 직접 호출 → 상태 불변 + uiBuildMismatch=true → 정상 명령 1회로 해제).
@@ -10895,7 +10992,10 @@ namespace SkyrimPoE::Runtime
                     std::format("stateUnchanged={}, uiBuildMismatchAfterStale={}, uiBuildMismatchCleared={}.",
                         stateUnchanged, mismatchTrue, mismatchCleared));
 
-                // G6 준비: 한손+방패를 장착한 채 OutSave에 저장한다.
+                // G6 준비: 한손+방패를 장착한 채 OutSave에 저장한다. 재로드 뒤 같은 곡선 수치인지 비교할 값을 남긴다.
+                g_gen1Gate.mainBeforeSave = sGear[mainIdx];
+                g_gen1Gate.offBeforeSave = sGear[offIdx];
+                g_gen1Gate.attackBlockBeforeSave = sSnap ? sSnap->attackBlockChance : 0.0;
                 g_gen1Gate.bagBeforeSave = CaptureAllGemAndCurrencyCounts(player);
                 g_gen1Gate.strtBeforeSave = SaveLoad::GetStateCopy().starterGrantedIds;
                 {
@@ -10976,17 +11076,31 @@ namespace SkyrimPoE::Runtime
                     meta[mainIdx].weaponTag == "OneHandSword" &&
                     gear[offIdx].occupied && !gear[offIdx].isWeapon &&
                     meta[offIdx].slotGroup == Core::TokenSlotGroup::Shield &&
-                    IsZeroEquipmentSlotContribution(gear[mainIdx]) && IsZeroEquipmentSlotContribution(gear[offIdx]) &&
-                    snap && std::abs(snap->attackBlockChance) < 1e-9;
+                    HasUntrackedGen1WeaponCurve(gear[mainIdx]) && HasUntrackedGen1DefenceCurve(gear[offIdx]);
+                const auto same = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+                const auto& m0 = g_gen1Gate.mainBeforeSave;
+                const auto& o0 = g_gen1Gate.offBeforeSave;
+                const bool gearSame = gearOk && snap &&
+                    same(gear[mainIdx].baseWeaponPhysMin, m0.baseWeaponPhysMin) &&
+                    same(gear[mainIdx].baseWeaponPhysMax, m0.baseWeaponPhysMax) &&
+                    same(gear[mainIdx].baseWeaponAttackRate, m0.baseWeaponAttackRate) &&
+                    same(gear[offIdx].baseArmour, o0.baseArmour) && same(gear[offIdx].baseEvasion, o0.baseEvasion) &&
+                    same(gear[offIdx].baseEnergyShield, o0.baseEnergyShield) &&
+                    same(gear[offIdx].baseBlockChance, o0.baseBlockChance) &&
+                    same(snap->attackBlockChance, g_gen1Gate.attackBlockBeforeSave);
                 const auto bagNow = CaptureAllGemAndCurrencyCounts(player);
                 const auto strtNow = SaveLoad::GetStateCopy().starterGrantedIds;
                 const bool ok = normal && genr && postInitDone && postInit.starterGrantedCount == 0 &&
-                    gearOk && bagNow == g_gen1Gate.bagBeforeSave && strtNow == g_gen1Gate.strtBeforeSave;
+                    gearSame && bagNow == g_gen1Gate.bagBeforeSave && strtNow == g_gen1Gate.strtBeforeSave;
                 CheckGen1Gate(static_cast<std::size_t>(Gen1GateCheck::SaveOutReload), ok, std::format(
-                    "save='{}', normal={}, GENR={}, postInitDone={} (granted={}), gear1HShieldZero={}, "
+                    "save='{}', normal={}, GENR={}, postInitDone={} (granted={}), gear1HShieldCurve={}, "
+                    "저장 전과 같음={} (R phys {:.1f}~{:.1f}→{:.1f}~{:.1f}, 방패 막기 {:.1f}→{:.1f}, 방어도 {:.1f}→{:.1f}), "
                     "bagSame={}, STRTsame={}.",
-                    g_gen1Gate.outSlot, normal, genr, postInitDone, postInit.starterGrantedCount,
-                    gearOk, bagNow == g_gen1Gate.bagBeforeSave, strtNow == g_gen1Gate.strtBeforeSave));
+                    g_gen1Gate.outSlot, normal, genr, postInitDone, postInit.starterGrantedCount, gearOk, gearSame,
+                    m0.baseWeaponPhysMin, m0.baseWeaponPhysMax, gear[mainIdx].baseWeaponPhysMin,
+                    gear[mainIdx].baseWeaponPhysMax, o0.baseBlockChance, gear[offIdx].baseBlockChance,
+                    o0.baseArmour, gear[offIdx].baseArmour,
+                    bagNow == g_gen1Gate.bagBeforeSave, strtNow == g_gen1Gate.strtBeforeSave));
                 ReleaseGen1GateState(true);
                 g_session.completedNormally = true;
                 FinishAndScheduleQuit("세대 1 gen1gate 검증을 마쳤습니다.");
