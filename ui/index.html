@@ -74,9 +74,42 @@
               <span id="pm-points" class="pm-points">미배분 0</span>
             </div>
           </div>
+          <button id="btn-settings" class="btn-close btn-settings" type="button" aria-haspopup="menu" aria-expanded="false">설정</button>
           <button id="btn-close" class="btn-close" type="button"><span>닫기</span><span class="tab-key">Esc</span></button>
         </div>
       </header>
+
+      <!-- 설정 메뉴(결정 308 U7). 지금은 안전 제거 정리 하나. -->
+      <div id="settings-menu" class="settings-menu hidden" role="menu" aria-label="설정">
+        <button id="settings-uninstall" class="settings-item" type="button" role="menuitem">
+          <span class="settings-item-title">모드 안전 제거 정리</span>
+          <span id="settings-uninstall-state" class="settings-item-sub">모드를 지우기 전에 한 번 실행합니다</span>
+        </button>
+      </div>
+
+      <!-- 안전 제거 정리 확인 창: 영향 요약 + 확인 체크 + 기본 '취소' -->
+      <div id="uninstall-modal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-labelledby="uninstall-title">
+        <div class="modal-card">
+          <h2 id="uninstall-title" class="modal-title">모드 안전 제거 정리</h2>
+          <p class="modal-lead">이 모드를 지우기 전에 한 번만 실행합니다. 실행하면 바로 아래 일이 일어나고, 되돌릴 수 없습니다.</p>
+          <ul class="modal-impact">
+            <li>진행 중인 지도 회차를 끝내고, 바닥에 남은 회차 전리품을 정리합니다.</li>
+            <li>스킬 칸에 장착한 젬, 패시브 트리 소켓의 주얼, 참을 가방으로 돌려줍니다.</li>
+            <li>모드가 준 대리 주문 18종을 지우고, 체력·매지카 보정과 NPC 속도를 원래대로 돌립니다.</li>
+            <li>끝나면 바로 저장하고 게임을 종료한 뒤 모드를 지우세요. 그 전에 다른 행동을 하면 모드 효과가 다시 붙을 수 있습니다.</li>
+          </ul>
+          <p id="uninstall-remaining" class="modal-note hidden"></p>
+          <p id="uninstall-blocked" class="modal-warn hidden"></p>
+          <label class="modal-check">
+            <input id="uninstall-confirm-check" type="checkbox">
+            <span>위 내용을 확인했고, 정리 뒤 바로 저장하고 게임을 끄겠습니다.</span>
+          </label>
+          <div class="modal-actions">
+            <button id="uninstall-cancel" class="locked-btn" type="button">취소</button>
+            <button id="uninstall-run" class="modal-danger" type="button" disabled>정리 실행</button>
+          </div>
+        </div>
+      </div>
 
       <div id="panel-build-warning" class="panel-build-warning hidden" role="status">UI 판이 모드 DLL과 다릅니다. 이 상태에서는 변경할 수 없습니다.</div>
       <div id="panel-toast" class="panel-toast hidden"></div>
@@ -365,14 +398,6 @@
             <button id="btn-map-open-arena4" class="btn btn-primary" type="button" disabled>4차 전직 결투장 입장 (공물 1소모)</button>
           </div>
 
-          <div class="side-block maps-block-uninstall">
-            <div class="section-head">
-              <h2>모드 안전 제거 정리</h2>
-              <span id="maps-uninstall-badge" class="badge">정상 운용</span>
-            </div>
-            <p class="maps-desc">모드를 제거하기 전 장착 젬·주얼·참을 가방으로 반환하고 대리 주문 18종·체력/매지카 보정·NPC 속도를 일괄 원복합니다. 완료 후 즉시 저장하고 게임을 종료하세요.</p>
-            <button id="btn-map-safe-uninstall" class="btn btn-danger" type="button">안전 제거 정리 실행</button>
-          </div>
         </section>
 
         <!-- 중앙 열: 아틀라스 T1~T16 16티어 진행도 + 보너스 -->

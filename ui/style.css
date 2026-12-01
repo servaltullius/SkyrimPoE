@@ -1570,10 +1570,6 @@ html, body {
 
 .maps-block-active,
 .maps-block-arena4,
-.maps-block-uninstall {
-  flex-shrink: 0;
-}
-
 .maps-block-atlas,
 .maps-block-bag {
   flex: 1;
@@ -2164,3 +2160,87 @@ html, body {
   .tab-btn.active::after { left: 10px; right: 10px; }
   .pm-sub { display: none; }
 }
+
+/* 설정 메뉴와 안전 제거 확인 창(결정 308 U7) */
+.btn-settings[aria-expanded="true"] { color: #f1e3c4; border-color: rgba(184, 149, 90, 0.5); }
+
+.settings-menu {
+  position: absolute;
+  top: 54px;
+  right: 18px;
+  z-index: 20;
+  min-width: 300px;
+  padding: 6px;
+  background: #151319;
+  border: 1px solid rgba(184, 149, 90, 0.35);
+}
+
+.settings-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 12px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.settings-item:hover { background: rgba(184, 149, 90, 0.08); }
+.settings-item-title { font-size: 13px; color: #e8dfcd; }
+.settings-item-sub { font-size: 11px; color: #8f8573; }
+.settings-item-sub.is-warn { color: #e2c58a; }
+
+.modal-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 4, 6, 0.72);
+}
+
+.modal-card {
+  width: min(540px, 100%);
+  padding: 26px 28px 22px;
+  background: #141218;
+  border: 1px solid rgba(184, 149, 90, 0.4);
+}
+
+.modal-title { margin: 0 0 10px; font-size: 16px; font-weight: 600; color: #e8dfcd; }
+.modal-lead { margin: 0 0 12px; font-size: 13px; line-height: 1.6; color: #b3a891; }
+.modal-impact { margin: 0 0 14px; padding-left: 18px; font-size: 12px; line-height: 1.7; color: #9a907f; }
+.modal-impact li + li { margin-top: 2px; }
+.modal-note { margin: 0 0 12px; font-size: 12px; color: #e2c58a; }
+.modal-warn { margin: 0 0 12px; font-size: 12px; color: #d5776b; }
+
+.modal-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(232, 214, 180, 0.1);
+  font-size: 12px;
+  color: #d8ccb3;
+  cursor: pointer;
+}
+.modal-check input { margin: 2px 0 0; }
+
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+.modal-danger {
+  height: 32px;
+  padding: 0 16px;
+  background: #3a1d1a;
+  border: 1px solid rgba(213, 119, 107, 0.6);
+  border-radius: 2px;
+  color: #f3d2cc;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.modal-danger:hover:not(:disabled) { background: #4a231f; }
+.modal-danger:disabled { opacity: 0.45; cursor: default; }

@@ -163,6 +163,14 @@
     }
 
     let currentTab = "skills";
+    // 안전 제거 정리 확인 창을 보려고 지도 자료 일부만 흉내 낸다(&uninstall=remaining·travel로 상태를 바꿔 본다).
+    const uninstallMode = options.get("uninstall") || "";
+    const mapsState = {
+      active: { active: false }, travelInProgress: uninstallMode === "travel", inPackCell: false,
+      unauthorizedInPackCell: false, uninstallCleanupArmed: false,
+      uninstallCleanupRemaining: uninstallMode === "remaining" ? { gems: 2, jewels: 0, charms: 1 } : undefined,
+      atlas: {}, bagMaps: [],
+    };
 
     function build() {
       const spirit = resolveSpirit();
@@ -170,6 +178,7 @@
       return {
         activeTab: currentTab, gemGeneration: GENERATION, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
         // 게임처럼 세대 1은 아이템·제작·지도 입장을 끈다(결정 239·248). 장비·제작 탭이 잠긴 모습을 본다.
+        maps: mapsState,
         contentFeatures: {
           crafting: GENERATION === 0, mapEntry: GENERATION === 0, jewelSocketing: GENERATION === 0,
           charms: GENERATION === 0, itemDrops: GENERATION === 0,
@@ -293,6 +302,11 @@
         case "uncutEngrave":
         case "uncutLevelUp":
           return fail("미리보기에서는 새기기·레벨 올리기를 흉내 내지 않습니다.");
+        case "mapSafeUninstall":
+          if (mapsState.uninstallCleanupArmed) return fail("안전 제거 정리가 진행 중이거나 이미 완료되었습니다.");
+          mapsState.uninstallCleanupArmed = true;
+          mapsState.uninstallCleanupRemaining = undefined;
+          return done("안전 제거 정리를 마쳤습니다(미리보기). 저장하고 게임을 끈 뒤 모드를 지우세요.");
         default:
           return null;
       }

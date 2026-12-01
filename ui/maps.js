@@ -17,12 +17,6 @@
   const arena4Spirit = document.getElementById("maps-arena4-spirit");
   const btnOpenArena4 = document.getElementById("btn-map-open-arena4");
 
-  const uninstallBadge = document.getElementById("maps-uninstall-badge");
-  const btnSafeUninstall = document.getElementById("btn-map-safe-uninstall");
-  const uninstallRemaining = el("p", "maps-desc");
-  uninstallRemaining.hidden = true;
-  if (btnSafeUninstall) btnSafeUninstall.before(uninstallRemaining);
-
   const atlasPtsBadge = document.getElementById("maps-atlas-pts");
   const atlasSummary = document.getElementById("maps-atlas-summary");
   const atlasGrid = document.getElementById("maps-atlas-grid");
@@ -32,8 +26,6 @@
 
   let isActiveTab = false;
   let lastMapsData = null;
-  let uninstallConfirmPending = false;
-  let uninstallConfirmTimer = null;
   let abandonConfirmUntil = 0;
   let abandonConfirmTimer = null;
   const activeRunReason = "진행 중인 회차가 있습니다. 보스를 처치하고 귀환하거나 포기한 뒤 여세요.";
@@ -48,22 +40,6 @@
   function sendMapCommand(payload) {
     if (typeof window.poeSendCommand === "function") {
       window.poeSendCommand(Object.assign({ reqId: window.poeNextReqId ? window.poeNextReqId() : 0 }, payload));
-    }
-  }
-
-  function resetUninstallConfirm() {
-    uninstallConfirmPending = false;
-    if (uninstallConfirmTimer) {
-      clearTimeout(uninstallConfirmTimer);
-      uninstallConfirmTimer = null;
-    }
-    if (btnSafeUninstall) {
-      const armed = Boolean(lastMapsData && lastMapsData.uninstallCleanupArmed);
-      const incomplete = Boolean(lastMapsData && lastMapsData.uninstallCleanupRemaining);
-      btnSafeUninstall.textContent = armed ? "정리 완료됨 (저장 후 종료)"
-        : incomplete ? "안전 제거 정리 다시 시도" : "안전 제거 정리 실행";
-      btnSafeUninstall.disabled = armed || Boolean(lastMapsData &&
-        (lastMapsData.travelInProgress || lastMapsData.inPackCell));
     }
   }
 
@@ -186,24 +162,6 @@
     }
   }
 
-  function renderSafeUninstall(maps) {
-    const armed = Boolean(maps && maps.uninstallCleanupArmed);
-    const remaining = maps && maps.uninstallCleanupRemaining;
-    if (uninstallBadge) {
-      uninstallBadge.textContent = armed ? "정리 완료" : remaining ? "정리 미완료" : "정상 운용";
-      uninstallBadge.className = armed || remaining ? "badge badge-guard" : "badge";
-    }
-    uninstallRemaining.hidden = armed || !remaining;
-    uninstallRemaining.textContent = remaining
-      ? `남은 장착품 · 젬 ${remaining.gems}개 · 주얼 ${remaining.jewels}개 · 참 ${remaining.charms}개`
-      : "";
-    if (btnSafeUninstall) {
-      const blocked = Boolean(maps.travelInProgress || maps.inPackCell);
-      if (armed || blocked || !uninstallConfirmPending) resetUninstallConfirm();
-      btnSafeUninstall.title = blocked ? "이동을 마치고 지도 밖에서 실행하세요." : "";
-    }
-  }
-
   function renderAtlas(maps) {
     if (!atlasGrid || !atlasSummary || !atlasPtsBadge) return;
     const atlas = (maps && maps.atlas) || {};
@@ -314,7 +272,6 @@
     }
     renderActiveMap(lastMapsData);
     renderArena4(lastMapsData);
-    renderSafeUninstall(lastMapsData);
     renderAtlas(lastMapsData);
     renderBagMaps(lastMapsData);
   }
@@ -344,26 +301,11 @@
   if (btnOpenArena4) {
     btnOpenArena4.onclick = () => sendMapCommand({ op: "mapOpenArena4" });
   }
-  if (btnSafeUninstall) {
-    btnSafeUninstall.onclick = () => {
-      if (lastMapsData && lastMapsData.uninstallCleanupArmed) return;
-      if (!uninstallConfirmPending) {
-        uninstallConfirmPending = true;
-        btnSafeUninstall.textContent = "정말 실행할까요? (다시 클릭해 확정)";
-        if (uninstallConfirmTimer) clearTimeout(uninstallConfirmTimer);
-        uninstallConfirmTimer = setTimeout(resetUninstallConfirm, 5000);
-        return;
-      }
-      resetUninstallConfirm();
-      sendMapCommand({ op: "mapSafeUninstall" });
-    };
-  }
 
   window.poeMapsModule = {
     setActive(active) {
       isActiveTab = Boolean(active);
       if (!isActiveTab) {
-        resetUninstallConfirm();
         resetAbandonConfirm();
       } else if (lastMapsData) {
         renderAll();
@@ -379,7 +321,6 @@
     onPanelClose() {
       isActiveTab = false;
       lastMapsData = null;
-      resetUninstallConfirm();
       resetAbandonConfirm();
     },
   };

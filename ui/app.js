@@ -177,8 +177,19 @@
   }
 
   // 결정 308 U6: 아직 열리지 않은 탭은 잠금 표시를 달고, 누르거나 단축키로 오면 안내 한 장을 보인다.
-  // 지도 장치는 안전 제거 정리가 그 탭에 있으므로 설정 메뉴로 옮길 때(U7)까지 잠그지 않는다.
+  // 안전 제거 정리는 설정 메뉴로 옮겼으므로(U7) 지도 장치 탭도 잠글 수 있다.
   const LOCKED_TABS = {
+    maps: {
+      // 세대 1은 새 지도 입장을 끈다(결정 239·248). 예전 세이브에 진행 중인 지도가 있으면 귀환·포기·탈출을 써야 하므로 잠그지 않는다.
+      isLocked: (data) => {
+        if (!data || !data.contentFeatures || data.contentFeatures.mapEntry !== false) return false;
+        const maps = data.maps || {};
+        const active = Boolean(maps.active && maps.active.active);
+        return !active && !maps.travelInProgress && !maps.unauthorizedInPackCell && !maps.inPackCell;
+      },
+      title: "지도 장치는 아직 열리지 않았습니다",
+      text: "지도 입장과 아틀라스는 다음 업데이트에서 열립니다. 지금은 스킬 젬과 패시브 트리로 빌드를 만들 수 있습니다.",
+    },
     gear: {
       isLocked: (data) => Boolean(data && data.contentFeatures && data.contentFeatures.crafting === false),
       title: "장비·제작은 아직 열리지 않았습니다",
@@ -2108,6 +2119,97 @@
 
   btnClose.onclick = () => sendCommand({ op: "close" });
 
+  // ---- 설정 메뉴와 안전 제거 정리 확인 창(결정 308 U7) ----
+  const btnSettings = document.getElementById("btn-settings");
+  const settingsMenu = document.getElementById("settings-menu");
+  const settingsUninstall = document.getElementById("settings-uninstall");
+  const settingsUninstallState = document.getElementById("settings-uninstall-state");
+  const uninstallModal = document.getElementById("uninstall-modal");
+  const uninstallRemaining = document.getElementById("uninstall-remaining");
+  const uninstallBlocked = document.getElementById("uninstall-blocked");
+  const uninstallCheck = document.getElementById("uninstall-confirm-check");
+  const uninstallCancel = document.getElementById("uninstall-cancel");
+  const uninstallRun = document.getElementById("uninstall-run");
+
+  function uninstallState(data) {
+    const maps = (data && data.maps) || {};
+    const remaining = maps.uninstallCleanupRemaining || null;
+    return {
+      armed: Boolean(maps.uninstallCleanupArmed),
+      remaining,
+      blocked: Boolean(maps.travelInProgress || maps.inPackCell),
+      known: Boolean(data && data.maps),
+    };
+  }
+
+  function renderSettingsState(data) {
+    const st = uninstallState(data);
+    settingsUninstallState.classList.toggle("is-warn", st.armed || Boolean(st.remaining));
+    settingsUninstallState.textContent = st.armed ? "정리 완료 · 저장하고 게임을 끈 뒤 모드를 지우세요"
+      : st.remaining ? "정리가 끝나지 않았습니다 · 다시 실행할 수 있습니다"
+        : "모드를 지우기 전에 한 번 실행합니다";
+    if (!uninstallModal.classList.contains("hidden")) renderUninstallModal(data);
+  }
+
+  function renderUninstallModal(data) {
+    const st = uninstallState(data);
+    uninstallRemaining.classList.toggle("hidden", !st.remaining || st.armed);
+    uninstallRemaining.textContent = st.remaining
+      ? `앞선 정리가 끝나지 않았습니다. 아직 남은 것: 젬 ${st.remaining.gems}개 · 주얼 ${st.remaining.jewels}개 · 참 ${st.remaining.charms}개`
+      : "";
+    const blockedText = !st.known ? "상태를 불러오는 중입니다."
+      : st.armed ? "이미 정리했습니다. 지금 저장하고 게임을 끈 뒤 모드를 지우세요."
+        : st.blocked ? "이동을 마치고 지도 밖에서 실행하세요." : "";
+    uninstallBlocked.classList.toggle("hidden", !blockedText);
+    uninstallBlocked.textContent = blockedText;
+    const canRun = st.known && !st.armed && !st.blocked;
+    uninstallCheck.disabled = !canRun;
+    if (!canRun) uninstallCheck.checked = false;
+    uninstallRun.textContent = st.remaining ? "다시 정리" : "정리 실행";
+    uninstallRun.disabled = !canRun || !uninstallCheck.checked;
+  }
+
+  function setSettingsMenuOpen(open) {
+    settingsMenu.classList.toggle("hidden", !open);
+    btnSettings.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function openUninstallModal() {
+    setSettingsMenuOpen(false);
+    uninstallCheck.checked = false;
+    uninstallModal.classList.remove("hidden");
+    renderUninstallModal(lastPanelData);
+    // 기본은 '취소'. Enter를 눌러도 실행되지 않는다.
+    uninstallCancel.focus();
+  }
+
+  function closeUninstallModal() {
+    uninstallModal.classList.add("hidden");
+    uninstallCheck.checked = false;
+  }
+
+  btnSettings.onclick = (e) => {
+    e.stopPropagation();
+    setSettingsMenuOpen(settingsMenu.classList.contains("hidden"));
+  };
+  settingsMenu.onclick = (e) => e.stopPropagation();
+  settingsUninstall.onclick = () => openUninstallModal();
+  uninstallCancel.onclick = () => closeUninstallModal();
+  uninstallCheck.onchange = () => renderUninstallModal(lastPanelData);
+  uninstallRun.onclick = () => {
+    const st = uninstallState(lastPanelData);
+    if (!uninstallCheck.checked || st.armed || st.blocked || !st.known) return;
+    closeUninstallModal();
+    sendCommand({ op: "mapSafeUninstall", reqId: window.poeNextReqId() });
+  };
+  // 확인 창 바깥(어두운 막)을 누르면 닫는다. 카드 안은 그대로.
+  uninstallModal.onclick = (e) => {
+    if (e.target === uninstallModal) closeUninstallModal();
+  };
+  document.addEventListener("click", () => {
+    if (!settingsMenu.classList.contains("hidden")) setSettingsMenuOpen(false);
+  });
+
   // ---- C++ -> JS Interop 핸들러 ----
   // 결정 185: 적 ES 표시. visible=false면 숨긴다. rarity: 0 일반, 1 매직, 2 레어
   const enemyEsRoot = document.getElementById("enemy-es-root");
@@ -2244,7 +2346,8 @@
       }
       revalidateSelectedTarget(data);
       renderHeaderMeta(data);
-      if (data.contentFeatures) lastLockSource = { contentFeatures: data.contentFeatures };
+      if (data.contentFeatures) lastLockSource = { contentFeatures: data.contentFeatures, maps: data.maps };
+      renderSettingsState(data);
       // 잠금 여부는 패널 자료(contentFeatures)로 정해지므로, 바뀌면 탭 표시를 다시 맞춘다.
       const lockSignature = `${isTabLocked("gear")},${isTabLocked("maps")}`;
       if (lockSignature !== lastLockSignature) {
@@ -2341,6 +2444,8 @@
   };
 
   window.poeOnPanelClose = () => {
+    setSettingsMenuOpen(false);
+    closeUninstallModal();
     selectedTarget = null;
     selectedUncutId = null;
     pendingUncutAction = null;
@@ -2380,6 +2485,14 @@
   // 결정 311: Esc는 페이지가 받는다(DLL이 Magelight에 Escape capture를 건다). 글자 칸 → 열린 창 → 패널 순으로 닫는다.
   // 한글 조합 중의 Esc는 IME가 가져가 여기 오지 않는다. PageUp(Magelight 토글 키)은 언제나 패널을 닫는다.
   function closeTopLayerOnEscape() {
+    if (!uninstallModal.classList.contains("hidden")) {
+      closeUninstallModal();
+      return true;
+    }
+    if (!settingsMenu.classList.contains("hidden")) {
+      setSettingsMenuOpen(false);
+      return true;
+    }
     if (activeTab === "tree") {
       const modal = document.querySelector("#tab-panel-tree .tree-modal:not(.hidden)");
       const closeBtn = modal && modal.querySelector(".tree-modal-head button");
@@ -2446,6 +2559,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.defaultPrevented || e.isComposing || e.repeat) return;
     if (panelBackdrop.classList.contains("hidden")) return;
+    if (!uninstallModal.classList.contains("hidden") || !settingsMenu.classList.contains("hidden")) return;
     // 다른 조합키(Ctrl·Alt·Shift·Win)와 함께 누른 키는 단축키로 보지 않는다. 단축키 자체가 조합키이면 그 키의 눌림은
     // 받되, 다른 조합키가 함께 눌렸으면(예: 한영 전환용 Alt+Shift) 받지 않는다.
     const selfIs = (name) => e.code.startsWith(name);
@@ -2469,7 +2583,9 @@
     if (panelBackdrop.classList.contains("hidden")) return;
     e.preventDefault();
     const target = e.target;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+    const textLike = target && ((target.tagName === "INPUT" && !["checkbox", "radio", "button"].includes(target.type)) ||
+      target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+    if (textLike) {
       target.blur();
       return;
     }
