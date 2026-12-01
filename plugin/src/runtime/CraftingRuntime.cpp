@@ -8,6 +8,8 @@
 
 #include "core/ContentFeatures.h"
 #include "core/Config.h"
+#include "core/Gen1DropForms.h"
+#include "core/Gen1ItemRoll.h"
 #include "core/ItemCrafting.h"
 #include "core/MapSystem.h"
 #include "core/NativeBinding.h"
@@ -16,9 +18,13 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <unordered_set>
+#include <utility>
+#include <variant>
 
 namespace SkyrimPoE::Runtime
 {
@@ -28,6 +34,7 @@ namespace SkyrimPoE::Runtime
         const Core::DataPack* g_dataPack = nullptr;
         const Core::PassiveTreeData* g_treeData = nullptr;
         const Core::Config* g_config = nullptr;
+        const Core::Gen1ItemPack* g_gen1ItemPack = nullptr;
         Core::CharmSystem* g_charmSystem = nullptr;
         Core::StatEngine* g_statEngine = nullptr;
 
@@ -134,6 +141,12 @@ namespace SkyrimPoE::Runtime
             return (it != counts.end()) ? it->second : 0;
         }
 
+        [[nodiscard]] RE::TESObjectMISC* LookupGen1WisdomForm()
+        {
+            const auto localId = Core::Gen1CurrencyLocalFormId("currency.Wisdom");
+            return localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+        }
+
         // 검수 C1: ExtraUniqueID가 없는 미추적(일반) 수량만 정확히 집계해 추적 희귀 장비 오삭제를 차단한다.
         struct UntrackedSearchResult
         {
@@ -180,11 +193,42 @@ namespace SkyrimPoE::Runtime
             return out;
         }
 
+        const std::vector<RE::TESObjectWEAP*>& DawnguardTokenCrossbows()
+        {
+            static const auto crossbows = [] {
+                std::vector<RE::TESObjectWEAP*> eligible;
+                if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                    for (auto* weapon : data->GetFormArray<RE::TESObjectWEAP>()) {
+                        if (!weapon || weapon->IsDeleted()) {
+                            continue;
+                        }
+                        const auto* origin = weapon->GetFile(0);
+                        const auto* name = weapon->GetName();
+                        if (origin && Core::IsGen1TokenCrossbow(origin->GetFilename(),
+                                Core::ToSkyrimWeaponKind(static_cast<int>(weapon->GetWeaponType())),
+                                weapon->GetPlayable(), weapon->formEnchanting != nullptr,
+                                weapon->GetGoldValue(), name ? name : "")) {
+                            eligible.push_back(weapon);
+                        }
+                    }
+                }
+                std::ranges::sort(eligible, {}, [](const auto* weapon) {
+                    return std::pair{ weapon->GetAttackDamage(), weapon->GetFormID() };
+                });
+                if (eligible.empty()) {
+                    SKSE::log::warn("CraftingRuntime: no playable unenchanted Dawnguard.esm crossbows for generation-one tokens.");
+                }
+                return eligible;
+            }();
+            return crossbows;
+        }
+
         // 검수 M1, m3: 엔진 폼 조회는 g_rngMutex 밖에서 수행하고, IncludeModdedBasesInTokenPool=true 시
         // TESDataHandler의 플레이 가능·비퀘스트 모드 장비도 티어별 풀에 1회 캐싱해 포함한다.
         [[nodiscard]] std::vector<RE::TESBoundObject*> CollectBaseCandidatesForToken(
             std::uint8_t tier,
-            Core::TokenSlotGroup slotGroup)
+            Core::TokenSlotGroup slotGroup,
+            bool includeDawnguardCrossbows = false)
         {
             std::vector<RE::TESBoundObject*> valid;
             if (slotGroup == Core::TokenSlotGroup::Belt) {
@@ -203,6 +247,13 @@ namespace SkyrimPoE::Runtime
             for (const auto fid : vanillaIds) {
                 if (auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(fid)) {
                     valid.push_back(obj);
+                }
+            }
+            const auto* crossbows = includeDawnguardCrossbows && slotGroup == Core::TokenSlotGroup::TwoHandOrRangedWeapon
+                ? &DawnguardTokenCrossbows() : nullptr;
+            if (crossbows) {
+                if (const auto index = Core::Gen1TokenCrossbowIndex(tier, crossbows->size())) {
+                    valid.push_back((*crossbows)[*index]);
                 }
             }
 
@@ -235,10 +286,235 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 const auto& extra = s_moddedBySlot[static_cast<std::size_t>(slotGroup)];
-                valid.insert(valid.end(), extra.begin(), extra.end());
+                for (auto* form : extra) {
+                    // The tier-ranked Dawnguard pool already supplied its one candidate.
+                    if (!crossbows ||
+                        std::ranges::find(*crossbows, form->As<RE::TESObjectWEAP>()) == crossbows->end()) {
+                        valid.push_back(form);
+                    }
+                }
             }
             return valid;
         }
+
+        struct Gen1TokenCandidate
+        {
+            RE::TESBoundObject* form;
+            Core::Gen1EquipmentCategory category;
+        };
+
+        struct Gen1TokenIdentification
+        {
+            RE::TESObjectMISC* tokenForm;
+            RE::TESObjectMISC* wisdomForm;
+            std::uint32_t itemLevel;
+            Core::Gen1Rarity rarity;
+            std::vector<Gen1TokenCandidate> candidates;
+        };
+
+        using Gen1TokenCheck = std::variant<Gen1TokenIdentification, std::string_view>;
+
+        [[nodiscard]] Gen1TokenCheck PrepareGen1Identification(RE::PlayerCharacter* player,
+            std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup slotGroup, bool uniqueToken = false)
+        {
+            if (!Core::ActiveContentFeatures().identification) {
+                return std::string_view("이 세대에서는 봉인 토큰을 감정할 수 없습니다.");
+            }
+            if (uniqueToken) {
+                return std::string_view("이 세대에는 감정할 고유 아이템이 등록되지 않았습니다.");
+            }
+            if (slotGroup == Core::TokenSlotGroup::Belt) {
+                return std::string_view("이 세대에는 감정할 벨트 폼이 등록되지 않았습니다.");
+            }
+            if (!player || !g_gen1ItemPack) {
+                return std::string_view("아이템 데이터가 아직 준비되지 않았습니다.");
+            }
+            const auto& levels = g_gen1ItemPack->Rules().tokenTierItemLevel;
+            if (tier == 0 || tier > levels.size() ||
+                (rarity != Core::ItemRarity::Magic && rarity != Core::ItemRarity::Rare) ||
+                static_cast<std::size_t>(slotGroup) >= Core::kStandardTokenSlotGroupCount) {
+                return std::string_view("잘못된 봉인 토큰 정보입니다.");
+            }
+
+            auto* token = FormIds::Lookup<RE::TESObjectMISC>(FormIds::SealedTokenLocalFormId(tier, rarity, slotGroup));
+            auto* wisdom = LookupGen1WisdomForm();
+            if (!token || !wisdom) {
+                return std::string_view("토큰 또는 감정 주문서 폼을 찾을 수 없습니다.");
+            }
+            if (CountBoundObjectInInventory(player, token) < 1) {
+                return std::string_view("감정에 사용할 수 있는 봉인 토큰이 없습니다.");
+            }
+            if (CountBoundObjectInInventory(player, wisdom) < 1) {
+                return std::string_view("감정 주문서가 부족합니다.");
+            }
+            if (!ItemTracker::HasGen1TrackingSpace()) {
+                return std::string_view("추적할 수 있는 장비 수가 한도에 도달했습니다.");
+            }
+
+            Gen1TokenIdentification plan{
+                token, wisdom, levels[tier - 1],
+                rarity == Core::ItemRarity::Magic ? Core::Gen1Rarity::Magic : Core::Gen1Rarity::Rare,
+                {}
+            };
+            std::unordered_set<RE::FormID> seen;
+            std::map<std::pair<Core::Gen1ItemFamily, std::optional<Core::Gen1Defence>>, bool> available;
+            for (auto* form : CollectBaseCandidatesForToken(tier, slotGroup, true)) {
+                if (!form || form->IsDeleted()) {
+                    continue;
+                }
+                const auto category = EquipmentSync::ClassifyGen1Equipment(form);
+                if (!category || Core::Gen1TokenGroupForFamily(category->family) != slotGroup ||
+                    !seen.insert(form->GetFormID()).second) {
+                    continue;
+                }
+                // The optional modded pool can also contain enchanted crossbows.
+                if (const auto* weapon = form->As<RE::TESObjectWEAP>();
+                    category->family == Core::Gen1ItemFamily::Crossbow && weapon && weapon->formEnchanting) {
+                    continue;
+                }
+                if (!ItemTracker::CanTrackGen1BaseForm(form->GetFormID())) {
+                    continue;
+                }
+                const auto [position, first] = available.try_emplace({ category->family, category->defence }, false);
+                if (first) {
+                    position->second = Core::CanIdentifyGen1Item(
+                        *g_gen1ItemPack, category->family, category->defence, plan.itemLevel, plan.rarity);
+                }
+                if (position->second) {
+                    plan.candidates.push_back({ form, *category });
+                }
+            }
+            if (plan.candidates.empty()) {
+                return std::string_view("감정할 베이스 장비 또는 어픽스 후보가 없습니다.");
+            }
+            return plan;
+        }
+
+        std::int64_t ChangeGen1IdentificationCost(
+            RE::PlayerCharacter* player, RE::TESObjectMISC* form, std::int32_t amount)
+        {
+            const auto before = CountBoundObjectInInventory(player, form);
+            if (amount > 0) {
+                player->AddObjectToContainer(form, nullptr, amount, nullptr);
+            } else {
+                player->RemoveItem(form, -amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+            }
+            const auto delta = static_cast<std::int64_t>(CountBoundObjectInInventory(player, form)) - before;
+            if (delta != 0 && delta != amount) {
+                SKSE::log::error("CraftingRuntime: unexpected identification cost delta {} for {:08X} (expected {}).",
+                    delta, form->GetFormID(), amount);
+            }
+            return delta;
+        }
+
+        bool RestoreGen1IdentificationDebit(
+            RE::PlayerCharacter* player, RE::TESObjectMISC* form, std::int64_t debited)
+        {
+            if (debited <= 0) {
+                return true;
+            }
+            return std::in_range<std::int32_t>(debited) &&
+                ChangeGen1IdentificationCost(player, form, static_cast<std::int32_t>(debited)) == debited;
+        }
+
+        [[nodiscard]] CraftActionResult IdentifyGen1Token(RE::PlayerCharacter* player,
+            std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup slotGroup)
+        {
+            CraftActionResult result;
+            SaveLoad::RunSerializedTransaction([&]() {
+                const auto check = PrepareGen1Identification(player, tier, rarity, slotGroup);
+                if (const auto* reason = std::get_if<std::string_view>(&check)) {
+                    result.message = *reason;
+                    return;
+                }
+                const auto& plan = std::get<Gen1TokenIdentification>(check);
+
+                RE::TESBoundObject* form = nullptr;
+                std::optional<Core::Gen1ItemRecord> rolled;
+                {
+                    std::scoped_lock lock(g_rngMutex);
+                    const auto& candidate = plan.candidates[std::uniform_int_distribution<std::size_t>(
+                        0, plan.candidates.size() - 1)(g_rng)];
+                    form = candidate.form;
+                    rolled = Core::IdentifyGen1Item(*g_gen1ItemPack, candidate.category.family,
+                        candidate.category.defence, plan.itemLevel, plan.rarity, g_rng);
+                }
+                if (!rolled || !Core::ValidateGen1ItemRecord(*rolled) ||
+                    !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *rolled)) {
+                    result.message = "감정 중 유효한 어픽스를 생성하지 못했습니다.";
+                    return;
+                }
+                std::unique_ptr<RE::ExtraDataList, decltype(&UniqueIdUtil::DestroyGameExtraDataList)> extra(
+                    UniqueIdUtil::CreateGameExtraDataList(), &UniqueIdUtil::DestroyGameExtraDataList);
+                if (!extra) {
+                    result.message = "아이템 고유 데이터 할당에 실패했습니다.";
+                    return;
+                }
+
+                const auto tokenDebited = -ChangeGen1IdentificationCost(player, plan.tokenForm, -1);
+                if (tokenDebited != 1) {
+                    if (!RestoreGen1IdentificationDebit(player, plan.tokenForm, tokenDebited)) {
+                        SKSE::log::error("CraftingRuntime: generation-one token count could not be restored.");
+                        result.message = "봉인 토큰 차감에 실패했고 차감된 토큰을 모두 돌려주지 못했습니다.";
+                    } else if (tokenDebited > 0) {
+                        result.message = "봉인 토큰 차감 수량이 맞지 않아 차감된 토큰을 되돌렸습니다.";
+                    } else {
+                        result.message = "봉인 토큰 차감에 실패했습니다.";
+                    }
+                    return;
+                }
+                const auto wisdomDebited = -ChangeGen1IdentificationCost(player, plan.wisdomForm, -1);
+                if (wisdomDebited != 1) {
+                    const bool tokenRefunded = RestoreGen1IdentificationDebit(player, plan.tokenForm, tokenDebited);
+                    const bool wisdomRefunded = RestoreGen1IdentificationDebit(player, plan.wisdomForm, wisdomDebited);
+                    if (tokenRefunded && wisdomRefunded) {
+                        result.message = "감정 주문서 차감에 실패해 차감된 감정 비용을 되돌렸습니다.";
+                    } else {
+                        SKSE::log::error("CraftingRuntime: generation-one identification debit refund incomplete "
+                            "(token {}, Wisdom {}).", tokenRefunded, wisdomRefunded);
+                        result.message = "감정 주문서 차감에 실패했고 감정 비용을 모두 돌려주지 못했습니다.";
+                    }
+                    return;
+                }
+
+                const auto before = CountBoundObjectInInventory(player, form);
+                bool untrackedLeft = false;
+                RE::ExtraDataList* addedExtra = nullptr;
+                const auto key = ItemTracker::AddObjectWithTrackedUniqueId(player, form, extra.release(), &addedExtra,
+                    ItemTracker::UntrackedAddPolicy::RemoveAgain, &untrackedLeft, true);
+                if (key.IsValid() && ItemTracker::UpsertGen1(key, form->GetFormID(), *rolled, false, true)) {
+                    result.ok = true;
+                    result.resultBaseFormId = form->GetFormID();
+                    result.resultKey = key;
+                    const auto* base = g_gen1ItemPack->FindBase(rolled->baseId);
+                    result.message = base->nameKo.value_or(base->nameEn) + " 감정 완료!";
+                    return;
+                }
+
+                if (key.IsValid()) {
+                    if (addedExtra) {
+                        player->RemoveItem(form, 1, RE::ITEM_REMOVE_REASON::kRemove, addedExtra, nullptr);
+                    }
+                    untrackedLeft = CountBoundObjectInInventory(player, form) > before;
+                }
+                if (untrackedLeft) {
+                    // R-15: The engine left the new item in inventory. Refunding it would allow duplicates.
+                    result.message = "장비 추적에 실패했습니다. 어픽스 없는 장비가 가방에 들어갔고 감정 비용은 소모되었습니다.";
+                    return;
+                }
+                const bool tokenRefunded = RestoreGen1IdentificationDebit(player, plan.tokenForm, tokenDebited);
+                const bool wisdomRefunded = RestoreGen1IdentificationDebit(player, plan.wisdomForm, wisdomDebited);
+                if (tokenRefunded && wisdomRefunded) {
+                    result.message = "장비 추적에 실패해 토큰과 감정 주문서를 되돌렸습니다.";
+                } else {
+                    SKSE::log::error("CraftingRuntime: generation-one identification refund incomplete (token {}, Wisdom {}).",
+                        tokenRefunded, wisdomRefunded);
+                    result.message = "장비 추적에 실패했고 감정 비용을 모두 돌려주지 못했습니다.";
+                }
+            });
+            return result;
+        }
+
         // 검수 C4: 패시브 소켓 주얼을 인벤토리로 원자 반환하는 공용 헬퍼(실패 시 false 반환해 영구 소실 차단)
         [[nodiscard]] bool TryReturnJewelToInventory(
             RE::PlayerCharacter* player,
@@ -282,7 +558,8 @@ namespace SkyrimPoE::Runtime
         const Core::PassiveTreeData* treeData,
         const Core::Config* config,
         Core::CharmSystem* charmSystem,
-        Core::StatEngine* statEngine)
+        Core::StatEngine* statEngine,
+        const Core::Gen1ItemPack* gen1ItemPack)
     {
         g_itemData = itemData;
         g_dataPack = dataPack;
@@ -290,11 +567,14 @@ namespace SkyrimPoE::Runtime
         g_config = config;
         g_charmSystem = charmSystem;
         g_statEngine = statEngine;
+        g_gen1ItemPack = gen1ItemPack;
     }
 
     std::int32_t CraftingRuntime::CountCurrency(RE::TESObjectREFR* owner, Core::CurrencyKind kind)
     {
-        auto* misc = FormIds::Lookup<RE::TESObjectMISC>(FormIds::CurrencyLocalFormId(kind));
+        auto* misc = kind == Core::CurrencyKind::ScrollOfWisdom && Core::ActiveContentGeneration() >= 1
+            ? LookupGen1WisdomForm()
+            : FormIds::Lookup<RE::TESObjectMISC>(FormIds::CurrencyLocalFormId(kind));
         return CountBoundObjectInInventory(owner, misc);
     }
 
@@ -652,13 +932,29 @@ namespace SkyrimPoE::Runtime
         return out;
     }
 
+    std::string_view CraftingRuntime::IdentifyTokenDisabledReason(
+        RE::PlayerCharacter* player, const PlayerTokenStackEntry& token)
+    {
+        if (Core::ActiveContentGeneration() == 0) {
+            return {};
+        }
+        const auto check = PrepareGen1Identification(player, token.tier, token.rarity, token.slotGroup, token.isUniqueToken);
+        if (const auto* reason = std::get_if<std::string_view>(&check)) {
+            return *reason;
+        }
+        return {};
+    }
+
     CraftActionResult CraftingRuntime::IdentifyToken(
         std::uint8_t tier,
         Core::ItemRarity rarity,
         Core::TokenSlotGroup slotGroup)
     {
-        CraftActionResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
+        if (Core::ActiveContentGeneration() >= 1) {
+            return IdentifyGen1Token(player, tier, rarity, slotGroup);
+        }
+        CraftActionResult res;
         if (!player || !g_itemData || !g_itemData->IsLoaded()) {
             res.message = "아이템 데이터가 아직 준비되지 않았습니다.";
             return res;
@@ -766,6 +1062,12 @@ namespace SkyrimPoE::Runtime
     {
         CraftActionResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
+        if (Core::ActiveContentGeneration() >= 1) {
+            PlayerTokenStackEntry token;
+            token.isUniqueToken = true;
+            res.message = IdentifyTokenDisabledReason(player, token);
+            return res;
+        }
         if (!player || !g_itemData || !g_itemData->IsLoaded() || g_itemData->AllUniques().empty()) {
             res.message = "고유 아이템 데이터가 준비되지 않았습니다.";
             return res;

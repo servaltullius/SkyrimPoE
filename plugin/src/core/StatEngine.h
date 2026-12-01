@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CharmSystem.h"
+#include "core/ContentFeatures.h"
 #include "core/DataPack.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
@@ -64,6 +65,8 @@ namespace SkyrimPoE::Core
 
         // 4~5단계(결정 156, 162): 논리 10칸 장착 장비 입력(8 물리 + 가상 반지2·벨트)
         std::array<EquippedSlotInput, kEquipSlotCount> equippedGear{};
+        std::array<PassiveStatTotals, kEquipSlotCount> gen1GearPassives{};
+        std::array<double, kEquipSlotCount> gen1WeaponCritDamageBonusPct{};
         std::string mainWeaponTag;
 
         // 5단계(결정 161, 164): 패시브 주얼 소켓(고정점 루프 진입 전 선합산), 오라 토글, 보스 이정표 달성 수
@@ -548,6 +551,7 @@ namespace SkyrimPoE::Core
     {
     public:
         StatEngine();
+        explicit StatEngine(ContentFeatures features);
 
         void SetLayer1(const Layer1Input& input);
         void SetLayer2(const Layer2Input& input);
@@ -564,13 +568,14 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsDirty() const noexcept { return dirty_.load(std::memory_order_acquire); }
 
     private:
-        [[nodiscard]] static StatSnapshot ComputeSnapshot(
+        [[nodiscard]] StatSnapshot ComputeSnapshot(
             const Layer1Input& l1,
             const Layer2Input& l2,
             const DataPack& pack,
             const Config& config,
-            std::uint64_t nextVersion);
+            std::uint64_t nextVersion) const;
 
+        std::optional<ContentFeatures> featuresOverride_;
         mutable std::mutex inputMutex_;
         Layer1Input layer1_;
         Layer2Input layer2_;

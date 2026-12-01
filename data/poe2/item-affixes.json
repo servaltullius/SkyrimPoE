@@ -1,0 +1,4107 @@
+{
+  "entries": [
+    {
+      "affixCount": 11,
+      "example": "36 Life Regeneration per second",
+      "groups": [
+        "LifeRegeneration"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatLifeRegen",
+      "status": "implemented",
+      "template": "# Life Regeneration per second",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "151 to 220 Physical Thorns damage",
+      "groups": [
+        "ThornsPhysicalDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "# to # Physical Thorns damage",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "8% additional Physical Damage Reduction",
+      "groups": [
+        "ReducedPhysicalDamageTaken"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "physDamageReduction",
+      "status": "implemented",
+      "template": "#% additional Physical Damage Reduction",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "25% chance for Attack Hits to apply Incision",
+      "groups": [
+        "IncisionChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% chance for Attack Hits to apply Incision",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "7% chance to Blind Enemies on Hit with Attacks",
+      "groups": [
+        "AttacksBlindOnHitChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% chance to Blind Enemies on Hit with Attacks",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "35% chance to Chain an additional time",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "이 줄은 투사체 체계 확장이 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% chance to Chain an additional time",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% chance to Daze on Hit",
+      "groups": [
+        "DazeBuildup"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% chance to Daze on Hit",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% chance to Pierce an Enemy",
+      "groups": [
+        "ChanceToPierce"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "projectilePierceChancePct",
+      "status": "implemented",
+      "template": "#% chance to Pierce an Enemy",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "10% chance to Poison on Hit",
+      "groups": [
+        "BaseChanceToPoison"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "poisonChancePct",
+      "status": "implemented",
+      "template": "#% chance to Poison on Hit",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "7% chance to inflict Bleeding on Hit",
+      "groups": [
+        "BaseChanceToBleed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "bleedChancePct",
+      "status": "implemented",
+      "template": "#% chance to inflict Bleeding on Hit",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% faster Curse Activation",
+      "groups": [
+        "CurseDelay"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% faster Curse Activation",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% faster start of Energy Shield Recharge",
+      "groups": [
+        "EnergyShieldDelay"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "fasterEsRechargeStartPct",
+      "status": "implemented",
+      "template": "#% faster start of Energy Shield Recharge",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Accuracy Rating",
+      "groups": [
+        "IncreasedAccuracyPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 207: 플레이어 공격은 항상 명중하므로 명중 스탯이 뜻이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Accuracy Rating",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Accuracy Rating with Bows",
+      "groups": [
+        "BowIncreasedAccuracyRating"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 207: 플레이어 공격은 항상 명중하므로 명중 스탯이 뜻이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Accuracy Rating with Bows",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "6% increased Area of Effect",
+      "groups": [
+        "AreaOfEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAreaOfEffectPct",
+      "status": "implemented",
+      "template": "#% increased Area of Effect",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "12% increased Area of Effect of Curses",
+      "groups": [
+        "CurseAreaOfEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Area of Effect of Curses",
+      "test": null
+    },
+    {
+      "affixCount": 8,
+      "example": "42% increased Armour",
+      "groups": [
+        "GlobalPhysicalDamageReductionRatingPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incArmourPct",
+      "status": "implemented",
+      "template": "#% increased Armour",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Armour",
+      "groups": [
+        "LocalArmourAndStunThreshold",
+        "LocalIncreasedArmourAndBase",
+        "LocalIncreasedArmourAndLife",
+        "LocalIncreasedArmourAndMana",
+        "LocalPhysicalDamageReductionRatingPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incArmourPct",
+      "status": "implemented",
+      "template": "#% increased Armour",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Armour Break Duration",
+      "groups": [
+        "ArmourBreakDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Armour Break Duration",
+      "test": null
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Armour and Energy Shield",
+      "groups": [
+        "LocalArmourAndEnergyShield",
+        "LocalArmourAndEnergyShieldAndStunThreshold",
+        "LocalIncreasedArmourAndEnergyShieldAndBase",
+        "LocalIncreasedArmourAndEnergyShieldAndLife",
+        "LocalIncreasedArmourAndEnergyShieldAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incArmourPct,local.incEnergyShieldPct",
+      "status": "implemented",
+      "template": "#% increased Armour and Energy Shield",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Armour and Evasion",
+      "groups": [
+        "LocalArmourAndEvasion",
+        "LocalArmourAndEvasionAndStunThreshold",
+        "LocalIncreasedArmourAndEvasionAndBase",
+        "LocalIncreasedArmourAndEvasionAndLife",
+        "LocalIncreasedArmourAndEvasionAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incArmourPct,local.incEvasionPct",
+      "status": "implemented",
+      "template": "#% increased Armour and Evasion",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 8,
+      "example": "110% increased Armour, Evasion and Energy Shield",
+      "groups": [
+        "LocalArmourAndEvasionAndEnergyShield"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incArmourPct,local.incEvasionPct,local.incEnergyShieldPct",
+      "status": "implemented",
+      "template": "#% increased Armour, Evasion and Energy Shield",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 1,
+      "example": "32% increased Armour, Evasion and Energy Shield from Equipped Shield",
+      "groups": [
+        "ShieldArmourIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "shieldDefencesIncPct",
+      "status": "implemented",
+      "template": "#% increased Armour, Evasion and Energy Shield from Equipped Shield",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Attack Damage",
+      "groups": [
+        "AttackDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAttackDamagePct",
+      "status": "implemented",
+      "template": "#% increased Attack Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 5,
+      "example": "28% increased Attack Speed",
+      "groups": [
+        "IncreasedAttackSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAttackSpeedPct",
+      "status": "implemented",
+      "template": "#% increased Attack Speed",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "28% increased Attack Speed",
+      "groups": [
+        "LocalIncreasedAttackSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incAttackSpeedPct",
+      "status": "implemented",
+      "template": "#% increased Attack Speed",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Attack Speed with Bows",
+      "groups": [
+        "BowAttackSpeedForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Attack Speed with Bows",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Attack Speed with Crossbows",
+      "groups": [
+        "CrossbowSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Attack Speed with Crossbows",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Attack Speed with Quarterstaves",
+      "groups": [
+        "StaffAttackSpeedForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Attack Speed with Quarterstaves",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Attack Speed with Spears",
+      "groups": [
+        "SpearAttackSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Attack Speed with Spears",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Bleeding Duration",
+      "groups": [
+        "BleedDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "bleed.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Bleeding Duration",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Blind Effect",
+      "groups": [
+        "BlindEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Blind Effect",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "30% increased Block chance",
+      "groups": [
+        "IncreasedBlockChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incBlockChancePct",
+      "status": "implemented",
+      "template": "#% increased Block chance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 3,
+      "example": "30% increased Block chance",
+      "groups": [
+        "LocalIncreasedBlockPercentage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incBlockChancePct",
+      "status": "implemented",
+      "template": "#% increased Block chance",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 0,
+      "example": "30% increased Bolt Speed",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Bolt Speed",
+      "test": null
+    },
+    {
+      "affixCount": 14,
+      "example": "52% increased Cast Speed",
+      "groups": [
+        "IncreasedCastSpeed"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incCastSpeedPct",
+      "status": "implemented",
+      "template": "#% increased Cast Speed",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 15,
+      "example": "238% increased Chaos Damage",
+      "groups": [
+        "ChaosDamageWeaponPrefix",
+        "IncreasedChaosDamage"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incChaosDamagePct",
+      "status": "implemented",
+      "template": "#% increased Chaos Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "40% increased Charm Charges gained",
+      "groups": [
+        "BeltIncreasedCharmChargesGained",
+        "CharmChargesGained"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Charm Charges gained",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "33% increased Charm Effect Duration",
+      "groups": [
+        "BeltIncreasedCharmDuration",
+        "CharmDuration"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Charm Effect Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Chill Duration on Enemies",
+      "groups": [
+        "IncreasedChillDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "chill.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Chill Duration on Enemies",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 15,
+      "example": "238% increased Cold Damage",
+      "groups": [
+        "ColdDamagePercentage",
+        "ColdDamageWeaponPrefix"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incColdDamagePct",
+      "status": "implemented",
+      "template": "#% increased Cold Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "5% increased Cooldown Recovery Rate",
+      "groups": [
+        "GlobalCooldownRecovery"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "cooldownRecoveryIncPct",
+      "status": "implemented",
+      "template": "#% increased Cooldown Recovery Rate",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "39% increased Critical Damage Bonus",
+      "groups": [
+        "CriticalStrikeMultiplier"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "globalCritBonusIncPct",
+      "status": "implemented",
+      "template": "#% increased Critical Damage Bonus",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Critical Damage Bonus for Attack Damage",
+      "groups": [
+        "AttackCriticalStrikeMultiplier"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "attackCritBonusIncPct",
+      "status": "implemented",
+      "template": "#% increased Critical Damage Bonus for Attack Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Critical Damage Bonus with Spears",
+      "groups": [
+        "SpearCriticalDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Critical Damage Bonus with Spears",
+      "test": null
+    },
+    {
+      "affixCount": 7,
+      "example": "38% increased Critical Hit Chance",
+      "groups": [
+        "CriticalStrikeChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incGlobalCritChancePct",
+      "status": "implemented",
+      "template": "#% increased Critical Hit Chance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Critical Hit Chance for Attacks",
+      "groups": [
+        "AttackCriticalStrikeChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAttackCritChancePct",
+      "status": "implemented",
+      "template": "#% increased Critical Hit Chance for Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "109% increased Critical Hit Chance for Spells",
+      "groups": [
+        "SpellCriticalStrikeChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incSpellCritChancePct",
+      "status": "implemented",
+      "template": "#% increased Critical Hit Chance for Spells",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "59% increased Critical Spell Damage Bonus",
+      "groups": [
+        "SpellCritMultiplierForJewel",
+        "SpellCriticalStrikeMultiplier"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "spellCritBonusIncPct",
+      "status": "implemented",
+      "template": "#% increased Critical Spell Damage Bonus",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Crossbow Reload Speed",
+      "groups": [
+        "CrossbowReloadSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Crossbow Reload Speed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Curse Duration",
+      "groups": [
+        "BaseCurseDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Curse Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Curse Magnitudes",
+      "groups": [
+        "CurseEffectivenessForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Curse Magnitudes",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Damage against Enemies with Fully Broken Armour",
+      "groups": [
+        "DamagevsArmourBrokenEnemies"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage against Enemies with Fully Broken Armour",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Damage if you have Consumed a Corpse Recently",
+      "groups": [
+        "DamageIfConsumedCorpse"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage if you have Consumed a Corpse Recently",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Damage while Shapeshifted",
+      "groups": [
+        "ShapeshiftDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage while Shapeshifted",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Damage while you have an active Charm",
+      "groups": [
+        "CharmDamageWhileUsing"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage while you have an active Charm",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Damage with Bows",
+      "groups": [
+        "IncreasedBowDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Bows",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Damage with Crossbows",
+      "groups": [
+        "CrossbowDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Crossbows",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Damage with Hits against Rare and Unique Enemies",
+      "groups": [
+        "DamageVsRareOrUnique"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "적의 희귀도는 몬스터 런타임에서 판별하며 적중 피해가 희귀도 조건 가산을 받는 경로가 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Hits against Rare and Unique Enemies",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Damage with Maces",
+      "groups": [
+        "IncreasedMaceDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "mace.damageIncPct",
+      "status": "implemented",
+      "template": "#% increased Damage with Maces",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Damage with Plant Skills",
+      "groups": [
+        "PlantDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Plant Skills",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Damage with Quarterstaves",
+      "groups": [
+        "IncreasedStaffDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Quarterstaves",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Damage with Spears",
+      "groups": [
+        "SpearDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Spears",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Damage with Warcries",
+      "groups": [
+        "WarcryDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Damage with Warcries",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Duration of Damaging Ailments on Enemies",
+      "groups": [
+        "DamagingAilmentDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "bleed.durationIncPct,ignite.durationIncPct,poison.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Duration of Damaging Ailments on Enemies",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Duration of Ignite, Shock and Chill on Enemies",
+      "groups": [
+        "ElementalAilmentDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "chill.durationIncPct,ignite.durationIncPct,shock.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Duration of Ignite, Shock and Chill on Enemies",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "8% increased Effect of your Mark Skills",
+      "groups": [
+        "MarkEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Effect of your Mark Skills",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Elemental Ailment Threshold",
+      "groups": [
+        "IncreasedAilmentThreshold"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "elementalAilmentThresholdIncPct",
+      "status": "implemented",
+      "template": "#% increased Elemental Ailment Threshold",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Elemental Damage",
+      "groups": [
+        "ElementalDamagePercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incElementalDamagePct",
+      "status": "implemented",
+      "template": "#% increased Elemental Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 12,
+      "example": "100% increased Elemental Damage with Attacks",
+      "groups": [
+        "IncreasedWeaponElementalDamagePercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incElementalAttackDamagePct",
+      "status": "implemented",
+      "template": "#% increased Elemental Damage with Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Energy Shield",
+      "groups": [
+        "LocalEnergyShieldAndStunThreshold",
+        "LocalEnergyShieldPercent",
+        "LocalIncreasedEnergyShieldAndBase",
+        "LocalIncreasedEnergyShieldAndLife",
+        "LocalIncreasedEnergyShieldAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incEnergyShieldPct",
+      "status": "implemented",
+      "template": "#% increased Energy Shield",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 3,
+      "example": "27% increased Energy Shield Recharge Rate",
+      "groups": [
+        "EnergyShieldRegeneration"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incEsRechargeRatePct",
+      "status": "implemented",
+      "template": "#% increased Energy Shield Recharge Rate",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "50% increased Energy Shield from Equipped Focus",
+      "groups": [
+        "FocusEnergyShield"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Energy Shield from Equipped Focus",
+      "test": null
+    },
+    {
+      "affixCount": 8,
+      "example": "42% increased Evasion Rating",
+      "groups": [
+        "GlobalEvasionRatingPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incEvasionPct",
+      "status": "implemented",
+      "template": "#% increased Evasion Rating",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Evasion Rating",
+      "groups": [
+        "LocalEvasionAndStunThreshold",
+        "LocalEvasionRatingIncreasePercent",
+        "LocalIncreasedEvasionAndBase",
+        "LocalIncreasedEvasionAndLife",
+        "LocalIncreasedEvasionAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incEvasionPct",
+      "status": "implemented",
+      "template": "#% increased Evasion Rating",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 32,
+      "example": "42% increased Evasion and Energy Shield",
+      "groups": [
+        "LocalEvasionAndEnergyShield",
+        "LocalEvasionAndEnergyShieldAndStunThreshold",
+        "LocalIncreasedEvasionAndEnergyShieldAndBase",
+        "LocalIncreasedEvasionAndEnergyShieldAndLife",
+        "LocalIncreasedEvasionAndEnergyShieldAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incEvasionPct,local.incEnergyShieldPct",
+      "status": "implemented",
+      "template": "#% increased Evasion and Energy Shield",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 15,
+      "example": "238% increased Fire Damage",
+      "groups": [
+        "FireDamagePercentage",
+        "FireDamageWeaponPrefix"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incFireDamagePct",
+      "status": "implemented",
+      "template": "#% increased Fire Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "100% increased Flammability Magnitude",
+      "groups": [
+        "IgniteChanceIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flammabilityIncPct",
+      "status": "implemented",
+      "template": "#% increased Flammability Magnitude",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 7,
+      "example": "40% increased Flask Charges gained",
+      "groups": [
+        "BeltIncreasedFlaskChargesGained",
+        "IncreasedFlaskChargesGained"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Flask Charges gained",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Flask Effect Duration",
+      "groups": [
+        "FlaskDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Flask Effect Duration",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "40% increased Flask Life Recovery rate",
+      "groups": [
+        "BeltFlaskLifeRecoveryRate"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Flask Life Recovery rate",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "40% increased Flask Mana Recovery rate",
+      "groups": [
+        "BeltFlaskManaRecoveryRate"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Flask Mana Recovery rate",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "80% increased Freeze Buildup",
+      "groups": [
+        "FreezeDamageIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incFreezeBuildupPct",
+      "status": "implemented",
+      "template": "#% increased Freeze Buildup",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Freeze Buildup with Quarterstaves",
+      "groups": [
+        "QuarterstaffFreezeBuildup"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Freeze Buildup with Quarterstaves",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "32% increased Freeze Threshold",
+      "groups": [
+        "FreezeThreshold"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "freezeThresholdIncPct",
+      "status": "implemented",
+      "template": "#% increased Freeze Threshold",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Global Physical Damage",
+      "groups": [
+        "PhysicalDamagePercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incPhysicalDamagePct",
+      "status": "implemented",
+      "template": "#% increased Global Physical Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Glory generation for Banner Skills",
+      "groups": [
+        "BannerValourGained"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Glory generation for Banner Skills",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Hazard Damage",
+      "groups": [
+        "HazardDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Hazard Damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Ignite Magnitude",
+      "groups": [
+        "IgniteEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "ignite.magnitudeIncPct",
+      "status": "implemented",
+      "template": "#% increased Ignite Magnitude",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Knockback Distance",
+      "groups": [
+        "KnockbackDistance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Knockback Distance",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Life Flask Charges gained",
+      "groups": [
+        "LifeFlaskChargePercentGeneration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Life Flask Charges gained",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Life Recovery from Flasks",
+      "groups": [
+        "GlobalFlaskLifeRecovery"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Life Recovery from Flasks",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Life Regeneration rate",
+      "groups": [
+        "LifeRegenerationRate"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incLifeRegenPct",
+      "status": "implemented",
+      "template": "#% increased Life Regeneration rate",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "15% increased Light Radius",
+      "groups": [
+        "LightRadiusAndAccuracy",
+        "LightRadiusAndManaRegeneration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "스카이림에 맞출 광원 반경 스탯이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Light Radius",
+      "test": null
+    },
+    {
+      "affixCount": 3,
+      "example": "15% increased Light Radius",
+      "groups": [
+        "LocalLightRadiusAndAccuracy"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "스카이림에 맞출 광원 반경 스탯이 없음",
+      "scope": "local",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Light Radius",
+      "test": null
+    },
+    {
+      "affixCount": 15,
+      "example": "238% increased Lightning Damage",
+      "groups": [
+        "LightningDamagePercentage",
+        "LightningDamageWeaponPrefix"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incLightningDamagePct",
+      "status": "implemented",
+      "template": "#% increased Lightning Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Magnitude of Ailments you inflict",
+      "groups": [
+        "AilmentEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAilmentMagnitudePct",
+      "status": "implemented",
+      "template": "#% increased Magnitude of Ailments you inflict",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Magnitude of Bleeding you inflict",
+      "groups": [
+        "BleedDotMultiplier"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "bleed.magnitudeIncPct",
+      "status": "implemented",
+      "template": "#% increased Magnitude of Bleeding you inflict",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Magnitude of Damaging Ailments you inflict with Critical Hits",
+      "groups": [
+        "CriticalAilmentEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "치명타가 붙인 점화·출혈·중독의 크기만 가산하는 상태 이상 입력과 적용 경로가 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Magnitude of Damaging Ailments you inflict with Critical Hits",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Magnitude of Poison you inflict",
+      "groups": [
+        "PoisonEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "poison.magnitudeIncPct",
+      "status": "implemented",
+      "template": "#% increased Magnitude of Poison you inflict",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Magnitude of Shock you inflict",
+      "groups": [
+        "ShockEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "shock.magnitudeIncPct",
+      "status": "implemented",
+      "template": "#% increased Magnitude of Shock you inflict",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Mana Flask Charges gained",
+      "groups": [
+        "ManaFlaskChargePercentGeneration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Mana Flask Charges gained",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Mana Recovery from Flasks",
+      "groups": [
+        "FlaskManaRecovery"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% increased Mana Recovery from Flasks",
+      "test": null
+    },
+    {
+      "affixCount": 16,
+      "example": "69% increased Mana Regeneration Rate",
+      "groups": [
+        "LightRadiusAndManaRegeneration",
+        "ManaRegeneration"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incManaRegenPct",
+      "status": "implemented",
+      "template": "#% increased Mana Regeneration Rate",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Melee Damage",
+      "groups": [
+        "MeleeDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incMeleeDamagePct",
+      "status": "implemented",
+      "template": "#% increased Melee Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Melee Damage if you've dealt a Projectile Attack Hit in the past eight seconds",
+      "groups": [
+        "MeleeDamageIfProjectileHitRecently"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "직전 8초의 투사체 공격 적중을 기록해 근접 피해에 적용하는 경로가 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Melee Damage if you've dealt a Projectile Attack Hit in the past eight seconds",
+      "test": null
+    },
+    {
+      "affixCount": 7,
+      "example": "35% increased Movement Speed",
+      "groups": [
+        "MovementVelocity"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incMovementSpeedPct",
+      "status": "implemented",
+      "template": "#% increased Movement Speed",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Parried Debuff Duration",
+      "groups": [
+        "ParriedDebuffDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Parried Debuff Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Parry Damage",
+      "groups": [
+        "ParryDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Parry Damage",
+      "test": null
+    },
+    {
+      "affixCount": 16,
+      "example": "179% increased Physical Damage",
+      "groups": [
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+        "LocalPhysicalDamagePercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.incPhysicalDamagePct",
+      "status": "implemented",
+      "template": "#% increased Physical Damage",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Pin Buildup",
+      "groups": [
+        "PinBuildup"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Pin Buildup",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Poison Duration",
+      "groups": [
+        "PoisonDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "poison.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Poison Duration",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Presence Area of Effect",
+      "groups": [
+        "PresenceRadius"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Presence Area of Effect",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Projectile Damage",
+      "groups": [
+        "ProjectileDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "projectileDamageIncPct",
+      "status": "implemented",
+      "template": "#% increased Projectile Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds",
+      "groups": [
+        "ProjectileDamageIfMeleeHitRecently"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "직전 8초의 근접 적중을 기록해 투사체 피해에 적용하는 경로가 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "8% increased Projectile Speed",
+      "groups": [
+        "ProjectileSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "projectileSpeedIncPct",
+      "status": "implemented",
+      "template": "#% increased Projectile Speed",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "19% increased Rarity of Items found",
+      "groups": [
+        "ItemFoundRarityIncrease",
+        "ItemFoundRarityIncreasePrefix"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "드롭 희귀도 연결은 P5-2 드롭 표와 함께 정함",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Rarity of Items found",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Shock Duration",
+      "groups": [
+        "ShockDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "shock.durationIncPct",
+      "status": "implemented",
+      "template": "#% increased Shock Duration",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Skill Effect Duration",
+      "groups": [
+        "SkillEffectDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "skillDurationIncPct",
+      "status": "implemented",
+      "template": "#% increased Skill Effect Duration",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "4% increased Skill Speed while Shapeshifted",
+      "groups": [
+        "ShapeshiftSkillSpeedForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Skill Speed while Shapeshifted",
+      "test": null
+    },
+    {
+      "affixCount": 22,
+      "example": "238% increased Spell Damage",
+      "groups": [
+        "SpellDamage",
+        "WeaponSpellDamage",
+        "WeaponSpellDamageAndMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incSpellDamagePct",
+      "status": "implemented",
+      "template": "#% increased Spell Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "238% increased Spell Physical Damage",
+      "groups": [
+        "PhysicalSpellDamageWeaponPrefix"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incPhysicalSpellDamagePct",
+      "status": "implemented",
+      "template": "#% increased Spell Physical Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Stun Buildup",
+      "groups": [
+        "StunDamageIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Buildup",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Stun Buildup with Maces",
+      "groups": [
+        "MaceStun"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Buildup with Maces",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "30% increased Stun Duration",
+      "groups": [
+        "LocalStunDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "local",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "16% increased Stun Threshold",
+      "groups": [
+        "IncreasedStunThreshold"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Threshold",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Stun Threshold if you haven't been Stunned Recently",
+      "groups": [
+        "IncreasedStunThresholdIfNoRecentStun"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Threshold if you haven't been Stunned Recently",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "25% increased Stun Threshold while Parrying",
+      "groups": [
+        "StunThresholdDuringParry"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Stun Threshold while Parrying",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Thorns damage",
+      "groups": [
+        "ThornsDamageIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Thorns damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "18% increased Totem Damage",
+      "groups": [
+        "TotemDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Totem Damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Totem Life",
+      "groups": [
+        "IncreasedTotemLife"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Totem Life",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Totem Placement speed",
+      "groups": [
+        "SummonTotemCastSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Totem Placement speed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased Warcry Cooldown Recovery Rate",
+      "groups": [
+        "WarcryCooldownSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Warcry Cooldown Recovery Rate",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "20% increased Warcry Speed",
+      "groups": [
+        "WarcrySpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Warcry Speed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% increased Withered Magnitude",
+      "groups": [
+        "WitheredEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased Withered Magnitude",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased amount of Life Leeched",
+      "groups": [
+        "LifeLeechAmount"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased amount of Life Leeched",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased amount of Mana Leeched",
+      "groups": [
+        "ManaLeechAmount"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased amount of Mana Leeched",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "6% increased bonuses gained from Equipped Quiver",
+      "groups": [
+        "QuiverModifierEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% increased bonuses gained from Equipped Quiver",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "100% increased chance to Shock",
+      "groups": [
+        "ShockChanceIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "shock.chanceIncPct",
+      "status": "implemented",
+      "template": "#% increased chance to Shock",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "15% increased chance to inflict Ailments",
+      "groups": [
+        "AilmentChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incAilmentChancePct",
+      "status": "implemented",
+      "template": "#% increased chance to inflict Ailments",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "50% increased maximum Energy Shield",
+      "groups": [
+        "GlobalEnergyShieldPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incEnergyShieldPct",
+      "status": "implemented",
+      "template": "#% increased maximum Energy Shield",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 3,
+      "example": "8% increased maximum Life",
+      "groups": [
+        "MaximumLifeIncreasePercent"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incLifePct",
+      "status": "implemented",
+      "template": "#% increased maximum Life",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 3,
+      "example": "8% increased maximum Mana",
+      "groups": [
+        "MaximumManaIncreasePercent"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "incManaPct",
+      "status": "implemented",
+      "template": "#% increased maximum Mana",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "4% of Damage is taken from Mana before Life",
+      "groups": [
+        "DamageRemovedFromManaBeforeLife"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "mindOverMatterRatio",
+      "status": "implemented",
+      "template": "#% of Damage is taken from Mana before Life",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "24% of Damage taken Recouped as Life",
+      "groups": [
+        "DamageTakenGainedAsLife",
+        "LifeRecoupForJewel"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% of Damage taken Recouped as Life",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "24% of Damage taken Recouped as Mana",
+      "groups": [
+        "PercentDamageGoesToMana"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% of Damage taken Recouped as Mana",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "20% of Flask Recovery applied Instantly",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% of Flask Recovery applied Instantly",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "6% of Skill Mana Costs Converted to Life Costs",
+      "groups": [
+        "LifeCost"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "manaAsLifeCostPct",
+      "status": "implemented",
+      "template": "#% of Skill Mana Costs Converted to Life Costs",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 5,
+      "example": "35% reduced Attribute Requirements",
+      "groups": [
+        "LocalAttributeRequirements"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.reducedAttributeRequirementsPct",
+      "status": "implemented",
+      "template": "#% reduced Attribute Requirements",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 6,
+      "example": "25% reduced Charm Charges used",
+      "groups": [
+        "BeltReducedCharmChargesUsed"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Charm Charges used",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Chill Duration on you",
+      "groups": [
+        "ReducedChillDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Chill Duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Duration of Bleeding on You",
+      "groups": [
+        "ReducedBleedDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Duration of Bleeding on You",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "15% reduced Elemental Ailment Duration on you",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Elemental Ailment Duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "25% reduced Flask Charges used",
+      "groups": [
+        "BeltReducedFlaskChargesUsed"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "#% reduced Flask Charges used",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Freeze Duration on you",
+      "groups": [
+        "ReducedFreezeDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Freeze Duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Ignite Duration on you",
+      "groups": [
+        "ReducedBurnDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Ignite Duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Poison Duration on you",
+      "groups": [
+        "ReducedPoisonDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Poison Duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "50% reduced Projectile Range",
+      "groups": [],
+      "implicitBaseCount": 2,
+      "reason": "이 줄은 투사체 체계 확장이 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Projectile Range",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "60% reduced Shock duration on you",
+      "groups": [
+        "ReducedShockDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Shock duration on you",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "10% reduced Slowing Potency of Debuffs on You",
+      "groups": [
+        "SlowPotency"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "#% reduced Slowing Potency of Debuffs on You",
+      "test": null
+    },
+    {
+      "affixCount": 12,
+      "example": "+650 to Accuracy Rating",
+      "groups": [
+        "IncreasedAccuracy",
+        "LightRadiusAndAccuracy"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "결정 207: 플레이어 공격은 항상 명중하므로 명중 스탯이 뜻이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "+# to Accuracy Rating",
+      "test": null
+    },
+    {
+      "affixCount": 21,
+      "example": "+650 to Accuracy Rating",
+      "groups": [
+        "LocalAccuracyRating",
+        "LocalIncreasedPhysicalDamagePercentAndAccuracyRating",
+        "LocalLightRadiusAndAccuracy"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "결정 207: 플레이어 공격은 항상 명중하므로 명중 스탯이 뜻이 없음",
+      "scope": "local",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "+# to Accuracy Rating",
+      "test": null
+    },
+    {
+      "affixCount": 10,
+      "example": "+351 to Armour",
+      "groups": [
+        "PhysicalDamageReductionRating"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatArmour",
+      "status": "implemented",
+      "template": "+# to Armour",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 45,
+      "example": "+351 to Armour",
+      "groups": [
+        "LocalBaseArmourAndEnergyShield",
+        "LocalBaseArmourAndEvasionRating",
+        "LocalIncreasedArmourAndBase",
+        "LocalIncreasedArmourAndEnergyShieldAndBase",
+        "LocalIncreasedArmourAndEvasionAndBase",
+        "LocalPhysicalDamageReductionRating"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.flatArmour",
+      "status": "implemented",
+      "template": "+# to Armour",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "+36 to Dexterity",
+      "groups": [
+        "Dexterity"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatDex",
+      "status": "implemented",
+      "template": "+# to Dexterity",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 9,
+      "example": "+300 to Evasion Rating",
+      "groups": [
+        "EvasionRating"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatEvasion",
+      "status": "implemented",
+      "template": "+# to Evasion Rating",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 45,
+      "example": "+300 to Evasion Rating",
+      "groups": [
+        "LocalBaseArmourAndEvasionRating",
+        "LocalBaseEvasionRatingAndEnergyShield",
+        "LocalEvasionRating",
+        "LocalIncreasedArmourAndEvasionAndBase",
+        "LocalIncreasedEvasionAndBase",
+        "LocalIncreasedEvasionAndEnergyShieldAndBase"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.flatEvasion",
+      "status": "implemented",
+      "template": "+# to Evasion Rating",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "+36 to Intelligence",
+      "groups": [
+        "Intelligence"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatInt",
+      "status": "implemented",
+      "template": "+# to Intelligence",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 5,
+      "example": "+7 to Level of all Chaos Spell Skills",
+      "groups": [
+        "GlobalIncreaseChaosSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Chaos Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "+7 to Level of all Cold Spell Skills",
+      "groups": [
+        "GlobalIncreaseColdSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Cold Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "+1 to Level of all Corrupted Skill Gems",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Corrupted Skill Gems",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "+7 to Level of all Fire Spell Skills",
+      "groups": [
+        "GlobalIncreaseFireSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Fire Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "+7 to Level of all Lightning Spell Skills",
+      "groups": [
+        "GlobalIncreaseLightningSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Lightning Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 11,
+      "example": "+5 to Level of all Melee Skills",
+      "groups": [
+        "GlobalIncreaseMeleeSkillGemLevel",
+        "GlobalIncreaseMeleeSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Melee Skills",
+      "test": null
+    },
+    {
+      "affixCount": 3,
+      "example": "+3 to Level of all Minion Skills",
+      "groups": [
+        "GlobalIncreaseMinionSpellSkillGemLevel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Minion Skills",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "+7 to Level of all Physical Spell Skills",
+      "groups": [
+        "GlobalIncreasePhysicalSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Physical Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 11,
+      "example": "+5 to Level of all Projectile Skills",
+      "groups": [
+        "GlobalIncreaseProjectileSkillGemLevel",
+        "GlobalIncreaseProjectileSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Projectile Skills",
+      "test": null
+    },
+    {
+      "affixCount": 7,
+      "example": "+6 to Level of all Spell Skills",
+      "groups": [
+        "GlobalIncreaseSpellSkillGemLevel",
+        "GlobalIncreaseSpellSkillGemLevelWeapon"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "젬 레벨 가산은 새 하위 체계가 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Level of all Spell Skills",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "+2 to Maximum Rage",
+      "groups": [
+        "MaximumRage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Maximum Rage",
+      "test": null
+    },
+    {
+      "affixCount": 8,
+      "example": "+61 to Spirit",
+      "groups": [
+        "BaseSpirit"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatSpirit",
+      "status": "implemented",
+      "template": "+# to Spirit",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 9,
+      "example": "+36 to Strength",
+      "groups": [
+        "Strength"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatStr",
+      "status": "implemented",
+      "template": "+# to Strength",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 47,
+      "example": "+352 to Stun Threshold",
+      "groups": [
+        "LocalArmourAndEnergyShieldAndStunThreshold",
+        "LocalArmourAndEvasionAndStunThreshold",
+        "LocalArmourAndStunThreshold",
+        "LocalEnergyShieldAndStunThreshold",
+        "LocalEvasionAndEnergyShieldAndStunThreshold",
+        "LocalEvasionAndStunThreshold",
+        "StunThreshold"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to Stun Threshold",
+      "test": null
+    },
+    {
+      "affixCount": 9,
+      "example": "+24 to all Attributes",
+      "groups": [
+        "AllAttributes"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatDex,flatInt,flatStr",
+      "status": "implemented",
+      "template": "+# to all Attributes",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 10,
+      "example": "+89 to maximum Energy Shield",
+      "groups": [
+        "EnergyShield"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatEnergyShield",
+      "status": "implemented",
+      "template": "+# to maximum Energy Shield",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 45,
+      "example": "+89 to maximum Energy Shield",
+      "groups": [
+        "LocalBaseArmourAndEnergyShield",
+        "LocalBaseEvasionRatingAndEnergyShield",
+        "LocalEnergyShield",
+        "LocalIncreasedArmourAndEnergyShieldAndBase",
+        "LocalIncreasedEnergyShieldAndBase",
+        "LocalIncreasedEvasionAndEnergyShieldAndBase"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.flatEnergyShield",
+      "status": "implemented",
+      "template": "+# to maximum Energy Shield",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 49,
+      "example": "+214 to maximum Life",
+      "groups": [
+        "IncreasedLife",
+        "LocalIncreasedArmourAndEnergyShieldAndLife",
+        "LocalIncreasedArmourAndEvasionAndLife",
+        "LocalIncreasedArmourAndLife",
+        "LocalIncreasedEnergyShieldAndLife",
+        "LocalIncreasedEvasionAndEnergyShieldAndLife",
+        "LocalIncreasedEvasionAndLife"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatLife",
+      "status": "implemented",
+      "template": "+# to maximum Life",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 67,
+      "example": "+189 to maximum Mana",
+      "groups": [
+        "IncreasedMana",
+        "LocalIncreasedArmourAndEnergyShieldAndMana",
+        "LocalIncreasedArmourAndEvasionAndMana",
+        "LocalIncreasedArmourAndMana",
+        "LocalIncreasedEnergyShieldAndMana",
+        "LocalIncreasedEvasionAndEnergyShieldAndMana",
+        "LocalIncreasedEvasionAndMana",
+        "WeaponSpellDamageAndMana"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "flatMana",
+      "status": "implemented",
+      "template": "+# to maximum Mana",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "+1 to maximum number of Summoned Ballista Totems",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+# to maximum number of Summoned Ballista Totems",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "+200% Surpassing chance to fire an additional Arrow",
+      "groups": [
+        "AdditionalArrowChanceCanExceed100%"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "이 줄은 투사체 체계 확장이 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "+#% Surpassing chance to fire an additional Arrow",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "+50% of Armour also applies to Elemental Damage",
+      "groups": [
+        "ArmourAppliesToElementalDamage"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "armourAppliesPct.cold,armourAppliesPct.fire,armourAppliesPct.lightning",
+      "status": "implemented",
+      "template": "+#% of Armour also applies to Elemental Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "+27% to Chaos Resistance",
+      "groups": [
+        "ChaosResistance"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "chaosResist",
+      "status": "implemented",
+      "template": "+#% to Chaos Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "+45% to Cold Resistance",
+      "groups": [
+        "ColdResistance"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "coldResist",
+      "status": "implemented",
+      "template": "+#% to Cold Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "+16% to Cold and Lightning Resistances",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "coldResist,lightningResist",
+      "status": "implemented",
+      "template": "+#% to Cold and Lightning Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "+25% to Critical Damage Bonus",
+      "groups": [
+        "LocalCriticalStrikeMultiplier"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.critDamageBonusPct",
+      "status": "implemented",
+      "template": "+#% to Critical Damage Bonus",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 6,
+      "example": "+5% to Critical Hit Chance",
+      "groups": [
+        "LocalBaseCriticalStrikeChance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.baseCritChancePct",
+      "status": "implemented",
+      "template": "+#% to Critical Hit Chance",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 8,
+      "example": "+45% to Fire Resistance",
+      "groups": [
+        "FireResistance"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "fireResist",
+      "status": "implemented",
+      "template": "+#% to Fire Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "+16% to Fire and Cold Resistances",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "coldResist,fireResist",
+      "status": "implemented",
+      "template": "+#% to Fire and Cold Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "+16% to Fire and Lightning Resistances",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "fireResist,lightningResist",
+      "status": "implemented",
+      "template": "+#% to Fire and Lightning Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "+45% to Lightning Resistance",
+      "groups": [
+        "LightningResistance"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "",
+      "scope": "global",
+      "statKey": "lightningResist",
+      "status": "implemented",
+      "template": "+#% to Lightning Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 3,
+      "example": "+3% to Maximum Chaos Resistance",
+      "groups": [
+        "MaximumChaosResistance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxChaosResistBonus",
+      "status": "implemented",
+      "template": "+#% to Maximum Chaos Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 4,
+      "example": "+3% to Maximum Cold Resistance",
+      "groups": [
+        "MaximumColdResist"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxColdResistBonus",
+      "status": "implemented",
+      "template": "+#% to Maximum Cold Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 4,
+      "example": "+3% to Maximum Fire Resistance",
+      "groups": [
+        "MaximumFireResist"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxFireResistBonus",
+      "status": "implemented",
+      "template": "+#% to Maximum Fire Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 4,
+      "example": "+3% to Maximum Lightning Resistance",
+      "groups": [
+        "MaximumLightningResistance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxLightningResistBonus",
+      "status": "implemented",
+      "template": "+#% to Maximum Lightning Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "+18% to all Elemental Resistances",
+      "groups": [
+        "AllResistances"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "coldResist,fireResist,lightningResist",
+      "status": "implemented",
+      "template": "+#% to all Elemental Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 2,
+      "example": "+2% to all Maximum Elemental Resistances",
+      "groups": [
+        "MaximumElementalResistance"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxColdResistBonus,maxFireResistBonus,maxLightningResistBonus",
+      "status": "implemented",
+      "template": "+#% to all Maximum Elemental Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "+1% to all maximum Resistances",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "maxChaosResistBonus,maxColdResistBonus,maxFireResistBonus,maxLightningResistBonus",
+      "status": "implemented",
+      "template": "+#% to all maximum Resistances",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 20,
+      "example": "Adds 81 to 123 Cold Damage",
+      "groups": [
+        "LocalColdDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.addedColdMin,local.addedColdMax",
+      "status": "implemented",
+      "template": "Adds # to # Cold Damage",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "Adds 24 to 37 Cold damage to Attacks",
+      "groups": [
+        "ColdDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "addedAttackColdMax,addedAttackColdMin",
+      "status": "implemented",
+      "template": "Adds # to # Cold damage to Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 20,
+      "example": "Adds 101 to 154 Fire Damage",
+      "groups": [
+        "LocalFireDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.addedFireMin,local.addedFireMax",
+      "status": "implemented",
+      "template": "Adds # to # Fire Damage",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "Adds 29 to 45 Fire damage to Attacks",
+      "groups": [
+        "FireDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "addedAttackFireMax,addedAttackFireMin",
+      "status": "implemented",
+      "template": "Adds # to # Fire damage to Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 20,
+      "example": "Adds 12 to 234 Lightning Damage",
+      "groups": [
+        "LocalLightningDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.addedLightningMin,local.addedLightningMax",
+      "status": "implemented",
+      "template": "Adds # to # Lightning Damage",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "Adds 4 to 71 Lightning damage to Attacks",
+      "groups": [
+        "LightningDamage"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "addedAttackLightningMax,addedAttackLightningMin",
+      "status": "implemented",
+      "template": "Adds # to # Lightning damage to Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 18,
+      "example": "Adds 39 to 66 Physical Damage",
+      "groups": [
+        "LocalPhysicalDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "local",
+      "statKey": "local.addedPhysicalMin,local.addedPhysicalMax",
+      "status": "implemented",
+      "template": "Adds # to # Physical Damage",
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
+    },
+    {
+      "affixCount": 9,
+      "example": "Adds 19 to 32 Physical Damage to Attacks",
+      "groups": [
+        "PhysicalDamage"
+      ],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "addedAttackPhysicalMax,addedAttackPhysicalMin",
+      "status": "implemented",
+      "template": "Adds # to # Physical Damage to Attacks",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "Always Hits",
+      "groups": [],
+      "implicitBaseCount": 2,
+      "reason": "결정 207: 플레이어 공격은 항상 명중하므로 명중 스탯이 뜻이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "Always Hits",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Banner Skills have 16% increased Area of Effect",
+      "groups": [
+        "BannerArea"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Banner Skills have #% increased Area of Effect",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Banner Skills have 25% increased Duration",
+      "groups": [
+        "BannerDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Banner Skills have #% increased Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Break 15% increased Armour",
+      "groups": [
+        "ArmourBreak"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "완전 방어구 파괴 상태만 있으며 방어구 파괴량을 누적하고 가산하는 경로가 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Break #% increased Armour",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Can roll Ring Modifiers",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Can roll Ring Modifiers",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Catalysts can be applied to this item",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Catalysts can be applied to this item",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "Causes 80% increased Stun Buildup",
+      "groups": [
+        "LocalStunDamageIncrease"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "local",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Causes #% increased Stun Buildup",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Causes Enemies to Explode on Critical kill, for 10% of their Life as Physical Damage",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Causes Enemies to Explode on Critical kill, for #% of their Life as Physical Damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Companions deal 20% increased Damage",
+      "groups": [
+        "CompanionDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Companions deal #% increased Damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Companions have 20% increased maximum Life",
+      "groups": [
+        "CompanionLife"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Companions have #% increased maximum Life",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Crushes Enemies on Hit",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Crushes Enemies on Hit",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Damage Penetrates 10% Cold Resistance",
+      "groups": [
+        "ColdResistancePenetration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "penetrationPct.cold",
+      "status": "implemented",
+      "template": "Damage Penetrates #% Cold Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Damage Penetrates 10% Fire Resistance",
+      "groups": [
+        "FireResistancePenetration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "penetrationPct.fire",
+      "status": "implemented",
+      "template": "Damage Penetrates #% Fire Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Damage Penetrates 10% Lightning Resistance",
+      "groups": [
+        "LightningResistancePenetration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "penetrationPct.lightning",
+      "status": "implemented",
+      "template": "Damage Penetrates #% Lightning Resistance",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Damaging Ailments deal damage 7% faster",
+      "groups": [
+        "FasterAilmentDamageForJewel"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "bleed.damageFasterPct,ignite.damageFasterPct,poison.damageFasterPct",
+      "status": "implemented",
+      "template": "Damaging Ailments deal damage #% faster",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Debuffs on you expire 10% faster",
+      "groups": [
+        "DebuffTimePassed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Debuffs on you expire #% faster",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Empowered Attacks deal 20% increased Damage",
+      "groups": [
+        "ExertedAttackDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Empowered Attacks deal #% increased Damage",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Flasks gain 0.17 charges per Second",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "결정 352: PoE2 플라스크를 넣지 않음(스카이림 물약)",
+      "scope": "global",
+      "statKey": null,
+      "status": "not_applicable",
+      "template": "Flasks gain # charges per Second",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Gain 5 Life per Enemy Hit with Attacks",
+      "groups": [
+        "LifeGainPerTarget"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Gain # Life per Enemy Hit with Attacks",
+      "test": null
+    },
+    {
+      "affixCount": 8,
+      "example": "Gain 84 Life per enemy killed",
+      "groups": [
+        "LifeGainedFromEnemyDeath"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "lifeOnKill",
+      "status": "implemented",
+      "template": "Gain # Life per enemy killed",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 8,
+      "example": "Gain 45 Mana per enemy killed",
+      "groups": [
+        "ManaGainedFromEnemyDeath"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Gain # Mana per enemy killed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Gain 1 Rage on Melee Hit",
+      "groups": [
+        "RageOnHit"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Gain # Rage on Melee Hit",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Gain 3 Rage when Hit by an Enemy",
+      "groups": [
+        "GainRageWhenHit"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Gain # Rage when Hit by an Enemy",
+      "test": null
+    },
+    {
+      "affixCount": 6,
+      "example": "Gain 60% of Damage as Extra Cold Damage",
+      "groups": [
+        "DamageGainedAsCold"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "gainPct.chaos.cold,gainPct.cold.cold,gainPct.fire.cold,gainPct.lightning.cold,gainPct.physical.cold",
+      "status": "implemented",
+      "template": "Gain #% of Damage as Extra Cold Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "Gain 60% of Damage as Extra Fire Damage",
+      "groups": [
+        "DamageGainedAsFire"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "gainPct.chaos.fire,gainPct.cold.fire,gainPct.fire.fire,gainPct.lightning.fire,gainPct.physical.fire",
+      "status": "implemented",
+      "template": "Gain #% of Damage as Extra Fire Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "Gain 60% of Damage as Extra Lightning Damage",
+      "groups": [
+        "DamageGainedAsLightning"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "gainPct.chaos.lightning,gainPct.cold.lightning,gainPct.fire.lightning,gainPct.lightning.lightning,gainPct.physical.lightning",
+      "status": "implemented",
+      "template": "Gain #% of Damage as Extra Lightning Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 6,
+      "example": "Gain Deflection Rating equal to 26% of Evasion Rating",
+      "groups": [
+        "EvasionAppliesToDeflection"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "evasionAsDeflectionPct",
+      "status": "implemented",
+      "template": "Gain Deflection Rating equal to #% of Evasion Rating",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Gain additional Ailment Threshold equal to 15% of maximum Energy Shield",
+      "groups": [
+        "AilmentThresholdfromEnergyShield"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "esAsAilmentThresholdPct",
+      "status": "implemented",
+      "template": "Gain additional Ailment Threshold equal to #% of maximum Energy Shield",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Gain additional Stun Threshold equal to 15% of maximum Energy Shield",
+      "groups": [
+        "StunThresholdfromEnergyShield"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Gain additional Stun Threshold equal to #% of maximum Energy Shield",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Grants 5 Life per Enemy Hit",
+      "groups": [
+        "LifeGainPerTargetLocal"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "local",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants # Life per Enemy Hit",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Consecrate",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Consecrate",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Dark Pact",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Dark Pact",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Enervating Nova",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Enervating Nova",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Feast of Flesh",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Feast of Flesh",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Firebolt",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Firebolt",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Freezing Shards",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Freezing Shards",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Lightning Bolt",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Lightning Bolt",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Reap",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Reap",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Sigil of Power",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Sigil of Power",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Solar Orb",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Solar Orb",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Soulrend",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Soulrend",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Level 20 Unleash",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Level # Unleash",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Parry",
+      "groups": [],
+      "implicitBaseCount": 23,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Parry",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grants Skill: Raise Shield",
+      "groups": [],
+      "implicitBaseCount": 65,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grants Skill: Raise Shield",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Grenade Skills Fire an additional Projectile",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Grenade Skills Fire an additional Projectile",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "Has 3 Charm Slot",
+      "groups": [],
+      "implicitBaseCount": 15,
+      "reason": "",
+      "scope": "global",
+      "statKey": "item.charmSlots",
+      "status": "implemented",
+      "template": "Has # Charm Slot",
+      "test": "P5 item pack loads rows, families, defence and weapon curves, and project rules"
+    },
+    {
+      "affixCount": 0,
+      "example": "Has 3 Sockets",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Has # Sockets",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Herald Skills deal 25% increased Damage",
+      "groups": [
+        "HeraldDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "전령 효과 피해에 한정된 가산을 실제 발동 피해로 전달하는 런타임 입력이 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Herald Skills deal #% increased Damage",
+      "test": null
+    },
+    {
+      "affixCount": 5,
+      "example": "Hits against you have 54% reduced Critical Damage Bonus",
+      "groups": [
+        "ReducedExtraDamageFromCrits"
+      ],
+      "implicitBaseCount": 1,
+      "reason": "",
+      "scope": "global",
+      "statKey": "reducedIncomingCritBonusPct",
+      "status": "implemented",
+      "template": "Hits against you have #% reduced Critical Damage Bonus",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "Inflict Abyssal Wasting on Hit",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Inflict Abyssal Wasting on Hit",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Leech 9.9% of Physical Attack Damage as Life",
+      "groups": [
+        "LifeLeechPermyriad"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Leech #% of Physical Attack Damage as Life",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Leech 8.9% of Physical Attack Damage as Mana",
+      "groups": [
+        "ManaLeechPermyriad"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Leech #% of Physical Attack Damage as Mana",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Leeches 9.9% of Physical Damage as Life",
+      "groups": [
+        "LifeLeechLocalPermyriad"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "local",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Leeches #% of Physical Damage as Life",
+      "test": null
+    },
+    {
+      "affixCount": 4,
+      "example": "Leeches 8.9% of Physical Damage as Mana",
+      "groups": [
+        "ManaLeechLocalPermyriad"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "scope": "local",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Leeches #% of Physical Damage as Mana",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Loads 2 additional bolts",
+      "groups": [
+        "AdditionalAmmo"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Loads # additional bolts",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Loads an additional bolt",
+      "groups": [
+        "AdditionalAmmo"
+      ],
+      "implicitBaseCount": 3,
+      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Loads an additional bolt",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Mark Skills have 32% increased Skill Effect Duration",
+      "groups": [
+        "MarkDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Mark Skills have #% increased Skill Effect Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Mark Skills have 15% increased Use Speed",
+      "groups": [
+        "MarkCastSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Mark Skills have #% increased Use Speed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Meta Skills gain 8% increased Energy",
+      "groups": [
+        "EnergyGeneration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "메타 에너지 획득 계산은 젬 입력만 받아 전역 가산을 적용하려면 메타 런타임 연결이 필요함",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Meta Skills gain #% increased Energy",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions deal 15% increased Damage",
+      "groups": [
+        "MinionDamage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions deal #% increased Damage",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 16% additional Physical Damage Reduction",
+      "groups": [
+        "MinionPhysicalDamageReduction"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% additional Physical Damage Reduction",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 8% increased Area of Effect",
+      "groups": [
+        "MinionAreaOfEffect"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% increased Area of Effect",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 4% increased Attack and Cast Speed",
+      "groups": [
+        "MinionAttackSpeedAndCastSpeed"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% increased Attack and Cast Speed",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 25% increased Critical Damage Bonus",
+      "groups": [
+        "MinionCriticalStrikeMultiplier"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% increased Critical Damage Bonus",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 20% increased Critical Hit Chance",
+      "groups": [
+        "MinionCriticalStrikeChanceIncrease"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% increased Critical Hit Chance",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have 15% increased maximum Life",
+      "groups": [
+        "MinionLife"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have #% increased maximum Life",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have +13% to Chaos Resistance",
+      "groups": [
+        "MinionChaosResistance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have +#% to Chaos Resistance",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Minions have +10% to all Elemental Resistances",
+      "groups": [
+        "MinionElementalResistance"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Minions have +#% to all Elemental Resistances",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Offering Skills have 25% increased Duration",
+      "groups": [
+        "OfferingDuration"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Offering Skills have #% increased Duration",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Offerings have 25% increased Maximum Life",
+      "groups": [
+        "OfferingLife"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Offerings have #% increased Maximum Life",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Projectiles have 15% chance for an additional Projectile when Forking",
+      "groups": [
+        "ForkingProjectiles"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "additionalForkProjectileChancePct",
+      "status": "implemented",
+      "template": "Projectiles have #% chance for an additional Projectile when Forking",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Projectiles have 5% chance to Chain an additional time from terrain",
+      "groups": [
+        "ChainFromTerrain"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "이 줄은 투사체 체계 확장이 필요함(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Projectiles have #% chance to Chain an additional time from terrain",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Recover 2% of maximum Life on Kill",
+      "groups": [
+        "MaximumLifeOnKillPercent"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "lifeRecoveryOnKillPct",
+      "status": "implemented",
+      "template": "Recover #% of maximum Life on Kill",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 1,
+      "example": "Recover 2% of maximum Mana on Kill",
+      "groups": [
+        "ManaGainedOnKillPercentage"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "manaRecoveryOnKillPct",
+      "status": "implemented",
+      "template": "Recover #% of maximum Mana on Kill",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "Regenerate 2.5% of maximum Life per second",
+      "groups": [],
+      "implicitBaseCount": 2,
+      "reason": "",
+      "scope": "global",
+      "statKey": "percentLifeRegen",
+      "status": "implemented",
+      "template": "Regenerate #% of maximum Life per second",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "Strikes deal Splash Damage",
+      "groups": [],
+      "implicitBaseCount": 3,
+      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Strikes deal Splash Damage",
+      "test": null
+    },
+    {
+      "affixCount": 0,
+      "example": "This item gains bonuses from Socketed Items as though it was Boots",
+      "groups": [],
+      "implicitBaseCount": 1,
+      "reason": "부여 스킬·소켓·촉매·특수 implicit은 P5 범위 밖(결정 351·9장)",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "This item gains bonuses from Socketed Items as though it was Boots",
+      "test": null
+    },
+    {
+      "affixCount": 1,
+      "example": "Triggered Spells deal 18% increased Spell Damage",
+      "groups": [
+        "DamageWithTriggeredSpells"
+      ],
+      "implicitBaseCount": 0,
+      "reason": "",
+      "scope": "global",
+      "statKey": "triggeredSpellDamageIncPct",
+      "status": "implemented",
+      "template": "Triggered Spells deal #% increased Spell Damage",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "affixCount": 0,
+      "example": "Warcries Empower an additional Attack",
+      "groups": [],
+      "implicitBaseCount": 2,
+      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "scope": "global",
+      "statKey": null,
+      "status": "skipped",
+      "template": "Warcries Empower an additional Attack",
+      "test": null
+    }
+  ]
+}

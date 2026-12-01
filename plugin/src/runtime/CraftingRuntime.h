@@ -13,7 +13,13 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace SkyrimPoE::Core
+{
+    class Gen1ItemPack;
+}
 
 namespace SkyrimPoE::Runtime
 {
@@ -67,7 +73,8 @@ namespace SkyrimPoE::Runtime
             const Core::PassiveTreeData* treeData,
             const Core::Config* config,
             Core::CharmSystem* charmSystem = nullptr,
-            Core::StatEngine* statEngine = nullptr);
+            Core::StatEngine* statEngine = nullptr,
+            const Core::Gen1ItemPack* gen1ItemPack = nullptr);
 
         // 화폐·토큰·5단계 아이템 인벤토리 헬퍼(주 갱신 스레드 전용)
         [[nodiscard]] static std::int32_t CountCurrency(RE::TESObjectREFR* owner, Core::CurrencyKind kind);
@@ -99,6 +106,9 @@ namespace SkyrimPoE::Runtime
         // 플레이어 가방 내 제작 가능 장비(WEAP/ARMO/벨트/주얼) 및 보유 봉인 토큰 스택 열거(주 갱신 스레드 전용)
         [[nodiscard]] static std::vector<PlayerBagItemEntry> ListPlayerCraftableItems(RE::PlayerCharacter* player);
         [[nodiscard]] static std::vector<PlayerTokenStackEntry> ListPlayerTokens(RE::PlayerCharacter* player);
+        // 세대 1의 감정 준비 검사를 가방 UI와 실제 거래에서 공유한다. 빈 문자열이면 감정 가능.
+        [[nodiscard]] static std::string_view IdentifyTokenDisabledReason(
+            RE::PlayerCharacter* player, const PlayerTokenStackEntry& token);
 
         // --- 원자 거래(주 갱신 스레드 전용) ---
         [[nodiscard]] static CraftActionResult IdentifyToken(

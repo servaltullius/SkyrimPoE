@@ -45,7 +45,7 @@ SUPPORTED_CONTENTS = {
     }},
     ("poe2", 1): {"gameVersion": "0.5", "schemas": {
         "core": ("skyrimpoe.core", 2), "tree": ("skyrimpoe.tree", 2),
-        "items": ("skyrimpoe.items", 3), "rules": ("skyrimpoe.rules", 1),
+        "items": ("skyrimpoe.items", 4), "rules": ("skyrimpoe.rules", 1),
     }},
 }
 # 결정 246: 세대마다 패키지에 넣는 원천(팩 폴더와 ESP).
@@ -54,8 +54,6 @@ GENERATION_SOURCES = {
     1: (ROOT / "data/packs/gen1", ROOT / "esp/SkyrimPoE.esp"),
 }
 RULES_SOURCE = ROOT / "data/packs/rules.json"
-# 결정 239·244: 세대 1 items는 메타만 있는 빈 팩이다.
-EMPTY_ITEMS_META_KEYS = {"schema", "schemaVersion", "game", "gameVersion", "contentGeneration", "buildId"}
 
 
 def fail_on_walk_error(error: OSError) -> None:
@@ -353,9 +351,10 @@ def check_generation_content(generation: int, sources: dict[str, tuple[bytes, An
         if sources["core"][0] != assembled:
             problems.append("core.json: 세대 1 core가 조립 도구(tools/poe2/assemble_core.py) 출력과 바이트가 다릅니다")
     items = sources["items"][1]
-    meta = items.get("meta")
-    if set(items) != {"meta"} or not isinstance(meta, dict) or not set(meta) <= EMPTY_ITEMS_META_KEYS:
-        problems.append(f"items.json: 세대 1 items는 메타만 있는 빈 팩이어야 합니다 (최상위 {sorted(items)})")
+    for field, kind in (("bases", list), ("affixes", list), ("currencies", list),
+                        ("curves", dict), ("rules", dict)):
+        if not isinstance(items.get(field), kind) or not items[field]:
+            problems.append(f"items.json: 세대 1 items v4의 {field}가 비었거나 형식이 다릅니다")
     tree = sources["tree"][1]
     try:
         baseline = json.loads(BASELINE_PATH.read_bytes())

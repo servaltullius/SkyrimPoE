@@ -2,6 +2,7 @@
 
 #include "core/MapSave.h"
 #include "core/GemForms.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/SaveGeneration.h"
 #include "core/SaveRecords.h"
 #include "core/SaveRecordState.h"
@@ -36,11 +37,14 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kGemKeysVersion = 2;
     inline constexpr std::uint32_t kLegacyTreeVersion = 1;
     inline constexpr std::uint32_t kTreeVersion = 2;
+    inline constexpr std::uint32_t kLegacyItemsVersion = 1;
     inline constexpr std::uint32_t kItemsVersion = 2;
+    inline constexpr std::uint32_t kItemsV3Version = 3;
     inline constexpr std::uint32_t kWorldDropsVersion = 1;
     inline constexpr std::uint32_t kSpiritVersion = 1;
     inline constexpr std::uint32_t kLegacyGearVersion = 1;
     inline constexpr std::uint32_t kGearVersion = 2;
+    inline constexpr std::uint32_t kGearV3Version = 3;
     inline constexpr std::uint32_t kGearItemVersion = 2;
     inline constexpr std::uint32_t kSpeedModsVersion = 1;
     inline constexpr std::uint32_t kPlayerRatesVersion = 1;
@@ -58,6 +62,14 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::size_t kMaxStarterContentIdBytes = 64;
     inline constexpr std::uint32_t kPlayerRefFormId = 0x00000014;
 
+    struct Gen1EquipmentState
+    {
+        Gen1ItemsRecord items;
+        Gen1GearRecord gear;
+
+        bool operator==(const Gen1EquipmentState&) const = default;
+    };
+
     struct Snapshot
     {
         Runtime::PersistentState state;
@@ -66,6 +78,7 @@ namespace SkyrimPoE::Core::SaveRecord
         std::vector<Runtime::SavedWorldDropEntry> savedWorldDrops;
         ActiveMapState savedMapState;
         std::vector<std::pair<std::uint32_t, float>> savedSpeedMods;
+        Gen1EquipmentState gen1Equipment{};
     };
 
     using RecordSink = std::function<bool(RawSaveRecord&&)>;
@@ -154,6 +167,9 @@ namespace SkyrimPoE::Core::SaveRecord
     bool ReadTreeRecord(const RawSaveRecord& record, PassiveTreeState& out);
     // Leaves the cursor at the first jewel. Every socket in the record shares jewelGeneration.
     bool ReadGearHeader(std::uint32_t version, std::span<const std::uint8_t>& bytes, GearHeader& out);
+    // Restores raw owner and form keys. The caller resolves Skyrim forms before applying them.
+    [[nodiscard]] bool ReadGen1EquipmentRecords(const SaveRecordBatch& batch, std::uint32_t treeGeneration,
+        Gen1EquipmentState& out, std::string_view* error = nullptr);
     // 7단계 G1(결정 247, 계약 2.2 규칙 2): ASCII 64바이트 이하, [a-z]+\.[A-Za-z0-9._]+ 문법.
     [[nodiscard]] bool IsValidStarterContentId(std::string_view id) noexcept;
     bool ReadStarterRecord(const RawSaveRecord& record, std::vector<std::string>& out);

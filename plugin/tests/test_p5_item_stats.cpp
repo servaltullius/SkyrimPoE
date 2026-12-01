@@ -1,0 +1,367 @@
+#include "p5_item_test_data.h"
+
+#include "core/Gen1ItemRoll.h"
+#include "core/Gen1ItemStats.h"
+#include "core/ContentFeatures.h"
+#include "core/StatEngine.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+using namespace SkyrimPoE::Tests::P5;
+
+namespace
+{
+    const Gen1ItemPack& ItemPack()
+    {
+        static const auto pack = [] {
+            Gen1ItemPack value;
+            std::string error;
+            if (!value.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "items.json", &error)) {
+                throw std::runtime_error(error);
+            }
+            return value;
+        }();
+        return pack;
+    }
+
+    Json Numbers(const Gen1EquipmentValues& values)
+    {
+        return {
+            { "armour", values.armour }, { "evasion", values.evasion }, { "energyShield", values.energyShield },
+            { "blockChance", values.blockChance }, { "physMin", values.weapon.physMin },
+            { "physMax", values.weapon.physMax }, { "critChance", values.weapon.critChance },
+            { "attackRate", values.weapon.attackRate }, { "critDamageBonusPct", values.critDamageBonusPct },
+            { "fire", { values.fire.min, values.fire.max } }, { "cold", { values.cold.min, values.cold.max } },
+            { "lightning", { values.lightning.min, values.lightning.max } }
+        };
+    }
+
+    Gen1Requirements Requirements(const Json& row)
+    {
+        return { row.at("level"), row.at("str"), row.at("dex"), row.at("int") };
+    }
+}
+
+POE_TEST("P5 tracked equipment local stats and global lines match the independent PoB answer cases")
+{
+    const auto& pack = ItemPack();
+    std::set<std::string> checkedLocalTemplates;
+    const auto checkLines = [&](const auto& lines) {
+        for (const auto& line : lines) {
+            if (line.scope == Gen1LineScope::Local && !line.statKey.empty()) {
+                checkedLocalTemplates.insert(line.textTemplate);
+            }
+        }
+    };
+
+    for (const auto& row : Answers().at("localStatCases")) {
+        const auto item = Item(row.at("record"));
+        const auto* base = pack.FindBase(item.baseId);
+        POE_CHECK(base);
+        checkLines(base->implicitLines);
+        for (const auto& rolled : item.affixes) {
+            const auto* affix = pack.FindAffix(rolled.affixId);
+            POE_CHECK(affix);
+            checkLines(affix->lines);
+        }
+        const auto stats = ComputeGen1ItemStats(pack, { base->family, std::nullopt }, 1, &item);
+        POE_CHECK(stats && stats->baseId == item.baseId && stats->itemLevel == item.itemLevel);
+        const auto& expected = row.at("expected");
+        const auto actual = Numbers(stats->local);
+        if (actual != expected.at("local")) {
+            SkyrimPoE::Tests::Fail("PoB local equipment values match", __FILE__, __LINE__,
+                row.at("name").get<std::string>() + " " + actual.dump());
+        }
+        POE_CHECK(stats->requirements == Requirements(expected.at("requirements")));
+        POE_CHECK(Json(PassiveStatParser::Describe(stats->global)) == expected.at("global"));
+        const auto& expectedBase = Answers().at("bases").at(item.baseId);
+        const auto actualBase = Numbers(stats->base);
+        for (const char* key : { "armour", "evasion", "energyShield", "blockChance",
+                                  "physMin", "physMax", "critChance", "attackRate" }) {
+            POE_CHECK(actualBase.at(key) == expectedBase.at(key));
+        }
+    }
+    POE_CHECK(checkedLocalTemplates.size() == 20);
+}
+
+POE_TEST("P5 untracked equipment selects the independent curve base at the exile level")
+{
+    const auto& pack = ItemPack();
+    const std::map<std::string, Gen1ItemFamily> families{
+        { "Body", Gen1ItemFamily::Body }, { "OneHandMelee", Gen1ItemFamily::OneHandMelee },
+        { "Crossbow", Gen1ItemFamily::Crossbow }
+    };
+    const std::map<std::string, Gen1Defence> defences{
+        { "heavy", Gen1Defence::Heavy }, { "light", Gen1Defence::Light }, { "clothing", Gen1Defence::Clothing }
+    };
+    for (const auto& row : Answers().at("untrackedStatCases")) {
+        const auto family = families.at(row.at("family").get<std::string>());
+        const auto defence = row.at("defence").is_null() ? std::nullopt :
+            std::optional{ defences.at(row.at("defence").get<std::string>()) };
+        const auto level = row.at("exileLevel").get<std::uint32_t>();
+        const auto& expected = row.at("expected");
+        const auto stats = ComputeGen1ItemStats(pack, { family, defence }, level);
+        POE_CHECK(stats && stats->baseId == expected.at("baseId").get<std::string>() && stats->itemLevel == level);
+        const auto& expectedBase = Answers().at("bases").at(stats->baseId);
+        const auto actualBase = Numbers(stats->base);
+        for (const char* key : { "armour", "evasion", "energyShield", "blockChance",
+                                  "physMin", "physMax", "critChance", "attackRate" }) {
+            POE_CHECK(actualBase.at(key) == expectedBase.at(key));
+        }
+        POE_CHECK(stats->requirements == Requirements(expectedBase.at("req")));
+    }
+    POE_CHECK(!ComputeGen1ItemStats(pack, { Gen1ItemFamily::Shield, Gen1Defence::Clothing }, 1));
+
+    // The level-22 one-hand curve selects Warpick, whose real implicit has a range.
+    const auto& warpick = Answers().at("bases").at("base.Warpick");
+    const auto level = warpick.at("req").at("level").get<std::uint32_t>();
+    const auto weapon = ComputeGen1ItemStats(pack, { Gen1ItemFamily::OneHandMelee, {} }, level);
+    POE_CHECK(weapon && weapon->baseId == "base.Warpick");
+    const auto minimum = warpick.at("implicitLines").at(0).at("ranges").at(0).at(0).get<double>();
+    POE_CHECK(weapon->local.critDamageBonusPct == minimum);
+}
+
+POE_TEST("P5 staff uses the two-handed PoE category without displacing the Skyrim off hand")
+{
+    using enum SkyrimWeaponKind;
+    const auto shield = GetGen1HandLayout(Staff, NotAWeapon, true);
+    POE_CHECK(shield.keepOffHand && !shield.leftWeaponSlot);
+    const auto leftSword = GetGen1HandLayout(Staff, OneHandSword, false);
+    POE_CHECK(leftSword.keepOffHand && leftSword.leftWeaponSlot == EquipSlot::OffHand);
+    const auto onlyLeftStaff = GetGen1HandLayout(NotAWeapon, Staff, false);
+    POE_CHECK(onlyLeftStaff.keepOffHand && onlyLeftStaff.leftWeaponSlot == EquipSlot::MainHand);
+    const auto rightSword = GetGen1HandLayout(OneHandSword, Staff, false);
+    POE_CHECK(rightSword.keepOffHand && rightSword.leftWeaponSlot == EquipSlot::OffHand);
+    const auto greatsword = GetGen1HandLayout(TwoHandSword, Staff, true);
+    POE_CHECK(!greatsword.keepOffHand && !greatsword.leftWeaponSlot);
+}
+
+POE_TEST("P5 untracked accessories contribute no PoE base or implicit, while tracked accessories still do")
+{
+    const auto& pack = ItemPack();
+    for (const auto family : { Gen1ItemFamily::Ring, Gen1ItemFamily::Amulet, Gen1ItemFamily::Belt }) {
+        const Gen1EquipmentCategory category{ family, {} };
+        POE_CHECK(SelectGen1UntrackedBase(pack, family, {}, 100));
+        POE_CHECK(!ComputeGen1ItemStats(pack, category, 100));
+        POE_CHECK(!BuildGen1EquipmentPayload(pack, category, 100));
+    }
+
+    Gen1ItemRecord amulet;
+    amulet.baseId = "base.Amber_Amulet";
+    const auto* base = pack.FindBase(amulet.baseId);
+    POE_CHECK(base && base->implicitLines.size() == 1 && base->implicitLines.front().ranges.size() == 1);
+    amulet.implicitValues.push_back(base->implicitLines.front().ranges.front().min);
+    const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Amulet, {} }, 100, &amulet);
+    POE_CHECK(stats && stats->isTracked && stats->global.flatStr == amulet.implicitValues.front());
+}
+
+POE_TEST("P5 missing saved base uses current curve values with no tracked requirements")
+{
+    const auto& pack = ItemPack();
+    const Gen1EquipmentCategory category{ Gen1ItemFamily::OneHandMelee, {} };
+    Gen1ItemRecord missing;
+    missing.baseId = "base.Missing_Saved_Weapon";
+    missing.itemLevel = 80;
+    const auto curve = ComputeGen1ItemStats(pack, category, 22);
+    const auto fallback = ComputeGen1ItemStats(pack, category, 22, &missing);
+    POE_CHECK(curve && fallback && !fallback->isTracked && fallback->baseId == curve->baseId);
+    POE_CHECK(fallback->itemLevel == 22 && Numbers(fallback->local) == Numbers(curve->local));
+    EquippedSlotInput input;
+    ApplyGen1EquipmentValues(input, *fallback, &missing);
+    POE_CHECK(!input.isCrafted && input.reqLevel == 0 && input.reqStr == 0);
+}
+
+POE_TEST("P5 attribute reductions floor the exact percentage at whole-number boundaries")
+{
+    for (const auto& test : Answers().at("attributeRequirementCases")) {
+        auto source = EmptyPack();
+        auto base = FixedBase("base.RequirementsFixture", "Body");
+        base["req"]["str"] = test.at("base");
+        base["req"]["dex"] = test.at("base");
+        base["req"]["int"] = test.at("base");
+        source["bases"].push_back(std::move(base));
+        const auto percent = test.at("reducedPct").get<double>();
+        auto affix = FixedAffix("affix.ReductionFixture", "suffix", "Requirements");
+        affix["lines"][0] = {
+            { "template", "#% reduced Attribute Requirements" },
+            { "ranges", Json::array({ { percent, percent } }) },
+            { "text", "reduced Attribute Requirements" },
+            { "scope", "local" },
+            { "statKey", "local.reducedAttributeRequirementsPct" }
+        };
+        source["affixes"].push_back(std::move(affix));
+        const auto pack = ParsePack(source);
+        Gen1ItemRecord item;
+        item.baseId = "base.RequirementsFixture";
+        item.rarity = Gen1Rarity::Magic;
+        item.affixes.push_back({ "affix.ReductionFixture", Gen1AffixType::Suffix, { percent } });
+        const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Body, Gen1Defence::Clothing }, 1, &item);
+        const auto expected = test.at("expected").get<std::uint32_t>();
+        POE_CHECK(stats && stats->requirements.strength == expected && stats->requirements.dexterity == expected &&
+            stats->requirements.intelligence == expected);
+    }
+}
+
+POE_TEST("P5 equipment projection gives tracked weapons their local damage and speed and leaves untracked requirements at zero")
+{
+    using namespace SkyrimPoE::Core;
+    const auto& pack = ItemPack();
+    const auto& rows = Answers().at("localStatCases");
+    const auto maceCase = std::ranges::find_if(rows, [](const auto& row) {
+        return row.at("name") == "mace-local-damage-speed-crit-and-requirements";
+    });
+    POE_CHECK(maceCase != rows.end());
+    const auto item = Item(maceCase->at("record"));
+    const Gen1EquipmentCategory category{ Gen1ItemFamily::OneHandMelee, {} };
+    const auto stats = ComputeGen1ItemStats(pack, category, 100, &item);
+    POE_CHECK(stats && stats->base.weapon.attackRate > 0 && stats->requirements.level > 0);
+
+    EquippedSlotInput slot;
+    slot.occupied = true;
+    slot.isWeapon = true;
+    ApplyGen1EquipmentValues(slot, *stats, &item);
+    POE_CHECK(slot.isCrafted && slot.reqLevel == stats->requirements.level && slot.reqStr == stats->requirements.strength);
+    POE_CHECK(slot.baseWeaponAttackRate == stats->local.weapon.attackRate);
+    POE_CHECK(slot.baseWeaponCritChancePct == stats->local.weapon.critChance);
+    POE_CHECK(slot.baseWeaponPhysMin == stats->local.weapon.physMin && slot.baseWeaponPhysMax == stats->local.weapon.physMax);
+    POE_CHECK(slot.stats.localFlatFireMin == stats->local.fire.min && slot.stats.localFlatFireMax == stats->local.fire.max);
+
+    struct RestoreGeneration
+    {
+        std::uint32_t original = ActiveContentGeneration();
+        ~RestoreGeneration() { SetActiveContentGeneration(original); }
+    } restore;
+    SetActiveContentGeneration(1);
+    DataPack core;
+    POE_CHECK(core.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+    Layer1Input input;
+    input.exileLevel = 100;
+    input.gemGeneration = 1;
+    input.passives.poe2 = true;
+    input.enforceGemReadiness = false;
+    input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = {
+        .instanceId = 1, .gemId = "gem.Earthquake", .level = 1 } };
+    constexpr auto mainHand = static_cast<std::size_t>(EquipSlot::MainHand);
+    input.passives.flatStr = stats->requirements.strength;
+    input.passives.flatDex = stats->requirements.dexterity;
+    input.passives.flatInt = stats->requirements.intelligence;
+    input.equippedGear[mainHand] = slot;
+    const auto compute = [&](const Layer1Input& layer) {
+        StatEngine engine;
+        engine.SetLayer1(layer);
+        POE_CHECK(engine.RebuildIfDirty(core, Config{}));
+        const auto snapshot = engine.GetSnapshot();
+        POE_CHECK(snapshot->gearSlotActive[mainHand]);
+        return snapshot->slotStats[0];
+    };
+    const auto attackSpeedInc = slot.stats.localIncAttackSpeedPct;
+    input.equippedGear[mainHand].stats.localIncAttackSpeedPct = 0;
+    const auto baseline = compute(input);
+    input.equippedGear[mainHand].stats.localIncAttackSpeedPct = attackSpeedInc;
+    input.gen1WeaponCritDamageBonusPct[mainHand] = stats->local.critDamageBonusPct;
+    const auto modified = compute(input);
+    const auto fire = static_cast<std::size_t>(DamageType::Fire);
+    POE_CHECK(modified.baseHitDamage.byType[fire].min > 0.0);
+    POE_CHECK_NEAR(modified.critMultiplierPct - baseline.critMultiplierPct, stats->local.critDamageBonusPct, 1e-9);
+    POE_CHECK_NEAR(modified.attackSpeedMult / baseline.attackSpeedMult,
+        stats->local.weapon.attackRate / stats->base.weapon.attackRate, 1e-9);
+
+    const auto untracked = ComputeGen1ItemStats(pack, category, 22);
+    POE_CHECK(untracked);
+    ApplyGen1EquipmentValues(slot, *untracked, nullptr);
+    POE_CHECK(!slot.isCrafted && slot.reqLevel == 0 && slot.reqStr == 0 && slot.reqDex == 0 && slot.reqInt == 0);
+    const auto card = BuildGen1EquipmentPayload(pack, category, 22);
+    POE_CHECK(card && card->at("requirements") == (Json{ { "level", 0 }, { "str", 0 }, { "dex", 0 }, { "int", 0 } }));
+}
+
+POE_TEST("P5 Skyrim equipment classification feeds token identification by kind and item level")
+{
+    using Weapon = SkyrimWeaponKind;
+    using Slot = EquipSlot;
+    using Family = Gen1ItemFamily;
+    const std::pair<Weapon, Family> weapons[]{
+        { Weapon::OneHandSword, Family::OneHandMelee }, { Weapon::OneHandAxe, Family::OneHandMelee },
+        { Weapon::OneHandMace, Family::OneHandMelee }, { Weapon::OneHandDagger, Family::OneHandMelee },
+        { Weapon::TwoHandSword, Family::TwoHandMelee }, { Weapon::TwoHandAxe, Family::TwoHandMelee },
+        { Weapon::Bow, Family::Bow }, { Weapon::Crossbow, Family::Crossbow }, { Weapon::Staff, Family::Staff }
+    };
+    for (const auto& [weapon, family] : weapons) {
+        const auto category = ClassifyGen1Equipment(weapon);
+        POE_CHECK(category && category->family == family && !category->defence);
+    }
+    const std::pair<Slot, Family> armours[]{
+        { Slot::Helmet, Family::Helmet }, { Slot::Body, Family::Body },
+        { Slot::Gloves, Family::Gloves }, { Slot::Boots, Family::Boots }
+    };
+    for (const auto& [slot, family] : armours) {
+        POE_CHECK((ClassifyGen1Equipment(slot, DefenseSubtype::Armour) == Gen1EquipmentCategory{ family, Gen1Defence::Heavy }));
+        POE_CHECK((ClassifyGen1Equipment(slot, DefenseSubtype::Evasion) == Gen1EquipmentCategory{ family, Gen1Defence::Light }));
+        POE_CHECK((ClassifyGen1Equipment(slot, DefenseSubtype::EnergyShield) == Gen1EquipmentCategory{ family, Gen1Defence::Clothing }));
+    }
+    POE_CHECK((ClassifyGen1Equipment(Slot::Amulet, DefenseSubtype::None) == Gen1EquipmentCategory{ Family::Amulet, {} }));
+    POE_CHECK((ClassifyGen1Equipment(Slot::Ring1, DefenseSubtype::None) == Gen1EquipmentCategory{ Family::Ring, {} }));
+    POE_CHECK((ClassifyGen1Equipment(Slot::OffHand, DefenseSubtype::Armour) ==
+        Gen1EquipmentCategory{ Family::Shield, Gen1Defence::Heavy }));
+    const auto shield = ClassifyGen1Equipment(Slot::OffHand, DefenseSubtype::Evasion);
+    POE_CHECK((shield == Gen1EquipmentCategory{ Family::Shield, Gen1Defence::Light }));
+    POE_CHECK(!ClassifyGen1Equipment(Slot::OffHand, DefenseSubtype::EnergyShield));
+
+    std::mt19937_64 rng(372);
+    const auto& pack = ItemPack();
+    const auto level = pack.Rules().tokenTierItemLevel[1];
+    const auto item = IdentifyGen1Item(pack, shield->family, shield->defence, level, Gen1Rarity::Magic, rng);
+    POE_CHECK(item && item->itemLevel == level && item->rarity == Gen1Rarity::Magic);
+    const auto* identified = pack.FindBase(item->baseId);
+    POE_CHECK(identified && identified->family == Family::Shield && identified->req.level <= level);
+    POE_CHECK(std::ranges::find(identified->skyrimDefence, Gen1Defence::Light) != identified->skyrimDefence.end());
+}
+
+POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and supported status")
+{
+    const auto& pack = ItemPack();
+    const auto& rows = Answers().at("localStatCases");
+    const auto maceCase = std::ranges::find_if(rows, [](const auto& row) {
+        return row.at("name") == "mace-local-damage-speed-crit-and-requirements";
+    });
+    POE_CHECK(maceCase != rows.end());
+    const auto mace = Item(maceCase->at("record"));
+    const auto payload = BuildGen1EquipmentPayload(pack, mace);
+    POE_CHECK(payload && payload->at("name") == *pack.FindBase(mace.baseId)->nameKo);
+    POE_CHECK(payload->at("baseId") == mace.baseId && payload->at("rarity") == "rare");
+    POE_CHECK(payload->at("itemLevel") == mace.itemLevel);
+    POE_CHECK(payload->at("requirements") == maceCase->at("expected").at("requirements"));
+    POE_CHECK(payload->at("implicit").at(0).at("text") == "+7% to Critical Damage Bonus");
+    POE_CHECK(payload->at("implicit").at(0).at("scope") == "local");
+    const auto& affixes = payload->at("affixes");
+    POE_CHECK(affixes.at(1).at("text") == "Adds 2 to 4 Physical Damage");
+    POE_CHECK(affixes.at(1).at("type") == "prefix" && affixes.at(1).at("rollable") == true);
+    POE_CHECK(affixes.at(3).at("text") == "+1.25% to Critical Hit Chance");
+    POE_CHECK(affixes.at(3).at("type") == "suffix");
+
+    Gen1ItemRecord buckler;
+    buckler.baseId = "base.Leather_Buckler";
+    buckler.rarity = Gen1Rarity::Magic;
+    buckler.affixes.push_back({ "affix.Legacy", Gen1AffixType::Suffix, { 3 } });
+    const auto oldPayload = BuildGen1EquipmentPayload(pack, buckler);
+    POE_CHECK(oldPayload);
+    const auto& parry = oldPayload->at("implicit").at(0);
+    POE_CHECK(parry.at("text") == "Grants Skill: Parry" && parry.at("scope") == "global");
+    POE_CHECK(parry.at("rollable") == false && oldPayload->at("affixes").at(0).at("rollable") == false);
+
+    Gen1ItemRecord ruby;
+    ruby.baseId = "base.Ruby_Ring";
+    ruby.implicitValues = { 28 };
+    const auto ring = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Ring, {} }, 1, &ruby);
+    POE_CHECK(ring && ring->global.fireResist == 28);
+    ruby.implicitValues.clear();
+    const auto changed = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Ring, {} }, 1, &ruby);
+    POE_CHECK(changed && changed->global.fireResist == 0);
+
+    auto source = EmptyPack();
+    source["bases"].push_back(FixedBase("base.Name_Fixture"));
+    ruby.baseId = "base.Name_Fixture";
+    const auto fallback = BuildGen1EquipmentPayload(ParsePack(source), ruby);
+    POE_CHECK(fallback && fallback->at("name") == "Fixture");
+}

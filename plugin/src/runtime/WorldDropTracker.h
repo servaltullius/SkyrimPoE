@@ -9,6 +9,11 @@
 #include <span>
 #include <vector>
 
+namespace SkyrimPoE::Core
+{
+    class Gen1ItemPack;
+}
+
 namespace SkyrimPoE::Runtime
 {
     // 코세이브 'WDRP' v1 직렬화 단위(검수 C4: 세이브 왕복 시 바닥 드랍+빛기둥 추적 복원)
@@ -19,7 +24,8 @@ namespace SkyrimPoE::Runtime
     class WorldDropTracker
     {
     public:
-        static void Initialize(const Core::ItemData* itemData, const Core::Config* config);
+        static void Initialize(const Core::ItemData* itemData, const Core::Config* config,
+            const Core::Gen1ItemPack* gen1ItemPack = nullptr);
 
         // DeathListener 주 갱신 콜백에서 호출: 처치 드랍 판정 및 시체/바닥 배출 (6단계 지도 티어·IIQ·IIR 연동)
         // 공물이 실제로 생겼으면 true. 첫 공물 보장 시 일반 드랍이 꺼졌거나 시체가 없으면 가방에 넣는다.

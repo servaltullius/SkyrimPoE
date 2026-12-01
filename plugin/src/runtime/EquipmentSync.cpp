@@ -17,16 +17,19 @@ namespace SkyrimPoE::Runtime
     namespace
     {
         const Core::ItemData* g_itemData = nullptr;
+        const Core::Gen1ItemPack* g_gen1Items = nullptr;
         Core::CharmSystem* g_charmSystem = nullptr;
         std::atomic_bool g_dirty{ true };
         std::mutex g_gearMutex;
-        std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> g_gear{};
+        EquippedStatsSnapshot g_equipment;
         std::array<EquippedSlotMeta, Core::kEquipSlotCount> g_meta{};
     }
 
-    void EquipmentSync::Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem)
+    void EquipmentSync::Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem,
+        const Core::Gen1ItemPack* gen1Items)
     {
         g_itemData = itemData;
+        g_gen1Items = gen1Items;
         g_charmSystem = charmSystem;
         g_dirty.store(true, std::memory_order_release);
     }
@@ -130,6 +133,23 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    std::optional<Core::Gen1EquipmentCategory> EquipmentSync::ClassifyGen1Equipment(
+        const RE::TESBoundObject* baseObj)
+    {
+        if (!baseObj) {
+            return std::nullopt;
+        }
+        if (const auto* weapon = baseObj->As<RE::TESObjectWEAP>()) {
+            return Core::ClassifyGen1Equipment(Core::ToSkyrimWeaponKind(static_cast<int>(weapon->GetWeaponType())));
+        }
+        if (const auto* armor = baseObj->As<RE::TESObjectARMO>()) {
+            if (const auto slot = ClassifyArmorEquipSlot(armor)) {
+                return Core::ClassifyGen1Equipment(*slot, ClassifyDefenseSubtype(armor));
+            }
+        }
+        return std::nullopt;
+    }
+
     Core::EquippedSlotInput EquipmentSync::BuildSlotInput(
         RE::TESBoundObject* baseObj,
         const Core::PoEItemRecord* poeRecord,
@@ -209,9 +229,8 @@ namespace SkyrimPoE::Runtime
         if (poeRecord && (!poeRecord->affixes.empty() || !poeRecord->implicitAffixes.empty() || !poeRecord->uniqueId.empty())) {
             out.stats = Core::ItemAffixParser::ParseItem(*poeRecord, itemData);
         }
-        if (!Core::ActiveContentFeatures().equipmentStats) {
-            // 결정 244(4.1 W4 11): 세대 1은 P5까지 장비의 PoE 수치가 0이다. 무기·양손·점유 같은 장착 사실은 트리 조건이 쓰므로 남긴다.
-            // (빈 items에서 LookupWeaponBase가 돌려주는 기본 커브 10~18·치명타 5%·공격 속도 1.4와 슬롯 기본값을 쓰지 않는다.)
+        if (!Core::ActiveContentFeatures().equipmentStats || itemData.Generation() != 0) {
+            // Legacy slot values apply to generation 0. Tree conditions still use the equipped weapon facts.
             out.reqLevel = out.reqStr = out.reqDex = out.reqInt = 0;
             out.baseArmour = out.baseEvasion = out.baseEnergyShield = out.baseBlockChance = 0.0;
             out.baseWeaponPhysMin = out.baseWeaponPhysMax = out.baseWeaponCritChancePct = out.baseWeaponAttackRate = 0.0;
@@ -244,10 +263,16 @@ namespace SkyrimPoE::Runtime
         const std::uint32_t exileLevel = std::clamp<std::uint32_t>(st.exileLevel, 1, Core::kMaxExileLevel);
         const RE::FormID playerId = player->GetFormID();
 
-        std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> nextGear{};
+        const bool gen1 = g_gen1Items != nullptr;
+        const bool equipmentStats = Core::ActiveContentFeatures().equipmentStats;
+        EquippedStatsSnapshot nextEquipment;
+        auto& nextGear = nextEquipment.slots;
         std::array<EquippedSlotMeta, Core::kEquipSlotCount> nextMeta{};
-        bool mainHandTwoHanded = false;
+        bool mainHandBlocksOffHand = false;
         bool hasShieldInOffHand = false;
+        auto rightKind = Core::SkyrimWeaponKind::NotAWeapon;
+        const auto* rightObject = gen1 ? player->GetEquippedObject(false) : nullptr;
+        const RE::ExtraDataList* rightExtra = nullptr;
 
         auto fillSlot = [&](Core::EquipSlot slot, RE::TESBoundObject* obj, RE::ExtraDataList* extra, bool isWeapon) {
             const auto idx = static_cast<std::size_t>(slot);
@@ -261,13 +286,17 @@ namespace SkyrimPoE::Runtime
                 if (const auto* unique = extra->GetByType<RE::ExtraUniqueID>()) {
                     if (unique->baseID == playerId && unique->uniqueID != 0) {
                         key = Core::InventoryItemKey{ unique->baseID, unique->uniqueID };
-                        poeRec = ItemTracker::FindByKey(key);
+                        if (!gen1) {
+                            poeRec = ItemTracker::FindByKey(key);
+                        }
                     }
                 }
             }
 
             const Core::PoEItemRecord* recPtr = poeRec ? &(*poeRec) : nullptr;
-            nextGear[idx] = BuildSlotInput(obj, recPtr, exileLevel, *g_itemData);
+            if (!gen1) {
+                nextGear[idx] = BuildSlotInput(obj, recPtr, exileLevel, *g_itemData);
+            }
 
             auto& m = nextMeta[idx];
             m.occupied = true;
@@ -280,13 +309,37 @@ namespace SkyrimPoE::Runtime
             }
             if (isWeapon) {
                 auto* weap = obj->As<RE::TESObjectWEAP>();
-                const bool twoH = IsTwoHandedWeapon(weap);
+                const bool twoH = IsTwoHandedWeapon(weap) ||
+                    (gen1 && weap->GetWeaponType() == RE::WEAPON_TYPE::kStaff);
                 m.slotGroup = twoH ? Core::TokenSlotGroup::TwoHandOrRangedWeapon : Core::TokenSlotGroup::OneHandWeapon;
                 m.weaponTag = ClassifyWeaponTag(weap);
             } else if (auto* armor = obj->As<RE::TESObjectARMO>()) {
                 m.slotGroup = EquipSlotToTokenGroup(slot, false);
                 m.defenseSubtype = ClassifyDefenseSubtype(armor);
                 m.isAmulet = (slot == Core::EquipSlot::Amulet);
+            }
+
+            if (gen1) {
+                auto& input = nextGear[idx];
+                input.occupied = true;
+                input.baseFormId = m.baseFormId;
+                input.isWeapon = isWeapon;
+                input.isTwoHanded = isWeapon && m.slotGroup == Core::TokenSlotGroup::TwoHandOrRangedWeapon;
+                input.itemLevel = exileLevel;
+                input.baseWeaponAttackRate = 0.0;
+                m.gen1Category = ClassifyGen1Equipment(obj);
+                if (key.IsValid()) {
+                    m.gen1Record = ItemTracker::FindGen1ByKey(key, m.baseFormId);
+                }
+                if (equipmentStats && m.gen1Category) {
+                    const auto* record = m.gen1Record ? &*m.gen1Record : nullptr;
+                    // Decide whether to apply requirements from the result; a missing pack base falls back to the curve.
+                    if (const auto stats = Core::ComputeGen1ItemStats(*g_gen1Items, *m.gen1Category, exileLevel, record)) {
+                        Core::ApplyGen1EquipmentValues(input, *stats, record);
+                        nextEquipment.gen1Passives[idx] = stats->global;
+                        nextEquipment.gen1WeaponCritDamageBonusPct[idx] = stats->local.critDamageBonusPct;
+                    }
+                }
             }
         };
 
@@ -306,7 +359,13 @@ namespace SkyrimPoE::Runtime
                 for (auto* extra : *entry->extraLists) {
                     if (!extra) continue;
                     if (weap) {
-                        if (extra->HasType<RE::ExtraWorn>()) {
+                        if (extra->HasType<RE::ExtraWorn>() &&
+                            (!gen1 || rightObject == weap || !extra->HasType<RE::ExtraWornLeft>())) {
+                            const auto mainIdx = static_cast<std::size_t>(Core::EquipSlot::MainHand);
+                            if (gen1 && !nextMeta[mainIdx].occupied) {
+                                rightKind = Core::ToSkyrimWeaponKind(static_cast<int>(weap->GetWeaponType()));
+                                rightExtra = extra;
+                            }
                             fillSlot(Core::EquipSlot::MainHand, weap, extra, true);
                         }
                     } else if (armor) {
@@ -323,22 +382,40 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
-            // 검수 m5: 실제로 MainHand에 귀속된 장비의 isTwoHanded로 판정
-            mainHandTwoHanded = nextGear[static_cast<std::size_t>(Core::EquipSlot::MainHand)].isTwoHanded;
+            // Gen1 distinguishes the tree's two-handed staff category from the physical Skyrim hands.
+            if (gen1) {
+                if (const auto* rightWeapon = rightObject ? rightObject->As<RE::TESObjectWEAP>() : nullptr) {
+                    rightKind = Core::ToSkyrimWeaponKind(static_cast<int>(rightWeapon->GetWeaponType()));
+                }
+                mainHandBlocksOffHand = !Core::GetGen1HandLayout(rightKind,
+                    Core::SkyrimWeaponKind::NotAWeapon, hasShieldInOffHand).keepOffHand;
+            } else {
+                mainHandBlocksOffHand = nextGear[static_cast<std::size_t>(Core::EquipSlot::MainHand)].isTwoHanded;
+            }
 
-            // 2패스: 왼손 무기(ExtraWornLeft WEAP) — 양손 무기/방패 미착용 시에만 OffHand에 귀속
-            if (!mainHandTwoHanded && !hasShieldInOffHand) {
+            // 2패스: 왼손 무기(ExtraWornLeft WEAP). 왼손 지팡이만 있으면 주무기 칸에 기록한다.
+            if (!mainHandBlocksOffHand && !hasShieldInOffHand) {
                 for (auto* entry : *changes->entryList) {
                     if (!entry || !entry->object || !entry->extraLists) {
                         continue;
                     }
                     auto* weap = entry->object->As<RE::TESObjectWEAP>();
-                    if (!weap || IsTwoHandedWeapon(weap)) {
+                    if (!weap) {
+                        continue;
+                    }
+                    std::optional<Core::EquipSlot> leftSlot;
+                    if (gen1) {
+                        const auto leftKind = Core::ToSkyrimWeaponKind(static_cast<int>(weap->GetWeaponType()));
+                        leftSlot = Core::GetGen1HandLayout(rightKind, leftKind, false).leftWeaponSlot;
+                    } else if (!IsTwoHandedWeapon(weap)) {
+                        leftSlot = Core::EquipSlot::OffHand;
+                    }
+                    if (!leftSlot) {
                         continue;
                     }
                     for (auto* extra : *entry->extraLists) {
-                        if (extra && extra->HasType<RE::ExtraWornLeft>()) {
-                            fillSlot(Core::EquipSlot::OffHand, weap, extra, true);
+                        if (extra && extra != rightExtra && extra->HasType<RE::ExtraWornLeft>()) {
+                            fillSlot(*leftSlot, weap, extra, true);
                             break;
                         }
                     }
@@ -346,16 +423,18 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        // 양손 무기 착용 시 OffHand 강제 비움(검수 M3)
-        if (mainHandTwoHanded) {
+        // 실제로 스카이림 양손을 점유하는 무기만 OffHand를 비운다(검수 M3).
+        if (mainHandBlocksOffHand) {
             const auto offIdx = static_cast<std::size_t>(Core::EquipSlot::OffHand);
             nextGear[offIdx] = Core::EquippedSlotInput{};
             nextMeta[offIdx] = EquippedSlotMeta{};
+            nextEquipment.gen1Passives[offIdx] = {};
+            nextEquipment.gen1WeaponCritDamageBonusPct[offIdx] = 0;
         }
 
         // 5단계(결정 162): 가상 반지2(Ring2) — 플레이어 가방에 존재하고 Ring1과 동일 개체가 아닐 때만 귀속
         bool clearVirtualRing2 = false;
-        if (st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
+        if (!gen1 && st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
             auto* ringForm = RE::TESForm::LookupByID<RE::TESObjectARMO>(st.virtualRing2BaseFormId);
             const auto ring1Key = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Ring1)].key;
             auto* extra = ringForm
@@ -369,14 +448,14 @@ namespace SkyrimPoE::Runtime
             } else {
                 clearVirtualRing2 = true;
             }
-        } else if (st.virtualRing2BaseFormId != 0 || st.virtualRing2Key.IsValid()) {
+        } else if (!gen1 && (st.virtualRing2BaseFormId != 0 || st.virtualRing2Key.IsValid())) {
             clearVirtualRing2 = true;
         }
 
         // 5단계(결정 162): 가상 벨트(Belt) — 플레이어 가방에 존재하는 SkyrimPoE.esp 벨트 베이스만 귀속
         bool clearVirtualBelt = false;
         bool isStygianBelt = false;
-        if (st.virtualBeltBaseFormId != 0) {
+        if (!gen1 && st.virtualBeltBaseFormId != 0) {
             auto* beltMisc = RE::TESForm::LookupByID<RE::TESObjectMISC>(st.virtualBeltBaseFormId);
             const auto beltLocalId = beltMisc ? FormIds::ResolveLocalFormIdIfOurs(beltMisc->GetFormID()) : 0;
             if (beltMisc && FormIds::IsBeltBaseLocalFormId(beltLocalId)) {
@@ -419,7 +498,7 @@ namespace SkyrimPoE::Runtime
             } else {
                 clearVirtualBelt = true;
             }
-        } else if (st.virtualBeltKey.IsValid()) {
+        } else if (!gen1 && st.virtualBeltKey.IsValid()) {
             clearVirtualBelt = true;
         }
 
@@ -438,7 +517,7 @@ namespace SkyrimPoE::Runtime
 
         const bool applyGearEffects = !MapDeviceRuntime::IsUninstallCleanupActive();
         // 5단계(결정 162): 장착 벨트에 따라 개방 참 슬롯 수(0~3)를 CharmSystem에 동기화
-        if (applyGearEffects && g_charmSystem) {
+        if (!gen1 && applyGearEffects && g_charmSystem) {
             const auto& beltMeta = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Belt)];
             const Core::PoEItemRecord* beltRecPtr = beltMeta.hasPoERecord ? &beltMeta.record : nullptr;
             const std::uint8_t unlocked = Core::ItemCrafting::ComputeBeltCharmSlots(
@@ -446,10 +525,11 @@ namespace SkyrimPoE::Runtime
             g_charmSystem->SetUnlockedSlots(unlocked);
         }
 
+        nextEquipment.mainWeaponTag = nextMeta[static_cast<std::size_t>(Core::EquipSlot::MainHand)].weaponTag;
         {
             std::scoped_lock lock(g_gearMutex);
-            g_gear = nextGear;
-            g_meta = nextMeta;
+            g_equipment = std::move(nextEquipment);
+            g_meta = std::move(nextMeta);
         }
 
         // 검수 C5: 단일 조합 지점(SaveLoad::SyncStateToStatEngine)으로 전달
@@ -461,7 +541,13 @@ namespace SkyrimPoE::Runtime
     std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> EquipmentSync::GetCurrentGearSnapshot()
     {
         std::scoped_lock lock(g_gearMutex);
-        return g_gear;
+        return g_equipment.slots;
+    }
+
+    EquippedStatsSnapshot EquipmentSync::GetCurrentEquipment()
+    {
+        std::scoped_lock lock(g_gearMutex);
+        return g_equipment;
     }
 
     std::array<EquippedSlotMeta, Core::kEquipSlotCount> EquipmentSync::GetCurrentGearMeta()
@@ -474,7 +560,7 @@ namespace SkyrimPoE::Runtime
     {
         {
             std::scoped_lock lock(g_gearMutex);
-            g_gear = {};
+            g_equipment = {};
             g_meta = {};
         }
         g_dirty.store(true, std::memory_order_release);
