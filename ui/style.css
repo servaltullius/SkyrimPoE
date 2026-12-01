@@ -2244,3 +2244,116 @@ html, body {
 }
 .modal-danger:hover:not(:disabled) { background: #4a231f; }
 .modal-danger:disabled { opacity: 0.45; cursor: default; }
+
+/* 패시브 트리 도구줄·오른쪽 열(결정 308, 새 창틀에 맞춤). 트리 탭 안에서만 덮어쓴다. */
+.tree-toolbar {
+  flex-wrap: wrap;
+  gap: 8px 0;
+  min-height: 46px;
+  padding: 7px 16px;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid rgba(232, 214, 180, 0.08);
+}
+
+.tree-toolbar .tree-points-group { gap: 18px; padding-right: 18px; }
+.tree-toolbar .tree-asc-controls,
+.tree-toolbar .tree-search-box { gap: 6px; padding: 0 18px; border-left: 1px solid rgba(232, 214, 180, 0.08); }
+.tree-toolbar .tree-actions-group { gap: 6px; padding-left: 18px; }
+
+/* 포인트: 상자 대신 작은 이름 + 숫자 */
+.tree-toolbar .tree-pill {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+  color: #8f8573;
+  white-space: nowrap;
+}
+.tree-toolbar .tree-pill strong { margin-left: 6px; font-size: 14px; font-weight: 600; color: #e2c58a; font-variant-numeric: tabular-nums; }
+.tree-toolbar .tree-pill-asc strong { color: #9cc3d8; }
+.tree-toolbar .tree-pill-regret strong { color: #c9a6dc; }
+.tree-toolbar .tree-pill-class { font-size: 13px; font-weight: 600; color: #e8dfcd; }
+
+/* 버튼·선택 상자: 테두리만 있는 낮은 버튼 */
+.tree-toolbar .btn,
+.tree-toolbar .link-select {
+  height: 28px;
+  padding: 0 11px;
+  background: transparent;
+  border: 1px solid rgba(232, 214, 180, 0.14);
+  border-radius: 2px;
+  color: #b3a891;
+  font-family: inherit;
+  font-size: 12px;
+}
+.tree-toolbar .link-select { padding: 0 6px; background: #0e0d11; }
+.tree-toolbar .btn:hover:not(:disabled) { background: rgba(184, 149, 90, 0.08); border-color: rgba(184, 149, 90, 0.5); color: #f1e3c4; }
+.tree-toolbar .btn.btn-danger { border-color: rgba(213, 119, 107, 0.32); color: #d5776b; background: transparent; }
+.tree-toolbar .btn.btn-danger:hover:not(:disabled) { background: rgba(213, 119, 107, 0.08); border-color: rgba(213, 119, 107, 0.6); color: #f3d2cc; }
+.tree-toolbar #btn-tree-search-clear { width: 28px; padding: 0; }
+
+/* 검색칸 */
+.tree-toolbar .tree-search-input {
+  width: 220px;
+  height: 28px;
+  padding: 0 10px;
+  background: #0c0b0f;
+  border: 1px solid rgba(232, 214, 180, 0.14);
+  border-radius: 2px;
+  color: #e8dfcd;
+  font-family: inherit;
+  font-size: 12px;
+}
+.tree-toolbar .tree-search-input::placeholder { color: #6f675b; }
+.tree-toolbar .tree-search-input:focus { border-color: rgba(184, 149, 90, 0.6); box-shadow: none; }
+.tree-toolbar .tree-search-count { min-width: 40px; font-size: 11px; color: #9a907f; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 캔버스 아래 조작 안내 */
+.tree-canvas-help { border: 0; border-radius: 2px; background: rgba(0, 0, 0, 0.5); color: #8f8573; }
+
+/* 오른쪽 열: 상자 대신 구분선 */
+.tree-sidebar { gap: 0; padding: 0; background: #121015; border-left: 1px solid rgba(232, 214, 180, 0.08); }
+.tree-sidebar .side-block { padding: 14px 16px; background: transparent; border: 0; border-radius: 0; }
+.tree-sidebar .side-block + .side-block { border-top: 1px solid rgba(232, 214, 180, 0.08); }
+.tree-sidebar .section-head h2 { font-size: 13px; font-weight: 600; color: #e8dfcd; }
+.tree-sidebar .stat-row { border-bottom-color: rgba(232, 214, 180, 0.05); padding: 3px 0; }
+.tree-sidebar .stat-k { color: #9a907f; }
+.tree-sidebar .stat-v { color: #e8dfcd; font-weight: 400; font-variant-numeric: tabular-nums; }
+.tree-sidebar .ks-chip { border-radius: 2px; background: rgba(184, 149, 90, 0.12); border-color: rgba(184, 149, 90, 0.45); color: #e2c58a; }
+.tree-sidebar .ms-row { padding: 4px 6px; border-radius: 0; background: transparent; border-left: 2px solid rgba(232, 214, 180, 0.1); }
+.tree-sidebar .ms-row.done { color: #9ccf9c; background: transparent; border-left-color: rgba(143, 191, 143, 0.6); }
+
+@media (max-width: 1100px) {
+  .tree-toolbar .tree-points-group { gap: 12px; padding-right: 12px; }
+  .tree-toolbar .tree-asc-controls,
+  .tree-toolbar .tree-search-box { padding: 0 12px; }
+  .tree-toolbar .tree-search-input { width: 160px; }
+}
+
+/* 트리 창(클래스·마스터리·능력치·주얼 선택): 새 확인 창과 같은 평평한 카드 */
+.tree-modal { background: rgba(4, 4, 6, 0.72); }
+.tree-modal-card { background: #141218; border: 1px solid rgba(184, 149, 90, 0.4); border-radius: 0; box-shadow: none; }
+.tree-modal-head h2 { color: #e8dfcd; font-size: 16px; font-weight: 600; }
+.tree-modal-sub { color: #9a907f; }
+.tree-modal-head .btn {
+  height: 28px;
+  padding: 0 11px;
+  background: transparent;
+  border: 1px solid rgba(232, 214, 180, 0.14);
+  border-radius: 2px;
+  color: #b3a891;
+  font-family: inherit;
+  font-size: 12px;
+}
+.tree-modal-head .btn:hover:not(:disabled) { border-color: rgba(184, 149, 90, 0.5); color: #f1e3c4; }
+.class-card { background: transparent; border: 1px solid rgba(232, 214, 180, 0.1); border-radius: 0; }
+.class-card:hover { background: rgba(184, 149, 90, 0.06); border-color: rgba(184, 149, 90, 0.5); }
+.class-card.active { border-color: #b8955a; }
+.class-card-title { color: #e8dfcd; }
+.class-card-attrs { color: #9cc3d8; }
+.class-card-ascs { color: #8f8573; }
+.mastery-opt-btn { background: transparent; border: 1px solid rgba(232, 214, 180, 0.1); border-radius: 0; color: #d8ccb3; }
+.mastery-opt-btn:hover:not(:disabled) { background: rgba(184, 149, 90, 0.06); border-color: rgba(184, 149, 90, 0.5); }
+.mastery-opt-btn.selected { background: rgba(184, 149, 90, 0.1); border-color: #b8955a; color: #f1e3c4; }
+.tree-attribute-choice { border-color: rgba(232, 214, 180, 0.1); border-radius: 0; }
