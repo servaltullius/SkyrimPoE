@@ -34,6 +34,16 @@ namespace SkyrimPoE::Core
             });
         }
 
+        bool ValidBaseForm(const Gen1ItemsRecord::BaseForm& form) noexcept
+        {
+            constexpr std::string_view invalidFilenameChars = "<>:\"/\\|?*";
+            return form.localFormId != 0 && form.localFormId <= 0x00FFFFFFu &&
+                !form.pluginName.empty() && form.pluginName.size() <= kMaxGen1PluginNameBytes &&
+                form.pluginName != "." && form.pluginName != ".." &&
+                form.pluginName.find_first_of(invalidFilenameChars) == std::string::npos &&
+                std::ranges::none_of(form.pluginName, [](unsigned char ch) { return ch < 0x20; });
+        }
+
         struct Writer
         {
             std::vector<std::uint8_t> bytes;
@@ -111,10 +121,10 @@ namespace SkyrimPoE::Core
                 return true;
             }
 
-            bool String(std::string& value)
+            bool String(std::string& value, std::size_t limit = kMaxGen1ContentIdBytes)
             {
                 std::uint32_t size = 0;
-                if (!Pod(size) || size > kMaxGen1ContentIdBytes || size > bytes.size()) return false;
+                if (!Pod(size) || size > limit || size > bytes.size()) return false;
                 value.resize(size);
                 return Copy(value.data(), size);
             }
@@ -239,10 +249,47 @@ namespace SkyrimPoE::Core
 
     bool ValidateGen1ItemsRecord(const Gen1ItemsRecord& items)
     {
-        return !items.starterCurrencyGiven && items.items.size() <= SaveRecord::kMaxItemRecords &&
-            std::ranges::all_of(items.items, [](const auto& entry) {
-                return ValidateGen1ItemRecord(entry.item);
-            });
+        if (items.starterCurrencyGiven || items.items.size() > SaveRecord::kMaxItemRecords) {
+            return false;
+        }
+        std::unordered_set<std::uint64_t> keys;
+        keys.reserve(items.items.size());
+        return std::ranges::all_of(items.items, [&keys](const auto& entry) {
+            const auto key = (static_cast<std::uint64_t>(entry.key.ownerFormId) << 16u) | entry.key.uniqueId;
+            return keys.insert(key).second && ValidBaseForm(entry.baseForm) && ValidateGen1ItemRecord(entry.item);
+        });
+    }
+
+    std::optional<Gen1ItemsRecord::BaseForm> CaptureGen1BaseForm(std::uint32_t runtimeFormId,
+        std::string_view pluginName, std::uint32_t pluginIndex, bool isLight)
+    {
+        if (runtimeFormId == 0 || pluginName.empty() || pluginName.size() > kMaxGen1PluginNameBytes) {
+            return std::nullopt;
+        }
+        const std::uint32_t mask = isLight ? 0x00000FFFu : 0x00FFFFFFu;
+        Gen1ItemsRecord::BaseForm form{ std::string(pluginName), runtimeFormId & mask };
+        if (ResolveGen1BaseFormId(form, pluginIndex, isLight) != runtimeFormId) {
+            return std::nullopt;
+        }
+        return form;
+    }
+
+    std::uint32_t ResolveGen1BaseFormId(const Gen1ItemsRecord::BaseForm& form,
+        std::uint32_t pluginIndex, bool isLight) noexcept
+    {
+        if (!ValidBaseForm(form)) {
+            return 0;
+        }
+        if (isLight) {
+            if (pluginIndex > 0xFFFu || form.localFormId > 0xFFFu) {
+                return 0;
+            }
+            return 0xFE000000u | (pluginIndex << 12u) | form.localFormId;
+        }
+        if (pluginIndex >= 0xFEu) {
+            return 0;
+        }
+        return (pluginIndex << 24u) | form.localFormId;
     }
 
     bool ValidateGen1GearRecord(const Gen1GearRecord& gear)
@@ -292,6 +339,8 @@ namespace SkyrimPoE::Core
         for (const auto& entry : items.items) {
             writer.Key(entry.key);
             writer.Pod(static_cast<std::uint8_t>(entry.isWorld));
+            writer.String(entry.baseForm.pluginName);
+            writer.Pod(entry.baseForm.localFormId);
             WriteItem(writer, entry.item);
             if (!writer.fits) return false;
         }
@@ -311,7 +360,11 @@ namespace SkyrimPoE::Core
         items.items.reserve(count);
         for (std::uint32_t index = 0; index < count; ++index) {
             auto& entry = items.items.emplace_back();
-            if (!reader.Key(entry.key) || !reader.Flag(entry.isWorld) || !ReadItem(reader, entry.item)) return false;
+            if (!reader.Key(entry.key) || !reader.Flag(entry.isWorld) ||
+                !reader.String(entry.baseForm.pluginName, kMaxGen1PluginNameBytes) ||
+                !reader.Pod(entry.baseForm.localFormId) || !ReadItem(reader, entry.item)) {
+                return false;
+            }
         }
         if (!reader.bytes.empty() || !ValidateGen1ItemsRecord(items)) return false;
         out = std::move(items);

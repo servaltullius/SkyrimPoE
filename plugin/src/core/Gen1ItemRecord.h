@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@ namespace SkyrimPoE::Core
     inline constexpr std::size_t kMaxGen1ImplicitValues = 16;
     inline constexpr std::size_t kMaxGen1CharmSlots = 3;
     inline constexpr std::size_t kMaxGen1ContentIdBytes = 64;
+    // Leave room for a full Windows filename in its UTF-8 encoding.
+    inline constexpr std::size_t kMaxGen1PluginNameBytes = 255 * 4;
 
     [[nodiscard]] constexpr std::size_t Gen1AffixSlotsPerType(Gen1ItemClass itemClass, Gen1Rarity rarity) noexcept
     {
@@ -61,12 +64,30 @@ namespace SkyrimPoE::Core
         bool operator==(const Gen1InventoryItemKey&) const = default;
     };
 
+    [[nodiscard]] constexpr Gen1InventoryItemKey Gen1ItemKeyForResave(
+        Gen1InventoryItemKey source, std::uint32_t mappedOwner) noexcept
+    {
+        if (mappedOwner != 0) {
+            source.ownerFormId = mappedOwner;
+        }
+        return source;
+    }
+
     struct Gen1ItemsRecord
     {
+        struct BaseForm
+        {
+            std::string pluginName;
+            std::uint32_t localFormId = 0;
+
+            bool operator==(const BaseForm&) const = default;
+        };
+
         struct Entry
         {
             Gen1InventoryItemKey key;
             bool isWorld = false;
+            BaseForm baseForm;
             Gen1ItemRecord item;
 
             bool operator==(const Entry&) const = default;
@@ -115,6 +136,11 @@ namespace SkyrimPoE::Core
     };
 
     [[nodiscard]] bool IsGen1ItemContentId(std::string_view id) noexcept;
+    // Light plugins use their light index; full plugins use their regular load-order index.
+    [[nodiscard]] std::optional<Gen1ItemsRecord::BaseForm> CaptureGen1BaseForm(std::uint32_t runtimeFormId,
+        std::string_view pluginName, std::uint32_t pluginIndex, bool isLight);
+    [[nodiscard]] std::uint32_t ResolveGen1BaseFormId(const Gen1ItemsRecord::BaseForm& form,
+        std::uint32_t pluginIndex, bool isLight) noexcept;
     [[nodiscard]] bool ValidateGen1ItemRecord(const Gen1ItemRecord& item, std::string* error = nullptr);
     [[nodiscard]] bool ValidateGen1ItemsRecord(const Gen1ItemsRecord& items);
     [[nodiscard]] bool ValidateGen1GearRecord(const Gen1GearRecord& gear);

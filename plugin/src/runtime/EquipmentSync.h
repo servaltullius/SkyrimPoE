@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CharmSystem.h"
+#include "core/Gen1ItemStats.h"
 #include "core/ItemData.h"
 #include "core/ItemTypes.h"
 #include "core/Types.h"
@@ -24,6 +25,16 @@ namespace SkyrimPoE::Runtime
         std::string weaponTag;
         bool hasPoERecord = false;
         Core::PoEItemRecord record{};
+        std::optional<Core::Gen1ItemRecord> gen1Record;
+        std::optional<Core::Gen1EquipmentCategory> gen1Category;
+    };
+
+    struct EquippedStatsSnapshot
+    {
+        std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> slots{};
+        std::array<Core::PassiveStatTotals, Core::kEquipSlotCount> gen1Passives{};
+        std::array<double, Core::kEquipSlotCount> gen1WeaponCritDamageBonusPct{};
+        std::string mainWeaponTag;
     };
 
     // 결정 156, 162, 검수 C5/M3:
@@ -32,7 +43,8 @@ namespace SkyrimPoE::Runtime
     class EquipmentSync
     {
     public:
-        static void Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem = nullptr);
+        static void Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem = nullptr,
+            const Core::Gen1ItemPack* gen1Items = nullptr);
 
         // 방어구·무기 분류 공용 헬퍼(UiBridge·CraftingRuntime 공용)
         [[nodiscard]] static std::optional<Core::EquipSlot> ClassifyArmorEquipSlot(const RE::TESObjectARMO* armor) noexcept;
@@ -40,6 +52,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static Core::DefenseSubtype ClassifyDefenseSubtype(const RE::TESObjectARMO* armor) noexcept;
         [[nodiscard]] static std::string ClassifyWeaponTag(const RE::TESObjectWEAP* weapon);
         [[nodiscard]] static bool IsTwoHandedWeapon(const RE::TESObjectWEAP* weapon) noexcept;
+        [[nodiscard]] static std::optional<Core::Gen1EquipmentCategory> ClassifyGen1Equipment(
+            const RE::TESBoundObject* baseObj);
 
         // 개별 장비 1건(착용 또는 가방)의 EquippedSlotInput 산출
         [[nodiscard]] static Core::EquippedSlotInput BuildSlotInput(
@@ -55,6 +69,7 @@ namespace SkyrimPoE::Runtime
 
         // 스레드 안전 스냅샷 조회(SaveLoad::BuildLayer1FromState 및 UiBridge용)
         [[nodiscard]] static std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> GetCurrentGearSnapshot();
+        [[nodiscard]] static EquippedStatsSnapshot GetCurrentEquipment();
         [[nodiscard]] static std::array<EquippedSlotMeta, Core::kEquipSlotCount> GetCurrentGearMeta();
         static void Clear();
     };

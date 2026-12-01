@@ -63,6 +63,17 @@ namespace SkyrimPoE::Core
             std::erase_if(bases, [itemLevel](const auto* base) { return base->req.level > itemLevel; });
             return bases;
         }
+
+        bool CanRollIdentificationBase(const Gen1ItemPack& pack, const Gen1ItemBase& base,
+            std::uint32_t itemLevel, Gen1Rarity rarity)
+        {
+            Gen1ItemRecord item;
+            item.baseId = base.id;
+            item.itemClass = base.family == Gen1ItemFamily::Jewel ? Gen1ItemClass::Jewel : Gen1ItemClass::Equipment;
+            item.rarity = rarity;
+            item.itemLevel = itemLevel;
+            return CanRollGen1Affix(pack, item);
+        }
     }
 
     Gen1AffixCandidates GetGen1AffixCandidates(
@@ -181,6 +192,18 @@ namespace SkyrimPoE::Core
         return std::discrete_distribution<std::size_t>(weights->begin(), weights->end())(rng);
     }
 
+    bool CanIdentifyGen1Item(
+        const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
+        std::uint32_t itemLevel, Gen1Rarity rarity)
+    {
+        if (rarity != Gen1Rarity::Magic && rarity != Gen1Rarity::Rare) {
+            return false;
+        }
+        return std::ranges::any_of(EligibleBases(pack, family, defence, itemLevel), [&](const auto* base) {
+            return CanRollIdentificationBase(pack, *base, itemLevel, rarity);
+        });
+    }
+
     std::optional<Gen1ItemRecord> IdentifyGen1Item(
         const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
         std::uint32_t itemLevel, Gen1Rarity rarity, std::mt19937_64& rng)
@@ -188,7 +211,8 @@ namespace SkyrimPoE::Core
         if (rarity != Gen1Rarity::Magic && rarity != Gen1Rarity::Rare) {
             return std::nullopt;
         }
-        const auto bases = EligibleBases(pack, family, defence, itemLevel);
+        auto bases = EligibleBases(pack, family, defence, itemLevel);
+        std::erase_if(bases, [&](const auto* base) { return !CanRollIdentificationBase(pack, *base, itemLevel, rarity); });
         if (bases.empty()) {
             return std::nullopt;
         }
@@ -227,6 +251,48 @@ namespace SkyrimPoE::Core
             return std::nullopt;
         }
         return item;
+    }
+
+    std::optional<TokenSlotGroup> Gen1TokenGroupForFamily(Gen1ItemFamily family) noexcept
+    {
+        switch (family) {
+        case Gen1ItemFamily::OneHandMelee: return TokenSlotGroup::OneHandWeapon;
+        case Gen1ItemFamily::TwoHandMelee:
+        case Gen1ItemFamily::Bow:
+        case Gen1ItemFamily::Crossbow: return TokenSlotGroup::TwoHandOrRangedWeapon;
+        case Gen1ItemFamily::Shield: return TokenSlotGroup::Shield;
+        case Gen1ItemFamily::Helmet: return TokenSlotGroup::Helmet;
+        case Gen1ItemFamily::Body: return TokenSlotGroup::Body;
+        case Gen1ItemFamily::Gloves: return TokenSlotGroup::Gloves;
+        case Gen1ItemFamily::Boots: return TokenSlotGroup::Boots;
+        case Gen1ItemFamily::Amulet:
+        case Gen1ItemFamily::Ring: return TokenSlotGroup::Jewelry;
+        case Gen1ItemFamily::Belt: return TokenSlotGroup::Belt;
+        default: return std::nullopt;
+        }
+    }
+
+    bool IsGen1TokenCrossbow(std::string_view sourcePlugin, SkyrimWeaponKind kind,
+        bool playable, bool enchanted, std::int32_t goldValue, std::string_view name) noexcept
+    {
+        if (kind != SkyrimWeaponKind::Crossbow || !playable || enchanted || goldValue <= 0 || name.empty()) {
+            return false;
+        }
+        const auto lowercaseAscii = [](char ch) {
+            return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+        };
+        return std::ranges::equal(sourcePlugin, std::string_view("Dawnguard.esm"), std::ranges::equal_to{},
+            lowercaseAscii, lowercaseAscii);
+    }
+
+    std::optional<std::size_t> Gen1TokenCrossbowIndex(std::uint8_t tier, std::size_t sortedCount) noexcept
+    {
+        if (tier == 0 || tier > kItemTierCount || sortedCount == 0) {
+            return std::nullopt;
+        }
+        const std::size_t rank = tier - 1;
+        // Split the product so floor(rank * sortedCount / tier count) cannot overflow.
+        return rank * (sortedCount / kItemTierCount) + rank * (sortedCount % kItemTierCount) / kItemTierCount;
     }
 
     const Gen1ItemBase* SelectGen1UntrackedBase(

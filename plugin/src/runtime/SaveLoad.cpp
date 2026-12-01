@@ -17,6 +17,7 @@
 #include "runtime/WorldDropTracker.h"
 
 #include "core/ContentFeatures.h"
+#include "core/Gen1ItemPack.h"
 #include "core/ItemAffixParser.h"
 #include "core/EnergyShield.h"
 #include "core/MapSave.h"
@@ -28,7 +29,9 @@
 #include <REX/W32/KERNEL32.h>
 
 #include <cstring>
+#include <iterator>
 #include <numeric>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace SkyrimPoE::Runtime
@@ -49,6 +52,7 @@ namespace SkyrimPoE::Runtime
         const Core::PassiveTreeData* g_treeData = nullptr;
         const Core::Config* g_config = nullptr;
         const Core::ItemData* g_itemData = nullptr;
+        const Core::Gen1ItemPack* g_gen1ItemPack = nullptr;
         Core::CharmSystem* g_charmSystem = nullptr;
         bool g_installed = false;
 
@@ -56,6 +60,16 @@ namespace SkyrimPoE::Runtime
         std::mutex g_cosaveMutex;
         std::optional<Core::SaveGeneration> g_currentGeneration;
         std::optional<Core::SaveGeneration> g_worldGeneration;
+        struct PendingGen1Equipment
+        {
+            Gen1EquipmentState source;
+            std::vector<RE::FormID> itemOwners;
+            Core::Gen1GearRecord::VirtualSlot ring2;
+            Core::Gen1GearRecord::VirtualSlot belt;
+        };
+        // g_cosaveMutex protects both the pending load and the records that could not be applied.
+        std::optional<PendingGen1Equipment> g_pendingGen1Equipment;
+        Gen1EquipmentState g_preservedGen1Equipment;
         std::atomic<std::uint32_t> g_worldGemGeneration{ 0 };
         Core::TestSessionGate g_testSession;
         std::atomic<bool> g_testSessionOpen{ false };  // g_testSession의 열림 상태 거울(잠금 없이 읽음)
@@ -336,9 +350,12 @@ namespace SkyrimPoE::Runtime
             }
             l1.slots = state.slots;
             // 검수 C5: 단일 Layer1 조합 지점 — 장비 스냅샷을 항상 병합해 레벨업/패시브/젬 변경 시 덮어쓰기를 방지
-            l1.equippedGear = EquipmentSync::GetCurrentGearSnapshot();
+            auto gear = EquipmentSync::GetCurrentEquipment();
+            l1.equippedGear = gear.slots;
+            l1.gen1GearPassives = gear.gen1Passives;
+            l1.gen1WeaponCritDamageBonusPct = gear.gen1WeaponCritDamageBonusPct;
             if (l1.passives.poe2) {
-                l1.mainWeaponTag = EquipmentSync::GetCurrentGearMeta()[static_cast<std::size_t>(Core::EquipSlot::MainHand)].weaponTag;
+                l1.mainWeaponTag = std::move(gear.mainWeaponTag);
             }
 
             // 오라 토글, 정신력 보상 이정표 비트(결정 203), 패시브 주얼 소켓 선합산
@@ -374,6 +391,8 @@ namespace SkyrimPoE::Runtime
 
         void ResetMemoryState(bool afterCleanup = false)
         {
+            g_pendingGen1Equipment.reset();
+            g_preservedGen1Equipment = {};
             if (g_queue) {
                 (void)g_queue->BumpGenerationAndClear();
             }
@@ -451,7 +470,47 @@ namespace SkyrimPoE::Runtime
             SKSE::log::warn("SaveLoad: {}", message);
         }
 
-        Snapshot CaptureSaveSnapshot()
+        Core::Gen1GearRecord::VirtualSlot RemappedGen1SlotForSave(
+            Core::Gen1GearRecord::VirtualSlot source, const Core::Gen1GearRecord::VirtualSlot& mapped)
+        {
+            source.key = Core::Gen1ItemKeyForResave(source.key, mapped.key.ownerFormId);
+            if (mapped.baseFormId != 0) {
+                source.baseFormId = mapped.baseFormId;
+            }
+            return source;
+        }
+
+        std::vector<Core::InventoryItemKey> ReservedGen1Keys(
+            const Core::Gen1ItemsRecord& items, std::span<const RE::FormID> mappedOwners = {})
+        {
+            std::vector<Core::InventoryItemKey> keys;
+            keys.reserve(items.items.size());
+            for (std::size_t i = 0; i < items.items.size(); ++i) {
+                const auto mappedOwner = mappedOwners.empty() ? 0 : mappedOwners[i];
+                const auto key = Core::Gen1ItemKeyForResave(items.items[i].key, mappedOwner);
+                keys.push_back({ key.ownerFormId, key.uniqueId });
+            }
+            return keys;
+        }
+
+        Gen1EquipmentState UnappliedGen1EquipmentForSave()
+        {
+            if (!g_pendingGen1Equipment) {
+                return g_preservedGen1Equipment;
+            }
+            // Saving before PostLoadInit must retain the full decoded payload with the current load-order indexes.
+            const auto& pending = *g_pendingGen1Equipment;
+            auto equipment = pending.source;
+            for (std::size_t i = 0; i < equipment.items.items.size(); ++i) {
+                auto& key = equipment.items.items[i].key;
+                key = Core::Gen1ItemKeyForResave(key, pending.itemOwners[i]);
+            }
+            equipment.gear.ring2 = RemappedGen1SlotForSave(equipment.gear.ring2, pending.ring2);
+            equipment.gear.belt = RemappedGen1SlotForSave(equipment.gear.belt, pending.belt);
+            return equipment;
+        }
+
+        Snapshot CaptureSaveSnapshot(std::uint32_t contentGeneration)
         {
             // 결정 137(ㅁ), 검수 M4: g_txMutex 아래 상태·젬·아이템·바닥드랍 일관 스냅샷을 원자 캡처한다.
             PersistentState state;
@@ -494,8 +553,59 @@ namespace SkyrimPoE::Runtime
             std::sort(savedSpeedMods.begin(), savedSpeedMods.end(),
                 [](const auto& a, const auto& b) { return a.first < b.first; });
 
+            Gen1EquipmentState gen1Equipment;
+            if (contentGeneration != 0) {
+                gen1Equipment = UnappliedGen1EquipmentForSave();
+                auto& savedItems = gen1Equipment.items.items;
+                for (auto& entry : trackedItems) {
+                    if (!entry.gen1Record || !entry.key.IsValid()) {
+                        continue;
+                    }
+                    // A retained (unresolved) entry with the same key would make ITEM v3 invalid and drop the whole
+                    // record on write. The live entry describes the item in the world now, so it wins.
+                    const auto retained = std::erase_if(savedItems, [&](const auto& saved) {
+                        return saved.key.ownerFormId == entry.key.ownerFormId &&
+                            saved.key.uniqueId == entry.key.uniqueId;
+                    });
+                    if (retained > 0) {
+                        SKSE::log::warn("SaveLoad: retained generation-1 item {:08X}:{} replaced by the live entry.",
+                            entry.key.ownerFormId, entry.key.uniqueId);
+                    }
+                    savedItems.push_back({
+                        { entry.key.ownerFormId, entry.key.uniqueId }, entry.isWorld,
+                        std::move(entry.gen1BaseForm), std::move(*entry.gen1Record)
+                    });
+                }
+                trackedItems.clear();
+                const auto mergeSlot = [](Core::Gen1GearRecord::VirtualSlot& saved,
+                                           const Core::Gen1GearRecord::VirtualSlot& live) {
+                    if (live == Core::Gen1GearRecord::VirtualSlot{}) {
+                        return;
+                    }
+                    if (saved != Core::Gen1GearRecord::VirtualSlot{} && saved != live) {
+                        // Throwing here would abort the whole cosave write. The live slot is what the player has now.
+                        SKSE::log::warn("SaveLoad: retained generation-1 virtual slot replaced by the live slot.");
+                    }
+                    saved = live;
+                };
+                mergeSlot(gen1Equipment.gear.ring2, {
+                    { state.virtualRing2Key.ownerFormId, state.virtualRing2Key.uniqueId },
+                    state.virtualRing2BaseFormId
+                });
+                mergeSlot(gen1Equipment.gear.belt, {
+                    { state.virtualBeltKey.ownerFormId, state.virtualBeltKey.uniqueId },
+                    state.virtualBeltBaseFormId
+                });
+                gen1Equipment.gear.treeGeneration = state.tree.generation;
+                auto& charms = gen1Equipment.gear.charms;
+                charms.insert(charms.end(), std::make_move_iterator(state.gen1CharmSlots.begin()),
+                    std::make_move_iterator(state.gen1CharmSlots.end()));
+                auto& jewels = gen1Equipment.gear.jewels;
+                jewels.insert(jewels.end(), std::make_move_iterator(state.gen1SocketedJewels.begin()),
+                    std::make_move_iterator(state.gen1SocketedJewels.end()));
+            }
             return { std::move(state), std::move(tracked), std::move(trackedItems),
-                std::move(savedWorldDrops), std::move(savedMapState), std::move(savedSpeedMods) };
+                std::move(savedWorldDrops), std::move(savedMapState), std::move(savedSpeedMods), std::move(gen1Equipment) };
         }
 
         // SKSE 코세이브 콜백: 저장(메모리 스냅샷만 기록, 예약 큐는 저장하지 않음).
@@ -546,7 +656,8 @@ namespace SkyrimPoE::Runtime
                         // Raw replay retains the old FormID indexes if the load order changed (contract 4.6).
                         complete = Core::ReplaySaveRecords(g_cosave.RecordsForSave(), emit);
                     } else {
-                        complete = WriteSnapshot(CaptureSaveSnapshot(), *g_worldGeneration, emit,
+                        complete = WriteSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration),
+                            *g_worldGeneration, emit,
                             [&](std::string_view warning) {
                                 ++diagnostics.failedRecords;
                                 ReportWriteWarning(warning);
@@ -575,8 +686,157 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        PendingGen1Equipment ReadPendingGen1Equipment(SKSE::SerializationInterface* serialization,
+            std::uint32_t treeGeneration)
+        {
+            PendingGen1Equipment pending;
+            std::string_view error;
+            if (!ReadGen1EquipmentRecords(g_cosave.current, treeGeneration, pending.source, &error)) {
+                throw std::runtime_error(std::string(error));
+            }
+            // SKSE's saved load-order mapping belongs to the serialization callback.
+            const auto mapForm = [serialization](RE::FormID raw) -> RE::FormID {
+                RE::FormID mapped = 0;
+                return raw != 0 && serialization->ResolveFormID(raw, mapped) ? mapped : 0;
+            };
+            pending.itemOwners.reserve(pending.source.items.items.size());
+            for (const auto& entry : pending.source.items.items) {
+                pending.itemOwners.push_back(mapForm(entry.key.ownerFormId));
+            }
+            const auto mapSlot = [&](const Core::Gen1GearRecord::VirtualSlot& slot) {
+                return Core::Gen1GearRecord::VirtualSlot{
+                    { mapForm(slot.key.ownerFormId), slot.key.uniqueId }, mapForm(slot.baseFormId)
+                };
+            };
+            pending.ring2 = mapSlot(pending.source.gear.ring2);
+            pending.belt = mapSlot(pending.source.gear.belt);
+            return pending;
+        }
+
+        void RestoreGen1Items(const PendingGen1Equipment& pending, std::vector<TrackedItemEntry>& loaded,
+            Core::Gen1ItemsRecord& preserved)
+        {
+            const auto& items = pending.source.items.items;
+            loaded.reserve(loaded.size() + items.size());
+            const auto keyBits = [](std::uint32_t owner, std::uint16_t uid) {
+                return (static_cast<std::uint64_t>(owner) << 16u) | uid;
+            };
+            std::unordered_set<std::uint64_t> usedKeys;
+            usedKeys.reserve(loaded.size() + items.size());
+            for (const auto& entry : loaded) {
+                usedKeys.insert(keyBits(entry.key.ownerFormId, entry.key.uniqueId));
+            }
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                const auto& entry = items[i];
+                const auto [rawOwner, uniqueId] = entry.key;
+                const auto owner = pending.itemOwners[i];
+                const auto retain = [&]() {
+                    auto& saved = preserved.items.emplace_back(entry);
+                    saved.key = Core::Gen1ItemKeyForResave(entry.key, owner);
+                };
+                const bool validStamp = !entry.isWorld ||
+                    (uniqueId >= UniqueIdUtil::kItemWorldStampMin && uniqueId <= UniqueIdUtil::kItemWorldStampMax);
+                if (!validStamp || uniqueId == 0 || owner == 0) {
+                    SKSE::log::warn("SaveLoad: retained ITEM v3 with unresolved owner or invalid key {:08X}:{:04X}.",
+                        rawOwner, uniqueId);
+                    retain();
+                    continue;
+                }
+                const auto base = ItemTracker::ResolveGen1BaseForm(entry.baseForm);
+                if (base == 0) {
+                    SKSE::log::warn("SaveLoad: retained ITEM v3 {:08X}:{:04X} with missing base {}:{:08X}.",
+                        rawOwner, uniqueId, entry.baseForm.pluginName, entry.baseForm.localFormId);
+                    retain();
+                    continue;
+                }
+                if (!g_gen1ItemPack || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, entry.item)) {
+                    SKSE::log::warn("SaveLoad: retained ITEM v3 {:08X}:{:04X} with incompatible pack record '{}'.",
+                        rawOwner, uniqueId, entry.item.baseId);
+                    retain();
+                    continue;
+                }
+                if (!usedKeys.insert(keyBits(owner, uniqueId)).second) {
+                    SKSE::log::warn("SaveLoad: retained ITEM v3 with duplicate resolved key {:08X}:{:04X}.", owner, uniqueId);
+                    retain();
+                    continue;
+                }
+                auto& tracked = loaded.emplace_back(TrackedItemEntry{
+                    { owner, uniqueId }, entry.isWorld, Core::PoEItemRecord{}, entry.item, entry.baseForm });
+                tracked.record.baseFormId = base;
+            }
+        }
+
+        void RestoreGen1Gear(const PendingGen1Equipment& pending, PersistentState& state,
+            Core::Gen1GearRecord& preserved)
+        {
+            const auto& gear = pending.source.gear;
+            const auto restoreVirtual = [&](const Core::Gen1GearRecord::VirtualSlot& source,
+                                            const Core::Gen1GearRecord::VirtualSlot& mapped, std::string_view name,
+                                            Core::InventoryItemKey& key, std::uint32_t& base,
+                                            Core::Gen1GearRecord::VirtualSlot& saved) {
+                if (source == Core::Gen1GearRecord::VirtualSlot{}) {
+                    return;
+                }
+                const auto [owner, uniqueId] = mapped.key;
+                if (owner == 0 || uniqueId == 0 || mapped.baseFormId == 0 ||
+                    !RE::TESForm::LookupByID<RE::TESBoundObject>(mapped.baseFormId)) {
+                    saved = RemappedGen1SlotForSave(source, mapped);
+                    SKSE::log::warn("SaveLoad: retained GEAR v3 {} with unresolved key {:08X}:{:04X} or base {:08X}.",
+                        name, source.key.ownerFormId, uniqueId, source.baseFormId);
+                    return;
+                }
+                key = { owner, uniqueId };
+                base = mapped.baseFormId;
+            };
+            restoreVirtual(gear.ring2, pending.ring2, "ring2", state.virtualRing2Key,
+                state.virtualRing2BaseFormId, preserved.ring2);
+            restoreVirtual(gear.belt, pending.belt, "belt", state.virtualBeltKey, state.virtualBeltBaseFormId,
+                preserved.belt);
+            state.gen1CharmSlots = gear.charms;
+            preserved.treeGeneration = gear.treeGeneration;
+            for (const auto& jewel : gear.jewels) {
+                if (g_gen1ItemPack && Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, jewel.item)) {
+                    state.gen1SocketedJewels.push_back(jewel);
+                } else {
+                    preserved.jewels.push_back(jewel);
+                    SKSE::log::warn("SaveLoad: retained GEAR v3 jewel at node {} with incompatible pack record '{}'.",
+                        jewel.nodeId, jewel.item.baseId);
+                }
+            }
+        }
+
+        // PostLoadInit on the main thread owns engine form lookup. The co-save lock keeps a save from
+        // observing a mixture of the pending, restored, and retained copies.
+        void RestorePendingGen1Equipment()
+        {
+            const auto& pending = *g_pendingGen1Equipment;
+            std::scoped_lock txLock(g_txMutex);
+            auto loaded = ItemTracker::TakeSnapshotForSave();
+            Gen1EquipmentState preserved;
+            PersistentState gearState;
+            RestoreGen1Items(pending, loaded, preserved.items);
+            RestoreGen1Gear(pending, gearState, preserved.gear);
+            auto reservedKeys = ReservedGen1Keys(preserved.items);
+            ItemTracker::RestoreFromSave(std::move(loaded), std::move(reservedKeys));
+            {
+                std::scoped_lock stateLock(g_stateMutex);
+                g_state.virtualRing2Key = gearState.virtualRing2Key;
+                g_state.virtualRing2BaseFormId = gearState.virtualRing2BaseFormId;
+                g_state.virtualBeltKey = gearState.virtualBeltKey;
+                g_state.virtualBeltBaseFormId = gearState.virtualBeltBaseFormId;
+                g_state.gen1CharmSlots = std::move(gearState.gen1CharmSlots);
+                g_state.gen1SocketedJewels = std::move(gearState.gen1SocketedJewels);
+            }
+            g_preservedGen1Equipment = std::move(preserved);
+            const auto itemCount = pending.source.items.items.size();
+            g_pendingGen1Equipment.reset();
+            SKSE::log::info("SaveLoad::PostLoadInit: applied {} of {} ITEM v3 entries.",
+                itemCount - g_preservedGen1Equipment.items.items.size(), itemCount);
+        }
+
         // 세대 판정을 통과한 뒤 기존 판별 순서대로 메모리를 복원한다.
-        void RestoreLoadedRecords(SKSE::SerializationInterface* serialization)
+        void RestoreLoadedRecords(SKSE::SerializationInterface* serialization, std::uint32_t contentGeneration,
+            std::uint32_t treeGeneration)
         {
             const auto playerRates = ReadPlayerRates(g_cosave.current).value();
             PersistentState loadedState;
@@ -612,9 +872,13 @@ namespace SkyrimPoE::Runtime
             SaveLoad::LoadedMapRecordVersions mapVersions;
             std::vector<std::string> loadedStarterGrantedIds;
             bool hasStarter = false;
+            const bool gen1 = contentGeneration != 0;
 
             for (const auto& record : g_cosave.current.records) {
                 const auto& [type, version, bytes] = record;
+                if (gen1 && (type == kRecordItems || type == kRecordGear)) {
+                    continue;
+                }
                 const auto length = static_cast<std::uint32_t>(bytes.size());
                 RecordReader reader{ serialization, bytes };
                 auto* intfc = &reader;
@@ -921,6 +1185,9 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
+            if (gen1) {
+                g_pendingGen1Equipment = ReadPendingGen1Equipment(serialization, treeGeneration);
+            }
             loadedState.appliedSpeedMultDelta = playerRates.speedMult;
             loadedState.appliedMagickaRateMultDelta = playerRates.magickaRateMult;
             const auto [loadedAtlas, atlasDamaged, runDamaged] = Core::GetMapSaveStatus(sawAtlasRecord, atlasRecord, mapsRecord);
@@ -1026,7 +1293,10 @@ namespace SkyrimPoE::Runtime
                 g_charmSystem->SetSlots(loadedState.charmSlots, 0);
             }
             GemInventory::RestoreFromSave(std::move(loadedGems), SaveLoad::WorldGemGeneration());
-            ItemTracker::RestoreFromSave(std::move(loadedItems));
+            auto reservedKeys = gen1 ? ReservedGen1Keys(g_pendingGen1Equipment->source.items,
+                g_pendingGen1Equipment->itemOwners) : std::vector<Core::InventoryItemKey>{};
+            const auto pendingItemCount = reservedKeys.size();
+            ItemTracker::RestoreFromSave(std::move(loadedItems), std::move(reservedKeys));
             WorldDropTracker::RestoreFromSave(std::move(loadedWorldDrops));
             if (sawAtlasRecord || mapsRecord) {
                 auto loadedRun = mapsRecord && mapsRecord->run ? std::move(*mapsRecord->run) : Core::ActiveMapState{};
@@ -1050,10 +1320,11 @@ namespace SkyrimPoE::Runtime
             UpdateStatLayerFromState();
 
             SKSE::log::info(
-                "SaveLoad: OnLoad restored CORE({}), TREE(nodes={}), GKEY({}), ITEM({}), WDRP({}), SPRT({}), GEAR(jewels={}), atlas(0x{:04X}), ATLS(v={}), MAPS(v={}), STRT({}).",
+                "SaveLoad: OnLoad restored CORE({}), TREE(nodes={}), GKEY({}), ITEM({}, pending={}), WDRP({}), SPRT({}), GEAR(jewels={}), atlas(0x{:04X}), ATLS(v={}), MAPS(v={}), STRT({}).",
                 hasCore, loadedState.tree.allocatedNodes.size(),
-                GemInventory::CountTracked(), ItemTracker::CountTracked(), WorldDropTracker::ActiveCount(),
-                hasSpirit, loadedState.socketedJewels.size(), loadedState.atlas.completedTierMask,
+                GemInventory::CountTracked(), ItemTracker::CountTracked(), pendingItemCount, WorldDropTracker::ActiveCount(),
+                hasSpirit, loadedState.socketedJewels.size(),
+                loadedState.atlas.completedTierMask,
                 mapVersions.atlas, mapVersions.maps, loadedState.starterGrantedIds.size());
         }
 
@@ -1121,6 +1392,8 @@ namespace SkyrimPoE::Runtime
             g_migration.Reset();
             g_lastMigration.reset();
             g_pendingLoadGeneration.reset();
+            g_pendingGen1Equipment.reset();
+            g_preservedGen1Equipment = {};
             if (!g_cosave.IsLoading() && g_currentGeneration) {
                 ++g_loadWorld;
                 g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
@@ -1163,7 +1436,8 @@ namespace SkyrimPoE::Runtime
                 const bool playable = IsPlayable(decision.disposition);
                 if (playable) {
                     g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
-                    RestoreLoadedRecords(intfc);
+                    RestoreLoadedRecords(intfc, target->contentGeneration,
+                        treeGeneration.value_or(target->contentGeneration));
                     g_worldGeneration = *target;
                 }
                 SetSaveDecision(decision);
@@ -1188,7 +1462,8 @@ namespace SkyrimPoE::Runtime
         const Core::PassiveTreeData* treeData,
         const Core::Config* config,
         const Core::ItemData* itemData,
-        Core::CharmSystem* charmSystem)
+        Core::CharmSystem* charmSystem,
+        const Core::Gen1ItemPack* gen1ItemPack)
     {
         if (g_installed) {
             return true;
@@ -1200,6 +1475,7 @@ namespace SkyrimPoE::Runtime
         g_config = config;
         g_itemData = itemData;
         g_charmSystem = charmSystem;
+        g_gen1ItemPack = gen1ItemPack;
 
         const auto* serialization = SKSE::GetSerializationInterface();
         if (!serialization) {
@@ -1413,6 +1689,8 @@ namespace SkyrimPoE::Runtime
         g_pendingLoadGeneration.reset();
         g_testSession.OnLoadStarted();
         if (g_cosave.IsLoading()) {
+            g_pendingGen1Equipment.reset();
+            g_preservedGen1Equipment = {};
             g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
             ++g_loadWorld;
             g_migration.Reset();
@@ -1432,7 +1710,7 @@ namespace SkyrimPoE::Runtime
         Core::SaveRecordBatch snapshot;
         try {
             if (saveNormalState) {
-                snapshot.complete = WriteSnapshot(CaptureSaveSnapshot(), *g_worldGeneration,
+                snapshot.complete = WriteSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration), *g_worldGeneration,
                     [&](Core::RawSaveRecord&& record) {
                         snapshot.records.push_back(std::move(record));
                         return true;
@@ -1448,6 +1726,8 @@ namespace SkyrimPoE::Runtime
                 snapshot.records.size());
         }
         g_cosave.BeginLoad(std::move(snapshot));
+        g_pendingGen1Equipment.reset();
+        g_preservedGen1Equipment = {};
         g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
         ++g_loadWorld;
         g_migration.Reset();
@@ -1467,6 +1747,8 @@ namespace SkyrimPoE::Runtime
                 g_migration.Reset();
                 g_lastMigration.reset();
                 g_pendingLoadGeneration.reset();
+                g_pendingGen1Equipment.reset();
+                g_preservedGen1Equipment = {};
                 incomplete = !g_cosave.current.complete;
                 ModState::Set(ModMode::Preserve, "불러오기 실패");
             }
@@ -1617,6 +1899,16 @@ namespace SkyrimPoE::Runtime
                 std::scoped_lock cosaveLock(g_cosaveMutex);
                 if (g_worldGeneration) {
                     worldGeneration = g_worldGeneration->contentGeneration;
+                }
+                if (!isNewGame && worldGeneration != 0 && g_pendingGen1Equipment && !g_cosave.IsLoading()) {
+                    try {
+                        RestorePendingGen1Equipment();
+                    } catch (const std::exception& error) {
+                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR v3 for the next save: {}.",
+                            error.what());
+                    } catch (...) {
+                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR v3 for the next save.");
+                    }
                 }
             }
 

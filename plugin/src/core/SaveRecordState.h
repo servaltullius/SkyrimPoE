@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CharmSystem.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
 #include "core/PassiveTreeData.h"
@@ -8,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -82,6 +84,10 @@ namespace SkyrimPoE::Runtime
         // 7단계 P4b(결정 274): 세대 1 CORE v4 입력 배정(칸 번호 0..8, 없음 255). 세대 0·v3에서는 모두 255.
         Core::InputAssignments inputAssignments = Core::MakeEmptyInputAssignments();
 
+        // These v3 records share the co-save with virtual gear and remain inert while their feature gates are off.
+        std::vector<Core::Gen1GearRecord::CharmSlot> gen1CharmSlots;
+        std::vector<Core::Gen1GearRecord::SocketedJewel> gen1SocketedJewels;
+
         PersistentState()
         {
             for (std::size_t i = 0; i < slots.size(); ++i) {
@@ -104,6 +110,8 @@ namespace SkyrimPoE::Runtime
         Core::InventoryItemKey key;
         bool isWorld = false;
         Core::PoEItemRecord record;
+        std::optional<Core::Gen1ItemRecord> gen1Record = std::nullopt;
+        Core::Gen1ItemsRecord::BaseForm gen1BaseForm{};
     };
 
     struct SavedWorldDropEntry

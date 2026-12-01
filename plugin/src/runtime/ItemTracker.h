@@ -43,13 +43,16 @@ namespace SkyrimPoE::Runtime
         // 엔진이 동기 TESUniqueIDChangeEvent로 재할당한 실제 최종 UID와 ExtraDataList*를 반환한다.
         // 무효 키를 반환할 때 outUntrackedItemLeft가 true이면 "아이템은 인벤토리에 들어갔지만 추적되지 않음"이다.
         // false이면 인벤토리에 남은 것이 없다(넣지 못했거나 되돌림). 호출부는 이 값으로 환불·재시도 여부를 정해야 한다.
+        // freshExtra의 소유권을 받는다. 엔진에 넘기기 전에 실패하면 여기서 해제한다.
+        // requireNewIdentity는 신규 단독 묶음에 대해 +1 수량과 장부·인벤토리 UID 무충돌을 확인한다.
         [[nodiscard]] static Core::InventoryItemKey AddObjectWithTrackedUniqueId(
             RE::TESObjectREFR* owner,
             RE::TESBoundObject* baseObj,
             RE::ExtraDataList* freshExtra,
             RE::ExtraDataList** outFinalExtra = nullptr,
             UntrackedAddPolicy policy = UntrackedAddPolicy::RemoveAgain,
-            bool* outUntrackedItemLeft = nullptr);
+            bool* outUntrackedItemLeft = nullptr,
+            bool requireNewIdentity = false);
 
         // 주 갱신 스레드 전용(계약: g_txMutex 미보유 상태에서만 호출, C-34):
         // owner 인벤토리에 (바닥 참조, 스탬프) 묶음으로 남아 있는 추적 아이템을 owner의 새 인벤토리 번호로 다시 잇는다.
@@ -57,12 +60,21 @@ namespace SkyrimPoE::Runtime
 
         // 키 조회·갱신·삭제 (스레드 안전)
         [[nodiscard]] static std::optional<Core::PoEItemRecord> FindByKey(const Core::InventoryItemKey& key);
+        [[nodiscard]] static std::optional<Core::Gen1ItemRecord> FindGen1ByKey(const Core::InventoryItemKey& key,
+            RE::FormID expectedBaseFormId = 0);
         static void Upsert(const Core::InventoryItemKey& key, const Core::PoEItemRecord& record, bool isWorld = false);
+        // 폼 조회는 장부 잠금 밖에서 한다. UpsertGen1은 추적 성공 여부를 반환한다.
+        [[nodiscard]] static bool CanTrackGen1BaseForm(RE::FormID baseFormId);
+        [[nodiscard]] static bool HasGen1TrackingSpace();
+        [[nodiscard]] static bool UpsertGen1(const Core::InventoryItemKey& key, RE::FormID baseFormId,
+            const Core::Gen1ItemRecord& record, bool isWorld = false, bool requireNewEntry = false);
+        [[nodiscard]] static RE::FormID ResolveGen1BaseForm(const Core::Gen1ItemsRecord::BaseForm& form);
         static void RemoveByKey(const Core::InventoryItemKey& key);
 
         // 코세이브 직렬화/복원/초기화 (순수 메모리 작업)
         [[nodiscard]] static std::vector<TrackedItemEntry> TakeSnapshotForSave();
-        static void RestoreFromSave(std::vector<TrackedItemEntry> entries);
+        static void RestoreFromSave(std::vector<TrackedItemEntry> entries,
+            std::vector<Core::InventoryItemKey> preservedGen1Keys = {});
         static void Clear();
         [[nodiscard]] static std::size_t CountTracked();
 

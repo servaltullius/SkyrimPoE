@@ -9,6 +9,8 @@
 #include "core/DataPack.h"
 #include "core/EnergyShield.h"
 #include "core/EspFormCheck.h"
+#include "core/Gen1DropForms.h"
+#include "core/Gen1ItemPack.h"
 #include "core/ItemData.h"
 #include "core/KillTracker.h"
 #include "core/PassiveTreeData.h"
@@ -67,6 +69,7 @@ namespace
     Core::DataPack g_dataPack;
     Core::PassiveTreeData g_treeData;
     Core::ItemData g_itemData;
+    Core::Gen1ItemPack g_gen1Items;
     Core::CommandQueue g_commandQueue;
     Core::StatEngine g_statEngine;
     Core::EnergyShieldPool g_energyShield;
@@ -120,7 +123,7 @@ namespace
         g_activeRules.reset();
         std::array<nlohmann::json, kContentPaths.size() - 1> packMeta;
         std::array<Core::ContentFile, kContentPaths.size()> files;
-        const auto load = [&](std::size_t index, auto& pack) {
+        const auto load = [&](std::size_t index, auto& pack, Core::Gen1ItemPack* gen1 = nullptr) {
             const auto path = kContentPaths[index];
             files[index].path = path;
             try {
@@ -131,9 +134,14 @@ namespace
                     reasons.push_back(std::format("{}: {}", path, e.what()));
                 }
                 std::string error;
-                const bool loaded = pack.LoadFromJsonString(bytes, &error);
+                bool loaded = pack.LoadFromJsonString(bytes, &error);
                 if (!loaded) {
                     reasons.push_back(std::format("{}: pack load failed: {}", path, error));
+                } else if (gen1 && g_itemData.Generation() != 0) {
+                    loaded = gen1->LoadFromJsonString(bytes, &error);
+                    if (!loaded) {
+                        reasons.push_back(std::format("{}: generation-one item pack load failed: {}", path, error));
+                    }
                 }
                 const auto root = nlohmann::json::parse(bytes, nullptr, false);
                 if (const auto meta = root.find("meta"); meta != root.end()) {
@@ -152,10 +160,13 @@ namespace
             SKSE::log::info("PassiveTreeData loaded: classes={}, nodes={}, masteryEffects={}.",
                 g_treeData.Classes().size(), g_treeData.NodeCount(), g_treeData.MasteryEffectCount());
         }
-        if (load(2, g_itemData)) {
+        if (load(2, g_itemData, &g_gen1Items)) {
             SKSE::log::info("ItemData loaded: affixes={}, currencies={}, belts={}, charms={}, monsterMods={}, uniques={}.",
                 g_itemData.AllAffixes().size(), g_itemData.AllCurrencies().size(), g_itemData.AllBelts().size(),
                 g_itemData.AllCharms().size(), g_itemData.AllMonsterMods().size(), g_itemData.AllUniques().size());
+            if (g_itemData.Generation() != 0) {
+                SKSE::log::info("Gen1ItemPack loaded: affixes={}.", g_gen1Items.Affixes().size());
+            }
         }
         Core::RulesPack rules;
         (void)load(3, rules);
@@ -253,7 +264,9 @@ namespace
 
         // 4단계 폼(화폐 오브 12종 + 봉인 토큰 80종 + 빛기둥 마커 2종)
         for (const auto fid : kCurrencyOrbForms) {
-            check(RE::TESObjectMISC::FORMTYPE, "SPOE_Orb", fid);
+            if (contentGeneration == 0 || !Core::IsGen1CurrencyLocalFormId(fid)) {
+                check(RE::TESObjectMISC::FORMTYPE, "SPOE_Orb", fid);
+            }
         }
         for (std::size_t off = 0; off < kSealedTokenCount; ++off) {
             const auto fid = kSealedTokenBase + static_cast<RE::FormID>(off);
@@ -290,8 +303,11 @@ namespace
         check(RE::TESObjectMISC::FORMTYPE, "SPOE_Tribute_Ascendancy4", kAscendancy4Tribute);
         check(RE::TESObjectSTAT::FORMTYPE, "SPOE_LootBeam_Map", kLootBeamMap);
 
-        // 7단계 P4b 폼(세대 1 이상: 미가공 젬 MISC 폼, P4b-2 새 투사체 PROJ 폼 4종)
+        // 세대 1 추가 폼: 화폐, 미가공 젬, P4b-2 투사체
         if (contentGeneration >= 1) {
+            for (const auto& entry : Core::CurrencyForms::kForms) {
+                check(RE::TESObjectMISC::FORMTYPE, entry.contentId, entry.localFormId);
+            }
             for (const auto& entry : Core::UncutForms::kForms) {
                 check(RE::TESObjectMISC::FORMTYPE, entry.contentId, entry.localFormId);
             }
@@ -354,9 +370,11 @@ namespace
 
         Runtime::SkillExecution::Initialize(&g_killTracker, &g_statEngine);
         Runtime::HitReaction::Initialize(&g_commandQueue, &g_config);
-        Runtime::EquipmentSync::Initialize(&g_itemData, &g_charmSystem);
-        Runtime::CraftingRuntime::Initialize(&g_itemData, &g_dataPack, &g_treeData, &g_config, &g_charmSystem, &g_statEngine);
-        Runtime::WorldDropTracker::Initialize(&g_itemData, &g_config);
+        const auto* gen1Items = generation->contentGeneration != 0 ? &g_gen1Items : nullptr;
+        Runtime::EquipmentSync::Initialize(&g_itemData, &g_charmSystem, gen1Items);
+        Runtime::CraftingRuntime::Initialize(&g_itemData, &g_dataPack, &g_treeData, &g_config,
+            &g_charmSystem, &g_statEngine, gen1Items);
+        Runtime::WorldDropTracker::Initialize(&g_itemData, &g_config, gen1Items);
         Runtime::MapDeviceRuntime::Initialize(
             &g_commandQueue, &g_statEngine, &g_itemData, &g_treeData, &g_config, &g_energyShield, &g_charmSystem, cfgRes.mapTravel);
         Runtime::MapDeviceRuntime::InstallReturnDoorSink();
@@ -381,7 +399,7 @@ namespace
         Runtime::BuffRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
-            &g_skillSystem, &g_charmSystem);
+            &g_skillSystem, &g_charmSystem, gen1Items);
         Runtime::TrueHudBridge::Initialize(&g_config);  // 결정 184 ④·186: 선택 연동(기본 끔)
         Runtime::AutoTest::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
@@ -525,7 +543,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
 
         // SKSE 직렬화 콜백은 SKSEPluginLoad 단계에서 등록한다.
         g_serializationInstalled = Runtime::SaveLoad::Install(
-            &g_commandQueue, &g_statEngine, &g_dataPack, &g_treeData, &g_config, &g_itemData, &g_charmSystem);
+            &g_commandQueue, &g_statEngine, &g_dataPack, &g_treeData, &g_config, &g_itemData, &g_charmSystem,
+            &g_gen1Items);
     } catch (const std::exception& e) {
         SKSE::log::error("SkyrimPoE startup exception: {}", e.what());
     } catch (...) {

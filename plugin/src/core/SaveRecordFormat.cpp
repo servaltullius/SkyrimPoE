@@ -1,7 +1,6 @@
 #include "core/SaveRecordFormat.h"
 #include "core/DataPack.h"
 #include "core/GemForms.h"
-#include "core/Gen1ItemRecord.h"
 #include "core/Migration.h"
 #include "core/NativeBinding.h"
 #include "core/SaveCapPolicy.h"
@@ -648,6 +647,84 @@ namespace SkyrimPoE::Core::SaveRecord
         return true;
     }
 
+    namespace
+    {
+        bool ReadEmptyLegacyItems(const RawSaveRecord& record)
+        {
+            std::span<const std::uint8_t> bytes = record.bytes;
+            std::uint8_t starterCurrency = 0;
+            std::uint32_t count = 0;
+            return record.version == kItemsVersion &&
+                ReadPod(bytes, starterCurrency) && starterCurrency <= 1 &&
+                ReadPod(bytes, count) && count == 0 && bytes.empty();
+        }
+
+        bool ReadEmptyLegacyGear(const RawSaveRecord& record)
+        {
+            std::span<const std::uint8_t> bytes = record.bytes;
+            GearHeader gear;
+            return record.version == kGearVersion &&
+                ReadGearHeader(record.version, bytes, gear) && bytes.empty() &&
+                gear.ring2Key == InventoryItemKey{} && gear.ring2BaseFormId == 0 &&
+                gear.beltKey == InventoryItemKey{} && gear.beltBaseFormId == 0 &&
+                gear.jewelCount == 0 &&
+                std::ranges::all_of(gear.charms, [](const auto& charm) { return charm.occupied == 0; });
+        }
+    }
+
+    bool ReadGen1EquipmentRecords(const SaveRecordBatch& batch, std::uint32_t treeGeneration,
+        Gen1EquipmentState& out, std::string_view* error)
+    {
+        const auto reject = [&](std::string_view message) {
+            if (error) {
+                *error = message;
+            }
+            return false;
+        };
+        if (!batch.complete) {
+            return reject("모드 기록 수집이 불완전합니다.");
+        }
+        Gen1EquipmentState equipment;
+        equipment.gear.treeGeneration = treeGeneration;
+        bool sawItems = false;
+        bool sawGear = false;
+        for (const auto& record : batch.records) {
+            if (record.type == kRecordItems) {
+                if (sawItems) {
+                    return reject("ITEM 레코드가 중복되었습니다.");
+                }
+                sawItems = true;
+                if (record.version == kItemsV3Version) {
+                    if (!ReadGen1ItemsRecord(record.bytes, equipment.items)) {
+                        return reject("ITEM v3 레코드를 온전히 읽을 수 없습니다.");
+                    }
+                } else if (!ReadEmptyLegacyItems(record)) {
+                    return reject("세대 1은 빈 ITEM v2 또는 온전한 ITEM v3 레코드만 받습니다.");
+                }
+            } else if (record.type == kRecordGear) {
+                if (sawGear) {
+                    return reject("GEAR 레코드가 중복되었습니다.");
+                }
+                sawGear = true;
+                if (record.version == kGearV3Version) {
+                    if (!ReadGen1GearRecord(record.bytes, equipment.gear)) {
+                        return reject("GEAR v3 레코드를 온전히 읽을 수 없습니다.");
+                    }
+                    if (!equipment.gear.jewels.empty() && equipment.gear.treeGeneration != treeGeneration) {
+                        return reject("GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다.");
+                    }
+                } else if (!ReadEmptyLegacyGear(record)) {
+                    return reject("세대 1은 빈 GEAR v2 또는 온전한 GEAR v3 레코드만 받습니다.");
+                }
+            }
+        }
+        out = std::move(equipment);
+        if (error) {
+            *error = {};
+        }
+        return true;
+    }
+
     bool IsValidStarterContentId(std::string_view id) noexcept
     {
         if (id.empty() || id.size() > kMaxStarterContentIdBytes) {
@@ -889,6 +966,13 @@ namespace SkyrimPoE::Core::SaveRecord
         }
         if (normal || legacyCleanup) {
             const auto expected = legacyCleanup ? 0u : activeTreeGeneration.value_or(pack.contentGeneration);
+            if (needsGenerationRecords) {
+                Gen1EquipmentState equipment;
+                std::string_view error;
+                if (!ReadGen1EquipmentRecords(batch, expected, equipment, &error)) {
+                    return { SaveDisposition::Preserve, std::string(error) };
+                }
+            }
             bool sawTree = false;
             for (const auto& record : batch.records) {
                 if (record.type == kRecordTree) {
@@ -903,19 +987,9 @@ namespace SkyrimPoE::Core::SaveRecord
                             : "TREE 레코드와 활성 패시브 트리 팩의 세대가 다릅니다." };
                     }
                     sawTree = true;
-                } else if (record.type == kRecordGear) {
+                } else if (!needsGenerationRecords && record.type == kRecordGear) {
                     if (record.version == kGearV3Version) {
-                        if (!needsGenerationRecords) {
-                            return { SaveDisposition::Preserve, "세대 0 세이브에 GEAR v3 레코드가 있습니다." };
-                        }
-                        Gen1GearRecord gear;
-                        if (!ReadGen1GearRecord(record.bytes, gear)) {
-                            return { SaveDisposition::Preserve, "GEAR v3 레코드를 온전히 읽을 수 없습니다." };
-                        }
-                        if (!gear.jewels.empty() && gear.treeGeneration != expected) {
-                            return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
-                        }
-                        continue;
+                        return { SaveDisposition::Preserve, "세대 0 세이브에 GEAR v3 레코드가 있습니다." };
                     }
                     std::span<const std::uint8_t> bytes = record.bytes;
                     GearHeader gear;
@@ -923,14 +997,9 @@ namespace SkyrimPoE::Core::SaveRecord
                         gear.jewelGeneration != expected) {
                         return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
                     }
-                } else if (record.type == kRecordItems && record.version == kItemsV3Version) {
-                    if (!needsGenerationRecords) {
-                        return { SaveDisposition::Preserve, "세대 0 세이브에 ITEM v3 레코드가 있습니다." };
-                    }
-                    Gen1ItemsRecord items;
-                    if (!ReadGen1ItemsRecord(record.bytes, items)) {
-                        return { SaveDisposition::Preserve, "ITEM v3 레코드를 온전히 읽을 수 없습니다." };
-                    }
+                } else if (!needsGenerationRecords && record.type == kRecordItems &&
+                    record.version == kItemsV3Version) {
+                    return { SaveDisposition::Preserve, "세대 0 세이브에 ITEM v3 레코드가 있습니다." };
                 } else if (!needsGenerationRecords && record.type == kRecordCore &&
                     record.version > kLegacyCoreVersion) {
                     return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 이상의 CORE 레코드가 있습니다." };
@@ -948,7 +1017,7 @@ namespace SkyrimPoE::Core::SaveRecord
     bool WriteSnapshot(const Snapshot& snapshot, const SaveGeneration& generation, const RecordSink& sink,
         const Report& reportWarning, const Report& reportOmission)
     {
-        const auto& [state, tracked, trackedItems, savedWorldDrops, savedMapState, savedSpeedMods] = snapshot;
+        const auto& [state, tracked, trackedItems, savedWorldDrops, savedMapState, savedSpeedMods, gen1Equipment] = snapshot;
         bool allWritten = true;
         std::size_t emittedBytes = 0;
         const auto emit = [&](RawSaveRecord&& record) {
@@ -1094,7 +1163,11 @@ namespace SkyrimPoE::Core::SaveRecord
             return treeOk;
         });
 
-        encode(kRecordItems, kItemsVersion, [&](RecordBuffer* intfc) {
+        const bool gen1 = generation.contentGeneration >= 1;
+        encode(kRecordItems, gen1 ? kItemsV3Version : kItemsVersion, [&](RecordBuffer* intfc) {
+            if (gen1) {
+                return WriteGen1ItemsRecord(gen1Equipment.items, intfc->record.bytes);
+            }
             const std::uint8_t starterCurrByte = state.starterCurrencyGiven ? 1 : 0;
             // C-4, 재검수 R-3: GKEY와 같은 순위로 남긴다(장비 칸 GEAR가 가리키는 플레이어 소지품이 빠지지 않게).
             const auto keep = SelectForSave(trackedItems, kMaxItemRecords);
@@ -1138,7 +1211,19 @@ namespace SkyrimPoE::Core::SaveRecord
             return sprtOk;
         });
 
-        encode(kRecordGear, kGearVersion, [&](RecordBuffer* intfc) {
+        encode(kRecordGear, gen1 ? kGearV3Version : kGearVersion, [&](RecordBuffer* intfc) {
+            if (gen1) {
+                const auto& gear = gen1Equipment.gear;
+                if (gear.treeGeneration == state.tree.generation) {
+                    return WriteGen1GearRecord(gear, intfc->record.bytes);
+                }
+                if (!gear.jewels.empty()) {
+                    return false;
+                }
+                auto emptySocketList = gear;
+                emptySocketList.treeGeneration = state.tree.generation;
+                return WriteGen1GearRecord(emptySocketList, intfc->record.bytes);
+            }
             bool gearOk = intfc->WriteRecordData(&state.virtualRing2Key.ownerFormId, sizeof(state.virtualRing2Key.ownerFormId));
             gearOk = gearOk && intfc->WriteRecordData(&state.virtualRing2Key.uniqueId, sizeof(state.virtualRing2Key.uniqueId));
             gearOk = gearOk && intfc->WriteRecordData(&state.virtualRing2BaseFormId, sizeof(state.virtualRing2BaseFormId));

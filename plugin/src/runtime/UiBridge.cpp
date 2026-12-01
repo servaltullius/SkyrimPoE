@@ -156,6 +156,7 @@ namespace SkyrimPoE::Runtime
         const Core::DataPack* g_dataPack = nullptr;
         const Core::PassiveTreeData* g_treeData = nullptr;
         const Core::ItemData* g_itemData = nullptr;
+        const Core::Gen1ItemPack* g_gen1Items = nullptr;
         const Core::Config* g_config = nullptr;
         Core::SkillSystem* g_skillSystem = nullptr;
         Core::CharmSystem* g_charmSystem = nullptr;
@@ -866,6 +867,83 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        json BuildGen1GearPayload(RE::PlayerCharacter* player, std::uint32_t exileLevel,
+            const Core::StatSnapshot* snap, std::int32_t wisdomCount)
+        {
+            json equipped = json::array();
+            const auto metas = EquipmentSync::GetCurrentGearMeta();
+            const auto slots = EquipmentSync::GetCurrentGearSnapshot();
+            for (std::size_t i = 0; i < metas.size(); ++i) {
+                const auto& meta = metas[i];
+                if (!meta.occupied) {
+                    continue;
+                }
+                std::optional<json> card;
+                if (meta.gen1Record) {
+                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Record);
+                }
+                if (!card && meta.gen1Category) {
+                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Category, exileLevel);
+                }
+                equipped.push_back({
+                    { "slotIndex", i },
+                    { "slotLabel", EquipSlotLabelKo(static_cast<Core::EquipSlot>(i)) },
+                    { "baseFormId", meta.baseFormId },
+                    { "uniqueId", meta.key.uniqueId },
+                    { "displayName", meta.displayName },
+                    { "tracked", meta.gen1Record.has_value() },
+                    { "requirementMet", !snap || !snap->gearSlotReqFailed[i] },
+                    { "weaponAttackRate", slots[i].baseWeaponAttackRate },
+                    { "item", card ? std::move(*card) : json(nullptr) }
+                });
+            }
+
+            json bag = json::array();
+            const auto playerId = player->GetFormID();
+            for (const auto& entry : CraftingRuntime::ListPlayerCraftableItems(player)) {
+                if (entry.uniqueId == 0) {
+                    continue;
+                }
+                const Core::InventoryItemKey key{ playerId, entry.uniqueId };
+                const auto record = ItemTracker::FindGen1ByKey(key, entry.baseFormId);
+                if (!record) {
+                    continue;
+                }
+                if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record)) {
+                    bag.push_back({
+                        { "baseFormId", entry.baseFormId },
+                        { "uniqueId", entry.uniqueId },
+                        { "displayName", entry.displayName },
+                        { "equipped", entry.equipped },
+                        { "item", std::move(*card) }
+                    });
+                }
+            }
+
+            json tokens = json::array();
+            for (const auto& token : CraftingRuntime::ListPlayerTokens(player)) {
+                const auto reason = CraftingRuntime::IdentifyTokenDisabledReason(player, token);
+                tokens.push_back({
+                    { "tier", token.tier },
+                    { "rarity", RarityStr(token.rarity) },
+                    { "rarityCode", static_cast<std::uint8_t>(token.rarity) },
+                    { "slotGroup", static_cast<std::uint8_t>(token.slotGroup) },
+                    { "slotLabel", token.isUniqueToken ? "고유" : TokenSlotGroupLabelKo(token.slotGroup) },
+                    { "isUniqueToken", token.isUniqueToken },
+                    { "count", token.count },
+                    { "displayName", token.displayName },
+                    { "canIdentify", reason.empty() },
+                    { "disabledReason", reason }
+                });
+            }
+            return {
+                { "equippedSlots", std::move(equipped) },
+                { "bagItems", std::move(bag) },
+                { "tokens", std::move(tokens) },
+                { "wisdomCount", wisdomCount }
+            };
+        }
+
         std::string BuildPanelPayloadJson()
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -932,6 +1010,7 @@ namespace SkyrimPoE::Runtime
                     { "crafting", features.crafting }, { "mapEntry", features.mapEntry },
                     { "jewelSocketing", features.jewelSocketing }, { "charms", features.charms },
                     { "itemDrops", features.itemDrops },
+                    { "identification", features.identification }, { "equipmentStats", features.equipmentStats },
                 };
             }
             root["exileLevel"] = state.exileLevel;
@@ -1407,7 +1486,7 @@ namespace SkyrimPoE::Runtime
             root["uncutGems"] = std::move(uncutArr);
 
             // 4단계 3번째 탭(장비·제작) 페이로드(결정 156, 157, 158, 160)
-            // 세대 1(빈 items, 제작 꺼짐)은 장비 탭이 안내만 보이므로 가방 전체 직렬화를 하지 않는다.
+            // The existing gear payload is consumed by the legacy crafting UI.
             const bool itemsLoaded = g_itemData && g_itemData->HasItemContent() && Core::ActiveContentFeatures().crafting;
             json gearJ;
             gearJ["loaded"] = itemsLoaded;
@@ -1643,6 +1722,11 @@ namespace SkyrimPoE::Runtime
                 gearJ["jewellerTargets"] = std::move(jewArr);
             }
             root["gear"] = std::move(gearJ);
+            const auto features = Core::ActiveContentFeatures();
+            if (g_gen1Items && gemGeneration != 0 && (features.identification || features.equipmentStats)) {
+                const auto wisdom = static_cast<std::size_t>(Core::CurrencyKind::ScrollOfWisdom);
+                root["gen1Gear"] = BuildGen1GearPayload(player, state.exileLevel, snap.get(), currencyCounts[wisdom]);
+            }
 
             // 6단계(결정 166): 지도 장치·아틀라스·4차 전직 결투장·안전 제거 탭 페이로드
             {
@@ -2535,10 +2619,9 @@ namespace SkyrimPoE::Runtime
 
                 // 4단계 장비·제작 탭 명령 분기(결정 157, 158, 160)
                 if (op.starts_with("gear")) {
-                    // 결정 239·248: 세대 1 패키지는 P5까지 감정·화폐·쥬얼러·고유·반지·벨트·참 장착을 받지 않는다(회수는 허용).
-                    if (!Core::ActiveContentFeatures().crafting && !op.starts_with("gearUnequip")) {
+                    if (!Core::AllowsGearCommand(Core::ActiveContentFeatures(), op)) {
                         g_gearGateRejections.fetch_add(1, std::memory_order_relaxed);
-                        PushToastToJs(false, "세대 1(PoE2)에서는 아직 장비·제작 기능이 없습니다. P5에서 엽니다.");
+                        PushToastToJs(false, "현재 콘텐츠 세대에서 이 장비·제작 명령을 사용할 수 없습니다.");
                         PushPanelStateToJs();
                         return;
                     }
@@ -3053,7 +3136,8 @@ namespace SkyrimPoE::Runtime
         const Core::ItemData* itemData,
         const Core::Config* config,
         Core::SkillSystem* skillSystem,
-        Core::CharmSystem* charmSystem)
+        Core::CharmSystem* charmSystem,
+        const Core::Gen1ItemPack* gen1Items)
     {
         if (g_installed) {
             return true;
@@ -3064,6 +3148,7 @@ namespace SkyrimPoE::Runtime
         g_dataPack = dataPack;
         g_treeData = treeData;
         g_itemData = itemData;
+        g_gen1Items = gen1Items;
         g_config = config;
         g_skillSystem = skillSystem;
         g_charmSystem = charmSystem;

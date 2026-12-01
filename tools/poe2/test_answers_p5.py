@@ -20,6 +20,8 @@ import answers_p5 as p5
 SCRIPT = Path(p5.__file__)
 SOURCE_FILES = [
     p5.DEFAULT_POB / "manifest.xml",
+    p5.DEFAULT_POB / "Classes/Item.lua",
+    p5.DEFAULT_POB / "Modules/Common.lua",
     p5.DEFAULT_POB / "Data/ModItem.lua",
     p5.DEFAULT_POB / "Data/ModJewel.lua",
     *(p5.DEFAULT_POB / f"Data/Bases/{name}.lua" for name, _ in p5.FAMILIES.values()),
@@ -199,3 +201,26 @@ def test_currency_scenarios(answers):
             assert case["expected"]["result"] == "NoCandidates"
             assert case["minModLevel"] > 1
             assert all(answers["affixes"][affix_id]["level"] == 1 for affix_id in case["affixIds"])
+
+
+def test_local_stat_reference_rounding_and_untracked_bases(answers):
+    cases = {case["name"]: case for case in answers["localStatCases"]}
+    assert len(cases) == len(answers["localStatCases"]) == 9
+    assert cases["armour-flat-before-summed-increases"]["expected"]["local"]["armour"] == 85
+    buckler = cases["block-rounds-down-and-evasion-rounds-to-nearest"]["expected"]["local"]
+    assert (buckler["blockChance"], buckler["evasion"]) == (23, 28)
+    mace = cases["mace-local-damage-speed-crit-and-requirements"]["expected"]
+    assert mace["requirements"] == {"level": 48, "str": 26, "dex": 0, "int": 0}
+    assert (mace["local"]["physMin"], mace["local"]["physMax"]) == (29, 41)
+    assert (mace["local"]["attackRate"], mace["local"]["critChance"]) == (1.55, 8.25)
+    assert mace["local"]["critDamageBonusPct"] == 7
+    assert answers["attributeRequirementCases"] == [
+        {"base": 100, "reducedPct": 7, "expected": 93},
+        {"base": 100, "reducedPct": 57, "expected": 43},
+    ]
+
+    untracked = answers["untrackedStatCases"]
+    assert len(untracked) == 10
+    assert {case["exileLevel"] for case in untracked} == {1, 100}
+    assert {case["defence"] for case in untracked} == {"heavy", "light", "clothing", None}
+    assert all(case["expected"]["baseId"] in answers["bases"] for case in untracked)

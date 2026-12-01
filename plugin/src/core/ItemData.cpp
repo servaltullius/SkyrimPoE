@@ -86,13 +86,13 @@ namespace SkyrimPoE::Core
             const auto root = nlohmann::json::parse(jsonText.begin(), jsonText.end());
             if (root.is_object() && root.contains("meta") && root["meta"].is_object() &&
                 root["meta"].value("contentGeneration", nlohmann::json()) == 1) {
-                // 결정 239·244: 세대 1 items(schemaVersion 3)는 메타만 있는 빈 팩이다. 다른 키가 있으면 거부한다.
+                // 세대 1 아이템 내용은 Gen1ItemPack이 읽는다.
                 const auto& meta = root["meta"];
                 const auto version = meta.value("schemaVersion", nlohmann::json());
-                if (root.size() != 1 || meta.value("schema", std::string()) != "skyrimpoe.items" ||
-                    !version.is_number_integer() || version != 3 || meta.value("game", std::string()) != "poe2") {
+                if (meta.value("schema", std::string()) != "skyrimpoe.items" ||
+                    !version.is_number_integer() || version != 4 || meta.value("game", std::string()) != "poe2") {
                     if (errorOut) {
-                        *errorOut = "세대 1 items.json은 meta만 있는 빈 팩(skyrimpoe.items 3, poe2)이어야 합니다.";
+                        *errorOut = "세대 1 items.json은 skyrimpoe.items 4 (poe2)이어야 합니다.";
                     }
                     return false;
                 }

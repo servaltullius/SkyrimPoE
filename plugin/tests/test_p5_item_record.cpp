@@ -220,13 +220,17 @@ POE_TEST("P5 item validation requires rarity-consistent unique IDs and rejects z
     POE_CHECK(!ReadGen1ItemRecord(bytes, decoded));
 }
 
-POE_TEST("P5 ITEM v3 body preserves item keys, flags and the 8192-entry boundary")
+POE_TEST("P5 ITEM v3 body preserves item keys, base forms, flags and the 8192-entry boundary")
 {
     Gen1ItemsRecord items;
-    items.items.push_back({ { 0x12345678, 0x1234 }, true, MakeItem() });
+    const Gen1ItemsRecord::BaseForm form{ "A.esl", 0x00ABCDEF };
+    items.items.push_back({ { 0x12345678, 0x1234 }, true, form, MakeItem() });
     std::vector<std::uint8_t> bytes;
     POE_CHECK(WriteGen1ItemsRecord(items, bytes));
-    const std::array<std::uint8_t, 12> header{ 0, 1, 0, 0, 0, 0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 1 };
+    const std::array<std::uint8_t, 25> header{
+        0, 1, 0, 0, 0, 0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 1,
+        5, 0, 0, 0, 'A', '.', 'e', 's', 'l', 0xEF, 0xCD, 0xAB, 0
+    };
     POE_CHECK(std::ranges::equal(std::span(bytes).first(header.size()), header));
     Gen1ItemsRecord decoded;
     POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
@@ -243,7 +247,7 @@ POE_TEST("P5 ITEM v3 body preserves item keys, flags and the 8192-entry boundary
     RejectWrite(given, WriteGen1ItemsRecord);
 
     for (std::uint32_t index = 1; index < SaveRecord::kMaxItemRecords; ++index) {
-        items.items.push_back({ { 0x14, static_cast<std::uint16_t>(index) }, false, MakeItem() });
+        items.items.push_back({ { 0x14, static_cast<std::uint16_t>(index) }, false, form, MakeItem() });
     }
     POE_CHECK(WriteGen1ItemsRecord(items, bytes));
     POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
@@ -251,8 +255,113 @@ POE_TEST("P5 ITEM v3 body preserves item keys, flags and the 8192-entry boundary
     PutU32(bytes, 1, SaveRecord::kMaxItemRecords + 1);
     POE_CHECK(!ReadGen1ItemsRecord(bytes, decoded));
     POE_CHECK(decoded == items);
-    items.items.push_back({ { 0x14, 0xFFFF }, false, MakeItem() });
+    items.items.push_back({ { 0x14, 0xFFFF }, false, form, MakeItem() });
     RejectWrite(items, WriteGen1ItemsRecord);
+}
+
+POE_TEST("P5 ITEM v3 base forms require a bounded plugin filename and a local FormID")
+{
+    Gen1ItemsRecord items;
+    auto& entry = items.items.emplace_back(Gen1ItemsRecord::Entry{ { 0x14, 7 }, false,
+        { std::string(kMaxGen1PluginNameBytes - 4, 'A') + ".esp", 0x00000800 }, MakeItem() });
+    std::vector<std::uint8_t> bytes;
+    POE_CHECK(WriteGen1ItemsRecord(items, bytes));
+    Gen1ItemsRecord decoded;
+    POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
+    POE_CHECK(decoded == items);
+
+    constexpr std::size_t pluginLengthOffset = 12;
+    auto damaged = bytes;
+    PutU32(damaged, pluginLengthOffset, kMaxGen1PluginNameBytes + 1);
+    POE_CHECK(!ReadGen1ItemsRecord(damaged, decoded));
+    POE_CHECK(decoded == items);
+    damaged = bytes;
+    damaged[pluginLengthOffset + sizeof(std::uint32_t)] = '\0';
+    POE_CHECK(!ReadGen1ItemsRecord(damaged, decoded));
+    POE_CHECK(decoded == items);
+    damaged = bytes;
+    PutU32(damaged, pluginLengthOffset + sizeof(std::uint32_t) + entry.baseForm.pluginName.size(), 0);
+    POE_CHECK(!ReadGen1ItemsRecord(damaged, decoded));
+    POE_CHECK(decoded == items);
+
+    entry.baseForm.pluginName += 'X';
+    RejectWrite(items, WriteGen1ItemsRecord);
+    entry.baseForm.pluginName = "Data/Example.esp";
+    RejectWrite(items, WriteGen1ItemsRecord);
+    entry.baseForm.pluginName.clear();
+    RejectWrite(items, WriteGen1ItemsRecord);
+    entry.baseForm.pluginName = "Example.esp";
+    entry.baseForm.localFormId = 0x03000800;
+    RejectWrite(items, WriteGen1ItemsRecord);
+}
+
+POE_TEST("P5 ITEM v3 rejects repeated owner and UID keys across world and inventory entries")
+{
+    const Gen1ItemsRecord::BaseForm form{ "Example.esp", 0x800 };
+    Gen1ItemsRecord items;
+    items.items.push_back({ { 0x14, 0xC001 }, false, form, MakeItem() });
+    std::vector<std::uint8_t> firstOnly;
+    POE_CHECK(WriteGen1ItemsRecord(items, firstOnly));
+    items.items.push_back({ { 0xFF001001, 0xC001 }, true, form, MakeItem() });
+    std::vector<std::uint8_t> bytes;
+    POE_CHECK(WriteGen1ItemsRecord(items, bytes));
+    Gen1ItemsRecord decoded;
+    POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
+    POE_CHECK(decoded == items);
+
+    PutU32(bytes, firstOnly.size(), items.items.front().key.ownerFormId);
+    POE_CHECK(!ReadGen1ItemsRecord(bytes, decoded));
+    POE_CHECK(decoded == items);
+    items.items.back().key = items.items.front().key;
+    POE_CHECK(!ValidateGen1ItemsRecord(items));
+    RejectWrite(items, WriteGen1ItemsRecord);
+}
+
+POE_TEST("P5 retained ITEM v3 entries resave all bytes except a remapped owner")
+{
+    auto item = MakeItem(Gen1ItemClass::Equipment, Gen1Rarity::Rare);
+    item.baseId = "base.RetiredBody";
+    item.implicitValues = { 1.5 };
+    item.affixes.push_back({ "affix.RetiredStat", Gen1AffixType::Suffix, { 7.25 } });
+    const Gen1ItemsRecord::Entry source{
+        { 0x03124567, 0xC002 }, true, { "Missing Equipment.esp", 0x812 }, item
+    };
+    Gen1ItemsRecord retained{ false, { source } };
+    std::vector<std::uint8_t> original;
+    POE_CHECK(WriteGen1ItemsRecord(retained, original));
+    POE_CHECK(ReadGen1ItemsRecord(original, retained));
+    auto& key = retained.items.front().key;
+
+    key = Gen1ItemKeyForResave(key, 0);
+    std::vector<std::uint8_t> saved;
+    POE_CHECK(WriteGen1ItemsRecord(retained, saved));
+    POE_CHECK(saved == original);
+
+    constexpr std::uint32_t newOwner = 0x05124567;
+    key = Gen1ItemKeyForResave(key, newOwner);
+    POE_CHECK(WriteGen1ItemsRecord(retained, saved));
+    PutU32(original, sizeof(std::uint8_t) + sizeof(std::uint32_t), newOwner);
+    POE_CHECK(saved == original);
+}
+
+POE_TEST("P5 base forms survive load-order changes for full and light plugins")
+{
+    const auto full = CaptureGen1BaseForm(0x02AB1234, "Equipment.esp", 0x02, false);
+    POE_CHECK(full && full->pluginName == "Equipment.esp" && full->localFormId == 0x00AB1234);
+    POE_CHECK(ResolveGen1BaseFormId(*full, 0x09, false) == 0x09AB1234);
+    POE_CHECK(ResolveGen1BaseFormId(*full, 0xFE, false) == 0);
+    POE_CHECK(ResolveGen1BaseFormId(*full, 0xABC, true) == 0);
+    POE_CHECK(!CaptureGen1BaseForm(0x02AB1234, "Other.esp", 0x01, false));
+
+    const auto light = CaptureGen1BaseForm(0xFEABCDE1, "Equipment.esl", 0xABC, true);
+    POE_CHECK(light && light->pluginName == "Equipment.esl" && light->localFormId == 0xDE1);
+    POE_CHECK(ResolveGen1BaseFormId(*light, 0x123, true) == 0xFE123DE1);
+    POE_CHECK(ResolveGen1BaseFormId(*light, 0x1000, true) == 0);
+    POE_CHECK(!CaptureGen1BaseForm(0xFEABCDE1, "Other.esl", 0xABD, true));
+    POE_CHECK(!CaptureGen1BaseForm(0xFEABC000, "Equipment.esl", 0xABC, true));
+    POE_CHECK(!CaptureGen1BaseForm(0xFF001234, "Equipment.esp", 0xFF, false));
+    POE_CHECK(!CaptureGen1BaseForm(0x00001234, "", 0, false));
+    POE_CHECK(CaptureGen1BaseForm(0x00001234, "Skyrim.esm", 0, false).has_value());
 }
 
 POE_TEST("P5 GEAR v3 body preserves virtual keys, charm charges and socketed jewels")

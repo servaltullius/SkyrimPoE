@@ -5,6 +5,7 @@
 #include "core/DataPack.h"
 #include "core/EnemyEsHud.h"
 #include "core/EnergyShield.h"
+#include "core/Gen1ItemPack.h"
 #include "core/ItemData.h"
 #include "core/PassiveTreeData.h"
 #include "core/SkillSystem.h"
@@ -33,7 +34,8 @@ namespace SkyrimPoE::Runtime
             const Core::ItemData* itemData,
             const Core::Config* config,
             Core::SkillSystem* skillSystem = nullptr,
-            Core::CharmSystem* charmSystem = nullptr);
+            Core::CharmSystem* charmSystem = nullptr,
+            const Core::Gen1ItemPack* gen1Items = nullptr);
 
         // 주 갱신 스레드 프레임 콜백에서 호출: HUD 변경 푸시, 창 전환/사망/로드 감시
         static void Tick(RE::Main* main);

@@ -20,6 +20,11 @@
 #include <string>
 #include <unordered_map>
 
+namespace SkyrimPoE::Core
+{
+    class Gen1ItemPack;
+}
+
 namespace SkyrimPoE::Runtime
 {
     // SKSE 코세이브('SPOE')와 세이브 전환 생명주기 관리(결정 59, 105~108, 117~119, 138, 150 ④, 161~164).
@@ -84,7 +89,8 @@ namespace SkyrimPoE::Runtime
             const Core::PassiveTreeData* treeData,
             const Core::Config* config,
             const Core::ItemData* itemData = nullptr,
-            Core::CharmSystem* charmSystem = nullptr);
+            Core::CharmSystem* charmSystem = nullptr,
+            const Core::Gen1ItemPack* gen1ItemPack = nullptr);
 
         static void SetContentCheck(std::optional<Core::SaveGeneration> generation, std::string reason);
         // 시험 세션 보호(C8): 허용된 출력 슬롯 외의 코세이브 쓰기를 거부하고, 중단·예상 밖 로드 시 보존 모드를 끈적하게 유지한다.

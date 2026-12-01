@@ -7,12 +7,12 @@
         "LifeRegeneration"
       ],
       "implicitBaseCount": 1,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "flatLifeRegen",
+      "status": "implemented",
       "template": "# Life Regeneration per second",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 7,
@@ -832,7 +832,7 @@
         "DamageVsRareOrUnique"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "적의 희귀도는 몬스터 런타임에서 판별하며 적중 피해가 희귀도 조건 가산을 받는 경로가 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -1224,12 +1224,12 @@
         "PhysicalDamagePercent"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incPhysicalDamagePct",
+      "status": "implemented",
       "template": "#% increased Global Physical Damage",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1408,7 +1408,7 @@
         "CriticalAilmentEffect"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "치명타가 붙인 점화·출혈·중독의 크기만 가산하는 상태 이상 입력과 적용 경로가 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -1507,7 +1507,7 @@
         "MeleeDamageIfProjectileHitRecently"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "직전 8초의 투사체 공격 적중을 기록해 근접 피해에 적용하는 경로가 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -1634,7 +1634,7 @@
         "ProjectileDamageIfMeleeHitRecently"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "직전 8초의 근접 적중을 기록해 투사체 피해에 적용하는 경로가 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -1735,12 +1735,12 @@
         "PhysicalSpellDamageWeaponPrefix"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incPhysicalSpellDamagePct",
+      "status": "implemented",
       "template": "#% increased Spell Physical Damage",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -2934,12 +2934,12 @@
       "example": "+1% to all maximum Resistances",
       "groups": [],
       "implicitBaseCount": 1,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "maxChaosResistBonus,maxColdResistBonus,maxFireResistBonus,maxLightningResistBonus",
+      "status": "implemented",
       "template": "+#% to all maximum Resistances",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 20,
@@ -2962,12 +2962,12 @@
         "ColdDamage"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "addedAttackColdMax,addedAttackColdMin",
+      "status": "implemented",
       "template": "Adds # to # Cold damage to Attacks",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 20,
@@ -2990,12 +2990,12 @@
         "FireDamage"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "addedAttackFireMax,addedAttackFireMin",
+      "status": "implemented",
       "template": "Adds # to # Fire damage to Attacks",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 20,
@@ -3046,12 +3046,12 @@
         "PhysicalDamage"
       ],
       "implicitBaseCount": 2,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "addedAttackPhysicalMax,addedAttackPhysicalMin",
+      "status": "implemented",
       "template": "Adds # to # Physical Damage to Attacks",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 0,
@@ -3100,7 +3100,7 @@
         "ArmourBreak"
       ],
       "implicitBaseCount": 0,
-      "reason": "파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "완전 방어구 파괴 상태만 있으며 방어구 파괴량을 누적하고 가산하는 경로가 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -3672,7 +3672,7 @@
         "HeraldDamage"
       ],
       "implicitBaseCount": 0,
-      "reason": "메타·전령 전용 가산은 파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "전령 효과 피해에 한정된 가산을 실제 발동 피해로 전달하는 런타임 입력이 없음",
       "scope": "global",
       "statKey": null,
       "status": "skipped",
@@ -3824,7 +3824,7 @@
         "EnergyGeneration"
       ],
       "implicitBaseCount": 0,
-      "reason": "메타·전령 전용 가산은 파서 어휘에 없음(P5-2에서 넓힐 후보)",
+      "reason": "메타 에너지 획득 계산은 젬 입력만 받아 전역 가산을 적용하려면 메타 런타임 연결이 필요함",
       "scope": "global",
       "statKey": null,
       "status": "skipped",

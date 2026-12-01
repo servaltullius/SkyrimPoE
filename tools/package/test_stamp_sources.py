@@ -75,11 +75,11 @@ def test_packages_built_from_each_generation_source_pass(packages, generation):
     assert stamp.check_sources(packages[generation]) == []
 
 
-def test_generation_one_items_source_is_an_empty_pack():
+def test_generation_one_items_source_has_v4_content():
     items = json.loads((stamp.GENERATION_SOURCES[1][0] / "items.json").read_bytes())
-    assert set(items) == {"meta"}
     assert (items["meta"]["schema"], items["meta"]["schemaVersion"], items["meta"]["game"],
-            items["meta"]["contentGeneration"]) == ("skyrimpoe.items", 3, "poe2", 1)
+            items["meta"]["contentGeneration"]) == ("skyrimpoe.items", 4, "poe2", 1)
+    assert all(items[field] for field in ("bases", "affixes", "currencies", "curves", "rules"))
 
 
 def test_rejects_a_pack_whose_content_differs_from_its_source(packages, tmp_path):
@@ -99,7 +99,7 @@ def test_rejects_a_generation_zero_pack_mixed_into_generation_one(packages, tmp_
     assert any("tree.json: 패키지 내용이 원천" in p for p in problems), problems
 
 
-@pytest.mark.parametrize("kind,schema_version", [("core", 1), ("items", 2), ("tree", 1)])
+@pytest.mark.parametrize("kind,schema_version", [("core", 1), ("items", 2), ("items", 3), ("tree", 1)])
 def test_rejects_generation_zero_schema_versions_in_generation_one(packages, tmp_path, kind, schema_version):
     package = copy_package(packages[1], tmp_path)
     edit_pack(package, f"{kind}.json", lambda data: data["meta"].update(schemaVersion=schema_version))
@@ -139,12 +139,12 @@ def sources_after_source_edit(packages, tmp_path, path: Path, edit) -> list[str]
     return stamp.check_sources(package)
 
 
-def test_rejects_generation_one_items_with_content(packages, tmp_path, source_copy, monkeypatch):
+def test_rejects_generation_one_items_without_affixes(packages, tmp_path, source_copy, monkeypatch):
     monkeypatch.setattr(stamp, "assemble_core", lambda root: (ROOT / "data/packs/gen1/core.json").read_bytes())
     pack_dir, _ = source_copy
     problems = sources_after_source_edit(packages, tmp_path, pack_dir / "items.json",
                                          lambda data: data.update(affixes=[]))
-    assert any("items.json: 세대 1 items는 메타만 있는 빈 팩이어야 합니다" in p for p in problems), problems
+    assert any("items.json: 세대 1 items v4의 affixes" in p for p in problems), problems
 
 
 def test_rejects_generation_one_core_that_is_not_the_assembled_core(packages, tmp_path, source_copy, monkeypatch):
@@ -189,7 +189,7 @@ def test_rejects_values_that_differ_only_in_json_type(packages, tmp_path):
         problems = stamp.check_sources(package)
         assert any("core.json: 패키지 내용이 원천" in p for p in problems), problems
     package = copy_package(packages[1], tmp_path / "schema")
-    edit_pack(package, "items.json", lambda data: data["meta"].update(schemaVersion=3.0))
+    edit_pack(package, "items.json", lambda data: data["meta"].update(schemaVersion=4.0))
     problems = stamp.check_sources(package)
     assert any("items.json: 스키마" in p for p in problems), problems
 

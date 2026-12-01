@@ -1,4 +1,5 @@
 #include "core/Gen1ItemPack.h"
+#include "core/UncutGems.h"
 
 #include <nlohmann/json.hpp>
 
@@ -28,6 +29,7 @@ namespace SkyrimPoE::Core
         constexpr std::array kDefenceValues{ "armour"sv, "evasion"sv, "energyShield"sv };
         constexpr std::array kItemClasses{ "equipment"sv, "jewel"sv };
         constexpr std::array kAffixTypes{ "prefix"sv, "suffix"sv };
+        constexpr std::array kLineScopes{ "local"sv, "global"sv };
         constexpr std::array kActions{
             "identify"sv, "transmute"sv, "augment"sv, "regal"sv, "alchemy"sv, "chaos"sv,
             "exalt"sv, "annul"sv, "divine"sv, "chance"sv, "jeweller"sv, "regret"sv
@@ -145,6 +147,15 @@ namespace SkyrimPoE::Core
             return number;
         }
 
+        double ReadChance(const Json& row, const char* field)
+        {
+            const auto number = ReadNumber(row.at(field), field);
+            if (number > 1) {
+                Invalid(field);
+            }
+            return number;
+        }
+
         unsigned Decimals(double value)
         {
             if (std::trunc(value) == value) {
@@ -165,7 +176,11 @@ namespace SkyrimPoE::Core
             std::size_t count = 0;
             for (const auto& row : Array(value, "lines")) {
                 const auto text = requireText ? NonemptyString(row.at("text"), "text") : row.value("text", std::string{});
-                Gen1ItemLine line{ NonemptyString(row.at("template"), "template"), {}, text };
+                Gen1ItemLine line{
+                    NonemptyString(row.at("template"), "template"), {}, text,
+                    ReadEnum<Gen1LineScope>(row.value("scope", std::string("global")), kLineScopes, "scope"),
+                    row.value("statKey", std::string{})
+                };
                 for (const auto& range : Array(row.at("ranges"), "ranges")) {
                     if (Array(range, "range").size() != 2 || ++count > maxRanges) {
                         Invalid("range count or endpoints");
@@ -327,6 +342,52 @@ namespace SkyrimPoE::Core
             return weights;
         }
 
+        Gen1LootRules ReadLootRules(const Json& rules)
+        {
+            const auto& row = rules.at("lootDrop");
+            const auto& uncut = rules.at("uncutGemDrops");
+            constexpr auto maxPasses = std::numeric_limits<std::uint8_t>::max();
+            Gen1LootRules loot{
+                .maxQuantityBonusPct = ReadNumber(row.at("maxQuantityBonusPct"), "maxQuantityBonusPct"),
+                .maxRarityBonusPct = ReadNumber(row.at("maxRarityBonusPct"), "maxRarityBonusPct"),
+                .magicMonsterMultiplier = ReadNumber(row.at("magicMonsterMultiplier"), "magicMonsterMultiplier", 1),
+                .rareMonsterMultiplier = ReadNumber(row.at("rareMonsterMultiplier"), "rareMonsterMultiplier", 1),
+                .normalPasses = ReadUInt(row.at("normalPasses"), "normalPasses", 1, maxPasses),
+                .bossOrRarePasses = ReadUInt(row.at("bossOrRarePasses"), "bossOrRarePasses", 1, maxPasses),
+                .dragonPasses = ReadUInt(row.at("dragonPasses"), "dragonPasses", 1, maxPasses),
+                .extraPassMultiplier = ReadNumber(row.at("extraPassMultiplier"), "extraPassMultiplier"),
+                .bossOrRareTokenRarityMultiplier = ReadNumber(row.at("bossOrRareTokenRarityMultiplier"),
+                    "bossOrRareTokenRarityMultiplier"),
+                .rareTokenChanceCap = ReadChance(row, "rareTokenChanceCap"),
+                .bossOrRareUniqueMultiplier = ReadNumber(row.at("bossOrRareUniqueMultiplier"),
+                    "bossOrRareUniqueMultiplier"),
+                .dragonUniqueMultiplier = ReadNumber(row.at("dragonUniqueMultiplier"), "dragonUniqueMultiplier"),
+                .uniqueChanceCap = ReadChance(row, "uniqueChanceCap"),
+                .uncutChance = ReadChance(uncut, "chance"),
+                .uncutChanceCap = ReadChance(uncut, "chanceCap"),
+                .uncutMonsterLevelAtMax = ReadUInt(uncut.at("monsterLevelAtMax"), "monsterLevelAtMax", 1),
+            };
+            constexpr std::array names{ "skill", "support", "spirit" };
+            constexpr std::array minima{ kMinUncutSkillLevel, kMinUncutSupportLevel, kMinUncutSpiritLevel };
+            constexpr std::array maxima{ kMaxUncutSkillLevel, kMaxUncutSupportLevel, kMaxUncutSpiritLevel };
+            bool hasWeight = false;
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const auto& kind = uncut.at("kinds").at(names[i]);
+                const auto min = ReadUInt(kind.at("minLevel"), "uncut minLevel", minima[i], maxima[i]);
+                const auto max = ReadUInt(kind.at("maxLevel"), "uncut maxLevel", min, maxima[i]);
+                loot.uncutKinds[i] = {
+                    ReadUInt(kind.at("weight"), "uncut weight"),
+                    static_cast<int>(min), static_cast<int>(max),
+                    static_cast<int>(ReadUInt(kind.at("levelSpread"), "uncut levelSpread", 0, max - min))
+                };
+                hasWeight |= loot.uncutKinds[i].weight != 0;
+            }
+            if (!hasWeight) {
+                Invalid("uncut weights");
+            }
+            return loot;
+        }
+
         Gen1ItemRules ReadRules(const Json& row)
         {
             Gen1ItemRules rules{
@@ -335,15 +396,24 @@ namespace SkyrimPoE::Core
                 ReadWeights(row, "magicModCountWeights", 1, 2),
                 ReadUInt(row.at("alchemyModCount"), "alchemyModCount", 1, 4),
                 ReadNumber(row.at("tierWeightBase"), "tierWeightBase", 1),
-                ReadNumber(row.at("chanceUniqueChance"), "chanceUniqueChance"),
-                {}
+                ReadChance(row, "chanceUniqueChance"),
+                {},
+                ReadChance(row, "affixRequiredLevelRatio"),
+                {},
+                ReadLootRules(row)
             };
-            if (rules.chanceUniqueChance > 1 || Object(row.at("tokenTierItemLevel"), "tokenTierItemLevel").size() != 5) {
-                Invalid("chanceUniqueChance or tokenTierItemLevel");
+            if (Object(row.at("tokenTierItemLevel"), "tokenTierItemLevel").size() != rules.tokenTierItemLevel.size()) {
+                Invalid("tokenTierItemLevel");
             }
             for (std::size_t i = 0; i < rules.tokenTierItemLevel.size(); ++i) {
                 rules.tokenTierItemLevel[i] = ReadUInt(row.at("tokenTierItemLevel").at(std::to_string(i + 1)),
                     "tokenTierItemLevel", 1);
+            }
+            for (const auto& [id, weight] : Object(row.at("currencyDropWeights"), "currencyDropWeights").items()) {
+                if (!IsGen1ItemContentId(id) || !id.starts_with("currency.")) {
+                    Invalid("currencyDropWeights ID " + id);
+                }
+                rules.currencyDropWeights.emplace(id, ReadUInt(weight, "currencyDropWeights weight"));
             }
             return rules;
         }

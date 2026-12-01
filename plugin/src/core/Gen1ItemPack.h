@@ -19,6 +19,7 @@ namespace SkyrimPoE::Core
     };
 
     enum class Gen1Defence { Heavy, Light, Clothing };
+    enum class Gen1LineScope { Local, Global };
     enum class Gen1CurrencyAction
     {
         Identify, Transmute, Augment, Regal, Alchemy, Chaos, Exalt, Annul, Divine, Chance,
@@ -37,6 +38,8 @@ namespace SkyrimPoE::Core
         std::string textTemplate;
         std::vector<Gen1Range> ranges;
         std::string text;
+        Gen1LineScope scope = Gen1LineScope::Global;
+        std::string statKey;
     };
 
     struct Gen1Requirements
@@ -119,6 +122,35 @@ namespace SkyrimPoE::Core
         std::string baseItemTypeId;
     };
 
+    struct Gen1LootRules
+    {
+        struct UncutKind
+        {
+            std::uint32_t weight = 0;
+            int minLevel = 0;
+            int maxLevel = 0;
+            int levelSpread = 0;
+        };
+
+        double maxQuantityBonusPct = 0;
+        double maxRarityBonusPct = 0;
+        double magicMonsterMultiplier = 0;
+        double rareMonsterMultiplier = 0;
+        std::uint32_t normalPasses = 0;
+        std::uint32_t bossOrRarePasses = 0;
+        std::uint32_t dragonPasses = 0;
+        double extraPassMultiplier = 0;
+        double bossOrRareTokenRarityMultiplier = 0;
+        double rareTokenChanceCap = 0;
+        double bossOrRareUniqueMultiplier = 0;
+        double dragonUniqueMultiplier = 0;
+        double uniqueChanceCap = 0;
+        double uncutChance = 0;
+        double uncutChanceCap = 0;
+        std::uint32_t uncutMonsterLevelAtMax = 0;
+        std::array<UncutKind, 3> uncutKinds{};
+    };
+
     struct Gen1ItemRules
     {
         std::array<double, 7> rareModCountWeights{};
@@ -128,6 +160,9 @@ namespace SkyrimPoE::Core
         double tierWeightBase = 1;
         double chanceUniqueChance = 0;
         std::array<std::uint32_t, 5> tokenTierItemLevel{};
+        double affixRequiredLevelRatio = 0;
+        std::map<std::string, std::uint32_t, std::less<>> currencyDropWeights;
+        Gen1LootRules lootDrop;
     };
 
     class Gen1ItemPack

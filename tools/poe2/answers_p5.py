@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from fractions import Fraction
 import hashlib
 import json
+from math import floor
 from pathlib import Path
 import re
 import sys
@@ -469,11 +471,119 @@ def currency_cases(bases: dict, rows: dict, limits: dict, rules: dict) -> list[d
     return result
 
 
+def reduced_attribute_requirement(base: int, percentage: int) -> int:
+    return floor(max(0, Fraction(base * (100 - percentage), 100)))
+
+
+def local_stat_cases(bases: dict, rows: dict, rules: dict) -> list[dict]:
+    # PoB 0.23.1 Classes/Item.lua:1914–2003,2255–2257 and Modules/Common.lua:648–653.
+    def rounded(value, digits=0):
+        scale = 10 ** digits
+        return floor(value * scale + 0.5) / scale
+
+    cases = []
+
+    def add(name, base, rolls, expected, *, implicit=(), global_stats=None, requirement_reduction=0):
+        affixes = []
+        required_level = base["req"]["level"]
+        groups = set()
+        for row_name, values in rolls:
+            row = rows["affix." + row_name]
+            ranges = [pair for line in row["lines"] for pair in line["ranges"]]
+            if (row["group"] in groups or not first_weight(row, set(base["tags"]))
+                    or len(ranges) != len(values)
+                    or not all(lo <= value <= hi for (lo, hi), value in zip(ranges, values))):
+                raise ValueError(f"Invalid local stat fixture roll {name}: {row_name}")
+            groups.add(row["group"])
+            required_level = max(required_level, floor(row["level"] * rules["affixRequiredLevelRatio"]))
+            affixes.append({"affixId": row["id"], "type": row["type"], "values": values})
+        ranges = [pair for line in base["implicitLines"] for pair in line["ranges"]]
+        if len(ranges) != len(implicit) or not all(lo <= value <= hi for (lo, hi), value in zip(ranges, implicit)):
+            raise ValueError(f"Invalid local stat fixture implicit: {name}")
+        requirements = {
+            key: reduced_attribute_requirement(base["req"][key], requirement_reduction)
+            for key in ("str", "dex", "int")
+        }
+        requirements["level"] = required_level
+        cases.append({
+            "name": name,
+            "record": {"baseId": base["id"], "itemClass": "equipment", "rarity": "rare",
+                       "itemLevel": 80, "uniqueId": "", "charmSlots": 0,
+                       "implicitValues": implicit, "affixes": affixes},
+            "expected": {
+                "local": {**{key: base[key] for key in ("armour", "evasion", "energyShield", "blockChance",
+                                                      *WEAPON_FIELDS)},
+                          "fire": [0, 0], "cold": [0, 0], "lightning": [0, 0],
+                          "critDamageBonusPct": 0, **expected},
+                "requirements": requirements,
+                "global": global_stats or {},
+            },
+        })
+
+    body = bases["body"]
+    add("armour-flat-before-summed-increases", body,
+        [("LocalIncreasedPhysicalDamageReductionRating1", [20]),
+         ("LocalIncreasedPhysicalDamageReductionRatingPercent1", [20]),
+         ("LocalIncreasedArmourAndLife1", [10, 9])],
+        {"armour": rounded((body["armour"] + 20) * 1.30)}, global_stats={"flatLife": 9})
+    gloves = bases["gloves"]
+    add("evasion-and-energy-shield", gloves, [("LocalIncreasedEvasionAndEnergyShield1", [26])],
+        {"evasion": rounded(gloves["evasion"] * 1.26), "energyShield": rounded(gloves["energyShield"] * 1.26)})
+    buckler = bases["buckler"]
+    add("block-rounds-down-and-evasion-rounds-to-nearest", buckler,
+        [("LocalBlockChance1", [19]), ("LocalIncreasedEvasionRatingPercent1", [25]),
+         ("LocalIncreasedEvasionRating1", [12])],
+        {"blockChance": floor(buckler["blockChance"] * 1.19), "evasion": rounded((buckler["evasion"] + 12) * 1.25)})
+    triple = bases["grand_regalia"]
+    add("all-three-defences", triple,
+        [("LocalIncreasedArmourAndEvasionAndEnergyShield1", [23]), ("LocalIncreasedEnergyShield1", [10])],
+        {"armour": rounded(triple["armour"] * 1.23), "evasion": rounded(triple["evasion"] * 1.23),
+         "energyShield": rounded((triple["energyShield"] + 10) * 1.23)})
+    mail = bases["chain_mail"]
+    add("armour-and-evasion", mail, [("LocalIncreasedArmourAndEvasion1", [17])],
+        {"armour": rounded(mail["armour"] * 1.17), "evasion": rounded(mail["evasion"] * 1.17)})
+    vestments = bases["pilgrim_vestments"]
+    add("armour-and-energy-shield", vestments, [("LocalIncreasedArmourAndEnergyShield1", [23])],
+        {"armour": rounded(vestments["armour"] * 1.23), "energyShield": rounded(vestments["energyShield"] * 1.23)})
+    robe = bases["tattered_robe"]
+    add("energy-shield-only", robe, [("LocalIncreasedEnergyShieldPercent1", [18])],
+        {"energyShield": rounded(robe["energyShield"] * 1.18)})
+    mace = bases["warpick"]
+    add("mace-local-damage-speed-crit-and-requirements", mace,
+        [("LocalIncreasedPhysicalDamagePercent1", [45]), ("LocalAddedPhysicalDamage1", [2, 4]),
+         ("LocalAddedFireDamage1", [1, 5]), ("LocalCriticalStrikeChance1", [1.25]),
+         ("LocalIncreasedAttackSpeed1", [7]), ("ReducedLocalAttributeRequirements5", [35])],
+        {"physMin": rounded((mace["physMin"] + 2) * 1.45), "physMax": rounded((mace["physMax"] + 4) * 1.45),
+         "fire": [1, 5], "critChance": rounded(mace["critChance"] + 1.25, 2),
+         "attackRate": rounded(mace["attackRate"] * 1.07, 2), "critDamageBonusPct": 7},
+        implicit=[7], requirement_reduction=35)
+    add("bow-elemental-ranges-and-local-crit-bonus", bases["bow"],
+        [("LocalAddedColdDamage1", [2, 4]), ("LocalAddedLightningDamage1", [1, 6]),
+         ("LocalCriticalMultiplier1", [11])],
+        {"cold": [2, 4], "lightning": [1, 6], "critDamageBonusPct": 11})
+    return cases
+
+
+def untracked_stat_cases(curves: list[dict]) -> list[dict]:
+    cases = []
+    for curve in (curves[0], curves[-1]):
+        level = curve["level"]
+        for stat, defence in (("armour", "heavy"), ("evasion", "light"), ("energyShield", "clothing")):
+            cases.append({"exileLevel": level, "family": "Body", "defence": defence,
+                          "expected": curve["defence"]["Body"][stat]})
+        for family in ("OneHandMelee", "Crossbow"):
+            cases.append({"exileLevel": level, "family": family, "defence": None,
+                          "expected": curve["weapons"][family]})
+    return cases
+
+
 def generate_answers(pob: Path, game_tables: Path, rules_path: Path) -> dict:
     files = InputFiles(pob)
     version = ET.fromstring(files.read(Path("manifest.xml"))).find("Version")
     if version is None or version.get("number") != POB_VERSION:
         raise ValueError(f"PoB {POB_VERSION} is required")
+    files.read(Path("Classes/Item.lua"))
+    files.read(Path("Modules/Common.lua"))
 
     def read_json(path: Path, label: str):
         contents = path.read_bytes()
@@ -603,6 +713,18 @@ def generate_answers(pob: Path, game_tables: Path, rules_path: Path) -> dict:
     affix_ids.update(affix["affixId"] for case in transfers for affix in case["record"]["affixes"]
                      if affix["affixId"] in rows)
     curves, curve_bases = curve_cases(bases_by_family, game_bases, repeated, korean_names)
+    for label, (family, name) in {
+        "grand_regalia": ("Body", "Grand Regalia"),
+        "chain_mail": ("Body", "Chain Mail"),
+        "pilgrim_vestments": ("Body", "Pilgrim Vestments"),
+        "tattered_robe": ("Body", "Tattered Robe"),
+        "warpick": ("OneHandMelee", "Warpick"),
+    }.items():
+        value = dict(bases_by_family[family])[name]
+        game = game_base_for(family, name, value, game_bases)
+        bases[label] = build_base(base_id_for(name, game, repeated), family, name, value, game, korean_names)
+    local_cases = local_stat_cases(bases, rows, rules)
+    affix_ids.update(row["affixId"] for case in local_cases for row in case["record"]["affixes"])
     return {
         "meta": {"schema": "skyrimpoe.answersP5", "schemaVersion": 2, "game": "poe2",
                  "gameVersion": "0.5", "pobVersion": POB_VERSION, "sourceSha256": files.sha256},
@@ -613,6 +735,12 @@ def generate_answers(pob: Path, game_tables: Path, rules_path: Path) -> dict:
         "probabilityCases": probabilities(candidate_cases, rows, rules["tierWeightBase"]),
         "countDistributions": count_distributions(rules),
         "curveCases": curves,
+        "untrackedStatCases": untracked_stat_cases(curves),
+        "localStatCases": local_cases,
+        "attributeRequirementCases": [
+            {"base": 100, "reducedPct": percent, "expected": reduced_attribute_requirement(100, percent)}
+            for percent in (7, 57)
+        ],
         "defenceSums": defence_sums(bases_by_family),
         "currencyCases": transfers,
     }

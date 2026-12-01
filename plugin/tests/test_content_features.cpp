@@ -22,18 +22,49 @@ namespace
         ~ScopedGeneration() { SetActiveContentGeneration(0); }
     };
 
-    constexpr auto kEmptyItems =
-        R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3,"game":"poe2","gameVersion":"0.5","contentGeneration":1}})";
+    const auto kGen1Items = std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "items.json";
+
+    const DataPack& Gen1CorePack()
+    {
+        static const auto pack = [] {
+            DataPack loaded;
+            POE_CHECK(loaded.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+            return loaded;
+        }();
+        return pack;
+    }
+
+    Layer1Input Gen1AttackInput()
+    {
+        Layer1Input input;
+        input.exileLevel = 10;
+        input.gemGeneration = 1;
+        input.enforceGemReadiness = false;
+        input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = {
+            .instanceId = 1, .gemId = "gem.Earthquake", .level = 1 } };
+        return input;
+    }
 }
 
-POE_TEST("ContentFeatures: generation 0 enables every legacy system and generation 1 disables them (G1)")
+POE_TEST("ContentFeatures: generation 1 enables item drops, identification and equipment stats (P5-2)")
 {
     const auto legacy = ContentFeaturesFor(0);
-    POE_CHECK(legacy.itemDrops && legacy.crafting && legacy.equipmentStats && legacy.mapEntry && legacy.charms &&
+    POE_CHECK(legacy.itemDrops && legacy.identification && legacy.crafting && legacy.equipmentStats &&
+              legacy.mapDrops && legacy.poe1DualWieldBonus && legacy.mapEntry && legacy.charms &&
               legacy.monsterPromotion && legacy.jewelSocketing && legacy.starterCurrency);
     const auto poe2 = ContentFeaturesFor(1);
-    POE_CHECK(!poe2.itemDrops && !poe2.crafting && !poe2.equipmentStats && !poe2.mapEntry && !poe2.charms &&
-              !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
+    POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats);
+    POE_CHECK(!poe2.crafting && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
+              !poe2.charms && !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
+    for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique" }) {
+        POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
+    }
+    for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2" }) {
+        POE_CHECK(AllowsGearCommand(legacy, command) && !AllowsGearCommand(poe2, command));
+    }
+    for (const auto* command : { "gearUnequipRing2", "gearUnequipBelt", "gearUnequipCharm" }) {
+        POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
+    }
     POE_CHECK(ActiveContentGeneration() == 0);
     {
         const ScopedGeneration generation(1);
@@ -42,19 +73,19 @@ POE_TEST("ContentFeatures: generation 0 enables every legacy system and generati
     POE_CHECK(ActiveContentFeatures().crafting);
 }
 
-POE_TEST("ItemData: the generation-1 empty items pack loads without item content and rejects extra content")
+POE_TEST("ItemData: accepts generation-1 v4 metadata and leaves contents to Gen1ItemPack")
 {
     ItemData items;
     std::string error;
-    POE_CHECK(items.LoadFromJsonString(kEmptyItems, &error));
+    POE_CHECK(items.LoadFromFile(kGen1Items, &error));
     POE_CHECK(items.IsLoaded() && !items.HasItemContent() && items.Generation() == 1);
     POE_CHECK(items.AllAffixes().empty() && items.AllCurrencies().empty() && items.AllUniques().empty());
 
     for (const auto* invalid : {
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3,"game":"poe2","contentGeneration":1},"affixes":[]})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3,"game":"poe2","contentGeneration":1}})",
              R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":2,"game":"poe2","contentGeneration":1}})",
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3.0,"game":"poe2","contentGeneration":1}})",
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3,"game":"poe1","contentGeneration":1}})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":4.0,"game":"poe2","contentGeneration":1}})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":4,"game":"poe1","contentGeneration":1}})",
          }) {
         ItemData other;
         error.clear();
@@ -91,7 +122,7 @@ POE_TEST("CharmSystem: generation 1 neither triggers, recharges nor grants bonus
     POE_CHECK_NEAR(charms.ComputeActiveBonuses().fireResist, 25.0, 1e-9);
 }
 
-POE_TEST("StatEngine: generation 1 drops the PoE1 dual-wield block and speed bonuses but keeps the dual-wield fact")
+POE_TEST("StatEngine: dual-wield block follows the input generation while both weapons stay active")
 {
     DataPack pack;
     POE_CHECK(pack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen0" / "core.json"));
@@ -106,11 +137,15 @@ POE_TEST("StatEngine: generation 1 drops the PoE1 dual-wield block and speed bon
     }
 
     const auto blockFor = [&](std::uint32_t generation) {
-        const ScopedGeneration scoped(generation);
+        const ScopedGeneration oppositePackage(generation == 0 ? 1 : 0);
+        l1.gemGeneration = generation;
         StatEngine engine;
         engine.SetLayer1(l1);
         POE_CHECK(engine.RebuildIfDirty(pack, config));
-        return engine.GetSnapshot()->attackBlockChance;
+        const auto snapshot = engine.GetSnapshot();
+        POE_CHECK(snapshot->gearSlotActive[static_cast<std::size_t>(EquipSlot::MainHand)]);
+        POE_CHECK(snapshot->gearSlotActive[static_cast<std::size_t>(EquipSlot::OffHand)]);
+        return snapshot->attackBlockChance;
     };
     POE_CHECK_NEAR(blockFor(0), 20.0, 1e-9);
     POE_CHECK_NEAR(blockFor(1), 0.0, 1e-9);
@@ -118,27 +153,20 @@ POE_TEST("StatEngine: generation 1 drops the PoE1 dual-wield block and speed bon
 
 POE_TEST("StatEngine: a generation-1 weapon attack uses the unarmed base until weapon data exists (decision 244)")
 {
-    DataPack pack;
-    POE_CHECK(pack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen0" / "core.json"));
+    const auto& pack = Gen1CorePack();
     const Config config;
-    Layer1Input l1;
-    l1.exileLevel = 10;
-    l1.className = "Scion";
-    l1.slots[0].occupied = true;
-    l1.slots[0].gem.instanceId = 1;
-    l1.slots[0].gem.gemId = "Cyclone";
-    l1.slots[0].gem.level = 1;
+    const auto l1 = Gen1AttackInput();
     const auto physicalFor = [&](bool withWeapon) {
         auto input = l1;
         auto& weapon = input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
         weapon.occupied = withWeapon;
         weapon.isWeapon = withWeapon;  // 세대 1 장비 동기화처럼 수치는 0, 장착 사실만 있음
+        weapon.baseWeaponAttackRate = 0;
         StatEngine engine;
         engine.SetLayer1(input);
         POE_CHECK(engine.RebuildIfDirty(pack, config));
         return engine.GetSnapshot()->slotStats[0].baseHitDamage.byType[static_cast<std::size_t>(DamageType::Physical)].Average();
     };
-    const ScopedGeneration generation(1);
     const auto unarmed = physicalFor(false);
     POE_CHECK(unarmed > 0.0);
     POE_CHECK_NEAR(physicalFor(true), unarmed, 1e-9);
@@ -181,20 +209,13 @@ POE_TEST("CharmSystem: gate stats count trigger entries, trigger rejections, and
 
 POE_TEST("EquipmentSync/StatEngine/ItemFormatter: generation-1 zeroed weapon keeps 0.00 attack rate and no dual-wield speed bonus")
 {
-    DataPack pack;
-    POE_CHECK(pack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen0" / "core.json"));
+    const auto& pack = Gen1CorePack();
     ItemData emptyItems;
     std::string err;
-    POE_CHECK(emptyItems.LoadFromJsonString(kEmptyItems, &err));
+    POE_CHECK(emptyItems.LoadFromFile(kGen1Items, &err));
     const Config config;
 
-    Layer1Input base;
-    base.exileLevel = 10;
-    base.className = "Scion";
-    base.slots[0].occupied = true;
-    base.slots[0].gem.instanceId = 1;
-    base.slots[0].gem.gemId = "Cyclone";
-    base.slots[0].gem.level = 1;
+    const auto base = Gen1AttackInput();
 
     // 세대 1 장비 동기화(EquipmentSync::BuildSlotInput)가 만드는 0화 무기 입력.
     EquippedSlotInput gen1Weapon;
@@ -216,7 +237,6 @@ POE_TEST("EquipmentSync/StatEngine/ItemFormatter: generation-1 zeroed weapon kee
     POE_CHECK(sawZeroAps && !sawClampedAps);
 
     // 세대 1에서는 쌍수·한손·맨손 모두 공격 속도 배율과 기본 피해가 같다(쌍수 ×1.10 없음).
-    const ScopedGeneration generation(1);
     const auto runSnap = [&](bool mainW, bool offW) {
         auto input = base;
         if (mainW) input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)] = gen1Weapon;
@@ -231,5 +251,84 @@ POE_TEST("EquipmentSync/StatEngine/ItemFormatter: generation-1 zeroed weapon kee
     const auto dual = runSnap(true, true);
     POE_CHECK_NEAR(oneHand->slotStats[0].attackSpeedMult, unarmed->slotStats[0].attackSpeedMult, 1e-9);
     POE_CHECK_NEAR(dual->slotStats[0].attackSpeedMult, unarmed->slotStats[0].attackSpeedMult, 1e-9);
+    const auto physical = static_cast<std::size_t>(DamageType::Physical);
+    const auto unarmedDamage = unarmed->slotStats[0].baseHitDamage.byType[physical].Average();
+    POE_CHECK_NEAR(oneHand->slotStats[0].baseHitDamage.byType[physical].Average(), unarmedDamage, 1e-9);
+    POE_CHECK_NEAR(dual->slotStats[0].baseHitDamage.byType[physical].Average(), unarmedDamage, 1e-9);
     POE_CHECK_NEAR(dual->attackBlockChance, 0.0, 1e-9);
+}
+
+POE_TEST("StatEngine: disabling equipment stats removes all local weapon values from the attack")
+{
+    auto input = Gen1AttackInput();
+    input.passives.addedAttackFireMin = 3.0;
+    input.passives.addedAttackFireMax = 6.0;
+    constexpr auto main = static_cast<std::size_t>(EquipSlot::MainHand);
+    const auto compute = [&](ContentFeatures features) {
+        StatEngine engine(features);
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(Gen1CorePack(), Config{}));
+        const auto snap = engine.GetSnapshot();
+        POE_CHECK(snap->gearSlotActive[main] == input.equippedGear[main].occupied);
+        return snap->slotStats[0];
+    };
+
+    auto features = ContentFeaturesFor(input.gemGeneration);
+    const auto unarmed = compute(features);
+    auto& weapon = input.equippedGear[main];
+    weapon.occupied = true;
+    weapon.isWeapon = true;
+    weapon.baseWeaponPhysMin = 60.0;
+    weapon.baseWeaponPhysMax = 100.0;
+    weapon.baseWeaponCritChancePct = 12.0;
+    weapon.baseWeaponAttackRate = 1.5;
+    weapon.stats.localFlatFireMin = 10.0;
+    weapon.stats.localFlatFireMax = 20.0;
+    weapon.stats.localFlatColdMin = 12.0;
+    weapon.stats.localFlatColdMax = 22.0;
+    weapon.stats.localFlatLightningMin = 14.0;
+    weapon.stats.localFlatLightningMax = 24.0;
+    weapon.stats.localFlatChaosMin = 16.0;
+    weapon.stats.localFlatChaosMax = 26.0;
+    weapon.stats.localIncAttackSpeedPct = 30.0;
+    input.gen1WeaponCritDamageBonusPct[main] = 25.0;
+    const auto enabled = compute(features);
+
+    features.equipmentStats = false;
+    const auto disabled = compute(features);
+    POE_CHECK(enabled.baseCritChancePct > unarmed.baseCritChancePct);
+    POE_CHECK(enabled.critMultiplierPct > unarmed.critMultiplierPct);
+    POE_CHECK(enabled.attackSpeedMult > unarmed.attackSpeedMult);
+    POE_CHECK_NEAR(disabled.baseCritChancePct, unarmed.baseCritChancePct, 1e-9);
+    POE_CHECK_NEAR(disabled.critMultiplierPct, unarmed.critMultiplierPct, 1e-9);
+    POE_CHECK_NEAR(disabled.attackSpeedMult, unarmed.attackSpeedMult, 1e-9);
+    for (std::size_t i = 0; i < unarmed.baseHitDamage.byType.size(); ++i) {
+        POE_CHECK(enabled.baseHitDamage.byType[i].min > unarmed.baseHitDamage.byType[i].min);
+        POE_CHECK(enabled.baseHitDamage.byType[i].max > unarmed.baseHitDamage.byType[i].max);
+        POE_CHECK_NEAR(disabled.baseHitDamage.byType[i].min, unarmed.baseHitDamage.byType[i].min, 1e-9);
+        POE_CHECK_NEAR(disabled.baseHitDamage.byType[i].max, unarmed.baseHitDamage.byType[i].max, 1e-9);
+    }
+}
+
+POE_TEST("StatEngine: a generation-one two-handed weapon classification prevents dual-wield passives")
+{
+    auto input = Gen1AttackInput();
+    input.passives.dualWieldAttackSpeedIncPct = 25.0;
+    auto& mainHand = input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+    auto& offHand = input.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)];
+    mainHand.occupied = mainHand.isWeapon = true;
+    offHand.occupied = offHand.isWeapon = true;
+
+    const auto speedFor = [&](bool mainTwoHanded, bool offTwoHanded) {
+        mainHand.isTwoHanded = mainTwoHanded;
+        offHand.isTwoHanded = offTwoHanded;
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(Gen1CorePack(), Config{}));
+        return engine.GetSnapshot()->slotStats[0].attackSpeedMult;
+    };
+    const auto mainStaff = speedFor(true, false);
+    POE_CHECK(mainStaff > 0.0);
+    POE_CHECK_NEAR(speedFor(false, true), mainStaff, 1e-9);
+    POE_CHECK_NEAR(speedFor(false, false), mainStaff * 1.25, 1e-9);
 }

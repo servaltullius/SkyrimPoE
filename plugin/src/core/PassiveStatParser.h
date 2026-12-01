@@ -93,6 +93,7 @@ namespace SkyrimPoE::Core
         double incMeleePhysicalDamagePct = 0.0;
         double incAttackDamagePct = 0.0;
         double incPhysicalAttackDamagePct = 0.0;
+        double incPhysicalSpellDamagePct = 0.0;
         double incElementalDamagePct = 0.0;
         double incElementalAttackDamagePct = 0.0;
         double incFireDamagePct = 0.0;
@@ -289,6 +290,12 @@ namespace SkyrimPoE::Core
         double energyShieldBypassPct = 0.0;
         double maximumEvadePct = 100.0;
         double maximumPhysicalReductionPct = 100.0;
+        double addedAttackPhysicalMin = 0.0;
+        double addedAttackPhysicalMax = 0.0;
+        double addedAttackFireMin = 0.0;
+        double addedAttackFireMax = 0.0;
+        double addedAttackColdMin = 0.0;
+        double addedAttackColdMax = 0.0;
         double addedAttackLightningMin = 0.0;
         double addedAttackLightningMax = 0.0;
         double incFreezeBuildupPct = 0.0;
@@ -304,6 +311,8 @@ namespace SkyrimPoE::Core
 
         std::size_t parsedStatLines = 0;
         std::size_t unparsedStatLines = 0;
+
+        void Merge(const PassiveStatTotals& source) noexcept;
     };
 
     class PassiveStatParser

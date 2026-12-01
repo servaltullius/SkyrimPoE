@@ -208,7 +208,7 @@ POE_TEST("ContentCheck: rejects unsupported pack schema names and versions")
 
 namespace
 {
-    // G1(결정 204): 세대 1 패키지의 네 팩. core v2, 트리 v2, 빈 items v3, 공용 rules v1.
+    // 세대 1 패키지의 네 팩. core v2, 트리 v2, items v4, 공용 rules v1.
     ContentFixture GenerationOneFixture()
     {
         ContentFixture fixture;
@@ -217,7 +217,7 @@ namespace
         }
         fixture.meta[0]["schemaVersion"] = 2;
         fixture.meta[1]["schemaVersion"] = 2;
-        fixture.meta[2]["schemaVersion"] = 3;
+        fixture.meta[2]["schemaVersion"] = 4;
         fixture.manifest.update({ { "game", "poe2" }, { "gameVersion", "0.5" }, { "contentGeneration", 1 } });
         return fixture;
     }

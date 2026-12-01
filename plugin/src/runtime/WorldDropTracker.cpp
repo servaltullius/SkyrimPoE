@@ -5,6 +5,7 @@
 #include "runtime/MapDeviceRuntime.h"
 
 #include "core/ContentFeatures.h"
+#include "core/Gen1DropForms.h"
 #include "core/LootTable.h"
 #include "core/MapSystem.h"
 #include "core/Migration.h"
@@ -33,6 +34,9 @@ namespace SkyrimPoE::Runtime
 
         const Core::ItemData* g_itemData = nullptr;
         const Core::Config* g_config = nullptr;
+        const Core::Gen1ItemPack* g_gen1ItemPack = nullptr;
+        Core::Gen1AvailableCurrencyIds g_gen1AvailableCurrencies;
+        std::unordered_set<std::string> g_reportedMissingCurrencyForms;
 
         std::mutex g_dropMutex;
         std::vector<ActiveWorldDrop> g_active;
@@ -59,6 +63,9 @@ namespace SkyrimPoE::Runtime
                 return false;
             }
             const auto* gem = Core::GemForms::FindPhysical(localId);
+            const auto generation = SaveLoad::WorldGemGeneration();
+            const bool gen1Loot = generation != 0 &&
+                (Core::IsGen1CurrencyLocalFormId(localId) || Core::UncutGemSpecFromLocalFormId(localId).has_value());
             return FormIds::CurrencyKindFromLocalFormId(localId).has_value() ||
                    FormIds::DecodeSealedTokenLocalFormId(localId).has_value() ||
                    localId == FormIds::kUniqueSealedToken ||
@@ -66,7 +73,8 @@ namespace SkyrimPoE::Runtime
                    FormIds::CharmKindFromLocalFormId(localId).has_value() ||
                    FormIds::IsMapItemLocalFormId(localId) ||
                    FormIds::IsAscendancy4TributeLocalFormId(localId) ||
-                   (gem && Core::GemForms::IsRecoveryForm(SaveLoad::WorldGemGeneration(), *gem));
+                   (gem && Core::GemForms::IsRecoveryForm(generation, *gem)) ||
+                   gen1Loot;
         }
 
         [[nodiscard]] std::int32_t CountItemInContainer(RE::TESObjectREFR* owner, RE::TESBoundObject* obj)
@@ -235,10 +243,28 @@ namespace SkyrimPoE::Runtime
         }
     }
 
-    void WorldDropTracker::Initialize(const Core::ItemData* itemData, const Core::Config* config)
+    void WorldDropTracker::Initialize(const Core::ItemData* itemData, const Core::Config* config,
+        const Core::Gen1ItemPack* gen1ItemPack)
     {
         g_itemData = itemData;
         g_config = config;
+        g_gen1ItemPack = gen1ItemPack;
+        g_gen1AvailableCurrencies.clear();
+        if (g_gen1ItemPack) {
+            // Forms are already loaded when Initialize runs, before kill callbacks are installed.
+            for (const auto& [id, weight] : g_gen1ItemPack->Rules().currencyDropWeights) {
+                if (weight == 0) {
+                    continue;
+                }
+                const auto localId = Core::Gen1CurrencyLocalFormId(id);
+                const auto* form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+                if (form && !form->IsDeleted()) {
+                    g_gen1AvailableCurrencies.emplace(id);
+                } else if (g_reportedMissingCurrencyForms.insert(id).second) {
+                    SKSE::log::warn("WorldDropTracker: currency '{}' has no usable MISC form; excluded from drops.", id);
+                }
+            }
+        }
     }
 
     bool WorldDropTracker::SpawnPhysicalDropFromContainer(
@@ -361,8 +387,9 @@ namespace SkyrimPoE::Runtime
         bool deliverToPlayer)
     {
         g_onKillAwardedCalls.fetch_add(1, std::memory_order_relaxed);
-        // 결정 239·248: 세대 1 패키지는 새 전리품과 공물을 만들지 않는다(가방 직접 지급 포함). 보류 중인 구판 드롭 반환은 Tick이 계속 한다.
-        if (!Core::ActiveContentFeatures().itemDrops) {
+        const auto features = Core::ActiveContentFeatures();
+        const bool gen1 = Core::ActiveContentGeneration() != 0;
+        if (!features.itemDrops || (gen1 && !g_gen1ItemPack)) {
             g_gen1GateRejections.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
@@ -370,9 +397,9 @@ namespace SkyrimPoE::Runtime
         auto* corpse = corpsePtr.get();
         auto* bagOwner = deliverToPlayer ? RE::PlayerCharacter::GetSingleton() : nullptr;
         // 회차를 끝낼 귀환으로 비활성화된 시체에 넣으면 회차 종료 정리로 사라지므로 닿을 수 없는 것으로 본다.
-        if (!g_config || !g_config->enableLootDrops || !g_itemData || !g_itemData->IsLoaded() ||
+        if (!g_config || !g_config->enableLootDrops || (!gen1 && (!g_itemData || !g_itemData->IsLoaded())) ||
             (deliverToPlayer ? !bagOwner : (!corpse || corpse->IsDeleted() || corpse->IsDisabled()))) {
-            if (!guaranteeFirstTribute) {
+            if (!features.mapDrops || !guaranteeFirstTribute) {
                 return false;
             }
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -385,17 +412,67 @@ namespace SkyrimPoE::Runtime
             player->AddObjectToContainer(tribute, nullptr, 1, nullptr);
             return CountItemInContainer(player, tribute) > countBefore;
         }
+
+        RE::TESObjectREFR* container = bagOwner ? static_cast<RE::TESObjectREFR*>(bagOwner) : corpse;
+        const auto deliver = [&](RE::TESObjectMISC* misc, std::uint8_t worldDropTier,
+                                 bool isCurrency, bool isUnique, bool isMap, bool isTribute) {
+            if (!misc) {
+                return false;
+            }
+            const auto countBefore = isTribute ? CountItemInContainer(container, misc) : 0;
+            bool onGround = false;
+            g_physicalCreations.fetch_add(1, std::memory_order_relaxed);
+            if (!bagOwner && g_config->worldDropEnabled && worldDropTier >= g_config->worldDropMinTier) {
+                // An unsuccessful floor drop may already be in the corpse inventory.
+                onGround = SpawnPhysicalDropFromContainer(corpse, misc, worldDropTier, isCurrency, isUnique, isMap);
+            } else {
+                container->AddObjectToContainer(misc, nullptr, 1, nullptr);
+            }
+            return isTribute && (onGround || CountItemInContainer(container, misc) > countBefore);
+        };
+
+        g_rollEntries.fetch_add(1, std::memory_order_relaxed);
+        if (gen1) {
+            std::vector<Core::Gen1LootDrop> drops;
+            {
+                std::scoped_lock lock(g_dropMutex);
+                drops = Core::RollGen1KillDrops(*g_gen1ItemPack, *g_config, {
+                    .effectiveMonsterLevel = effectiveMonsterLevel,
+                    .isBoss = isBoss,
+                    .isDragon = isDragon,
+                    .monsterRarity = monsterRarity,
+                    .bonusIiqPct = bonusIiqPct,
+                    .bonusIirPct = bonusIirPct,
+                    .allowBeltTokens = false
+                }, g_gen1AvailableCurrencies, g_rng);
+            }
+            for (const auto& drop : drops) {
+                if (const auto form = Core::ResolveGen1DropForm(
+                        drop, *g_gen1ItemPack, FormIds::SealedTokenLocalFormId, FormIds::kUniqueSealedToken)) {
+                    auto* misc = FormIds::Lookup<RE::TESObjectMISC>(form->localFormId);
+                    if (misc && !misc->IsDeleted()) {
+                        deliver(misc, form->worldDropTier, form->kind == Core::Gen1DropFormKind::Currency,
+                            form->kind == Core::Gen1DropFormKind::UniqueToken, false, false);
+                    }
+                }
+            }
+            return false;
+        }
+
         const auto gemGeneration = SaveLoad::WorldGemGeneration();
         std::vector<Core::DropEntry> drops;
         {
             std::scoped_lock lock(g_dropMutex);
-            g_rollEntries.fetch_add(1, std::memory_order_relaxed);
             drops = Core::LootTable::RollKillDrops(
                 effectiveMonsterLevel, isBoss, isDragon, *g_config, *g_itemData, g_rng, monsterRarity,
                 activeMapTier, bonusIiqPct, bonusIirPct, guaranteeFirstTribute, gemGeneration);
         }
         bool tributeCreated = false;
         for (const auto& d : drops) {
+            if (!features.mapDrops &&
+                (d.kind == Core::DropKind::MapItem || d.kind == Core::DropKind::AscendancyTribute)) {
+                continue;
+            }
             RE::TESObjectMISC* misc = nullptr;
             bool isCurr = false;
             bool isUniq = false;
@@ -433,24 +510,9 @@ namespace SkyrimPoE::Runtime
                     misc = FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute);
                     break;
             }
-            if (!misc) {
-                continue;
-            }
-
             const bool isTribute = d.kind == Core::DropKind::AscendancyTribute;
-            RE::TESObjectREFR* container = bagOwner ? static_cast<RE::TESObjectREFR*>(bagOwner) : corpse;
-            const auto countBefore = isTribute ? CountItemInContainer(container, misc) : 0;
-            bool onGround = false;
-            if (!bagOwner && g_config->worldDropEnabled && d.worldDropTier >= g_config->worldDropMinTier) {
-                // 바닥 배출에 실패해도 시체에 남았을 수 있으므로 중복 추가하지 않는다.
-                g_physicalCreations.fetch_add(1, std::memory_order_relaxed);
-                onGround = SpawnPhysicalDropFromContainer(corpse, misc, d.worldDropTier, isCurr, isUniq, isMap);
-            } else {
-                g_physicalCreations.fetch_add(1, std::memory_order_relaxed);
-                container->AddObjectToContainer(misc, nullptr, 1, nullptr);
-            }
-            if (isTribute) {
-                tributeCreated = onGround || CountItemInContainer(container, misc) > countBefore;
+            if (deliver(misc, d.worldDropTier, isCurr, isUniq, isMap, isTribute)) {
+                tributeCreated = true;
             }
         }
         return tributeCreated;

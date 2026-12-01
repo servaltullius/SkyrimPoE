@@ -5,6 +5,7 @@
 #include "runtime/UniqueIdUtil.h"
 #include "core/WorldStampLink.h"
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_set>
@@ -26,9 +27,25 @@ namespace SkyrimPoE::Runtime
             return (baseFormId != 0) ? std::to_string(baseFormId) : std::string{};
         }
 
+        [[nodiscard]] std::uint32_t PluginIndex(const RE::TESFile& file) noexcept
+        {
+            return file.IsLight() ? file.GetSmallFileCompileIndex() : file.GetCompileIndex();
+        }
+
+        [[nodiscard]] std::optional<Core::Gen1ItemsRecord::BaseForm> CaptureBaseForm(RE::FormID baseFormId)
+        {
+            const auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(baseFormId);
+            const auto* file = base ? base->GetFile(0) : nullptr;
+            if (!file || file->GetCompileIndex() == 0xFFu) {
+                return std::nullopt;
+            }
+            return Core::CaptureGen1BaseForm(baseFormId, file->GetFilename(), PluginIndex(*file), file->IsLight());
+        }
+
         // 리프 뮤텍스(잠금 계층 최하위: 내부에서 엔진 함수 호출 절대 금지)
         std::mutex g_mutex;
         std::vector<TrackedItemEntry> g_entries;
+        std::vector<Core::InventoryItemKey> g_preservedGen1Keys;
         std::uint16_t g_nextWorldStamp = kWorldStampMin;
 
         // AddObjectToContainer 중 엔진이 동기 TESUniqueIDChangeEvent로 재할당하는 최종 UID 포착 버퍼
@@ -46,12 +63,22 @@ namespace SkyrimPoE::Runtime
         std::function<void()> g_onEquipChanged;
         bool g_installed = false;
 
+        [[nodiscard]] bool IsPreservedGen1KeyLocked(const Core::InventoryItemKey& key)
+        {
+            return key.IsValid() && std::ranges::find(g_preservedGen1Keys, key) != g_preservedGen1Keys.end();
+        }
+
         [[nodiscard]] std::uint16_t AllocateWorldStampLocked()
         {
             std::unordered_set<std::uint16_t> used;
             for (const auto& e : g_entries) {
                 if (e.isWorld && kItemStampBand.Contains(e.key.uniqueId)) {
                     used.insert(e.key.uniqueId);
+                }
+            }
+            for (const auto& key : g_preservedGen1Keys) {
+                if (key.IsValid() && kItemStampBand.Contains(key.uniqueId)) {
+                    used.insert(key.uniqueId);
                 }
             }
             const std::uint32_t span = static_cast<std::uint32_t>(kWorldStampMax - kWorldStampMin + 1);
@@ -113,7 +140,8 @@ namespace SkyrimPoE::Runtime
                     bool ownStale = priorKey.IsValid() && existingKey == priorKey;
                     if (!ownStale && existing->baseID == refFormId && kItemStampBand.Contains(existing->uniqueID)) {
                         std::scoped_lock lock(g_mutex);
-                        ownStale = std::none_of(g_entries.begin(), g_entries.end(), [&](const auto& e) {
+                        ownStale = !IsPreservedGen1KeyLocked(existingKey) &&
+                            std::none_of(g_entries.begin(), g_entries.end(), [&](const auto& e) {
                             return e.key == existingKey && e.key != selfKey;
                         });
                     }
@@ -549,6 +577,11 @@ namespace SkyrimPoE::Runtime
                     used.insert(e.key.uniqueId);
                 }
             }
+            for (const auto& key : g_preservedGen1Keys) {
+                if (key.IsValid() && key.uniqueId >= kInventoryUidMin && key.uniqueId <= kInventoryUidMax) {
+                    used.insert(key.uniqueId);
+                }
+            }
         });
         UniqueIdUtil::RegisterTrackedKeyChecker([](RE::FormID ownerId, std::uint16_t uid) {
             std::scoped_lock lock(g_mutex);
@@ -557,7 +590,7 @@ namespace SkyrimPoE::Runtime
                     return true;
                 }
             }
-            return false;
+            return IsPreservedGen1KeyLocked({ ownerId, uid });
         });
 
         g_installed = true;
@@ -685,8 +718,11 @@ namespace SkyrimPoE::Runtime
         RE::ExtraDataList* freshExtra,
         RE::ExtraDataList** outFinalExtra,
         UntrackedAddPolicy policy,
-        bool* outUntrackedItemLeft)
+        bool* outUntrackedItemLeft,
+        bool requireNewIdentity)
     {
+        std::unique_ptr<RE::ExtraDataList, decltype(&UniqueIdUtil::DestroyGameExtraDataList)> pendingExtra(
+            freshExtra, &UniqueIdUtil::DestroyGameExtraDataList);
         if (outFinalExtra) {
             *outFinalExtra = nullptr;
         }
@@ -700,18 +736,25 @@ namespace SkyrimPoE::Runtime
         if (ownerId == 0) {
             return {};
         }
+        const RE::FormID baseFormId = baseObj->GetFormID();
 
         // 안전망: AddObjectToContainer 직전 해당 베이스 오브젝트의 기존 UID 집합·묶음·수량 스냅샷
         std::unordered_set<std::uint16_t> preExistingUids;
         std::unordered_set<const RE::ExtraDataList*> preExistingExtras;
+        std::int64_t preExtraUnits = 0;
         if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
             for (auto* entry : *changes->entryList) {
-                if (!entry || entry->object != baseObj || !entry->extraLists) {
+                if (!entry || !entry->extraLists || (!requireNewIdentity && entry->object != baseObj)) {
                     continue;
                 }
                 for (auto* ex : *entry->extraLists) {
                     if (!ex) continue;
-                    preExistingExtras.insert(ex);
+                    if (entry->object == baseObj) {
+                        const bool inserted = preExistingExtras.insert(ex).second;
+                        if (requireNewIdentity && inserted) {
+                            preExtraUnits += std::max<std::int32_t>(1, ex->GetCount());
+                        }
+                    }
                     if (const auto* u = ex->GetByType<RE::ExtraUniqueID>(); u && u->baseID == ownerId && u->uniqueID != 0) {
                         preExistingUids.insert(u->uniqueID);
                     }
@@ -728,7 +771,6 @@ namespace SkyrimPoE::Runtime
 
         const std::uint16_t seedUid = UniqueIdUtil::AllocateInventoryUniqueId(owner);
         if (seedUid == 0) {
-            UniqueIdUtil::DestroyGameExtraDataList(freshExtra);
             return {};
         }
         if (auto* existing = freshExtra->GetByType<RE::ExtraUniqueID>()) {
@@ -742,12 +784,12 @@ namespace SkyrimPoE::Runtime
             std::scoped_lock lock(g_mutex);
             g_pendingAdd.active = true;
             g_pendingAdd.ownerFormId = ownerId;
-            g_pendingAdd.baseFormId = baseObj->GetFormID();
+            g_pendingAdd.baseFormId = baseFormId;
             g_pendingAdd.seedUid = seedUid;
             g_pendingAdd.resolvedUid = 0;
         }
 
-        owner->AddObjectToContainer(baseObj, freshExtra, 1, nullptr);
+        owner->AddObjectToContainer(baseObj, pendingExtra.release(), 1, nullptr);
 
         std::uint16_t capturedUid = 0;
         {
@@ -756,11 +798,74 @@ namespace SkyrimPoE::Runtime
             g_pendingAdd = PendingAddCapture{};
         }
 
-        std::uint16_t finalUid = (capturedUid != 0) ? capturedUid : seedUid;
-        RE::ExtraDataList* finalExtra = FindExtraListByKey(owner, baseObj, Core::InventoryItemKey{ ownerId, finalUid });
+        struct AddedExtras
+        {
+            RE::ExtraDataList* list = nullptr;
+            std::size_t count = 0;
+            std::int64_t totalUnits = 0;
+        };
+        const auto findAddedExtras = [&]() {
+            AddedExtras added;
+            if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
+                for (auto* entry : *changes->entryList) {
+                    if (!entry || entry->object != baseObj || !entry->extraLists) {
+                        continue;
+                    }
+                    for (auto* ex : *entry->extraLists) {
+                        if (!ex) {
+                            continue;
+                        }
+                        if (requireNewIdentity) {
+                            added.totalUnits += std::max<std::int32_t>(1, ex->GetCount());
+                        }
+                        if (!preExistingExtras.contains(ex)) {
+                            added.list = ex;
+                            ++added.count;
+                        }
+                    }
+                }
+            }
+            return added;
+        };
+        const auto hasOnlyNewKey = [&](const Core::InventoryItemKey& key, const RE::ExtraDataList* added) {
+            if (!key.IsValid() || preExistingUids.contains(key.uniqueId)) {
+                return false;
+            }
+            if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
+                for (auto* entry : *changes->entryList) {
+                    if (!entry || !entry->extraLists) {
+                        continue;
+                    }
+                    for (auto* extra : *entry->extraLists) {
+                        const auto* unique = extra && extra != added ? extra->GetByType<RE::ExtraUniqueID>() : nullptr;
+                        if (unique && unique->baseID == key.ownerFormId && unique->uniqueID == key.uniqueId) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            std::scoped_lock lock(g_mutex);
+            return !IsPreservedGen1KeyLocked(key) &&
+                std::ranges::none_of(g_entries, [&](const auto& entry) { return entry.key == key; });
+        };
 
+        std::uint16_t finalUid = (capturedUid != 0) ? capturedUid : seedUid;
+        RE::ExtraDataList* finalExtra = nullptr;
+        if (requireNewIdentity) {
+            const auto added = findAddedExtras();
+            if (static_cast<std::int64_t>(countOfBase()) - preCount == 1 && added.count == 1 &&
+                added.list->GetCount() == 1) {
+                const auto* unique = added.list->GetByType<RE::ExtraUniqueID>();
+                if (unique && unique->baseID == ownerId && hasOnlyNewKey({ ownerId, unique->uniqueID }, added.list)) {
+                    finalUid = unique->uniqueID;
+                    finalExtra = added.list;
+                }
+            }
+        } else {
+            finalExtra = FindExtraListByKey(owner, baseObj, Core::InventoryItemKey{ ownerId, finalUid });
+        }
         // 엔진이 다른 경로로 UID를 재발급해 이벤트가 누락된 경우 신규 추가된 ExtraUniqueID 차집합으로 즉시 확정
-        if (!finalExtra) {
+        if (!requireNewIdentity && !finalExtra) {
             if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
                 for (auto* entry : *changes->entryList) {
                     if (!entry || entry->object != baseObj || !entry->extraLists) {
@@ -787,29 +892,24 @@ namespace SkyrimPoE::Runtime
             if (left && policy == UntrackedAddPolicy::RemoveAgain) {
                 // 방금 생긴 묶음(추가 전에 없던 ExtraDataList)을 골라 뺀다. 없으면 엔진이 일반 스택에 합친 것이므로
                 // 일반품 1개를 빼는 것이 방금 넣은 것을 빼는 것과 같다.
-                RE::ExtraDataList* addedExtra = nullptr;
-                std::size_t newExtraCount = 0;
-                if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
-                    for (auto* entry : *changes->entryList) {
-                        if (!entry || entry->object != baseObj || !entry->extraLists) {
-                            continue;
-                        }
-                        for (auto* ex : *entry->extraLists) {
-                            if (ex && !preExistingExtras.contains(ex)) {
-                                addedExtra = ex;
-                                ++newExtraCount;
-                            }
-                        }
-                    }
-                }
-                const std::int32_t addedCount = countOfBase() - preCount;
-                if (addedCount != 1 || newExtraCount > 1) {
+                const auto added = findAddedExtras();
+                const auto addedCount = static_cast<std::int64_t>(countOfBase()) - preCount;
+                const bool exactPair = !requireNewIdentity ||
+                    (added.list ? added.list->GetCount() == 1
+                                : added.totalUnits == preExtraUnits && added.totalUnits <= preCount);
+                if (addedCount != 1 || added.count > 1 || !exactPair) {
                     // 수량이 1이 아닌 만큼 바뀌었거나 새 묶음이 여럿이면 어느 것이 방금 넣은 것인지 특정할 수 없다(Codex 지적 2).
                     // 엉뚱한 물건을 빼지 않도록 그대로 두고, 들어간 것으로 처리한다(호출부는 환불하지 않음 → 복제 없음).
                     left = true;
                 } else {
-                    if (addedExtra) {
-                        owner->RemoveItem(baseObj, 1, RE::ITEM_REMOVE_REASON::kRemove, addedExtra, nullptr);
+                    if (added.list) {
+                        if (requireNewIdentity) {
+                            // 제거 이벤트가 재사용된 번호를 기존 장부 키로 보지 않도록 신규 묶음의 번호를 비운다.
+                            if (auto* unique = added.list->GetByType<RE::ExtraUniqueID>()) {
+                                unique->uniqueID = 0;
+                            }
+                        }
+                        owner->RemoveItem(baseObj, 1, RE::ITEM_REMOVE_REASON::kRemove, added.list, nullptr);
                     } else {
                         // 새 묶음이 없다 = 엔진이 일반 스택에 합쳤다. 일반품 1개를 빼는 것이 방금 넣은 것을 빼는 것과 같다.
                         (void)UniqueIdUtil::RemovePlainItem(owner, baseObj, 1);
@@ -821,7 +921,7 @@ namespace SkyrimPoE::Runtime
                 *outUntrackedItemLeft = left;
             }
             SKSE::log::error("ItemTracker::AddObjectWithTrackedUniqueId: failed to confirm tracked ExtraUniqueID for base {:08X} in owner {:08X} ({}).",
-                baseObj->GetFormID(), ownerId, left ? "item left untracked" : "added item removed again");
+                baseFormId, ownerId, left ? "item left untracked" : "added item removed again");
             return {};
         }
 
@@ -843,8 +943,24 @@ namespace SkyrimPoE::Runtime
         }
         std::scoped_lock lock(g_mutex);
         for (const auto& e : g_entries) {
-            if (!e.isWorld && e.key == key) {
+            if (!e.isWorld && e.key == key && !e.gen1Record) {
                 return e.record;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<Core::Gen1ItemRecord> ItemTracker::FindGen1ByKey(const Core::InventoryItemKey& key,
+        RE::FormID expectedBaseFormId)
+    {
+        if (!key.IsValid()) {
+            return std::nullopt;
+        }
+        std::scoped_lock lock(g_mutex);
+        for (const auto& e : g_entries) {
+            if (!e.isWorld && e.key == key && e.gen1Record &&
+                (expectedBaseFormId == 0 || e.record.baseFormId == expectedBaseFormId)) {
+                return e.gen1Record;
             }
         }
         return std::nullopt;
@@ -858,11 +974,77 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lock(g_mutex);
         for (auto& e : g_entries) {
             if (e.key == key && e.isWorld == isWorld) {
-                e.record = record;
+                if (!e.gen1Record) {
+                    e.record = record;
+                }
                 return;
             }
         }
         g_entries.push_back(TrackedItemEntry{ key, isWorld, record });
+    }
+
+    bool ItemTracker::CanTrackGen1BaseForm(RE::FormID baseFormId)
+    {
+        return CaptureBaseForm(baseFormId).has_value();
+    }
+
+    bool ItemTracker::HasGen1TrackingSpace()
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto trackedCount = std::ranges::count_if(g_entries,
+            [](const auto& entry) { return entry.gen1Record.has_value(); });
+        return g_preservedGen1Keys.size() + static_cast<std::size_t>(trackedCount) < Core::SaveRecord::kMaxItemRecords;
+    }
+
+    bool ItemTracker::UpsertGen1(const Core::InventoryItemKey& key, RE::FormID baseFormId,
+        const Core::Gen1ItemRecord& record, bool isWorld, bool requireNewEntry)
+    {
+        if (!key.IsValid() || !Core::ValidateGen1ItemRecord(record) ||
+            (isWorld && !kItemStampBand.Contains(key.uniqueId))) {
+            return false;
+        }
+        auto baseForm = CaptureBaseForm(baseFormId);
+        if (!baseForm) {
+            return false;
+        }
+        TrackedItemEntry entry{ key, isWorld, Core::PoEItemRecord{}, record, std::move(*baseForm) };
+        // 키가 이동하거나 바닥에 떨어질 때 엔진 조회 없이 이벤트의 베이스 폼을 대조한다.
+        entry.record.baseFormId = baseFormId;
+        std::scoped_lock lock(g_mutex);
+        if (IsPreservedGen1KeyLocked(key)) {
+            return false;
+        }
+        std::size_t gen1Count = g_preservedGen1Keys.size();
+        for (auto& existing : g_entries) {
+            if (existing.key == key) {
+                if (requireNewEntry || !existing.gen1Record || existing.isWorld != isWorld ||
+                    existing.record.baseFormId != baseFormId) {
+                    return false;
+                }
+                existing = std::move(entry);
+                return true;
+            }
+            gen1Count += existing.gen1Record.has_value();
+        }
+        if (gen1Count >= Core::SaveRecord::kMaxItemRecords) {
+            SKSE::log::warn("ItemTracker: ITEM v3 cannot save more than {} generation-one entries.",
+                Core::SaveRecord::kMaxItemRecords);
+            return false;
+        }
+        g_entries.push_back(std::move(entry));
+        return true;
+    }
+
+    RE::FormID ItemTracker::ResolveGen1BaseForm(const Core::Gen1ItemsRecord::BaseForm& form)
+    {
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        const auto* file = handler ? handler->LookupModByName(form.pluginName) : nullptr;
+        if (!file || file->GetCompileIndex() == 0xFFu) {
+            return 0;
+        }
+        const auto resolved = Core::ResolveGen1BaseFormId(form, PluginIndex(*file), file->IsLight());
+        const auto* base = resolved ? RE::TESForm::LookupByID<RE::TESBoundObject>(resolved) : nullptr;
+        return base && base->GetFile(0) == file ? resolved : 0;
     }
 
     void ItemTracker::RemoveByKey(const Core::InventoryItemKey& key)
@@ -880,10 +1062,12 @@ namespace SkyrimPoE::Runtime
         return g_entries;
     }
 
-    void ItemTracker::RestoreFromSave(std::vector<TrackedItemEntry> entries)
+    void ItemTracker::RestoreFromSave(std::vector<TrackedItemEntry> entries,
+        std::vector<Core::InventoryItemKey> preservedGen1Keys)
     {
         std::scoped_lock lock(g_mutex);
         g_entries = std::move(entries);
+        g_preservedGen1Keys = std::move(preservedGen1Keys);
         // 검수 m1: 복원된 바닥 스탬프 최댓값 다음으로 링 커서 전진
         std::uint16_t maxStamp = 0;
         for (const auto& e : g_entries) {
@@ -904,6 +1088,7 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_mutex);
         g_entries.clear();
+        g_preservedGen1Keys.clear();
         g_nextWorldStamp = kWorldStampMin;
     }
 

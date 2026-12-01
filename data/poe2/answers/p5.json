@@ -21805,6 +21805,36 @@
         0
       ]
     },
+    "affix.LocalIncreasedArmourAndEnergyShield1": {
+      "addTags": [],
+      "domain": "equipment",
+      "group": "LocalArmourAndEnergyShield",
+      "id": "affix.LocalIncreasedArmourAndEnergyShield1",
+      "level": 2,
+      "lines": [
+        {
+          "ranges": [
+            [
+              15,
+              26
+            ]
+          ],
+          "template": "#% increased Armour and Energy Shield",
+          "text": "(15-26)% increased Armour and Energy Shield"
+        }
+      ],
+      "rollable": true,
+      "tier": 1,
+      "type": "prefix",
+      "weightKey": [
+        "str_int_armour",
+        "default"
+      ],
+      "weightVal": [
+        1,
+        0
+      ]
+    },
     "affix.LocalIncreasedArmourAndEnergyShield8": {
       "addTags": [],
       "domain": "equipment",
@@ -21849,6 +21879,36 @@
         0
       ]
     },
+    "affix.LocalIncreasedArmourAndEvasion1": {
+      "addTags": [],
+      "domain": "equipment",
+      "group": "LocalArmourAndEvasion",
+      "id": "affix.LocalIncreasedArmourAndEvasion1",
+      "level": 2,
+      "lines": [
+        {
+          "ranges": [
+            [
+              15,
+              26
+            ]
+          ],
+          "template": "#% increased Armour and Evasion",
+          "text": "(15-26)% increased Armour and Evasion"
+        }
+      ],
+      "rollable": true,
+      "tier": 1,
+      "type": "prefix",
+      "weightKey": [
+        "str_dex_armour",
+        "default"
+      ],
+      "weightVal": [
+        1,
+        0
+      ]
+    },
     "affix.LocalIncreasedArmourAndEvasion8": {
       "addTags": [],
       "domain": "equipment",
@@ -21889,6 +21949,36 @@
         0,
         0,
         1,
+        1,
+        0
+      ]
+    },
+    "affix.LocalIncreasedArmourAndEvasionAndEnergyShield1": {
+      "addTags": [],
+      "domain": "equipment",
+      "group": "LocalArmourAndEvasionAndEnergyShield",
+      "id": "affix.LocalIncreasedArmourAndEvasionAndEnergyShield1",
+      "level": 2,
+      "lines": [
+        {
+          "ranges": [
+            [
+              15,
+              26
+            ]
+          ],
+          "template": "#% increased Armour, Evasion and Energy Shield",
+          "text": "(15-26)% increased Armour, Evasion and Energy Shield"
+        }
+      ],
+      "rollable": true,
+      "tier": 1,
+      "type": "prefix",
+      "weightKey": [
+        "str_dex_int_armour",
+        "default"
+      ],
+      "weightVal": [
         1,
         0
       ]
@@ -22691,6 +22781,68 @@
       ],
       "weightVal": [
         0,
+        1,
+        0
+      ]
+    },
+    "affix.LocalIncreasedEnergyShield1": {
+      "addTags": [],
+      "domain": "equipment",
+      "group": "LocalEnergyShield",
+      "id": "affix.LocalIncreasedEnergyShield1",
+      "level": 1,
+      "lines": [
+        {
+          "ranges": [
+            [
+              10,
+              17
+            ]
+          ],
+          "template": "+# to maximum Energy Shield",
+          "text": "+(10-17) to maximum Energy Shield"
+        }
+      ],
+      "rollable": true,
+      "tier": 1,
+      "type": "prefix",
+      "weightKey": [
+        "int_armour",
+        "str_dex_int_armour",
+        "default"
+      ],
+      "weightVal": [
+        1,
+        1,
+        0
+      ]
+    },
+    "affix.LocalIncreasedEnergyShieldPercent1": {
+      "addTags": [],
+      "domain": "equipment",
+      "group": "LocalEnergyShieldPercent",
+      "id": "affix.LocalIncreasedEnergyShieldPercent1",
+      "level": 2,
+      "lines": [
+        {
+          "ranges": [
+            [
+              15,
+              26
+            ]
+          ],
+          "template": "#% increased Energy Shield",
+          "text": "(15-26)% increased Energy Shield"
+        }
+      ],
+      "rollable": true,
+      "tier": 1,
+      "type": "prefix",
+      "weightKey": [
+        "int_armour",
+        "default"
+      ],
+      "weightVal": [
         1,
         0
       ]
@@ -32386,6 +32538,18 @@
       ]
     }
   },
+  "attributeRequirementCases": [
+    {
+      "base": 100,
+      "expected": 93,
+      "reducedPct": 7
+    },
+    {
+      "base": 100,
+      "expected": 43,
+      "reducedPct": 57
+    }
+  ],
   "bases": {
     "base.Adorned_Gloves": {
       "armour": 0,
@@ -32797,6 +32961,40 @@
         "boots",
         "default",
         "str_armour"
+      ]
+    },
+    "base.Chain_Mail": {
+      "armour": 25,
+      "attackRate": 0,
+      "blockChance": 0,
+      "charmSlots": null,
+      "critChance": 0,
+      "dropLevel": 1,
+      "energyShield": 0,
+      "evasion": 16,
+      "family": "Body",
+      "id": "base.Chain_Mail",
+      "implicitLines": [],
+      "nameEn": "Chain Mail",
+      "nameKo": "사슬 갑옷",
+      "physMax": 0,
+      "physMin": 0,
+      "req": {
+        "dex": 0,
+        "int": 0,
+        "level": 1,
+        "str": 0
+      },
+      "skyrimDefence": [
+        "heavy",
+        "light"
+      ],
+      "tags": [
+        "armour",
+        "body_armour",
+        "default",
+        "ezomyte_basetype",
+        "str_dex_armour"
       ]
     },
     "base.Cinched_Boots": {
@@ -33491,6 +33689,40 @@
         "str_armour"
       ]
     },
+    "base.Grand_Regalia": {
+      "armour": 182,
+      "attackRate": 0,
+      "blockChance": 0,
+      "charmSlots": null,
+      "critChance": 0,
+      "dropLevel": 65,
+      "energyShield": 50,
+      "evasion": 165,
+      "family": "Body",
+      "id": "base.Grand_Regalia",
+      "implicitLines": [],
+      "nameEn": "Grand Regalia",
+      "nameKo": "우수한 예복",
+      "physMax": 0,
+      "physMin": 0,
+      "req": {
+        "dex": 41,
+        "int": 41,
+        "level": 65,
+        "str": 41
+      },
+      "skyrimDefence": [
+        "heavy",
+        "light",
+        "clothing"
+      ],
+      "tags": [
+        "armour",
+        "body_armour",
+        "default",
+        "str_dex_int_armour"
+      ]
+    },
     "base.Greatbow": {
       "armour": 0,
       "attackRate": 1.15,
@@ -34091,6 +34323,40 @@
         "two_hand_weapon",
         "twohand",
         "weapon"
+      ]
+    },
+    "base.Pilgrim_Vestments": {
+      "armour": 25,
+      "attackRate": 0,
+      "blockChance": 0,
+      "charmSlots": null,
+      "critChance": 0,
+      "dropLevel": 1,
+      "energyShield": 16,
+      "evasion": 0,
+      "family": "Body",
+      "id": "base.Pilgrim_Vestments",
+      "implicitLines": [],
+      "nameEn": "Pilgrim Vestments",
+      "nameKo": "순례자 법의",
+      "physMax": 0,
+      "physMin": 0,
+      "req": {
+        "dex": 0,
+        "int": 0,
+        "level": 1,
+        "str": 0
+      },
+      "skyrimDefence": [
+        "heavy",
+        "clothing"
+      ],
+      "tags": [
+        "armour",
+        "body_armour",
+        "default",
+        "ezomyte_basetype",
+        "str_int_armour"
       ]
     },
     "base.Polished_Bracers": {
@@ -35579,6 +35845,49 @@
         "default",
         "int_armour",
         "vaal_basetype"
+      ]
+    },
+    "base.Warpick": {
+      "armour": 0,
+      "attackRate": 1.45,
+      "blockChance": 0,
+      "charmSlots": null,
+      "critChance": 7,
+      "dropLevel": 22,
+      "energyShield": 0,
+      "evasion": 0,
+      "family": "OneHandMelee",
+      "id": "base.Warpick",
+      "implicitLines": [
+        {
+          "ranges": [
+            [
+              5,
+              10
+            ]
+          ],
+          "template": "+#% to Critical Damage Bonus",
+          "text": "+(5-10)% to Critical Damage Bonus"
+        }
+      ],
+      "nameEn": "Warpick",
+      "nameKo": "전쟁곡괭이",
+      "physMax": 24,
+      "physMin": 18,
+      "req": {
+        "dex": 0,
+        "int": 0,
+        "level": 22,
+        "str": 41
+      },
+      "skyrimDefence": [],
+      "tags": [
+        "default",
+        "mace",
+        "maraketh_basetype",
+        "one_hand_weapon",
+        "onehand",
+        "weapon"
       ]
     },
     "base.Warrior_Greathelm": {
@@ -45832,6 +46141,578 @@
       "level": 100
     }
   ],
+  "localStatCases": [
+    {
+      "expected": {
+        "global": {
+          "flatLife": 9
+        },
+        "local": {
+          "armour": 85.0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 0,
+          "evasion": 0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 6,
+          "str": 0
+        }
+      },
+      "name": "armour-flat-before-summed-increases",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedPhysicalDamageReductionRating1",
+            "type": "prefix",
+            "values": [
+              20
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedPhysicalDamageReductionRatingPercent1",
+            "type": "prefix",
+            "values": [
+              20
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedArmourAndLife1",
+            "type": "prefix",
+            "values": [
+              10,
+              9
+            ]
+          }
+        ],
+        "baseId": "base.Rusted_Cuirass",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 8.0,
+          "evasion": 11.0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 6,
+          "int": 6,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "name": "evasion-and-energy-shield",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedEvasionAndEnergyShield1",
+            "type": "prefix",
+            "values": [
+              26
+            ]
+          }
+        ],
+        "baseId": "base.Gauze_Wraps",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 0,
+          "attackRate": 0,
+          "blockChance": 23,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 0,
+          "evasion": 28.0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "name": "block-rounds-down-and-evasion-rounds-to-nearest",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalBlockChance1",
+            "type": "prefix",
+            "values": [
+              19
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedEvasionRatingPercent1",
+            "type": "prefix",
+            "values": [
+              25
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedEvasionRating1",
+            "type": "prefix",
+            "values": [
+              12
+            ]
+          }
+        ],
+        "baseId": "base.Leather_Buckler",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 224.0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 74.0,
+          "evasion": 203.0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 41,
+          "int": 41,
+          "level": 65,
+          "str": 41
+        }
+      },
+      "name": "all-three-defences",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedArmourAndEvasionAndEnergyShield1",
+            "type": "prefix",
+            "values": [
+              23
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedEnergyShield1",
+            "type": "prefix",
+            "values": [
+              10
+            ]
+          }
+        ],
+        "baseId": "base.Grand_Regalia",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 29.0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 0,
+          "evasion": 19.0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "name": "armour-and-evasion",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedArmourAndEvasion1",
+            "type": "prefix",
+            "values": [
+              17
+            ]
+          }
+        ],
+        "baseId": "base.Chain_Mail",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 31.0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 20.0,
+          "evasion": 0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "name": "armour-and-energy-shield",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedArmourAndEnergyShield1",
+            "type": "prefix",
+            "values": [
+              23
+            ]
+          }
+        ],
+        "baseId": "base.Pilgrim_Vestments",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 0,
+          "attackRate": 0,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 0,
+          "critDamageBonusPct": 0,
+          "energyShield": 33.0,
+          "evasion": 0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 0,
+          "physMin": 0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "name": "energy-shield-only",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedEnergyShieldPercent1",
+            "type": "prefix",
+            "values": [
+              18
+            ]
+          }
+        ],
+        "baseId": "base.Tattered_Robe",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 0,
+          "attackRate": 1.55,
+          "blockChance": 0,
+          "cold": [
+            0,
+            0
+          ],
+          "critChance": 8.25,
+          "critDamageBonusPct": 7,
+          "energyShield": 0,
+          "evasion": 0,
+          "fire": [
+            1,
+            5
+          ],
+          "lightning": [
+            0,
+            0
+          ],
+          "physMax": 41.0,
+          "physMin": 29.0
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 48,
+          "str": 26
+        }
+      },
+      "name": "mace-local-damage-speed-crit-and-requirements",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalIncreasedPhysicalDamagePercent1",
+            "type": "prefix",
+            "values": [
+              45
+            ]
+          },
+          {
+            "affixId": "affix.LocalAddedPhysicalDamage1",
+            "type": "prefix",
+            "values": [
+              2,
+              4
+            ]
+          },
+          {
+            "affixId": "affix.LocalAddedFireDamage1",
+            "type": "prefix",
+            "values": [
+              1,
+              5
+            ]
+          },
+          {
+            "affixId": "affix.LocalCriticalStrikeChance1",
+            "type": "suffix",
+            "values": [
+              1.25
+            ]
+          },
+          {
+            "affixId": "affix.LocalIncreasedAttackSpeed1",
+            "type": "suffix",
+            "values": [
+              7
+            ]
+          },
+          {
+            "affixId": "affix.ReducedLocalAttributeRequirements5",
+            "type": "suffix",
+            "values": [
+              35
+            ]
+          }
+        ],
+        "baseId": "base.Warpick",
+        "charmSlots": 0,
+        "implicitValues": [
+          7
+        ],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    },
+    {
+      "expected": {
+        "global": {},
+        "local": {
+          "armour": 0,
+          "attackRate": 1.2,
+          "blockChance": 0,
+          "cold": [
+            2,
+            4
+          ],
+          "critChance": 5,
+          "critDamageBonusPct": 11,
+          "energyShield": 0,
+          "evasion": 0,
+          "fire": [
+            0,
+            0
+          ],
+          "lightning": [
+            1,
+            6
+          ],
+          "physMax": 9,
+          "physMin": 6
+        },
+        "requirements": {
+          "dex": 0,
+          "int": 0,
+          "level": 6,
+          "str": 0
+        }
+      },
+      "name": "bow-elemental-ranges-and-local-crit-bonus",
+      "record": {
+        "affixes": [
+          {
+            "affixId": "affix.LocalAddedColdDamage1",
+            "type": "prefix",
+            "values": [
+              2,
+              4
+            ]
+          },
+          {
+            "affixId": "affix.LocalAddedLightningDamage1",
+            "type": "prefix",
+            "values": [
+              1,
+              6
+            ]
+          },
+          {
+            "affixId": "affix.LocalCriticalMultiplier1",
+            "type": "suffix",
+            "values": [
+              11
+            ]
+          }
+        ],
+        "baseId": "base.Crude_Bow",
+        "charmSlots": 0,
+        "implicitValues": [],
+        "itemClass": "equipment",
+        "itemLevel": 80,
+        "rarity": "rare",
+        "uniqueId": ""
+      }
+    }
+  ],
   "meta": {
     "game": "poe2",
     "gameVersion": "0.5",
@@ -45839,6 +46720,7 @@
     "schema": "skyrimpoe.answersP5",
     "schemaVersion": 2,
     "sourceSha256": {
+      "Classes/Item.lua": "bd679faf9a65968ad44ece24dd3bb5d41dad09ee0d3dd6645e34bb23564b6242",
       "Data/Bases/amulet.lua": "95cb95617e7a4fd86b55edb882bfaf58d393774cc6e85fef09da9d779bc35017",
       "Data/Bases/belt.lua": "193ceaae6f5ac1789a6bc0988b54dc31aa37af260224146e255daec32cc280b7",
       "Data/Bases/body.lua": "e3310c1857cfff9c5df1866512e7e989b85420ef966fbeb5eda47a63213eb3b0",
@@ -45854,12 +46736,13 @@
       "Data/Bases/staff.lua": "e6c75ca08a6f5737561256a81f114ddd18f6f6238042fe25239bfc6ee9664d52",
       "Data/ModItem.lua": "04ae12361929cc9e0d765555fc51bfd39ff795b17cbcbcd4574b77408061cad2",
       "Data/ModJewel.lua": "9a8d05f17e32fcf76d1cb395922b503ee2415cbb9b0121d3c2edddf39d53db29",
+      "Modules/Common.lua": "9b58f9ec04b38c81018e28302d22ea6e95d7590ff3aef8dfe52a16b9b0d399a6",
       "game/baseitemtypes.datc64.json": "e93ef7df64184f1248d4054e2bc09a3c1fe796cdffe880de1b11053417f242a1",
       "game/korean/baseitemtypes.datc64.json": "c1d7db8a6febfc22981726f0c44565768622b0252ed8bad3ded4d9db24d15efa",
       "game/rarity.datc64.json": "860834dfded25713ae6a7ac8c0db764d9fc860cb0fad5b31767f757fb2d9e6f9",
       "game/tieredcurrency.datc64.json": "dca5a8ac5958df5b971e68ef41e74a0b721e5be011e51d1da09ef3eab7cf9717",
       "manifest.xml": "850a36ad315ca510fa7a6cdc64a6b50a3d17eef0789c1e0f5c2ce3c95282f184",
-      "project/item-rules.json": "93cd23bce190fa03f68ef332aa914d392c8c329b4ca64457395926d92c0fd349"
+      "project/item-rules.json": "c8ad9c6550fb9c1cd9d0291a3b3a52d80be4f7d20763dd3719512dda4b34dc39"
     }
   },
   "probabilityCases": [
@@ -46102,20 +46985,66 @@
     }
   ],
   "rules": {
+    "affixRequiredLevelRatio": 0.8,
     "alchemyModCount": 4,
     "chanceUniqueChance": 0.1,
+    "currencyDropWeights": {
+      "currency.Alchemy": 95,
+      "currency.Annulment": 20,
+      "currency.Augmentation": 160,
+      "currency.Augmentation2": 35,
+      "currency.Augmentation3": 10,
+      "currency.Chance": 40,
+      "currency.Chaos": 75,
+      "currency.Chaos2": 15,
+      "currency.Chaos3": 5,
+      "currency.Divine": 12,
+      "currency.Exalted": 22,
+      "currency.Exalted2": 6,
+      "currency.Exalted3": 2,
+      "currency.GreaterJeweller": 25,
+      "currency.LesserJeweller": 60,
+      "currency.PerfectJeweller": 8,
+      "currency.Regal": 55,
+      "currency.Regal2": 12,
+      "currency.Regal3": 4,
+      "currency.Regret": 65,
+      "currency.Transmutation": 190,
+      "currency.Transmutation2": 40,
+      "currency.Transmutation3": 12,
+      "currency.Wisdom": 260
+    },
     "descriptions": {
+      "affixRequiredLevelRatio": "P5-2. Affixes require floor(modifier level times this ratio).",
       "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
       "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+      "currencyDropWeights": "Decision 375. Relative weights among currencies available at the monster level.",
       "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
+      "lootDrop": "Decision 373. Token, currency and unique drop rules retain the generation-0 kill roll.",
       "magicModCountWeights": "Provisional project balance for magic identification, with 1 and 2 affixes equally weighted.",
       "rareModCountWeights": "Decisions 165 and 357. Rare equipment identification weights for 4, 5 and 6 affixes.",
       "tierWeightBase": "Decisions 353 and 357. The highest eligible tier has weight one and each step down doubles it.",
-      "tokenTierItemLevel": "Decision 157. Item levels for sealed token tiers 1 through 5, retained from generation 0."
+      "tokenTierItemLevel": "Decision 157. Item levels for sealed token tiers 1 through 5, retained from generation 0.",
+      "uncutGemDrops": "Decision 373. Drop chance, kind weights and the level curve for uncut gems."
     },
     "jewelRareModCountWeights": {
       "3": 70,
       "4": 30
+    },
+    "lootDrop": {
+      "bossOrRarePasses": 2,
+      "bossOrRareTokenRarityMultiplier": 1.8,
+      "bossOrRareUniqueMultiplier": 3.0,
+      "dragonPasses": 3,
+      "dragonUniqueMultiplier": 6.0,
+      "extraPassMultiplier": 0.75,
+      "magicMonsterMultiplier": 1.6,
+      "maxQuantityBonusPct": 300,
+      "maxRarityBonusPct": 300,
+      "normalPasses": 1,
+      "rareMonsterMultiplier": 3.0,
+      "rareTokenChanceCap": 0.95,
+      "uniqueChanceCap": 0.95
     },
     "magicModCountWeights": {
       "1": 50,
@@ -46134,6 +47063,159 @@
       "3": 50,
       "4": 70,
       "5": 85
+    },
+    "uncutGemDrops": {
+      "chance": 0.04,
+      "chanceCap": 0.3,
+      "kinds": {
+        "skill": {
+          "levelSpread": 2,
+          "maxLevel": 20,
+          "minLevel": 1,
+          "weight": 60
+        },
+        "spirit": {
+          "levelSpread": 2,
+          "maxLevel": 20,
+          "minLevel": 4,
+          "weight": 15
+        },
+        "support": {
+          "levelSpread": 1,
+          "maxLevel": 5,
+          "minLevel": 1,
+          "weight": 25
+        }
+      },
+      "monsterLevelAtMax": 65
     }
-  }
+  },
+  "untrackedStatCases": [
+    {
+      "defence": "heavy",
+      "exileLevel": 1,
+      "expected": {
+        "baseId": "base.Fur_Plate",
+        "value": 66
+      },
+      "family": "Body"
+    },
+    {
+      "defence": "light",
+      "exileLevel": 1,
+      "expected": {
+        "baseId": "base.Quilted_Vest",
+        "value": 49
+      },
+      "family": "Body"
+    },
+    {
+      "defence": "clothing",
+      "exileLevel": 1,
+      "expected": {
+        "baseId": "base.Tattered_Robe",
+        "value": 28
+      },
+      "family": "Body"
+    },
+    {
+      "defence": null,
+      "exileLevel": 1,
+      "expected": {
+        "attackRate": 1.45,
+        "baseId": "base.Wooden_Club",
+        "critChance": 5,
+        "physMax": 10,
+        "physMin": 6,
+        "req": {
+          "dex": 0,
+          "int": 0,
+          "level": 1,
+          "str": 0
+        }
+      },
+      "family": "OneHandMelee"
+    },
+    {
+      "defence": null,
+      "exileLevel": 1,
+      "expected": {
+        "attackRate": 1.6,
+        "baseId": "base.Tense_Crossbow",
+        "critChance": 5,
+        "physMax": 15,
+        "physMin": 8,
+        "req": {
+          "dex": 8,
+          "int": 0,
+          "level": 1,
+          "str": 8
+        }
+      },
+      "family": "Crossbow"
+    },
+    {
+      "defence": "heavy",
+      "exileLevel": 100,
+      "expected": {
+        "baseId": "base.Soldier_Cuirass",
+        "value": 570
+      },
+      "family": "Body"
+    },
+    {
+      "defence": "light",
+      "exileLevel": 100,
+      "expected": {
+        "baseId": "base.Slipstrike_Vest",
+        "value": 519
+      },
+      "family": "Body"
+    },
+    {
+      "defence": "clothing",
+      "exileLevel": 100,
+      "expected": {
+        "baseId": "base.Vile_Robe",
+        "value": 171
+      },
+      "family": "Body"
+    },
+    {
+      "defence": null,
+      "exileLevel": 100,
+      "expected": {
+        "attackRate": 1.45,
+        "baseId": "base.Marauding_Mace",
+        "critChance": 5,
+        "physMax": 84,
+        "physMin": 51,
+        "req": {
+          "dex": 0,
+          "int": 0,
+          "level": 77,
+          "str": 163
+        }
+      },
+      "family": "OneHandMelee"
+    },
+    {
+      "defence": null,
+      "exileLevel": 100,
+      "expected": {
+        "attackRate": 1.6,
+        "baseId": "base.Desolate_Crossbow",
+        "critChance": 5,
+        "physMax": 132,
+        "physMin": 33,
+        "req": {
+          "dex": 89,
+          "int": 0,
+          "level": 77,
+          "str": 89
+        }
+      },
+      "family": "Crossbow"
+    }
+  ]
 }

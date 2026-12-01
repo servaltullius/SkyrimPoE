@@ -314,16 +314,19 @@ POE_TEST("GEAR sockets from another tree generation preserve the original record
     snapshot.state.slots = {};
     snapshot.tracked.clear();
     snapshot.state.tree.generation = kPoE2Pack.contentGeneration;
+    snapshot.gen1Equipment.gear.treeGeneration = snapshot.state.tree.generation;
+    Gen1ItemRecord jewel;
+    jewel.baseId = "base.Ruby";
+    jewel.itemClass = Gen1ItemClass::Jewel;
+    snapshot.gen1Equipment.gear.jewels.push_back({ 42, jewel });
     auto gen1 = Encode(snapshot, kPoE2Pack);
     auto& gear = FindRecord(gen1, kRecordGear);
-    std::span<const std::uint8_t> body = gear.bytes;
-    GearHeader header;
-    POE_CHECK(ReadGearHeader(gear.version, body, header));
-    POE_CHECK(header.jewelGeneration == 1 && header.jewelCount == 1);
+    POE_CHECK(gear.version == kGearV3Version);
+    Gen1GearRecord decoded;
+    POE_CHECK(ReadGen1GearRecord(gear.bytes, decoded));
+    POE_CHECK(decoded == snapshot.gen1Equipment.gear);
     POE_CHECK(DecideSave(gen1, false, kPoE2Pack).disposition == SaveDisposition::Normal);
 
-    auto& oldGear = FindRecord(gen0, kRecordGear);
-    std::swap(gear, oldGear);
     const auto checkPreserved = [](const SaveRecordBatch& batch, const SaveGeneration& pack) {
         const auto decision = DecideSave(batch, false, pack);
         POE_CHECK(decision.disposition == SaveDisposition::Preserve && decision.reason.find("GEAR") != std::string::npos);
@@ -334,13 +337,28 @@ POE_TEST("GEAR sockets from another tree generation preserve the original record
         }));
         POE_CHECK(replayed == batch.records);
     };
+    auto wrongGen1 = gen1;
+    decoded.treeGeneration = kPoE1Pack.contentGeneration;
+    POE_CHECK(WriteGen1GearRecord(decoded, FindRecord(wrongGen1, kRecordGear).bytes));
+    checkPreserved(wrongGen1, kPoE2Pack);
+
+    auto& oldGear = FindRecord(gen0, kRecordGear);
+    std::span<const std::uint8_t> body = oldGear.bytes;
+    GearHeader header;
+    POE_CHECK(ReadGearHeader(oldGear.version, body, header));
+    const auto bodyOffset = body.data() - oldGear.bytes.data();
+    auto wrongGen0 = gen0;
+    auto& wrongGen0Gear = FindRecord(wrongGen0, kRecordGear);
+    std::memcpy(wrongGen0Gear.bytes.data() + bodyOffset - sizeof(std::uint32_t),
+        &kPoE2Pack.contentGeneration, sizeof(std::uint32_t));
+    checkPreserved(wrongGen0, kPoE1Pack);
+    checkPreserved(wrongGen0, kPoE2Pack);
+
+    std::swap(gear, oldGear);
     checkPreserved(gen1, kPoE2Pack);
     checkPreserved(gen0, kPoE1Pack);
     checkPreserved(gen0, kPoE2Pack);
 
-    body = gear.bytes;
-    POE_CHECK(ReadGearHeader(gear.version, body, header));
-    const auto bodyOffset = body.data() - gear.bytes.data();
     gear.bytes.erase(gear.bytes.begin() + bodyOffset - sizeof(std::uint32_t), gear.bytes.begin() + bodyOffset);
     gear.version = kLegacyGearVersion;
     checkPreserved(gen1, kPoE2Pack);

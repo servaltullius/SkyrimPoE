@@ -22,6 +22,7 @@ from luadata import field, numeric_key, table_array, table_fields  # noqa: E402
 DEFAULT_RAW = Path("G:/skyrim project/스카이림 poe 모드/data/poe2/raw/0.5")
 DEFAULT_POB = Path("G:/poe/PathOfBuilding-PoE2-0.23.1")
 DEFAULT_GAME_TABLES = Path("G:/poe/ggpk/out/tables/data/balance")
+DEFAULT_OUT = ROOT / "data/packs/gen1/items.json"
 AFFIXES_PATH = ROOT / "data/poe2/item-affixes.json"
 RULES_PATH = ROOT / "data/poe2/item-rules.json"
 EXPECTED_DEFENCE = ROOT / "data/poe2/expected-defense-0.5.json"
@@ -612,6 +613,12 @@ def compile_items(
     curves, defence_differences = compile_curves(bases, source_by_id, expected)
     rules = sources.json(rules_path, "data/poe2/item-rules.json")
     currencies = compile_currencies(sources, game)
+    currency_weights = rules["currencyDropWeights"]
+    if (not isinstance(currency_weights, dict)
+            or set(currency_weights) != {row["id"] for row in currencies}
+            or not all(type(weight) is int and 0 <= weight <= 0xFFFFFFFF for weight in currency_weights.values())
+            or not any(currency_weights.values())):
+        raise ValueError("currencyDropWeights must cover all currencies with non-negative u32 weights")
     for name, sha256 in sources.pob.sha256.items():
         if name in raw_meta["sourceSha256"] and raw_meta["sourceSha256"][name] != sha256:
             raise ValueError(f"PoB file differs from raw pack provenance: {name}")
@@ -622,6 +629,11 @@ def compile_items(
         write_atomic(affix_path, json_bytes(make_draft(bases, affixes, old)))
     selection = read_selection(sources.json(affix_path, selection_key))
     check_line_scopes(affixes, game)
+    for lines in ([base["implicitLines"] for base in bases] + [affix["lines"] for affix in affixes]):
+        for line in lines:
+            review = selection.get((line["template"], line["scope"]), {})
+            if review.get("status") == "implemented":
+                line["statKey"] = review["statKey"]
     templates_by_group = defaultdict(set)
     for row in affixes:
         key = (row["group"], row["type"], row["domain"])
@@ -658,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game-tables", type=Path, default=DEFAULT_GAME_TABLES)
     parser.add_argument("--affixes", type=Path, default=AFFIXES_PATH)
     parser.add_argument("--rules", type=Path, default=RULES_PATH)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--write-affix-draft", action="store_true", help="Add newly discovered templates to the selection file")
     args = parser.parse_args(argv)

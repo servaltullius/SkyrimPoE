@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/DeathListener.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
@@ -331,6 +332,9 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                     // 보스 이정표의 최대 정신력 보상을 즉시 반영한다.
+                    if (exileRes.levelsGained > 0 && SaveLoad::WorldGemGeneration() != 0) {
+                        EquipmentSync::RefreshFromPlayerNow();
+                    }
                     if (exileRes.levelsGained > 0 || gemRes.gemLevelsGained > 0 || unlockedTier > 0) {
                         SaveLoad::SyncStateToStatEngine();
                     }

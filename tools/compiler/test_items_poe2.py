@@ -10,7 +10,7 @@ import tempfile
 import pytest
 
 from compile_items_poe2 import (
-    AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT,
+    AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_OUT, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT,
     Base, GameBases, Sources, compile_bases, game_path, json_bytes, lua_fields, read_selection, stat_line,
 )
 
@@ -69,6 +69,7 @@ def test_byte_identical_cli_regeneration(compiled, output_directory):
     regenerated_report = output_directory / "report-again.json"
     assert invoke_compiler(regenerated, regenerated_report) == stdout
     assert regenerated.read_bytes() == output.read_bytes()
+    assert regenerated.read_bytes() == DEFAULT_OUT.read_bytes()
     assert regenerated_report.read_bytes() == report.read_bytes()
     assert b"\r\n" not in output.read_bytes()
 
@@ -94,8 +95,8 @@ def test_pack_contract_and_candidate_denominators(pack, report, compiled):
     assert len(ids) == len(set(ids)) == 1235
     # The reviewed vocabulary list (data/poe2/item-affixes.json) makes these rows rollable.
     rollable = [row for row in pack["affixes"] if row["rollable"]]
-    assert len(rollable) == 810
-    assert len({(row["group"], row["type"], row["domain"]) for row in rollable}) == 164
+    assert len(rollable) == 857
+    assert len({(row["group"], row["type"], row["domain"]) for row in rollable}) == 170
     assert not report["missingKoreanNames"]
     assert report["affixKoreanLines"]["missing"] == sum(len(row["lines"]) for row in pack["affixes"])
 
@@ -215,8 +216,8 @@ def test_real_candidate_inputs_overlap_independent_p5_answers(pack):
         for affix_id in case["affixIds"]:
             for field in affix_fields:
                 ours = affixes[affix_id][field]
-                if field == "lines":  # The scope is this compiler's own rule; the answers do not carry it.
-                    ours = [{key: value for key, value in line.items() if key != "scope"} for line in ours]
+                if field == "lines":  # Scope and statKey are compiler annotations.
+                    ours = [{key: value for key, value in line.items() if key not in ("scope", "statKey")} for line in ours]
                 assert ours == answers["affixes"][affix_id][field], (name, affix_id, field)
         expected = case["expected"]
         assert set(expected["prefix"] + expected["suffix"]) <= affixes.keys(), name
@@ -236,6 +237,9 @@ def test_currency_levels_and_rules(pack):
         assert tuple(currencies[f"currency.{name}{tier}"]["minModLevel"] for tier in (2, 3)) == levels
     rules = pack["rules"]
     assert rules["source"] == "project"
+    assert rules["currencyDropWeights"].keys() == currencies.keys()
+    assert rules["currencyDropWeights"]["currency.Wisdom"] == 260
+    assert rules["uncutGemDrops"]["monsterLevelAtMax"] == 65
     assert rules["magicModCountWeights"] == {"1": 50, "2": 50}
     assert rules["rareModCountWeights"] == {"4": 60, "5": 30, "6": 10}
     assert rules["jewelRareModCountWeights"] == {"3": 70, "4": 30}
@@ -250,6 +254,11 @@ def test_reviewed_selection_covers_every_live_line(pack):
     assert set(keys) == live
     assert all(row["status"] != "pending" for row in entries)
     status = {(row["template"], row["scope"]): row["status"] for row in entries}
+    stat_keys = {(row["template"], row["scope"]): row["statKey"] for row in entries if row["status"] == "implemented"}
+    for rows, field in ((pack["affixes"], "lines"), (pack["bases"], "implicitLines")):
+        for row in rows:
+            for line in row[field]:
+                assert line.get("statKey") == stat_keys.get((line["template"], line["scope"]))
     # The same sentence is local on armour and global on jewellery; the selection decides each separately.
     assert status[("+# to Armour", "local")] == "implemented"
     assert ("+# to Armour", "global") in status

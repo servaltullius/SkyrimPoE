@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cmath>
 #include <string>
+#include <type_traits>
 
 namespace SkyrimPoE::Core
 {
@@ -472,8 +473,11 @@ namespace SkyrimPoE::Core
         if (ParseLeadingNumber(line, value, percent, tail)) {
             if (!percent && tail == "to spirit") { out.flatSpirit += value; return true; }
             if (!percent && tail == "to deflection rating") { out.flatDeflection += value; return true; }
+            if (!percent && tail == "life regeneration per second") { out.flatLifeRegen += value; return true; }
             if (percent) {
                 static constexpr Stat increased[]{
+                    { "global physical damage", &PassiveStatTotals::incPhysicalDamagePct },
+                    { "spell physical damage", &PassiveStatTotals::incPhysicalSpellDamagePct },
                     { "mana regeneration rate", &PassiveStatTotals::incManaRegenPct },
                     { "mana regeneration rate while on full life", &PassiveStatTotals::fullLifeManaRegenIncPct },
                     { "mana regeneration rate while moving", &PassiveStatTotals::movingManaRegenIncPct },
@@ -704,6 +708,13 @@ namespace SkyrimPoE::Core
                     out.spellBlockMaxBonusPct += value;
                     return true;
                 }
+                if (tail == "to all maximum resistances") {
+                    out.maxFireResistBonus += value;
+                    out.maxColdResistBonus += value;
+                    out.maxLightningResistBonus += value;
+                    out.maxChaosResistBonus += value;
+                    return true;
+                }
                 if (tail == "to critical hit chance") { out.baseGlobalCritPct += value; return true; }
                 if (tail == "slower start of energy shield recharge") { out.fasterEsRechargeStartPct -= value; return true; }
                 if (tail == "to amount of damage prevented by deflection") { out.deflectReductionBonusPct += value; return true; }
@@ -798,10 +809,30 @@ namespace SkyrimPoE::Core
             !percent && tail.starts_with("to ")) {
             double maximum = 0.0;
             if (ParseLeadingNumber(tail.substr(3), maximum, percent, tail) && !percent &&
-                tail == "lightning damage to attacks" && value >= 0.0 && maximum >= value) {
-                out.addedAttackLightningMin += value;
-                out.addedAttackLightningMax += maximum;
-                return true;
+                value >= 0.0 && maximum >= value) {
+                struct AddedAttackDamage
+                {
+                    std::string_view suffix;
+                    Member minimum;
+                    Member maximum;
+                };
+                static constexpr AddedAttackDamage attackDamage[]{
+                    { "physical damage to attacks", &PassiveStatTotals::addedAttackPhysicalMin,
+                        &PassiveStatTotals::addedAttackPhysicalMax },
+                    { "fire damage to attacks", &PassiveStatTotals::addedAttackFireMin,
+                        &PassiveStatTotals::addedAttackFireMax },
+                    { "cold damage to attacks", &PassiveStatTotals::addedAttackColdMin,
+                        &PassiveStatTotals::addedAttackColdMax },
+                    { "lightning damage to attacks", &PassiveStatTotals::addedAttackLightningMin,
+                        &PassiveStatTotals::addedAttackLightningMax },
+                };
+                for (const auto& damage : attackDamage) {
+                    if (tail == damage.suffix) {
+                        out.*damage.minimum += value;
+                        out.*damage.maximum += maximum;
+                        return true;
+                    }
+                }
             }
         }
         constexpr std::string_view damageNames[]{ "physical", "fire", "cold", "lightning", "chaos" };
@@ -948,11 +979,15 @@ namespace SkyrimPoE::Core
         return disablesNativeRegen ? replacement : std::string_view{};
     }
 
-    std::map<std::string, double> PassiveStatParser::Describe(const PassiveStatTotals& totals)
+    enum class StatMerge { Add, Multiply, Minimum, Override, ClampedRatio };
+
+    // Keep scalar coverage for merging and diagnostics in one list. Provenance and
+    // line counts are merged separately because they are internal metadata.
+    template <class Visitor>
+    static void VisitPassiveScalars(Visitor visit)
     {
-        const PassiveStatTotals defaults;
-        std::map<std::string, double> result;
-#define MAP_STAT(name) if (totals.name != defaults.name) result.emplace(#name, totals.name)
+#define MAP_STAT(name) visit(#name, &PassiveStatTotals::name, StatMerge::Add)
+#define MAP_STAT_AS(name, merge) visit(#name, &PassiveStatTotals::name, StatMerge::merge)
         MAP_STAT(flatStr);
         MAP_STAT(flatDex);
         MAP_STAT(flatInt);
@@ -961,8 +996,8 @@ namespace SkyrimPoE::Core
         MAP_STAT(incIntPct);
         MAP_STAT(flatLife);
         MAP_STAT(incLifePct);
-        MAP_STAT(moreLifeMult);
-        MAP_STAT(moreManaMult);
+        MAP_STAT_AS(moreLifeMult, Multiply);
+        MAP_STAT_AS(moreManaMult, Multiply);
         MAP_STAT(flatMana);
         MAP_STAT(incManaPct);
         MAP_STAT(flatEnergyShield);
@@ -995,6 +1030,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(incMeleePhysicalDamagePct);
         MAP_STAT(incAttackDamagePct);
         MAP_STAT(incPhysicalAttackDamagePct);
+        MAP_STAT(incPhysicalSpellDamagePct);
         MAP_STAT(incElementalDamagePct);
         MAP_STAT(incElementalAttackDamagePct);
         MAP_STAT(incFireDamagePct);
@@ -1041,29 +1077,29 @@ namespace SkyrimPoE::Core
         MAP_STAT(unwaveringStance);
         MAP_STAT(cannotEvade);
         MAP_STAT(acrobatics);
-        MAP_STAT(mindOverMatterRatio);
+        MAP_STAT_AS(mindOverMatterRatio, ClampedRatio);
         MAP_STAT(elementalOverload);
         MAP_STAT(painAttunement);
         MAP_STAT(ironWill);
-        MAP_STAT(convertToFirePct);
+        MAP_STAT_AS(convertToFirePct, Override);
         MAP_STAT(dealOnlyFire);
-        MAP_STAT(convertFireSpellToChaosPct);
+        MAP_STAT_AS(convertFireSpellToChaosPct, Override);
         MAP_STAT(chaosFireSpellIgniteMagnitude);
         MAP_STAT(fireSpellIgniteDealsChaos);
         MAP_STAT(chaosAndBleedImmune);
-        MAP_STAT(moreOneHandEmptyOffHandSpeedPct);
-        MAP_STAT(convertEsToManaPct);
-        MAP_STAT(moreManaCostMult);
+        MAP_STAT_AS(moreOneHandEmptyOffHandSpeedPct, Override);
+        MAP_STAT_AS(convertEsToManaPct, Override);
+        MAP_STAT_AS(moreManaCostMult, Multiply);
         MAP_STAT(unluckyEvade);
         MAP_STAT(luckyDeflect);
-        MAP_STAT(manaRecoveryMult);
-        MAP_STAT(fullLifeCritBonusMult);
-        MAP_STAT(lowLifeCritBonusMult);
+        MAP_STAT_AS(manaRecoveryMult, Multiply);
+        MAP_STAT_AS(fullLifeCritBonusMult, Multiply);
+        MAP_STAT_AS(lowLifeCritBonusMult, Multiply);
         MAP_STAT(excessLifeRegenToEs);
         MAP_STAT(esCannotRecharge);
         MAP_STAT(alwaysAggravateBleed);
-        MAP_STAT(bleedBaseDuration);
-        MAP_STAT(bleedMagnitudeMult);
+        MAP_STAT_AS(bleedBaseDuration, Override);
+        MAP_STAT_AS(bleedMagnitudeMult, Multiply);
         MAP_STAT(flatLifeRegen);
         MAP_STAT(percentLifeRegen);
         MAP_STAT(incLifeRegenPct);
@@ -1164,11 +1200,17 @@ namespace SkyrimPoE::Core
         MAP_STAT(bodyEsIncPct);
         MAP_STAT(helmetEsIncPct);
         MAP_STAT(armourFromStrRequirementsPct);
-        MAP_STAT(baseBlockCapOverridePct);
+        MAP_STAT_AS(baseBlockCapOverridePct, Override);
         MAP_STAT(blockedHitDamageTakenPct);
         MAP_STAT(energyShieldBypassPct);
-        MAP_STAT(maximumEvadePct);
-        MAP_STAT(maximumPhysicalReductionPct);
+        MAP_STAT_AS(maximumEvadePct, Minimum);
+        MAP_STAT_AS(maximumPhysicalReductionPct, Minimum);
+        MAP_STAT(addedAttackPhysicalMin);
+        MAP_STAT(addedAttackPhysicalMax);
+        MAP_STAT(addedAttackFireMin);
+        MAP_STAT(addedAttackFireMax);
+        MAP_STAT(addedAttackColdMin);
+        MAP_STAT(addedAttackColdMax);
         MAP_STAT(addedAttackLightningMin);
         MAP_STAT(addedAttackLightningMax);
         MAP_STAT(incFreezeBuildupPct);
@@ -1180,7 +1222,78 @@ namespace SkyrimPoE::Core
         MAP_STAT(incAilmentChancePct);
         MAP_STAT(incAilmentMagnitudePct);
         MAP_STAT(reducedIncomingAilmentDurationPct);
+#undef MAP_STAT_AS
 #undef MAP_STAT
+    }
+
+    void PassiveStatTotals::Merge(const PassiveStatTotals& source) noexcept
+    {
+        constexpr PassiveStatTotals defaults;
+        VisitPassiveScalars([&](const char*, auto field, StatMerge merge) {
+            auto& target = this->*field;
+            const auto value = source.*field;
+            if constexpr (std::is_same_v<decltype(value), const bool>) {
+                target = target || value;
+            } else if constexpr (std::is_integral_v<decltype(value)>) {
+                target += value;
+            } else {
+                switch (merge) {
+                case StatMerge::Add: target += value; break;
+                case StatMerge::Multiply: target *= value; break;
+                case StatMerge::Minimum: target = std::min(target, value); break;
+                case StatMerge::Override:
+                    if (value != defaults.*field) target = value;
+                    break;
+                case StatMerge::ClampedRatio: target = std::clamp(target + value, 0.0, 1.0); break;
+                }
+            }
+        });
+
+        for (std::size_t i = 0; i < armourAppliesPct.size(); ++i) {
+            armourAppliesPct[i] += source.armourAppliesPct[i];
+            penetrationPct[i] += source.penetrationPct[i];
+            extraDamage.attackGain[i] += source.extraDamage.attackGain[i];
+            extraDamage.spellGain[i] += source.extraDamage.spellGain[i];
+            for (std::size_t j = 0; j < extraDamage.gain[i].size(); ++j) {
+                extraDamage.gain[i][j] += source.extraDamage.gain[i][j];
+            }
+        }
+        extraDamage.randomElementGainPct += source.extraDamage.randomElementGainPct;
+        extraDamage.coldAsFireAgainstFrozenPct += source.extraDamage.coldAsFireAgainstFrozenPct;
+        extraDamage.physicalAsColdAgainstShockedPct += source.extraDamage.physicalAsColdAgainstShockedPct;
+        extraDamage.physicalAsLightningAgainstChilledPct += source.extraDamage.physicalAsLightningAgainstChilledPct;
+        for (std::size_t i = 0; i < additionalSpellProjectilesChancePct.size(); ++i) {
+            additionalSpellProjectilesChancePct[i] += source.additionalSpellProjectilesChancePct[i];
+        }
+        for (std::size_t i = 0; i < ailments.size(); ++i) {
+            ailments[i].chanceIncPct += source.ailments[i].chanceIncPct;
+            ailments[i].magnitudeIncPct += source.ailments[i].magnitudeIncPct;
+            ailments[i].durationIncPct += source.ailments[i].durationIncPct;
+            ailments[i].damageFasterPct += source.ailments[i].damageFasterPct;
+        }
+        for (std::size_t i = 0; i < weapons.size(); ++i) {
+            weapons[i].damageIncPct += source.weapons[i].damageIncPct;
+            weapons[i].speedIncPct += source.weapons[i].speedIncPct;
+            weapons[i].critChanceIncPct += source.weapons[i].critChanceIncPct;
+            weapons[i].critBonusIncPct += source.weapons[i].critBonusIncPct;
+        }
+        for (std::size_t i = 0; i < chargeGain.size(); ++i) {
+            if (source.chargeGain[i] != defaults.chargeGain[i]) {
+                chargeGain[i] = source.chargeGain[i];
+            }
+        }
+        poe2 = poe2 || source.poe2;
+        parsedStatLines += source.parsedStatLines;
+        unparsedStatLines += source.unparsedStatLines;
+    }
+
+    std::map<std::string, double> PassiveStatParser::Describe(const PassiveStatTotals& totals)
+    {
+        const PassiveStatTotals defaults;
+        std::map<std::string, double> result;
+        VisitPassiveScalars([&](const char* name, auto field, StatMerge) {
+            if (totals.*field != defaults.*field) result.emplace(name, totals.*field);
+        });
         constexpr std::string_view types[]{ "physical", "fire", "cold", "lightning", "chaos" };
         for (std::size_t i = 0; i < totals.armourAppliesPct.size(); ++i) {
             if (totals.armourAppliesPct[i] != 0.0) result.emplace(std::string("armourAppliesPct.") + types[i].data(), totals.armourAppliesPct[i]);

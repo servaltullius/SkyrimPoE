@@ -1,18 +1,64 @@
 {
+  "affixRequiredLevelRatio": 0.8,
   "alchemyModCount": 4,
   "chanceUniqueChance": 0.1,
+  "currencyDropWeights": {
+    "currency.Alchemy": 95,
+    "currency.Annulment": 20,
+    "currency.Augmentation": 160,
+    "currency.Augmentation2": 35,
+    "currency.Augmentation3": 10,
+    "currency.Chance": 40,
+    "currency.Chaos": 75,
+    "currency.Chaos2": 15,
+    "currency.Chaos3": 5,
+    "currency.Divine": 12,
+    "currency.Exalted": 22,
+    "currency.Exalted2": 6,
+    "currency.Exalted3": 2,
+    "currency.GreaterJeweller": 25,
+    "currency.LesserJeweller": 60,
+    "currency.PerfectJeweller": 8,
+    "currency.Regal": 55,
+    "currency.Regal2": 12,
+    "currency.Regal3": 4,
+    "currency.Regret": 65,
+    "currency.Transmutation": 190,
+    "currency.Transmutation2": 40,
+    "currency.Transmutation3": 12,
+    "currency.Wisdom": 260
+  },
   "descriptions": {
+    "affixRequiredLevelRatio": "P5-2. Affixes require floor(modifier level times this ratio).",
     "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
     "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+    "currencyDropWeights": "Decision 375. Relative weights among currencies available at the monster level.",
     "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
     "magicModCountWeights": "Provisional project balance for magic identification, with 1 and 2 affixes equally weighted.",
+    "lootDrop": "Decision 373. Token, currency and unique drop rules retain the generation-0 kill roll.",
     "rareModCountWeights": "Decisions 165 and 357. Rare equipment identification weights for 4, 5 and 6 affixes.",
     "tierWeightBase": "Decisions 353 and 357. The highest eligible tier has weight one and each step down doubles it.",
-    "tokenTierItemLevel": "Decision 157. Item levels for sealed token tiers 1 through 5, retained from generation 0."
+    "tokenTierItemLevel": "Decision 157. Item levels for sealed token tiers 1 through 5, retained from generation 0.",
+    "uncutGemDrops": "Decision 373. Drop chance, kind weights and the level curve for uncut gems."
   },
   "jewelRareModCountWeights": {
     "3": 70,
     "4": 30
+  },
+  "lootDrop": {
+    "maxQuantityBonusPct": 300,
+    "maxRarityBonusPct": 300,
+    "magicMonsterMultiplier": 1.6,
+    "rareMonsterMultiplier": 3.0,
+    "normalPasses": 1,
+    "bossOrRarePasses": 2,
+    "dragonPasses": 3,
+    "extraPassMultiplier": 0.75,
+    "bossOrRareTokenRarityMultiplier": 1.8,
+    "rareTokenChanceCap": 0.95,
+    "bossOrRareUniqueMultiplier": 3.0,
+    "dragonUniqueMultiplier": 6.0,
+    "uniqueChanceCap": 0.95
   },
   "magicModCountWeights": {
     "1": 50,
@@ -31,5 +77,15 @@
     "3": 50,
     "4": 70,
     "5": 85
+  },
+  "uncutGemDrops": {
+    "chance": 0.04,
+    "chanceCap": 0.30,
+    "monsterLevelAtMax": 65,
+    "kinds": {
+      "skill": { "weight": 60, "minLevel": 1, "maxLevel": 20, "levelSpread": 2 },
+      "support": { "weight": 25, "minLevel": 1, "maxLevel": 5, "levelSpread": 1 },
+      "spirit": { "weight": 15, "minLevel": 4, "maxLevel": 20, "levelSpread": 2 }
+    }
   }
 }

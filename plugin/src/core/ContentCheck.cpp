@@ -82,10 +82,10 @@ namespace SkyrimPoE::Core
                 { "skyrimpoe.core", 1 }, { "skyrimpoe.tree", 1 },
                 { "skyrimpoe.items", 2 }, { "skyrimpoe.rules", 1 },
             }} },
-            // 7단계 G1(결정 204·239): 세대 1 core v2(결정 250), 트리 v2(P3), 빈 items v3(결정 239·244).
+            // 세대 1 core v2 (결정 250), 트리 v2 (P3), items v4 (P5).
             { "poe2", 1, "0.5", {{
                 { "skyrimpoe.core", 2 }, { "skyrimpoe.tree", 2 },
-                { "skyrimpoe.items", 3 }, { "skyrimpoe.rules", 1 },
+                { "skyrimpoe.items", 4 }, { "skyrimpoe.rules", 1 },
             }} },
         };
 

@@ -235,7 +235,7 @@ namespace SkyrimPoE::Core
             double fasterEsRechargeStartPct = 0.0;
 
             // 무기 로컬(주무기/쌍수) + 글로벌 공격 추가 피해
-            bool hasActiveWeapon = false;
+            bool hasWeaponStats = false;
             bool isDualWielding = false;
             double weaponPhysMin = 0.0;
             double weaponPhysMax = 0.0;
@@ -248,6 +248,7 @@ namespace SkyrimPoE::Core
             double weaponChaosMin = 0.0;
             double weaponChaosMax = 0.0;
             double weaponCritChancePct = 5.0;
+            double weaponCritDamageBonusPct = 0.0;
             double weaponLocalSpeedMult = 1.0;
 
             double addedAttackPhysMin = 0.0;
@@ -752,9 +753,11 @@ namespace SkyrimPoE::Core
             const GemInstance& gemInst,
             const DataPack& pack,
             const Config& config,
+            const ContentFeatures& features,
             const Layer1Input& l1,
             const Layer2Input& l2,
             const StatSnapshot& snap,
+            const PassiveStatTotals& p,
             const AggregatedGearStats& gear,
             const AuraAndBuffTotals& aura,
             double armourScaleMult,
@@ -783,7 +786,6 @@ namespace SkyrimPoE::Core
             if (!lv) {
                 return out;
             }
-            const auto& p = l1.passives;
             out.requirementMet = MeetsGemRequirements(*lv, snap);
             const auto collectedSupports = CollectAppliedSupports(
                 gemInst, pack, snap, config.enforceGemRequirements, l1.gemGeneration,
@@ -1146,15 +1148,20 @@ namespace SkyrimPoE::Core
                     def->skillTypes.contains("Melee");
                 incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
                 // 검수 m1: 4~5단계 무기 로컬 + 글로벌/오라 추가 5속성 공격 피해 통합 + 물리→원소 추가(Hatred/HeraldOfAsh/Headhunter)
-                // 결정 244: 세대 1은 P5까지 무기 수치가 없으므로 무기를 들어도 맨손 기본값으로 친다(무기 종류 조건은 그대로).
-                const bool useWeapon = gear.hasActiveWeapon && ActiveContentFeatures().equipmentStats;
+                const bool useWeapon = gear.hasWeaponStats && features.equipmentStats;
                 const double basePhysMin = useWeapon ? gear.weaponPhysMin : l1.baseWeaponPhysicalMin;
                 const double basePhysMax = useWeapon ? gear.weaponPhysMax : l1.baseWeaponPhysicalMax;
                 const double baseCrit = useWeapon ? gear.weaponCritChancePct : l1.baseWeaponCritChancePct;
-                const double localSpdMult = gear.hasActiveWeapon ? gear.weaponLocalSpeedMult : 1.0;
+                const double localSpdMult = useWeapon ? gear.weaponLocalSpeedMult : 1.0;
+                const double localCritDamageBonus = useWeapon ? gear.weaponCritDamageBonusPct : 0.0;
+                const auto weaponDamage = [useWeapon, lv](double local) {
+                    return useWeapon ? local * lv->baseMultiplier : 0.0;
+                };
 
-                const double rawPhysMin = basePhysMin * lv->baseMultiplier + gear.addedAttackPhysMin * lv->damageEffectiveness;
-                const double rawPhysMax = basePhysMax * lv->baseMultiplier + gear.addedAttackPhysMax * lv->damageEffectiveness;
+                const double rawPhysMin = basePhysMin * lv->baseMultiplier +
+                    (gear.addedAttackPhysMin + p.addedAttackPhysicalMin) * lv->damageEffectiveness;
+                const double rawPhysMax = basePhysMax * lv->baseMultiplier +
+                    (gear.addedAttackPhysMax + p.addedAttackPhysicalMax) * lv->damageEffectiveness;
 
                 const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
                 const double commonAtkInc = p.incGlobalDamagePct + gear.incGenericDamagePct - lowLifeDmgPenalty +
@@ -1199,34 +1206,38 @@ namespace SkyrimPoE::Core
                     commonAtkInc + physOnlyInc, morePhysMult);
 
                 computeAtkDirectAndGained(DamageType::Fire,
-                    gear.weaponFireMin * lv->baseMultiplier + (gear.addedAttackFireMin + aura.addedAttackFireMin) * lv->damageEffectiveness,
-                    gear.weaponFireMax * lv->baseMultiplier + (gear.addedAttackFireMax + aura.addedAttackFireMax) * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponFireMin) +
+                        (gear.addedAttackFireMin + aura.addedAttackFireMin + p.addedAttackFireMin) * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponFireMax) +
+                        (gear.addedAttackFireMax + aura.addedAttackFireMax + p.addedAttackFireMax) * lv->damageEffectiveness,
                     aura.physAddedAsFirePct,
                     commonElemAtkInc + p.incFireDamagePct + gear.incFireDamagePct, eoElemMoreMult);
 
                 computeAtkDirectAndGained(DamageType::Cold,
-                    gear.weaponColdMin * lv->baseMultiplier + (gear.addedAttackColdMin + aura.addedAttackColdMin) * lv->damageEffectiveness,
-                    gear.weaponColdMax * lv->baseMultiplier + (gear.addedAttackColdMax + aura.addedAttackColdMax) * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponColdMin) +
+                        (gear.addedAttackColdMin + aura.addedAttackColdMin + p.addedAttackColdMin) * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponColdMax) +
+                        (gear.addedAttackColdMax + aura.addedAttackColdMax + p.addedAttackColdMax) * lv->damageEffectiveness,
                     aura.physAddedAsColdPct,
                     commonElemAtkInc + p.incColdDamagePct + gear.incColdDamagePct + p.attackColdDamageIncPct, eoElemMoreMult);
 
                 computeAtkDirectAndGained(DamageType::Lightning,
-                    gear.weaponLightningMin * lv->baseMultiplier +
+                    weaponDamage(gear.weaponLightningMin) +
                         (gear.addedAttackLightningMin + aura.addedAttackLightMin + p.addedAttackLightningMin) * lv->damageEffectiveness,
-                    gear.weaponLightningMax * lv->baseMultiplier +
+                    weaponDamage(gear.weaponLightningMax) +
                         (gear.addedAttackLightningMax + aura.addedAttackLightMax + p.addedAttackLightningMax) * lv->damageEffectiveness,
                     aura.physAddedAsLightPct,
                     commonElemAtkInc + p.incLightningDamagePct + gear.incLightningDamagePct, eoElemMoreMult);
 
                 computeAtkDirectAndGained(DamageType::Chaos,
-                    gear.weaponChaosMin * lv->baseMultiplier + gear.addedAttackChaosMin * lv->damageEffectiveness,
-                    gear.weaponChaosMax * lv->baseMultiplier + gear.addedAttackChaosMax * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponChaosMin) + gear.addedAttackChaosMin * lv->damageEffectiveness,
+                    weaponDamage(gear.weaponChaosMax) + gear.addedAttackChaosMax * lv->damageEffectiveness,
                     0.0, commonAtkInc + p.incChaosDamagePct + gear.incChaosDamagePct, 1.0);
 
                 // 결정 50, 98, 검수 m1/M3: 무기 로컬 공속 + PoE1 쌍수 보너스(+10% 증폭 공속) 정확히 1회 적용
                 const double skillSpeedBase = 1.0 + lv->attackSpeedMultiplier / 100.0;
-                // PoE1 쌍수 고유 보너스(공격 속도 ×1.10). 세대 1은 결정 244로 끈다.
-                const double dualWieldMoreSpd = gear.isDualWielding && ActiveContentFeatures().equipmentStats ? 1.10 : 1.0;
+                // PoE1 쌍수 고유 보너스(공격 속도 ×1.10), 결정 370.
+                const double dualWieldMoreSpd = gear.isDualWielding && features.poe1DualWieldBonus ? 1.10 : 1.0;
                 const double incSpeed = std::max(0.1,
                     1.0 + (l1.incAttackSpeedPct + p.incAttackSpeedPct + (isMelee ? p.incMeleeAttackSpeedPct : 0.0) +
                            gear.incAttackSpeedPct + aura.incAttackSpeedPct + clampedFrenzy * kFrenzySpeedAndMore +
@@ -1239,7 +1250,7 @@ namespace SkyrimPoE::Core
                 out.baseCritChancePct = snap.resoluteTechnique ? 0.0 : (baseCrit + addBaseCritPct + p.baseAttackCritPct);
                 out.critMultiplierPct = p.elementalOverload
                     ? 100.0
-                    : std::max(100.0, baseCritMultiplier + p.globalCritMultiplierPct +
+                    : std::max(100.0, baseCritMultiplier + p.globalCritMultiplierPct + localCritDamageBonus +
                                       (isMelee ? (p.meleeCritMultiplierPct + gear.meleeCritMultiplierPct) : 0.0) +
                                       gear.globalCritMultiplierPct + aura.globalCritMultiplierPct);
             } else if (def->kind == GemKind::Spell) {
@@ -1254,7 +1265,8 @@ namespace SkyrimPoE::Core
 
                 const double baseSpellPhysMin = lv->GetStat("spell_minimum_base_physical_damage", 0.0);
                 const double baseSpellPhysMax = lv->GetStat("spell_maximum_base_physical_damage", 0.0);
-                const double spellPhysOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct + aura.incPhysicalDamagePct;
+                const double spellPhysOnlyInc = p.incPhysicalSpellDamagePct + p.incPhysicalDamagePct +
+                    gear.incPhysicalDamagePct + aura.incPhysicalDamagePct;
 
                 auto applySpellType = [&](DamageType dt, double directMin, double directMax,
                                           double gainedPctOfPhys, double typeMore, double typeInc) {
@@ -1431,7 +1443,8 @@ namespace SkyrimPoE::Core
                     const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
                     const double spellAreaDmgIncAll = p.incAreaDamagePct + gear.incAreaDamagePct + p.spellAreaDamageIncPct;
                     const double spellProjDmgIncAll = gear.incProjectileDamagePct + p.projectileDamageIncPct;
-                    const double spellPhysOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct + aura.incPhysicalDamagePct;
+                    const double spellPhysOnlyInc = p.incPhysicalSpellDamagePct + p.incPhysicalDamagePct +
+                        gear.incPhysicalDamagePct + aura.incPhysicalDamagePct;
                     const double spellFireInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incFireDamagePct + gear.incFireDamagePct;
                     const double spellColdInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incColdDamagePct + gear.incColdDamagePct;
                     const double spellLightInc = p.incElementalDamagePct + gear.incElementalDamagePct + p.incLightningDamagePct + gear.incLightningDamagePct;
@@ -1668,6 +1681,11 @@ namespace SkyrimPoE::Core
     {
     }
 
+    StatEngine::StatEngine(ContentFeatures features)
+        : featuresOverride_(features), snapshot_(std::make_shared<const StatSnapshot>())
+    {
+    }
+
     void StatEngine::SetLayer1(const Layer1Input& input)
     {
         {
@@ -1761,7 +1779,7 @@ namespace SkyrimPoE::Core
         const Layer2Input& l2,
         const DataPack& pack,
         const Config& config,
-        std::uint64_t nextVersion)
+        std::uint64_t nextVersion) const
     {
         StatSnapshot snap;
         const auto& rules = ActiveRuleValues();
@@ -1769,7 +1787,9 @@ namespace SkyrimPoE::Core
         snap.gemGeneration = l1.gemGeneration;
         snap.exileLevel = std::clamp<std::uint32_t>(l1.exileLevel, 1, kMaxExileLevel);
 
-        const auto& p = l1.passives;
+        const auto& treePassives = l1.passives;
+        const bool useGen1Gear = l1.gemGeneration != 0;
+        const auto features = featuresOverride_.value_or(ContentFeaturesFor(l1.gemGeneration));
         const auto* cls = l1.treeClass ? &*l1.treeClass
             : l1.className.empty() ? nullptr : pack.FindClass(l1.className);
         const double baseStr = cls ? static_cast<double>(cls->baseStr) : 20.0;
@@ -1792,16 +1812,26 @@ namespace SkyrimPoE::Core
             -> std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>
         {
             double gStr = jewelFlatStr, gDex = jewelFlatDex, gInt = jewelFlatInt;
+            double incStr = treePassives.incStrPct, incDex = treePassives.incDexPct, incInt = treePassives.incIntPct;
             for (std::size_t i = 0; i < kEquipSlotCount; ++i) {
                 if (activeMask[i]) {
                     gStr += l1.equippedGear[i].stats.flatStr;
                     gDex += l1.equippedGear[i].stats.flatDex;
                     gInt += l1.equippedGear[i].stats.flatInt;
+                    if (useGen1Gear) {
+                        const auto& stats = l1.gen1GearPassives[i];
+                        gStr += stats.flatStr;
+                        gDex += stats.flatDex;
+                        gInt += stats.flatInt;
+                        incStr += stats.incStrPct;
+                        incDex += stats.incDexPct;
+                        incInt += stats.incIntPct;
+                    }
                 }
             }
-            const double fStr = std::max(0.0, (baseStr + p.flatStr + gStr) * std::max(0.0, 1.0 + p.incStrPct / 100.0));
-            const double fDex = std::max(0.0, (baseDex + p.flatDex + gDex) * std::max(0.0, 1.0 + p.incDexPct / 100.0));
-            const double fInt = std::max(0.0, (baseInt + p.flatInt + gInt) * std::max(0.0, 1.0 + p.incIntPct / 100.0));
+            const double fStr = std::max(0.0, (baseStr + treePassives.flatStr + gStr) * std::max(0.0, 1.0 + incStr / 100.0));
+            const double fDex = std::max(0.0, (baseDex + treePassives.flatDex + gDex) * std::max(0.0, 1.0 + incDex / 100.0));
+            const double fInt = std::max(0.0, (baseInt + treePassives.flatInt + gInt) * std::max(0.0, 1.0 + incInt / 100.0));
             return {
                 static_cast<std::uint32_t>(std::floor(fStr + 1e-6)),
                 static_cast<std::uint32_t>(std::floor(fDex + 1e-6)),
@@ -1819,7 +1849,7 @@ namespace SkyrimPoE::Core
                     continue;
                 }
                 if (!g.isCrafted) {
-                    // 검수 C3: 미제작 바닐라/모드 장비는 요구치 0(항상 활성)
+                    // 추적 레코드가 없는 스카이림 장비는 양 세대에서 요구치 0(검수 C3).
                     nextActive[i] = true;
                     continue;
                 }
@@ -1843,23 +1873,38 @@ namespace SkyrimPoE::Core
         snap.intel = finalInt;
         snap.gearSlotActive = gearActive;
         snap.gearSlotReqFailed = gearReqFailed;
+        auto p = treePassives;
+        if (useGen1Gear) {
+            for (std::size_t i = 0; i < kEquipSlotCount; ++i) {
+                if (gearActive[i]) {
+                    p.Merge(l1.gen1GearPassives[i]);
+                }
+            }
+        }
 
         // 활성 8칸 장비의 로컬 + 글로벌 스탯 합산 (검수 M3: 쌍수 평균 + 주무기 비활성 시 보조무기 폴백 + PoE1 쌍수 +20% 막기/+10% 공속 증폭)
         AggregatedGearStats gear{};
         struct LocalWeaponEval
         {
             bool valid = false;
+            bool hasStats = false;
             double physMin = 0.0, physMax = 0.0;
             double fireMin = 0.0, fireMax = 0.0;
             double coldMin = 0.0, coldMax = 0.0;
             double lightMin = 0.0, lightMax = 0.0;
             double chaosMin = 0.0, chaosMax = 0.0;
             double critPct = 5.0;
+            double critDamageBonusPct = 0.0;
             double speedMult = 1.0;
         };
-        auto evalWeapon = [](const EquippedSlotInput& g) -> LocalWeaponEval {
+        const auto evalWeapon = [useGen1Gear](const EquippedSlotInput& g, double gen1CritBonus) -> LocalWeaponEval {
             LocalWeaponEval w;
             w.valid = true;
+            // 세대 1 장착 정보만 공급받은 슬롯은 공격 기준값 대신 기존 맨손 수치를 사용한다.
+            w.hasStats = !useGen1Gear || g.baseWeaponAttackRate > 0.0;
+            if (useGen1Gear) {
+                w.critDamageBonusPct = gen1CritBonus;
+            }
             const auto& s = g.stats;
             const double localPhysMult = std::max(0.0, 1.0 + s.localIncPhysPct / 100.0);
             w.physMin = std::max(0.0, (g.baseWeaponPhysMin + s.localFlatPhysMin) * localPhysMult);
@@ -1891,9 +1936,9 @@ namespace SkyrimPoE::Core
             const auto& s = g.stats;
 
             if (g.isWeapon && i == static_cast<std::size_t>(EquipSlot::MainHand)) {
-                mhEval = evalWeapon(g);
+                mhEval = evalWeapon(g, l1.gen1WeaponCritDamageBonusPct[i]);
             } else if (g.isWeapon && i == static_cast<std::size_t>(EquipSlot::OffHand)) {
-                ohEval = evalWeapon(g);
+                ohEval = evalWeapon(g, l1.gen1WeaponCritDamageBonusPct[i]);
             } else if (!g.isWeapon) {
                 const bool isShield = i == static_cast<std::size_t>(EquipSlot::OffHand);
                 const bool isBody = i == static_cast<std::size_t>(EquipSlot::Body);
@@ -1916,9 +1961,15 @@ namespace SkyrimPoE::Core
             AccumulateGlobalItemStats(gear, s);
         }
 
-        if (mhEval.valid && ohEval.valid) {
-            gear.hasActiveWeapon = true;
-            gear.isDualWielding = true;
+        const auto& mainHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+        const auto& offHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)];
+        gear.isDualWielding = mhEval.valid && ohEval.valid &&
+            (!useGen1Gear || (!mainHand.isTwoHanded && !offHand.isTwoHanded));
+        if (gear.isDualWielding && features.poe1DualWieldBonus) {
+            gear.attackBlock += 20.0;  // PoE1 쌍수 고유 보너스: 공격 막기 +20%(결정 370)
+        }
+        if (mhEval.hasStats && ohEval.hasStats) {
+            gear.hasWeaponStats = true;
             gear.weaponPhysMin = 0.5 * (mhEval.physMin + ohEval.physMin);
             gear.weaponPhysMax = 0.5 * (mhEval.physMax + ohEval.physMax);
             gear.weaponFireMin = 0.5 * (mhEval.fireMin + ohEval.fireMin);
@@ -1930,13 +1981,11 @@ namespace SkyrimPoE::Core
             gear.weaponChaosMin = 0.5 * (mhEval.chaosMin + ohEval.chaosMin);
             gear.weaponChaosMax = 0.5 * (mhEval.chaosMax + ohEval.chaosMax);
             gear.weaponCritChancePct = 0.5 * (mhEval.critPct + ohEval.critPct);
+            gear.weaponCritDamageBonusPct = 0.5 * (mhEval.critDamageBonusPct + ohEval.critDamageBonusPct);
             gear.weaponLocalSpeedMult = 0.5 * (mhEval.speedMult + ohEval.speedMult);
-            if (ActiveContentFeatures().equipmentStats) {
-                gear.attackBlock += 20.0;  // PoE1 쌍수 고유 보너스: 공격 막기 +20%(세대 1은 결정 244로 끔)
-            }
-        } else if (mhEval.valid || ohEval.valid) {
-            const auto& w = mhEval.valid ? mhEval : ohEval;
-            gear.hasActiveWeapon = true;
+        } else if (mhEval.hasStats || ohEval.hasStats) {
+            const auto& w = mhEval.hasStats ? mhEval : ohEval;
+            gear.hasWeaponStats = true;
             gear.weaponPhysMin = w.physMin;
             gear.weaponPhysMax = w.physMax;
             gear.weaponFireMin = w.fireMin;
@@ -1948,6 +1997,7 @@ namespace SkyrimPoE::Core
             gear.weaponChaosMin = w.chaosMin;
             gear.weaponChaosMax = w.chaosMax;
             gear.weaponCritChancePct = w.critPct;
+            gear.weaponCritDamageBonusPct = w.critDamageBonusPct;
             gear.weaponLocalSpeedMult = w.speedMult;
         }
 
@@ -2408,9 +2458,11 @@ namespace SkyrimPoE::Core
                         spellInst,
                         pack,
                         config,
+                        features,
                         l1,
                         l2,
                         snap,
+                        p,
                         gear,
                         aura,
                         armourScaleMult,
@@ -2428,9 +2480,11 @@ namespace SkyrimPoE::Core
                     slot.gem,
                     pack,
                     config,
+                    features,
                     l1,
                     l2,
                     snap,
+                    p,
                     gear,
                     aura,
                     armourScaleMult,
