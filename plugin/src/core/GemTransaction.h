@@ -72,6 +72,13 @@ namespace SkyrimPoE::Core
         std::string reason;  // ok ? "" : 사용자에게 보일 사유
     };
 
+    // 세대 1 칸 루트 소켓에 보조 젬을 꽂을 수 있는지(결정 308: 선택 창의 '넣을 수 없음 + 사유'). SocketSubGem과 같은 규칙이다.
+    struct SupportSlotCheck
+    {
+        bool ok = false;
+        std::string reason;  // ok ? "" : 사용자에게 보일 사유
+    };
+
     // 결정 59, 105~108, 131, 132, 137(마), 145, 269~271:
     // 주 갱신 한 틱 안에서 확인 → 인벤토리 제거/반환 → 슬롯 갱신 → 실패 시 롤백을 원자적으로 수행한다.
     class GemTransaction
@@ -183,6 +190,19 @@ namespace SkyrimPoE::Core
         // 보조 젬부터 처리한다. 반환하거나 돌려줄 수 없는 젬은 콜러가 true, 재시도할 젬은 false를 반환한다.
         static void ReturnSlottedGemsForUninstall(
             std::array<SkillSlot, kSkillSlotCount>& slots, const std::function<bool(const GemInstance&)>& returnOrDiscard);
+
+        // 세대 1 칸 루트 소켓에 supportGemId를 꽂을 수 있는지 판정한다(인벤토리는 건드리지 않음). SocketSubGem의 세대 1 경로와
+        // 선택 창 직렬화가 같이 쓴다. checkSocketCapacity가 거짓이면 남은 소켓 수는 보지 않는다(선택 창은 빈 소켓을 눌러 열림).
+        // 스카이림 원본 주문 칸이면 nativeTargetTypes(그 주문의 스킬 타입)가 있어야 호환을 판정할 수 있다.
+        [[nodiscard]] static SupportSlotCheck EvaluateSupportForSlot(
+            const SkillSlot& slot,
+            std::string_view supportGemId,
+            const DataPack& pack,
+            std::uint32_t generation,
+            bool checkSocketCapacity,
+            const GemReadyCheck& readyOverride = {},
+            const std::unordered_set<std::string>* nativeTargetTypes = nullptr,
+            const NativeSpellTypesLookup& nativeMetaChildTypes = {});
 
         // 소켓 장착:
         // - 세대 0: triggeredSpellIndex < 0이면 루트 젬 소켓(일반 스킬=보조, 발동=주문), >= 0이면 발동 안 주문의 소켓(보조)

@@ -558,6 +558,92 @@ namespace SkyrimPoE::Core
         }
     }
 
+    SupportSlotCheck GemTransaction::EvaluateSupportForSlot(
+        const SkillSlot& slot,
+        std::string_view supportGemId,
+        const DataPack& pack,
+        std::uint32_t generation,
+        bool checkSocketCapacity,
+        const GemReadyCheck& readyOverride,
+        const std::unordered_set<std::string>* nativeTargetTypes,
+        const NativeSpellTypesLookup& nativeMetaChildTypes)
+    {
+        if (generation == 0) {
+            return { false, "세대 1 세계에서만 이 판정을 씁니다." };
+        }
+        const auto use = EvaluateGemUse(generation, supportGemId, readyOverride);
+        if (!use.socket) {
+            return { false, std::string(GemForms::UseReasonText(use.reason)) };
+        }
+        if (!slot.occupied) {
+            return { false, "대상 스킬 칸이 비어 있습니다." };
+        }
+        const auto& rootGem = slot.gem;
+
+        // 방향 C(결정 296): 스카이림 원본 주문 바인딩 칸
+        if (IsNativeBindingId(rootGem.gemId)) {
+            if (checkSocketCapacity && rootGem.socketedGems.size() >= rootGem.socketCount) {
+                return { false, "남은 보조 소켓이 없습니다." };
+            }
+            const auto* subDef = pack.FindGem(std::string(supportGemId), generation);
+            if (!subDef || subDef->kind != GemKind::Support) {
+                return { false, "스카이림 주문 소켓에는 보조 젬만 장착할 수 있습니다." };
+            }
+            if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
+                return { false, "같은 계열의 보조 젬이 이미 있습니다." };
+            }
+            const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
+            if (!nativeTargetTypes ||
+                !pack.CanSupportApplyToTypes(subDef->id, *nativeTargetTypes, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
+                return { false, "대상 스카이림 주문과 호환되지 않는 보조 젬입니다." };
+            }
+            return { true, {} };
+        }
+
+        const auto rootUse = EvaluateGemUse(generation, rootGem.gemId, readyOverride);
+        if (!rootUse.equip) {
+            return { false, std::string(GemForms::UseReasonText(rootUse.reason)) };
+        }
+        const auto* rootDef = pack.FindGem(rootGem.gemId, generation);
+        if (!rootDef) {
+            return { false, "대상 스킬 젬 정보를 찾지 못했습니다." };
+        }
+        // 세대 1 규칙(결정 269·270·271): 메타 젬 직속 소켓은 원본 주문과 보조 젬이 함께 쓰고, 같은 계열 보조는 하나만.
+        if (!SupportsSubSockets(rootDef->kind, generation)) {
+            return { false, "보조 소켓을 가질 수 없는 젬입니다." };
+        }
+        if (checkSocketCapacity && rootGem.socketedGems.size() >= rootGem.socketCount) {
+            return { false, "남은 보조 소켓이 없습니다." };
+        }
+        const auto* subDef = pack.FindGem(std::string(supportGemId), generation);
+        if (!subDef) {
+            return { false, "알 수 없는 젬입니다." };
+        }
+        if (rootDef->kind == GemKind::Trigger) {
+            if (const auto blocked = Gen1MetaChildGemBlockReason(subDef->kind); !blocked.empty()) {
+                return { false, std::string(blocked) };
+            }
+        } else if (subDef->kind != GemKind::Support) {
+            return { false, "이 소켓에는 보조 젬만 장착할 수 있습니다." };
+        }
+        if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
+            return { false, "같은 계열의 보조 젬이 이미 있습니다." };
+        }
+        if (rootDef->kind == GemKind::Trigger) {
+            const auto status = EvaluateMetaSupportForId(
+                rootGem, *rootDef, subDef->id, std::nullopt, pack, generation, nativeMetaChildTypes);
+            if (!status.hasTarget) {
+                return { false, "보조 젬을 장착할 수 없습니다(적용 대상 없음)." };
+            }
+        } else {
+            const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
+            if (!pack.CanSupportApply(subDef->id, rootDef->id, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
+                return { false, "대상 스킬과 호환되지 않는 보조 젬입니다." };
+            }
+        }
+        return { true, {} };
+    }
+
     GemTransactionResult GemTransaction::SocketSubGem(
         std::array<SkillSlot, kSkillSlotCount>& slots,
         std::uint64_t& nextInstanceId,
@@ -589,21 +675,12 @@ namespace SkyrimPoE::Core
             if (generation == 0 || triggeredSpellIndex >= 0) {
                 return { false, "이 소켓에는 보조 젬을 장착할 수 없습니다.", std::nullopt };
             }
-            if (rootGem.socketedGems.size() >= rootGem.socketCount) {
-                return { false, "남은 보조 소켓이 없습니다.", std::nullopt };
+            // 판정은 선택 창과 같은 함수로 한다(결정 308).
+            if (const auto check = EvaluateSupportForSlot(slots[slotIndex], gemId, pack, generation, true,
+                    readyOverride, nativeTargetTypes, nativeMetaChildTypes); !check.ok) {
+                return { false, check.reason, std::nullopt };
             }
             const auto* subDef = pack.FindGem(std::string(gemId), generation);
-            if (!subDef || subDef->kind != GemKind::Support) {
-                return { false, "스카이림 주문 소켓에는 보조 젬만 장착할 수 있습니다.", std::nullopt };
-            }
-            if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
-                return { false, "같은 계열의 보조 젬이 이미 있습니다.", std::nullopt };
-            }
-            const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
-            if (!nativeTargetTypes ||
-                !pack.CanSupportApplyToTypes(subDef->id, *nativeTargetTypes, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
-                return { false, "대상 스카이림 주문과 호환되지 않는 보조 젬입니다.", std::nullopt };
-            }
             auto taken = inventory.TakeGem(itemKey, gemId, 0, nextInstanceId);
             if (!taken) {
                 return { false, "인벤토리에 해당 보조 젬이 남아 있지 않습니다.", std::nullopt };
@@ -638,41 +715,12 @@ namespace SkyrimPoE::Core
             if (triggeredSpellIndex >= 0) {
                 return { false, "메타 젬에 담긴 주문 젬의 자체 소켓에는 젬을 장착할 수 없습니다.", std::nullopt };
             }
-            if (!SupportsSubSockets(rootDef->kind, generation)) {
-                return { false, "보조 소켓을 가질 수 없는 젬입니다.", std::nullopt };
+            // 판정은 선택 창과 같은 함수로 한다(결정 308).
+            if (const auto check = EvaluateSupportForSlot(slots[slotIndex], gemId, pack, generation, true,
+                    readyOverride, nativeTargetTypes, nativeMetaChildTypes); !check.ok) {
+                return { false, check.reason, std::nullopt };
             }
-            if (rootGem.socketedGems.size() >= rootGem.socketCount) {
-                return { false, "남은 보조 소켓이 없습니다.", std::nullopt };
-            }
-
             const auto* subDef = pack.FindGem(std::string(gemId), generation);
-            if (!subDef) {
-                return { false, "알 수 없는 젬입니다.", std::nullopt };
-            }
-
-            if (rootDef->kind == GemKind::Trigger) {
-                if (const auto blocked = Gen1MetaChildGemBlockReason(subDef->kind); !blocked.empty()) {
-                    return { false, std::string(blocked), std::nullopt };
-                }
-            } else if (subDef->kind != GemKind::Support) {
-                return { false, "이 소켓에는 보조 젬만 장착할 수 있습니다.", std::nullopt };
-            }
-
-            if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
-                return { false, "같은 계열의 보조 젬이 이미 있습니다.", std::nullopt };
-            }
-            if (rootDef->kind == GemKind::Trigger) {
-                const auto status = EvaluateMetaSupportForId(
-                    rootGem, *rootDef, subDef->id, std::nullopt, pack, generation, nativeMetaChildTypes);
-                if (!status.hasTarget) {
-                    return { false, "보조 젬을 장착할 수 없습니다(적용 대상 없음).", std::nullopt };
-                }
-            } else {
-                const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
-                if (!pack.CanSupportApply(subDef->id, rootDef->id, extraTypes.empty() ? nullptr : &extraTypes, generation)) {
-                    return { false, "대상 스킬과 호환되지 않는 보조 젬입니다.", std::nullopt };
-                }
-            }
 
             auto taken = inventory.TakeGem(itemKey, gemId, 0, nextInstanceId);
             if (!taken) {

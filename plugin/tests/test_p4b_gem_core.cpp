@@ -1269,3 +1269,61 @@ POE_TEST("P4b-1 UncutFormTables matches AllUncutGemSpecs one-to-one, round-trips
         POE_CHECK(!UncutGemSpecFromLocalFormId(nonUncutFormId).has_value());
     }
 }
+
+POE_TEST("Decision 308: support slot checks for the picker match SocketSubGem results and ignore capacity on request")
+{
+    const DataPack pack = LoadGen1Pack();
+    auto slots = MakeEmptySlots();
+    std::uint64_t nextId = 1;
+    MockGen1GemInventory inv;
+    for (const char* id : { "gem.Spark", "gem.Fireball", "gem.HeraldOfIce" }) {
+        inv.plainCounts[id] = 1;
+    }
+    const std::vector<std::string> supports = { "sup.Multishot1", "sup.Chain1", "sup.Pierce1", "sup.DeadlyHerald" };
+    for (const auto& id : supports) {
+        inv.plainCounts[id] = 4;
+    }
+    constexpr std::uint8_t sockets = GemTransaction::DefaultStarterSockets(1, 3);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.Spark", sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "gem.Fireball", sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 2, {}, "gem.HeraldOfIce", sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Multishot1", sockets, pack, inv, 1, kAllGen1Ready).ok);
+
+    // 칸·보조 조합마다 판정(용량 포함)과 실제 거래 결과가 같다. 거래는 복사본에서 한다.
+    int compared = 0;
+    int rejected = 0;
+    for (std::uint8_t slot = 0; slot < 3; ++slot) {
+        for (const auto& id : supports) {
+            const auto check = GemTransaction::EvaluateSupportForSlot(slots[slot], id, pack, 1, true, kAllGen1Ready);
+            auto copy = slots;
+            auto copyId = nextId;
+            auto copyInv = inv;
+            const auto tx = GemTransaction::SocketSubGem(copy, copyId, slot, -1, {}, id, sockets, pack, copyInv, 1, kAllGen1Ready);
+            POE_CHECK(check.ok == tx.ok);
+            if (!check.ok) {
+                POE_CHECK(check.reason == tx.message);
+                ++rejected;
+            }
+            ++compared;
+        }
+    }
+    POE_CHECK(compared == 12);
+    POE_CHECK(rejected > 0);  // 같은 계열 중복이나 호환되지 않는 조합이 하나 이상 있어야 판정을 본 것이다
+
+    const auto dup = GemTransaction::EvaluateSupportForSlot(slots[0], "sup.Multishot1", pack, 1, false, kAllGen1Ready);
+    POE_CHECK(!dup.ok && dup.reason.find("같은 계열") != std::string::npos);
+
+    // 소켓을 다 채운 칸: 용량을 보면 거절, 보지 않으면(선택 창) 호환 판정만 한다.
+    POE_CHECK(GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, "sup.Pierce1", sockets, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(slots[0].gem.socketedGems.size() == slots[0].gem.socketCount);
+    const auto full = GemTransaction::EvaluateSupportForSlot(slots[0], "sup.Chain1", pack, 1, true, kAllGen1Ready);
+    POE_CHECK(!full.ok && full.reason.find("남은 보조 소켓") != std::string::npos);
+    const auto ignoreFull = GemTransaction::EvaluateSupportForSlot(slots[0], "sup.Chain1", pack, 1, false, kAllGen1Ready);
+    const auto chainOnFireball = GemTransaction::EvaluateSupportForSlot(slots[1], "sup.Chain1", pack, 1, false, kAllGen1Ready);
+    POE_CHECK(ignoreFull.reason.find("남은 보조 소켓") == std::string::npos);
+    POE_CHECK(chainOnFireball.ok);
+
+    // 빈 칸과 세대 0은 거절한다.
+    POE_CHECK(!GemTransaction::EvaluateSupportForSlot(slots[5], "sup.Chain1", pack, 1, false, kAllGen1Ready).ok);
+    POE_CHECK(!GemTransaction::EvaluateSupportForSlot(slots[1], "sup.Chain1", pack, 0, false, kAllGen1Ready).ok);
+}

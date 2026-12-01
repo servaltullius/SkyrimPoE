@@ -1156,6 +1156,36 @@ namespace SkyrimPoE::Runtime
             root["slots"] = std::move(slotsArr);
 
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
+            // 결정 308: 세대 1 보조 젬마다 칸별로 꽂을 수 있는지와 사유(선택 창의 '넣을 수 없음 + 사유').
+            // 거래(SocketSubGem)와 같은 판정 함수를 쓰고, 남은 소켓 수는 보지 않는다(빈 소켓을 눌러 선택 창이 열림).
+            std::array<std::optional<std::unordered_set<std::string>>, Core::kSkillSlotCount> slotNativeTypes;
+            const auto metaChildTypes = gemGeneration >= 1 ? NativeMetaChildTypesLookup() : Core::NativeSpellTypesLookup{};
+            if (gemGeneration >= 1) {
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (state.slots[i].occupied && Core::IsNativeSpellId(state.slots[i].gem.gemId)) {
+                        if (const auto desc = NativeSpellRuntime::DescribeBindingId(state.slots[i].gem.gemId)) {
+                            slotNativeTypes[i] = Core::InferNativeSpellSkillTypes(*desc);
+                        }
+                    }
+                }
+            }
+            const auto supportSlotChecks = [&](std::string_view gemId, Core::GemKind kind) {
+                json checks = json::array();
+                if (gemGeneration < 1 || kind != Core::GemKind::Support || !g_dataPack) {
+                    return checks;
+                }
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    if (!state.slots[i].occupied) {
+                        continue;
+                    }
+                    const auto& types = slotNativeTypes[i];
+                    const auto check = Core::GemTransaction::EvaluateSupportForSlot(
+                        state.slots[i], gemId, *g_dataPack, gemGeneration, false, {},
+                        types ? &*types : nullptr, metaChildTypes);
+                    checks.push_back(json{ { "slot", i }, { "ok", check.ok }, { "reason", check.reason } });
+                }
+                return checks;
+            };
             json invArr = json::array();
             for (const auto& t : inv.trackedGems) {
                 json tj;
@@ -1179,6 +1209,9 @@ namespace SkyrimPoE::Runtime
                 tj["kind"] = GemKindStr(kind);
                 if (gemGeneration >= 1) {
                     tj["metaBlock"] = MetaSocketBlockText(t.gem.gemId, kind, gemGeneration);
+                    if (kind == Core::GemKind::Support) {
+                        tj["slotChecks"] = supportSlotChecks(t.gem.gemId, kind);
+                    }
                 }
                 invArr.push_back(std::move(tj));
             }
@@ -1206,6 +1239,9 @@ namespace SkyrimPoE::Runtime
                 pj["kind"] = GemKindStr(kind);
                 if (gemGeneration >= 1) {
                     pj["metaBlock"] = MetaSocketBlockText(p.gemId, kind, gemGeneration);
+                    if (kind == Core::GemKind::Support) {
+                        pj["slotChecks"] = supportSlotChecks(p.gemId, kind);
+                    }
                 }
                 invArr.push_back(std::move(pj));
             }
