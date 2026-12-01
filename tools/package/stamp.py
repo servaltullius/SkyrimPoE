@@ -25,7 +25,9 @@ from id_baseline import BASELINE_PATH
 
 
 PLUGIN_DIR = "SKSE/Plugins/SkyrimPoE"
-UI_DIR = "PrismaUI/views/SkyrimPoE"
+UI_DIR = "Magelight/SkyrimPoE/views/panel"
+# 결정 311 전(Prisma UI)의 화면 폴더. 예전 배치에 남은 파일을 deploy-clean이 지운다.
+LEGACY_UI_DIR = "PrismaUI/views/SkyrimPoE"
 PACK_DIR = f"{PLUGIN_DIR}/packs"
 LEGACY_GEN1_GEMS_PREP = f"{PACK_DIR}/gen1/gems.json"
 TREE_PACK = f"{PACK_DIR}/tree.json"
@@ -446,6 +448,37 @@ def check_sources(package: Path) -> list[str]:
     return problems
 
 
+def is_reparse_point(path: Path) -> bool:
+    return path.is_symlink() or bool(
+        getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def remove_empty_legacy_folders(target: Path) -> list[str]:
+    """예전 화면 폴더(결정 311 전 PrismaUI) 아래의 빈 폴더를 바닥부터 지우고, 비게 된 상위(PrismaUI/views, PrismaUI)도 지운다.
+
+    정션·심볼릭 링크는 따라가지도 지우지도 않는다(list_files와 같은 규칙).
+    """
+    problems: list[str] = []
+    legacy = target / LEGACY_UI_DIR
+    if not legacy.is_dir() or is_reparse_point(legacy):
+        return problems
+    folders: list[Path] = []
+    for folder, dirs, _ in os.walk(legacy, onerror=fail_on_walk_error):
+        directory = Path(folder)
+        dirs[:] = [name for name in dirs if not is_reparse_point(directory / name)]
+        folders.append(directory)
+    folders.extend((legacy.parent, legacy.parent.parent))
+    # 깊은 폴더부터(경로가 긴 것부터) 지워야 부모가 빈다.
+    for folder in sorted(set(folders), key=lambda p: len(p.parts), reverse=True):
+        try:
+            if folder.is_dir() and not is_reparse_point(folder) and not any(folder.iterdir()):
+                folder.rmdir()
+        except OSError as error:
+            problems.append(f"빈 폴더 삭제 실패: {folder}: {error}")
+    return problems
+
+
 def deploy_clean(package: Path, target: Path) -> list[str]:
     if not target.is_dir():
         return [f"배치 대상 폴더가 없습니다: {target}"]
@@ -456,7 +489,7 @@ def deploy_clean(package: Path, target: Path) -> list[str]:
 
     files = list_files(target)
     expected = {os.path.normcase(relative) for relative in entries.keys()}
-    managed = tuple(os.path.normcase(f"{directory}/") for directory in (PLUGIN_DIR, UI_DIR))
+    managed = tuple(os.path.normcase(f"{directory}/") for directory in (PLUGIN_DIR, UI_DIR, LEGACY_UI_DIR))
     problems: list[str] = []
     for relative, path in files.items():
         key = os.path.normcase(relative)
@@ -470,6 +503,7 @@ def deploy_clean(package: Path, target: Path) -> list[str]:
                 problems.append(f"삭제 실패: {relative}: {error}")
         else:
             print(f"남은 파일: {relative}")
+    problems.extend(remove_empty_legacy_folders(target))
     remaining = list_files(target)
     problems.extend(compare_files(entries, remaining, deployed=True))
     if os.path.lexists(target / LEGACY_GEN1_GEMS_PREP):

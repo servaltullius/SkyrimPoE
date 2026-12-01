@@ -964,7 +964,7 @@ def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> d
 
 
 def write_tree_js_wrapper(json_path: Path, js_path: Path) -> None:
-    """Wrap compiled tree.json as `window.POE_TREE = ...;` for Prisma UI."""
+    """Wrap compiled tree.json as `window.POE_TREE = ...;` for the in-game UI page."""
     raw = json_path.read_text(encoding="utf-8")
     raw = raw.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     js_path.parent.mkdir(parents=True, exist_ok=True)

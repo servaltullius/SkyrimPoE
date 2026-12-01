@@ -13,7 +13,7 @@ import stamp  # noqa: E402
 from test_stamp import add_generation_marker  # noqa: E402
 
 PACKS = Path("SKSE/Plugins/SkyrimPoE/packs")
-UI = Path("PrismaUI/views/SkyrimPoE")
+UI = Path("Magelight/SkyrimPoE/views/panel")
 
 
 def build_package(directory: Path, generation: int) -> Path:

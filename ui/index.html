@@ -46,25 +46,53 @@
     </div>
   </div>
 
-  <!-- 단일 Prisma UI 뷰 패널 (상단 탭: 스킬 및 젬 ↔ 패시브 트리, 결정 155) -->
+  <!-- 단일 Magelight UI 뷰 패널 (상단 탭: 스킬 및 젬 ↔ 패시브 트리, 결정 155) -->
   <div id="panel-backdrop" class="panel-backdrop hidden">
+    <div class="panel-frame">
+      <i class="pf-corner pf-tl" aria-hidden="true"></i>
+      <i class="pf-corner pf-tr" aria-hidden="true"></i>
+      <i class="pf-corner pf-bl" aria-hidden="true"></i>
+      <i class="pf-corner pf-br" aria-hidden="true"></i>
     <div class="panel-shell">
       <header class="panel-header">
         <div class="panel-title-group">
           <h1 class="panel-title">SKYRIM POE</h1>
           <nav class="panel-tabs" aria-label="메인 탭">
-            <button id="tab-btn-skills" class="tab-btn active" type="button">스킬 및 젬 [K]</button>
-            <button id="tab-btn-tree" class="tab-btn" type="button">패시브 트리 [L]</button>
-            <button id="tab-btn-gear" class="tab-btn" type="button">장비·제작 [O]</button>
-            <button id="tab-btn-maps" class="tab-btn" type="button">지도 장치 [U]</button>
+            <button id="tab-btn-skills" class="tab-btn active" type="button"><span class="tab-label">스킬 및 젬</span><span class="tab-key">K</span></button>
+            <button id="tab-btn-tree" class="tab-btn" type="button"><span class="tab-label">패시브 트리</span><span class="tab-key">L</span></button>
+            <button id="tab-btn-gear" class="tab-btn" type="button"><span class="tab-label">장비·제작</span><span class="tab-key">O</span></button>
+            <button id="tab-btn-maps" class="tab-btn" type="button"><span class="tab-label">지도 장치</span><span class="tab-key">U</span></button>
           </nav>
-          <span id="panel-header-meta" class="panel-meta">유배자 Lv.1 · 미선택</span>
         </div>
-        <button id="btn-close" class="btn-close" type="button">닫기 [Esc]</button>
+        <div class="panel-header-right">
+          <div id="panel-header-meta" class="panel-meta">
+            <div class="pm-line"><span id="pm-class" class="pm-class">미선택</span><span id="pm-level" class="pm-level">Lv.1</span></div>
+            <div class="pm-line pm-sub">
+              <span class="pm-xp-label">경험치</span>
+              <span class="pm-xp-track"><span id="pm-xp-fill" class="pm-xp-fill" style="width: 0%"></span></span>
+              <span id="pm-xp" class="pm-xp">0 / 0</span>
+              <span id="pm-points" class="pm-points">미배분 0</span>
+            </div>
+          </div>
+          <button id="btn-close" class="btn-close" type="button"><span>닫기</span><span class="tab-key">Esc</span></button>
+        </div>
       </header>
 
       <div id="panel-build-warning" class="panel-build-warning hidden" role="status">UI 판이 모드 DLL과 다릅니다. 이 상태에서는 변경할 수 없습니다.</div>
       <div id="panel-toast" class="panel-toast hidden"></div>
+
+      <!-- 아직 열리지 않은 탭의 안내(결정 308 U6). 내용은 app.js가 탭에 맞게 채운다. -->
+      <div id="tab-panel-locked" class="panel-body locked-body hidden">
+        <div class="locked-card">
+          <img class="locked-emblem" src="img/lock.png" alt="">
+          <h2 id="locked-title" class="locked-title"></h2>
+          <p id="locked-text" class="locked-text"></p>
+          <div class="locked-actions">
+            <button id="locked-to-skills" class="locked-btn" type="button">스킬 및 젬으로</button>
+            <button id="locked-to-tree" class="locked-btn" type="button">패시브 트리로</button>
+          </div>
+        </div>
+      </div>
 
       <!-- 탭 1: 스킬 및 젬 -->
       <div id="tab-panel-skills" class="panel-body">
@@ -105,6 +133,22 @@
             <div id="stats-grid" class="stats-grid"></div>
           </div>
         </section>
+      </div>
+
+      <!-- 탭 1(세대 1, 결정 308): 칸 행 + 오른쪽 상황 패널(상세 ↔ 선택 창 ↔ 가방 ↔ 미가공 젬). 세대 0은 위 화면을 그대로 쓴다. -->
+      <div id="tab-panel-skills2" class="sk2 hidden">
+        <section class="sk2-main">
+          <div class="sk2-spirit">
+            <div class="sk2-spirit-top">
+              <span class="sk2-spirit-label">정신력</span>
+              <div id="sk2-spirit-bar" class="sk2-spirit-bar" role="img" aria-label="정신력 예약"></div>
+              <span id="sk2-spirit-text" class="sk2-spirit-text">0 / 100</span>
+            </div>
+            <div id="sk2-spirit-note" class="sk2-spirit-note"></div>
+          </div>
+          <div id="sk2-rows" class="sk2-rows"></div>
+        </section>
+        <aside id="sk2-side" class="sk2-side"></aside>
       </div>
 
       <!-- 탭 2: 패시브 스킬 트리 (Canvas 2D + 타일 캐시 + HTML 오버레이) -->
@@ -356,6 +400,7 @@
           </div>
         </section>
       </div>
+    </div>
     </div>
   </div>
 

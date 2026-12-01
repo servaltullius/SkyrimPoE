@@ -12,7 +12,7 @@ set(POE_CONTENT_GENERATION "1" CACHE STRING "콘텐츠 세대 (0: PoE1, 1: PoE2)
 set_property(CACHE POE_CONTENT_GENERATION PROPERTY STRINGS "0" "1")
 unset(POE_ESP_FILE CACHE)
 set(POE_MAPS_PACK_DIR "G:/skyrim-build/SkyrimPoE-maps" CACHE PATH "지도 팩 ESP와 목록 파일 폴더")
-set(POE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ui" CACHE PATH "Prisma UI 화면 폴더")
+set(POE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ui" CACHE PATH "UI 화면 폴더(Magelight UI)")
 set(POE_OAR_PACKAGER "${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_oar.py" CACHE FILEPATH "사이클론 OAR 패키징 스크립트")
 set(POE_VFX_GENERATOR "${CMAKE_CURRENT_SOURCE_DIR}/../tools/vfx/build_vfx_nifs.py" CACHE FILEPATH "절차적 VFX NIF 생성기")
 set(POE_VFX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/vfx" CACHE PATH "절차적 VFX NIF 폴더")
@@ -155,8 +155,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/DeathListener.cpp
-        src/runtime/SimpleImeBridge.cpp
         src/runtime/UiBridge.cpp
+        src/runtime/UiHost.cpp
         src/runtime/TrueHudBridge.cpp
         src/runtime/AutoTest.cpp
 )
@@ -232,7 +232,7 @@ set_tests_properties(skyrimpoe_python_compiler PROPERTIES
     ENVIRONMENT "POE_PLUGIN_TEST_EXE=$<TARGET_FILE:skyrimpoe_tests>"
 )
 
-# 4. 모드 폴더 모양 패키징 (DLL + INI + ESP + 데이터/언어 팩 + Prisma UI + 사이클론 OAR)
+# 4. 모드 폴더 모양 패키징 (DLL + INI + ESP + 데이터/언어 팩 + Magelight UI 화면 + 사이클론 OAR)
 # 결정 169, R4: package_mod 실행 시점에 ESP·목록이 한 쌍인지 확인한다.
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/VerifyMapsPack.cmake" CONTENT [=[
 # esp·manifest: 검사할 ESP와 목록 파일 경로(원본 팩 폴더와 패키지 양쪽에 쓴다)
@@ -293,7 +293,7 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE/packs"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE/maps"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE/lang"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:SkyrimPoE>"
         "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE.dll"
@@ -322,22 +322,30 @@ add_custom_target(package_mod
         "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE/lang/en-US.json"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/index.html"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/index.html"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/index.html"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/style.css"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/style.css"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/style.css"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/app.js"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/app.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/app.js"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/tree.js"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/tree.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/tree.js"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/gear.js"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/gear.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/gear.js"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/maps.js"
-        "${POE_PACKAGE_DIR}/PrismaUI/views/SkyrimPoE/maps.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/maps.js"
+    # 창틀 장식 그림(결정 310, tools/ui-art/make_frame_art.py로 만듦)
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/img/grain.png"
+        "${POE_UI_DIR}/img/corner.png"
+        "${POE_UI_DIR}/img/rule.png"
+        "${POE_UI_DIR}/img/lock.png"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img"
     COMMAND "${Python3_EXECUTABLE}" "${POE_OAR_PACKAGER}" --package-dir "${POE_PACKAGE_DIR}"
     COMMAND "${Python3_EXECUTABLE}" -I "${POE_VFX_GENERATOR}" --out-dir "${POE_VFX_DIR}" --check
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"

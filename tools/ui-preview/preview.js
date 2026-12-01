@@ -2,8 +2,10 @@
   "use strict";
 
   document.addEventListener("DOMContentLoaded", () => {
-    const rules = window.poeTreeModule.rules;
     const options = new URLSearchParams(location.search);
+    // ?panel=skills는 skills-preview.js가 맡는다.
+    if (options.get("panel") === "skills") return;
+    const rules = window.poeTreeModule.rules;
     const jewel = {
       isJewel: true, baseFormId: 1, uniqueId: 1, jewelColor: "crimson", rarity: "magic",
       title: "진홍색 주얼", card: { title: "진홍색 주얼", rarityBadge: "[마법]", affixLines: [{ textKo: "힘 +5" }] },

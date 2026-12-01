@@ -265,11 +265,8 @@ namespace SkyrimPoE::Core
                 } else if (key == "FreePassiveRefund") {
                     if (!ParseBool(val, c.freePassiveRefund)) warnInvalid();
                 } else if (key == "SimpleImeMode") {
-                    if (val == "auto" || val == "on" || val == "off") {
-                        c.simpleImeMode = std::string(val);
-                    } else {
-                        warnInvalid();
-                    }
+                    // 결정 311: 한글 입력은 Magelight UI가 맡아 자체 SimpleIME 다리를 없앴다. 예전 INI의 키는 경고만 남긴다.
+                    result.warnings.emplace_back("Ignored [PassiveTree] SimpleImeMode; Magelight UI handles text input now.");
                 } else if (key == "BonusPassivePoints") {
                     if (ParseInt(val, i) && i >= 0 && i <= 200) c.bonusPassivePoints = i; else warnInvalid();
                 } else if (key == "BonusAscendancyPoints") {

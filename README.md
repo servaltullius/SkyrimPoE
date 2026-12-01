@@ -42,7 +42,7 @@ A work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot 
 | `docs/carbon-원본/` | 이전 도구(Gemini Carbon)가 쓴 설계서 원문. 참고용이며 알려진 오류를 그대로 담고 있음 |
 | `docs/검토/` | 설계서에 대한 교차 검토 기록 |
 | `plugin/` | 본 모드의 SKSE 플러그인(C++), 단위 시험, 빌드 스크립트 |
-| `ui/` | 게임 안 화면(Prisma UI) |
+| `ui/` | 게임 안 화면(Magelight UI) |
 | `esp/` | 모드 플러그인(ESP)과 폼 ID 장부. `esp/gen0/`은 세대 0 회귀 패키지용으로 얼려 둔 판 |
 | `data/packs/` | 콘텐츠 팩 원천(`gen0/`, `gen1/`, 공용 `rules.json`) |
 | `tools/` | 팩 생성·검사, 패키징, 게임 안 자동 시험(`autotest.ps1`) 도구 |
@@ -67,6 +67,8 @@ A work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot 
 소스 코드는 [GPL-3.0](LICENSE)입니다.
 
 프로토타입 2는 엔진의 근접 타격 함수의 주소와 인자를 [Precision](https://github.com/ersh1/Precision)(ersh1, GPL-3.0)의 소스에서 확인해 씁니다. 빌드에는 [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG)(alandtse, GPL-3.0-or-later와 모딩 예외)가 필요합니다. 프로토타입 1·3·4는 v9.0.2로 빌드했고 그 판은 이 저장소에 포함하지 않았습니다. 프로토타입 2·5(2026-11-19부터)와 6 이후는 아래의 v16.4.0으로 빌드합니다. 본 모드는 v16.4.0으로 빌드하기로 했고, 그 판을 `external/CommonLibSSE-NG`에 서브모듈로 두었습니다(`git submodule update --init external/CommonLibSSE-NG`로 받습니다).
+
+본 모드 DLL은 [Magelight UI](https://github.com/Severause/MagelightUI)의 API 헤더(MIT, `plugin/src/runtime/magelight/`의 LICENSE)를 포함합니다. Magelight UI 자체(Ultralight 런타임 포함)는 함께 배포하지 않으며, 사용자가 따로 설치하는 선행 모드입니다.
 
 ## 알림
 

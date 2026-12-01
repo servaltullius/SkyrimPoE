@@ -16,7 +16,7 @@ namespace SkyrimPoE::Core
         std::string textKo;
     };
 
-    // 결정 160: UI 비종속 아이템 설명 블록(Prisma UI 즉시 사용 + 추후 Grid Inventory / SkyUI 재사용)
+    // 결정 160: UI 비종속 아이템 설명 블록(자체 패널 UI 즉시 사용 + 추후 Grid Inventory / SkyUI 재사용)
     struct FormattedItemCard
     {
         std::string title;

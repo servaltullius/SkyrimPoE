@@ -16,7 +16,14 @@
   const skillsSpiritBadge = document.getElementById("skills-spirit-badge");
 
   const panelBackdrop = document.getElementById("panel-backdrop");
-  const panelHeaderMeta = document.getElementById("panel-header-meta");
+  const pmClass = document.getElementById("pm-class");
+  const pmLevel = document.getElementById("pm-level");
+  const pmXp = document.getElementById("pm-xp");
+  const pmXpFill = document.getElementById("pm-xp-fill");
+  const pmPoints = document.getElementById("pm-points");
+  const tabPanelLocked = document.getElementById("tab-panel-locked");
+  const lockedTitle = document.getElementById("locked-title");
+  const lockedText = document.getElementById("locked-text");
   const panelBuildWarning = document.getElementById("panel-build-warning");
   const panelToast = document.getElementById("panel-toast");
   const tabBtnSkills = document.getElementById("tab-btn-skills");
@@ -35,6 +42,15 @@
   const uncutList = document.getElementById("uncut-list");
   const uncutDetail = document.getElementById("uncut-detail");
   const btnClose = document.getElementById("btn-close");
+  // 결정 308: 세대 1 스킬 탭
+  const tabPanelSkills2 = document.getElementById("tab-panel-skills2");
+  const sk2Rows = document.getElementById("sk2-rows");
+  const sk2SideEl = document.getElementById("sk2-side");
+  const sk2SpiritBar = document.getElementById("sk2-spirit-bar");
+  const sk2SpiritText = document.getElementById("sk2-spirit-text");
+  const sk2SpiritNote = document.getElementById("sk2-spirit-note");
+  const hudRoot = document.getElementById("hud-root");
+  const panelShell = document.querySelector(".panel-shell");
 
   const UI_PROTOCOL_VERSION = 3;
 
@@ -65,14 +81,17 @@
     const hud = document.getElementById("hud-root");
     const enemyEs = document.getElementById("enemy-es-root");
     const shell = document.querySelector(".panel-shell");
+    // 모서리 장식이 창 밖에 걸쳐 있으므로 배율은 장식까지 감싼 틀에 준다(결정 310). 크기는 창에 준다.
+    const frame = document.querySelector(".panel-frame") || shell;
     if (s === 1) {
-      for (const node of [hud, enemyEs, shell]) {
+      for (const node of [hud, enemyEs, frame]) {
         if (!node) continue;
         node.style.transform = "";
         node.style.transformOrigin = "";
       }
       if (hud) { hud.style.left = ""; hud.style.bottom = ""; }
-      if (shell) { shell.style.width = ""; shell.style.height = ""; shell.style.flexShrink = ""; }
+      if (shell) { shell.style.width = ""; shell.style.height = ""; }
+      if (frame) frame.style.flexShrink = "";
     } else {
       if (hud) {
         hud.style.transformOrigin = "left bottom";
@@ -84,13 +103,15 @@
         enemyEs.style.transformOrigin = "top center";
         enemyEs.style.transform = `translateX(-50%) scale(${s})`;
       }
+      if (frame) {
+        frame.style.transformOrigin = "center center";
+        frame.style.transform = `scale(${s})`;
+        // 배율이 1보다 작으면 레이아웃 폭이 화면보다 넓을 수 있다. flex가 먼저 줄이면 transform 뒤 크기가 의도보다 작아진다.
+        frame.style.flexShrink = "0";
+      }
       if (shell) {
-        shell.style.transformOrigin = "center center";
-        shell.style.transform = `scale(${s})`;
         shell.style.width = `min(1460px, ${(96 / s).toFixed(3)}vw)`;
         shell.style.height = `min(880px, ${(93 / s).toFixed(3)}vh)`;
-        // 배율이 1보다 작으면 레이아웃 폭이 화면보다 넓을 수 있다. flex가 먼저 줄이면 transform 뒤 크기가 의도보다 작아진다.
-        shell.style.flexShrink = "0";
       }
     }
     if (enemyEs) enemyEs.style.top = esTop === BASE_ENEMY_ES_TOP ? "" : `${esTop}px`;
@@ -118,9 +139,18 @@
   // 검수 M4: app.js와 tree.js가 단일 공용 reqId 카운터를 공유해 탭 간 요청 번호 충돌을 방지한다.
   let sharedReqId = 1;
   window.poeNextReqId = () => sharedReqId++;
+  // 결정 311: 게임에서는 Magelight의 window.magelight.send로 DLL에 보낸다. 미리보기는 가짜 window.poeCommand를 둔다.
+  function hostBridgeAvailable() {
+    return Boolean(window.magelight && typeof window.magelight.send === "function") ||
+      typeof window.poeCommand === "function";
+  }
+
   window.poeSendCommand = (payload) => {
-    if (typeof window.poeCommand === "function") {
-      window.poeCommand(JSON.stringify({ ...payload, buildId: uiBuildId, uiProtocol: UI_PROTOCOL_VERSION }));
+    const text = JSON.stringify({ ...payload, buildId: uiBuildId, uiProtocol: UI_PROTOCOL_VERSION });
+    if (window.magelight && typeof window.magelight.send === "function") {
+      window.magelight.send("poeCommand", text);
+    } else if (typeof window.poeCommand === "function") {
+      window.poeCommand(text);
     }
   };
 
@@ -131,36 +161,101 @@
   let selectedTarget = null; // { mode: "equip"|"socket", slot: number, spellIdx: number, label: string }
   let pickerSource = "gems"; // "gems" | "nativeSpells"
   let nativeSpellFilter = "all"; // "all" | "projectile" | "area"
+  // 결정 308: 세대 1 스킬 탭 상태. 오른쪽 열은 detail(선택 칸 상세) · picker(그 자리 후보) · bag(가방) · uncut(미가공 젬).
+  let skillsGen1 = false;
+  let sk2Selected = null;
+  let sk2Mode = "detail";
+  let sk2Picker = null; // { kind: "equip"|"socket", slot, meta, label, source }
+  let sk2Hover = null; // 정신력 미리보기 { slot, cost }
+  let sk2SlotError = null; // { slot, message }
+  let lastCommandSlot = null;
+  let toastTimer = 0;
+  let lastLockSignature = "";
 
   function sendCommand(payload) {
     window.poeSendCommand(payload);
   }
 
+  // 결정 308 U6: 아직 열리지 않은 탭은 잠금 표시를 달고, 누르거나 단축키로 오면 안내 한 장을 보인다.
+  // 지도 장치는 안전 제거 정리가 그 탭에 있으므로 설정 메뉴로 옮길 때(U7)까지 잠그지 않는다.
+  const LOCKED_TABS = {
+    gear: {
+      isLocked: (data) => Boolean(data && data.contentFeatures && data.contentFeatures.crafting === false),
+      title: "장비·제작은 아직 열리지 않았습니다",
+      text: "아이템 드롭과 제작은 다음 업데이트에서 열립니다. 지금은 스킬 젬과 패시브 트리로 빌드를 만들 수 있습니다.",
+    },
+  };
+
+  // 마지막으로 받은 잠금 판단 자료. 패널을 닫으면 lastPanelData를 비우므로, 다시 열 때 첫 갱신 전에도 잠금이 풀려 보이지
+  // 않게 따로 둔다(게임 세션 동안 contentFeatures는 바뀌지 않음).
+  let lastLockSource = null;
+
+  function isTabLocked(tab) {
+    const entry = LOCKED_TABS[tab];
+    return Boolean(entry && entry.isLocked(lastPanelData || lastLockSource));
+  }
+
+  function renderHeaderMeta(data) {
+    const xp = Math.max(0, Number(data.exileXp ?? 0));
+    const reqXp = Math.max(0, Number(data.exileReqXp ?? 0));
+    const points = Math.max(0, Number(data.unallocatedPoints ?? 0));
+    pmClass.textContent = data.className || "미선택";
+    pmLevel.textContent = `Lv.${data.exileLevel ?? 1}`;
+    // 게임은 필요 경험치를 늘 1 이상 보낸다. 0이면 아직 자료가 없는 것으로 보고 비워 둔다.
+    pmXp.textContent = reqXp > 0 ? `${xp} / ${reqXp}` : "-";
+    pmXpFill.style.width = `${reqXp > 0 ? Math.min(100, (xp / reqXp) * 100) : 0}%`;
+    pmPoints.textContent = `미배분 ${points}`;
+    pmPoints.classList.toggle("has-points", points > 0);
+  }
+
   function applyActiveTab(tab) {
+    const previousTab = activeTab;
     activeTab = tab === "tree" ? "tree" : (tab === "gear" ? "gear" : (tab === "maps" ? "maps" : "skills"));
     const isSkills = activeTab === "skills";
     const isTree = activeTab === "tree";
     const isGear = activeTab === "gear";
     const isMaps = activeTab === "maps";
     const visible = !panelBackdrop.classList.contains("hidden");
+    // 결정 308: 한 탭에서 난 조작 오류는 그 탭의 것이므로 탭을 옮기면 지운다.
+    if (previousTab !== activeTab) {
+      hideToast();
+      sk2SlotError = null;
+    }
 
     tabBtnSkills.classList.toggle("active", isSkills);
     tabBtnTree.classList.toggle("active", isTree);
     if (tabBtnGear) tabBtnGear.classList.toggle("active", isGear);
     if (tabBtnMaps) tabBtnMaps.classList.toggle("active", isMaps);
-    tabPanelSkills.classList.toggle("hidden", !isSkills);
+    for (const [name, btn] of [["gear", tabBtnGear], ["maps", tabBtnMaps]]) {
+      if (!btn) continue;
+      const locked = isTabLocked(name);
+      btn.classList.toggle("is-locked", locked);
+      btn.title = locked ? "아직 열리지 않음" : "";
+    }
+    const lockedEntry = isTabLocked(activeTab) ? LOCKED_TABS[activeTab] : null;
+    if (tabPanelLocked) {
+      tabPanelLocked.classList.toggle("hidden", !lockedEntry);
+      if (lockedEntry) {
+        lockedTitle.textContent = lockedEntry.title;
+        lockedText.textContent = lockedEntry.text;
+      }
+    }
+    tabPanelSkills.classList.toggle("hidden", !isSkills || skillsGen1);
+    if (tabPanelSkills2) tabPanelSkills2.classList.toggle("hidden", !isSkills || !skillsGen1);
+    // 떠 있는 알림 배치는 세대 1 스킬 탭에만 쓴다(다른 탭은 기존처럼 머리줄 아래 띠).
+    if (panelShell) panelShell.classList.toggle("is-sk2", isSkills && skillsGen1);
     tabPanelTree.classList.toggle("hidden", !isTree);
-    if (tabPanelGear) tabPanelGear.classList.toggle("hidden", !isGear);
-    if (tabPanelMaps) tabPanelMaps.classList.toggle("hidden", !isMaps);
+    if (tabPanelGear) tabPanelGear.classList.toggle("hidden", !isGear || Boolean(lockedEntry));
+    if (tabPanelMaps) tabPanelMaps.classList.toggle("hidden", !isMaps || Boolean(lockedEntry));
 
     if (window.poeTreeModule && typeof window.poeTreeModule.setActive === "function") {
       window.poeTreeModule.setActive(isTree && visible);
     }
     if (window.poeGearModule && typeof window.poeGearModule.setActive === "function") {
-      window.poeGearModule.setActive(isGear && visible);
+      window.poeGearModule.setActive(isGear && visible && !lockedEntry);
     }
     if (window.poeMapsModule && typeof window.poeMapsModule.setActive === "function") {
-      window.poeMapsModule.setActive(isMaps && visible);
+      window.poeMapsModule.setActive(isMaps && visible && !lockedEntry);
     }
   }
 
@@ -191,6 +286,11 @@
       sendCommand({ op: "switchTab", tab: "maps" });
     };
   }
+
+  const lockedToSkills = document.getElementById("locked-to-skills");
+  const lockedToTree = document.getElementById("locked-to-tree");
+  if (lockedToSkills) lockedToSkills.onclick = () => tabBtnSkills.click();
+  if (lockedToTree) lockedToTree.onclick = () => tabBtnTree.click();
 
   function kindBadge(kind) {
     switch (kind) {
@@ -1114,8 +1214,828 @@
     renderUncutDetail(stacks.find(s => s.contentId === selectedUncutId));
   }
 
-  function renderStats(data) {
-    statsGrid.textContent = "";
+  // ---- 결정 308: 세대 1 스킬 탭 ----
+  // 왼쪽은 칸 행(문양·이름·원형 보조 소켓·핵심 수치·켜기 스위치), 오른쪽은 상황에 따라 바뀌는 한 열이다.
+  // 빈 칸·빈 소켓을 누르면 오른쪽이 그 자리에 넣을 수 있는 후보만 앞에 둔 선택 창이 된다(상시 인벤토리 목록 없음).
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const GLYPH_PATHS = {
+    spell: ["M12 2.5 20 7.2v9.6L12 21.5 4 16.8V7.2Z", "M12 2.5v19M4 7.2l8 4.8 8-4.8"],
+    attack: ["M12 2.2 21.5 12 12 21.8 2.5 12Z", "M2.5 12h19M12 2.2v19.6"],
+    buff: ["M12 2.8 20 8.6 17 19.5H7L4 8.6Z", "M12 2.8V19.5M4 8.6l8 3.4 8-3.4"],
+    meta: ["M8.2 2.8h7.6l5.4 5.4v7.6l-5.4 5.4H8.2l-5.4-5.4V8.2Z", "M9.6 7h4.8l3.4 3.4v3.2L14.4 17H9.6l-3.4-3.4v-3.2Z"],
+    support: ["M12 4.2a7.8 7.8 0 1 0 0 15.6 7.8 7.8 0 1 0 0-15.6Z", "M12 8.4v7.2M8.4 12h7.2"],
+    native: ["M12 2.2 18.2 12 12 21.8 5.8 12Z", "M5.8 12h12.4M12 2.2v19.6"]
+  };
+
+  function gemTone(kind) {
+    if (kind === "spell") return "spell";
+    if (isAttackKind(kind)) return "attack";
+    if (kind === "aura" || kind === "herald" || kind === "guard") return "buff";
+    if (kind === "trigger") return "meta";
+    if (kind === "support") return "support";
+    if (kind === "nativeSpell") return "native";
+    return "spell";
+  }
+
+  function gemKindLabel(kind) {
+    switch (gemTone(kind)) {
+      case "attack": return "공격";
+      case "buff": return kind === "herald" ? "전령" : (kind === "guard" ? "가드" : "버프");
+      case "meta": return "메타";
+      case "support": return "보조";
+      case "native": return "원본 주문";
+      default: return "주문";
+    }
+  }
+
+  function glyph(tone, extraCls) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", `sk2-glyph tone-${tone}${extraCls ? ` ${extraCls}` : ""}`);
+    svg.setAttribute("aria-hidden", "true");
+    const [outline, facet] = GLYPH_PATHS[tone] || GLYPH_PATHS.spell;
+    const body = document.createElementNS(SVG_NS, "path");
+    body.setAttribute("d", outline);
+    body.setAttribute("class", "glyph-body");
+    const cut = document.createElementNS(SVG_NS, "path");
+    cut.setAttribute("d", facet);
+    cut.setAttribute("class", "glyph-cut");
+    svg.appendChild(body);
+    svg.appendChild(cut);
+    return svg;
+  }
+
+  function numText(label, value, unit) {
+    const span = el("span", "sk2-metric");
+    span.appendChild(el("span", "sk2-metric-k", label));
+    span.appendChild(el("span", "sk2-metric-v", `${value}${unit || ""}`));
+    return span;
+  }
+
+  function slotSpiritCost(slot) {
+    return (slot && slot.computed && slot.computed.spiritCost) ? Number(slot.computed.spiritCost) : 0;
+  }
+
+  function slotReservable(slot) {
+    if (!slot || !slot.gem) return false;
+    return slot.reservable === undefined
+      ? (slot.gem.kind === "aura" || slot.gem.kind === "herald")
+      : Boolean(slot.reservable);
+  }
+
+  function isMetaSlot(slot) {
+    return Boolean(slot && slot.gem && slot.gem.kind === "trigger");
+  }
+
+  function sendSlotCommand(payload) {
+    lastCommandSlot = Number.isInteger(payload.slot) ? payload.slot : null;
+    sk2SlotError = null;
+    sendCommand(payload);
+  }
+
+  // ---- 정신력 막대: 켜진 칸의 예약을 쌓아 보이고, 꺼진 젬의 스위치에 올리면 켰을 때를 미리 보인다 ----
+  function renderSk2Spirit(data) {
+    sk2SpiritBar.textContent = "";
+    sk2SpiritNote.textContent = "";
+    sk2SpiritNote.className = "sk2-spirit-note";
+    const stats = data.stats || {};
+    const max = Math.max(1, Number(stats.spiritMax ?? 100));
+    const reserved = Number(stats.spiritReserved ?? 0);
+    const parts = [];
+    for (const slot of data.slots || []) {
+      if (slot.occupied && slotReservable(slot) && slot.auraActive) {
+        parts.push({ slot, cost: slotSpiritCost(slot) });
+      }
+    }
+    // 요구치 미달로 꺼진 칸은 정신력 문제가 아니므로 빼고, 정신력이 모자라 적용되지 않은 칸만 모은다.
+    const blocked = (data.slots || []).filter(s => s.occupied && slotReservable(s) && s.auraRequested && !s.auraActive &&
+      !(data.enforceGemRequirements !== false && s.computed && s.computed.requirementMet === false));
+    for (const p of parts) {
+      const seg = el("div", `sk2-spirit-seg tone-${gemTone(p.slot.gem.kind)}`);
+      seg.style.width = `${Math.min(100, (p.cost / max) * 100)}%`;
+      seg.title = `칸 ${p.slot.slotIndex + 1} ${p.slot.gem.name} ${p.cost}`;
+      sk2SpiritBar.appendChild(seg);
+    }
+    let shown = reserved;
+    if (sk2Hover) {
+      const remain = Math.max(0, max - reserved);
+      const after = reserved + sk2Hover.cost;
+      const fits = after <= max;
+      const seg = el("div", `sk2-spirit-seg sk2-spirit-preview${fits ? "" : " is-over"}`);
+      seg.style.width = `${Math.min(remain, sk2Hover.cost) / max * 100}%`;
+      sk2SpiritBar.appendChild(seg);
+      shown = after;
+      sk2SpiritNote.textContent = fits
+        ? `켜면 ${after} / ${max} · 남음 ${max - after}`
+        : `켜면 ${after} / ${max} · ${after - max} 부족`;
+      sk2SpiritNote.classList.add(fits ? "is-preview" : "is-over");
+    } else if (blocked.length > 0) {
+      // 켜 두었지만 정신력이 모자라 적용되지 않은 칸을 막대 아래에도 알린다(U5).
+      sk2SpiritNote.textContent = blocked.map(s =>
+        `${s.gem.name} 켜려면 ${slotSpiritCost(s)} 필요 · 남음 ${Math.max(0, max - reserved)}`).join(" · ");
+      sk2SpiritNote.classList.add("is-over");
+    } else if (parts.length > 0) {
+      sk2SpiritNote.textContent = parts.map(p => `${p.slot.gem.name} ${p.cost}`).join(" · ");
+    } else {
+      sk2SpiritNote.textContent = "켜 둔 버프·메타 젬이 없습니다.";
+    }
+    sk2SpiritText.textContent = `${shown} / ${max}`;
+    sk2SpiritText.classList.toggle("is-over", shown > max);
+  }
+
+  // ---- 왼쪽: 칸 행 ----
+  function sk2Switch(slot, data) {
+    const isOn = Boolean(slot.auraActive);
+    const isRequested = Boolean(slot.auraRequested);
+    const cost = slotSpiritCost(slot);
+    let state = "off";
+    let label = "꺼짐";
+    let title = `켜면 정신력 ${cost}을 예약합니다.`;
+    if (isOn) {
+      state = "on";
+      label = "켜짐";
+      title = `정신력 ${cost}을 예약하고 있습니다. 누르면 끕니다.`;
+    } else if (isRequested) {
+      state = "blocked";
+      const reqUnmet = data.enforceGemRequirements !== false &&
+        Boolean(slot.computed && slot.computed.requirementMet === false);
+      label = reqUnmet ? "요구치 미달" : "정신력 부족";
+      title = "켜 두었지만 적용되지 않았습니다. 누르면 켜기를 취소합니다.";
+    }
+    const btn = el("button", `sk2-switch is-${state}`);
+    btn.type = "button";
+    btn.title = title;
+    btn.setAttribute("role", "switch");
+    btn.setAttribute("aria-checked", isOn ? "true" : "false");
+    btn.appendChild(el("span", "sk2-switch-dot"));
+    btn.appendChild(el("span", "sk2-switch-label", label));
+    btn.appendChild(el("span", "sk2-switch-cost", String(cost)));
+    btn.onmouseenter = () => {
+      if (!isOn && !isRequested) {
+        sk2Hover = { slot: slot.slotIndex, cost };
+        renderSk2Spirit(data);
+      }
+    };
+    btn.onmouseleave = () => {
+      if (sk2Hover) {
+        sk2Hover = null;
+        renderSk2Spirit(data);
+      }
+    };
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      sk2Hover = null;
+      sendSlotCommand({ op: "toggleAura", reqId: window.poeNextReqId(), slot: slot.slotIndex });
+    };
+    return btn;
+  }
+
+  function sk2SocketButtons(slot, data) {
+    const gem = slot.gem;
+    const box = el("div", "sk2-sockets");
+    const children = gem.socketedGems || [];
+    const meta = isMetaSlot(slot);
+    for (let i = 0; i < gem.socketCount; ++i) {
+      const child = children[i];
+      const b = el("button", "sk2-socket");
+      b.type = "button";
+      if (child) {
+        b.classList.add("is-filled", `tone-${gemTone(child.kind)}`);
+        b.title = child.kind === "nativeSpell" ? `${child.name} (원본 주문)` : `${child.name} Lv.${child.level}`;
+        const runtimeView = meta ? findMetaChildView(slot, child, i) : null;
+        if (child.hasTarget === false || child.reason || (runtimeView && !runtimeView.valid)) b.classList.add("is-inert");
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          selectSk2Slot(slot.slotIndex, data);
+        };
+      } else {
+        b.classList.add("is-empty");
+        b.title = meta ? "빈 소켓: 원본 주문이나 보조 젬을 담습니다" : "빈 보조 소켓";
+        b.appendChild(el("span", "sk2-socket-plus", "+"));
+        if (sk2Mode === "picker" && sk2Picker && sk2Picker.kind === "socket" && sk2Picker.slot === slot.slotIndex) {
+          b.classList.add("is-target");
+        }
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          openSk2Picker({ kind: "socket", slot: slot.slotIndex, meta }, data);
+        };
+      }
+      box.appendChild(b);
+    }
+    return box;
+  }
+
+  function sk2Metrics(slot, data) {
+    const box = el("div", "sk2-metrics");
+    const gem = slot.gem;
+    if (gem.kind === "nativeSpell" && slot.nativeComputed) {
+      const nc = slot.nativeComputed;
+      box.appendChild(numText("피해", `×${nc.damageMult}`));
+      box.appendChild(numText("치명", nc.cannotCrit ? "불가" : `${nc.critPct}%`));
+      return box;
+    }
+    const c = slot.computed;
+    if (!c) return box;
+    if (slotReservable(slot) || isMetaSlot(slot)) {
+      return box;
+    }
+    box.appendChild(numText("피해", c.avgDamage));
+    box.appendChild(numText("치명", c.critPct, "%"));
+    const cost = (c.lifeCost > 0 || data.stats?.bloodMagic) ? `생명 ${c.lifeCost}` : `${c.manaCost}`;
+    box.appendChild(numText((c.lifeCost > 0 || data.stats?.bloodMagic) ? "비용" : "마나", cost));
+    return box;
+  }
+
+  // 행 안의 실행 상태(짧게). 자세한 설명은 오른쪽 상세의 fillSlotRuntime이 맡는다.
+  function fillSk2RowRuntime(node, slot) {
+    node.textContent = "";
+    node.className = "sk2-row-runtime";
+    const m = slot.meta;
+    const b = slot.buff;
+    if (m) {
+      if (m.pending) {
+        node.appendChild(el("span", "sk2-rt-text is-pending", "에너지 계산 중…"));
+        return;
+      }
+      if (!m.valuesLoaded) {
+        node.appendChild(el("span", "sk2-rt-text is-error", "수치를 읽지 못해 발동하지 않음"));
+        return;
+      }
+      const energy = Number(m.energy) || 0;
+      const maxEnergy = Number(m.maxEnergy) || 0;
+      const bar = el("div", "sk2-rt-bar tone-meta");
+      const fill = el("div", "sk2-rt-fill");
+      fill.style.width = `${maxEnergy > 0 ? Math.min(100, (energy / maxEnergy) * 100) : 0}%`;
+      bar.appendChild(fill);
+      node.appendChild(bar);
+      node.appendChild(el("span", "sk2-rt-text", `에너지 ${energy} / ${maxEnergy}`));
+      node.appendChild(el("span", "sk2-rt-sub", `발동 ${m.triggers ?? 0}`));
+      const natives = (slot.gem.socketedGems || []).filter(ch => ch.kind === "nativeSpell");
+      if (natives.length === 0) {
+        node.appendChild(el("span", "sk2-rt-sub is-warn", "담긴 주문 없음"));
+      }
+      return;
+    }
+    if (!b || !b.active) {
+      node.classList.add("hidden");
+      return;
+    }
+    if (b.pending) {
+      node.appendChild(el("span", "sk2-rt-text is-pending", "상태 확인 중…"));
+      return;
+    }
+    const addBar = (value, max, tone) => {
+      const bar = el("div", `sk2-rt-bar tone-${tone}`);
+      const fill = el("div", "sk2-rt-fill");
+      fill.style.width = `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%`;
+      bar.appendChild(fill);
+      node.appendChild(bar);
+    };
+    switch (b.kind) {
+      case "ironWard":
+        addBar(Number(b.stored) || 0, Number(b.maxStored) || 0, "ward");
+        node.appendChild(el("span", "sk2-rt-text", `저장 ${b.stored ?? 0} / ${b.maxStored ?? 0}`));
+        node.appendChild(el("span", "sk2-rt-sub", "포효 키로 방출"));
+        break;
+      case "arcticArmour":
+        addBar(Number(b.stages) || 0, Number(b.maxStages) || 0, "frost");
+        node.appendChild(el("span", "sk2-rt-text", `단계 ${b.stages ?? 0} / ${b.maxStages ?? 0}`));
+        node.appendChild(el("span", "sk2-rt-sub", `폭발 ${b.bursts ?? 0}`));
+        break;
+      case "timeOfNeed":
+        node.appendChild(el("span", "sk2-rt-text", `다음 회복 ${b.nextRecoverySec ?? 0}초`));
+        node.appendChild(el("span", "sk2-rt-sub", `회복 ${b.recoveries ?? 0}`));
+        break;
+      default:
+        node.appendChild(el("span", "sk2-rt-text is-error", "수치를 읽지 못해 효과 없음"));
+        break;
+    }
+  }
+
+  function sk2Row(slot, data) {
+    const row = el("div", "sk2-row");
+    row.dataset.slot = String(slot.slotIndex);
+    row.appendChild(el("span", "sk2-slot-num", String(slot.slotIndex + 1)));
+
+    if (!slot.occupied || !slot.gem) {
+      row.classList.add("is-empty");
+      const btn = el("button", "sk2-empty-btn", "+ 스킬 넣기");
+      btn.type = "button";
+      if (sk2Mode === "picker" && sk2Picker && sk2Picker.kind === "equip" && sk2Picker.slot === slot.slotIndex) {
+        row.classList.add("is-target");
+      }
+      btn.onclick = () => openSk2Picker({ kind: "equip", slot: slot.slotIndex, meta: false }, data);
+      row.appendChild(btn);
+      if (sk2SlotError && sk2SlotError.slot === slot.slotIndex) {
+        row.appendChild(el("div", "sk2-row-error is-empty-slot", sk2SlotError.message));
+      }
+      return row;
+    }
+
+    const gem = slot.gem;
+    const tone = gemTone(gem.kind);
+    if (sk2Selected === slot.slotIndex) row.classList.add("is-selected");
+    if (slotReservable(slot) && slot.auraActive) row.classList.add("is-on");
+    row.classList.add(`tone-${tone}`);
+
+    const head = el("div", "sk2-row-head");
+    head.appendChild(glyph(tone));
+    const names = el("div", "sk2-names");
+    const nameLine = el("div", "sk2-name");
+    nameLine.appendChild(el("span", "sk2-name-text", gem.name));
+    if (gem.kind !== "nativeSpell") nameLine.appendChild(el("span", "sk2-level", `Lv.${gem.level}`));
+    names.appendChild(nameLine);
+    const sub = el("div", "sk2-sub", gemKindLabel(gem.kind));
+    if (slot.powerSlot) sub.appendChild(el("span", "sk2-sub-tag", "파워 · 포효 키"));
+    if (gem.reason) sub.appendChild(el("span", "sk2-sub-warn", gem.reason));
+    if (slot.computed && slot.computed.requirementMet === false) {
+      sub.appendChild(el("span", "sk2-sub-warn", data.enforceGemRequirements === false ? "요구치 미달" : "요구치 미달 · 쓸 수 없음"));
+    }
+    names.appendChild(sub);
+    head.appendChild(names);
+    head.appendChild(sk2SocketButtons(slot, data));
+    head.appendChild(sk2Metrics(slot, data));
+
+    const tail = el("div", "sk2-row-tail");
+    if (slotReservable(slot)) tail.appendChild(sk2Switch(slot, data));
+    const btnOut = el("button", "sk2-icon-btn", "×");
+    btnOut.type = "button";
+    btnOut.title = "이 칸에서 빼기";
+    btnOut.setAttribute("aria-label", `칸 ${slot.slotIndex + 1} 비우기`);
+    btnOut.onclick = (ev) => {
+      ev.stopPropagation();
+      if (sk2Selected === slot.slotIndex) sk2Selected = null;
+      sendSlotCommand({ op: "unequip", reqId: window.poeNextReqId(), slot: slot.slotIndex });
+    };
+    tail.appendChild(btnOut);
+    head.appendChild(tail);
+    row.appendChild(head);
+
+    if (slot.meta || slot.buff) {
+      const rt = el("div", "sk2-row-runtime");
+      rt.dataset.sk2Runtime = String(slot.slotIndex);
+      fillSk2RowRuntime(rt, slot);
+      row.appendChild(rt);
+    }
+    if (sk2SlotError && sk2SlotError.slot === slot.slotIndex) {
+      row.appendChild(el("div", "sk2-row-error", sk2SlotError.message));
+    }
+    row.onclick = () => selectSk2Slot(slot.slotIndex, data);
+    return row;
+  }
+
+  function selectSk2Slot(slotIndex, data) {
+    sk2Selected = slotIndex;
+    sk2Mode = "detail";
+    sk2Picker = null;
+    renderSkills2(data);
+  }
+
+  // ---- 오른쪽: 선택 창 ----
+  function equipCandidates(data) {
+    return (data.inventory || []).filter(item => item.kind !== "support");
+  }
+
+  function supportCandidates(data) {
+    return (data.inventory || []).filter(item => item.kind === "support");
+  }
+
+  function pickerSources(picker, data) {
+    const gen1Native = data.nativeSpells || [];
+    if (picker.kind === "equip") {
+      return [
+        { key: "gems", label: "스킬 젬", count: equipCandidates(data).length },
+        { key: "nativeSpells", label: "원본 주문", count: gen1Native.length }
+      ];
+    }
+    if (picker.meta) {
+      return [
+        { key: "nativeSpells", label: "담을 주문", count: gen1Native.length },
+        { key: "gems", label: "보조 젬", count: supportCandidates(data).length }
+      ];
+    }
+    return [{ key: "gems", label: "보조 젬", count: supportCandidates(data).length }];
+  }
+
+  function openSk2Picker(picker, data) {
+    const slot = (data.slots || [])[picker.slot];
+    let label = `칸 ${picker.slot + 1}에 넣기`;
+    if (picker.kind === "socket" && slot && slot.gem) {
+      const used = (slot.gem.socketedGems || []).length;
+      label = `칸 ${picker.slot + 1} · ${slot.gem.name} — ${picker.meta ? "소켓" : "보조 소켓"} ${used + 1}`;
+    }
+    const sources = pickerSources(picker, data);
+    // 빈 칸은 가진 스킬 젬이 있으면 그것부터, 메타 소켓은 담을 주문부터(결정 299·308).
+    let source = sources[0].key;
+    if (picker.kind === "equip" && sources[0].count === 0 && sources[1].count > 0) source = "nativeSpells";
+    sk2Picker = { ...picker, label, source, scroll: 0 };
+    sk2Mode = "picker";
+    // 빈 칸에 넣을 때는 앞서 고른 행의 강조를 지워 대상 칸 하나만 눈에 띄게 한다.
+    sk2Selected = slot && slot.occupied ? picker.slot : null;
+    renderSkills2(data);
+  }
+
+  function closeSk2Picker(data) {
+    sk2Picker = null;
+    sk2Mode = "detail";
+    renderSkills2(data);
+  }
+
+  // 고른 뒤에는 창을 먼저 닫고 명령을 보낸다. 응답(패널 갱신)이 같은 호출 안에서 바로 와도
+  // 닫으면서 그리는 화면이 그 새 데이터를 옛 데이터로 덮지 않게 한다.
+  function pickAndClose(p, data, payload) {
+    closeSk2Picker(lastPanelData || data);
+    // 빈 칸에 넣을 때는 닫으며 그린 화면에서 아직 빈 칸이라 선택이 풀리므로, 그린 뒤에 다시 고른다.
+    // 넣기가 실패해 칸이 비어 있으면 다음 그리기(renderSkills2)가 선택을 푼다.
+    sk2Selected = p.slot;
+    sendSlotCommand(payload);
+  }
+
+  function pickerItemButton(opts) {
+    const btn = el("button", "sk2-pick");
+    btn.type = "button";
+    btn.appendChild(glyph(opts.tone, "sk2-pick-glyph"));
+    const body = el("div", "sk2-pick-body");
+    const top = el("div", "sk2-pick-top");
+    top.appendChild(el("span", "sk2-pick-name", opts.name));
+    if (opts.level) top.appendChild(el("span", "sk2-level", opts.level));
+    body.appendChild(top);
+    if (opts.tags && opts.tags.length > 0) {
+      body.appendChild(el("div", "sk2-pick-tags", opts.tags.join(" · ")));
+    }
+    if (!opts.ok) {
+      btn.classList.add("is-blocked");
+      btn.disabled = true;
+      body.appendChild(el("div", "sk2-pick-reason", opts.reason || "이 자리에 넣을 수 없습니다."));
+    }
+    btn.appendChild(body);
+    if (opts.right) btn.appendChild(el("span", "sk2-pick-right", opts.right));
+    if (opts.ok) btn.onclick = opts.onPick;
+    return btn;
+  }
+
+  function renderSk2Picker(data) {
+    const p = sk2Picker;
+    const side = sk2SideEl;
+    const head = el("div", "sk2-side-head");
+    head.appendChild(el("h2", "sk2-side-title", p.label));
+    const btnX = el("button", "sk2-icon-btn sk2-close", "×");
+    btnX.type = "button";
+    btnX.setAttribute("aria-label", "선택 창 닫기");
+    btnX.onclick = () => closeSk2Picker(data);
+    head.appendChild(btnX);
+    side.appendChild(head);
+
+    const sources = pickerSources(p, data);
+    if (sources.length > 1) {
+      const tabs = el("div", "sk2-tabs");
+      for (const s of sources) {
+        const t = el("button", `sk2-tab${p.source === s.key ? " is-active" : ""}`);
+        t.type = "button";
+        t.appendChild(el("span", "", s.label));
+        t.appendChild(el("span", "sk2-tab-count", String(s.count)));
+        t.onclick = () => {
+          p.source = s.key;
+          p.scroll = 0;
+          renderSkills2(data);
+        };
+        tabs.appendChild(t);
+      }
+      side.appendChild(tabs);
+    }
+    if (p.source === "nativeSpells") {
+      const chips = el("div", "sk2-chips");
+      for (const f of [{ key: "all", label: "전체" }, { key: "projectile", label: "투사체" }, { key: "area", label: "범위" }]) {
+        const c = el("button", `sk2-chip${nativeSpellFilter === f.key ? " is-active" : ""}`, f.label);
+        c.type = "button";
+        c.onclick = () => {
+          nativeSpellFilter = f.key;
+          p.scroll = 0;
+          renderSkills2(data);
+        };
+        chips.appendChild(c);
+      }
+      side.appendChild(chips);
+    }
+
+    const list = el("div", "sk2-pick-list");
+    const entries = [];
+    if (p.source === "nativeSpells") {
+      const spells = (data.nativeSpells || []).filter(sp => {
+        if (nativeSpellFilter === "projectile") return Boolean(sp.isProjectile);
+        if (nativeSpellFilter === "area") return Boolean(sp.isArea);
+        return true;
+      });
+      for (const sp of spells) {
+        let ok = true;
+        let reason = "";
+        const linked = [];
+        if (sp.boundSlot >= 0) linked.push(`칸 ${sp.boundSlot + 1}`);
+        if (Array.isArray(sp.metaSlots) && sp.metaSlots.length > 0) linked.push(`메타 ${sp.metaSlots.map(m => m + 1).join("·")}`);
+        if (p.kind === "socket" && p.meta) {
+          const check = (Array.isArray(sp.metaChecks) ? sp.metaChecks.find(c => c.slot === p.slot) : null)
+            || { ok: false, reason: "이 메타 칸의 판정을 받지 못했습니다. 패널을 다시 열어 주세요." };
+          ok = Boolean(check.ok);
+          reason = check.reason || "";
+        }
+        entries.push({
+          ok,
+          node: pickerItemButton({
+            tone: "native", name: sp.name, tags: (sp.tags || []).slice(0, 3), ok, reason,
+            right: linked.length > 0 ? `연결: ${linked.join(", ")}` : (sp.school || ""),
+            onPick: () => {
+              pickAndClose(p, data, p.kind === "socket"
+                ? { op: "bindNativeSpellInMeta", reqId: window.poeNextReqId(), slot: p.slot, bindingId: sp.bindingId }
+                : { op: "bindNativeSpell", reqId: window.poeNextReqId(), slot: p.slot, bindingId: sp.bindingId });
+            }
+          })
+        });
+      }
+    } else {
+      const items = p.kind === "equip" ? equipCandidates(data) : supportCandidates(data);
+      for (const item of items) {
+        let ok = !item.reason;
+        let reason = item.reason || "";
+        if (ok && p.kind === "socket" && p.meta && item.metaBlock) {
+          ok = false;
+          reason = item.metaBlock;
+        }
+        if (ok && p.kind === "socket" && Array.isArray(item.slotChecks)) {
+          const check = item.slotChecks.find(c => c.slot === p.slot);
+          if (check && !check.ok) {
+            ok = false;
+            reason = check.reason || "이 스킬과 호환되지 않습니다.";
+          }
+        }
+        const detail = item.tracked
+          ? (item.socketCount > 0 ? `소켓 ${item.socketedCount}/${item.socketCount}` : "보관")
+          : `×${item.count}`;
+        entries.push({
+          ok,
+          node: pickerItemButton({
+            tone: gemTone(item.kind), name: item.name,
+            level: item.tracked ? `Lv.${item.level}` : "",
+            tags: [gemKindLabel(item.kind)], ok, reason, right: detail,
+            onPick: () => {
+              pickAndClose(p, data, p.kind === "equip"
+                ? { op: "equip", reqId: window.poeNextReqId(), slot: p.slot, gemId: item.gemId,
+                    ownerFormId: item.ownerFormId || 0, uniqueId: item.uniqueId || 0 }
+                : { op: "socket", reqId: window.poeNextReqId(), slot: p.slot, spellIdx: -1, gemId: item.gemId,
+                    ownerFormId: item.ownerFormId || 0, uniqueId: item.uniqueId || 0 });
+            }
+          })
+        });
+      }
+    }
+    const usable = entries.filter(e => e.ok);
+    const blocked = entries.filter(e => !e.ok);
+    if (entries.length === 0) {
+      list.appendChild(el("div", "sk2-empty-note", p.source === "nativeSpells"
+        ? "익힌 스카이림 마법이 없습니다. 주문서를 읽어 배우면 여기에 나옵니다."
+        : (p.kind === "equip" ? "가방에 넣을 스킬 젬이 없습니다. 미가공 젬을 새기면 생깁니다." : "가방에 보조 젬이 없습니다. 미가공 보조 젬을 새기면 생깁니다.")));
+    } else if (usable.length === 0) {
+      list.appendChild(el("div", "sk2-empty-note", "지금 이 자리에 넣을 수 있는 것이 없습니다. 아래에 이유가 있습니다."));
+    }
+    for (const e of usable) list.appendChild(e.node);
+    if (blocked.length > 0 && usable.length > 0) {
+      list.appendChild(el("div", "sk2-list-divider", "넣을 수 없음"));
+    }
+    for (const e of blocked) list.appendChild(e.node);
+    list.onscroll = () => { p.scroll = list.scrollTop; };
+    side.appendChild(list);
+    side.appendChild(el("div", "sk2-side-foot", "고르면 바로 넣고 창이 닫힙니다."));
+    // 패널 갱신으로 다시 그려도 보던 위치를 지킨다. 문서에 붙인 직후라 바로 맞출 수 있고,
+    // 다음 프레임으로 미루면 그 사이 끼어든 다른 그리기가 위치를 잃는다.
+    list.scrollTop = p.scroll || 0;
+  }
+
+  // ---- 오른쪽: 선택 칸 상세 ----
+  function sk2DetailStats(slot, data) {
+    const grid = el("div", "sk2-kv");
+    const add = (k, v) => {
+      grid.appendChild(el("span", "sk2-kv-k", k));
+      grid.appendChild(el("span", "sk2-kv-v", v));
+    };
+    const gem = slot.gem;
+    if (gem.kind === "nativeSpell" && slot.nativeComputed) {
+      const nc = slot.nativeComputed;
+      add("원본 피해", `×${nc.damageMult}`);
+      add("치명타", nc.cannotCrit ? "불가" : `${nc.critPct}%`);
+      add("마나 비용", `×${nc.manaCostMult}`);
+      if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
+      if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
+      return grid;
+    }
+    const c = slot.computed;
+    if (!c) return grid;
+    if (slotReservable(slot)) {
+      add("정신력 예약", String(c.spiritCost ?? 0));
+      add("상태", slot.auraActive ? "켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
+      return grid;
+    }
+    if (isMetaSlot(slot)) {
+      add("정신력 예약", String(c.spiritCost ?? 0));
+      return grid;
+    }
+    add("평균 피해", String(c.avgDamage));
+    add("치명타", `${c.critPct}%`);
+    add("비용", formatSkillCost(c, data.stats?.bloodMagic).replace("마나 비용 ", "마나 "));
+    add("범위", `×${c.areaMult}`);
+    if ((c.projectileCount ?? 1) > 1) add("투사체", String(c.projectileCount));
+    if ((c.chainCount ?? 0) > 0) add("연쇄", `+${c.chainCount}`);
+    if ((c.pierceCount ?? 0) > 0) add("관통", `+${c.pierceCount}`);
+    return grid;
+  }
+
+  function renderSk2Detail(data) {
+    const side = sk2SideEl;
+    const slot = sk2Selected !== null ? (data.slots || [])[sk2Selected] : null;
+    if (slot && slot.occupied && slot.gem) {
+      const gem = slot.gem;
+      const head = el("div", "sk2-side-head");
+      head.appendChild(glyph(gemTone(gem.kind), "sk2-glyph-lg"));
+      const t = el("div", "sk2-detail-title");
+      const nm = el("h2", "sk2-side-title", gem.name);
+      t.appendChild(nm);
+      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${gem.kind !== "nativeSpell" ? ` · Lv.${gem.level}` : ""}`));
+      head.appendChild(t);
+      side.appendChild(head);
+
+      const scroll = el("div", "sk2-side-scroll");
+      scroll.appendChild(sk2DetailStats(slot, data));
+
+      if (slot.meta || slot.buff) {
+        const rt = el("div", "sk2-detail-runtime");
+        rt.dataset.runtimeSlot = String(slot.slotIndex);
+        fillSlotRuntime(rt, slot);
+        scroll.appendChild(rt);
+      }
+
+      if (gem.socketCount > 0) {
+        scroll.appendChild(el("div", "sk2-section-label", isMetaSlot(slot) ? "담긴 주문과 보조" : "보조 소켓"));
+        const children = gem.socketedGems || [];
+        for (let i = 0; i < gem.socketCount; ++i) {
+          const child = children[i];
+          const line = el("div", "sk2-socket-line");
+          if (child) {
+            line.appendChild(glyph(gemTone(child.kind), "sk2-glyph-sm"));
+            const body = el("div", "sk2-socket-body");
+            body.appendChild(el("span", "sk2-socket-name", child.kind === "nativeSpell" ? child.name : `${child.name} Lv.${child.level}`));
+            if (child.kind === "nativeSpell") {
+              const status = el("span", "sk2-socket-status");
+              status.dataset.runtimeChild = `${slot.slotIndex}:${i}`;
+              fillMetaChildStatus(status, slot, child, i);
+              body.appendChild(status);
+            } else if (child.hasTarget === false) {
+              body.appendChild(el("span", "sk2-socket-status runtime-error", child.statusReason || "적용 대상 없음"));
+            } else if (child.reason) {
+              body.appendChild(el("span", "sk2-socket-status runtime-error", child.reason));
+            }
+            line.appendChild(body);
+            const out = el("button", "sk2-text-btn", child.kind === "nativeSpell" ? "연결 해제" : "빼기");
+            out.type = "button";
+            out.title = child.kind === "nativeSpell"
+              ? "원본 주문 연결만 풉니다. 돌려받는 젬은 없고, 언제든 다시 연결할 수 있습니다."
+              : "보조 젬을 가방으로 돌려보냅니다.";
+            const idx = i;
+            out.onclick = () => sendSlotCommand({ op: "unsocket", reqId: window.poeNextReqId(), slot: slot.slotIndex, spellIdx: -1, socketIdx: idx });
+            line.appendChild(out);
+          } else {
+            line.classList.add("is-empty");
+            const add = el("button", "sk2-socket-add", isMetaSlot(slot) ? "+ 주문이나 보조 담기" : "+ 보조 젬 넣기");
+            add.type = "button";
+            add.onclick = () => openSk2Picker({ kind: "socket", slot: slot.slotIndex, meta: isMetaSlot(slot) }, data);
+            line.appendChild(add);
+            line.appendChild(el("span", "sk2-socket-index", `소켓 ${i + 1}`));
+          }
+          scroll.appendChild(line);
+        }
+      }
+      side.appendChild(scroll);
+    } else {
+      const head = el("div", "sk2-side-head");
+      head.appendChild(el("h2", "sk2-side-title", "스킬 칸"));
+      side.appendChild(head);
+      const scroll = el("div", "sk2-side-scroll");
+      scroll.appendChild(el("p", "sk2-hint", "칸을 누르면 자세한 수치와 소켓이 여기에 보입니다. 빈 칸이나 빈 소켓(+)을 누르면 그 자리에 넣을 수 있는 젬과 주문이 나옵니다."));
+      side.appendChild(scroll);
+    }
+    renderSk2Entry(data);
+  }
+
+  function renderSk2Entry(data) {
+    const bar = el("div", "sk2-entry");
+    const bag = el("button", "sk2-entry-btn");
+    bag.type = "button";
+    bag.appendChild(el("span", "", "가방의 젬"));
+    bag.appendChild(el("span", "sk2-tab-count", String((data.inventory || []).length)));
+    bag.onclick = () => { sk2Mode = "bag"; renderSkills2(data); };
+    bar.appendChild(bag);
+    // 미가공 젬이 없으면 들어갈 곳도 없으므로 입구를 그리지 않는다(U3).
+    const uncutCount = (data.uncutGems || []).reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+    if (uncutCount > 0) {
+      const uncut = el("button", "sk2-entry-btn has-items");
+      uncut.type = "button";
+      uncut.appendChild(el("span", "", "미가공 젬"));
+      uncut.appendChild(el("span", "sk2-tab-count", String(uncutCount)));
+      uncut.onclick = () => { sk2Mode = "uncut"; renderSkills2(data); };
+      bar.appendChild(uncut);
+    }
+    sk2SideEl.appendChild(bar);
+    const stats = el("div", "sk2-stats");
+    stats.appendChild(el("div", "sk2-section-label", "능력치"));
+    const grid = el("div", "sk2-kv sk2-kv-stats");
+    renderStats(data, grid);
+    stats.appendChild(grid);
+    sk2SideEl.appendChild(stats);
+  }
+
+  function sk2BackHead(title, data) {
+    const head = el("div", "sk2-side-head");
+    head.appendChild(el("h2", "sk2-side-title", title));
+    const back = el("button", "sk2-icon-btn sk2-close", "×");
+    back.type = "button";
+    back.setAttribute("aria-label", "닫기");
+    back.onclick = () => { sk2Mode = "detail"; renderSkills2(data); };
+    head.appendChild(back);
+    sk2SideEl.appendChild(head);
+  }
+
+  function renderSk2Bag(data) {
+    sk2BackHead("가방의 젬", data);
+    const list = el("div", "sk2-pick-list");
+    const items = data.inventory || [];
+    if (items.length === 0) {
+      list.appendChild(el("div", "sk2-empty-note", "가방에 젬이 없습니다. 미가공 젬을 새기면 생깁니다."));
+    }
+    for (const item of items) {
+      const node = pickerItemButton({
+        tone: gemTone(item.kind), name: item.name, level: item.tracked ? `Lv.${item.level}` : "",
+        tags: [gemKindLabel(item.kind)], ok: true,
+        right: item.tracked ? "보관" : `×${item.count}`, onPick: () => {}
+      });
+      node.classList.add("is-static");
+      node.disabled = true;
+      if (item.reason) node.appendChild(el("span", "sk2-pick-reason", item.reason));
+      list.appendChild(node);
+    }
+    sk2SideEl.appendChild(list);
+    sk2SideEl.appendChild(el("div", "sk2-side-foot", "넣으려면 왼쪽 칸의 빈 자리(+)를 누르세요."));
+  }
+
+  // 미가공 젬 화면은 기존 새기기·레벨 올리기 블록을 그대로 옮겨 쓴다(renderUncut).
+  let uncutHome = null;
+  function renderSk2Uncut(data) {
+    sk2BackHead("미가공 젬", data);
+    if (uncutBlock) {
+      if (!uncutHome) uncutHome = { parent: uncutBlock.parentNode, next: uncutBlock.nextSibling };
+      uncutBlock.classList.add("sk2-uncut");
+      sk2SideEl.appendChild(uncutBlock);
+      renderUncut(data);
+      uncutBlock.classList.remove("hidden");
+      const head = uncutBlock.querySelector(".section-head");
+      if (head) head.classList.add("hidden");
+    }
+  }
+
+  function restoreUncutHome() {
+    if (uncutHome && uncutBlock && uncutBlock.parentNode !== uncutHome.parent) {
+      uncutHome.parent.insertBefore(uncutBlock, uncutHome.next);
+      uncutBlock.classList.remove("sk2-uncut");
+      const head = uncutBlock.querySelector(".section-head");
+      if (head) head.classList.remove("hidden");
+    }
+  }
+
+  function renderSkills2(data) {
+    if (!tabPanelSkills2 || !data) return;
+    const slots = data.slots || [];
+    if (sk2Selected !== null && !(slots[sk2Selected] && slots[sk2Selected].occupied)) sk2Selected = null;
+    if (sk2Picker) {
+      const target = slots[sk2Picker.slot];
+      const stillValid = sk2Picker.kind === "equip"
+        ? target && !target.occupied
+        : target && target.occupied && target.gem && (target.gem.socketedGems || []).length < target.gem.socketCount;
+      if (!stillValid) {
+        sk2Picker = null;
+        if (sk2Mode === "picker") sk2Mode = "detail";
+      }
+    }
+    if (sk2Mode !== "uncut") restoreUncutHome();
+    renderSk2Spirit(data);
+    sk2Rows.textContent = "";
+    for (const slot of slots) sk2Rows.appendChild(sk2Row(slot, data));
+    sk2SideEl.textContent = "";
+    sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
+    if (sk2Mode === "picker" && sk2Picker) renderSk2Picker(data);
+    else if (sk2Mode === "bag") renderSk2Bag(data);
+    else if (sk2Mode === "uncut") renderSk2Uncut(data);
+    else renderSk2Detail(data);
+  }
+
+  function renderStats(data, target) {
+    const statsTarget = target || statsGrid;
+    if (!target) statsGrid.textContent = "";
     const s = data.stats;
     if (!s) return;
     const rows = [
@@ -1131,6 +2051,13 @@
       ["번개 / 카오스 저항", `${s.lightningResist}% (${s.maxLightningResist ?? 75}%) / ${s.chaosResist}% (${s.maxChaosResist ?? 75}%)`]
     ];
     for (const [k, v] of rows) {
+      if (target) {
+        // 결정 308: 세대 1 오른쪽 열의 능력치는 열 맞춤 2칸 격자로 그린다(용암 방패는 세대 1에 없음).
+        if (k === "용암 방패 보호막") continue;
+        statsTarget.appendChild(el("span", "sk2-kv-k", k));
+        statsTarget.appendChild(el("span", "sk2-kv-v", v));
+        continue;
+      }
       const row = el("div", "stat-row");
       row.appendChild(el("span", "stat-k", k));
       row.appendChild(el("span", "stat-v", v));
@@ -1138,9 +2065,44 @@
     }
   }
 
-  function showToast(ok, message) {
+  // 결정 308: 알림은 패널 위에 떠서 레이아웃을 밀지 않는다. 성공은 잠깐 보이고 사라지며,
+  // 오류는 다음 조작이나 탭 이동 때까지 남는다. 세대 1 스킬 탭의 칸 조작 오류는 그 칸 행에도 붙인다.
+  function hideToast() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = 0;
+    }
+    panelToast.classList.add("hidden");
+  }
+
+  // fromServer: 게임이 보낸 명령 응답(poeToast)일 때만 참. 화면 안에서 난 오류(패널 갱신 오류,
+  // 트리의 확인 안내 등)는 마지막 칸 명령과 상관없으므로 칸에 붙이지 않는다.
+  function showToast(ok, message, fromServer) {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = 0;
+    }
     panelToast.textContent = message || "";
     panelToast.className = `panel-toast ${ok ? "ok" : "err"}`;
+    if (!message) {
+      panelToast.classList.add("hidden");
+      return;
+    }
+    if (ok) {
+      toastTimer = setTimeout(() => {
+        toastTimer = 0;
+        panelToast.classList.add("hidden");
+      }, 2600);
+    }
+    if (fromServer && skillsGen1 && activeTab === "skills" && lastPanelData) {
+      const slotIndex = lastCommandSlot;
+      lastCommandSlot = null;
+      const hadError = sk2SlotError !== null;
+      sk2SlotError = !ok && Number.isInteger(slotIndex) ? { slot: slotIndex, message } : null;
+      if (hadError || sk2SlotError) renderSkills2(lastPanelData);
+      // 칸 행에 실제로 붙은 오류만 떠 있는 알림을 거둔다. 붙지 못했으면(칸이 사라짐 등) 알림으로 남긴다.
+      if (sk2SlotError && sk2Rows.querySelector(".sk2-row-error")) panelToast.classList.add("hidden");
+    }
   }
   window.poeShowToast = showToast;
 
@@ -1281,14 +2243,30 @@
         applyActiveTab(data.activeTab);
       }
       revalidateSelectedTarget(data);
-      const ptsDisp = Number(data.unallocatedPoints ?? 0);
-      panelHeaderMeta.textContent =
-        `유배자 Lv.${data.exileLevel} · ${data.className} · XP ${data.exileXp}/${data.exileReqXp} · 미배분 포인트 ${ptsDisp}`;
-      updateTargetIndicator();
-      renderSlots(data);
-      renderInventory(data);
-      renderUncut(data);
-      renderStats(data);
+      renderHeaderMeta(data);
+      if (data.contentFeatures) lastLockSource = { contentFeatures: data.contentFeatures };
+      // 잠금 여부는 패널 자료(contentFeatures)로 정해지므로, 바뀌면 탭 표시를 다시 맞춘다.
+      const lockSignature = `${isTabLocked("gear")},${isTabLocked("maps")}`;
+      if (lockSignature !== lastLockSignature) {
+        lastLockSignature = lockSignature;
+        applyActiveTab(activeTab);
+      }
+      const gen1Now = (data.gemGeneration ?? 0) >= 1;
+      if (gen1Now !== skillsGen1) {
+        skillsGen1 = gen1Now;
+        applyActiveTab(activeTab);
+      }
+      if (skillsGen1) {
+        renderSkills2(data);
+        if (sk2Mode !== "uncut") renderUncut(data);
+      } else {
+        restoreUncutHome();
+        updateTargetIndicator();
+        renderSlots(data);
+        renderInventory(data);
+        renderUncut(data);
+        renderStats(data);
+      }
       if (window.poeTreeModule && typeof window.poeTreeModule.updateState === "function") {
         window.poeTreeModule.updateState(data);
       }
@@ -1315,13 +2293,21 @@
         if (!slot || !slot.occupied || !slot.gem) continue;
         if (upd.meta && slot.meta) slot.meta = upd.meta;
         if (upd.buff && slot.buff) slot.buff = upd.buff;
-        const node = slotsList.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);
-        if (node) fillSlotRuntime(node, slot);
-        (slot.gem.socketedGems || []).forEach((child, idx) => {
-          if (child.kind !== "nativeSpell") return;
-          const childNode = slotsList.querySelector(`[data-runtime-child="${upd.slotIndex}:${idx}"]`);
-          if (childNode) fillMetaChildStatus(childNode, slot, child, idx);
-        });
+        // 세대 0 칸 카드, 세대 1 행(짧은 상태)과 오른쪽 상세(자세한 상태)를 각각 제자리에서 채운다.
+        const roots = skillsGen1 ? [sk2Rows, sk2SideEl] : [slotsList];
+        for (const root of roots) {
+          const node = root.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);
+          if (node) fillSlotRuntime(node, slot);
+          (slot.gem.socketedGems || []).forEach((child, idx) => {
+            if (child.kind !== "nativeSpell") return;
+            const childNode = root.querySelector(`[data-runtime-child="${upd.slotIndex}:${idx}"]`);
+            if (childNode) fillMetaChildStatus(childNode, slot, child, idx);
+          });
+        }
+        if (skillsGen1) {
+          const rowRt = sk2Rows.querySelector(`[data-sk2-runtime="${upd.slotIndex}"]`);
+          if (rowRt) fillSk2RowRuntime(rowRt, slot);
+        }
       }
     } catch (err) {
       showToast(false, `스킬 상태 갱신 오류: ${err && err.message ? err.message : "알 수 없는 오류"}`);
@@ -1329,8 +2315,10 @@
   };
 
   window.poeOnPanelOpen = (jsonStr) => {
-    panelToast.classList.add("hidden");
+    hideToast();
     panelBackdrop.classList.remove("hidden");
+    // 결정 308: 패널이 열린 동안 뒤의 HUD는 숨긴다(패널 안에 같은 정보가 있다).
+    if (hudRoot) hudRoot.classList.add("is-under-panel");
     let tab = activeTab;
     if (jsonStr) {
       try {
@@ -1343,9 +2331,10 @@
     }
     applyActiveTab(tab);
     if (lastPanelData) {
-      renderSlots(lastPanelData);
+      if (skillsGen1) renderSkills2(lastPanelData);
+      else renderSlots(lastPanelData);
     }
-    if (!requestedBuildCheck && typeof window.poeCommand === "function") {
+    if (!requestedBuildCheck && hostBridgeAvailable()) {
       requestedBuildCheck = true;
       sendCommand({ op: "refresh" });
     }
@@ -1356,8 +2345,15 @@
     selectedUncutId = null;
     pendingUncutAction = null;
     lastPanelData = null;
+    sk2Picker = null;
+    sk2Mode = "detail";
+    sk2Hover = null;
+    sk2SlotError = null;
+    lastCommandSlot = null;
+    hideToast();
     updateTargetIndicator();
     panelBackdrop.classList.add("hidden");
+    if (hudRoot) hudRoot.classList.remove("is-under-panel");
     if (window.poeTreeModule) {
       if (typeof window.poeTreeModule.onPanelClose === "function") {
         window.poeTreeModule.onPanelClose();
@@ -1376,36 +2372,110 @@
   window.poeToast = (jsonStr) => {
     try {
       const t = JSON.parse(jsonStr);
-      showToast(Boolean(t.ok), t.message || "");
+      showToast(Boolean(t.ok), t.message || "", true);
     } catch (_) {
     }
   };
 
-  window.poeImeText = (jsonStr) => {
-    try {
-      const msg = JSON.parse(jsonStr);
-      if (window.poeTreeModule && typeof window.poeTreeModule.onImeText === "function") {
-        window.poeTreeModule.onImeText(msg.text || "");
+  // 결정 311: Esc는 페이지가 받는다(DLL이 Magelight에 Escape capture를 건다). 글자 칸 → 열린 창 → 패널 순으로 닫는다.
+  // 한글 조합 중의 Esc는 IME가 가져가 여기 오지 않는다. PageUp(Magelight 토글 키)은 언제나 패널을 닫는다.
+  function closeTopLayerOnEscape() {
+    if (activeTab === "tree") {
+      const modal = document.querySelector("#tab-panel-tree .tree-modal:not(.hidden)");
+      const closeBtn = modal && modal.querySelector(".tree-modal-head button");
+      if (closeBtn) {
+        closeBtn.click();
+        return true;
       }
-    } catch (_) {
     }
-  };
-
-  window.poeImeKey = (jsonStr) => {
-    try {
-      const msg = JSON.parse(jsonStr);
-      if (window.poeTreeModule && typeof window.poeTreeModule.onImeKey === "function") {
-        window.poeTreeModule.onImeKey(msg.key || "");
+    if (activeTab === "skills" && skillsGen1 && sk2Mode !== "detail") {
+      const closeBtn = sk2SideEl && sk2SideEl.querySelector(".sk2-close");
+      if (closeBtn) {
+        closeBtn.click();
+        return true;
       }
-    } catch (_) {
     }
-  };
+    return false;
+  }
 
-  window.poeBlurSearch = () => {
-    if (window.poeTreeModule && typeof window.poeTreeModule.blurSearch === "function") {
-      window.poeTreeModule.blurSearch();
-    }
+  // 결정 311: 패널이 열린 동안의 탭 단축키(K/L/O/U, INI에서 바꿀 수 있음). DLL이 DirectInput 스캔 코드를 보내 주면
+  // 같은 물리 키의 KeyboardEvent.code로 바꿔 맞춘다. 지금 탭의 키면 닫고, 다른 탭의 키면 그 탭으로 간다.
+  const DIK_TO_CODE = {
+    0x02: "Digit1", 0x03: "Digit2", 0x04: "Digit3", 0x05: "Digit4", 0x06: "Digit5",
+    0x07: "Digit6", 0x08: "Digit7", 0x09: "Digit8", 0x0A: "Digit9", 0x0B: "Digit0",
+    0x01: "Escape", 0x0C: "Minus", 0x0D: "Equal", 0x0E: "Backspace", 0x0F: "Tab", 0x1C: "Enter",
+    0x1D: "ControlLeft", 0x2A: "ShiftLeft", 0x36: "ShiftRight", 0x38: "AltLeft", 0x39: "Space", 0x3A: "CapsLock",
+    0x45: "NumLock", 0x46: "ScrollLock", 0x56: "IntlBackslash",
+    0x10: "KeyQ", 0x11: "KeyW", 0x12: "KeyE", 0x13: "KeyR", 0x14: "KeyT", 0x15: "KeyY", 0x16: "KeyU",
+    0x17: "KeyI", 0x18: "KeyO", 0x19: "KeyP", 0x1A: "BracketLeft", 0x1B: "BracketRight",
+    0x1E: "KeyA", 0x1F: "KeyS", 0x20: "KeyD", 0x21: "KeyF", 0x22: "KeyG", 0x23: "KeyH", 0x24: "KeyJ",
+    0x25: "KeyK", 0x26: "KeyL", 0x27: "Semicolon", 0x28: "Quote", 0x29: "Backquote", 0x2B: "Backslash",
+    0x2C: "KeyZ", 0x2D: "KeyX", 0x2E: "KeyC", 0x2F: "KeyV", 0x30: "KeyB", 0x31: "KeyN", 0x32: "KeyM",
+    0x33: "Comma", 0x34: "Period", 0x35: "Slash",
+    0x3B: "F1", 0x3C: "F2", 0x3D: "F3", 0x3E: "F4", 0x3F: "F5", 0x40: "F6", 0x41: "F7", 0x42: "F8",
+    0x43: "F9", 0x44: "F10", 0x57: "F11", 0x58: "F12",
+    0x47: "Numpad7", 0x48: "Numpad8", 0x49: "Numpad9", 0x4B: "Numpad4", 0x4C: "Numpad5", 0x4D: "Numpad6",
+    0x4F: "Numpad1", 0x50: "Numpad2", 0x51: "Numpad3", 0x52: "Numpad0",
+    0x37: "NumpadMultiply", 0x4A: "NumpadSubtract", 0x4E: "NumpadAdd", 0x53: "NumpadDecimal",
+    0x9C: "NumpadEnter", 0xB5: "NumpadDivide", 0x9D: "ControlRight", 0xB8: "AltRight",
+    0x64: "F13", 0x65: "F14", 0x66: "F15", 0x8D: "NumpadEqual", 0xB7: "PrintScreen", 0xC5: "Pause",
+    0xDD: "ContextMenu", 0xF1: "Lang2", 0xF2: "Lang1",
+    0xC7: "Home", 0xC8: "ArrowUp", 0xC9: "PageUp", 0xCB: "ArrowLeft", 0xCD: "ArrowRight",
+    0xCF: "End", 0xD0: "ArrowDown", 0xD1: "PageDown", 0xD2: "Insert", 0xD3: "Delete",
   };
+  let warnedUnmappedKeys = "";
+  const TAB_BUTTONS = { skills: tabBtnSkills, tree: tabBtnTree, gear: tabBtnGear, maps: tabBtnMaps };
+
+  function tabForKeyCode(code) {
+    const keys = lastPanelData && lastPanelData.panelKeys;
+    if (!keys || !code) return null;
+    // 0은 INI에서 그 단축키를 끈 것이다.
+    const unmapped = Object.keys(TAB_BUTTONS).filter((tab) => Number(keys[tab]) > 0 && !DIK_TO_CODE[Number(keys[tab])]);
+    const signature = unmapped.map((tab) => `${tab}=0x${Number(keys[tab]).toString(16)}`).join(",");
+    if (signature && signature !== warnedUnmappedKeys) {
+      // 대응표에 없는 키는 패널이 열린 동안 쓸 수 없다(닫힌 패널 열기는 DLL이 그대로 받음). Esc로는 닫힌다.
+      warnedUnmappedKeys = signature;
+      console.warn(`패널 단축키를 페이지 키로 바꾸지 못했습니다: ${signature}`);
+    }
+    for (const tab of Object.keys(TAB_BUTTONS)) {
+      if (DIK_TO_CODE[Number(keys[tab])] === code) return tab;
+    }
+    return null;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.defaultPrevented || e.isComposing || e.repeat) return;
+    if (panelBackdrop.classList.contains("hidden")) return;
+    // 다른 조합키(Ctrl·Alt·Shift·Win)와 함께 누른 키는 단축키로 보지 않는다. 단축키 자체가 조합키이면 그 키의 눌림은
+    // 받되, 다른 조합키가 함께 눌렸으면(예: 한영 전환용 Alt+Shift) 받지 않는다.
+    const selfIs = (name) => e.code.startsWith(name);
+    const otherModifier = (e.ctrlKey && !selfIs("Control")) || (e.altKey && !selfIs("Alt")) ||
+      (e.shiftKey && !selfIs("Shift")) || e.metaKey;
+    if (otherModifier) return;
+    const target = e.target;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+    const tab = tabForKeyCode(e.code);
+    if (!tab || !TAB_BUTTONS[tab]) return;
+    e.preventDefault();
+    if (activeTab === tab) {
+      sendCommand({ op: "close" });
+    } else {
+      TAB_BUTTONS[tab].click();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    if (panelBackdrop.classList.contains("hidden")) return;
+    e.preventDefault();
+    const target = e.target;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+      target.blur();
+      return;
+    }
+    if (closeTopLayerOnEscape()) return;
+    sendCommand({ op: "close" });
+  });
 
   applyUiScale();
 })();

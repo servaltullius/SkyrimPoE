@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "package" / "stamp.py"
 PLUGIN = Path("SKSE/Plugins/SkyrimPoE")
 PACKS = PLUGIN / "packs"
-UI = Path("PrismaUI/views/SkyrimPoE")
+UI = Path("Magelight/SkyrimPoE/views/panel")
 MANIFEST = PLUGIN / "manifest.json"
 LEGACY_PREP_GEMS = PACKS / "gen1/gems.json"
 ESP = "SkyrimPoE.esp"
@@ -286,6 +286,27 @@ class TestStamp(unittest.TestCase):
             self.assertIn(f"삭제: {path.as_posix()}", result.stdout)
         self.assertTrue((target / unmanaged).is_file())
         self.assertIn(f"남은 파일: {unmanaged.as_posix()}", result.stdout)
+
+    def test_deploy_clean_removes_legacy_prisma_ui_folder(self) -> None:
+        target = self.deployed_copy()
+        legacy_files = (Path("PrismaUI/views/SkyrimPoE/app.js"), Path("PrismaUI/views/SkyrimPoE/img/grain.png"))
+        for legacy in legacy_files:
+            (target / legacy).parent.mkdir(parents=True, exist_ok=True)
+            (target / legacy).touch()
+        result = self.run_cli("deploy-clean", "--target", str(target))
+        self.assert_success(result)
+        for legacy in legacy_files:
+            self.assertIn(f"삭제: {legacy.as_posix()}", result.stdout)
+        self.assertFalse((target / "PrismaUI").exists())
+
+    def test_deploy_clean_keeps_other_prisma_ui_views(self) -> None:
+        target = self.deployed_copy()
+        other = Path("PrismaUI/views/OtherMod/index.html")
+        (target / other).parent.mkdir(parents=True)
+        (target / other).touch()
+        result = self.run_cli("deploy-clean", "--target", str(target))
+        self.assert_success(result)
+        self.assertTrue((target / other).is_file())
 
     def test_deploy_clean_without_manifest_leaves_files(self) -> None:
         target = self.deployed_copy()

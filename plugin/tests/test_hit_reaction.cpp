@@ -28,6 +28,14 @@ POE_TEST("Flinch needs a hit of at least the life ratio and respects the per-tar
     POE_CHECK(ShouldFlinch(0.1, 100.0, 5.0, std::nullopt, FlinchRule{ 0.0, 1.0 }));
 }
 
+POE_TEST("old SimpleImeMode INI key is ignored with one warning (decision 311)")
+{
+    const auto parsed = LoadConfigFromString("[PassiveTree]\nSimpleImeMode = auto\nTreePanelKey = 0x26\n");
+    POE_CHECK(parsed.warnings.size() == 1);
+    POE_CHECK(parsed.warnings.front().find("SimpleImeMode") != std::string::npos);
+    POE_CHECK(parsed.config.treePanelKey == 0x26);
+}
+
 POE_TEST("UI INI section parses the auto scale and multiplier and rejects out-of-range values (decision 283)")
 {
     const auto defaults = LoadConfigFromString("");

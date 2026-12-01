@@ -386,9 +386,6 @@
         if (active) showMissingTreeError();
       },
       updateState() {},
-      onImeText() {},
-      onImeKey() {},
-      blurSearch() {},
     };
     return;
   }
@@ -1561,7 +1558,7 @@
     }
   };
 
-  // ---- 검색 (한글/영문 + SimpleIME 연동) ----
+  // ---- 검색 (한글/영문. 한글 조합은 Magelight UI가 칸 안에서 처리, 결정 311) ----
   function runSearch(query) {
     searchQuery = (query || "").trim().toLowerCase();
     searchMatches = [];
@@ -1601,6 +1598,8 @@
     runSearch(searchInput.value);
   });
   searchInput.addEventListener("keydown", (e) => {
+    // 조합 중의 Enter·Esc는 입력기 몫이다(Magelight는 보통 페이지에 보내지 않지만 다른 경로를 위해 거른다).
+    if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
       focusNextSearchMatch();
@@ -2136,13 +2135,6 @@
     if (isActive) requestRedraw();
   });
 
-  function safeSetSelection(pos) {
-    try {
-      searchInput.setSelectionRange(pos, pos);
-    } catch (_) {
-    }
-  }
-
   // ---- 외부 모듈 API (app.js에서 호출) ----
   window.poeTreeModule = {
     rules,
@@ -2231,62 +2223,5 @@
       }
     },
 
-    onImeText(text) {
-      if (!text || document.activeElement !== searchInput) return;
-      const start = searchInput.selectionStart ?? searchInput.value.length;
-      const end = searchInput.selectionEnd ?? start;
-      const v = searchInput.value;
-      searchInput.value = v.slice(0, start) + text + v.slice(end);
-      safeSetSelection(start + text.length);
-      runSearch(searchInput.value);
-    },
-
-    onImeKey(key) {
-      if (document.activeElement !== searchInput) return;
-      const v = searchInput.value;
-      const start = searchInput.selectionStart ?? v.length;
-      const end = searchInput.selectionEnd ?? start;
-      if (key === "Escape") {
-        searchInput.blur();
-        return;
-      }
-      if (key === "Enter") {
-        focusNextSearchMatch();
-        return;
-      }
-      if (key === "Backspace") {
-        if (start !== end) {
-          searchInput.value = v.slice(0, start) + v.slice(end);
-          safeSetSelection(start);
-        } else if (start > 0) {
-          searchInput.value = v.slice(0, start - 1) + v.slice(end);
-          safeSetSelection(start - 1);
-        }
-        runSearch(searchInput.value);
-      } else if (key === "Delete") {
-        if (start !== end) {
-          searchInput.value = v.slice(0, start) + v.slice(end);
-          safeSetSelection(start);
-        } else if (end < v.length) {
-          searchInput.value = v.slice(0, start) + v.slice(end + 1);
-          safeSetSelection(start);
-        }
-        runSearch(searchInput.value);
-      } else if (key === "ArrowLeft") {
-        safeSetSelection(start !== end ? start : Math.max(0, start - 1));
-      } else if (key === "ArrowRight") {
-        safeSetSelection(start !== end ? end : Math.min(v.length, end + 1));
-      } else if (key === "Home") {
-        safeSetSelection(0);
-      } else if (key === "End") {
-        safeSetSelection(v.length);
-      }
-    },
-
-    blurSearch() {
-      if (document.activeElement === searchInput) {
-        searchInput.blur();
-      }
-    },
   };
 })();

@@ -12,12 +12,11 @@
 #include "runtime/MapPackRuntime.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
-#include "runtime/PrismaUIApi.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
-#include "runtime/SimpleImeBridge.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
+#include "runtime/UiHost.h"
 #include "runtime/UncutGemRuntime.h"
 
 #include "core/ContentFeatures.h"
@@ -54,7 +53,6 @@ namespace SkyrimPoE::Runtime
         using Clock = std::chrono::steady_clock;
         namespace UiBuildCheck = Core::UiBuildCheck;
 
-        constexpr auto kViewPath = "SkyrimPoE/index.html";
 
         // 지도 팩 목록 파일의 던전 유형 키(tools/dungeon-clone/dungeons.json의 type)를 화면 문구로 바꾼다.
         // 모르는 유형은 키를 그대로 보인다.
@@ -76,18 +74,13 @@ namespace SkyrimPoE::Runtime
         }
         constexpr auto kKoLangPath = "Data/SKSE/Plugins/SkyrimPoE/lang/ko-KR.json";
         constexpr auto kEnLangPath = "Data/SKSE/Plugins/SkyrimPoE/lang/en-US.json";
-        constexpr auto kJsCommandListener = "poeCommand";
         constexpr auto kJsUpdateHud = "poeUpdateHud";
         constexpr auto kJsUpdateEnemyEs = "poeUpdateEnemyEs";
         constexpr auto kJsUpdatePanel = "poeUpdatePanel";
         constexpr auto kJsOnPanelOpen = "poeOnPanelOpen";
         constexpr auto kJsOnPanelClose = "poeOnPanelClose";
         constexpr auto kJsToast = "poeToast";
-        constexpr auto kJsImeText = "poeImeText";
-        constexpr auto kJsImeKey = "poeImeKey";
-        constexpr auto kJsBlurSearch = "poeBlurSearch";
         constexpr auto kJsUpdateSkillRuntime = "poeUpdateSkillRuntime";
-        constexpr std::uint32_t kEscapeScanCode = 0x01;
         constexpr auto kViewRetryCooldown = std::chrono::seconds(5);
         constexpr std::uint8_t kTabSkills = 0;
         constexpr std::uint8_t kTabTree = 1;
@@ -168,9 +161,11 @@ namespace SkyrimPoE::Runtime
         Core::CharmSystem* g_charmSystem = nullptr;
         bool g_installed = false;
 
-        PRISMA_UI_API::IVPrismaUI1* g_api = nullptr;
-        PRISMA_UI_API::PrismaView g_view = 0;
         std::atomic_bool g_domReady{ false };
+        // Magelight 이벤트(게임 메인 스레드가 아닐 수 있음)는 플래그만 세우고 Tick에서 처리한다(결정 311).
+        std::atomic_bool g_hostUiModeExited{ false };
+        std::atomic_bool g_hostUiModeRefused{ false };
+        std::atomic_bool g_pageReloaded{ false };
         Clock::time_point g_lastCreateAttempt{};
         bool g_hasTriedCreate = false;
 
@@ -305,7 +300,7 @@ namespace SkyrimPoE::Runtime
                 payload["fillPermille"] = view.fillPermille;
             }
             const std::string text = payload.dump(-1, ' ', false, json::error_handler_t::replace);
-            g_api->InteropCall(g_view, kJsUpdateEnemyEs, text.c_str());
+            UiHost::Call(kJsUpdateEnemyEs, text.c_str());
         }
         std::optional<MapTravelStatus> g_panelMapTravel;
 
@@ -418,7 +413,7 @@ namespace SkyrimPoE::Runtime
 
         bool ViewUsable() noexcept
         {
-            return g_api && g_view != 0 && g_api->IsValid(g_view);
+            return UiHost::ViewUsable();
         }
 
         bool IsInGameplay()
@@ -446,13 +441,18 @@ namespace SkyrimPoE::Runtime
             if (!ui) {
                 return false;
             }
-            if (ui->GameIsPaused()) {
+            // 우리 패널이 UI 모드를 쥐었거나 아직 놓는 중이면, 그 UI 모드가 올린 일시정지 1건·텍스트 입력 1건은 다른 메뉴가
+            // 아니다(닫은 직후 다시 열 때 호스트의 해제가 아직 돌지 않은 경우 포함). 그보다 많으면 다른 메뉴가 더 올린 것이다.
+            const std::uint32_t ownShare = UiHost::OwnsUiMode() ? 1u : 0u;
+            if (ui->numPausesGame > ownShare) {
                 return true;
             }
-            // 검수 C1: 자체 SimpleImeBridge가 연 AllowTextInput 1건은 차단 메뉴로 오인하지 않는다.
-            const auto allowedSelfEntries = SimpleImeBridge::TextEntryActive() ? 1 : 0;
             if (const auto* controls = RE::ControlMap::GetSingleton();
-                controls && controls->GetRuntimeData().textEntryCount > allowedSelfEntries) {
+                controls && controls->GetRuntimeData().textEntryCount > static_cast<std::int32_t>(ownShare)) {
+                return true;
+            }
+            // Magelight는 Prisma UI 화면의 포커스를 보지 못한다(두 호스트를 함께 깐 경우). 게임을 멈추지 않는 Prisma 화면 위로 열지 않는다.
+            if (ui->IsMenuOpen("PrismaUI_FocusMenu")) {
                 return true;
             }
             static constexpr std::array<std::string_view, 22> kBlockingMenus = {
@@ -494,43 +494,9 @@ namespace SkyrimPoE::Runtime
                 menuName == RE::CursorMenu::MENU_NAME ||
                 menuName == RE::FaderMenu::MENU_NAME ||
                 menuName == RE::MistMenu::MENU_NAME ||
-                menuName == SimpleImeBridge::kMenuName ||
-                menuName == SimpleImeBridge::kSimpleImeMenuName ||
-                menuName.find("Prisma") != std::string_view::npos;
-        }
-
-        void OnImeText(const char* utf8Text)
-        {
-            if (!utf8Text || !g_queue || !g_panelOpen.load(std::memory_order_acquire)) {
-                return;
-            }
-            const auto generation = g_queue->CurrentGeneration();
-            std::string txt(utf8Text);
-            g_queue->EnqueueForGeneration(generation, [txt = std::move(txt)]() {
-                if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire) ||
-                    !g_panelOpen.load(std::memory_order_acquire)) {
-                    return;
-                }
-                const std::string payload = json{ { "text", txt } }.dump(-1, ' ', false, json::error_handler_t::replace);
-                g_api->InteropCall(g_view, kJsImeText, payload.c_str());
-            });
-        }
-
-        void OnImeKey(const char* keyName)
-        {
-            if (!keyName || !g_queue || !g_panelOpen.load(std::memory_order_acquire)) {
-                return;
-            }
-            const auto generation = g_queue->CurrentGeneration();
-            std::string key(keyName);
-            g_queue->EnqueueForGeneration(generation, [key = std::move(key)]() {
-                if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire) ||
-                    !g_panelOpen.load(std::memory_order_acquire)) {
-                    return;
-                }
-                const std::string payload = json{ { "key", key } }.dump();
-                g_api->InteropCall(g_view, kJsImeKey, payload.c_str());
-            });
+                // SimpleIME는 Magelight가 페이지 글자 칸에 올린 텍스트 입력에 맞춰 자기 메뉴를 띄운다.
+                menuName == "SimpleImeMenu" ||
+                UiHost::IsHostMenuName(menuName);
         }
 
         class PlayerGemAdapter final : public Core::IGemInventoryAdapter
@@ -943,7 +909,6 @@ namespace SkyrimPoE::Runtime
             json root;
             root["activeTab"] = std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire)));
             root["uiBuildMismatch"] = g_uiBuildMismatch;
-            root["simpleImeAvailable"] = SimpleImeBridge::Available();
             root["freePassiveRefund"] = g_config->freePassiveRefund;
             // 7단계 G1(결정 239·248·249): 설치 패키지 세대로 꺼진 기능. UI는 이 값으로 빈 상태와 버튼을 정한다.
             {
@@ -952,6 +917,12 @@ namespace SkyrimPoE::Runtime
                 // 젬 규칙(소켓, 메타 젬, 미가공 젬)은 불러온 세계의 젬 세대를 따른다.
                 root["gemGeneration"] = SaveLoad::WorldGemGeneration();
                 root["uiScale"] = { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } };
+                // 결정 311: 패널이 열린 동안(UI 모드) Magelight가 게임의 키보드 읽기를 막으므로 탭 단축키는 페이지가 받는다.
+                // DirectInput 스캔 코드 그대로 보내고, 페이지가 KeyboardEvent.code로 바꿔 맞춘다.
+                root["panelKeys"] = {
+                    { "skills", g_config->panelKey }, { "tree", g_config->treePanelKey },
+                    { "gear", g_config->gearPanelKey }, { "maps", g_config->mapPanelKey },
+                };
                 root["enforceGemRequirements"] = g_config->enforceGemRequirements;
                 root["contentFeatures"] = {
                     { "crafting", features.crafting }, { "mapEntry", features.mapEntry },
@@ -1763,7 +1734,7 @@ namespace SkyrimPoE::Runtime
             if (payload == "{}") {
                 return;
             }
-            g_api->InteropCall(g_view, kJsUpdatePanel, payload.c_str());
+            UiHost::Call(kJsUpdatePanel, payload.c_str());
             // 패널 전체에 같은 값이 실렸으므로 실시간 갱신은 그 뒤에 바뀐 것만 보낸다.
             g_lastSkillRuntimePayload = BuildSkillRuntimePayload(SaveLoad::GetStateCopy());
         }
@@ -1780,7 +1751,7 @@ namespace SkyrimPoE::Runtime
             if (payload == g_lastSkillRuntimePayload) {
                 return;
             }
-            g_api->InteropCall(g_view, kJsUpdateSkillRuntime, payload.c_str());
+            UiHost::Call(kJsUpdateSkillRuntime, payload.c_str());
             g_lastSkillRuntimePayload = std::move(payload);
         }
 
@@ -1791,7 +1762,7 @@ namespace SkyrimPoE::Runtime
             }
             json j{ { "ok", ok }, { "message", message } };
             const std::string payload = j.dump(-1, ' ', false, json::error_handler_t::replace);
-            g_api->InteropCall(g_view, kJsToast, payload.c_str());
+            UiHost::Call(kJsToast, payload.c_str());
         }
 
         // ---- 지연 키 차단 훅(프로토타입 4 검증: 최초 패널 열기 시 설치해 타 ImGui 모드보다 선점) ----
@@ -1827,7 +1798,6 @@ namespace SkyrimPoE::Runtime
         {
             const std::uint8_t prev = g_activeTab.exchange(targetTab, std::memory_order_acq_rel);
             if (targetTab != kTabTree) {
-                SimpleImeBridge::SetTextEntry(false);
                 g_searchFocused.store(false, std::memory_order_release);
             }
             if (prev != targetTab || g_panelOpen.load(std::memory_order_acquire)) {
@@ -1846,8 +1816,6 @@ namespace SkyrimPoE::Runtime
             const std::uint32_t gearKey = g_config->gearPanelKey;
             const std::uint32_t mapKey = g_config->mapPanelKey;
             const bool open = g_panelOpen.load(std::memory_order_acquire);
-            const bool imeActive = open && SimpleImeBridge::TextEntryActive();
-            const bool searchFocused = open && g_searchFocused.load(std::memory_order_acquire);
 
             for (auto* ev = events; ev; ev = ev->next) {
                 const auto* btn = ev->AsButtonEvent();
@@ -1856,26 +1824,13 @@ namespace SkyrimPoE::Runtime
                 }
                 const auto code = btn->GetIDCode();
 
-                // 검수 M4: SimpleIME 편집 키는 IsDown만이 아니라 홀드 반복·뗌(Up)까지 모두 전달해야 함
-                if (imeActive) {
-                    SimpleImeBridge::OnGameKey(code, btn->IsPressed(), btn->HeldDuration());
-                }
-
                 if (!btn->IsDown()) {
                     continue;
                 }
 
-                // 검수 M4: 검색칸 포커스 중에는 K/P 탭 전환·닫기 차단, Escape는 검색칸 포커스 해제만 수행
-                if (searchFocused) {
-                    if (code == kEscapeScanCode && !imeActive) {
-                        g_queue->EnqueueForGeneration(generation, []() {
-                            g_searchFocused.store(false, std::memory_order_release);
-                            SimpleImeBridge::SetTextEntry(false);
-                            if (ViewUsable() && g_domReady.load(std::memory_order_acquire)) {
-                                g_api->InteropCall(g_view, kJsBlurSearch, "");
-                            }
-                        });
-                    }
+                // 결정 311: 패널이 열린 동안의 탭 단축키·Esc는 페이지가 받는다(Magelight UI 모드는 게임의 키보드 읽기를 막음).
+                // 여기서는 닫힌 패널을 여는 것만 한다.
+                if (open) {
                     continue;
                 }
 
@@ -1918,10 +1873,6 @@ namespace SkyrimPoE::Runtime
                         } else {
                             SwitchTabOnMainThread(kTabMaps);
                         }
-                    });
-                } else if (open && code == kEscapeScanCode) {
-                    g_queue->EnqueueForGeneration(generation, []() {
-                        UiBridge::ClosePanelOnMainThread();
                     });
                 }
             }
@@ -2071,7 +2022,7 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
-        // ---- JS -> C++ 명령 처리(Prisma UI 스레드에서 호출될 수 있으므로 반드시 CommandQueue로 이연) ----
+        // ---- JS -> C++ 명령 처리(Magelight 페이지 스레드에서 오므로 반드시 CommandQueue로 이연) ----
         void ExecuteCommandOnMainThread(const std::string& rawJson, std::uint64_t mapRunId,
             std::pair<bool, std::string>* gemResult = nullptr)
         {
@@ -2146,7 +2097,6 @@ namespace SkyrimPoE::Runtime
                     const bool active = focused && g_panelOpen.load(std::memory_order_acquire) &&
                         (g_activeTab.load(std::memory_order_acquire) == kTabTree);
                     g_searchFocused.store(active, std::memory_order_release);
-                    SimpleImeBridge::SetTextEntry(active);
                     if (mismatchChanged && g_panelOpen.load(std::memory_order_acquire)) {
                         PushPanelStateToJs();
                     }
@@ -2901,6 +2851,24 @@ namespace SkyrimPoE::Runtime
             });
         }
 
+        // Magelight 이벤트 콜백: 스레드가 정해지지 않았으므로 원자 플래그만 세운다(처리는 Tick).
+        void OnHostDomReady()
+        {
+            g_lastProcessedReqId.store(0, std::memory_order_release);
+            g_domReady.store(true, std::memory_order_release);
+            g_pageReloaded.store(true, std::memory_order_release);
+        }
+
+        void OnHostUiModeExited()
+        {
+            g_hostUiModeExited.store(true, std::memory_order_release);
+        }
+
+        void OnHostUiModeRefused()
+        {
+            g_hostUiModeRefused.store(true, std::memory_order_release);
+        }
+
         void EnsureViewCreated(bool forceNow)
         {
             if (ViewUsable()) {
@@ -2912,30 +2880,46 @@ namespace SkyrimPoE::Runtime
             }
             g_hasTriedCreate = true;
             g_lastCreateAttempt = now;
-
-            if (!g_api) {
-                g_api = PRISMA_UI_API::RequestPluginAPI();
+            if (UiHost::RenderDead()) {
+                return;
             }
-            if (!g_api) {
+
+            UiHost::Callbacks callbacks{};
+            callbacks.onDomReady = &OnHostDomReady;
+            callbacks.onCommand = &OnJsCommand;
+            callbacks.onUiModeExited = &OnHostUiModeExited;
+            callbacks.onUiModeRefused = &OnHostUiModeRefused;
+            if (UiHost::Acquire(callbacks) != UiHost::AcquireStatus::Ready) {
                 return;
             }
             g_uiBuildMismatch = false;
             g_domReady.store(false, std::memory_order_release);
             g_lastProcessedReqId.store(0, std::memory_order_release);
-            g_view = g_api->CreateView(kViewPath, [](PRISMA_UI_API::PrismaView) {
-                g_lastProcessedReqId.store(0, std::memory_order_release);
-                g_domReady.store(true, std::memory_order_release);
-                SKSE::log::info("UiBridge: Prisma UI DOM ready ('{}').", kViewPath);
-            });
-            if (g_view == 0 || !g_api->IsValid(g_view)) {
-                SKSE::log::error("UiBridge: CreateView('{}') failed.", kViewPath);
-                g_view = 0;
+            const auto page = UiHost::ResolvePagePath();
+            if (page.empty() || !UiHost::CreateMainView(page)) {
+                SKSE::log::error("UiBridge: Magelight view creation failed; will retry.");
                 return;
             }
-            g_api->RegisterJSListener(g_view, kJsCommandListener, OnJsCommand);
-            g_api->Hide(g_view);
             g_hudShown.store(false, std::memory_order_release);
-            SKSE::log::info("UiBridge: created single Prisma UI view (view={}, order={}).", g_view, g_api->GetOrder(g_view));
+        }
+
+        // 호스트가 없거나 낮아 패널을 열 수 없을 때의 안내. 없을 때와 낮을 때를 나눠 알린다.
+        void ShowHostMissingMessage()
+        {
+            const auto status = UiHost::Status();
+            std::string text;
+            if (status == UiHost::AcquireStatus::TooOld) {
+                text = std::format("[SkyrimPoE] Magelight UI {} 판은 지원하지 않습니다. {} 이상으로 올린 뒤 게임을 다시 시작해 주세요.",
+                    UiHost::HostVersion(), UiHost::MinHostVersionText());
+            } else if (status == UiHost::AcquireStatus::Absent) {
+                text = std::format("[SkyrimPoE] Magelight UI {} 이상이 필요합니다. 설치한 뒤 게임을 다시 시작해 주세요.",
+                    UiHost::MinHostVersionText());
+            } else if (UiHost::RenderDead()) {
+                text = "[SkyrimPoE] Magelight UI가 그리기 오류로 이번 세션의 화면을 껐습니다. 게임을 다시 시작해 주세요(Magelight.log 참고).";
+            } else {
+                text = "[SkyrimPoE] Magelight UI에 화면을 등록하지 못했습니다. SKSE 로그(SkyrimPoE.log, Magelight.log)를 확인해 주세요.";
+            }
+            RE::SendHUDMessage::ShowHUDMessage(text.c_str());
         }
 
         void OpenPanelOnMainThread(std::uint8_t targetTab)
@@ -2948,30 +2932,47 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             EnsureViewCreated(true);
+            if (UiHost::Status() != UiHost::AcquireStatus::Ready || UiHost::RenderDead()) {
+                ShowHostMissingMessage();
+                return;
+            }
+            if (ViewUsable() && UiHost::PageLoadFailed()) {
+                RE::SendHUDMessage::ShowHUDMessage(
+                    "[SkyrimPoE] 패널 화면 파일을 불러오지 못했습니다. 모드 설치(Data/Magelight/SkyrimPoE)와 Magelight.log를 확인해 주세요.");
+                return;
+            }
             if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire)) {
+                // Magelight는 숨긴 뷰를 차례로 불러온다. 보이면 바로 불러오므로 HUD 표시를 겸해 지금 보인다.
+                if (ViewUsable() && !g_hudShown.load(std::memory_order_acquire)) {
+                    UiHost::Show(true);
+                    g_hudShown.store(true, std::memory_order_release);
+                }
                 RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] UI 화면을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.");
                 return;
             }
 
-            // 결정 137(바): 다른 Prisma UI 화면이 이미 포커스를 쥐고 있으면 열지 않는다.
-            if (g_api->HasAnyActiveFocus()) {
-                SKSE::log::info("UiBridge: another Prisma UI view holds focus; panel open skipped.");
+            // 결정 137(바): 다른 모드의 화면이 UI 모드를 쥐고 있으면 열지 않는다.
+            if (UiHost::OtherUiModeActive()) {
+                SKSE::log::info("UiBridge: another Magelight view holds UI mode; panel open skipped.");
                 return;
             }
 
             (void)InstallDeferredInputHook();
 
             if (!g_hudShown.load(std::memory_order_acquire)) {
-                g_api->Show(g_view);
+                UiHost::Show(true);
                 g_hudShown.store(true, std::memory_order_release);
             }
 
-            // 결정 61, 137(바): 게임을 멈추고 포커스를 요청하되, 실패 시 상태를 열림으로 바꾸지 않고 원복한다.
-            const bool focused = g_api->Focus(g_view, true, false);
-            if (!focused) {
-                SKSE::log::warn("UiBridge: Prisma Focus() returned false; rolling back panel open.");
-                if (g_api->HasFocus(g_view)) {
-                    g_api->Unfocus(g_view);
+            // 결정 61, 137(바): 게임을 멈추는 UI 모드를 요청한다. 거절되면 열림으로 바꾸지 않는다.
+            // 요청은 호스트가 다음 게임 스레드 작업에서 실행하므로, 들어가기 전에 거절되면 Tick이 되돌린다.
+            // 앞 패널의 늦은 플래그는 요청 전에 지운다(요청 뒤에 지우면 이 요청의 거절까지 지울 수 있다).
+            g_hostUiModeExited.store(false, std::memory_order_release);
+            g_hostUiModeRefused.store(false, std::memory_order_release);
+            const auto request = UiHost::RequestUiMode();
+            if (request != UiHost::UiModeRequest::Queued) {
+                if (request == UiHost::UiModeRequest::Busy) {
+                    RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 다른 모드의 화면이 열려 있어 패널을 열 수 없습니다.");
                 }
                 return;
             }
@@ -2983,7 +2984,7 @@ namespace SkyrimPoE::Runtime
             // 결정 263: 새 게임·일반 로드 뒤 미뤄 둔 시작 젬 보충을 패널을 처음 열 때 한다(패널 상태에 바로 보이게 먼저).
             (void)SaveLoad::GrantPendingStarterOnPanelOpen();
             const std::string openArg = json{ { "tab", std::string(TabNameFromId(targetTab)) } }.dump();
-            g_api->InteropCall(g_view, kJsOnPanelOpen, openArg.c_str());
+            UiHost::Call(kJsOnPanelOpen, openArg.c_str());
             PushPanelStateToJs();
         }
     }
@@ -3013,12 +3014,6 @@ namespace SkyrimPoE::Runtime
         g_charmSystem = charmSystem;
 
         LoadLangNames();
-        if (g_config) {
-            SimpleImeBridge::Initialize(
-                SimpleImeBridge::ParseMode(g_config->simpleImeMode),
-                OnImeText,
-                OnImeKey);
-        }
         EnsureViewCreated(true);
 
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -3035,27 +3030,29 @@ namespace SkyrimPoE::Runtime
         });
 
         g_installed = true;
-        SKSE::log::info("UiBridge: initialized (prismaLoaded={}, langGems={}, simpleIme={}).",
-            g_api != nullptr, g_gemDisplayNames.size(), SimpleImeBridge::Available());
+        SKSE::log::info("UiBridge: initialized (magelight={}, view={}, langGems={}).",
+            UiHost::HostVersion(), UiHost::ViewIdForLog(), g_gemDisplayNames.size());
         return true;
     }
 
     void UiBridge::ClosePanelOnMainThread()
     {
-        // 검수 C1: g_panelOpen 확인 전에 반드시 SimpleImeBridge 텍스트 입력과 검색 포커스를 동기 해제한다.
-        SimpleImeBridge::SetTextEntry(false);
+        // 검수 C1: g_panelOpen 확인 전에 검색 포커스를 먼저 내린다.
         g_searchFocused.store(false, std::memory_order_release);
         g_needCloseOnMain.store(false, std::memory_order_release);
         if (!g_panelOpen.exchange(false, std::memory_order_acq_rel)) {
             return;
         }
-        // 결정 137(바): 실제로 획득한 포커스만 해제한다.
+        // 결정 311: 패널이 열린 동안에는 Magelight가 게임의 키보드 읽기를 막아 뗌(Up)이 오지 않으므로, 열기 직전에
+        // 숨긴 키가 남으면 닫은 뒤 그 키의 다음 입력을 삼킨다. 닫을 때 비운다.
+        g_hiddenKeys.reset();
+        // 결정 137(바): 실제로 요청한 UI 모드만 놓는다(들어가기 전이면 요청을 거둔다).
+        if (g_acquiredFocus) {
+            UiHost::ReleaseUiMode();
+        }
         if (ViewUsable()) {
-            if (g_acquiredFocus && g_api->HasFocus(g_view)) {
-                g_api->Unfocus(g_view);
-            }
             // 결정 120: 패널만 닫고 뷰는 Hide하지 않아 HUD를 유지한다.
-            g_api->InteropCall(g_view, kJsOnPanelClose, "");
+            UiHost::Call(kJsOnPanelClose, "");
         }
         g_acquiredFocus = false;
     }
@@ -3065,9 +3062,7 @@ namespace SkyrimPoE::Runtime
         void HideHudOnMainThread()
         {
             if (g_hudShown.load(std::memory_order_acquire)) {
-                if (ViewUsable()) {
-                    g_api->Hide(g_view);
-                }
+                UiHost::Show(false);
                 g_hudShown.store(false, std::memory_order_release);
             }
         }
@@ -3087,7 +3082,6 @@ namespace SkyrimPoE::Runtime
         }
 
         if (g_needResetOnMain.exchange(false, std::memory_order_acq_rel)) {
-            SimpleImeBridge::SetTextEntry(false);
             g_searchFocused.store(false, std::memory_order_release);
             g_lastHud = CachedHud{};
             g_lastProcessedReqId.store(0, std::memory_order_release);
@@ -3099,7 +3093,6 @@ namespace SkyrimPoE::Runtime
 
         // 창 전환(Alt+Tab 등 gameActive == false) 시 키 추적 테이블·텍스트 입력을 비우고 패널을 닫는다(결정 120).
         if (main && !main->gameActive) {
-            SimpleImeBridge::SetTextEntry(false);
             g_searchFocused.store(false, std::memory_order_release);
             g_hiddenKeys.reset();
             if (g_panelOpen.load(std::memory_order_acquire)) {
@@ -3108,16 +3101,32 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
+        // 결정 311: Magelight가 UI 모드를 거절했거나 다른 길(Esc 대신 PageUp, 불러오기 경계, 렌더 중단)로 끝냈으면 패널을 닫는다.
+        // 우리가 닫으며 보낸 해제의 끝남 이벤트는 패널이 이미 닫혀 있어 아무 일도 하지 않는다. 다시 연 직후에 늦게 온
+        // 끝남 이벤트는 새 요청이 아직 들어가는 중이거나 이 뷰가 UI 모드를 쥐고 있으므로 거른다.
+        if (g_hostUiModeRefused.exchange(false, std::memory_order_acq_rel) && g_panelOpen.load(std::memory_order_acquire) &&
+            !UiHost::UiModeEntryPending() && !UiHost::ViewHoldsUiMode()) {
+            ClosePanelOnMainThread();
+            RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 패널을 열지 못했습니다. 잠시 후 다시 눌러 주세요.");
+        }
+        if (g_hostUiModeExited.exchange(false, std::memory_order_acq_rel) && g_panelOpen.load(std::memory_order_acquire) &&
+            !UiHost::UiModeEntryPending() && !UiHost::ViewHoldsUiMode()) {
+            ClosePanelOnMainThread();
+        }
+
         const bool inGameplay = IsInGameplay();
 
         if (!inGameplay) {
-            SimpleImeBridge::SetTextEntry(false);
             g_searchFocused.store(false, std::memory_order_release);
             g_hiddenKeys.reset();
             ClosePanelOnMainThread();
         } else if (g_needCloseOnMain.exchange(false, std::memory_order_acq_rel)) {
-            // 다른 메뉴 열림으로 닫을 때는 g_hiddenKeys를 즉시 비우지 않아 누르고 있던 키의 뗌(Up) 누수를 방지한다.
+            // 다른 메뉴 열림으로 닫는다(키 추적표는 ClosePanelOnMainThread가 비움, 결정 311).
             ClosePanelOnMainThread();
+        }
+        // 안전망: 패널은 닫혔는데 이 뷰가 UI 모드를 쥐고 남았으면 놓는다(검토 지적, 게임이 멈춘 채 커서만 남는 것을 막음).
+        if (!g_panelOpen.load(std::memory_order_acquire)) {
+            (void)UiHost::ReleaseStrayUiMode();
         }
 
         if (!ViewUsable()) {
@@ -3130,15 +3139,27 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        // 메인 메뉴·로딩·바닐라 전체화면 메뉴(지도·인벤토리·일지·제작 등) 중에는 HUD를 숨긴다.
+        // 페이지가 (다시) 준비되면 HUD 값을 새로 보내고, 열린 패널이면 열림 상태와 패널 자료를 다시 보낸다
+        // (Magelight가 메모리 부족으로 페이지를 내렸다 다시 불러온 경우).
         const bool panelOpen = g_panelOpen.load(std::memory_order_acquire);
+        if (g_pageReloaded.exchange(false, std::memory_order_acq_rel)) {
+            g_lastHud.valid = false;
+            g_lastEnemyEs.valid = false;
+            if (panelOpen) {
+                const std::string openArg = json{ { "tab", std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire))) } }.dump();
+                UiHost::Call(kJsOnPanelOpen, openArg.c_str());
+                PushPanelStateToJs();
+            }
+        }
+
+        // 메인 메뉴·로딩·바닐라 전체화면 메뉴(지도·인벤토리·일지·제작 등) 중에는 HUD를 숨긴다.
         const bool showView = inGameplay && (panelOpen || !IsOtherBlockingMenuOpen());
         if (!showView) {
             HideHudOnMainThread();
             return;
         }
         if (!g_hudShown.load(std::memory_order_acquire)) {
-            g_api->Show(g_view);
+            UiHost::Show(true);
             g_hudShown.store(true, std::memory_order_release);
             g_lastHud.valid = false;
             g_lastEnemyEs.valid = false;
@@ -3290,7 +3311,7 @@ namespace SkyrimPoE::Runtime
                 { "uiScale", { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } } }
             };
             const std::string payload = hud.dump(-1, ' ', false, json::error_handler_t::replace);
-            g_api->InteropCall(g_view, kJsUpdateHud, payload.c_str());
+            UiHost::Call(kJsUpdateHud, payload.c_str());
         }
     }
 

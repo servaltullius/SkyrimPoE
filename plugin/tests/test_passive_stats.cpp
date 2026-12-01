@@ -964,7 +964,6 @@ POE_TEST("Config: parses [PassiveTree] section from SkyrimPoE.ini")
     const auto& cfg = loaded.config;
     POE_CHECK(cfg.treePanelKey == 0x26);
     POE_CHECK(!cfg.freePassiveRefund);
-    POE_CHECK(cfg.simpleImeMode == "auto");
     POE_CHECK(cfg.gearPanelKey == 0x18);
     POE_CHECK(cfg.ascendancyRefundCost == 5);
     POE_CHECK(cfg.worldDropEnabled);

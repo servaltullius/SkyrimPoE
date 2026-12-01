@@ -20,13 +20,15 @@ def main():
 
     html = (UI / "index.html").read_text(encoding="utf-8").replace(
         '<script src="app.js"></script>',
-        '<script src="preview.js"></script>\n  <script src="app.js"></script>',
+        '<script src="preview.js"></script>\n  <script src="skills-preview.js"></script>\n  <script src="app.js"></script>',
     )
     assets = {
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
-        "/preview.js": (JS_TYPE, (HERE / "preview.js").read_bytes()),
+        **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
+           for name in ("preview", "skills-preview")},
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
            for name in ("app", "tree", "gear", "maps")},
+        **{f"/img/{png.name}": ("image/png", png.read_bytes()) for png in sorted((UI / "img").glob("*.png"))},
     }
     tree_scripts = {
         game: b"window.POE_TREE = " + (ROOT / "data" / "packs" / pack).read_bytes() + b";\n"

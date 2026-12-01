@@ -20,7 +20,6 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
-#include "runtime/SimpleImeBridge.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
@@ -13339,7 +13338,6 @@ namespace SkyrimPoE::Runtime
         double g_treePermHealthBefore = 0.0;
         bool g_d6OpenedOnTree = false;
         bool g_d6SurvivedSearchFocus = false;
-        bool g_d6ImeVerified = false;
         bool g_d6SwitchedToSkills = false;
         std::vector<std::uint32_t> g_d7ExpectedNodes;
         std::unordered_map<std::uint32_t, std::uint32_t> g_d7ExpectedMasteries;
@@ -14002,7 +14000,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 LogInfo(g_cfg.saveOnly ? "Baseline save loaded; settling unpaused world." :
-                    "Baseline save loaded; settling unpaused world + Prisma DOM.");
+                    "Baseline save loaded; settling unpaused world + page DOM.");
                 EnterPhase(Phase::BaselineSettle);
             } else if (PhaseElapsedSec() > 90.0) {
                 if (!g_cfg.saveOnly && !g_cfg.enemyEsOnly && !g_cfg.reactOnly) {
@@ -14354,14 +14352,14 @@ namespace SkyrimPoE::Runtime
                     stInit.starterGemsGiven, distinctStarterGems, FormIds::kStage2GemForms.size(),
                     invInit.trackedGems.size(), invInit.plainStacks.size()));
 
-            // A4. Prisma DOM & HUD 확인
+            // A4. 페이지 DOM & HUD 확인
             const bool domReady = UiBridge::IsDomReady();
             const bool gameActive = !main || main->GetRuntimeData().gameActive;
             if (gameActive) {
-                Check("A4_PrismaDomAndHud", domReady && UiBridge::IsHudShown(),
+                Check("A4_UiDomAndHud", domReady && UiBridge::IsHudShown(),
                     std::format("domReady={}, hudShown={}, gameActive={}", domReady, UiBridge::IsHudShown(), gameActive));
             } else {
-                Check("A4_PrismaDomReady", domReady, std::format("domReady={}, gameActive=false (window unfocused)", domReady));
+                Check("A4_UiDomReady", domReady, std::format("domReady={}, gameActive=false (window unfocused)", domReady));
                 LogWarn("Window unfocused (gameActive=false); HUD visibility depends on active focus.");
             }
 
@@ -14435,7 +14433,7 @@ namespace SkyrimPoE::Runtime
                     expectedCocInstanceId, trackedCocKey.ownerFormId, trackedCocKey.uniqueId,
                     trackedCocHasChildren, rtDetail));
 
-            // A7~A8. Prisma UI 패널 열기/닫기 및 HUD 유지 확인
+            // A7~A8. 패널 열기/닫기 및 HUD 유지 확인
             if (gameActive && UiBridge::IsDomReady()) {
                 (void)UiBridge::TryOpenPanelOnMainThread();
                 EnterPhase(Phase::ScenarioA_PanelOpenWait);
@@ -15367,7 +15365,7 @@ namespace SkyrimPoE::Runtime
             (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
             RestorePlayerVitals(player, true, true);
 
-            // D6: 창 활성 및 Prisma DOM 준비 시에만 트리 탭·검색 포커스 검증(시나리오 A와 동일 가드, 검수 Major #1)
+            // D6: 창 활성 및 페이지 DOM 준비 시에만 트리 탭·검색 포커스 검증(시나리오 A와 동일 가드, 검수 Major #1)
             const bool gameActive = (!main || main->gameActive);
             if (!gameActive || !UiBridge::IsDomReady()) {
                 LogWarn(std::format("D6_TreeTabAndSearchFocus skipped (gameActive={}, domReady={}).",
@@ -15385,16 +15383,14 @@ namespace SkyrimPoE::Runtime
             if (PhaseElapsedSec() < 0.5) {
                 break;
             }
+            // 결정 311: 한글 입력은 Magelight가 페이지 안에서 맡으므로 DLL은 검색칸 포커스만 따라간다.
             const auto* controls = RE::ControlMap::GetSingleton();
             const std::int32_t teCountDuring = controls ? controls->GetRuntimeData().textEntryCount : -1;
-            const bool imeAvail = SimpleImeBridge::Available();
-            const bool imeActive = SimpleImeBridge::TextEntryActive();
-            g_d6ImeVerified = !imeAvail || (imeActive && teCountDuring >= 1);
             g_d6SurvivedSearchFocus = UiBridge::IsPanelOpen() &&
                 (UiBridge::ActiveTab() == "tree") &&
                 UiBridge::IsSearchFocused();
-            LogInfo(std::format("D6 search focus probe: panelOpen={}, imeAvail={}, imeActive={}, textEntryCount={}",
-                UiBridge::IsPanelOpen(), imeAvail, imeActive, teCountDuring));
+            LogInfo(std::format("D6 search focus probe: panelOpen={}, textEntryCount={}",
+                UiBridge::IsPanelOpen(), teCountDuring));
 
             SendUiCmd(json{ { "op", "switchTab" }, { "tab", "skills" } });
             g_d6SwitchedToSkills = UiBridge::IsPanelOpen() &&
@@ -15407,16 +15403,17 @@ namespace SkyrimPoE::Runtime
 
         case Phase::ScenarioD_TabCloseWait: {
             // 검수 Minor #2: CI 복원·패널 닫힘 뒤 unpaused 틱 최소 0.15초를 보장해 TickPlayerPools 원복 완료 후 D8/D7 진행
-            if ((g_unpausedAccumSec < 0.15 || PhaseElapsedSec() < 0.35) && PhaseElapsedSec() < 3.0) {
-                break;
-            }
+            // 결정 311: Magelight는 UI 모드를 다음 게임 스레드 작업에서 놓고 그때 텍스트 입력을 내리므로, 0이 될 때까지(최대 3초) 기다린다.
             const auto* controls = RE::ControlMap::GetSingleton();
             const std::int32_t textEntryCount = controls ? controls->GetRuntimeData().textEntryCount : -1;
+            if ((g_unpausedAccumSec < 0.15 || PhaseElapsedSec() < 0.35 || textEntryCount != 0) && PhaseElapsedSec() < 3.0) {
+                break;
+            }
             const bool closedCleanly = !UiBridge::IsPanelOpen() && UiBridge::IsHudShown() && (textEntryCount == 0);
             Check("D6_TreeTabAndSearchFocus",
-                g_d6OpenedOnTree && g_d6SurvivedSearchFocus && g_d6ImeVerified && g_d6SwitchedToSkills && closedCleanly,
-                std::format("openTree={}, survivedFocus={}, imeOk={}, switchSkills={}, closed={}, hud={}, textEntryCount={}",
-                    g_d6OpenedOnTree, g_d6SurvivedSearchFocus, g_d6ImeVerified, g_d6SwitchedToSkills,
+                g_d6OpenedOnTree && g_d6SurvivedSearchFocus && g_d6SwitchedToSkills && closedCleanly,
+                std::format("openTree={}, survivedFocus={}, switchSkills={}, closed={}, hud={}, textEntryCount={}",
+                    g_d6OpenedOnTree, g_d6SurvivedSearchFocus, g_d6SwitchedToSkills,
                     !UiBridge::IsPanelOpen(), UiBridge::IsHudShown(), textEntryCount));
 
             BeginScenarioD_AscendancyAndSave();
@@ -16072,7 +16069,7 @@ namespace SkyrimPoE::Runtime
                 std::format("activeAfterReload={}, orphansBefore={}, activeAfterReturn={}, orphansAfter={}",
                     activeAfterReload, orphansBeforeReturn, activeAfterReturn, orphansAfterReturn));
 
-            // E8 검증: 'ITEM' v1 코세이브 복원 + Prisma UI 3번째 탭(장비·제작) 페이로드 및 탭 열기/닫기
+            // E8 검증: 'ITEM' v1 코세이브 복원 + 패널 3번째 탭(장비·제작) 페이로드 및 탭 열기/닫기
             const auto stReloadedE = SaveLoad::GetStateCopy();
             const auto restoredHelmet = ItemTracker::FindByKey(g_eHelmetKey);
             const auto restoredIdent = ItemTracker::FindByKey(g_eIdentifiedKey);

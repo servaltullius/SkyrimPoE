@@ -242,7 +242,6 @@ namespace SkyrimPoE::Core
         // [PassiveTree] (3단계: 결정 151~155, U1 실게임 충돌 확인 후 비충돌 L=0x26 적용)
         std::uint32_t treePanelKey = 0x26;  // L (0x19 P는 바닐라 Quick Magic과 충돌 실측)
         bool freePassiveRefund = true;      // C++ 기본값은 단위 테스트 호환을 위해 true 유지; 배포 INI 기본값은 false(결정 152·158)
-        std::string simpleImeMode = "auto";  // auto | on | off
         std::int32_t bonusPassivePoints = 0;
         std::int32_t bonusAscendancyPoints = 0;
 
