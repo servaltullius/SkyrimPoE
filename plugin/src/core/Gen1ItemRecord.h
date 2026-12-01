@@ -1,0 +1,130 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace SkyrimPoE::Core
+{
+    enum class Gen1ItemClass : std::uint8_t { Equipment, Jewel };
+    enum class Gen1Rarity : std::uint8_t { Normal, Magic, Rare, Unique };
+    enum class Gen1AffixType : std::uint8_t { Prefix, Suffix };
+
+    inline constexpr std::size_t kMaxGen1Affixes = 16;
+    inline constexpr std::size_t kMaxGen1AffixValues = 32;
+    inline constexpr std::size_t kMaxGen1ImplicitValues = 16;
+    inline constexpr std::size_t kMaxGen1CharmSlots = 3;
+    inline constexpr std::size_t kMaxGen1ContentIdBytes = 64;
+
+    [[nodiscard]] constexpr std::size_t Gen1AffixSlotsPerType(Gen1ItemClass itemClass, Gen1Rarity rarity) noexcept
+    {
+        switch (rarity) {
+        case Gen1Rarity::Normal: return 0;
+        case Gen1Rarity::Magic: return 1;
+        case Gen1Rarity::Rare: return itemClass == Gen1ItemClass::Jewel ? 2 : 3;
+        case Gen1Rarity::Unique: return kMaxGen1Affixes;
+        }
+        return 0;
+    }
+
+    struct Gen1RolledAffix
+    {
+        std::string affixId;
+        Gen1AffixType type = Gen1AffixType::Prefix;
+        std::vector<double> values;
+
+        bool operator==(const Gen1RolledAffix&) const = default;
+    };
+
+    struct Gen1ItemRecord
+    {
+        std::string baseId;
+        Gen1ItemClass itemClass = Gen1ItemClass::Equipment;
+        Gen1Rarity rarity = Gen1Rarity::Normal;
+        std::uint32_t itemLevel = 1;
+        std::string uniqueId;
+        std::vector<double> implicitValues;
+        std::vector<Gen1RolledAffix> affixes;
+        std::uint8_t charmSlots = 0;
+
+        bool operator==(const Gen1ItemRecord&) const = default;
+    };
+
+    struct Gen1InventoryItemKey
+    {
+        std::uint32_t ownerFormId = 0;
+        std::uint16_t uniqueId = 0;
+
+        bool operator==(const Gen1InventoryItemKey&) const = default;
+    };
+
+    struct Gen1ItemsRecord
+    {
+        struct Entry
+        {
+            Gen1InventoryItemKey key;
+            bool isWorld = false;
+            Gen1ItemRecord item;
+
+            bool operator==(const Entry&) const = default;
+        };
+
+        bool starterCurrencyGiven = false;
+        std::vector<Entry> items;
+
+        bool operator==(const Gen1ItemsRecord&) const = default;
+    };
+
+    struct Gen1GearRecord
+    {
+        struct VirtualSlot
+        {
+            Gen1InventoryItemKey key;
+            std::uint32_t baseFormId = 0;
+
+            bool operator==(const VirtualSlot&) const = default;
+        };
+
+        struct CharmSlot
+        {
+            std::uint8_t slotIndex = 0;
+            std::string charmId;
+            double charges = 0.0;
+
+            bool operator==(const CharmSlot&) const = default;
+        };
+
+        struct SocketedJewel
+        {
+            std::uint32_t nodeId = 0;
+            Gen1ItemRecord item;
+
+            bool operator==(const SocketedJewel&) const = default;
+        };
+
+        VirtualSlot ring2;
+        VirtualSlot belt;
+        std::vector<CharmSlot> charms;
+        std::uint32_t treeGeneration = 0;
+        std::vector<SocketedJewel> jewels;
+
+        bool operator==(const Gen1GearRecord&) const = default;
+    };
+
+    [[nodiscard]] bool IsGen1ItemContentId(std::string_view id) noexcept;
+    [[nodiscard]] bool ValidateGen1ItemRecord(const Gen1ItemRecord& item, std::string* error = nullptr);
+    [[nodiscard]] bool ValidateGen1ItemsRecord(const Gen1ItemsRecord& items);
+    [[nodiscard]] bool ValidateGen1GearRecord(const Gen1GearRecord& gear);
+
+    // Each codec handles a whole body, with no SKSE record header. A failure leaves the destination intact.
+    // Numeric fields are little-endian. Strings and lists have u32 lengths except GEAR's u8 charm count.
+    [[nodiscard]] bool WriteGen1ItemRecord(const Gen1ItemRecord& item, std::vector<std::uint8_t>& out);
+    [[nodiscard]] bool ReadGen1ItemRecord(std::span<const std::uint8_t> bytes, Gen1ItemRecord& out);
+    [[nodiscard]] bool WriteGen1ItemsRecord(const Gen1ItemsRecord& items, std::vector<std::uint8_t>& out);
+    [[nodiscard]] bool ReadGen1ItemsRecord(std::span<const std::uint8_t> bytes, Gen1ItemsRecord& out);
+    [[nodiscard]] bool WriteGen1GearRecord(const Gen1GearRecord& gear, std::vector<std::uint8_t>& out);
+    [[nodiscard]] bool ReadGen1GearRecord(std::span<const std::uint8_t> bytes, Gen1GearRecord& out);
+}

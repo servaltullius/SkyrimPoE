@@ -1,0 +1,536 @@
+#include "core/Gen1ItemPack.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <unordered_set>
+#include <utility>
+
+namespace SkyrimPoE::Core
+{
+    namespace
+    {
+        using Json = nlohmann::json;
+        using namespace std::literals;
+
+        constexpr std::array kFamilies{
+            "OneHandMelee"sv, "TwoHandMelee"sv, "Bow"sv, "Crossbow"sv, "Staff"sv,
+            "Shield"sv, "Helmet"sv, "Body"sv, "Gloves"sv, "Boots"sv,
+            "Amulet"sv, "Ring"sv, "Belt"sv, "Jewel"sv
+        };
+        constexpr std::array kSkyrimDefences{ "heavy"sv, "light"sv, "clothing"sv };
+        constexpr std::array kDefenceValues{ "armour"sv, "evasion"sv, "energyShield"sv };
+        constexpr std::array kItemClasses{ "equipment"sv, "jewel"sv };
+        constexpr std::array kAffixTypes{ "prefix"sv, "suffix"sv };
+        constexpr std::array kActions{
+            "identify"sv, "transmute"sv, "augment"sv, "regal"sv, "alchemy"sv, "chaos"sv,
+            "exalt"sv, "annul"sv, "divine"sv, "chance"sv, "jeweller"sv, "regret"sv
+        };
+
+        [[noreturn]] void Invalid(std::string_view field)
+        {
+            throw std::invalid_argument("Invalid item pack field: " + std::string(field));
+        }
+
+        template <class Enum, std::size_t N>
+        Enum ReadEnum(std::string_view value, const std::array<std::string_view, N>& names,
+            std::string_view field)
+        {
+            const auto it = std::ranges::find(names, value);
+            if (it == names.end()) {
+                Invalid(field);
+            }
+            return static_cast<Enum>(it - names.begin());
+        }
+
+        const Json& Array(const Json& value, std::string_view field)
+        {
+            if (!value.is_array()) {
+                Invalid(field);
+            }
+            return value;
+        }
+
+        const Json& Object(const Json& value, std::string_view field)
+        {
+            if (!value.is_object()) {
+                Invalid(field);
+            }
+            return value;
+        }
+
+        std::string NonemptyString(const Json& value, std::string_view field)
+        {
+            auto result = value.get<std::string>();
+            if (result.empty()) {
+                Invalid(field);
+            }
+            return result;
+        }
+
+        std::vector<std::string> ReadTags(const Json& value, std::string_view field, bool allowEmptyList)
+        {
+            const auto& array = Array(value, field);
+            if (!allowEmptyList && array.empty()) {
+                Invalid(field);
+            }
+            std::vector<std::string> tags;
+            for (const auto& tag : array) {
+                tags.push_back(NonemptyString(tag, field));
+            }
+            return tags;
+        }
+
+        void ReadSourceHashes(const Json& value)
+        {
+            const auto& hashes = Object(value, "sourceSha256");
+            if (hashes.empty()) {
+                Invalid("sourceSha256");
+            }
+            for (const auto& [path, hash] : hashes.items()) {
+                const auto text = path.empty() || !hash.is_string() ? std::string{} : hash.get<std::string>();
+                if (text.size() != 64 || !std::ranges::all_of(text, [](char c) {
+                        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                    })) {
+                    Invalid("sourceSha256");
+                }
+            }
+        }
+
+        bool IsTieredAction(Gen1CurrencyAction action) noexcept
+        {
+            return action == Gen1CurrencyAction::Transmute || action == Gen1CurrencyAction::Augment ||
+                action == Gen1CurrencyAction::Regal || action == Gen1CurrencyAction::Chaos ||
+                action == Gen1CurrencyAction::Exalt;
+        }
+
+        std::string ReadId(const Json& row, std::string_view prefix)
+        {
+            auto id = row.at("id").get<std::string>();
+            if (!IsGen1ItemContentId(id) || !id.starts_with(prefix)) {
+                Invalid("id " + id);
+            }
+            return id;
+        }
+
+        std::uint32_t ReadUInt(const Json& value, std::string_view field,
+            std::uint32_t min = 0, std::uint32_t max = std::numeric_limits<std::uint32_t>::max())
+        {
+            if (!value.is_number_integer() ||
+                (!value.is_number_unsigned() && value.get<std::int64_t>() < 0)) {
+                Invalid(field);
+            }
+            const auto number = value.get<std::uint64_t>();
+            if (number < min || number > max) {
+                Invalid(field);
+            }
+            return static_cast<std::uint32_t>(number);
+        }
+
+        double ReadNumber(const Json& value, std::string_view field, double min = 0)
+        {
+            if (!value.is_number()) {
+                Invalid(field);
+            }
+            const auto number = value.get<double>();
+            if (!std::isfinite(number) || number < min) {
+                Invalid(field);
+            }
+            return number;
+        }
+
+        unsigned Decimals(double value)
+        {
+            if (std::trunc(value) == value) {
+                return 0;
+            }
+            // The shortest fixed representation preserves small decimal endpoints without
+            // counting the extra digits of their binary approximation.
+            std::array<char, 350> text;
+            const auto result = std::to_chars(text.data(), text.data() + text.size(),
+                value, std::chars_format::fixed);
+            const auto point = std::find(text.data(), result.ptr, '.');
+            return point == result.ptr ? 0 : static_cast<unsigned>(result.ptr - point - 1);
+        }
+
+        std::vector<Gen1ItemLine> ReadLines(const Json& value, std::size_t maxRanges, bool requireText = false)
+        {
+            std::vector<Gen1ItemLine> lines;
+            std::size_t count = 0;
+            for (const auto& row : Array(value, "lines")) {
+                const auto text = requireText ? NonemptyString(row.at("text"), "text") : row.value("text", std::string{});
+                Gen1ItemLine line{ NonemptyString(row.at("template"), "template"), {}, text };
+                for (const auto& range : Array(row.at("ranges"), "ranges")) {
+                    if (Array(range, "range").size() != 2 || ++count > maxRanges) {
+                        Invalid("range count or endpoints");
+                    }
+                    const auto lo = ReadNumber(range[0], "minimum", -std::numeric_limits<double>::max());
+                    const auto hi = ReadNumber(range[1], "maximum", lo);
+                    line.ranges.push_back({ lo, hi, std::max(Decimals(lo), Decimals(hi)) });
+                }
+                lines.push_back(std::move(line));
+            }
+            return lines;
+        }
+
+        Gen1Requirements ReadRequirements(const Json& row)
+        {
+            return {
+                ReadUInt(row.at("level"), "req.level", 1),
+                ReadUInt(row.at("str"), "req.str"),
+                ReadUInt(row.at("dex"), "req.dex"),
+                ReadUInt(row.at("int"), "req.int")
+            };
+        }
+
+        Gen1WeaponValues ReadWeaponValues(const Json& row)
+        {
+            const auto lo = ReadNumber(row.at("physMin"), "physMin");
+            return {
+                lo, ReadNumber(row.at("physMax"), "physMax", lo),
+                ReadNumber(row.at("critChance"), "critChance"),
+                ReadNumber(row.at("attackRate"), "attackRate")
+            };
+        }
+
+        std::optional<std::string> ReadNameKo(const Json& row)
+        {
+            const auto& value = row.at("nameKo");
+            return value.is_null() ? std::nullopt : std::optional{ NonemptyString(value, "nameKo") };
+        }
+
+        Gen1ItemBase ReadBase(const Json& row)
+        {
+            Gen1ItemBase base{
+                ReadId(row, "base."),
+                ReadEnum<Gen1ItemFamily>(row.at("family").get<std::string>(), kFamilies, "family"),
+                {},
+                ReadNumber(row.at("armour"), "armour"),
+                ReadNumber(row.at("evasion"), "evasion"),
+                ReadNumber(row.at("energyShield"), "energyShield"),
+                ReadNumber(row.at("blockChance"), "blockChance"),
+                ReadWeaponValues(row),
+                ReadRequirements(row.at("req")),
+                ReadLines(row.at("implicitLines"), kMaxGen1ImplicitValues),
+                std::nullopt,
+                ReadTags(row.at("tags"), "tags", false),
+                ReadUInt(row.at("dropLevel"), "dropLevel", 1),
+                ReadNameKo(row),
+                NonemptyString(row.at("nameEn"), "nameEn")
+            };
+            for (const auto& tag : Array(row.at("skyrimDefence"), "skyrimDefence")) {
+                const auto defence = ReadEnum<Gen1Defence>(tag.get<std::string>(), kSkyrimDefences, "skyrimDefence");
+                if (std::ranges::find(base.skyrimDefence, defence) != base.skyrimDefence.end()) {
+                    Invalid("duplicate skyrimDefence");
+                }
+                base.skyrimDefence.push_back(defence);
+            }
+            const auto slots = row.find("charmSlots");
+            if (base.family == Gen1ItemFamily::Belt) {
+                if (slots == row.end() || Array(*slots, "charmSlots").size() != 2) {
+                    Invalid("charmSlots");
+                }
+                const auto lo = ReadUInt((*slots)[0], "charmSlots minimum", 1, 3);
+                const auto hi = ReadUInt((*slots)[1], "charmSlots maximum", lo, 3);
+                base.charmSlots = { { static_cast<std::uint8_t>(lo), static_cast<std::uint8_t>(hi) } };
+                // The charm slot count must be the one the implicit line shows.
+                const auto slotLines = std::ranges::count_if(base.implicitLines, [&](const Gen1ItemLine& line) {
+                    return line.textTemplate == "Has # Charm Slot" && line.ranges.size() == 1 &&
+                        line.ranges.front().min == lo && line.ranges.front().max == hi;
+                });
+                if (slotLines != 1) {
+                    Invalid("charmSlots implicit line");
+                }
+            } else if (slots != row.end() && !slots->is_null()) {
+                Invalid("charmSlots on non-belt base");
+            }
+            return base;
+        }
+
+        Gen1Affix ReadAffix(const Json& row)
+        {
+            Gen1Affix affix{
+                ReadId(row, "affix."),
+                ReadEnum<Gen1ItemClass>(row.at("domain").get<std::string>(), kItemClasses, "domain"),
+                ReadEnum<Gen1AffixType>(row.at("type").get<std::string>(), kAffixTypes, "type"),
+                NonemptyString(row.at("group"), "group"),
+                ReadUInt(row.at("level"), "level", 1),
+                ReadTags(row.at("weightKey"), "weightKey", false),
+                {},
+                ReadTags(row.at("addTags"), "addTags", true),
+                ReadLines(row.at("lines"), kMaxGen1AffixValues, true),
+                ReadUInt(row.at("tier"), "tier", 1),
+                row.at("rollable").get<bool>()
+            };
+            const auto& weights = Array(row.at("weightVal"), "weightVal");
+            if (weights.empty() || weights.size() != affix.weightKey.size() || affix.lines.empty()) {
+                Invalid("affix weights or lines");
+            }
+            for (const auto& weight : weights) {
+                affix.weightVal.push_back(static_cast<std::uint8_t>(ReadUInt(weight, "weightVal", 0, 1)));
+            }
+            return affix;
+        }
+
+        Gen1CurrencyDefinition ReadCurrency(const Json& row)
+        {
+            Gen1CurrencyDefinition currency{
+                ReadId(row, "currency."),
+                ReadEnum<Gen1CurrencyAction>(row.at("action").get<std::string>(), kActions, "action"),
+                std::nullopt,
+                std::nullopt,
+                ReadUInt(row.at("dropLevel"), "dropLevel", 1),
+                ReadUInt(row.at("stackSize"), "stackSize", 1),
+                ReadNameKo(row),
+                NonemptyString(row.at("nameEn"), "nameEn"),
+                NonemptyString(row.at("baseItemTypeId"), "baseItemTypeId")
+            };
+            if (const auto minimum = row.find("minModLevel"); minimum != row.end() && !minimum->is_null()) {
+                if (!IsTieredAction(currency.action)) {
+                    Invalid("minModLevel on non-tiered currency");
+                }
+                currency.minModLevel = ReadUInt(*minimum, "minModLevel", 1);
+            }
+            const auto target = row.find("targetSockets");
+            if (currency.action == Gen1CurrencyAction::Jeweller) {
+                if (target == row.end()) {
+                    Invalid("targetSockets");
+                }
+                currency.targetSockets = static_cast<std::uint8_t>(ReadUInt(*target, "targetSockets", 3, 5));
+            } else if (target != row.end() && !target->is_null()) {
+                Invalid("targetSockets on non-jeweller currency");
+            }
+            return currency;
+        }
+
+        std::array<double, 7> ReadWeights(const Json& rules, const char* field, unsigned min, unsigned max)
+        {
+            const auto& row = Object(rules.at(field), field);
+            std::array<double, 7> weights{};
+            if (row.size() != max - min + 1) {
+                Invalid(field);
+            }
+            double total = 0;
+            for (auto count = min; count <= max; ++count) {
+                weights[count] = ReadNumber(row.at(std::to_string(count)), field);
+                total += weights[count];
+            }
+            if (!std::isfinite(total) || total <= 0) {
+                Invalid(field);
+            }
+            return weights;
+        }
+
+        Gen1ItemRules ReadRules(const Json& row)
+        {
+            Gen1ItemRules rules{
+                ReadWeights(row, "rareModCountWeights", 4, 6),
+                ReadWeights(row, "jewelRareModCountWeights", 3, 4),
+                ReadWeights(row, "magicModCountWeights", 1, 2),
+                ReadUInt(row.at("alchemyModCount"), "alchemyModCount", 1, 4),
+                ReadNumber(row.at("tierWeightBase"), "tierWeightBase", 1),
+                ReadNumber(row.at("chanceUniqueChance"), "chanceUniqueChance"),
+                {}
+            };
+            if (rules.chanceUniqueChance > 1 || Object(row.at("tokenTierItemLevel"), "tokenTierItemLevel").size() != 5) {
+                Invalid("chanceUniqueChance or tokenTierItemLevel");
+            }
+            for (std::size_t i = 0; i < rules.tokenTierItemLevel.size(); ++i) {
+                rules.tokenTierItemLevel[i] = ReadUInt(row.at("tokenTierItemLevel").at(std::to_string(i + 1)),
+                    "tokenTierItemLevel", 1);
+            }
+            return rules;
+        }
+
+        template <class Map, class Parse>
+        void ReadRows(Map& out, const Json& value, const char* field, Parse parse)
+        {
+            for (const auto& source : Array(value, field)) {
+                auto row = parse(source);
+                const auto id = row.id;
+                if (!out.emplace(id, std::move(row)).second) {
+                    Invalid("duplicate " + id);
+                }
+            }
+        }
+
+        template <class Map>
+        const typename Map::mapped_type* Find(const Map& map, std::string_view id) noexcept
+        {
+            const auto it = map.find(id);
+            return it == map.end() ? nullptr : &it->second;
+        }
+    }
+
+    bool Gen1ItemPack::LoadFromFile(const std::filesystem::path& path, std::string* error)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file) {
+            if (error) {
+                *error = "Could not open item pack";
+            }
+            return false;
+        }
+        std::ostringstream text;
+        text << file.rdbuf();
+        return LoadFromJsonString(text.str(), error);
+    }
+
+    bool Gen1ItemPack::LoadFromJsonString(std::string_view jsonText, std::string* error)
+    {
+        try {
+            const auto root = Json::parse(jsonText);
+            const auto& meta = root.at("meta");
+            if (meta.at("schema") != "skyrimpoe.items" || meta.at("game") != "poe2" ||
+                ReadUInt(meta.at("schemaVersion"), "schemaVersion") != 4 ||
+                ReadUInt(meta.at("contentGeneration"), "contentGeneration") != 1) {
+                Invalid("meta");
+            }
+            for (const char* field : { "gameVersion", "pobVersion", "extractorVersion" }) {
+                NonemptyString(meta.at(field), field);
+            }
+            ReadSourceHashes(meta.at("sourceSha256"));
+
+            Gen1ItemPack next;
+            ReadRows(next.bases_, root.at("bases"), "bases", ReadBase);
+            ReadRows(next.affixes_, root.at("affixes"), "affixes", ReadAffix);
+            ReadRows(next.currencies_, root.at("currencies"), "currencies", ReadCurrency);
+            next.rules_ = ReadRules(root.at("rules"));
+
+            const auto& curves = root.at("curves");
+            for (const auto& [name, row] : Object(curves.at("defence"), "defence").items()) {
+                const auto family = ReadEnum<Gen1ItemFamily>(name, kFamilies, "defence family");
+                for (std::size_t i = 0; i < kDefenceValues.size(); ++i) {
+                    const auto& values = Array(row.at(std::string(kDefenceValues[i])), "defence curve");
+                    if (values.size() != kCurveLevels) {
+                        Invalid("defence curve length");
+                    }
+                    auto& curve = next.defence_[{ family, static_cast<Gen1Defence>(i) }];
+                    for (std::size_t level = 0; level < curve.size(); ++level) {
+                        const auto& point = values[level];
+                        if (point.is_null()) {
+                            continue;
+                        }
+                        auto baseId = point.at("baseId").get<std::string>();
+                        const auto* base = next.FindBase(baseId);
+                        const auto defence = static_cast<Gen1Defence>(i);
+                        const auto value = ReadNumber(point.at("value"), "defence curve value");
+                        if (!base || base->family != family || base->req.level > level + 1 ||
+                            base->skyrimDefence.size() != 1 || base->skyrimDefence.front() != defence ||
+                            value <= 0) {
+                            Invalid("defence curve base " + baseId);
+                        }
+                        const std::array baseValues{ base->armour, base->evasion, base->energyShield };
+                        if (value != baseValues[i] || std::ranges::count_if(baseValues, [](double n) { return n > 0; }) != 1) {
+                            Invalid("defence curve value for " + baseId);
+                        }
+                        curve[level] = Gen1DefenceCurvePoint{ std::move(baseId), value };
+                    }
+                }
+            }
+            for (const auto& [name, values] : Object(curves.at("weapons"), "weapons").items()) {
+                const auto family = ReadEnum<Gen1ItemFamily>(name, kFamilies, "weapon family");
+                if (Array(values, "weapon curve").size() != kCurveLevels) {
+                    Invalid("weapon curve length");
+                }
+                auto& curve = next.weapons_[family];
+                for (std::size_t level = 0; level < curve.size(); ++level) {
+                    const auto& point = values[level];
+                    if (!point.is_null()) {
+                        auto baseId = point.at("baseId").get<std::string>();
+                        const auto* base = next.FindBase(baseId);
+                        const auto weapon = ReadWeaponValues(point);
+                        const auto req = ReadRequirements(point.at("req"));
+                        if (!base || base->family != family || req.level > level + 1 || req != base->req ||
+                            weapon.physMax <= 0 || weapon != base->weapon) {
+                            Invalid("weapon curve base or values for " + baseId);
+                        }
+                        curve[level] = Gen1WeaponCurvePoint{ std::move(baseId), weapon, req };
+                    }
+                }
+            }
+            *this = std::move(next);
+            if (error) {
+                error->clear();
+            }
+            return true;
+        } catch (const std::exception& failure) {
+            if (error) {
+                *error = failure.what();
+            }
+            return false;
+        }
+    }
+
+    const Gen1ItemBase* Gen1ItemPack::FindBase(std::string_view id) const noexcept
+    {
+        return Find(bases_, id);
+    }
+
+    std::vector<const Gen1ItemBase*> Gen1ItemPack::FindBases(
+        Gen1ItemFamily family, std::optional<Gen1Defence> defence) const
+    {
+        std::vector<const Gen1ItemBase*> result;
+        for (const auto& [id, base] : bases_) {
+            if (base.family == family &&
+                (!defence || std::ranges::find(base.skyrimDefence, *defence) != base.skyrimDefence.end())) {
+                result.push_back(&base);
+            }
+        }
+        return result;
+    }
+
+    const Gen1Affix* Gen1ItemPack::FindAffix(std::string_view id) const noexcept
+    {
+        return Find(affixes_, id);
+    }
+
+    const Gen1CurrencyDefinition* Gen1ItemPack::FindCurrency(std::string_view id) const noexcept
+    {
+        return Find(currencies_, id);
+    }
+
+    const Gen1DefenceCurvePoint* Gen1ItemPack::DefenceAt(
+        Gen1ItemFamily family, Gen1Defence defence, std::uint32_t level) const noexcept
+    {
+        const auto it = defence_.find({ family, defence });
+        if (it == defence_.end() || level == 0 || level > kCurveLevels) {
+            return nullptr;
+        }
+        const auto& point = it->second[level - 1];
+        return point ? &*point : nullptr;
+    }
+
+    const Gen1WeaponCurvePoint* Gen1ItemPack::WeaponAt(Gen1ItemFamily family, std::uint32_t level) const noexcept
+    {
+        const auto it = weapons_.find(family);
+        if (it == weapons_.end() || level == 0 || level > kCurveLevels) {
+            return nullptr;
+        }
+        const auto& point = it->second[level - 1];
+        return point ? &*point : nullptr;
+    }
+
+    bool ValidateGen1ItemAgainstPack(const Gen1ItemPack& pack, const Gen1ItemRecord& item)
+    {
+        const auto* base = pack.FindBase(item.baseId);
+        if (!base || item.itemClass != (base->family == Gen1ItemFamily::Jewel ?
+            Gen1ItemClass::Jewel : Gen1ItemClass::Equipment)) {
+            return false;
+        }
+        std::unordered_set<std::string_view> groups;
+        for (const auto& rolled : item.affixes) {
+            const auto* affix = pack.FindAffix(rolled.affixId);
+            if (affix && (affix->type != rolled.type || !groups.insert(affix->group).second)) {
+                return false;
+            }
+        }
+        return true;
+    }
+}

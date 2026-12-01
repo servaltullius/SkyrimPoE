@@ -1,0 +1,322 @@
+"""Check the generation-1 item compiler against the PoE2 0.5 source data."""
+
+from dataclasses import replace
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import pytest
+
+from compile_items_poe2 import (
+    AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT,
+    Base, GameBases, Sources, compile_bases, game_path, json_bytes, lua_fields, read_selection, stat_line,
+)
+
+ANSWER_PATH = ROOT / "data/poe2/answers/p5.json"
+
+
+@pytest.fixture(scope="module")
+def inputs():
+    paths = [DEFAULT_RAW / name for name in ("meta.json", "bases.json", "mods.json")]
+    paths.append(DEFAULT_POB / "manifest.xml")
+    paths.extend(DEFAULT_GAME_TABLES / game_path(name) for name in (
+        "baseitemtypes", "korean/baseitemtypes", "armourtypes", "attributerequirements",
+        "mods", "rarity", "currencyitems", "tieredcurrency",
+    ))
+    if missing := [path.name for path in paths if not path.is_file()]:
+        pytest.skip(f"Local PoE2 item sources are missing: {', '.join(missing)}")
+
+
+@pytest.fixture(scope="module")
+def output_directory(inputs):
+    build = ROOT / "build"
+    build.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="pytest-p5-items-", dir=build) as temporary:
+        yield Path(temporary)
+
+
+def invoke_compiler(out, report, *extra):
+    command = [sys.executable, "-I", "-B", str(ROOT / "tools/compiler/compile_items_poe2.py"),
+               "--out", str(out), "--report", str(report), *map(str, extra)]
+    completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout
+
+
+@pytest.fixture(scope="module")
+def compiled(output_directory):
+    output = output_directory / "items.json"
+    report_path = output_directory / "report.json"
+    stdout = invoke_compiler(output, report_path)
+    return output, report_path, stdout
+
+
+@pytest.fixture(scope="module")
+def pack(compiled):
+    return json.loads(compiled[0].read_bytes())
+
+
+@pytest.fixture(scope="module")
+def report(compiled):
+    return json.loads(compiled[1].read_bytes())
+
+
+def test_byte_identical_cli_regeneration(compiled, output_directory):
+    output, report, stdout = compiled
+    regenerated = output_directory / "items-again.json"
+    regenerated_report = output_directory / "report-again.json"
+    assert invoke_compiler(regenerated, regenerated_report) == stdout
+    assert regenerated.read_bytes() == output.read_bytes()
+    assert regenerated_report.read_bytes() == report.read_bytes()
+    assert b"\r\n" not in output.read_bytes()
+
+
+def test_pack_contract_and_candidate_denominators(pack, report, compiled):
+    meta = pack["meta"]
+    assert (meta["schema"], meta["schemaVersion"], meta["contentGeneration"]) == ("skyrimpoe.items", 4, 1)
+    assert (meta["game"], meta["gameVersion"], meta["pobVersion"]) == ("poe2", "0.5", "0.23.1")
+    assert {"raw/bases.json", "raw/mods.json", "game/baseitemtypes.datc64.json"} <= meta["sourceSha256"].keys()
+    assert "Data/ModCharm.lua" not in meta["sourceSha256"]
+    counts = report["modCandidates"]
+    # Excluding Trarthan Cannon removes ten rows in its three grenade-only groups.
+    # The historical count comes from the wider set of eligible raw declarations.
+    assert (counts["ModItem"]["rows"], counts["ModItem"]["groups"]) == (1075, 158)
+    assert counts["ModJewel"]["rows"] == 160
+    assert (counts["broadModItem"]["rows"], counts["broadModItem"]["groups"]) == (1377, 187)
+    assert counts["ModItem"]["crossTypeGroupCount"] == 0
+    assert counts["ModJewel"]["crossTypeGroupCount"] == 0
+    assert counts["combinedAffixes"]["crossTypeGroups"] == ["MovementVelocity"]
+    assert "ModItem: 1075 rows / 158 groups" in compiled[2]
+    assert "broadModItem: 1377 rows / 187 groups" in compiled[2]
+    ids = [row["id"] for row in pack["affixes"]]
+    assert len(ids) == len(set(ids)) == 1235
+    # The reviewed vocabulary list (data/poe2/item-affixes.json) makes these rows rollable.
+    rollable = [row for row in pack["affixes"] if row["rollable"]]
+    assert len(rollable) == 810
+    assert len({(row["group"], row["type"], row["domain"]) for row in rollable}) == 164
+    assert not report["missingKoreanNames"]
+    assert report["affixKoreanLines"]["missing"] == sum(len(row["lines"]) for row in pack["affixes"])
+
+
+def test_life_affix_tiers_and_jewel_levels(pack):
+    life = sorted((row for row in pack["affixes"] if row["group"] == "IncreasedLife"), key=lambda row: row["tier"])
+    assert [row["id"] for row in life] == [f"affix.IncreasedLife{tier}" for tier in range(1, 14)]
+    assert [row["tier"] for row in life] == list(range(1, 14))
+    assert [row["level"] for row in life] == [1, 6, 16, 24, 33, 38, 46, 54, 60, 65, 70, 75, 80]
+    assert all(row["type"] == "prefix" and row["domain"] == "equipment" for row in life)
+    assert {row["level"] for row in pack["affixes"] if row["domain"] == "jewel"} == {1}
+
+
+def test_identification_pool_exclusions_and_belt_slots(pack, report):
+    bases = {row["id"]: row for row in pack["bases"]}
+    by_name = {row["nameEn"] for row in bases.values()}
+    assert {row["family"] for row in bases.values()} == {
+        "OneHandMelee", "TwoHandMelee", "Bow", "Crossbow", "Staff", "Shield", "Helmet",
+        "Body", "Gloves", "Boots", "Amulet", "Ring", "Belt", "Jewel",
+    }
+    assert {row["nameEn"] for row in bases.values() if row["family"] == "Jewel"} == {"Ruby", "Emerald", "Sapphire"}
+    assert "Withered Wand" not in by_name and "Golden Obi" not in by_name
+    assert bases["base.Wooden_Buckler"]["family"] == "Shield"
+    assert bases["base.Wooden_Buckler"]["skyrimDefence"] == ["light"]
+    assert bases["base.Rawhide_Belt"]["charmSlots"] == [1, 3]
+    assert bases["base.Stalking_Belt"]["charmSlots"] == [1, 1]
+    assert all(not tag.startswith("genesis_tree_") for row in bases.values() for tag in row["tags"])
+    assert all("runeforged" not in row["tags"] and not row["nameEn"].startswith("Runeforged ") for row in bases.values())
+    for row in bases.values():
+        if row["family"] in ("OneHandMelee", "TwoHandMelee", "Bow", "Crossbow"):
+            assert row["physMin"] > 0 and row["physMax"] >= row["physMin"]
+    excluded = {row["name"]: row["reason"] for row in report["excludedBases"]}
+    for name, reason in {
+        "Lament Amulet": "granted_skill_variants", "Dusk Amulet": "changes_affix_limits",
+        "Corona Amulet": "depends_on_socketed_items", "Unset Ring": "adds_skill_slots",
+        "Breach Ring": "maximum_quality_ring", "Ring": "empty_ring_declaration",
+        "Trarthan Cannon": "cannot_load_or_fire_ammunition", "Runeforged Morning Star": "runeforged",
+    }.items():
+        assert name not in by_name
+        assert excluded[name] == reason
+
+
+def test_duplicate_declarations_are_matched_to_game_bases(pack):
+    bases = {row["id"]: row for row in pack["bases"]}
+    rings = {row["id"]: row["implicitLines"][0]["template"] for row in bases.values() if row["nameEn"] == "Two-Stone Ring"}
+    assert rings == {
+        "base.Two_Stone_Ring_FourRing13a": "+#% to Fire and Cold Resistances",
+        "base.Two_Stone_Ring_FourRing13b": "+#% to Fire and Lightning Resistances",
+        "base.Two_Stone_Ring_FourRing13c": "+#% to Cold and Lightning Resistances",
+    }
+    for key, level, evasion in (
+        ("Ascetic_Garb_FourBodyDexInt1Cruel", 45, 176), ("Ascetic_Garb_FourBodyDexInt8", 51, 197),
+        ("Ornate_Buckler_FourShieldDex11", 52, 120), ("Ornate_Buckler_FourShieldDex3Endgame", 65, 148),
+    ):
+        row = bases[f"base.{key}"]
+        assert (row["req"]["level"], row["dropLevel"], row["evasion"]) == (level, level, evasion)
+
+
+def test_true_duplicate_base_fails(inputs):
+    raw_bases = json.loads((DEFAULT_RAW / "bases.json").read_bytes())
+    source, = (row for row in raw_bases if row["key"] == "Rawhide Belt")
+    base = Base(source["file"], source["key"], source["loaded"], lua_fields(source["value"]))
+    game = GameBases(Sources(DEFAULT_POB, DEFAULT_GAME_TABLES))
+    with pytest.raises(ValueError, match=r"Duplicate base content ID base\.Rawhide_Belt_FourBelt1"):
+        compile_bases([base, base], game)
+    rows, _, _ = compile_bases([base, replace(base, values={**base.values, "hidden": True})], game)
+    assert [row["id"] for row in rows] == ["base.Rawhide_Belt"]
+
+
+def test_armour_curves_match_no_runeforged_baseline_by_level(pack, report):
+    curves = pack["curves"]["defence"]
+    original = json.loads(EXPECTED_DEFENCE.read_bytes())["rows"]
+    revised = json.loads(ANSWER_PATH.read_bytes())["defenceSums"]
+    assert [row["level"] for row in original] == [row["level"] for row in revised] == list(range(1, 101))
+    for old, new in zip(original, revised, strict=True):
+        for key in ("armour", "evasion", "energyShield"):
+            points = [curves[family][key][new["level"] - 1] for family in ("Body", "Helmet", "Gloves", "Boots")]
+            total = sum(point["value"] for point in points if point is not None)
+            expected_key = f"best{key[0].upper()}{key[1:]}"
+            assert total == new[expected_key] <= old[expected_key]
+    differences = report["maxDefenceDifferenceFromDecision252"]
+    assert differences["armour"] == {
+        "level": 68, "decision252": 1326, "pool": 1301, "percent": pytest.approx(100 * 25 / 1326),
+    }
+    assert differences["evasion"]["percent"] == differences["energyShield"]["percent"] == 0
+
+
+def test_curves_match_independent_p5_answers(pack):
+    answers = json.loads(ANSWER_PATH.read_bytes())
+    cases = answers["curveCases"]
+    assert [case["level"] for case in cases] == [1, 20, 38, 65, 80, 100]
+    for case in cases:
+        index = case["level"] - 1
+        defence = {family: {key: values[index] for key, values in curves.items()}
+                   for family, curves in pack["curves"]["defence"].items()}
+        weapons = {family: rows[index] for family, rows in pack["curves"]["weapons"].items()}
+        assert defence == case["defence"]
+        assert weapons == case["weapons"]
+    assert all(point is None for point in pack["curves"]["defence"]["Shield"]["energyShield"])
+
+
+def test_real_candidate_inputs_overlap_independent_p5_answers(pack):
+    answers = json.loads(ANSWER_PATH.read_bytes())
+    bases = {row["id"]: row for row in pack["bases"]}
+    affixes = {row["id"]: row for row in pack["affixes"]}
+    base_fields = ("id", "tags", "family", "req", "skyrimDefence", "armour", "evasion", "energyShield",
+                   "blockChance", "physMin", "physMax", "critChance", "attackRate")
+    affix_fields = ("id", "type", "domain", "group", "level", "weightKey", "weightVal", "addTags", "lines")
+    cases = {case["name"]: case for case in answers["candidateCases"] if not case.get("synthetic")}
+    assert {"ring-below-fire-resistance-tier", "ring-at-fire-resistance-tier",
+            "staff-without-dynamic-tags", "staff-blocked-by-first-key"} <= cases.keys()
+    for name, case in cases.items():
+        base_id = case["baseId"]
+        for field in base_fields:
+            assert bases[base_id][field] == answers["bases"][base_id][field], (name, base_id, field)
+        assert set(case["affixIds"]) <= affixes.keys(), name
+        for affix_id in case["affixIds"]:
+            for field in affix_fields:
+                ours = affixes[affix_id][field]
+                if field == "lines":  # The scope is this compiler's own rule; the answers do not carry it.
+                    ours = [{key: value for key, value in line.items() if key != "scope"} for line in ours]
+                assert ours == answers["affixes"][affix_id][field], (name, affix_id, field)
+        expected = case["expected"]
+        assert set(expected["prefix"] + expected["suffix"]) <= affixes.keys(), name
+
+
+def test_currency_levels_and_rules(pack):
+    currencies = {row["id"]: row for row in pack["currencies"]}
+    assert len(currencies) == 24
+    assert currencies["currency.Wisdom"]["stackSize"] == 40
+    assert currencies["currency.Regret"]["baseItemTypeId"].endswith("/CurrencyPassiveRefund")
+    assert {row["id"]: row["targetSockets"] for row in currencies.values() if "targetSockets" in row} == {
+        "currency.LesserJeweller": 3, "currency.GreaterJeweller": 4, "currency.PerfectJeweller": 5,
+    }
+    for name, levels in (("Transmutation", (44, 70)), ("Augmentation", (44, 70)),
+                         ("Regal", (35, 50)), ("Chaos", (35, 50)), ("Exalted", (35, 50))):
+        assert "minModLevel" not in currencies[f"currency.{name}"]
+        assert tuple(currencies[f"currency.{name}{tier}"]["minModLevel"] for tier in (2, 3)) == levels
+    rules = pack["rules"]
+    assert rules["source"] == "project"
+    assert rules["magicModCountWeights"] == {"1": 50, "2": 50}
+    assert rules["rareModCountWeights"] == {"4": 60, "5": 30, "6": 10}
+    assert rules["jewelRareModCountWeights"] == {"3": 70, "4": 30}
+
+
+def test_reviewed_selection_covers_every_live_line(pack):
+    entries = json.loads(AFFIXES_PATH.read_bytes())["entries"]
+    keys = [(row["template"], row["scope"]) for row in entries]
+    assert len(keys) == len(set(keys))
+    live = {(line["template"], line["scope"]) for row in pack["affixes"] for line in row["lines"]}
+    live |= {(line["template"], line["scope"]) for row in pack["bases"] for line in row["implicitLines"]}
+    assert set(keys) == live
+    assert all(row["status"] != "pending" for row in entries)
+    status = {(row["template"], row["scope"]): row["status"] for row in entries}
+    # The same sentence is local on armour and global on jewellery; the selection decides each separately.
+    assert status[("+# to Armour", "local")] == "implemented"
+    assert ("+# to Armour", "global") in status
+    hybrid = next(row for row in pack["affixes"] if row["group"] == "LocalIncreasedArmourAndLife")
+    assert [line["scope"] for line in hybrid["lines"]] == ["local", "global"]
+    assert hybrid["rollable"]
+    # Decision 352: flask lines have no effect; decision 207: accuracy has no meaning for the player.
+    assert status[("#% increased Flask Charges gained", "global")] == "not_applicable"
+    assert status[("+# to Accuracy Rating", "local")] == "not_applicable"
+
+
+def test_selection_controls_rollable_and_draft_preserves_reviews(pack, output_directory):
+    real = json.loads(AFFIXES_PATH.read_bytes())["entries"]
+    pending = [{**row, "status": "pending", "reason": "", "statKey": None, "test": None} for row in real]
+    life = next(row for row in pending if (row["template"], row["scope"]) == ("+# to maximum Life", "global"))
+    life.update(status="implemented", reason="Covered by life tests", statKey="flatLife", test="TestLife")
+    legacy = {**life, "template": "Old template", "affixCount": 0, "groups": [], "implicitBaseCount": 0}
+    ammo = next(row for row in pending if row["template"] == "Loads an additional bolt")
+    ammo.update(status="implemented", statKey="Ammo", test="TestAmmo")
+    selection = output_directory / "affixes.json"
+    selection.write_bytes(json_bytes({"entries": [*pending, legacy]}))
+
+    out = output_directory / "items-with-selection.json"
+    invoke_compiler(out, output_directory / "selection-report.json", "--affixes", selection, "--write-affix-draft")
+    new_draft = {(row["template"], row["scope"]): row for row in json.loads(selection.read_bytes())["entries"]}
+    assert new_draft[("Old template", "global")]["status"] == "implemented"
+    assert new_draft[("+# to maximum Life", "global")]["statKey"] == "flatLife"
+    implemented = {("+# to maximum Life", "global"), ("Old template", "global"), ("Loads an additional bolt", ammo["scope"])}
+    assert all(row["status"] == "pending" for key, row in new_draft.items() if key not in implemented)
+    affixes = json.loads(out.read_bytes())["affixes"]
+    assert next(row for row in affixes if row["id"] == "affix.IncreasedLife1")["rollable"]
+    ammo_rows = [row for row in affixes if row["group"] == "AdditionalAmmo"]
+    assert ammo_rows and not any(row["rollable"] for row in ammo_rows)
+    # A fully reviewed group rolls; a hybrid group whose other line waits does not.
+    rolled = {row["group"] for row in affixes if row["rollable"]}
+    assert "IncreasedLife" in rolled
+    assert "LocalIncreasedArmourAndLife" not in rolled
+    assert all(all((line["template"], line["scope"]) in implemented for line in row["lines"])
+               for row in affixes if row["rollable"])
+
+
+@pytest.mark.parametrize("selection, error", [
+    ({"status": "pending"}, "Invalid affix selection scope"),
+    ({"scope": "both", "status": "pending"}, "Invalid affix selection scope"),
+    ({"scope": "global", "status": "irrelevant"}, "Invalid affix selection status"),
+    ({"scope": "global", "status": "implemented", "statKey": "Life"}, "requires statKey, scope and test"),
+    ({"scope": "global", "status": "not_applicable"}, "requires a reason"),
+    ({"scope": "global", "status": "skipped", "reason": "   "}, "requires a reason"),
+])
+def test_invalid_selection_entries(selection, error):
+    with pytest.raises(ValueError, match=error):
+        read_selection({"entries": [{"template": "+# to Life", **selection}]})
+
+
+def test_duplicate_selection_key_is_rejected():
+    row = {"template": "+# to Life", "scope": "global", "status": "skipped", "reason": "x"}
+    with pytest.raises(ValueError, match="Duplicate affix selection entry"):
+        read_selection({"entries": [row, dict(row)]})
+    read_selection({"entries": [row, {**row, "scope": "local"}]})
+
+
+def test_template_value_order_and_precision():
+    line = "Adds 1 to (20-30) Lightning damage and -(1.3-2.5)% to Resistance"
+    assert stat_line(line) == {
+        "template": "Adds # to # Lightning damage and -#% to Resistance",
+        "ranges": [[1, 1], [20, 30], [1.3, 2.5]], "text": line,
+    }
+    assert stat_line("Rank V2 grants 15% Offence") == {
+        "template": "Rank V2 grants #% Offence", "ranges": [[15, 15]], "text": "Rank V2 grants 15% Offence",
+    }

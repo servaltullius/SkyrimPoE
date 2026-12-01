@@ -36,11 +36,14 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kGemKeysVersion = 2;
     inline constexpr std::uint32_t kLegacyTreeVersion = 1;
     inline constexpr std::uint32_t kTreeVersion = 2;
+    inline constexpr std::uint32_t kLegacyItemsVersion = 1;
     inline constexpr std::uint32_t kItemsVersion = 2;
+    inline constexpr std::uint32_t kItemsV3Version = 3;
     inline constexpr std::uint32_t kWorldDropsVersion = 1;
     inline constexpr std::uint32_t kSpiritVersion = 1;
     inline constexpr std::uint32_t kLegacyGearVersion = 1;
     inline constexpr std::uint32_t kGearVersion = 2;
+    inline constexpr std::uint32_t kGearV3Version = 3;
     inline constexpr std::uint32_t kGearItemVersion = 2;
     inline constexpr std::uint32_t kSpeedModsVersion = 1;
     inline constexpr std::uint32_t kPlayerRatesVersion = 1;

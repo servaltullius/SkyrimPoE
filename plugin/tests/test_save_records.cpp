@@ -1,4 +1,5 @@
 #include "core/DataPack.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/Migration.h"
 #include "core/SaveRecordFormat.h"
 #include "test_harness.h"
@@ -1306,4 +1307,117 @@ POE_TEST("Generation-one saves preserve malformed or misplaced native spell bind
         patchNativeChild(recordType, 2, 1);   // 경험치 1(첫 바이트)
         patchNativeChild(recordType, 10, 1);  // 소켓 1
     }
+}
+
+POE_TEST("Unknown ITEM and GEAR record versions are preserved in either generation")
+{
+    for (const auto* pack : { &kPack, &kGen1Pack }) {
+        const auto valid = EncodeToMemory(MakeSnapshot(27, pack->contentGeneration), *pack);
+        POE_CHECK(valid.complete && DecideSave(valid, false, *pack).disposition == SaveDisposition::Normal);
+        for (const auto type : { kRecordItems, kRecordGear }) {
+            for (const auto version : { 0u, 4u, std::numeric_limits<std::uint32_t>::max() }) {
+                auto unknown = valid;
+                FindRecord(unknown, type).version = version;
+                POE_CHECK(DecideSave(unknown, false, *pack).disposition == SaveDisposition::Preserve);
+            }
+        }
+    }
+}
+
+POE_TEST("ITEM and GEAR v3 preserve generation-zero saves on normal load and legacy cleanup")
+{
+    const auto valid = EncodeToMemory(MakeSnapshot(27));
+    POE_CHECK(valid.complete && DecideSave(valid, false, kPack).disposition == SaveDisposition::Normal);
+    POE_CHECK(DecideSave(valid, false, kGen1Pack).disposition == SaveDisposition::CleanupFromLegacy);
+    for (const auto& [type, version] : { std::pair{ kRecordItems, kItemsV3Version },
+             std::pair{ kRecordGear, kGearV3Version } }) {
+        auto withV3 = valid;
+        FindRecord(withV3, type).version = version;
+        POE_CHECK(DecideSave(withV3, false, kPack).disposition == SaveDisposition::Preserve);
+        POE_CHECK(DecideSave(withV3, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    }
+}
+
+POE_TEST("Generation-one saves validate ITEM and GEAR v3 payloads before loading")
+{
+    auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+    auto valid = EncodeToMemory(save, kGen1Pack);
+    POE_CHECK(valid.complete && DecideSave(valid, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+    Gen1ItemsRecord items;
+    Gen1ItemRecord item;
+    item.baseId = "base.Rawhide_Belt";
+    items.items.push_back({ { 0x14, 7 }, false, item });
+    auto& itemRecord = FindRecord(valid, kRecordItems);
+    itemRecord.version = kItemsV3Version;
+    POE_CHECK(WriteGen1ItemsRecord(items, itemRecord.bytes));
+
+    Gen1GearRecord gear;
+    gear.treeGeneration = save.state.tree.generation;
+    Gen1ItemRecord jewel;
+    jewel.baseId = "base.Ruby";
+    jewel.itemClass = Gen1ItemClass::Jewel;
+    jewel.rarity = Gen1Rarity::Magic;
+    gear.jewels.push_back({ 23, jewel });
+    auto& gearRecord = FindRecord(valid, kRecordGear);
+    gearRecord.version = kGearV3Version;
+    POE_CHECK(WriteGen1GearRecord(gear, gearRecord.bytes));
+    POE_CHECK(DecideSave(valid, false, kGen1Pack).disposition == SaveDisposition::Normal);
+
+    for (const auto type : { kRecordItems, kRecordGear }) {
+        auto damaged = valid;
+        FindRecord(damaged, type).bytes.pop_back();
+        POE_CHECK(DecideSave(damaged, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+
+        damaged = valid;
+        FindRecord(damaged, type).bytes.push_back(0);
+        POE_CHECK(DecideSave(damaged, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+
+        damaged = valid;
+        auto& bytes = FindRecord(damaged, type).bytes;
+        if (type == kRecordItems) {
+            bytes.at(0) = 1;
+        } else {
+            bytes.at(bytes.size() - 1) = 1; // A socketed jewel cannot have charm slots.
+        }
+        POE_CHECK(DecideSave(damaged, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+    }
+
+    auto tooManyItems = valid;
+    auto& itemBytes = FindRecord(tooManyItems, kRecordItems).bytes;
+    itemBytes.at(1) = 1;
+    itemBytes.at(2) = 0x20; // u32 8193
+    POE_CHECK(DecideSave(tooManyItems, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+
+    auto tooManyJewels = valid;
+    auto& gearBytes = FindRecord(tooManyJewels, kRecordGear).bytes;
+    gearBytes.at(25) = static_cast<std::uint8_t>(kMaxSocketedJewels + 1); // Two keys, zero charms, u32 tree generation.
+    POE_CHECK(DecideSave(tooManyJewels, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+}
+
+POE_TEST("A generation-one GEAR v3 record with jewels must match the active tree generation")
+{
+    auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+    constexpr std::uint32_t activeTree = 8;
+    save.state.tree.generation = activeTree;
+    auto batch = EncodeToMemory(save, kGen1Pack);
+    POE_CHECK(batch.complete && DecideSave(batch, false, kGen1Pack, activeTree).disposition == SaveDisposition::Normal);
+    auto& record = FindRecord(batch, kRecordGear);
+    record.version = kGearV3Version;
+    Gen1GearRecord gear;
+    gear.treeGeneration = activeTree;
+    Gen1ItemRecord jewel;
+    jewel.baseId = "base.Ruby";
+    jewel.itemClass = Gen1ItemClass::Jewel;
+    gear.jewels.push_back({ 1, jewel });
+    POE_CHECK(WriteGen1GearRecord(gear, record.bytes));
+    POE_CHECK(DecideSave(batch, false, kGen1Pack, activeTree).disposition == SaveDisposition::Normal);
+
+    --gear.treeGeneration;
+    POE_CHECK(WriteGen1GearRecord(gear, record.bytes));
+    POE_CHECK(DecideSave(batch, false, kGen1Pack, activeTree).disposition == SaveDisposition::Preserve);
+
+    gear.jewels.clear();
+    POE_CHECK(WriteGen1GearRecord(gear, record.bytes));
+    POE_CHECK(DecideSave(batch, false, kGen1Pack, activeTree).disposition == SaveDisposition::Normal);
 }

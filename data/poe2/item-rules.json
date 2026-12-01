@@ -1,0 +1,35 @@
+{
+  "alchemyModCount": 4,
+  "chanceUniqueChance": 0.1,
+  "descriptions": {
+    "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
+    "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+    "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
+    "magicModCountWeights": "Provisional project balance for magic identification, with 1 and 2 affixes equally weighted.",
+    "rareModCountWeights": "Decisions 165 and 357. Rare equipment identification weights for 4, 5 and 6 affixes.",
+    "tierWeightBase": "Decisions 353 and 357. The highest eligible tier has weight one and each step down doubles it.",
+    "tokenTierItemLevel": "Decision 157. Item levels for sealed token tiers 1 through 5, retained from generation 0."
+  },
+  "jewelRareModCountWeights": {
+    "3": 70,
+    "4": 30
+  },
+  "magicModCountWeights": {
+    "1": 50,
+    "2": 50
+  },
+  "rareModCountWeights": {
+    "4": 60,
+    "5": 30,
+    "6": 10
+  },
+  "source": "project",
+  "tierWeightBase": 2,
+  "tokenTierItemLevel": {
+    "1": 10,
+    "2": 30,
+    "3": 50,
+    "4": 70,
+    "5": 85
+  }
+}

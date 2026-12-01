@@ -1,6 +1,7 @@
 #include "core/SaveRecordFormat.h"
 #include "core/DataPack.h"
 #include "core/GemForms.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/Migration.h"
 #include "core/NativeBinding.h"
 #include "core/SaveCapPolicy.h"
@@ -760,6 +761,16 @@ namespace SkyrimPoE::Core::SaveRecord
             .packGeneration = pack.contentGeneration
         };
         for (const auto& record : batch.records) {
+            if (!isNewGame && record.type == kRecordItems &&
+                record.version != kLegacyItemsVersion && record.version != kItemsVersion &&
+                record.version != kItemsV3Version) {
+                return { SaveDisposition::Preserve, "알 수 없는 ITEM 레코드 판입니다." };
+            }
+            if (!isNewGame && record.type == kRecordGear &&
+                record.version != kLegacyGearVersion && record.version != kGearVersion &&
+                record.version != kGearV3Version) {
+                return { SaveDisposition::Preserve, "알 수 없는 GEAR 레코드 판입니다." };
+            }
             if (record.type == kRecordGeneration) {
                 if (input.generation.status == GenerationRecordStatus::Missing) {
                     input.generation = ReadGenerationRecord(record.version, record.bytes);
@@ -870,11 +881,32 @@ namespace SkyrimPoE::Core::SaveRecord
                     }
                     sawTree = true;
                 } else if (record.type == kRecordGear) {
+                    if (record.version == kGearV3Version) {
+                        if (!needsGenerationRecords) {
+                            return { SaveDisposition::Preserve, "세대 0 세이브에 GEAR v3 레코드가 있습니다." };
+                        }
+                        Gen1GearRecord gear;
+                        if (!ReadGen1GearRecord(record.bytes, gear)) {
+                            return { SaveDisposition::Preserve, "GEAR v3 레코드를 온전히 읽을 수 없습니다." };
+                        }
+                        if (!gear.jewels.empty() && gear.treeGeneration != expected) {
+                            return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
+                        }
+                        continue;
+                    }
                     std::span<const std::uint8_t> bytes = record.bytes;
                     GearHeader gear;
                     if (ReadGearHeader(record.version, bytes, gear) && gear.jewelCount != 0 &&
                         gear.jewelGeneration != expected) {
                         return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
+                    }
+                } else if (record.type == kRecordItems && record.version == kItemsV3Version) {
+                    if (!needsGenerationRecords) {
+                        return { SaveDisposition::Preserve, "세대 0 세이브에 ITEM v3 레코드가 있습니다." };
+                    }
+                    Gen1ItemsRecord items;
+                    if (!ReadGen1ItemsRecord(record.bytes, items)) {
+                        return { SaveDisposition::Preserve, "ITEM v3 레코드를 온전히 읽을 수 없습니다." };
                     }
                 } else if (!needsGenerationRecords && record.type == kRecordCore &&
                     record.version > kLegacyCoreVersion) {

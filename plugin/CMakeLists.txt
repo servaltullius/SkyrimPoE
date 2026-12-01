@@ -92,6 +92,10 @@ add_library(skyrimpoe_core STATIC
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/ItemData.cpp
+    src/core/Gen1ItemPack.cpp
+    src/core/Gen1ItemRoll.cpp
+    src/core/Gen1Currency.cpp
+    src/core/Gen1ItemRecord.cpp
     src/core/ItemAffixParser.cpp
     src/core/ItemCrafting.cpp
     src/core/ItemFormatter.cpp
@@ -199,6 +203,11 @@ add_executable(skyrimpoe_tests
     tests/test_projectile_stats.cpp
     tests/test_spirit_breakdown.cpp
     tests/test_items.cpp
+    tests/test_p5_item_pack.cpp
+    tests/test_p5_item_roll.cpp
+    tests/test_p5_currency.cpp
+    tests/test_p5_item_record.cpp
+    tests/test_p5_affix_vocab.cpp
     tests/test_stage5.cpp
     tests/test_world_stamp_link.cpp
     tests/test_hit_reaction.cpp
