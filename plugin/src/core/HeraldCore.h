@@ -1,0 +1,77 @@
+#pragma once
+
+#include <optional>
+
+namespace SkyrimPoE::Core
+{
+    class DataPack;
+
+    enum class KillSource { WeaponHit, Spell, HeraldEffect, DamageOverTime, Other };
+
+    struct KillEvent
+    {
+        KillSource source = KillSource::Other;
+        bool victimFrozen = false;
+        bool victimShocked = false;
+        double killingBlowDamage = 0.0;
+        double lifeBeforeBlow = 0.0;
+        double victimMaxLife = 0.0;
+    };
+
+    struct ActiveHeralds
+    {
+        std::optional<int> iceLevel;
+        std::optional<int> ashLevel;
+        std::optional<int> thunderLevel;
+        bool iceDeadly = false;
+        bool ashDeadly = false;
+        bool thunderDeadly = false;
+    };
+
+    struct HeraldHit
+    {
+        double attackDamageMultiplier = 0.0;
+        double radius = 0.0;
+        double physicalConversionPct = 0.0;
+        double damageMultiplier = 1.0; // 치명적인 전령 보조
+    };
+
+    struct HeraldIgnite
+    {
+        double overkillDamage = 0.0;
+        double baseIgniteDamagePerSec = 0.0;
+        double durationSec = 0.0;
+        double radius = 0.0;
+        double damageMultiplier = 1.0; // 기본 초당 피해에 곱할 치명적인 전령 배율
+    };
+
+    struct ThunderSetup
+    {
+        int maxHits = 0;
+        HeraldHit hit;
+    };
+
+    struct HeraldKillResult
+    {
+        std::optional<HeraldHit> ice;
+        std::optional<HeraldIgnite> ash;
+        std::optional<ThunderSetup> thunder;
+    };
+
+    [[nodiscard]] HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack);
+
+    // 천둥의 전령 대기(PoB: 감전된 적을 처치한 "뒤"의 공격 적중에 번개).
+    // 호출 순서 계약: 한 적중을 처리할 때 OnWeaponHit을 먼저 부르고, 그 적중이 처치였으면 그다음에 OnKill을 부른다.
+    // 순서를 뒤집으면 처치한 적중이 새로 채운 대기를 바로 하나 써 버린다.
+    class ThunderState
+    {
+    public:
+        void OnKill(const HeraldKillResult& result) noexcept;
+        [[nodiscard]] std::optional<HeraldHit> OnWeaponHit(KillSource source) noexcept;
+        void Reset() noexcept;
+        [[nodiscard]] int RemainingHits() const noexcept { return pending_.maxHits; }
+
+    private:
+        ThunderSetup pending_;
+    };
+}

@@ -1,0 +1,121 @@
+#include "core/HeraldCore.h"
+
+#include "core/DataPack.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace SkyrimPoE::Core
+{
+    namespace
+    {
+        constexpr std::uint32_t kHeraldGeneration = 1;
+        constexpr std::uint32_t kActivationStatSet = 1;
+        constexpr std::uint32_t kProcStatSet = 2;
+
+        const SkillEffectDefinition* FindActiveHerald(
+            const DataPack& pack, const char* gemId, std::optional<int> level)
+        {
+            if (!level || *level < 1 || *level > static_cast<int>(kMaxGemLevel)) {
+                return nullptr;
+            }
+            return pack.FindGem(gemId, kHeraldGeneration);
+        }
+
+        double DeadlyHeraldMultiplier(bool supported, const DataPack& pack)
+        {
+            if (supported) {
+                const auto* def = pack.FindGem("sup.DeadlyHerald", kHeraldGeneration);
+                if (const auto* level = def ? def->GetLevel(1) : nullptr) {
+                    return 1.0 + level->GetStat("support_deadly_heralds_damage_+%_final") / 100.0;
+                }
+            }
+            return 1.0;
+        }
+
+        std::optional<HeraldHit> ReadHeraldHit(const SkillStatSetDefinition& proc, std::uint8_t level,
+            const char* conversionStat, double damageMultiplier)
+        {
+            const auto* row = proc.GetLevel(level);
+            if (!row || !row->baseMultiplier) {
+                return std::nullopt;
+            }
+            return HeraldHit{ *row->baseMultiplier,
+                proc.GetEffectiveStat(level, "active_skill_base_area_of_effect_radius"),
+                proc.GetEffectiveStat(level, conversionStat), damageMultiplier };
+        }
+    }
+
+    HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack)
+    {
+        HeraldKillResult out;
+        if (event.source != KillSource::WeaponHit) {
+            return out;
+        }
+
+        if (event.victimFrozen) {
+            if (const auto* ice = FindActiveHerald(pack, "gem.HeraldOfIce", active.iceLevel)) {
+                if (const auto* proc = ice->FindStatSet(kProcStatSet)) {
+                    out.ice = ReadHeraldHit(*proc, static_cast<std::uint8_t>(*active.iceLevel),
+                        "active_skill_base_physical_damage_%_to_convert_to_cold", DeadlyHeraldMultiplier(active.iceDeadly, pack));
+                }
+            }
+        }
+
+        if (const auto* ash = FindActiveHerald(pack, "gem.HeraldOfAsh", active.ashLevel)) {
+            const auto level = static_cast<std::uint8_t>(*active.ashLevel);
+            const auto* activation = ash->FindStatSet(kActivationStatSet);
+            const auto* proc = ash->FindStatSet(kProcStatSet);
+            if (activation && activation->GetLevel(level) && proc && proc->GetLevel(level) &&
+                std::isfinite(event.victimMaxLife) && event.victimMaxLife > 0.0) {
+                const auto threshold = activation->GetEffectiveStat(level, "herald_of_ash_overkill_threshold_%");
+                const double overkill = std::max(event.killingBlowDamage - event.lifeBeforeBlow, 0.0);
+                if (threshold > 0.0 && std::isfinite(overkill) && overkill >= event.victimMaxLife * (threshold / 100.0)) {
+                    const auto perMinute = proc->GetEffectiveStat(level, "herald_of_ash_burning_%_overkill_damage_per_minute");
+                    // PoB herald_of_ash.lua:82,99 converts percent per minute to percent per second.
+                    out.ash = HeraldIgnite{ overkill, overkill * (perMinute / 6000.0),
+                        proc->GetEffectiveStat(level, "base_skill_effect_duration") / 1000.0,
+                        proc->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius"),
+                        DeadlyHeraldMultiplier(active.ashDeadly, pack) };
+                }
+            }
+        }
+
+        if (event.victimShocked) {
+            if (const auto* thunder = FindActiveHerald(pack, "gem.HeraldOfThunder", active.thunderLevel)) {
+                const auto level = static_cast<std::uint8_t>(*active.thunderLevel);
+                const auto* proc = thunder->FindStatSet(kProcStatSet);
+                if (proc) {
+                    const auto hit = ReadHeraldHit(*proc, level, "active_skill_base_physical_damage_%_to_convert_to_lightning",
+                        DeadlyHeraldMultiplier(active.thunderDeadly, pack));
+                    const auto maxHits = static_cast<int>(proc->GetEffectiveStat(level, "herald_of_thunder_storm_max_hits"));
+                    if (hit && maxHits > 0) {
+                        out.thunder = ThunderSetup{ maxHits, *hit };
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    void ThunderState::OnKill(const HeraldKillResult& result) noexcept
+    {
+        if (result.thunder) {
+            pending_ = *result.thunder;
+        }
+    }
+
+    std::optional<HeraldHit> ThunderState::OnWeaponHit(KillSource source) noexcept
+    {
+        if (source != KillSource::WeaponHit || pending_.maxHits <= 0) {
+            return std::nullopt;
+        }
+        --pending_.maxHits;
+        return pending_.hit;
+    }
+
+    void ThunderState::Reset() noexcept
+    {
+        pending_ = {};
+    }
+}

@@ -85,6 +85,9 @@ add_library(skyrimpoe_core STATIC
     src/core/Gen1SpellDelivery.cpp
     src/core/MetaBuffCore.cpp
     src/core/NativeBinding.cpp
+    src/core/InputAssignment.cpp
+    src/core/WeaponClass.cpp
+    src/core/HeraldCore.cpp
     src/core/KillTracker.cpp
     src/core/GemTransaction.cpp
     src/core/UncutGems.cpp
@@ -190,6 +193,7 @@ add_executable(skyrimpoe_tests
     tests/test_p4b2_spell_calc.cpp
     tests/test_p4b2_spell_delivery.cpp
     tests/test_p4b3_meta_buff_core.cpp
+    tests/test_p4b4_melee_core.cpp
     tests/test_p4b3_ready.cpp
     tests/test_native_binding.cpp
     tests/test_passive_tree.cpp

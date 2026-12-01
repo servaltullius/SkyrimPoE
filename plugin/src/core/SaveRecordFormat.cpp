@@ -58,10 +58,17 @@ namespace SkyrimPoE::Core::SaveRecord
         bool ValidGemKey(std::uint32_t generation, std::string_view key, bool allowNativeKey = false) noexcept
         {
             // Legacy cleanup reads raw keys, including keys unknown to the current catalog.
-            if (generation == 0) return !key.starts_with("gem.") && !key.starts_with("sup.");
+            if (generation == 0) {
+                return !key.starts_with("gem.") && !key.starts_with("sup.") && !key.starts_with(kNativeAttackPrefix);
+            }
             if (generation != 1) return false;
             if (GemForms::FindContent(key) != nullptr) return true;
             return allowNativeKey && ParseSpellBindingId(key).has_value();
+        }
+
+        bool ValidNativeRootShape(std::uint8_t level, std::uint8_t sockets, std::size_t children) noexcept
+        {
+            return level >= 1 && level <= kMaxGemLevel && sockets <= kMaxGemSockets && children <= sockets;
         }
 
         [[nodiscard]] constexpr bool IsGen1SpellExecution(GemForms::GemExecution execution) noexcept
@@ -89,7 +96,20 @@ namespace SkyrimPoE::Core::SaveRecord
         bool WriteGemInstance(RecordBuffer* intfc, const Core::GemInstance& gem, std::uint32_t generation,
             std::uint32_t depth = 0, bool allowNativeKey = false)
         {
-            if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId, allowNativeKey)) {
+            if (gem.gemId.starts_with(kNativeAttackPrefix)) {
+                if (generation != 1 || depth != 0 || !allowNativeKey || !IsNativeAttackId(gem.gemId) ||
+                    !ValidNativeRootShape(gem.level, gem.socketCount, gem.socketedGems.size())) {
+                    return false;
+                }
+                for (const auto& child : gem.socketedGems) {
+                    const auto* content = GemForms::FindContent(child.gemId);
+                    if (!content || content->execution != GemForms::GemExecution::S11 ||
+                        child.level != 1 || child.xp != 0 || child.socketCount > kMaxGemSockets ||
+                        !child.socketedGems.empty()) {
+                        return false;
+                    }
+                }
+            } else if (depth > kMaxGemDepth || !ValidGemKey(generation, gem.gemId, allowNativeKey)) {
                 return false;
             }
             // 메타 자식 원본 주문은 판독기와 같은 정상 바이트만 쓴다(P0 계약 4.1). 어긋나면 다음 로드가 아니라
@@ -256,6 +276,10 @@ namespace SkyrimPoE::Core::SaveRecord
 
     bool CanAssignGemToInput(SkillInputSlot input, std::string_view gemId, const DataPack* pack) noexcept
     {
+        if (const auto attack = ParseAttackBindingId(gemId)) {
+            return (*attack == NativeAttackKind::MeleeStrike && input == SkillInputSlot::NormalAttack) ||
+                   (*attack == NativeAttackKind::MeleeSlam && input == SkillInputSlot::PowerAttack);
+        }
         const auto* content = GemForms::FindContent(gemId);
         if (!content) {
             return false;
@@ -361,6 +385,10 @@ namespace SkyrimPoE::Core::SaveRecord
             }
             if (!ReadPod(bytes, out.instanceId)) return false;
             if (!ReadString(bytes, out.gemId)) return false;
+            if (validation && validation->generation == 0 && out.gemId.starts_with(kNativeAttackPrefix)) {
+                validation->valid = false;
+                return false;
+            }
 
             std::uint8_t rawLevel = 0;
             std::uint8_t rawSocketCount = 0;
@@ -378,19 +406,15 @@ namespace SkyrimPoE::Core::SaveRecord
             std::optional<GemForms::GemExecution> currentExecution;
             if (validation) {
                 if (validation->generation == 1) {
-                    const bool isNativeKey = ParseSpellBindingId(out.gemId).has_value();
-                    const bool isNativeRoot = isNativeKey && depth == 0 && allowNativeRoot;
-                    const bool isNativeMetaChild = isNativeKey && parentExecution == GemForms::GemExecution::S10;
+                    const bool isNativeSpell = ParseSpellBindingId(out.gemId).has_value();
+                    const auto nativeAttack = ParseAttackBindingId(out.gemId);
+                    const bool isNativeRoot = (isNativeSpell || nativeAttack) && depth == 0 && allowNativeRoot;
+                    const bool isNativeMetaChild = isNativeSpell && parentExecution == GemForms::GemExecution::S10;
                     if (isNativeRoot) {
-                        // 방향 C(결정 296): 스카이림 원본 주문 바인딩 루트는 S1 주문처럼 취급해 보조(S11) 자식만 허용.
-                        currentExecution = GemForms::GemExecution::S1;
-                        if (rawLevel < 1 || rawLevel > Core::kMaxGemLevel) {
-                            validation->valid = false;
-                        }
-                        if (rawSocketCount > Core::kMaxGemSockets) {
-                            validation->valid = false;
-                        }
-                        if (childCount > rawSocketCount) {
+                        // 원본 주문·공격 루트는 일반 스킬처럼 보조(S11) 자식만 허용한다.
+                        currentExecution = !nativeAttack ? GemForms::GemExecution::S1
+                            : (*nativeAttack == NativeAttackKind::MeleeStrike ? GemForms::GemExecution::S4 : GemForms::GemExecution::S5);
+                        if (!ValidNativeRootShape(rawLevel, rawSocketCount, childCount)) {
                             validation->valid = false;
                         }
                     } else if (isNativeMetaChild) {
@@ -471,9 +495,8 @@ namespace SkyrimPoE::Core::SaveRecord
         std::span<const std::uint8_t> bytes = record.bytes;
         std::uint32_t count = 0;
         if (!ReadPod(bytes, count) || count > kMaxListLen) return false;
-        GemKeyValidation localGen1{ 1 };
-        GemKeyValidation* effectiveValidation = validation ? validation
-            : (record.version == kGemKeysVersion ? &localGen1 : nullptr);
+        GemKeyValidation localValidation{ record.version == kGemKeysVersion ? 1u : 0u };
+        GemKeyValidation* effectiveValidation = validation ? validation : &localValidation;
         std::vector<Runtime::TrackedGemEntry> entries;
         entries.reserve(count);
         bool complete = true;
@@ -493,7 +516,7 @@ namespace SkyrimPoE::Core::SaveRecord
             entry.isWorld = worldByte != 0;
             entries.push_back(std::move(entry));
         }
-        if (record.version == kGemKeysVersion && (!complete || !bytes.empty() || (!validation && !localGen1.valid))) {
+        if (record.version == kGemKeysVersion && (!complete || !bytes.empty() || (!validation && !localValidation.valid))) {
             return false;
         }
         out = std::move(entries);
@@ -546,9 +569,9 @@ namespace SkyrimPoE::Core::SaveRecord
         bool ReadCorePayload(std::span<const std::uint8_t>& bytes, Runtime::PersistentState& tmp, std::uint32_t version)
         {
             const bool strict = IsGen1CoreVersion(version);
-            GemKeyValidation gen1Validation{ 1 };
+            GemKeyValidation validation{ strict ? 1u : 0u };
             if (!ReadLegacyCoreV2Front(bytes, tmp) ||
-                !ReadCoreSlots(bytes, tmp, strict ? &gen1Validation : nullptr)) {
+                !ReadCoreSlots(bytes, tmp, &validation)) {
                 return false;
             }
             if (version == kCoreVersion) {
@@ -561,7 +584,7 @@ namespace SkyrimPoE::Core::SaveRecord
             }
             const bool finiteHealth = std::isfinite(tmp.appliedHealthDelta);
             const bool finiteMagicka = std::isfinite(tmp.appliedMagickaDelta);
-            if (strict && (!bytes.empty() || !finiteHealth || !finiteMagicka || !gen1Validation.valid)) {
+            if (strict && (!bytes.empty() || !finiteHealth || !finiteMagicka || !validation.valid)) {
                 return false;
             }
 

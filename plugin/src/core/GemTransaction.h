@@ -16,9 +16,6 @@
 
 namespace SkyrimPoE::Core
 {
-    // 단위 시험 등에서 준비 여부(ready) 정책을 주입할 때 쓰는 선택적 판별 함수(비어 있으면 GemForms::ClassifyUse 그대로 사용).
-    using GemReadyCheck = std::function<bool(std::string_view)>;
-
     // 메타 젬에 담긴 원본 주문의 스킬 타입을 연결 키로 조회한다.
     using NativeSpellTypesLookup = std::function<std::optional<std::unordered_set<std::string>>(std::string_view bindingId)>;
 
@@ -147,6 +144,17 @@ namespace SkyrimPoE::Core
             std::uint8_t defaultSockets,
             IGemInventoryAdapter& inventory);
 
+        // 세대 1 원본 일반 공격·강공격을 연결한다. 같은 공격을 여러 칸에서 사용할 수 있다.
+        // generation이 1이 아니면 거절하고, 소켓은 2칸 미만이면 2칸으로 올린다(5칸 초과는 거절).
+        static GemTransactionResult BindNativeAttack(
+            std::array<SkillSlot, kSkillSlotCount>& slots,
+            std::uint64_t& nextInstanceId,
+            std::uint8_t slotIndex,
+            std::string_view bindingId,
+            std::uint8_t defaultSockets,
+            IGemInventoryAdapter& inventory,
+            std::uint32_t generation);
+
         // 세대 1 메타 젬의 빈 소켓에 스카이림 원본 주문을 연결한다.
         static GemTransactionResult BindNativeSpellInMeta(
             std::array<SkillSlot, kSkillSlotCount>& slots,
@@ -193,7 +201,7 @@ namespace SkyrimPoE::Core
 
         // 세대 1 칸 루트 소켓에 supportGemId를 꽂을 수 있는지 판정한다(인벤토리는 건드리지 않음). SocketSubGem의 세대 1 경로와
         // 선택 창 직렬화가 같이 쓴다. checkSocketCapacity가 거짓이면 남은 소켓 수는 보지 않는다(선택 창은 빈 소켓을 눌러 열림).
-        // 스카이림 원본 주문 칸이면 nativeTargetTypes(그 주문의 스킬 타입)가 있어야 호환을 판정할 수 있다.
+        // 원본 주문은 nativeTargetTypes를 받고, 원본 공격의 유형은 연결 키로 추론한다.
         [[nodiscard]] static SupportSlotCheck EvaluateSupportForSlot(
             const SkillSlot& slot,
             std::string_view supportGemId,
