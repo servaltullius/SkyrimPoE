@@ -34,6 +34,8 @@ namespace SkyrimPoE::Runtime
         std::atomic_bool g_allHooksInstalled{ false };
         std::atomic<double> g_testArmourInjection{ 0.0 };
         std::atomic<int> g_testCritOverride{ -1 };
+        std::atomic<RE::FormID> g_testArrowAttacker{ 0 };
+        std::atomic<std::uint32_t> g_testArrowHits{ 0 };
 
         thread_local CycloneHitContext t_cycloneCtx{};
         thread_local std::mt19937 t_rng{ std::random_device{}() };
@@ -98,6 +100,7 @@ namespace SkyrimPoE::Runtime
         // 자동 시험 전용 마법 피해 탐침(결정 297). 효과 갱신이 주 스레드가 아닐 수 있어 잠금으로 보호한다.
         std::mutex g_magicProbeMutex;
         std::atomic<bool> g_magicProbeActive{ false };
+        std::atomic<bool> g_directHitProbeForTest{ false };
         std::unordered_map<RE::FormID, CombatHooks::MagicProbeResult> g_magicProbe;
 
         void RecordMagicProbeHit(RE::FormID targetId, const RE::ValueModifierEffect* effect, double raw) noexcept
@@ -232,7 +235,21 @@ namespace SkyrimPoE::Runtime
             r.nativeAppliedChill = r.nativeAppliedChill || res.appliedChill;
             r.nativeAppliedFreeze = r.nativeAppliedFreeze || res.appliedFreeze;
             r.nativeAppliedIgnite = r.nativeAppliedIgnite || res.appliedIgnite;
+            r.nativeIgniteTotalPoe += res.igniteTotalPoe;  // MetaRuntime에 전달한 점화 총 피해
             r.nativeAppliedShock = r.nativeAppliedShock || res.appliedShock;
+        }
+
+        void RecordDirectHitForTest(RE::FormID targetId, const CombatHooks::MagicProbeResult::DirectHit& hit) noexcept
+        {
+            constexpr std::size_t kMaxDirectHits = 16;
+            std::scoped_lock lk(g_magicProbeMutex);
+            const auto it = g_magicProbe.find(targetId);
+            if (it != g_magicProbe.end() && it->second.directHits.size() < kMaxDirectHits) {
+                try {
+                    it->second.directHits.push_back(hit);
+                } catch (...) {
+                }
+            }
         }
 
         bool CanApplyCombatEffects(std::uint64_t generation) noexcept
@@ -859,6 +876,16 @@ namespace SkyrimPoE::Runtime
                         (!hit->weapon || (!hit->weapon->IsBow() && !hit->weapon->IsCrossbow()))) {
                         BuffRuntime::ReportMeleeHitOnPlayer(aggressor.get());
                     }
+                    const auto testArcher = g_testArrowAttacker.load(std::memory_order_acquire);
+                    if (testArcher != 0 && siteIdx == 0 && aggressor && testArcher == aggressor->GetFormID() &&
+                        !hit->flags.any(RE::HitData::Flag::kBash) && SaveLoad::IsTestSessionOpen()) {
+                        // 버프 판정과 따로 피격을 확인한다. 무기 없이 들어온 화살도 조사한다.
+                        const auto source = hit->sourceRef.get();
+                        if ((source && source->GetFormType() == RE::FormType::ProjectileArrow) ||
+                            (hit->weapon && (hit->weapon->IsBow() || hit->weapon->IsCrossbow()))) {
+                            g_testArrowHits.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
                 }
                 // 4) 편향 → 가드 → 에너지 실드 → MoM → 저체력 수호의 참
                 const double diffMult = SkillExecution::GetDifficultyMultiplier(true);
@@ -1233,6 +1260,11 @@ namespace SkyrimPoE::Runtime
                             actor, SkillExecution::GetDifficultyMultiplier(false), generation,
                             convertedHit ? &*convertedHit : nullptr, dot || bypassEs, false, snap.get(),
                             hasNativeSkillPen ? &nativeSkillPen : nullptr);
+                        if (directHit && spell && g_directHitProbeForTest.load(std::memory_order_acquire) &&
+                            SaveLoad::IsTestSessionOpen()) {
+                            RecordDirectHitForTest(targetId, { spell->GetFormID(), self->castingSource,
+                                nativeAilmentRaw, hitRes.remainingHealthDamage, nativeIsCrit });
+                        }
                         if (hitRes.absorbedByEs > 0.0 && g_killTracker) {
                             g_killTracker->ConfirmDamageContribution(targetId, hitRes.absorbedByEs);
                         }
@@ -1785,6 +1817,9 @@ namespace SkyrimPoE::Runtime
         const bool playerHealthInstalled = InstallHandleHealthDamage<1>(RE::VTABLE_PlayerCharacter[0]);
 
         SaveLoad::AddRevertCallback([]() {
+            CombatHooks::SetArrowAttackerForTest(0);
+            CombatHooks::SetTestCritOverride(-1);
+            g_directHitProbeForTest.store(false, std::memory_order_release);
             {
                 std::scoped_lock lock(g_effectCacheMutex);
                 g_effectCache.clear();
@@ -1837,6 +1872,17 @@ namespace SkyrimPoE::Runtime
     {
         const int forced = g_testCritOverride.load(std::memory_order_relaxed);
         return forced >= 0 && SaveLoad::WorldGemGeneration() == 1 && SaveLoad::IsTestSessionOpen() ? forced : -1;
+    }
+
+    void CombatHooks::SetArrowAttackerForTest(RE::FormID attackerId) noexcept
+    {
+        g_testArrowHits.store(0, std::memory_order_relaxed);
+        g_testArrowAttacker.store(attackerId, std::memory_order_release);
+    }
+
+    std::uint32_t CombatHooks::GetArrowHitsForTest() noexcept
+    {
+        return g_testArrowHits.load(std::memory_order_relaxed);
     }
 
     bool CombatHooks::AreAllHooksInstalled() noexcept
@@ -2125,7 +2171,7 @@ namespace SkyrimPoE::Runtime
         return (magic ? g_mapMagicDeathRepeatClamps : g_mapPhysicalDeathRepeatClamps).load(std::memory_order_relaxed);
     }
 
-    void CombatHooks::SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds)
+    void CombatHooks::SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds, bool recordDirectHits)
     {
         std::scoped_lock lk(g_magicProbeMutex);
         g_magicProbe.clear();
@@ -2135,6 +2181,8 @@ namespace SkyrimPoE::Runtime
             }
         }
         g_magicProbeActive.store(!g_magicProbe.empty(), std::memory_order_release);
+        g_directHitProbeForTest.store(recordDirectHits && !g_magicProbe.empty() && SaveLoad::IsTestSessionOpen(),
+            std::memory_order_release);
     }
 
     CombatHooks::MagicProbeResult CombatHooks::GetMagicProbeForTest(RE::FormID targetId)

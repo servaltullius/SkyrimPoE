@@ -117,6 +117,8 @@ namespace SkyrimPoE::Runtime
             double chill = 0.0;
         };
         [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimersForTest() noexcept;
+        // 지정한 시험 표적의 주문 적중에서 점화 또는 감전 난수를 0으로 둔다. 표적 0이면 끈다.
+        static void SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept;
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;

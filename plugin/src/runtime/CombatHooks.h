@@ -73,6 +73,9 @@ namespace SkyrimPoE::Runtime
         static void SetTestArmourInjection(double armour) noexcept;
         static void SetTestCritOverride(int overrideValue) noexcept;
         [[nodiscard]] static int GetTestCritOverride() noexcept;
+        // 지정한 공격자의 회피·막히지 않은 화살 피격만 센다. 0이면 끈다.
+        static void SetArrowAttackerForTest(RE::FormID attackerId) noexcept;
+        [[nodiscard]] static std::uint32_t GetArrowHitsForTest() noexcept;
 
         // 주 갱신 스레드 프레임 콜백에서 호출: 최대 체력·매지카·ES 동기화, MoM 매지카 차감, Low Life/EO 감시 및 ES 재충전.
         static void TickPlayerPools(double deltaSec, bool gamePaused);
@@ -118,6 +121,15 @@ namespace SkyrimPoE::Runtime
                 double raw = 0.0;
             };
             std::vector<EffectSample> samples;
+            struct DirectHit
+            {
+                RE::FormID spellId = 0;
+                RE::MagicSystem::CastingSource source{};
+                double spellDamage = 0.0;  // 보조·치명타 적용 후, 적 방어 전
+                double healthDamage = 0.0;
+                bool crit = false;
+            };
+            std::vector<DirectHit> directHits;
             // 결정 300: 연결된 원본 주문 직격이 상태 이상 판정에 들어간 횟수와 마지막 값(주 갱신 큐에서 기록)
             std::uint32_t nativeAilmentCalls = 0;
             int nativeAilmentElement = -1;  // Core::DamageType
@@ -125,10 +137,11 @@ namespace SkyrimPoE::Runtime
             bool nativeAppliedChill = false;
             bool nativeAppliedFreeze = false;
             bool nativeAppliedIgnite = false;
+            double nativeIgniteTotalPoe = 0.0;
             bool nativeAppliedShock = false;
         };
         // 빈 목록이면 끈다. 부를 때마다 모은 값을 비운다.
-        static void SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds);
+        static void SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds, bool recordDirectHits = false);
         [[nodiscard]] static MagicProbeResult GetMagicProbeForTest(RE::FormID targetId);
     };
 }

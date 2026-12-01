@@ -41,6 +41,27 @@ namespace SkyrimPoE::Runtime
         static void SetTestAllowUnready(bool allow) noexcept;
         [[nodiscard]] static bool AllowsTestUnready() noexcept;
 
+        struct TickProbeForTest
+        {
+            struct Slot
+            {
+                std::uint64_t recreations = 0;
+                std::uint64_t activeChanges = 0;
+                std::uint64_t inactiveTicks = 0;
+                double advancedSec = 0.0;
+            };
+            std::array<Slot, Core::kSkillSlotCount> slots{};
+            std::uint64_t pausedTicks = 0;
+            std::uint64_t deadTicks = 0;
+            std::uint64_t unloadedTicks = 0;
+            std::uint64_t unavailableTicks = 0;
+            double observedSec = 0.0;
+            double pausedSec = 0.0;
+        };
+        // 주 갱신 스레드에서만 기록하고 읽는다.
+        static void SetTickProbeForTest(bool enabled) noexcept;
+        [[nodiscard]] static TickProbeForTest GetTickProbeForTest() noexcept;
+
         enum class BuffKind : std::uint8_t { None, IronWard, ArcticArmour, TimeOfNeed };
 
         // 주 갱신 스레드에서 읽는 표시용 사본. gemId는 버프 젬 ID 정적 상수를 가리킨다.
