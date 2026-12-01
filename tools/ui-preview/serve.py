@@ -27,7 +27,9 @@ def main():
         **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
            for name in ("preview", "skills-preview")},
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
-           for name in ("app", "tree", "gear", "maps")},
+           for name in ("app", "tree", "gear", "maps", "hud")},
+        # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html, 값은 비어 있음).
+        "/hud.html": ("text/html; charset=utf-8", (UI / "hud.html").read_bytes()),
         **{f"/img/{png.name}": ("image/png", png.read_bytes()) for png in sorted((UI / "img").glob("*.png"))},
     }
     tree_scripts = {

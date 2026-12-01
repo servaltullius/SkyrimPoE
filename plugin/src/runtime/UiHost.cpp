@@ -10,7 +10,9 @@
 #endif
 #include "runtime/magelight/MagelightUI_API.h"
 
+#include <array>
 #include <atomic>
+#include <optional>
 #include <chrono>
 #include <filesystem>
 
@@ -27,17 +29,37 @@ namespace SkyrimPoE::Runtime::UiHost
         constexpr auto kMinHostText = "1.10.0";
         constexpr auto kModId = "SkyrimPoE";
         constexpr auto kDisplayName = "Skyrim PoE";
-        constexpr auto kViewName = "panel";
+        constexpr std::array<const char*, 2> kViewNames = { "panel", "hud" };
 
         const ML::MagelightApi4* g_api = nullptr;
         ML::ModId g_mod = 0;
-        std::atomic<ML::ViewId> g_view{ 0 };
+        // 결정 311: 패널(패널 레이어, 열 때만 보임)과 HUD(HUD 레이어, 클릭이 지나감) 두 뷰.
+        std::array<std::atomic<ML::ViewId>, 2> g_views{};
+
+        ML::ViewId ViewIdOf(View which) noexcept
+        {
+            return g_views[static_cast<std::size_t>(which)].load(std::memory_order_acquire);
+        }
+
+        std::optional<View> KindOf(ML::ViewId id) noexcept
+        {
+            if (id == 0) {
+                return std::nullopt;
+            }
+            if (id == ViewIdOf(View::Panel)) {
+                return View::Panel;
+            }
+            if (id == ViewIdOf(View::Hud)) {
+                return View::Hud;
+            }
+            return std::nullopt;
+        }
         std::atomic<AcquireStatus> g_status{ AcquireStatus::Absent };
         bool g_acquireTried = false;
         Callbacks g_callbacks{};
         std::string g_hostVersionText;  // 낮은 판이라 g_api를 비운 뒤에도 안내에 쓴다
         std::atomic_bool g_renderDead{ false };
-        std::atomic_bool g_pageLoadFailed{ false };
+        std::array<std::atomic_bool, 2> g_pageLoadFailed{};  // 뷰마다 따로(패널·HUD)
         // 마지막으로 해제를 요청한 때. 패널이 닫혔는데 UI 모드가 남은 경우의 회수(ReleaseStrayUiMode)를 너무 자주 하지 않게 한다.
         std::atomic<std::int64_t> g_lastReleaseMs{ 0 };
 
@@ -96,18 +118,21 @@ namespace SkyrimPoE::Runtime::UiHost
             if (!ev) {
                 return;
             }
-            const auto view = g_view.load(std::memory_order_acquire);
+            const auto kind = KindOf(ev->view);
+            // UI 모드는 패널 뷰만 쥔다.
+            const auto view = ViewIdOf(View::Panel);
             switch (ev->type) {
                 case ML::Event::ViewDomReady:
                 case ML::Event::ViewReloaded:
-                    if (view != 0 && ev->view == view && g_callbacks.onDomReady) {
-                        g_callbacks.onDomReady();
+                    if (kind && g_callbacks.onDomReady) {
+                        g_callbacks.onDomReady(*kind);
                     }
                     break;
                 case ML::Event::ViewLoadFailed:
-                    if (view != 0 && ev->view == view) {
-                        g_pageLoadFailed.store(true, std::memory_order_release);
-                        SKSE::log::error("UiHost: page load failed: {}", ev->detail ? ev->detail : "");
+                    if (kind) {
+                        g_pageLoadFailed[static_cast<std::size_t>(*kind)].store(true, std::memory_order_release);
+                        SKSE::log::error("UiHost: {} page load failed: {}", kViewNames[static_cast<std::size_t>(*kind)],
+                            ev->detail ? ev->detail : "");
                     }
                     break;
                 case ML::Event::UIModeEntered:
@@ -225,87 +250,112 @@ namespace SkyrimPoE::Runtime::UiHost
         return kMinHostText;
     }
 
-    bool CreateMainView(const std::string& absHtmlPathUtf8)
+    namespace
+    {
+        bool CreateOneView(View which, const std::string& absHtmlPathUtf8)
+        {
+            const bool panel = which == View::Panel;
+            ML::ViewDesc desc{};
+            desc.size = sizeof(desc);
+            desc.name = kViewNames[static_cast<std::size_t>(which)];
+            desc.htmlPath = absHtmlPathUtf8.c_str();
+            desc.anchor = ML::Anchor::TopLeft;
+            desc.fullscreen = true;
+            desc.clickThrough = !panel;   // HUD는 입력을 받지 않고 포인터를 아래로 넘긴다
+            desc.startVisible = false;
+            desc.layer = panel ? ML::Layer::Panel : ML::Layer::Hud;
+            desc.uiScale = 0.0f;   // 1.0. 배율은 지금처럼 페이지의 CSS transform이 맡는다(결정 311).
+            desc.onDomReady = nullptr;  // ViewDomReady 이벤트로 받는다
+            ML::ViewId view = 0;
+            const auto result = g_api->CreateViewEx(g_mod, &desc, &view);
+            if (result != ML::Result::Ok || view == 0) {
+                SKSE::log::error("UiHost: CreateViewEx('{}') failed: {} ({}).", absHtmlPathUtf8, ResultName(result), LastError());
+                return false;
+            }
+            if (panel) {
+                // 페이지 명령(닫기 포함)을 받지 못하는 뷰는 쓰지 않는다. 지우고 다음 시도에 다시 만든다.
+                if (const auto r = g_api->RegisterJSListenerEx(view, "poeCommand", &OnPageCommand, nullptr); r != ML::Result::Ok) {
+                    SKSE::log::error("UiHost: RegisterJSListenerEx(poeCommand) failed: {} ({}).", ResultName(r), LastError());
+                    (void)g_api->DestroyView(view);
+                    return false;
+                }
+                // 새 패널 뷰: 예전 뷰의 남은 요청 셈은 이 뷰와 상관없다.
+                g_pendingEntries.store(0, std::memory_order_release);
+                // Esc는 페이지가 받아 선택 창 → 검색칸 → 패널 순으로 닫는다(결정 311). PageUp(호스트 토글 키)은 늘 UI 모드를 끝낸다.
+                if (const auto r = g_api->SetEscapeCapture(view, true); r != ML::Result::Ok) {
+                    SKSE::log::warn("UiHost: SetEscapeCapture failed: {}.", ResultName(r));
+                }
+                // 페이지에 요소가 있는 곳만 포인터를 받는다. 열린 패널은 배경막이 요소라 화면 전체를 받고, 불러오기를
+                // 앞당기려고 잠깐 보인 빈 페이지는 다른 모드 화면의 클릭을 가로채지 않는다.
+                if (const auto r = g_api->SetViewHitTest(view, ML::kHitTestContent); r != ML::Result::Ok) {
+                    SKSE::log::warn("UiHost: SetViewHitTest failed: {}.", ResultName(r));
+                }
+                // 숨긴 패널을 미리 그려 두어 첫 열기에 페이지 전체를 한 프레임에 그리지 않게 한다.
+                if (g_api->QueryCapability("prepaint") == 1) {
+                    (void)g_api->SetViewPrepaint(view, true);
+                }
+            }
+            g_pageLoadFailed[static_cast<std::size_t>(which)].store(false, std::memory_order_release);
+            g_views[static_cast<std::size_t>(which)].store(view, std::memory_order_release);
+            SKSE::log::info("UiHost: created {} view {} ('{}').", desc.name, view, absHtmlPathUtf8);
+            return true;
+        }
+    }
+
+    bool CreateViews(const std::string& panelPathUtf8, const std::string& hudPathUtf8)
     {
         if (!g_api || g_mod == 0 || g_renderDead.load(std::memory_order_acquire)) {
             return false;
         }
-        if (ViewUsable()) {
-            return true;
+        bool ok = true;
+        if (!ViewUsable(View::Panel)) {
+            ok = CreateOneView(View::Panel, panelPathUtf8) && ok;
         }
-        ML::ViewDesc desc{};
-        desc.size = sizeof(desc);
-        desc.name = kViewName;
-        desc.htmlPath = absHtmlPathUtf8.c_str();
-        desc.anchor = ML::Anchor::TopLeft;
-        desc.fullscreen = true;
-        desc.clickThrough = false;
-        desc.startVisible = false;
-        desc.layer = ML::Layer::Panel;
-        desc.uiScale = 0.0f;   // 1.0. 배율은 지금처럼 페이지의 CSS transform이 맡는다(결정 311).
-        desc.onDomReady = nullptr;  // ViewDomReady 이벤트로 받는다
-        ML::ViewId view = 0;
-        const auto result = g_api->CreateViewEx(g_mod, &desc, &view);
-        if (result != ML::Result::Ok || view == 0) {
-            SKSE::log::error("UiHost: CreateViewEx('{}') failed: {} ({}).", absHtmlPathUtf8, ResultName(result), LastError());
-            return false;
+        if (!ViewUsable(View::Hud)) {
+            ok = CreateOneView(View::Hud, hudPathUtf8) && ok;
         }
-        // 페이지 명령(닫기 포함)을 받지 못하는 뷰는 쓰지 않는다. 지우고 다음 시도에 다시 만든다.
-        if (const auto r = g_api->RegisterJSListenerEx(view, "poeCommand", &OnPageCommand, nullptr); r != ML::Result::Ok) {
-            SKSE::log::error("UiHost: RegisterJSListenerEx(poeCommand) failed: {} ({}).", ResultName(r), LastError());
-            (void)g_api->DestroyView(view);
-            return false;
-        }
-        // 새 뷰: 예전 뷰의 남은 요청 셈과 실패 표시는 이 뷰와 상관없다.
-        g_pendingEntries.store(0, std::memory_order_release);
-        g_pageLoadFailed.store(false, std::memory_order_release);
-        g_view.store(view, std::memory_order_release);
-        // Esc는 페이지가 받아 선택 창 → 검색칸 → 패널 순으로 닫는다(결정 311). PageUp(호스트 토글 키)은 늘 UI 모드를 끝낸다.
-        if (const auto r = g_api->SetEscapeCapture(view, true); r != ML::Result::Ok) {
-            SKSE::log::warn("UiHost: SetEscapeCapture failed: {}.", ResultName(r));
-        }
-        // HUD만 보일 때는 빈 곳의 포인터를 아래(다른 모드 화면)로 넘긴다. 패널의 배경막은 요소라 그대로 받는다.
-        if (const auto r = g_api->SetViewHitTest(view, ML::kHitTestContent); r != ML::Result::Ok) {
-            SKSE::log::warn("UiHost: SetViewHitTest failed: {}.", ResultName(r));
-        }
-        SKSE::log::info("UiHost: created panel view {} ('{}').", view, absHtmlPathUtf8);
-        return true;
+        return ok;
+    }
+
+    bool ViewUsable(View which) noexcept
+    {
+        const auto view = ViewIdOf(which);
+        return g_api && view != 0 && g_api->IsViewValid(view);
     }
 
     bool ViewUsable() noexcept
     {
-        const auto view = g_view.load(std::memory_order_acquire);
-        return g_api && view != 0 && g_api->IsViewValid(view);
+        return ViewUsable(View::Panel) && ViewUsable(View::Hud);
     }
 
-    std::uint64_t ViewIdForLog() noexcept
+    std::uint64_t ViewIdForLog(View which) noexcept
     {
-        return g_view.load(std::memory_order_acquire);
+        return ViewIdOf(which);
     }
 
-    void Show(bool show)
+    void Show(View which, bool show)
     {
-        if (ViewUsable()) {
-            g_api->ShowView(g_view.load(std::memory_order_acquire), show);
+        if (ViewUsable(which)) {
+            g_api->ShowView(ViewIdOf(which), show);
         }
     }
 
-    void Call(const char* function, const char* argument)
+    void Call(View which, const char* function, const char* argument)
     {
-        if (ViewUsable() && function) {
-            g_api->InteropCall(g_view.load(std::memory_order_acquire), function, argument ? argument : "");
+        if (ViewUsable(which) && function) {
+            g_api->InteropCall(ViewIdOf(which), function, argument ? argument : "");
         }
     }
 
     UiModeRequest RequestUiMode()
     {
-        if (!ViewUsable()) {
+        if (!ViewUsable(View::Panel)) {
             return UiModeRequest::Failed;
         }
         // Reclaim: 방금 닫으며 보낸 해제가 아직 실행되지 않았으면 그것을 거두고 UI 모드를 유지한다(다시 열기).
         // 셈은 요청 전에 올린다. 결과 이벤트가 요청 반환보다 먼저 오면 셈이 남아 굳기 때문이다.
         g_pendingEntries.fetch_add(1, std::memory_order_acq_rel);
-        const auto result = g_api->RequestUIMode(g_view.load(std::memory_order_acquire),
+        const auto result = g_api->RequestUIMode(ViewIdOf(View::Panel),
             ML::kUIModeFlagPause | ML::kUIModeFlagReclaim);
         if (result == ML::Result::Ok) {
             return UiModeRequest::Queued;
@@ -363,9 +413,9 @@ namespace SkyrimPoE::Runtime::UiHost
         return g_renderDead.load(std::memory_order_acquire);
     }
 
-    bool PageLoadFailed() noexcept
+    bool PageLoadFailed(View which) noexcept
     {
-        return g_pageLoadFailed.load(std::memory_order_acquire);
+        return g_pageLoadFailed[static_cast<std::size_t>(which)].load(std::memory_order_acquire);
     }
 
     bool UiModeEntryPending() noexcept
@@ -380,7 +430,7 @@ namespace SkyrimPoE::Runtime::UiHost
 
     bool ViewHoldsUiMode() noexcept
     {
-        const auto view = g_view.load(std::memory_order_acquire);
+        const auto view = ViewIdOf(View::Panel);
         return g_api && view != 0 && g_api->GetUIModeView() == view;
     }
 
@@ -398,7 +448,7 @@ namespace SkyrimPoE::Runtime::UiHost
         return menuName.starts_with("Magelight");
     }
 
-    std::string ResolvePagePath()
+    std::string ResolvePagePath(std::wstring_view fileName)
     {
         std::wstring buffer(MAX_PATH, L'\0');
         for (;;) {
@@ -413,7 +463,7 @@ namespace SkyrimPoE::Runtime::UiHost
             buffer.resize(buffer.size() * 2);
         }
         const auto path = std::filesystem::path(buffer).parent_path() / L"Data" / L"Magelight" / L"SkyrimPoE" /
-            L"views" / L"panel" / L"index.html";
+            L"views" / L"panel" / std::wstring(fileName);
         const auto u8 = path.u8string();
         return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
     }

@@ -1,18 +1,6 @@
 (() => {
   "use strict";
 
-  const hudSpiritChip = document.getElementById("hud-spirit-chip");
-  const hudGuardChip = document.getElementById("hud-guard-chip");
-  const hudHhChip = document.getElementById("hud-hh-chip");
-  const hudMapChip = document.getElementById("hud-map-chip");
-  const hudCharmsRow = document.getElementById("hud-charms-row");
-  const hudEsRow = document.getElementById("hud-es-row");
-  const hudEsText = document.getElementById("hud-es-text");
-  const hudEsFill = document.getElementById("hud-es-fill");
-  const hudLevel = document.getElementById("hud-level");
-  const hudXpText = document.getElementById("hud-xp-text");
-  const hudXpFill = document.getElementById("hud-xp-fill");
-  const hudPtsBadge = document.getElementById("hud-pts-badge");
   const skillsSpiritBadge = document.getElementById("skills-spirit-badge");
 
   const panelBackdrop = document.getElementById("panel-backdrop");
@@ -49,7 +37,6 @@
   const sk2SpiritBar = document.getElementById("sk2-spirit-bar");
   const sk2SpiritText = document.getElementById("sk2-spirit-text");
   const sk2SpiritNote = document.getElementById("sk2-spirit-note");
-  const hudRoot = document.getElementById("hud-root");
   const panelShell = document.querySelector(".panel-shell");
 
   const UI_PROTOCOL_VERSION = 3;
@@ -57,10 +44,9 @@
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
   // 레이아웃을 바꾸지 않도록 transform으로 키우고, 키운 뒤에도 화면 안에 들어가게 패널 크기를 배율로 나눈다.
+  // HUD와 적 ES 막대는 결정 311 뒤로 HUD 뷰(hud.js)가 같은 규칙으로 키운다.
   const BASE_UI_HEIGHT = 1080;
   let uiScaleSettings = { auto: true, multiplier: 1 };
-  // 적 ES 막대의 1080p 기준 위치(style.css .enemy-es-root top). 스카이림 나침반 바로 아래.
-  const BASE_ENEMY_ES_TOP = 92;
   let appliedUiKey = "";
 
   function computeUiScale() {
@@ -72,37 +58,20 @@
 
   function applyUiScale() {
     const s = computeUiScale();
-    // 나침반은 화면 세로에 비례하고 ScaleMultiplier를 따르지 않으므로, 적 ES 막대의 높이 위치는 세로 비율로만 정한다.
-    const height = Number(window.innerHeight) || BASE_UI_HEIGHT;
-    const esTop = Math.round(BASE_ENEMY_ES_TOP * Math.max(1, height / BASE_UI_HEIGHT));
-    const key = `${s}|${esTop}`;
+    const key = `${s}`;
     if (key === appliedUiKey) return;
     appliedUiKey = key;
-    const hud = document.getElementById("hud-root");
-    const enemyEs = document.getElementById("enemy-es-root");
     const shell = document.querySelector(".panel-shell");
     // 모서리 장식이 창 밖에 걸쳐 있으므로 배율은 장식까지 감싼 틀에 준다(결정 310). 크기는 창에 준다.
     const frame = document.querySelector(".panel-frame") || shell;
     if (s === 1) {
-      for (const node of [hud, enemyEs, frame]) {
-        if (!node) continue;
-        node.style.transform = "";
-        node.style.transformOrigin = "";
+      if (frame) {
+        frame.style.transform = "";
+        frame.style.transformOrigin = "";
+        frame.style.flexShrink = "";
       }
-      if (hud) { hud.style.left = ""; hud.style.bottom = ""; }
       if (shell) { shell.style.width = ""; shell.style.height = ""; }
-      if (frame) frame.style.flexShrink = "";
     } else {
-      if (hud) {
-        hud.style.transformOrigin = "left bottom";
-        hud.style.transform = `scale(${s})`;
-        hud.style.left = `${Math.round(24 * s)}px`;
-        hud.style.bottom = `${Math.round(24 * s)}px`;
-      }
-      if (enemyEs) {
-        enemyEs.style.transformOrigin = "top center";
-        enemyEs.style.transform = `translateX(-50%) scale(${s})`;
-      }
       if (frame) {
         frame.style.transformOrigin = "center center";
         frame.style.transform = `scale(${s})`;
@@ -114,7 +83,6 @@
         shell.style.height = `min(880px, ${(93 / s).toFixed(3)}vh)`;
       }
     }
-    if (enemyEs) enemyEs.style.top = esTop === BASE_ENEMY_ES_TOP ? "" : `${esTop}px`;
     // 트리 캔버스는 화면 크기를 다시 재서 내부 해상도를 맞춘다.
     window.dispatchEvent(new Event("resize"));
   }
@@ -2211,129 +2179,6 @@
   });
 
   // ---- C++ -> JS Interop 핸들러 ----
-  // 결정 185: 적 ES 표시. visible=false면 숨긴다. rarity: 0 일반, 1 매직, 2 레어
-  const enemyEsRoot = document.getElementById("enemy-es-root");
-  const enemyEsName = document.getElementById("enemy-es-name");
-  const enemyEsText = document.getElementById("enemy-es-text");
-  const enemyEsFill = document.getElementById("enemy-es-fill");
-  window.poeUpdateEnemyEs = (jsonStr) => {
-    if (!enemyEsRoot) {
-      return;
-    }
-    try {
-      const e = JSON.parse(jsonStr);
-      const max = Number(e.max || 0);
-      if (!e.visible || !(max > 0)) {
-        enemyEsRoot.classList.add("hidden");
-        enemyEsRoot.setAttribute("aria-hidden", "true");
-        return;
-      }
-      const cur = Math.min(max, Math.max(0, Number(e.current || 0)));
-      const rarity = Number(e.rarity || 0);
-      // 막대 폭은 반올림 전 실제 비율(천분율). 없으면 표시 수치로 계산한다.
-      const permille = Number.isFinite(Number(e.fillPermille))
-        ? Math.min(1000, Math.max(0, Number(e.fillPermille)))
-        : (cur / max) * 1000;
-      enemyEsName.textContent = String(e.name || "");
-      enemyEsName.className = `enemy-es-name${rarity === 2 ? " rarity-rare" : rarity === 1 ? " rarity-magic" : ""}`;
-      enemyEsText.textContent = `ES ${cur} / ${max}`;
-      enemyEsFill.style.width = `${(permille / 10).toFixed(1)}%`;
-      enemyEsRoot.classList.remove("hidden");
-      enemyEsRoot.setAttribute("aria-hidden", "false");
-    } catch (err) {
-      enemyEsRoot.classList.add("hidden");
-      enemyEsRoot.setAttribute("aria-hidden", "true");
-      console.error("poeUpdateEnemyEs failed", err);
-    }
-  };
-
-  window.poeUpdateHud = (jsonStr) => {
-    try {
-      const h = JSON.parse(jsonStr);
-      updateUiScaleSettings(h);
-      hudLevel.textContent = String(h.exileLevel || 1);
-      const xp = Number(h.exileXp || 0);
-      const req = Math.max(1, Number(h.exileReqXp || 1000));
-      hudXpText.textContent = `${xp} / ${req}`;
-      hudXpFill.style.width = `${Math.min(100, Math.max(0, (xp / req) * 100)).toFixed(1)}%`;
-
-      const pts = Number(h.unallocatedPoints || 0);
-      if (pts > 0) {
-        hudPtsBadge.textContent = `+${pts}P`;
-        hudPtsBadge.classList.remove("hidden");
-      } else {
-        hudPtsBadge.classList.add("hidden");
-      }
-
-      const esMax = Number(h.esMax || 0);
-      const esCur = Number(h.esCurrent || 0);
-      if (esMax > 0) {
-        hudEsRow.classList.remove("hidden");
-        hudEsText.textContent = `${esCur} / ${esMax}`;
-        hudEsFill.style.width = `${Math.min(100, Math.max(0, (esCur / esMax) * 100)).toFixed(1)}%`;
-      } else {
-        hudEsRow.classList.add("hidden");
-      }
-
-      if (hudSpiritChip) {
-        hudSpiritChip.textContent = `정신력 ${Number(h.spiritReserved || 0)} / ${Number(h.spiritMax || 100)}`;
-      }
-      if (hudGuardChip) {
-        const gCur = Number(h.guardShield || 0);
-        const gMax = Number(h.guardMax || 0);
-        if (gMax > 0 && gCur > 0) {
-          hudGuardChip.textContent = `용암 방패 ${gCur} / ${gMax}`;
-          hudGuardChip.classList.remove("hidden");
-        } else {
-          hudGuardChip.classList.add("hidden");
-        }
-      }
-      if (hudHhChip) {
-        const hh = Number(h.hhStacks || 0);
-        if (hh > 0) {
-          hudHhChip.textContent = `헤드헌터 ×${hh}`;
-          hudHhChip.classList.remove("hidden");
-        } else {
-          hudHhChip.classList.add("hidden");
-        }
-      }
-      if (hudMapChip) {
-        if (h.mapActive) {
-          if (h.mapIsArena4) {
-            const st = h.mapBossKilled
-              ? (h.mapArena4Unlocked ? "결투장 정복" : "결투장 보스 처치 · 4차 미획득")
-              : `4차 결투장 P${Number(h.mapArenaPhase || 1)}`;
-            hudMapChip.textContent = `${st} · Lv.${Number(h.mapAreaLevel || 75)}`;
-          } else {
-            const st = h.mapBossKilled ? "보스 처치" : `포털 ${Number(h.mapPortalsRemaining || 0)}/${Number(h.mapPortalsTotal || 6)}`;
-            hudMapChip.textContent = `지도 T${Number(h.mapTier || 1)} Lv.${Number(h.mapAreaLevel || 68)} · ${st}`;
-          }
-          hudMapChip.classList.remove("hidden");
-        } else {
-          hudMapChip.classList.add("hidden");
-        }
-      }
-      if (hudCharmsRow) {
-        const charms = Array.isArray(h.charms) ? h.charms : [];
-        hudCharmsRow.textContent = "";
-        if (charms.length > 0) {
-          hudCharmsRow.classList.remove("hidden");
-          for (const ch of charms) {
-            const chip = el(
-              "span",
-              `hud-charm-chip${ch.active ? " active" : ""}`,
-              ch.occupied ? `${ch.koName} ${ch.charges}/${ch.maxCharges}` : "참 비어있음"
-            );
-            hudCharmsRow.appendChild(chip);
-          }
-        } else {
-          hudCharmsRow.classList.add("hidden");
-        }
-      }
-    } catch (_) {
-    }
-  };
-
   window.poeUpdatePanel = (jsonStr) => {
     try {
       const data = JSON.parse(jsonStr);
@@ -2421,7 +2266,6 @@
     hideToast();
     panelBackdrop.classList.remove("hidden");
     // 결정 308: 패널이 열린 동안 뒤의 HUD는 숨긴다(패널 안에 같은 정보가 있다).
-    if (hudRoot) hudRoot.classList.add("is-under-panel");
     let tab = activeTab;
     if (jsonStr) {
       try {
@@ -2458,7 +2302,6 @@
     hideToast();
     updateTargetIndicator();
     panelBackdrop.classList.add("hidden");
-    if (hudRoot) hudRoot.classList.remove("is-under-panel");
     if (window.poeTreeModule) {
       if (typeof window.poeTreeModule.onPanelClose === "function") {
         window.poeTreeModule.onPanelClose();

@@ -1781,7 +1781,6 @@ html, body {
 }
 
 .panel-shell { position: relative; }
-.hud-root.is-under-panel { display: none; }
 
 /* 세대 1 스킬 탭: 알림은 패널 위에 떠서 레이아웃을 밀지 않는다. 왼쪽 아래는 칸 목록 아래 빈 자리라
    오른쪽 열의 능력치·안내를 가리지 않는다. 다른 탭은 기존처럼 머리줄 아래 띠로 둔다. */

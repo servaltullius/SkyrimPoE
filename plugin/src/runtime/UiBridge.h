@@ -17,7 +17,7 @@
 namespace SkyrimPoE::Runtime
 {
     // 결정 23, 61, 86, 120, 137(마)(바), 160:
-    // - 단일 Magelight UI 뷰 상시 유지(HUD 표시 전용 + K 스킬 / L 패시브 / O 장비·제작 3탭 패널)
+    // - Magelight UI 뷰 둘: HUD 레이어 뷰(표시 전용, 상시) + 패널 뷰(K 스킬 / L 패시브 / O 장비·제작 / U 지도, 열린 동안만)
     // - 패널 닫힘 시 뷰를 Hide하지 않고 Unfocus만 수행해 HUD 유지, HUD 값 변경 시에만 JS 푸시
     // - Focus 실패 시 패널 미오픈 및 획득한 자원만 해제, 최초 패널 열기 시 지연 키 차단 훅 설치
     // - 다른 메뉴·로드·사망·창 전환(gameActive=false) 시 패널 자동 닫기 및 g_hiddenKeys 초기화

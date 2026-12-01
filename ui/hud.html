@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyrimPoE HUD</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 상시 표시 HUD (입력 비활성, 값 변경 시에만 C++가 갱신) -->
+  <div id="hud-root" class="hud-root">
+    <div id="hud-chips-row" class="hud-chips-row">
+      <span id="hud-spirit-chip" class="hud-chip hud-chip-spirit">정신력 0 / 100</span>
+      <span id="hud-guard-chip" class="hud-chip hud-chip-guard hidden">용암 방패 0</span>
+      <span id="hud-hh-chip" class="hud-chip hud-chip-hh hidden">헤드헌터 ×0</span>
+      <span id="hud-map-chip" class="hud-chip hud-chip-map hidden">지도 T1</span>
+    </div>
+    <div id="hud-charms-row" class="hud-charms-row hidden"></div>
+    <div id="hud-es-row" class="hud-bar-row hidden">
+      <div class="hud-label">ES <span id="hud-es-text">0 / 0</span></div>
+      <div class="hud-track">
+        <div id="hud-es-fill" class="hud-fill hud-fill-es" style="width: 0%"></div>
+      </div>
+    </div>
+    <div class="hud-bar-row">
+      <div class="hud-label">
+        <span class="hud-lv-badge">유배자 Lv.<span id="hud-level">1</span></span>
+        <span id="hud-xp-text">0 / 1000</span>
+        <span id="hud-pts-badge" class="hud-pts-badge hidden">+0P</span>
+        <span class="hud-hint">[K] 스킬 · [L] 패시브 · [O] 장비 · [U] 지도</span>
+      </div>
+      <div class="hud-track">
+        <div id="hud-xp-fill" class="hud-fill hud-fill-xp" style="width: 0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 적 ES 표시(결정 185): 조준점의 적, 없으면 마지막 교전 적. 입력 비활성, 바뀔 때만 C++가 갱신 -->
+  <div id="enemy-es-root" class="enemy-es-root hidden" aria-hidden="true">
+    <div class="enemy-es-head">
+      <span id="enemy-es-name" class="enemy-es-name"></span>
+      <span id="enemy-es-text" class="enemy-es-text">0 / 0</span>
+    </div>
+    <div class="hud-track enemy-es-track">
+      <div id="enemy-es-fill" class="hud-fill hud-fill-es" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <script src="hud.js"></script>
+</body>
+</html>

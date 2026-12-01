@@ -338,6 +338,13 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/maps.js"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/maps.js"
+    # 결정 311: HUD 뷰 페이지(HUD 레이어, 패널과 같은 폴더의 style.css·img를 씀)
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/hud.html"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/hud.html"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/hud.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/hud.js"
     # 창틀 장식 그림(결정 310, tools/ui-art/make_frame_art.py로 만듦)
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

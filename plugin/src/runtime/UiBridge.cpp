@@ -161,11 +161,14 @@ namespace SkyrimPoE::Runtime
         Core::CharmSystem* g_charmSystem = nullptr;
         bool g_installed = false;
 
-        std::atomic_bool g_domReady{ false };
+        // 결정 311: 패널 뷰와 HUD 뷰는 따로 불러온다.
+        std::atomic_bool g_panelDomReady{ false };
+        std::atomic_bool g_hudDomReady{ false };
         // Magelight 이벤트(게임 메인 스레드가 아닐 수 있음)는 플래그만 세우고 Tick에서 처리한다(결정 311).
         std::atomic_bool g_hostUiModeExited{ false };
         std::atomic_bool g_hostUiModeRefused{ false };
-        std::atomic_bool g_pageReloaded{ false };
+        std::atomic_bool g_panelReloaded{ false };
+        std::atomic_bool g_hudReloaded{ false };
         Clock::time_point g_lastCreateAttempt{};
         bool g_hasTriedCreate = false;
 
@@ -175,6 +178,7 @@ namespace SkyrimPoE::Runtime
         std::atomic_bool g_searchFocused{ false };
         bool g_acquiredFocus = false;
         std::atomic_bool g_hudShown{ false };
+        bool g_panelViewShown = false;  // 패널 뷰를 보이게 했는가(열린 동안, 또는 첫 불러오기를 앞당길 때)
         bool g_inputHooked = false;
         std::bitset<256> g_hiddenKeys;
         std::atomic_bool g_needCloseOnMain{ false };
@@ -300,7 +304,7 @@ namespace SkyrimPoE::Runtime
                 payload["fillPermille"] = view.fillPermille;
             }
             const std::string text = payload.dump(-1, ' ', false, json::error_handler_t::replace);
-            UiHost::Call(kJsUpdateEnemyEs, text.c_str());
+            UiHost::Call(UiHost::View::Hud, kJsUpdateEnemyEs, text.c_str());
         }
         std::optional<MapTravelStatus> g_panelMapTravel;
 
@@ -1763,14 +1767,14 @@ namespace SkyrimPoE::Runtime
 
         void PushPanelStateToJs()
         {
-            if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire)) {
+            if (!UiHost::ViewUsable(UiHost::View::Panel) || !g_panelDomReady.load(std::memory_order_acquire)) {
                 return;
             }
             const std::string payload = BuildPanelPayloadJson();
             if (payload == "{}") {
                 return;
             }
-            UiHost::Call(kJsUpdatePanel, payload.c_str());
+            UiHost::Call(UiHost::View::Panel, kJsUpdatePanel, payload.c_str());
             // 패널 전체에 같은 값이 실렸으므로 실시간 갱신은 그 뒤에 바뀐 것만 보낸다.
             g_lastSkillRuntimePayload = BuildSkillRuntimePayload(SaveLoad::GetStateCopy());
         }
@@ -1787,18 +1791,18 @@ namespace SkyrimPoE::Runtime
             if (payload == g_lastSkillRuntimePayload) {
                 return;
             }
-            UiHost::Call(kJsUpdateSkillRuntime, payload.c_str());
+            UiHost::Call(UiHost::View::Panel, kJsUpdateSkillRuntime, payload.c_str());
             g_lastSkillRuntimePayload = std::move(payload);
         }
 
         void PushToastToJs(bool ok, const std::string& message)
         {
-            if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire)) {
+            if (!UiHost::ViewUsable(UiHost::View::Panel) || !g_panelDomReady.load(std::memory_order_acquire)) {
                 return;
             }
             json j{ { "ok", ok }, { "message", message } };
             const std::string payload = j.dump(-1, ' ', false, json::error_handler_t::replace);
-            UiHost::Call(kJsToast, payload.c_str());
+            UiHost::Call(UiHost::View::Panel, kJsToast, payload.c_str());
         }
 
         // ---- 지연 키 차단 훅(프로토타입 4 검증: 최초 패널 열기 시 설치해 타 ImGui 모드보다 선점) ----
@@ -2888,11 +2892,16 @@ namespace SkyrimPoE::Runtime
         }
 
         // Magelight 이벤트 콜백: 스레드가 정해지지 않았으므로 원자 플래그만 세운다(처리는 Tick).
-        void OnHostDomReady()
+        void OnHostDomReady(UiHost::View view)
         {
-            g_lastProcessedReqId.store(0, std::memory_order_release);
-            g_domReady.store(true, std::memory_order_release);
-            g_pageReloaded.store(true, std::memory_order_release);
+            if (view == UiHost::View::Panel) {
+                g_lastProcessedReqId.store(0, std::memory_order_release);
+                g_panelDomReady.store(true, std::memory_order_release);
+                g_panelReloaded.store(true, std::memory_order_release);
+            } else {
+                g_hudDomReady.store(true, std::memory_order_release);
+                g_hudReloaded.store(true, std::memory_order_release);
+            }
         }
 
         void OnHostUiModeExited()
@@ -2928,15 +2937,21 @@ namespace SkyrimPoE::Runtime
             if (UiHost::Acquire(callbacks) != UiHost::AcquireStatus::Ready) {
                 return;
             }
-            g_uiBuildMismatch = false;
-            g_domReady.store(false, std::memory_order_release);
-            g_lastProcessedReqId.store(0, std::memory_order_release);
-            const auto page = UiHost::ResolvePagePath();
-            if (page.empty() || !UiHost::CreateMainView(page)) {
-                SKSE::log::error("UiBridge: Magelight view creation failed; will retry.");
-                return;
+            if (!UiHost::ViewUsable(UiHost::View::Panel)) {
+                g_uiBuildMismatch = false;
+                g_panelDomReady.store(false, std::memory_order_release);
+                g_lastProcessedReqId.store(0, std::memory_order_release);
+                g_panelViewShown = false;
             }
-            g_hudShown.store(false, std::memory_order_release);
+            if (!UiHost::ViewUsable(UiHost::View::Hud)) {
+                g_hudDomReady.store(false, std::memory_order_release);
+                g_hudShown.store(false, std::memory_order_release);
+            }
+            const auto panelPage = UiHost::ResolvePagePath(L"index.html");
+            const auto hudPage = UiHost::ResolvePagePath(L"hud.html");
+            if (panelPage.empty() || hudPage.empty() || !UiHost::CreateViews(panelPage, hudPage)) {
+                SKSE::log::error("UiBridge: Magelight view creation failed; will retry.");
+            }
         }
 
         // 호스트가 없거나 낮아 패널을 열 수 없을 때의 안내. 없을 때와 낮을 때를 나눠 알린다.
@@ -2972,16 +2987,17 @@ namespace SkyrimPoE::Runtime
                 ShowHostMissingMessage();
                 return;
             }
-            if (ViewUsable() && UiHost::PageLoadFailed()) {
+            if (UiHost::ViewUsable(UiHost::View::Panel) && UiHost::PageLoadFailed(UiHost::View::Panel)) {
                 RE::SendHUDMessage::ShowHUDMessage(
                     "[SkyrimPoE] 패널 화면 파일을 불러오지 못했습니다. 모드 설치(Data/Magelight/SkyrimPoE)와 Magelight.log를 확인해 주세요.");
                 return;
             }
-            if (!ViewUsable() || !g_domReady.load(std::memory_order_acquire)) {
-                // Magelight는 숨긴 뷰를 차례로 불러온다. 보이면 바로 불러오므로 HUD 표시를 겸해 지금 보인다.
-                if (ViewUsable() && !g_hudShown.load(std::memory_order_acquire)) {
-                    UiHost::Show(true);
-                    g_hudShown.store(true, std::memory_order_release);
+            if (!UiHost::ViewUsable(UiHost::View::Panel) || !g_panelDomReady.load(std::memory_order_acquire)) {
+                // Magelight는 숨긴 뷰를 차례로 불러온다. 보이면 바로 불러오므로 지금 보인다(패널이 닫힌 채면 페이지는
+                // 비어 있어 아무것도 그리지 않고, Tick이 다시 숨긴다).
+                if (UiHost::ViewUsable(UiHost::View::Panel) && !g_panelViewShown) {
+                    UiHost::Show(UiHost::View::Panel, true);
+                    g_panelViewShown = true;
                 }
                 RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] UI 화면을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.");
                 return;
@@ -2995,9 +3011,10 @@ namespace SkyrimPoE::Runtime
 
             (void)InstallDeferredInputHook();
 
-            if (!g_hudShown.load(std::memory_order_acquire)) {
-                UiHost::Show(true);
-                g_hudShown.store(true, std::memory_order_release);
+            // 결정 311: 패널 뷰는 열린 동안만 보인다(숨기면 페이지가 멈춰 쉰다).
+            if (!g_panelViewShown) {
+                UiHost::Show(UiHost::View::Panel, true);
+                g_panelViewShown = true;
             }
 
             // 결정 61, 137(바): 게임을 멈추는 UI 모드를 요청한다. 거절되면 열림으로 바꾸지 않는다.
@@ -3007,6 +3024,8 @@ namespace SkyrimPoE::Runtime
             g_hostUiModeRefused.store(false, std::memory_order_release);
             const auto request = UiHost::RequestUiMode();
             if (request != UiHost::UiModeRequest::Queued) {
+                UiHost::Show(UiHost::View::Panel, false);
+                g_panelViewShown = false;
                 if (request == UiHost::UiModeRequest::Busy) {
                     RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 다른 모드의 화면이 열려 있어 패널을 열 수 없습니다.");
                 }
@@ -3020,7 +3039,7 @@ namespace SkyrimPoE::Runtime
             // 결정 263: 새 게임·일반 로드 뒤 미뤄 둔 시작 젬 보충을 패널을 처음 열 때 한다(패널 상태에 바로 보이게 먼저).
             (void)SaveLoad::GrantPendingStarterOnPanelOpen();
             const std::string openArg = json{ { "tab", std::string(TabNameFromId(targetTab)) } }.dump();
-            UiHost::Call(kJsOnPanelOpen, openArg.c_str());
+            UiHost::Call(UiHost::View::Panel, kJsOnPanelOpen, openArg.c_str());
             PushPanelStateToJs();
         }
     }
@@ -3066,8 +3085,9 @@ namespace SkyrimPoE::Runtime
         });
 
         g_installed = true;
-        SKSE::log::info("UiBridge: initialized (magelight={}, view={}, langGems={}).",
-            UiHost::HostVersion(), UiHost::ViewIdForLog(), g_gemDisplayNames.size());
+        SKSE::log::info("UiBridge: initialized (magelight={}, panelView={}, hudView={}, langGems={}).",
+            UiHost::HostVersion(), UiHost::ViewIdForLog(UiHost::View::Panel), UiHost::ViewIdForLog(UiHost::View::Hud),
+            g_gemDisplayNames.size());
         return true;
     }
 
@@ -3086,10 +3106,12 @@ namespace SkyrimPoE::Runtime
         if (g_acquiredFocus) {
             UiHost::ReleaseUiMode();
         }
-        if (ViewUsable()) {
-            // 결정 120: 패널만 닫고 뷰는 Hide하지 않아 HUD를 유지한다.
-            UiHost::Call(kJsOnPanelClose, "");
+        if (UiHost::ViewUsable(UiHost::View::Panel)) {
+            // 결정 120·311: 패널 뷰만 숨긴다. HUD 뷰는 Tick이 다시 보인다(U8).
+            UiHost::Call(UiHost::View::Panel, kJsOnPanelClose, "");
+            UiHost::Show(UiHost::View::Panel, false);
         }
+        g_panelViewShown = false;
         g_acquiredFocus = false;
     }
 
@@ -3098,7 +3120,7 @@ namespace SkyrimPoE::Runtime
         void HideHudOnMainThread()
         {
             if (g_hudShown.load(std::memory_order_acquire)) {
-                UiHost::Show(false);
+                UiHost::Show(UiHost::View::Hud, false);
                 g_hudShown.store(false, std::memory_order_release);
             }
         }
@@ -3165,47 +3187,51 @@ namespace SkyrimPoE::Runtime
             (void)UiHost::ReleaseStrayUiMode();
         }
 
-        if (!ViewUsable()) {
-            if (inGameplay) {
-                EnsureViewCreated(false);
-            }
-            return;
+        // 빠진 뷰는 다시 만들되, 남은 뷰의 일은 계속한다(HUD가 없어도 열린 패널은 실시간 갱신을 받는다).
+        if (!ViewUsable() && inGameplay) {
+            EnsureViewCreated(false);
         }
-        if (!g_domReady.load(std::memory_order_acquire)) {
-            return;
-        }
-
-        // 페이지가 (다시) 준비되면 HUD 값을 새로 보내고, 열린 패널이면 열림 상태와 패널 자료를 다시 보낸다
-        // (Magelight가 메모리 부족으로 페이지를 내렸다 다시 불러온 경우).
         const bool panelOpen = g_panelOpen.load(std::memory_order_acquire);
-        if (g_pageReloaded.exchange(false, std::memory_order_acq_rel)) {
-            g_lastHud.valid = false;
-            g_lastEnemyEs.valid = false;
-            if (panelOpen) {
-                const std::string openArg = json{ { "tab", std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire))) } }.dump();
-                UiHost::Call(kJsOnPanelOpen, openArg.c_str());
+        const bool panelReady = UiHost::ViewUsable(UiHost::View::Panel) && g_panelDomReady.load(std::memory_order_acquire);
+        // 첫 불러오기를 앞당기려고 보인 패널 뷰는 준비되거나 불러오기에 실패하면 다시 숨긴다(패널이 닫힌 채일 때).
+        if (!panelOpen && g_panelViewShown && (panelReady || UiHost::PageLoadFailed(UiHost::View::Panel))) {
+            UiHost::Show(UiHost::View::Panel, false);
+            g_panelViewShown = false;
+        }
+        // 패널 페이지가 다시 준비되면(Magelight가 메모리 부족으로 내렸다 다시 불러온 경우) 열림 상태와 자료를 다시 보낸다.
+        if (g_panelReloaded.exchange(false, std::memory_order_acq_rel) && panelOpen) {
+            const std::string openArg = json{ { "tab", std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire))) } }.dump();
+            UiHost::Call(UiHost::View::Panel, kJsOnPanelOpen, openArg.c_str());
+            PushPanelStateToJs();
+        }
+        if (panelOpen && panelReady) {
+            if (g_activeTab.load(std::memory_order_acquire) == kTabMaps &&
+                g_panelMapTravel != MapDeviceRuntime::GetTravelStatus(RE::PlayerCharacter::GetSingleton())) {
                 PushPanelStateToJs();
             }
+            if (g_activeTab.load(std::memory_order_acquire) == kTabSkills) {
+                PushSkillRuntimeIfChanged();
+            }
         }
 
-        // 메인 메뉴·로딩·바닐라 전체화면 메뉴(지도·인벤토리·일지·제작 등) 중에는 HUD를 숨긴다.
-        const bool showView = inGameplay && (panelOpen || !IsOtherBlockingMenuOpen());
-        if (!showView) {
+        if (!UiHost::ViewUsable(UiHost::View::Hud) || !g_hudDomReady.load(std::memory_order_acquire)) {
+            return;
+        }
+        if (g_hudReloaded.exchange(false, std::memory_order_acq_rel)) {
+            g_lastHud.valid = false;
+            g_lastEnemyEs.valid = false;
+        }
+        // U8(결정 308·311): 패널이 열린 동안과 메인 메뉴·로딩·바닐라 전체화면 메뉴 중에는 HUD 뷰를 숨긴다.
+        const bool showHud = inGameplay && !panelOpen && !IsOtherBlockingMenuOpen();
+        if (!showHud) {
             HideHudOnMainThread();
             return;
         }
         if (!g_hudShown.load(std::memory_order_acquire)) {
-            UiHost::Show(true);
+            UiHost::Show(UiHost::View::Hud, true);
             g_hudShown.store(true, std::memory_order_release);
             g_lastHud.valid = false;
             g_lastEnemyEs.valid = false;
-        }
-        if (panelOpen && g_activeTab.load(std::memory_order_acquire) == kTabMaps &&
-            g_panelMapTravel != MapDeviceRuntime::GetTravelStatus(RE::PlayerCharacter::GetSingleton())) {
-            PushPanelStateToJs();
-        }
-        if (panelOpen && g_activeTab.load(std::memory_order_acquire) == kTabSkills) {
-            PushSkillRuntimeIfChanged();
         }
 
         PushEnemyEsIfChanged(panelOpen);
@@ -3347,7 +3373,7 @@ namespace SkyrimPoE::Runtime
                 { "uiScale", { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } } }
             };
             const std::string payload = hud.dump(-1, ' ', false, json::error_handler_t::replace);
-            UiHost::Call(kJsUpdateHud, payload.c_str());
+            UiHost::Call(UiHost::View::Hud, kJsUpdateHud, payload.c_str());
         }
     }
 
@@ -3363,7 +3389,7 @@ namespace SkyrimPoE::Runtime
 
     bool UiBridge::IsDomReady() noexcept
     {
-        return g_domReady.load(std::memory_order_acquire);
+        return g_panelDomReady.load(std::memory_order_acquire) && g_hudDomReady.load(std::memory_order_acquire);
     }
 
     bool UiBridge::IsHudShown() noexcept
