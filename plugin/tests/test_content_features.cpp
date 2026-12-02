@@ -46,7 +46,7 @@ namespace
     }
 }
 
-POE_TEST("ContentFeatures: generation 1 enables drops, identification, equipment stats and crafting without virtual slots (P5-3)")
+POE_TEST("ContentFeatures: generation 1 opens virtual slots and charms (P5-4)")
 {
     const auto legacy = ContentFeaturesFor(0);
     POE_CHECK(legacy.itemDrops && legacy.identification && legacy.crafting && legacy.equipmentStats &&
@@ -54,24 +54,24 @@ POE_TEST("ContentFeatures: generation 1 enables drops, identification, equipment
               legacy.monsterPromotion && legacy.jewelSocketing && legacy.starterCurrency && legacy.virtualSlots);
     const auto poe2 = ContentFeaturesFor(1);
     POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats && poe2.crafting);
-    POE_CHECK(!poe2.virtualSlots && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
-              !poe2.charms && !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
+    POE_CHECK(poe2.virtualSlots && poe2.charms && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
+              !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
     // 세대 1 화폐·쥬얼러 명령은 제작을 따른다(P5-3). PoE1 오브·쥬얼러 명령은 런타임이 세대 1에서 따로 거절한다.
     for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique", "gearApplyGen1Currency", "gearApplyGen1Jeweller" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
-    // 결정 385: 가상 반지2·벨트 장착은 P5-4 전까지 세대 1에서 닫는다.
+    // 결정 385: P5-4에서 세대 1 가상 반지2·벨트 장착을 연다.
     for (const auto* command : { "gearEquipRing2", "gearEquipBelt" }) {
-        POE_CHECK(AllowsGearCommand(legacy, command) && !AllowsGearCommand(poe2, command));
+        POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
     for (const auto* command : { "gearUnequipRing2", "gearUnequipBelt", "gearUnequipCharm" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
-    POE_CHECK(AllowsGearCommand(legacy, "gearEquipCharm") && !AllowsGearCommand(poe2, "gearEquipCharm"));
+    POE_CHECK(AllowsGearCommand(legacy, "gearEquipCharm") && AllowsGearCommand(poe2, "gearEquipGen1Charm"));
     POE_CHECK(ActiveContentGeneration() == 0);
     {
         const ScopedGeneration generation(1);
-        POE_CHECK(ActiveContentGeneration() == 1 && ActiveContentFeatures().crafting && !ActiveContentFeatures().virtualSlots);
+        POE_CHECK(ActiveContentGeneration() == 1 && ActiveContentFeatures().crafting && ActiveContentFeatures().virtualSlots);
     }
     POE_CHECK(ActiveContentFeatures().crafting && ActiveContentFeatures().virtualSlots);
 }
@@ -82,7 +82,9 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
     auto craftingOnly = ContentFeaturesFor(0);
     craftingOnly.charms = false;
     POE_CHECK(!AllowsGearCommand(craftingOnly, "gearEquipCharm"));
+    POE_CHECK(!AllowsGearCommand(craftingOnly, "gearEquipGen1Charm"));
     POE_CHECK(AllowsGearCommand(craftingOnly, "gearUnequipCharm"));
+    POE_CHECK(AllowsGearCommand(craftingOnly, "gearUnequipGen1Charm"));
     for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2", "gearEquipBelt",
              "gearIdentifyToken", "gearIdentifyUnique" }) {
         POE_CHECK(AllowsGearCommand(craftingOnly, command));
@@ -93,6 +95,7 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
     charmsOnly.crafting = false;
     charmsOnly.charms = true;
     POE_CHECK(AllowsGearCommand(charmsOnly, "gearEquipCharm"));
+    POE_CHECK(AllowsGearCommand(charmsOnly, "gearEquipGen1Charm"));
     POE_CHECK(!AllowsGearCommand(charmsOnly, "gearApplyOrb"));
 
     // 감정만 켠 경우(세대 1 P5-2): 감정은 되고 제작 명령은 모두 막히며, 가상 칸·참 회수는 늘 허용.
@@ -131,7 +134,7 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
     auto mapsNoCrafting = ContentFeaturesFor(0);
     mapsNoCrafting.crafting = false;
     POE_CHECK(!AllowsMapItemCrafting(mapsNoCrafting));
-    static_assert(!AllowsGearCommand(ContentFeaturesFor(1), "gearEquipCharm"));
+    static_assert(AllowsGearCommand(ContentFeaturesFor(1), "gearEquipGen1Charm"));
     static_assert(AllowsGearCommand(ContentFeaturesFor(1), "gearIdentifyToken"));
 }
 
@@ -162,7 +165,7 @@ POE_TEST("ItemData: accepts generation-1 v4 metadata and leaves contents to Gen1
     POE_CHECK(legacy.IsLoaded() && legacy.HasItemContent() && legacy.Generation() == 0);
 }
 
-POE_TEST("CharmSystem: generation 1 neither triggers, recharges nor grants bonuses from charms (decision 248)")
+POE_TEST("CharmSystem: disabled charms neither trigger, recharge nor grant bonuses")
 {
     CharmSystem charms;
     std::array<CharmSlotState, kMaxCharmSlots> slots{};
@@ -171,7 +174,9 @@ POE_TEST("CharmSystem: generation 1 neither triggers, recharges nor grants bonus
     charms.SetSlots(slots, 2);
     POE_CHECK(charms.TryTriggerOnIncomingDamage(DamageType::Fire, true));  // 세대 0: 켜진 루비
     {
-        const ScopedGeneration generation(1);
+        auto features = ActiveContentFeatures();
+        features.charms = false;
+        const ScopedContentFeaturesForTest disabled(features);
         POE_CHECK(!charms.TryTriggerOnLowLife(0.1, true));
         POE_CHECK(!charms.TryTriggerOnAilment(AilmentKind::Freeze, true));
         charms.OnKillRecharge(MonsterRarity::Rare, true, false);
@@ -213,6 +218,51 @@ POE_TEST("StatEngine: dual-wield block follows the input generation while both w
     POE_CHECK_NEAR(blockFor(1), 0.0, 1e-9);
 }
 
+POE_TEST("StatEngine: generation 1 applies Layer2 charm resists, immunities and item rarity")
+{
+    const auto& pack = Gen1CorePack();
+    const auto input = Gen1AttackInput();
+    const Config config;
+    StatEngine engine;
+    engine.SetLayer1(input);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const auto baseline = engine.GetSnapshot();
+
+    Layer2Input layer;
+    auto& charm = layer.charmBonuses;
+    charm.fireResist = 25;
+    charm.coldResist = 25;
+    charm.lightningResist = 25;
+    charm.chaosResist = 18;
+    charm.freezeImmune = true;
+    charm.bleedImmune = true;
+    charm.poisonImmune = true;
+    charm.igniteImmune = true;
+    charm.shockImmune = true;
+    charm.cannotBeStunned = true;
+    charm.ignoreSlows = true;
+    charm.itemRarityPct = 15;
+    engine.SetLayer2(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const auto active = engine.GetSnapshot();
+    POE_CHECK_NEAR(active->fireResist - baseline->fireResist, 25, 1e-9);
+    POE_CHECK_NEAR(active->coldResist - baseline->coldResist, 25, 1e-9);
+    POE_CHECK_NEAR(active->lightningResist - baseline->lightningResist, 25, 1e-9);
+    POE_CHECK_NEAR(active->chaosResist - baseline->chaosResist, 18, 1e-9);
+    POE_CHECK(active->cannotBeFrozen && active->bleedImmune && active->poisonImmune &&
+              active->igniteImmune && active->shockImmune && active->cannotBeStunned && active->ignoreSlows);
+    POE_CHECK_NEAR(active->itemRarityPct - baseline->itemRarityPct, 15, 1e-9);
+
+    auto effective = *active;
+    ApplyGen1CharmBonuses(effective, charm);
+    POE_CHECK_NEAR(effective.itemRarityPct, active->itemRarityPct, 1e-9);
+    ApplyGen1CharmBonuses(effective, {});
+    POE_CHECK_NEAR(effective.fireResist, baseline->fireResist, 1e-9);
+    POE_CHECK_NEAR(effective.itemRarityPct, baseline->itemRarityPct, 1e-9);
+    POE_CHECK(!effective.cannotBeFrozen && !effective.bleedImmune && !effective.poisonImmune &&
+              !effective.igniteImmune && !effective.shockImmune && !effective.cannotBeStunned && !effective.ignoreSlows);
+}
+
 POE_TEST("StatEngine: a generation-1 weapon attack uses the unarmed base until weapon data exists (decision 244)")
 {
     const auto& pack = Gen1CorePack();
@@ -252,9 +302,11 @@ POE_TEST("CharmSystem: gate stats count trigger entries, trigger rejections, and
     const auto s1 = charms.GetGateStatsForTest();
     POE_CHECK(s1.triggerEntries == 1 && s1.triggerGateRejections == 0 && s1.rechargeGateRejections == 0);
 
-    // 세대 1: 세 TryTriggerOn* 입구와 게이트 거절, 처치 충전 거절 모두 증가.
+    // 참 기능을 끄면 세 TryTriggerOn* 입구와 게이트 거절, 처치 충전 거절 모두 증가.
     {
-        const ScopedGeneration generation(1);
+        auto features = ActiveContentFeatures();
+        features.charms = false;
+        const ScopedContentFeaturesForTest disabled(features);
         POE_CHECK(!charms.TryTriggerOnIncomingDamage(DamageType::Fire, true));
         POE_CHECK(!charms.TryTriggerOnAilment(AilmentKind::Freeze, true));
         POE_CHECK(!charms.TryTriggerOnLowLife(0.2, true));

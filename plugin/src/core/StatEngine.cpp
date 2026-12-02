@@ -2169,7 +2169,9 @@ namespace SkyrimPoE::Core
         }
 
         // 고유·참·오라 플래그 전파
-        const auto& cb = l2.charmBonuses;
+        const CharmActiveBonuses noLegacyCharms{};
+        const bool gen1 = l1.gemGeneration != 0;
+        const auto& cb = gen1 ? noLegacyCharms : l2.charmBonuses;
         snap.elementalAilmentImmune = aura.elementalAilmentImmune;
         snap.cannotBeFrozen = gear.cannotBeFrozen || cb.freezeImmune || aura.elementalAilmentImmune;
         snap.bleedImmune = cb.bleedImmune || p.chaosAndBleedImmune;
@@ -2321,6 +2323,19 @@ namespace SkyrimPoE::Core
             ? 100.0
             : std::min(snap.maxChaosResist,
                 l1.chaosResist + p.chaosResist + gear.chaosResist + aura.chaosResist + cb.chaosResist + actPenalty);
+        if (gen1) {
+            snap.gen1ResistsBeforeCharms = {
+                l1.fireResist + p.fireResist + gear.fireResist + aura.allElemResist + aura.fireResist + actPenalty,
+                l1.coldResist + p.coldResist + gear.coldResist + aura.allElemResist + aura.coldResist + actPenalty,
+                l1.lightningResist + p.lightningResist + gear.lightningResist + aura.allElemResist + aura.lightningResist + actPenalty,
+                l1.chaosResist + p.chaosResist + gear.chaosResist + aura.chaosResist + actPenalty,
+            };
+            snap.gen1CannotBeFrozenBeforeCharms = snap.cannotBeFrozen;
+            snap.gen1BleedImmuneBeforeCharms = snap.bleedImmune;
+            if (ContentFeaturesFor(l1.gemGeneration).charms) {
+                ApplyGen1CharmBonuses(snap, l2.charmBonuses);
+            }
+        }
 
         snap.physDamageReduction = std::clamp(
             l1.physDamageReduction + p.physDamageReduction + gear.physDamageReduction + aura.physDamageReduction + cb.physDamageReduction + endDR,
@@ -2497,5 +2512,23 @@ namespace SkyrimPoE::Core
         }
 
         return snap;
+    }
+
+    void ApplyGen1CharmBonuses(StatSnapshot& snap, const CharmActiveBonuses& bonuses)
+    {
+        const auto& base = snap.gen1ResistsBeforeCharms;
+        snap.fireResist = std::min(snap.maxFireResist, base[0] + bonuses.fireResist);
+        snap.coldResist = std::min(snap.maxColdResist, base[1] + bonuses.coldResist);
+        snap.lightningResist = std::min(snap.maxLightningResist, base[2] + bonuses.lightningResist);
+        snap.chaosResist = snap.chaosImmune ? 100.0 : std::min(snap.maxChaosResist, base[3] + bonuses.chaosResist);
+        snap.cannotBeFrozen = snap.gen1CannotBeFrozenBeforeCharms || bonuses.freezeImmune;
+        snap.bleedImmune = snap.gen1BleedImmuneBeforeCharms || bonuses.bleedImmune;
+        snap.poisonImmune = bonuses.poisonImmune;
+        snap.igniteImmune = bonuses.igniteImmune;
+        snap.shockImmune = bonuses.shockImmune;
+        snap.cannotBeStunned = bonuses.cannotBeStunned;
+        snap.ignoreSlows = bonuses.ignoreSlows;
+        snap.itemRarityPct += bonuses.itemRarityPct - snap.gen1CharmItemRarityPct;
+        snap.gen1CharmItemRarityPct = bonuses.itemRarityPct;
     }
 }

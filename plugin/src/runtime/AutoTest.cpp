@@ -9,6 +9,7 @@
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/GemInventory.h"
 #include "runtime/HitReaction.h"
 #include "runtime/ItemTracker.h"
@@ -950,14 +951,14 @@ namespace SkyrimPoE::Runtime
         enum class ItemsCheck : std::size_t {
             LoadAndConfig, KillAndDirectDrops, WorldDropRecovery, TokenIdentifyAndPayload,
             EquipmentStatsAndReqs, ObserveMeleeWeaponStats, IronWardGearArmour, SaveReloadRoundTrip,
-            Gen1CurrencyRuntime, JewellerAndSpirit
+            Gen1CurrencyRuntime, JewellerAndSpirit, CharmsBeltRing2
         };
         constexpr std::array kItemsChecks{
             "IT0_LoadAndConfig", "IT1_KillAndDirectDrops", "IT2_WorldDropRecovery", "IT3_TokenIdentifyAndPayload",
             "IT4_EquipmentStatsAndReqs", "IT5_ObserveMeleeWeaponStats", "IT6_IronWardGearArmour",
-            "IT7_SaveReloadRoundTrip", "IT8_Gen1CurrencyRuntime", "IT9_JewellerAndSpirit"
+            "IT7_SaveReloadRoundTrip", "IT8_Gen1CurrencyRuntime", "IT9_JewellerAndSpirit", "IT10_CharmsBeltRing2"
         };
-        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::JewellerAndSpirit) + 1);
+        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::CharmsBeltRing2) + 1);
 
         enum class ItemsStep {
             Prepare, Menu, LoadInput, KillDrops, WorldDropCorpse, WorldDropSettle, Identify, Equipment,
@@ -10964,11 +10965,19 @@ namespace SkyrimPoE::Runtime
             }
             add(sets.forbidden, FormIds::kAscendancy4Tribute);
             for (const auto localId : FormIds::kMapItemForms) add(sets.forbidden, localId);
-            for (const auto localId : FormIds::kCharmForms) add(sets.forbidden, localId);
+            // P5-4(결정 354·387): 세대 1은 호신부 12종(유지한 원소 4종 포함)과 벨트 토큰을 떨어뜨린다. 폐기한 세대 0 호신부
+            // (정화·수호)와 벨트 베이스(세대 0 5종, 세대 1 15종은 토큰 감정으로만 생김)는 처치 드롭에 나오면 안 된다.
+            for (const auto& entry : Core::ItemForms::kCharmForms) add(sets.allowed, entry.localFormId);
+            for (const auto localId : FormIds::kCharmForms) {
+                if (!Core::Gen1CharmIdFromLocalFormId(localId)) {
+                    add(sets.forbidden, localId);
+                }
+            }
             for (const auto localId : FormIds::kJewelBaseForms) add(sets.forbidden, localId);
             for (const auto localId : FormIds::kBeltBaseForms) add(sets.forbidden, localId);
+            for (const auto& entry : Core::ItemForms::kBeltForms) add(sets.forbidden, entry.localFormId);
             for (std::size_t off = 0; off < FormIds::kBeltTokenCount; ++off) {
-                add(sets.forbidden, FormIds::kBeltTokenBase + static_cast<RE::FormID>(off));
+                add(sets.allowed, FormIds::kBeltTokenBase + static_cast<RE::FormID>(off));
             }
             return sets;
         }
@@ -13797,15 +13806,16 @@ namespace SkyrimPoE::Runtime
                 currencyOk = currencyOk && ok;
                 steps.push_back(std::format("기회(일반) {}{} '{}'", res.ok ? "성공" : "거절", ok ? "" : "✗", res.message));
             }
-            // 세대 1에서 PoE1 오브 경로와 가상 벨트·반지2 장착은 거절(결정 385).
+            // 세대 1에서 PoE1 오브 경로는 거절, 가상 벨트·반지2 장착과 호신부 장착은 P5-4에서 열림(결정 385을 P5-4가 풂).
             {
                 give("currency.Transmutation", 1);
                 const auto legacy = CraftingRuntime::ApplyOrbToItem(Core::CurrencyKind::Transmutation,
                     weaponForm ? weaponForm->GetFormID() : 0, 0, false);
                 const auto features = Core::ActiveContentFeatures();
                 const bool gateOk = !legacy.ok && count("currency.Transmutation") == 1 &&
-                    !Core::AllowsGearCommand(features, "gearEquipBelt") && !Core::AllowsGearCommand(features, "gearEquipRing2") &&
-                    Core::AllowsGearCommand(features, "gearApplyGen1Currency") && features.crafting && !features.virtualSlots;
+                    Core::AllowsGearCommand(features, "gearEquipBelt") && Core::AllowsGearCommand(features, "gearEquipRing2") &&
+                    Core::AllowsGearCommand(features, "gearEquipGen1Charm") && Core::AllowsGearCommand(features, "gearApplyGen1Currency") &&
+                    features.crafting && features.virtualSlots && features.charms;
                 currencyOk = currencyOk && gateOk;
                 steps.push_back(std::format("PoE1 오브 {} '{}', 벨트·반지2 장착 열림 {}·{}{}", legacy.ok ? "성공" : "거절",
                     legacy.message, Core::AllowsGearCommand(features, "gearEquipBelt"),
@@ -13993,6 +14003,206 @@ namespace SkyrimPoE::Runtime
             CheckItems(ItemsCheck::JewellerAndSpirit, jewellerOk, JoinStrings(jsteps, " / ") + ".");
         }
 
+        // P5-4(계획 12.4 E5~E7): 가상 허리띠·반지 2와 세대 1 호신부를 게임 안에서 본다. IT9 뒤, 저장 전에 한 틱에 끝낸다.
+        // 허리띠·반지는 감정과 같은 방식(IdentifyGen1Item, 매직)으로 기록을 만들어 가방에 넣고, 요구 레벨을 채우도록 판정 동안만 유배자
+        // 레벨을 올린다. 끝에 가상 칸·호신부 칸·호신부 수·임시 장비·유배자 레벨을 모두 되돌려 출력 세이브(IT7)에 남기지 않는다.
+        // 처치 순서(황금 호신부가 드롭보다 먼저 켜짐)와 피격·상태 이상 경로의 발동은 여기서 보지 않는다(게임 미확인).
+        void RunItemsSlots(RE::PlayerCharacter* player)
+        {
+            const auto* pack = EquipmentSync::Gen1Items();
+            auto* charms = Gen1CharmRuntime::System();
+            if (!player || !pack || !charms || !Gen1CharmRuntime::Enabled()) {
+                CheckItems(ItemsCheck::CharmsBeltRing2, false, std::format("플레이어 {}·세대 1 아이템 팩 {}·호신부 시스템 {}·켜짐 {}.",
+                    player != nullptr, pack != nullptr, charms != nullptr, Gen1CharmRuntime::Enabled()));
+                return;
+            }
+            std::vector<std::string> steps;
+            bool ok = true;
+            const auto expect = [&](bool cond, std::string text) {
+                ok = ok && cond;
+                steps.push_back(cond ? std::move(text) : text + "✗");
+            };
+            const auto originalLevel = SaveLoad::GetStateCopy().exileLevel;
+            const auto exileLevel = std::clamp<std::uint32_t>(originalLevel, 1, Core::kMaxExileLevel);
+            std::uint32_t liftedLevel = originalLevel;
+            std::mt19937_64 rng(389);
+            std::vector<Core::InventoryItemKey> createdKeys;
+
+            // 감정과 같은 방식으로 기록을 만들고 가방에 추적 개체로 넣는다. 가방에 같은 폼이 이미 있으면 다른 베이스를 다시 굴린다.
+            using Rolled = std::tuple<RE::TESBoundObject*, Core::InventoryItemKey, Core::Gen1ItemRecord>;
+            const auto addRolled = [&](Core::Gen1ItemFamily family, const std::function<RE::TESBoundObject*(const Core::Gen1ItemRecord&)>& formFor,
+                                       const std::function<bool(const Core::Gen1ItemRecord&)>& accept) -> std::optional<Rolled> {
+                // 실패하면 사유별 횟수를 남긴다(기록 없음·조건 탈락·폼 없음·가방에 이미 있음).
+                int noRecord = 0, rejected = 0, noForm = 0, inBag = 0;
+                std::string lastBase;
+                for (int attempt = 0; attempt < 64; ++attempt) {
+                    auto record = Core::IdentifyGen1Item(*pack, family, std::nullopt, exileLevel, Core::Gen1Rarity::Magic, rng);
+                    if (!record) {
+                        ++noRecord;
+                        continue;
+                    }
+                    lastBase = record->baseId;
+                    if (!accept(*record)) {
+                        ++rejected;
+                        continue;
+                    }
+                    RE::TESBoundObject* form = formFor(*record);
+                    if (!form) {
+                        ++noForm;
+                        continue;
+                    }
+                    if (player->GetItemCount(form) != 0) {
+                        ++inBag;
+                        continue;
+                    }
+                    bool untrackedLeft = false;
+                    const auto key = ItemTracker::AddObjectWithTrackedUniqueId(player, form, UniqueIdUtil::CreateGameExtraDataList(),
+                        nullptr, ItemTracker::UntrackedAddPolicy::RemoveAgain, &untrackedLeft, true);
+                    g_items.tempGearAdded.push_back(form->GetFormID());
+                    if (!key.IsValid() || !ItemTracker::UpsertGen1(key, form->GetFormID(), *record, false, true)) {
+                        steps.push_back(std::format("{} 추적·기록 실패(키 {}, 추적 없이 남음 {})✗", record->baseId, key.IsValid(), untrackedLeft));
+                        ok = false;
+                        return std::nullopt;
+                    }
+                    createdKeys.push_back(key);
+                    // 감정은 매직 이상만 만든다. 요구 레벨(베이스·어픽스 레벨 × 0.8 중 큰 값)까지 판정 동안만 올린다.
+                    if (const auto stats = Core::ComputeGen1ItemStats(*pack, { family, std::nullopt }, exileLevel, &*record)) {
+                        liftedLevel = std::max(liftedLevel, stats->requirements.level);
+                    }
+                    return Rolled{ form, key, *record };
+                }
+                steps.push_back(std::format("계열 {} 레벨 {} 64번 굴림 실패: 기록 없음 {}, 조건 탈락 {}, 폼 없음 {}, 가방에 있음 {}(마지막 {})",
+                    static_cast<int>(family), exileLevel, noRecord, rejected, noForm, inBag, lastBase));
+                return std::nullopt;
+            };
+
+            // ---- 허리띠: 칸 열림 ----
+            const auto belt = addRolled(Core::Gen1ItemFamily::Belt,
+                [](const Core::Gen1ItemRecord& r) -> RE::TESBoundObject* {
+                    const auto local = Core::Gen1BeltLocalFormId(r.baseId);
+                    return local ? FormIds::Lookup<RE::TESObjectMISC>(*local) : nullptr;
+                },
+                [](const Core::Gen1ItemRecord& r) { return r.charmSlots >= 1; });
+            // 반지 2: 바닐라 은반지(JewelryRingSilver)·금반지(JewelryRingGold) 중 가방에 없는 것. 퀘스트 반지가 걸리지 않게 고정한다.
+            constexpr std::array<RE::FormID, 2> kItemsRingIds{ 0x0003B97C, 0x0001CF2B };
+            auto* ringForm = PickItemsTempForm(player, kItemsRingIds, 0);
+            const auto ring = ringForm && ringForm->Is(RE::FormType::Armor) ? addRolled(Core::Gen1ItemFamily::Ring,
+                [&](const Core::Gen1ItemRecord&) -> RE::TESBoundObject* { return ringForm; },
+                [](const Core::Gen1ItemRecord& r) { return !r.implicitValues.empty(); }) : std::nullopt;
+            SaveLoad::UpdateState([&](PersistentState& st) { st.exileLevel = liftedLevel; });
+            SaveLoad::SyncStateToStatEngine();
+
+            const auto unlockedNow = [&] {
+                std::size_t n = 0;
+                for (const auto& view : charms->SlotViews()) {
+                    n += view.unlocked;
+                }
+                return n;
+            };
+            constexpr auto beltIdx = static_cast<std::size_t>(Core::EquipSlot::Belt);
+            constexpr auto ring2Idx = static_cast<std::size_t>(Core::EquipSlot::Ring2);
+            constexpr std::string_view kCharmId = "charm.Ruby";
+            const auto* charm = pack->FindCharm(kCharmId);
+            const auto charmLocal = Core::Gen1CharmLocalFormId(kCharmId);
+            auto* charmForm = charmLocal ? FormIds::Lookup<RE::TESObjectMISC>(*charmLocal) : nullptr;
+            const auto charmOriginal = charmForm ? player->GetItemCount(charmForm) : 0;
+
+            if (!belt) {
+                expect(false, "호신부 칸이 있는 허리띠 기록·폼을 만들지 못함");
+            } else if (!charm || !charmForm) {
+                expect(false, std::format("{} 정의 {}·폼 {}", kCharmId, charm != nullptr, charmForm != nullptr));
+            } else {
+                const auto& [beltForm, beltKey, beltRecord] = *belt;
+                const auto slotsExpected = std::min<std::size_t>(beltRecord.charmSlots, Core::kMaxGen1CharmSlots);
+                expect(unlockedNow() == 0, std::format("허리띠 전 열린 칸 {}", unlockedNow()));
+                const auto equipBelt = CraftingRuntime::EquipVirtualBelt(beltForm->GetFormID(), beltKey.uniqueId);
+                const auto worn = EvaluateItemsGear();
+                const bool beltActive = worn->snap && worn->snap->gearSlotActive[beltIdx];
+                expect(equipBelt.ok && worn->meta[beltIdx].gen1Record.has_value() && beltActive && unlockedNow() == slotsExpected,
+                    std::format("허리띠 {}(칸 {}) 장착 {} '{}', 칸 활성 {}, 열린 칸 {}(기대 {})", beltRecord.baseId, beltRecord.charmSlots,
+                        equipBelt.ok, equipBelt.message, beltActive, unlockedNow(), slotsExpected));
+
+                // ---- 호신부: 장착(충전 0) → 충전 없이 발동 거절 → 처치 충전 → 발동 ----
+                SetItemsCount(player, charmForm, charmOriginal + 1);
+                const auto equipCharm = CraftingRuntime::EquipGen1Charm(0, kCharmId);
+                const auto view0 = charms->SlotViews()[0];
+                expect(equipCharm.ok && view0.charmId == kCharmId && view0.charges == 0.0 &&
+                        player->GetItemCount(charmForm) == charmOriginal,
+                    std::format("{} 칸 1 장착 {} '{}', 충전 {:.0f}/{}, 가방 {} → {}", kCharmId, equipCharm.ok, equipCharm.message,
+                        view0.charges, view0.chargesMax, charmOriginal + 1, player->GetItemCount(charmForm)));
+                const bool emptyTrigger = Gen1CharmRuntime::TryTrigger(Core::Gen1CharmTrigger::FireHit);
+                expect(!emptyTrigger, std::format("충전 0에서 화염 피격 발동 {}", emptyTrigger));
+                int kills = 0;
+                while (charms->SlotViews()[0].charges < charm->chargesUsed && kills < 500) {
+                    Gen1CharmRuntime::RechargeOnKill(Core::MonsterRarity::Normal, false, false);
+                    ++kills;
+                }
+                const auto charged = charms->SlotViews()[0].charges;
+                expect(charged >= charm->chargesUsed, std::format("일반 처치 {}번에 충전 {:.0f}(사용 {})", kills, charged, charm->chargesUsed));
+                const bool wrongTrigger = Gen1CharmRuntime::TryTrigger(Core::Gen1CharmTrigger::Freeze);
+                const bool fired = Gen1CharmRuntime::TryTrigger(Core::Gen1CharmTrigger::FireHit);
+                const auto afterFire = charms->SlotViews()[0];
+                const auto bonuses = Gen1CharmRuntime::ActiveBonuses();
+                const bool listed = std::ranges::find(bonuses.activeGen1CharmIds, std::string(kCharmId)) != bonuses.activeGen1CharmIds.end();
+                expect(!wrongTrigger && fired && afterFire.remainingSec > 0.0 && listed && bonuses.fireResist == charm->effect.value &&
+                        afterFire.charges == charged - charm->chargesUsed,
+                    std::format("빙결 발동 {}, 화염 피격 발동 {}: 남은 {:.1f}초, 충전 {:.0f} → {:.0f}, 화염 저항 보너스 {:.0f}(기대 {:.0f})",
+                        wrongTrigger, fired, afterFire.remainingSec, charged, afterFire.charges, bonuses.fireResist, charm->effect.value));
+
+                // ---- 반지 2 ----
+                if (!ring) {
+                    expect(false, ringForm ? "반지 기록을 만들지 못함" : "가방에 없는 바닐라 은반지·금반지 0개");
+                } else {
+                    const auto& [rForm, rKey, rRecord] = *ring;
+                    const auto equipRing = CraftingRuntime::EquipVirtualRing2(rForm->GetFormID(), rKey.uniqueId);
+                    const auto ringWorn = EvaluateItemsGear();
+                    const auto& meta = ringWorn->meta[ring2Idx];
+                    const bool ringActive = ringWorn->snap && ringWorn->snap->gearSlotActive[ring2Idx];
+                    expect(equipRing.ok && meta.occupied && meta.key == rKey && meta.gen1Record && meta.gen1Record->baseId == rRecord.baseId &&
+                            ringActive,
+                        std::format("반지 2 {} 장착 {} '{}', 칸 기록 {}, 활성 {}", rRecord.baseId, equipRing.ok, equipRing.message,
+                            meta.gen1Record ? meta.gen1Record->baseId : std::string("없음"), ringActive));
+                    const auto unRing = CraftingRuntime::UnequipVirtualRing2();
+                    const auto ringOff = EvaluateItemsGear();
+                    expect(unRing.ok && !ringOff->meta[ring2Idx].occupied, std::format("반지 2 해제 {}, 칸 비움 {}",
+                        unRing.ok, !ringOff->meta[ring2Idx].occupied));
+                }
+
+                // ---- 허리띠 해제: 칸 닫힘, 호신부는 가방으로 ----
+                const auto unBelt = CraftingRuntime::UnequipVirtualBelt();
+                const auto off = EvaluateItemsGear();
+                const auto viewOff = charms->SlotViews()[0];
+                expect(unBelt.ok && !off->meta[beltIdx].occupied && unlockedNow() == 0 && viewOff.charmId.empty() &&
+                        player->GetItemCount(charmForm) == charmOriginal + 1,
+                    std::format("허리띠 해제 {}, 열린 칸 {}, 칸 1 '{}', 가방 {}(기대 {})", unBelt.ok, unlockedNow(), viewOff.charmId,
+                        player->GetItemCount(charmForm), charmOriginal + 1));
+            }
+
+            // 되돌리기: 가상 칸·호신부 칸을 비우고, 임시 장비·기록·호신부 수·유배자 레벨을 원래대로.
+            // 호신부를 빼도 남은 지속은 끝까지 가므로(결정 391 ①) 지속 시간을 넘겨 끝내고 스탯 엔진 보너스도 지운다.
+            // 그러지 않으면 저장 직전 엔진 요약에 발동 보너스가 들어가 재로드(타이머 초기화) 뒤 요약과 달라진다(IT7).
+            Gen1CharmRuntime::Tick(3600.0, false);
+            expect(Gen1CharmRuntime::ActiveBonuses().activeGen1CharmIds.empty(), "정리 뒤 발동 중 호신부 0개");
+            (void)CraftingRuntime::UnequipVirtualRing2();
+            (void)CraftingRuntime::UnequipVirtualBelt();
+            for (std::uint8_t i = 0; i < Core::kMaxGen1CharmSlots; ++i) {
+                if (!charms->SlotViews()[i].charmId.empty()) {
+                    (void)CraftingRuntime::UnequipGen1Charm(i);
+                }
+            }
+            if (charmForm) {
+                SetItemsCount(player, charmForm, charmOriginal);
+            }
+            RemoveItemsTempGear(player);
+            for (const auto& key : createdKeys) {
+                ItemTracker::RemoveByKey(key);
+            }
+            SaveLoad::UpdateState([&](PersistentState& st) { st.exileLevel = originalLevel; });
+            SaveLoad::SyncStateToStatEngine();
+            (void)EvaluateItemsGear();
+            CheckItems(ItemsCheck::CharmsBeltRing2, ok, JoinStrings(steps, " / ") + ".");
+        }
+
         void FinishItemsWard(RE::PlayerCharacter* player, bool ok, const std::string& detail)
         {
             CheckItems(ItemsCheck::IronWardGearArmour, ok, detail);
@@ -14001,6 +14211,7 @@ namespace SkyrimPoE::Runtime
                 RemoveItemsTempGear(player);
             }
             RunItemsCrafting(player);
+            RunItemsSlots(player);
             PrepareItemsSave(player);
         }
 

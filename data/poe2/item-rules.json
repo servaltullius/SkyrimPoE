@@ -2,6 +2,20 @@
   "affixRequiredLevelRatio": 0.8,
   "alchemyModCount": 4,
   "chanceUniqueChance": 0.1,
+  "charmDropWeights": {
+    "charm.Amethyst": 1,
+    "charm.Antidote": 0,
+    "charm.Dousing": 1,
+    "charm.Golden": 1,
+    "charm.Grounding": 1,
+    "charm.Ruby": 1,
+    "charm.Sapphire": 1,
+    "charm.Silver": 1,
+    "charm.Staunching": 1,
+    "charm.Stone": 1,
+    "charm.Thawing": 1,
+    "charm.Topaz": 1
+  },
   "currencyDropWeights": {
     "currency.Alchemy": 95,
     "currency.Annulment": 20,
@@ -32,6 +46,7 @@
     "affixRequiredLevelRatio": "P5-2. Affixes require floor(modifier level times this ratio).",
     "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
     "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+    "charmDropWeights": "Provisional P5-4 balance. Charms have equal weights and are filtered by drop level. Antidote is 0 (decision 392: no poison path against the player yet).",
     "currencyDropWeights": "Decision 375. Relative weights among currencies available at the monster level.",
     "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
     "magicModCountWeights": "Provisional project balance for magic identification, with 1 and 2 affixes equally weighted.",

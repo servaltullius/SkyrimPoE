@@ -71747,6 +71747,200 @@
       ]
     }
   ],
+  "charms": [
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm11",
+      "buffText": "+18% to Chaos Resistance",
+      "chargesMax": 40,
+      "chargesUsed": 30,
+      "dropLevel": 40,
+      "durationSec": 4,
+      "effect": {
+        "kind": "chaosResist",
+        "value": 18
+      },
+      "id": "charm.Amethyst",
+      "nameEn": "Amethyst Charm",
+      "nameKo": "자수정 호신부",
+      "trigger": "chaosHit"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm3",
+      "buffText": "Immune to Poison",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 24,
+      "durationSec": 3,
+      "effect": {
+        "kind": "immunePoison",
+        "value": 0
+      },
+      "id": "charm.Antidote",
+      "nameEn": "Antidote Charm",
+      "nameKo": "해독 호신부",
+      "trigger": "poison"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm4",
+      "buffText": "Immune to Ignite",
+      "chargesMax": 40,
+      "chargesUsed": 30,
+      "dropLevel": 32,
+      "durationSec": 3,
+      "effect": {
+        "kind": "immuneIgnite",
+        "value": 0
+      },
+      "id": "charm.Dousing",
+      "nameEn": "Dousing Charm",
+      "nameKo": "소화 호신부",
+      "trigger": "ignite"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm12",
+      "buffText": "15% increased Rarity of Items found",
+      "chargesMax": 80,
+      "chargesUsed": 80,
+      "dropLevel": 50,
+      "durationSec": 1,
+      "effect": {
+        "kind": "itemRarity",
+        "value": 15
+      },
+      "id": "charm.Golden",
+      "nameEn": "Golden Charm",
+      "nameKo": "황금 호신부",
+      "trigger": "rareOrUniqueKill"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm5",
+      "buffText": "Immune to Shock",
+      "chargesMax": 40,
+      "chargesUsed": 30,
+      "dropLevel": 32,
+      "durationSec": 3,
+      "effect": {
+        "kind": "immuneShock",
+        "value": 0
+      },
+      "id": "charm.Grounding",
+      "nameEn": "Grounding Charm",
+      "nameKo": "접지 호신부",
+      "trigger": "shock"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm8",
+      "buffText": "+25% to Fire Resistance",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 5,
+      "durationSec": 4,
+      "effect": {
+        "kind": "fireResist",
+        "value": 25
+      },
+      "id": "charm.Ruby",
+      "nameEn": "Ruby Charm",
+      "nameKo": "루비 호신부",
+      "trigger": "fireHit"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm9",
+      "buffText": "+25% to Cold Resistance",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 5,
+      "durationSec": 4,
+      "effect": {
+        "kind": "coldResist",
+        "value": 25
+      },
+      "id": "charm.Sapphire",
+      "nameEn": "Sapphire Charm",
+      "nameKo": "사파이어 호신부",
+      "trigger": "coldHit"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm7",
+      "buffText": "Your speed is unaffected by Slows",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 10,
+      "durationSec": 3,
+      "effect": {
+        "kind": "ignoreSlows",
+        "value": 0
+      },
+      "id": "charm.Silver",
+      "nameEn": "Silver Charm",
+      "nameKo": "은 호신부",
+      "trigger": "slow"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm2",
+      "buffText": "You are Immune to Bleeding",
+      "chargesMax": 40,
+      "chargesUsed": 30,
+      "dropLevel": 18,
+      "durationSec": 3,
+      "effect": {
+        "kind": "immuneBleed",
+        "value": 0
+      },
+      "id": "charm.Staunching",
+      "nameEn": "Staunching Charm",
+      "nameKo": "지혈 호신부",
+      "trigger": "bleed"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm6",
+      "buffText": "Cannot be Stunned",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 8,
+      "durationSec": 3,
+      "effect": {
+        "kind": "cannotBeStunned",
+        "value": 0
+      },
+      "id": "charm.Stone",
+      "nameEn": "Stone Charm",
+      "nameKo": "돌 호신부",
+      "trigger": "stun"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm1",
+      "buffText": "Immune to Freeze",
+      "chargesMax": 40,
+      "chargesUsed": 40,
+      "dropLevel": 12,
+      "durationSec": 3,
+      "effect": {
+        "kind": "immuneFreeze",
+        "value": 0
+      },
+      "id": "charm.Thawing",
+      "nameEn": "Thawing Charm",
+      "nameKo": "해동 호신부",
+      "trigger": "freeze"
+    },
+    {
+      "baseItemTypeId": "Metadata/Items/Flasks/FourCharm10",
+      "buffText": "+25% to Lightning Resistance",
+      "chargesMax": 40,
+      "chargesUsed": 20,
+      "dropLevel": 5,
+      "durationSec": 4,
+      "effect": {
+        "kind": "lightningResist",
+        "value": 25
+      },
+      "id": "charm.Topaz",
+      "nameEn": "Topaz Charm",
+      "nameKo": "토파즈 호신부",
+      "trigger": "lightningHit"
+    }
+  ],
   "currencies": [
     {
       "action": "alchemy",
@@ -83007,7 +83201,7 @@
       "Data/StatDescriptions/stat_descriptions.lua": "e360fa39dd01b4893e328ada692dd81c8f7432fd9c1673c516857e22583dd892",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/item-affixes.json": "874cc61aa0cf47ddfd6468d39df91b608a4e7c7d10e907dcb6cf59ee60358ad0",
-      "data/poe2/item-rules.json": "c8ad9c6550fb9c1cd9d0291a3b3a52d80be4f7d20763dd3719512dda4b34dc39",
+      "data/poe2/item-rules.json": "1d760e9947334b44343e64023f5cae4b2bb91b99600e911ea83a4699ad9f0403",
       "game/armourtypes.datc64.json": "396fb1ec02bbe6434bf2c86821cdbd281510e83acd567c2a4bc13937de20c363",
       "game/attributerequirements.datc64.json": "2874b46119a962e4b8a6f00478423a79e8fcf9514aed98ccf79a955428b7de00",
       "game/baseitemtypes.datc64.json": "e93ef7df64184f1248d4054e2bc09a3c1fe796cdffe880de1b11053417f242a1",
@@ -83026,6 +83220,20 @@
     "affixRequiredLevelRatio": 0.8,
     "alchemyModCount": 4,
     "chanceUniqueChance": 0.1,
+    "charmDropWeights": {
+      "charm.Amethyst": 1,
+      "charm.Antidote": 0,
+      "charm.Dousing": 1,
+      "charm.Golden": 1,
+      "charm.Grounding": 1,
+      "charm.Ruby": 1,
+      "charm.Sapphire": 1,
+      "charm.Silver": 1,
+      "charm.Staunching": 1,
+      "charm.Stone": 1,
+      "charm.Thawing": 1,
+      "charm.Topaz": 1
+    },
     "currencyDropWeights": {
       "currency.Alchemy": 95,
       "currency.Annulment": 20,
@@ -83056,6 +83264,7 @@
       "affixRequiredLevelRatio": "P5-2. Affixes require floor(modifier level times this ratio).",
       "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
       "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+      "charmDropWeights": "Provisional P5-4 balance. Charms have equal weights and are filtered by drop level. Antidote is 0 (decision 392: no poison path against the player yet).",
       "currencyDropWeights": "Decision 375. Relative weights among currencies available at the monster level.",
       "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
       "lootDrop": "Decision 373. Token, currency and unique drop rules retain the generation-0 kill roll.",

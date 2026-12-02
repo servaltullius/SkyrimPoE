@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile PoE2 0.5 item bases, curves, affixes and currencies into a generation-1 pack."""
+"""Compile PoE2 0.5 item bases, curves, affixes, currencies and charms into a generation-1 pack."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/poe2"))
-from extract import InputFiles, returned, write_atomic  # noqa: E402
-from luadata import field, numeric_key, table_array, table_fields  # noqa: E402
+from extract import InputFiles, assignments, returned, write_atomic  # noqa: E402
+from luadata import field, numeric_key, parse, table_array, table_fields  # noqa: E402
 
 
 DEFAULT_RAW = Path("G:/skyrim project/스카이림 poe 모드/data/poe2/raw/0.5")
@@ -107,6 +107,34 @@ CURRENCIES = (
     ("PerfectJeweller", "CurrencyAddSkillGemSocket5", "jeweller"),
     ("Regret", "CurrencyPassiveRefund", "regret"),
 )
+CHARM_TRIGGERS = {
+    "Used when you become Frozen": "freeze",
+    "Used when you start Bleeding": "bleed",
+    "Used when you become Poisoned": "poison",
+    "Used when you become Ignited": "ignite",
+    "Used when you become Shocked": "shock",
+    "Used when you become Stunned": "stun",
+    "Used when you are affected by a Slow": "slow",
+    "Used when you take Fire damage from a Hit": "fireHit",
+    "Used when you take Cold damage from a Hit": "coldHit",
+    "Used when you take Lightning damage from a Hit": "lightningHit",
+    "Used when you take Chaos damage from a Hit": "chaosHit",
+    "Used when you kill a Rare or Unique enemy": "rareOrUniqueKill",
+}
+CHARM_EFFECTS = {
+    "Immune to Freeze": "immuneFreeze",
+    "You are Immune to Bleeding": "immuneBleed",
+    "Immune to Poison": "immunePoison",
+    "Immune to Ignite": "immuneIgnite",
+    "Immune to Shock": "immuneShock",
+    "Cannot be Stunned": "cannotBeStunned",
+    "Your speed is unaffected by Slows": "ignoreSlows",
+    "+#% to Fire Resistance": "fireResist",
+    "+#% to Cold Resistance": "coldResist",
+    "+#% to Lightning Resistance": "lightningResist",
+    "+#% to Chaos Resistance": "chaosResist",
+    "#% increased Rarity of Items found": "itemRarity",
+}
 
 
 def json_bytes(value: object) -> bytes:
@@ -297,6 +325,8 @@ class GameBases:
 
     def match(self, base: Base) -> dict:
         item_class = "Buckler" if base.kind == "Shield" and "buckler" in base.tags else base.kind
+        if base.kind == "Charm":
+            item_class = "UtilityFlask"
         candidates = list(self.by_name[base.name, item_class])
         if len(candidates) > 1:
             requirements = base.req
@@ -570,6 +600,63 @@ def compile_currencies(sources: Sources, game: GameBases) -> list[dict]:
     return sorted(rows, key=lambda row: row["id"])
 
 
+def compile_charms(sources: Sources, source_bases: list[Base], game: GameBases) -> tuple[list[dict], list[dict]]:
+    charms = [row for row in source_bases if row.loaded and row.kind == "Charm"]
+    if not charms:
+        path = Path("Data/Bases/flask.lua")
+        statements = parse(sources.pob.lua(path), path.as_posix())
+        bases = (Base(row["file"], row["key"], True, lua_fields(row["value"]))
+                 for row in assignments(statements, path, "itemBases"))
+        charms = [row for row in bases if row.kind == "Charm"]
+
+    rows = []
+    excluded = []
+    for base in charms:
+        if not base.name.endswith(" Charm"):
+            raise ValueError(f"Unexpected charm name: {base.name!r}")
+        identifier = content_id("charm", base.name.removesuffix(" Charm"))
+        if base.name == "Cleansing Charm" and base.implicit == "Used when you become Cursed":
+            excluded.append({"id": identifier, "nameEn": base.name, "reason": "Decision 354: curse immunity excluded"})
+            continue
+        trigger = CHARM_TRIGGERS.get(base.implicit)
+        if trigger is None:
+            raise ValueError(f"Unknown charm implicit for {base.name}: {base.implicit!r}")
+
+        charm = lua_fields(base.values["charm"])
+        buffs = indexed_lua_values(charm["buff"])
+        if len(buffs) != 1 or not isinstance(buffs[0], str):
+            raise ValueError(f"Expected one charm buff sentence for {base.name}")
+        buff = buffs[0]
+        for template, kind in CHARM_EFFECTS.items():
+            if match := re.fullmatch(re.escape(template).replace(r"\#", f"({NUMBER})"), buff):
+                effect = {"kind": kind, "value": numeric(match[1]) if match.groups() else 0}
+                break
+        else:
+            raise ValueError(f"Unknown charm buff for {base.name}: {buff!r}")
+
+        game_id = game.match(base)["Id"]
+        rows.append({
+            "id": identifier, "nameEn": base.name, "nameKo": game.korean.get(game_id) or None,
+            "baseItemTypeId": game_id, "dropLevel": lua_fields(base.values["req"])["level"], "trigger": trigger,
+            "durationSec": numeric_key(charm["duration"]), "chargesUsed": charm["chargesUsed"],
+            "chargesMax": charm["chargesMax"], "buffText": buff, "effect": effect,
+        })
+    if len(rows) != 12:
+        raise ValueError(f"Expected 12 charms, got {len(rows)}")
+    if len({row["id"] for row in rows}) != len(rows):
+        raise ValueError("Duplicate charm IDs")
+    return sorted(rows, key=lambda row: row["id"]), excluded
+
+
+def validate_drop_weights(rules: dict, key: str, rows: list[dict]) -> None:
+    weights = rules.get(key)
+    if (not isinstance(weights, dict)
+            or set(weights) != {row["id"] for row in rows}
+            or not all(type(weight) is int and 0 <= weight <= 0xFFFFFFFF for weight in weights.values())
+            or not any(weights.values())):
+        raise ValueError(f"{key} must cover all item IDs with non-negative u32 weights and at least one positive weight")
+
+
 def compile_items(
     raw: Path = DEFAULT_RAW, pob: Path = DEFAULT_POB, game_tables: Path = DEFAULT_GAME_TABLES,
     affix_path: Path = AFFIXES_PATH, rules_path: Path = RULES_PATH, *, write_draft: bool = False,
@@ -613,12 +700,9 @@ def compile_items(
     curves, defence_differences = compile_curves(bases, source_by_id, expected)
     rules = sources.json(rules_path, "data/poe2/item-rules.json")
     currencies = compile_currencies(sources, game)
-    currency_weights = rules["currencyDropWeights"]
-    if (not isinstance(currency_weights, dict)
-            or set(currency_weights) != {row["id"] for row in currencies}
-            or not all(type(weight) is int and 0 <= weight <= 0xFFFFFFFF for weight in currency_weights.values())
-            or not any(currency_weights.values())):
-        raise ValueError("currencyDropWeights must cover all currencies with non-negative u32 weights")
+    charms, excluded_charms = compile_charms(sources, source_bases, game)
+    validate_drop_weights(rules, "currencyDropWeights", currencies)
+    validate_drop_weights(rules, "charmDropWeights", charms)
     for name, sha256 in sources.pob.sha256.items():
         if name in raw_meta["sourceSha256"] and raw_meta["sourceSha256"][name] != sha256:
             raise ValueError(f"PoB file differs from raw pack provenance: {name}")
@@ -651,12 +735,14 @@ def compile_items(
         "sourceSha256": {**sources.pob.sha256, **sources.hashes},
         "pobManifestSha1": {name: manifest_hashes[name] for name in sources.pob.sha256 if name in manifest_hashes},
     }
-    pack = {"meta": meta, "bases": bases, "curves": curves, "affixes": affixes, "currencies": currencies, "rules": rules}
+    pack = {"meta": meta, "bases": bases, "curves": curves, "affixes": affixes, "currencies": currencies,
+            "charms": charms, "rules": rules}
     report = {
         "modCandidates": mod_tables,
         "baseCountsByFamily": dict(Counter(row["family"] for row in bases)),
         "excludedBases": excluded,
-        "missingKoreanNames": [row["id"] for row in bases + currencies if row["nameKo"] is None],
+        "excludedCharms": excluded_charms,
+        "missingKoreanNames": [row["id"] for row in bases + currencies + charms if row["nameKo"] is None],
         "affixKoreanLines": {"status": "not_compiled", "missing": sum(len(row["lines"]) for row in affixes)},
         "maxDefenceDifferenceFromDecision252": defence_differences,
     }

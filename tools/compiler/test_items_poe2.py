@@ -10,8 +10,9 @@ import tempfile
 import pytest
 
 from compile_items_poe2 import (
-    AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_OUT, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT,
-    Base, GameBases, Sources, compile_bases, game_path, json_bytes, lua_fields, read_selection, stat_line,
+    AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_OUT, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT, RULES_PATH,
+    Base, GameBases, Sources, compile_bases, compile_charms, compile_items, game_path, json_bytes, lua_fields,
+    read_selection, stat_line,
 )
 
 ANSWER_PATH = ROOT / "data/poe2/answers/p5.json"
@@ -20,7 +21,7 @@ ANSWER_PATH = ROOT / "data/poe2/answers/p5.json"
 @pytest.fixture(scope="module")
 def inputs():
     paths = [DEFAULT_RAW / name for name in ("meta.json", "bases.json", "mods.json")]
-    paths.append(DEFAULT_POB / "manifest.xml")
+    paths.extend(DEFAULT_POB / name for name in ("manifest.xml", "Data/Bases/flask.lua"))
     paths.extend(DEFAULT_GAME_TABLES / game_path(name) for name in (
         "baseitemtypes", "korean/baseitemtypes", "armourtypes", "attributerequirements",
         "mods", "rarity", "currencyitems", "tieredcurrency",
@@ -243,6 +244,69 @@ def test_currency_levels_and_rules(pack):
     assert rules["magicModCountWeights"] == {"1": 50, "2": 50}
     assert rules["rareModCountWeights"] == {"4": 60, "5": 30, "6": 10}
     assert rules["jewelRareModCountWeights"] == {"3": 70, "4": 30}
+
+
+def test_charm_rows_match_poe2(pack, report):
+    expected = {
+        "Amethyst": ("chaosHit", 4, 30, 40, 40, "+18% to Chaos Resistance", "chaosResist", 18),
+        "Antidote": ("poison", 3, 20, 40, 24, "Immune to Poison", "immunePoison", 0),
+        "Dousing": ("ignite", 3, 30, 40, 32, "Immune to Ignite", "immuneIgnite", 0),
+        "Golden": ("rareOrUniqueKill", 1, 80, 80, 50, "15% increased Rarity of Items found", "itemRarity", 15),
+        "Grounding": ("shock", 3, 30, 40, 32, "Immune to Shock", "immuneShock", 0),
+        "Ruby": ("fireHit", 4, 20, 40, 5, "+25% to Fire Resistance", "fireResist", 25),
+        "Sapphire": ("coldHit", 4, 20, 40, 5, "+25% to Cold Resistance", "coldResist", 25),
+        "Silver": ("slow", 3, 20, 40, 10, "Your speed is unaffected by Slows", "ignoreSlows", 0),
+        "Staunching": ("bleed", 3, 30, 40, 18, "You are Immune to Bleeding", "immuneBleed", 0),
+        "Stone": ("stun", 3, 20, 40, 8, "Cannot be Stunned", "cannotBeStunned", 0),
+        "Thawing": ("freeze", 3, 40, 40, 12, "Immune to Freeze", "immuneFreeze", 0),
+        "Topaz": ("lightningHit", 4, 20, 40, 5, "+25% to Lightning Resistance", "lightningResist", 25),
+    }
+    assert [row["id"] for row in pack["charms"]] == [f"charm.{name}" for name in sorted(expected)]
+    for row in pack["charms"]:
+        name = row["id"].removeprefix("charm.")
+        trigger, duration, used, maximum, level, buff, kind, value = expected[name]
+        assert row["nameEn"] == f"{name} Charm"
+        assert row["nameKo"].endswith(" 호신부")
+        assert row["baseItemTypeId"].startswith("Metadata/Items/Flasks/")
+        assert (row["trigger"], row["durationSec"], row["chargesUsed"], row["chargesMax"]) == (
+            trigger, duration, used, maximum,
+        )
+        assert (row["dropLevel"], row["buffText"], row["effect"]) == (level, buff, {"kind": kind, "value": value})
+    assert report["excludedCharms"] == [
+        {"id": "charm.Cleansing", "nameEn": "Cleansing Charm", "reason": "Decision 354: curse immunity excluded"},
+    ]
+    # 결정 392: 해독은 플레이어 중독 경로가 생길 때까지 드롭하지 않는다(가중치 0).
+    assert pack["rules"]["charmDropWeights"] == {row["id"]: 0 if row["id"] == "charm.Antidote" else 1 for row in pack["charms"]}
+    assert "Data/Bases/flask.lua" in pack["meta"]["sourceSha256"]
+
+
+def test_charms_fall_back_to_pob_lua(pack, report):
+    sources = Sources(DEFAULT_POB, DEFAULT_GAME_TABLES)
+    assert compile_charms(sources, [], GameBases(sources)) == (pack["charms"], report["excludedCharms"])
+    assert sources.pob.sha256 == {"Data/Bases/flask.lua": pack["meta"]["sourceSha256"]["Data/Bases/flask.lua"]}
+
+
+@pytest.mark.parametrize("weight", [None, -1, 0x100000000])
+def test_invalid_charm_drop_weights_fail(output_directory, weight):
+    rules = json.loads(RULES_PATH.read_bytes())
+    if weight is None:
+        del rules["charmDropWeights"]["charm.Ruby"]
+    else:
+        rules["charmDropWeights"]["charm.Ruby"] = weight
+    rules_path = output_directory / "invalid-charm-weights.json"
+    rules_path.write_bytes(json_bytes(rules))
+    with pytest.raises(ValueError, match="charmDropWeights"):
+        compile_items(rules_path=rules_path)
+
+
+def test_unknown_charm_implicit_fails(inputs):
+    raw = json.loads((DEFAULT_RAW / "bases.json").read_bytes())
+    row = next(row for row in raw if row["key"] == "Thawing Charm")
+    base = Base(row["file"], row["key"], row["loaded"], lua_fields(row["value"]))
+    base.values["implicit"] += "!"
+    sources = Sources(DEFAULT_POB, DEFAULT_GAME_TABLES)
+    with pytest.raises(ValueError, match="Unknown charm implicit for Thawing Charm"):
+        compile_charms(sources, [base], GameBases(sources))
 
 
 def test_reviewed_selection_covers_every_live_line(pack):

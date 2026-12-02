@@ -1,6 +1,7 @@
 #include "p5_item_test_data.h"
 
 #include "core/Gen1LootTable.h"
+#include "core/Gen1DropForms.h"
 
 #include <algorithm>
 
@@ -20,6 +21,56 @@ namespace
         }();
         return pack;
     }
+}
+
+POE_TEST("P5 charm drops require the gate and an eligible kill, then use level and weights")
+{
+    std::ifstream input(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/items.json", std::ios::binary);
+    POE_CHECK(input.good());
+    auto source = EmptyPack();
+    source["charms"] = Json::parse(input).at("charms");
+    auto& weights = source["rules"]["charmDropWeights"];
+    for (const auto& charm : source["charms"]) {
+        weights[charm.at("id").get<std::string>()] = 0;
+    }
+    weights["charm.Ruby"] = 1;
+    weights["charm.Sapphire"] = 3;
+    weights["charm.Golden"] = 100;
+    const auto pack = ParsePack(source);
+
+    Config config;
+    config.enableCharms = true;
+    config.tokenDropChance = 0.0;
+    config.currencyDropChance = 0.0;
+    Gen1LootContext context{ .effectiveMonsterLevel = 12, .monsterRarity = MonsterRarity::Magic };
+    std::mt19937_64 rng(387);
+    const auto roll = [&]() { return RollGen1KillDrops(pack, config, context, {}, rng); };
+    const auto isCharm = [](const auto& drop) { return std::holds_alternative<Gen1CharmDrop>(drop); };
+    for (unsigned i = 0; i < 512; ++i) {
+        POE_CHECK(!std::ranges::any_of(roll(), isCharm));
+    }
+    context.allowCharms = true;
+    context.monsterRarity = MonsterRarity::Normal;
+    for (unsigned i = 0; i < 512; ++i) {
+        POE_CHECK(!std::ranges::any_of(roll(), isCharm));
+    }
+    context.monsterRarity = MonsterRarity::Magic;
+    unsigned ruby = 0;
+    unsigned sapphire = 0;
+    for (unsigned i = 0; i < kSamples; ++i) {
+        for (const auto& drop : roll()) {
+            if (const auto* charm = std::get_if<Gen1CharmDrop>(&drop)) {
+                POE_CHECK(charm->charmId == "charm.Ruby" || charm->charmId == "charm.Sapphire");
+                const auto form = ResolveGen1DropForm(drop, pack, nullptr, 0);
+                POE_CHECK(form && form->kind == Gen1DropFormKind::Charm &&
+                    form->localFormId == Gen1CharmLocalFormId(charm->charmId));
+                ruby += charm->charmId == "charm.Ruby";
+                sapphire += charm->charmId == "charm.Sapphire";
+            }
+        }
+    }
+    CheckProbability(ruby + sapphire, kSamples, 0.05 * pack.Rules().lootDrop.magicMonsterMultiplier);
+    CheckProbability(sapphire, ruby + sapphire, 0.75);
 }
 
 POE_TEST("P5 loot filters currencies by level and available forms and draws their configured weights")

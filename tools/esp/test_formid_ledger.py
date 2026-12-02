@@ -289,8 +289,8 @@ class TestFormIdLedger(unittest.TestCase):
         self.assertEqual(created, (formid_ledger.DEFAULT_PUBLISHED / "gen0.json").read_bytes())
         self.assertEqual(len(json.loads(created)["entries"]), 192)
         # 226폼 + G1의 세대 GLOB(0x8E2) + P4b 미가공 젬 42폼(0x8E3~0x90C) + P4b-2 투사체 4폼(0x90D~0x910) + Arc 줄기 VFX 1폼(0x911)
-        # + P5-2 화폐 15폼(0x912~0x920). create는 세대 0 기준선 폼만 다시 만든다.
-        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 289)
+        # + P5-2 화폐 15폼(0x912~0x920) + P5-4 호신부 8·벨트 15폼(0x921~0x937). create는 세대 0 기준선 폼만 다시 만든다.
+        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 312)
 
     def test_swapping_two_form_ids_in_esp_and_ledger_breaks_published_baseline(self) -> None:
         first, second = 0x802, 0x803
@@ -738,11 +738,11 @@ class TestGenerationOneLedger(unittest.TestCase):
     def test_a_later_generation_one_form_does_not_break_the_frozen_check(self) -> None:
         # 세대 1에 폼을 더해도 얼린 ESP의 기대 집합은 G1 전 장부라서 그대로다(검토 지적 1).
         esp = add_record(formid_ledger.DEFAULT_ESP.read_bytes(), game_record(
-            b"MISC", 0x921, field(b"EDID", zstring("SPOE_Orb_Later")) + field(b"OBND", bytes(12))
+            b"MISC", 0x938, field(b"EDID", zstring("SPOE_Orb_Later")) + field(b"OBND", bytes(12))
             + field(b"FULL", zstring("나중 화폐")) + field(b"DATA", struct.pack("<If", 1, 0.0))))
         ledger = copy.deepcopy(self.ledger)
         ledger["entries"].append({
-            "formId": "0x000921", "editorId": "SPOE_Orb_Later", "type": "MISC", "category": "currency",
+            "formId": "0x000938", "editorId": "SPOE_Orb_Later", "type": "MISC", "category": "currency",
             "contentId": "currency.Later", "legacyKey": None, "status": "active", "introducedGeneration": 1,
             "retiredGeneration": None, "firstPlan": "keep", "decidedIn": "",
         })

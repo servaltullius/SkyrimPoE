@@ -24,6 +24,7 @@
 #include "runtime/CycloneRuntime.h"
 #include "runtime/DeathListener.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
@@ -289,6 +290,14 @@ namespace
         for (const auto fid : kCharmForms) {
             check(RE::TESObjectMISC::FORMTYPE, "SPOE_Charm", fid);
         }
+        if (contentGeneration != 0) {
+            for (const auto& form : Core::ItemForms::kCharmForms) {
+                check(RE::TESObjectMISC::FORMTYPE, form.contentId, form.localFormId);
+            }
+            for (const auto& form : Core::ItemForms::kBeltForms) {
+                check(RE::TESObjectMISC::FORMTYPE, form.contentId, form.localFormId);
+            }
+        }
         check(RE::BGSProjectile::FORMTYPE, "SPOE_Proj_Fireball", kProjFireball);
         check(RE::BGSProjectile::FORMTYPE, "SPOE_Proj_FreezingPulse", kProjFreezingPulse);
         check(RE::BGSProjectile::FORMTYPE, "SPOE_Proj_Spark", kProjSpark);
@@ -371,22 +380,24 @@ namespace
         Runtime::SkillExecution::Initialize(&g_killTracker, &g_statEngine);
         Runtime::HitReaction::Initialize(&g_commandQueue, &g_config);
         const auto* gen1Items = generation->contentGeneration != 0 ? &g_gen1Items : nullptr;
-        Runtime::EquipmentSync::Initialize(&g_itemData, &g_charmSystem, gen1Items);
+        auto* legacyCharms = gen1Items ? nullptr : &g_charmSystem;
+        Runtime::Gen1CharmRuntime::Initialize(gen1Items);
+        Runtime::EquipmentSync::Initialize(&g_itemData, legacyCharms, gen1Items);
         Runtime::CraftingRuntime::Initialize(&g_itemData, &g_dataPack, &g_treeData, &g_config,
-            &g_charmSystem, &g_statEngine, gen1Items);
+            legacyCharms, &g_statEngine, gen1Items);
         Runtime::WorldDropTracker::Initialize(&g_itemData, &g_config, gen1Items);
         Runtime::MapDeviceRuntime::Initialize(
-            &g_commandQueue, &g_statEngine, &g_itemData, &g_treeData, &g_config, &g_energyShield, &g_charmSystem, cfgRes.mapTravel);
+            &g_commandQueue, &g_statEngine, &g_itemData, &g_treeData, &g_config, &g_energyShield, legacyCharms, cfgRes.mapTravel);
         Runtime::MapDeviceRuntime::InstallReturnDoorSink();
         Runtime::MonsterRuntime::Initialize(&g_statEngine, &g_itemData, &g_dataPack, &g_config);
-        Runtime::AilmentRuntime::Initialize(&g_statEngine, &g_charmSystem, &g_dataPack, &g_config);
+        Runtime::AilmentRuntime::Initialize(&g_statEngine, legacyCharms, &g_dataPack, &g_config);
         (void)Runtime::GemInventory::Install(&g_commandQueue);
         (void)Runtime::ItemTracker::Install(&g_commandQueue, []() {
             Runtime::EquipmentSync::MarkDirty();
         });
-        (void)Runtime::DeathListener::Install(&g_killTracker, &g_commandQueue, &g_config, &g_statEngine, &g_charmSystem);
+        (void)Runtime::DeathListener::Install(&g_killTracker, &g_commandQueue, &g_config, &g_statEngine, legacyCharms);
         (void)Runtime::CombatHooks::Install(
-            &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_config, &g_skillSystem, &g_charmSystem);
+            &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_config, &g_skillSystem, legacyCharms);
         (void)Runtime::CycloneRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         (void)Runtime::ProjectileRuntime::Install(
@@ -399,11 +410,11 @@ namespace
         Runtime::BuffRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
-            &g_skillSystem, &g_charmSystem, gen1Items);
+            &g_skillSystem, legacyCharms, gen1Items);
         Runtime::TrueHudBridge::Initialize(&g_config);  // 결정 184 ④·186: 선택 연동(기본 끔)
         Runtime::AutoTest::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
-            &g_skillSystem, &g_charmSystem);
+            &g_skillSystem, legacyCharms);
 
         Runtime::SaveLoad::AddRevertCallback([]() {
             Runtime::MonsterRuntime::ResetOnRevert();

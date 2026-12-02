@@ -12,7 +12,7 @@ namespace SkyrimPoE::Core
         bool itemDrops = true;         // 처치 전리품
         bool identification = true;    // 봉인 토큰 감정
         bool crafting = true;          // 화폐·쥬얼러·가상 칸 장착
-        bool virtualSlots = true;      // 가상 반지2·벨트 장착(crafting과 함께 봄. 결정 385: 세대 1은 P5-4 전까지 끔)
+        bool virtualSlots = true;      // 가상 반지2·벨트 장착(crafting과 함께 봄, 결정 385)
         bool equipmentStats = true;    // 장비의 PoE 수치
         bool mapDrops = true;          // 지도 아이템과 공물 지급
         bool poe1DualWieldBonus = true; // PoE1 쌍수 공격 속도와 막기
@@ -32,12 +32,12 @@ namespace SkyrimPoE::Core
             .itemDrops = true,
             .identification = true,
             .crafting = true,  // P5-3(결정 362): 세대 1 화폐·쥬얼러
-            .virtualSlots = false,  // 결정 385: P5-4에서 세대 1 벨트·반지2와 함께 켬
+            .virtualSlots = true,  // P5-4(결정 385): 세대 1 벨트·반지2
             .equipmentStats = true,
             .mapDrops = false,
             .poe1DualWieldBonus = false,
             .mapEntry = false,
-            .charms = false,
+            .charms = true,  // P5-4(결정 362): 세대 1 호신부
             .monsterPromotion = false,
             .jewelSocketing = false,
             .starterCurrency = false,
@@ -53,7 +53,7 @@ namespace SkyrimPoE::Core
             return features.identification;
         }
         // 참 장착은 제작이 아니라 참 기능을 따른다(결정 362·370). 회수(gearUnequipCharm)는 위에서 늘 허용.
-        if (command == "gearEquipCharm") {
+        if (command == "gearEquipCharm" || command == "gearEquipGen1Charm") {
             return features.charms;
         }
         // 가상 반지2·벨트 장착은 제작과 가상 칸 기능이 함께 켜졌을 때만(결정 385). 벗기는 위에서 늘 허용.
@@ -74,4 +74,18 @@ namespace SkyrimPoE::Core
     void SetActiveContentGeneration(std::uint32_t packageGeneration) noexcept;
     [[nodiscard]] std::uint32_t ActiveContentGeneration() noexcept;
     [[nodiscard]] ContentFeatures ActiveContentFeatures() noexcept;
+
+    // 같은 스레드에서 실행되는 단위 시험에 한해 기능 값을 임시로 바꾼다.
+    class ScopedContentFeaturesForTest
+    {
+    public:
+        explicit ScopedContentFeaturesForTest(ContentFeatures features) noexcept;
+        ~ScopedContentFeaturesForTest();
+        ScopedContentFeaturesForTest(const ScopedContentFeaturesForTest&) = delete;
+        ScopedContentFeaturesForTest& operator=(const ScopedContentFeaturesForTest&) = delete;
+
+    private:
+        ContentFeatures features_;
+        const ContentFeatures* previous_;
+    };
 }

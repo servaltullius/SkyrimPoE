@@ -7,6 +7,7 @@ namespace SkyrimPoE::Core
     namespace
     {
         std::atomic<std::uint32_t> g_packageGeneration{ 0 };
+        thread_local const ContentFeatures* g_testFeatures = nullptr;
     }
 
     void SetActiveContentGeneration(std::uint32_t packageGeneration) noexcept
@@ -21,6 +22,17 @@ namespace SkyrimPoE::Core
 
     ContentFeatures ActiveContentFeatures() noexcept
     {
-        return ContentFeaturesFor(ActiveContentGeneration());
+        return g_testFeatures ? *g_testFeatures : ContentFeaturesFor(ActiveContentGeneration());
+    }
+
+    ScopedContentFeaturesForTest::ScopedContentFeaturesForTest(ContentFeatures features) noexcept
+        : features_(features), previous_(g_testFeatures)
+    {
+        g_testFeatures = &features_;
+    }
+
+    ScopedContentFeaturesForTest::~ScopedContentFeaturesForTest()
+    {
+        g_testFeatures = previous_;
     }
 }

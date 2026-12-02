@@ -67,6 +67,10 @@ add_custom_target(check_currency_tables
     COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../tools/esp/gen_currency_tables.py" --check
     VERBATIM
 )
+add_custom_target(check_item_form_tables
+    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../tools/esp/gen_item_form_tables.py" --check
+    VERBATIM
+)
 
 # 1. 엔진 비의존 순수 코어 정적 라이브러리 (DLL과 ctest가 공용)
 add_library(skyrimpoe_core STATIC
@@ -111,6 +115,7 @@ add_library(skyrimpoe_core STATIC
     src/core/ItemFormatter.cpp
     src/core/LootTable.cpp
     src/core/CharmSystem.cpp
+    src/core/Gen1Charms.cpp
     src/core/AilmentSystem.cpp
     src/core/MonsterModSystem.cpp
     src/core/WorldStampLink.cpp
@@ -124,7 +129,7 @@ target_include_directories(skyrimpoe_core PUBLIC src)
 target_compile_definitions(skyrimpoe_core PUBLIC NOMINMAX)
 target_compile_options(skyrimpoe_core PRIVATE /utf-8 /W4)
 target_link_libraries(skyrimpoe_core PUBLIC nlohmann_json::nlohmann_json PRIVATE bcrypt)
-add_dependencies(skyrimpoe_core check_gem_tables check_uncut_tables check_currency_tables)
+add_dependencies(skyrimpoe_core check_gem_tables check_uncut_tables check_currency_tables check_item_form_tables)
 
 # 2. SKSE 플러그인 DLL (CommonLibSSE-NG v16.4.0, SE+AE 겸용 틀 + AE 1.6.1170 우선)
 set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
@@ -224,6 +229,7 @@ add_executable(skyrimpoe_tests
     tests/test_p5_loot_table.cpp
     tests/test_p5_drop_forms.cpp
     tests/test_p5_identification.cpp
+    tests/test_p5_charms.cpp
     tests/test_stage5.cpp
     tests/test_world_stamp_link.cpp
     tests/test_hit_reaction.cpp

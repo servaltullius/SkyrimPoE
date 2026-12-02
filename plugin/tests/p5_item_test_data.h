@@ -27,6 +27,8 @@ namespace SkyrimPoE::Tests::P5
 
     inline Json EmptyPack()
     {
+        auto rules = Answers().at("rules");
+        rules["charmDropWeights"] = Json::object();
         return {
             { "meta", {
                 { "schema", "skyrimpoe.items" }, { "schemaVersion", 4 }, { "game", "poe2" },
@@ -35,8 +37,9 @@ namespace SkyrimPoE::Tests::P5
                 { "sourceSha256", { { "Data/ModItem.lua", std::string(64, '0') } } }
             } },
             { "bases", Json::array() }, { "affixes", Json::array() }, { "currencies", Json::array() },
+            { "charms", Json::array() },
             { "curves", { { "defence", Json::object() }, { "weapons", Json::object() } } },
-            { "rules", Answers().at("rules") }
+            { "rules", std::move(rules) }
         };
     }
 

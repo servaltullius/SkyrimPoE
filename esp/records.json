@@ -4007,7 +4007,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "가죽 허리띠"
+        "value": "(구판) 가죽 허리띠"
       },
       {
         "field_path": "Model.File",
@@ -4029,7 +4029,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "무거운 허리띠"
+        "value": "(구판) 무거운 허리띠"
       },
       {
         "field_path": "Model.File",
@@ -4051,7 +4051,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "사슬 허리띠"
+        "value": "(구판) 사슬 허리띠"
       },
       {
         "field_path": "Model.File",
@@ -4073,7 +4073,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "투박한 장식띠"
+        "value": "(구판) 투박한 장식띠"
       },
       {
         "field_path": "Model.File",
@@ -4095,7 +4095,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "명계의 조임쇠"
+        "value": "(구판) 명계의 조임쇠"
       },
       {
         "field_path": "Model.File",
@@ -4403,7 +4403,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "루비 참"
+        "value": "루비 호신부"
       },
       {
         "field_path": "Model.File",
@@ -4425,7 +4425,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "사파이어 참"
+        "value": "사파이어 호신부"
       },
       {
         "field_path": "Model.File",
@@ -4447,7 +4447,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "토파즈 참"
+        "value": "토파즈 호신부"
       },
       {
         "field_path": "Model.File",
@@ -4469,7 +4469,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "자수정 참"
+        "value": "자수정 호신부"
       },
       {
         "field_path": "Model.File",
@@ -4491,7 +4491,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "정화의 참"
+        "value": "(구판) 정화의 참"
       },
       {
         "field_path": "Model.File",
@@ -4513,7 +4513,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "수호의 참"
+        "value": "(구판) 수호의 참"
       },
       {
         "field_path": "Model.File",
@@ -7321,6 +7321,512 @@
       {
         "field_path": "Weight",
         "value": "0.0"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Antidote",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "해독 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Dousing",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "소화 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Golden",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "황금 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "300"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Grounding",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "접지 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Silver",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "은 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Staunching",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "지혈 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Stone",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "돌 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Charm_Thawing",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "해동 호신부"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "150"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Double",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "이중 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Fine",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "섬세한 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Forking",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "갈라지는 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Heavy",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "무거운 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Invoking",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "기원 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Linen",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "리넨 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Long",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "긴 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Mail",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "사슬 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Ornate",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "화려한 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Plate",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "판금 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Rawhide",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "생가죽 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Sinew",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "힘줄 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Stalking",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "뒤를 쫓는 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Utility",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "특수 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_BeltG1_Wide",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "넓은 허리띠"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Common\\LeatherStrips01.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "80"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.5"
       }
     ]
   }

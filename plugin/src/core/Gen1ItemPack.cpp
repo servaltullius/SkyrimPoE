@@ -34,6 +34,15 @@ namespace SkyrimPoE::Core
             "identify"sv, "transmute"sv, "augment"sv, "regal"sv, "alchemy"sv, "chaos"sv,
             "exalt"sv, "annul"sv, "divine"sv, "chance"sv, "jeweller"sv, "regret"sv
         };
+        constexpr std::array kCharmTriggers{
+            "freeze"sv, "bleed"sv, "poison"sv, "ignite"sv, "shock"sv, "stun"sv, "slow"sv,
+            "fireHit"sv, "coldHit"sv, "lightningHit"sv, "chaosHit"sv, "rareOrUniqueKill"sv
+        };
+        constexpr std::array kCharmEffectKinds{
+            "immuneFreeze"sv, "immuneBleed"sv, "immunePoison"sv, "immuneIgnite"sv, "immuneShock"sv,
+            "cannotBeStunned"sv, "ignoreSlows"sv, "fireResist"sv, "coldResist"sv, "lightningResist"sv,
+            "chaosResist"sv, "itemRarity"sv
+        };
 
         [[noreturn]] void Invalid(std::string_view field)
         {
@@ -324,6 +333,36 @@ namespace SkyrimPoE::Core
             return currency;
         }
 
+        Gen1CharmDefinition ReadCharm(const Json& row)
+        {
+            const auto& effect = Object(row.at("effect"), "charm effect");
+            Gen1CharmDefinition charm{
+                .id = ReadId(row, "charm."),
+                .nameEn = NonemptyString(row.at("nameEn"), "charm nameEn"),
+                .nameKo = ReadNameKo(row),
+                .baseItemTypeId = NonemptyString(row.at("baseItemTypeId"), "charm baseItemTypeId"),
+                .dropLevel = ReadUInt(row.at("dropLevel"), "charm dropLevel", 1),
+                .trigger = ReadEnum<Gen1CharmTrigger>(row.at("trigger").get<std::string>(), kCharmTriggers,
+                    "charm trigger"),
+                .durationSec = ReadNumber(row.at("durationSec"), "charm durationSec"),
+                .chargesUsed = ReadUInt(row.at("chargesUsed"), "charm chargesUsed"),
+                .chargesMax = ReadUInt(row.at("chargesMax"), "charm chargesMax"),
+                .buffText = NonemptyString(row.at("buffText"), "charm buffText"),
+                .effect = {
+                    ReadEnum<Gen1CharmEffectKind>(effect.at("kind").get<std::string>(), kCharmEffectKinds,
+                        "charm effect kind"),
+                    ReadNumber(effect.at("value"), "charm effect value")
+                }
+            };
+            if (charm.durationSec == 0) {
+                Invalid("charm durationSec must be positive");
+            }
+            if (charm.chargesUsed > charm.chargesMax) {
+                Invalid("charm chargesUsed exceeds chargesMax");
+            }
+            return charm;
+        }
+
         std::array<double, 7> ReadWeights(const Json& rules, const char* field, unsigned min, unsigned max)
         {
             const auto& row = Object(rules.at(field), field);
@@ -388,7 +427,7 @@ namespace SkyrimPoE::Core
             return loot;
         }
 
-        Gen1ItemRules ReadRules(const Json& row)
+        Gen1ItemRules ReadRules(const Json& row, const std::map<std::string, Gen1CharmDefinition, std::less<>>& charms)
         {
             Gen1ItemRules rules{
                 ReadWeights(row, "rareModCountWeights", 4, 6),
@@ -399,6 +438,7 @@ namespace SkyrimPoE::Core
                 ReadChance(row, "chanceUniqueChance"),
                 {},
                 ReadChance(row, "affixRequiredLevelRatio"),
+                {},
                 {},
                 ReadLootRules(row)
             };
@@ -414,6 +454,22 @@ namespace SkyrimPoE::Core
                     Invalid("currencyDropWeights ID " + id);
                 }
                 rules.currencyDropWeights.emplace(id, ReadUInt(weight, "currencyDropWeights weight"));
+            }
+            const auto& charmWeights = Object(row.at("charmDropWeights"), "charmDropWeights");
+            if (charmWeights.size() != charms.size()) {
+                Invalid("charmDropWeights must cover every charm ID");
+            }
+            bool hasCharmWeight = false;
+            for (const auto& [id, weight] : charmWeights.items()) {
+                if (!charms.contains(id)) {
+                    Invalid("charmDropWeights unknown ID " + id);
+                }
+                const auto value = ReadUInt(weight, "charmDropWeights weight");
+                rules.charmDropWeights.emplace(id, value);
+                hasCharmWeight |= value != 0;
+            }
+            if (!charms.empty() && !hasCharmWeight) {
+                Invalid("charmDropWeights must include a positive weight");
             }
             return rules;
         }
@@ -471,7 +527,8 @@ namespace SkyrimPoE::Core
             ReadRows(next.bases_, root.at("bases"), "bases", ReadBase);
             ReadRows(next.affixes_, root.at("affixes"), "affixes", ReadAffix);
             ReadRows(next.currencies_, root.at("currencies"), "currencies", ReadCurrency);
-            next.rules_ = ReadRules(root.at("rules"));
+            ReadRows(next.charms_, root.at("charms"), "charms", ReadCharm);
+            next.rules_ = ReadRules(root.at("rules"), next.charms_);
 
             const auto& curves = root.at("curves");
             for (const auto& [name, row] : Object(curves.at("defence"), "defence").items()) {
@@ -564,6 +621,11 @@ namespace SkyrimPoE::Core
     const Gen1CurrencyDefinition* Gen1ItemPack::FindCurrency(std::string_view id) const noexcept
     {
         return Find(currencies_, id);
+    }
+
+    const Gen1CharmDefinition* Gen1ItemPack::FindCharm(std::string_view id) const noexcept
+    {
+        return Find(charms_, id);
     }
 
     const Gen1DefenceCurvePoint* Gen1ItemPack::DefenceAt(

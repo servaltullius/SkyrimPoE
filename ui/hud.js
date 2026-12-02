@@ -192,7 +192,7 @@
             const chip = el(
               "span",
               `hud-charm-chip${ch.active ? " active" : ""}`,
-              ch.occupied ? `${ch.koName} ${ch.charges}/${ch.maxCharges}` : "참 비어있음"
+              ch.occupied ? `${ch.koName} ${ch.charges}/${ch.maxCharges}` : ("charmId" in ch ? "호신부 비어 있음" : "참 비어있음")
             );
             hudCharmsRow.appendChild(chip);
           }

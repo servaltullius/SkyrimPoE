@@ -81,6 +81,84 @@ POE_TEST("P5 item pack loads rows, families, defence and weapon curves, and proj
     POE_CHECK(pack.Rules().tokenTierItemLevel.back() == 85);
 }
 
+POE_TEST("P5 item pack loads the twelve PoE2 charms and their drop weights")
+{
+    Gen1ItemPack pack;
+    std::string error;
+    const auto path = std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/items.json";
+    if (!pack.LoadFromFile(path, &error)) {
+        SkyrimPoE::Tests::Fail("load the generation-1 item pack", __FILE__, __LINE__, error);
+    }
+    POE_CHECK(pack.Charms().size() == 12);
+    POE_CHECK(pack.Rules().charmDropWeights.size() == pack.Charms().size());
+    for (const auto& [id, charm] : pack.Charms()) {
+        POE_CHECK(pack.FindCharm(id) == &charm);
+        // 결정 392: 해독은 플레이어 중독 경로가 생길 때까지 드롭하지 않는다(가중치 0).
+        POE_CHECK(pack.Rules().charmDropWeights.at(id) == (id == "charm.Antidote" ? 0u : 1u));
+    }
+    POE_CHECK(pack.FindCharm("charm.Cleansing") == nullptr);
+    POE_CHECK(pack.FindCharm("charm.Missing") == nullptr);
+
+    const auto* thawing = pack.FindCharm("charm.Thawing");
+    POE_CHECK(thawing && thawing->durationSec == 3 && thawing->chargesUsed == 40 && thawing->chargesMax == 40);
+    POE_CHECK(thawing->trigger == Gen1CharmTrigger::Freeze && thawing->effect.kind == Gen1CharmEffectKind::ImmuneFreeze);
+    POE_CHECK(thawing->effect.value == 0 && thawing->buffText == "Immune to Freeze" && thawing->dropLevel == 12);
+    POE_CHECK(thawing->nameEn == "Thawing Charm" && thawing->nameKo == "해동 호신부");
+    POE_CHECK(thawing->baseItemTypeId == "Metadata/Items/Flasks/FourCharm1");
+
+    const auto* amethyst = pack.FindCharm("charm.Amethyst");
+    POE_CHECK(amethyst && amethyst->chargesUsed == 30 && amethyst->chargesMax == 40);
+    POE_CHECK(amethyst->effect.kind == Gen1CharmEffectKind::ChaosResist && amethyst->effect.value == 18);
+    const auto* golden = pack.FindCharm("charm.Golden");
+    POE_CHECK(golden && golden->durationSec == 1 && golden->chargesUsed == 80 && golden->chargesMax == 80);
+    POE_CHECK(golden->effect.kind == Gen1CharmEffectKind::ItemRarity && golden->effect.value == 15);
+    const auto* ruby = pack.FindCharm("charm.Ruby");
+    POE_CHECK(ruby && ruby->trigger == Gen1CharmTrigger::FireHit);
+}
+
+POE_TEST("P5 item pack rejects malformed charms and mismatched drop weights")
+{
+    auto source = EmptyPack();
+    source["charms"].push_back({
+        { "id", "charm.Fixture" }, { "nameEn", "Fixture Charm" }, { "nameKo", nullptr },
+        { "baseItemTypeId", "Metadata/Items/Flasks/Fixture" }, { "dropLevel", 5 }, { "trigger", "fireHit" },
+        { "durationSec", 1.5 }, { "chargesUsed", 2 }, { "chargesMax", 4 }, { "buffText", "+1% to Fire Resistance" },
+        { "effect", { { "kind", "fireResist" }, { "value", 1 } } }
+    });
+    source["rules"]["charmDropWeights"]["charm.Fixture"] = 1;
+    auto pack = ParsePack(source);
+    const auto* fixture = pack.FindCharm("charm.Fixture");
+    POE_CHECK(fixture && !fixture->nameKo && fixture->durationSec == 1.5);
+
+    using Change = std::function<void(Json&)>;
+    const std::vector<std::pair<Change, std::string_view>> invalid{
+        { [](Json& j) { j.erase("charms"); }, "charms" },
+        { [](Json& j) { j["charms"][0]["trigger"] = "other"; }, "charm trigger" },
+        { [](Json& j) { j["charms"][0]["effect"]["kind"] = "other"; }, "charm effect kind" },
+        { [](Json& j) { j["charms"][0]["effect"].erase("value"); }, "value" },
+        { [](Json& j) { j["charms"][0].erase("buffText"); }, "buffText" },
+        { [](Json& j) { j["charms"][0]["durationSec"] = -1; }, "durationSec" },
+        { [](Json& j) { j["charms"][0]["durationSec"] = 0; }, "durationSec" },
+        { [](Json& j) { j["charms"][0]["chargesUsed"] = 5; }, "chargesUsed exceeds chargesMax" },
+        { [](Json& j) { j["charms"].push_back(Json(j["charms"][0])); }, "duplicate charm.Fixture" },
+        { [](Json& j) { j["rules"].erase("charmDropWeights"); }, "charmDropWeights" },
+        { [](Json& j) { j["rules"]["charmDropWeights"].clear(); }, "charmDropWeights must cover every charm ID" },
+        { [](Json& j) { j["rules"]["charmDropWeights"] = { { "charm.Other", 1 } }; }, "unknown ID charm.Other" },
+        { [](Json& j) { j["rules"]["charmDropWeights"]["charm.Fixture"] = -1; }, "charmDropWeights weight" },
+        { [](Json& j) { j["rules"]["charmDropWeights"]["charm.Fixture"] = 0; }, "positive weight" }
+    };
+    for (const auto& [change, reason] : invalid) {
+        auto malformed = source;
+        change(malformed);
+        std::string error;
+        if (pack.LoadFromJsonString(malformed.dump(), &error) || error.find(reason) == std::string::npos) {
+            SkyrimPoE::Tests::Fail("reject malformed charms", __FILE__, __LINE__,
+                "expected " + std::string(reason) + ", got " + error);
+        }
+        POE_CHECK(pack.FindCharm("charm.Fixture") == fixture);
+    }
+}
+
 POE_TEST("P5 item pack rejects malformed fields and preserves the previous pack")
 {
     using Change = std::function<void(Json&)>;

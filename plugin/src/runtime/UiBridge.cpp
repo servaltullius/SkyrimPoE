@@ -5,6 +5,7 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -214,6 +215,7 @@ namespace SkyrimPoE::Runtime
             std::uint8_t charmActiveMask = 0;
             std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
             std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
+            std::array<int, Core::kMaxGen1CharmSlots> charmRemainingTenths{};
             bool mapActive = false;
             bool mapIsArena4 = false;
             bool mapInCell = false;
@@ -897,6 +899,99 @@ namespace SkyrimPoE::Runtime
             return "unknown";
         }
 
+        std::string_view Gen1CharmTriggerText(Core::Gen1CharmTrigger trigger)
+        {
+            using Trigger = Core::Gen1CharmTrigger;
+            switch (trigger) {
+                case Trigger::Freeze: return "빙결될 때";
+                case Trigger::Bleed: return "출혈에 걸릴 때";
+                case Trigger::Poison: return "중독될 때";
+                case Trigger::Ignite: return "점화될 때";
+                case Trigger::Shock: return "감전될 때";
+                case Trigger::Stun: return "비틀거릴 때";
+                case Trigger::Slow: return "감속될 때";
+                case Trigger::FireHit: return "화염 피해에 피격될 때";
+                case Trigger::ColdHit: return "냉기 피해에 피격될 때";
+                case Trigger::LightningHit: return "번개 피해에 피격될 때";
+                case Trigger::ChaosHit: return "카오스 피해에 피격될 때";
+                case Trigger::RareOrUniqueKill: return "희귀·고유 몬스터를 처치할 때";
+            }
+            return {};
+        }
+
+        // 팩의 효과 원문(영어)을 화면용 한국어 문장으로. 수치는 팩 값을 쓴다.
+        std::string Gen1CharmEffectText(const Core::Gen1CharmDefinition& charm)
+        {
+            using Kind = Core::Gen1CharmEffectKind;
+            const auto value = std::format("{:g}", charm.effect.value);
+            switch (charm.effect.kind) {
+                case Kind::ImmuneFreeze: return "빙결 면역";
+                case Kind::ImmuneBleed: return "출혈 면역";
+                case Kind::ImmunePoison: return "중독 면역";
+                case Kind::ImmuneIgnite: return "점화 면역";
+                case Kind::ImmuneShock: return "감전 면역";
+                case Kind::CannotBeStunned: return "비틀거리지 않음";
+                case Kind::IgnoreSlows: return "감속 무시";
+                case Kind::FireResist: return "화염 저항 +" + value + "%";
+                case Kind::ColdResist: return "냉기 저항 +" + value + "%";
+                case Kind::LightningResist: return "번개 저항 +" + value + "%";
+                case Kind::ChaosResist: return "카오스 저항 +" + value + "%";
+                case Kind::ItemRarity: return "아이템 희귀도 " + value + "% 증가";
+            }
+            return charm.buffText;
+        }
+
+        json BuildGen1CharmsPayload(RE::PlayerCharacter* player, bool charmsEnabled)
+        {
+            const auto* system = Gen1CharmRuntime::System();
+            const auto views = system ? system->SlotViews()
+                                      : std::array<Core::Gen1CharmSystem::SlotView, Core::kMaxGen1CharmSlots>{};
+            std::size_t unlocked = 0;
+            json slots = json::array();
+            for (std::size_t i = 0; i < views.size(); ++i) {
+                const auto& view = views[i];
+                const auto* charm = g_gen1Items->FindCharm(view.charmId);
+                unlocked += charmsEnabled && view.unlocked;
+                slots.push_back({
+                    { "slotIndex", i },
+                    { "charmId", view.charmId },
+                    { "name", charm ? charm->nameKo.value_or(charm->nameEn) : view.charmId },
+                    { "charges", view.charges },
+                    { "chargesMax", view.chargesMax },
+                    { "chargesUsed", charm ? charm->chargesUsed : 0 },
+                    { "remainingSec", charmsEnabled ? view.remainingSec : 0.0 },
+                    { "durationSec", charm ? charm->durationSec : 0.0 },
+                    { "effectText", charm ? Gen1CharmEffectText(*charm) : std::string{} },
+                    { "triggerText", charm ? Gen1CharmTriggerText(charm->trigger) : std::string_view{} },
+                });
+            }
+
+            json bag = json::array();
+            if (charmsEnabled) {
+                const auto counts = player->GetInventoryCounts([](RE::TESBoundObject& object) {
+                    return object.Is(RE::FormType::Misc) &&
+                        Core::Gen1CharmIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(object.GetFormID())).has_value();
+                });
+                for (const auto& [id, charm] : g_gen1Items->Charms()) {
+                    const auto localId = Core::Gen1CharmLocalFormId(id);
+                    auto* form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+                    const auto count = counts.find(form);
+                    if (!form || count == counts.end() || count->second <= 0) {
+                        continue;
+                    }
+                    bag.push_back({
+                        { "charmId", id },
+                        { "name", charm.nameKo.value_or(charm.nameEn) },
+                        { "count", count->second },
+                        { "dropLevel", charm.dropLevel },
+                        { "triggerText", Gen1CharmTriggerText(charm.trigger) },
+                        { "effectText", Gen1CharmEffectText(charm) },
+                    });
+                }
+            }
+            return { { "unlockedSlots", unlocked }, { "slots", std::move(slots) }, { "bag", std::move(bag) } };
+        }
+
         json BuildGen1GearPayload(RE::PlayerCharacter* player, std::uint32_t exileLevel,
             const Core::StatSnapshot* snap, std::int32_t wisdomCount)
         {
@@ -930,7 +1025,21 @@ namespace SkyrimPoE::Runtime
 
             json bag = json::array();
             const auto playerId = player->GetFormID();
-            const bool crafting = Core::ActiveContentFeatures().crafting;
+            const auto features = Core::ActiveContentFeatures();
+            const bool crafting = features.crafting;
+            json ring2Candidates = json::array();
+            json beltCandidates = json::array();
+            const auto virtualSlot = [&](Core::EquipSlot slot) -> json {
+                const auto& meta = metas[static_cast<std::size_t>(slot)];
+                const auto card = meta.gen1Record
+                    ? Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Record) : std::nullopt;
+                return {
+                    { "occupied", meta.occupied },
+                    { "baseFormId", meta.baseFormId },
+                    { "uniqueId", meta.key.uniqueId },
+                    { "item", card ? *card : json(nullptr) }
+                };
+            };
             // 인벤토리는 한 번만 훑어 기록 있는 장비와 기록 없는 장비(화폐 제작이 켜졌을 때) 목록에 같이 쓴다.
             // P5-3(결정 358): 기록 없는 가방 장비는 처음 화폐를 쓰면 곡선 베이스로 기록이 생긴다. 카드는 장착 칸의 미추적 장비와
             // 같게 유배자 레벨 곡선 베이스로 그린다. 엔진이 고유 ID만 붙이고 세대 1 기록이 없는 장비도 기록 없는 장비다.
@@ -943,13 +1052,25 @@ namespace SkyrimPoE::Runtime
                     : std::nullopt;
                 if (record) {
                     if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record)) {
-                        bag.push_back({
+                        json row{
                             { "baseFormId", entry.baseFormId },
                             { "uniqueId", entry.uniqueId },
                             { "displayName", entry.displayName },
                             { "equipped", entry.equipped },
                             { "item", std::move(*card) }
-                        });
+                        };
+                        if (crafting && features.virtualSlots && !entry.equipped) {
+                            const auto* base = g_gen1Items->FindBase(record->baseId);
+                            if (base && base->family == Core::Gen1ItemFamily::Ring &&
+                                entry.equipSlot == Core::EquipSlot::Ring1) {
+                                ring2Candidates.push_back(row);
+                            } else if (base && base->family == Core::Gen1ItemFamily::Belt &&
+                                Core::Gen1BeltBaseIdFromLocalFormId(
+                                    FormIds::ResolveLocalFormIdIfOurs(entry.baseFormId)) == record->baseId) {
+                                beltCandidates.push_back(row);
+                            }
+                        }
+                        bag.push_back(std::move(row));
                     }
                     continue;
                 }
@@ -1088,7 +1209,14 @@ namespace SkyrimPoE::Runtime
                 { "currencies", std::move(currencies) },
                 { "jewellers", std::move(jewellers) },
                 { "gemTargets", std::move(gemTargets) },
-                { "maxGemSockets", Core::kMaxGemSockets }
+                { "maxGemSockets", Core::kMaxGemSockets },
+                { "charms", BuildGen1CharmsPayload(player, features.charms) },
+                { "virtual", {
+                    { "ring2", virtualSlot(Core::EquipSlot::Ring2) },
+                    { "belt", virtualSlot(Core::EquipSlot::Belt) },
+                    { "ring2Candidates", std::move(ring2Candidates) },
+                    { "beltCandidates", std::move(beltCandidates) },
+                } }
             };
         }
 
@@ -2967,6 +3095,20 @@ namespace SkyrimPoE::Runtime
                         }
                     } else if (op == "gearUnequipBelt") {
                         craftRes = CraftingRuntime::UnequipVirtualBelt();
+                    } else if (op == "gearEquipGen1Charm" || op == "gearUnequipGen1Charm") {
+                        std::int64_t slotIndex = -1;
+                        const bool equip = op == "gearEquipGen1Charm";
+                        const bool validId = cmd.contains("charmId") && cmd["charmId"].is_string() &&
+                            cmd["charmId"].get_ref<const std::string&>().size() <= Core::kMaxGen1ContentIdBytes;
+                        if (!ReadBoundedInt(cmd, "slotIndex", 0, Core::kMaxGen1CharmSlots - 1, slotIndex) ||
+                            (equip && !validId)) {
+                            craftRes = { false, "잘못된 호신부 칸 요청입니다." };
+                        } else if (equip) {
+                            craftRes = CraftingRuntime::EquipGen1Charm(static_cast<std::uint8_t>(slotIndex),
+                                cmd["charmId"].get_ref<const std::string&>());
+                        } else {
+                            craftRes = CraftingRuntime::UnequipGen1Charm(static_cast<std::uint8_t>(slotIndex));
+                        }
                     } else if (op == "gearEquipCharm") {
                         std::int64_t slotIdxVal = -1, kindVal = -1;
                         if (!ReadBoundedInt(cmd, "slotIndex", 0, static_cast<std::int64_t>(Core::kMaxCharmSlots - 1), slotIdxVal) ||
@@ -3590,15 +3732,36 @@ namespace SkyrimPoE::Runtime
         const std::size_t hhStacks = MonsterRuntime::ActiveHeadhunterStackCount();
         // 결정 362: 참이 꺼진 패키지는 HUD에 참 칸을 보내지 않는다(열린 칸 0, 빈 목록). 변화 감지 값도 같이 비운다.
         const bool charmsEnabled = Core::ActiveContentFeatures().charms;
-        const std::uint8_t charmUnlocked = (charmsEnabled && g_charmSystem) ? g_charmSystem->UnlockedSlots() : 0u;
+        std::uint8_t charmUnlocked = (charmsEnabled && g_charmSystem) ? g_charmSystem->UnlockedSlots() : 0u;
         const auto charmBonuses = (charmsEnabled && g_charmSystem) ? g_charmSystem->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
         const auto charmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
         std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
         std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
+        std::array<int, Core::kMaxGen1CharmSlots> charmRemainingTenths{};
+        // HUD 칩 배열은 세대 0·1 칸 수가 같다고 본다(같은 charmCharges·charmKinds 배열을 씀).
+        static_assert(Core::kMaxGen1CharmSlots == Core::kMaxCharmSlots);
+        std::optional<std::array<Core::Gen1CharmSystem::SlotView, Core::kMaxGen1CharmSlots>> gen1CharmViews;
         for (std::size_t ci = 0; charmsEnabled && ci < Core::kMaxCharmSlots; ++ci) {
             if (charmSlots[ci].occupied) {
                 charmCharges[ci] = static_cast<int>(std::llround(charmSlots[ci].charges));
                 charmKinds[ci] = static_cast<int>(charmSlots[ci].kind);
+            }
+        }
+        if (const auto* system = Gen1CharmRuntime::System(); charmsEnabled && system && g_gen1Items) {
+            gen1CharmViews = system->SlotViews();
+            for (std::size_t i = 0; i < gen1CharmViews->size(); ++i) {
+                const auto& slot = (*gen1CharmViews)[i];
+                if (!slot.unlocked) {
+                    continue;
+                }
+                ++charmUnlocked;
+                const auto& forms = Core::ItemForms::kCharmForms;
+                const auto form = std::ranges::find(forms, slot.charmId, &Core::ItemForms::ItemForm::contentId);
+                if (form != forms.end()) {
+                    charmKinds[i] = static_cast<int>(form - forms.begin());
+                }
+                charmCharges[i] = static_cast<int>(std::llround(slot.charges));
+                charmRemainingTenths[i] = static_cast<int>(std::ceil(slot.remainingSec * 10.0));
             }
         }
 
@@ -3632,6 +3795,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask != charmBonuses.activeMask ||
             g_lastHud.charmCharges != charmCharges ||
             g_lastHud.charmKinds != charmKinds ||
+            g_lastHud.charmRemainingTenths != charmRemainingTenths ||
             g_lastHud.mapActive != mapActive ||
             g_lastHud.mapIsArena4 != mapIsArena4 ||
             g_lastHud.mapInCell != mapInCell ||
@@ -3657,6 +3821,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask = charmBonuses.activeMask;
             g_lastHud.charmCharges = charmCharges;
             g_lastHud.charmKinds = charmKinds;
+            g_lastHud.charmRemainingTenths = charmRemainingTenths;
             g_lastHud.mapActive = mapActive;
             g_lastHud.mapIsArena4 = mapIsArena4;
             g_lastHud.mapInCell = mapInCell;
@@ -3669,6 +3834,21 @@ namespace SkyrimPoE::Runtime
 
             json charmArr = json::array();
             for (std::size_t ci = 0; ci < charmUnlocked && ci < Core::kMaxCharmSlots; ++ci) {
+                if (gen1CharmViews) {
+                    const auto& slot = (*gen1CharmViews)[ci];
+                    const auto* charm = g_gen1Items->FindCharm(slot.charmId);
+                    charmArr.push_back({
+                        { "occupied", !slot.charmId.empty() },
+                        { "kind", charmKinds[ci] },
+                        { "charmId", slot.charmId },
+                        { "koName", charm ? charm->nameKo.value_or(charm->nameEn) : slot.charmId },
+                        { "charges", charmCharges[ci] },
+                        { "maxCharges", slot.chargesMax },
+                        { "active", slot.remainingSec > 0.0 },
+                        { "remainingSec", slot.remainingSec },
+                    });
+                    continue;
+                }
                 const auto& cs = charmSlots[ci];
                 const auto* cMeta = (g_itemData && g_itemData->IsLoaded()) ? g_itemData->FindCharm(cs.kind) : nullptr;
                 const bool act = cs.occupied &&

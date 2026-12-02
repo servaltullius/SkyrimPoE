@@ -1,4 +1,4 @@
-// 화폐 제작 전 장비 탭(장착 장비 수치·봉인 토큰 감정) 미리보기: ?panel=gear 일 때만 켠다.
+// 장비 탭(장착 장비 수치·봉인 토큰 감정·화폐 제작·반지 2·허리띠·호신부) 미리보기: ?panel=gear 일 때만 켠다.
 // 게임의 gen1Gear 모양을 그대로 흉내 내고 gearIdentifyToken을 처리해, 게임 없이 화면 흐름을 확인한다.
 // 아이템 이름·수치는 예시이며 실제 팩 값과 같지 않다.
 (() => {
@@ -12,6 +12,9 @@
     const gearMode = options.get("gear") || "";
     // &craft=1: 세대 1 화폐 제작이 켜진 화면(P5-3). 화폐·쥬얼러 규칙은 예시이며 게임 판정과 같지 않다.
     const craftMode = options.get("craft") === "1";
+    // &slots=1: 반지 2·허리띠·호신부 칸이 켜진 화면(P5-4, 화폐 제작도 함께 켠다). 호신부 수치는 예시다.
+    const slotsMode = options.get("slots") === "1";
+    const craftOn = craftMode || slotsMode;
     let nextUnique = 300;
     let currentTab = "gear";
     let rollCount = 0;
@@ -83,7 +86,7 @@
       { baseFormId: 0x12eb6, uniqueId: 12, displayName: "철 방패", equipped: true, item: heavyShield },
       { baseFormId: 0x12e4d, uniqueId: 13, displayName: "철 투구", equipped: false, item: magicHelm },
     ];
-    if (craftMode) {
+    if (craftOn) {
       // 기록 없는 가방 장비(처음 화폐를 쓰면 기록이 생김).
       bag.push({ baseFormId: 0x13790, uniqueId: 0, displayName: "철 전투 도끼", equipped: false, tracked: false, count: 2,
         item: { ...rareMace, name: "좁은 철퇴", baseId: "base.Slim_Mace", rarity: "normal", affixes: [], implicit: [],
@@ -127,6 +130,73 @@
     ];
     let wisdomCount = 3;
 
+    // 반지 2·허리띠 후보(감정한 가방 장비)와 호신부. 허리띠의 charmSlots는 미리보기 전용 값이다(게임은 베이스에서 읽음).
+    const goldRing = {
+      baseId: "base.Gold_Ring", name: "금 반지", rarity: "magic", itemLevel: 20,
+      implicit: [line("+8% to Item Rarity", "global", true)],
+      affixes: [affix("affix.ColdResist1", "suffix", "+12% to Cold Resistance", "global")],
+      requirements: req(16, 0, 0, 0), local: local({}),
+    };
+    const heavyBelt = {
+      baseId: "base.Heavy_Belt", name: "묵직한 허리띠", rarity: "rare", itemLevel: 30,
+      implicit: [line("+12 to Strength", "global", true)],
+      affixes: [affix("affix.IncreasedLife3", "prefix", "+34 to maximum Life", "global")],
+      requirements: req(24, 0, 0, 0), local: local({}),
+    };
+    const ringItems = [{ baseFormId: 0x1cf2b, uniqueId: 21, displayName: "금 반지", item: goldRing }];
+    const beltItems = [
+      { baseFormId: 0x80a929, uniqueId: 22, displayName: "묵직한 허리띠", item: heavyBelt, charmSlots: 2 },
+      { baseFormId: 0x80a92a, uniqueId: 23, displayName: "끈 허리띠", charmSlots: 1,
+        item: { ...heavyBelt, baseId: "base.Rawhide_Belt", name: "끈 허리띠", rarity: "normal",
+          implicit: [line("+14 to maximum Life", "global", true)], affixes: [], requirements: req(0, 0, 0, 0) } },
+    ];
+    const virtualState = { ring2: null, belt: null };
+    const charmDefs = {
+      "charm.Thawing": { name: "해동 호신부", triggerText: "빙결될 때", effectText: "빙결 면역", durationSec: 3, chargesUsed: 20, chargesMax: 40 },
+      "charm.Ruby": { name: "루비 호신부", triggerText: "화염 피해를 받을 때", effectText: "화염 저항 +25%", durationSec: 4, chargesUsed: 20, chargesMax: 40 },
+      "charm.Golden": { name: "황금 호신부", triggerText: "희귀·고유 적을 처치할 때", effectText: "아이템 희귀도 15% 증가", durationSec: 1, chargesUsed: 80, chargesMax: 80 },
+    };
+    const charmBag = { "charm.Thawing": 1, "charm.Ruby": 2, "charm.Golden": 1 };
+    const charmSlots = [null, null, null]; // { charmId, charges, remainingSec }
+
+    function unlockedCharmSlots() {
+      return virtualState.belt ? virtualState.belt.charmSlots : 0;
+    }
+
+    function returnCharm(i) {
+      const slot = charmSlots[i];
+      if (!slot) return;
+      charmBag[slot.charmId] = (charmBag[slot.charmId] || 0) + 1;
+      charmSlots[i] = null;
+    }
+
+    function charmsView() {
+      const slots = charmSlots.map((s, i) => {
+        const def = s ? charmDefs[s.charmId] : null;
+        return {
+          slotIndex: i, charmId: s ? s.charmId : "", name: def ? def.name : "",
+          charges: s ? s.charges : 0, chargesMax: def ? def.chargesMax : 0, chargesUsed: def ? def.chargesUsed : 0,
+          remainingSec: s ? s.remainingSec : 0, durationSec: def ? def.durationSec : 0,
+          effectText: def ? def.effectText : "", triggerText: def ? def.triggerText : "",
+        };
+      });
+      const bagRows = Object.entries(charmBag).filter(([, n]) => n > 0).map(([charmId, count]) => ({
+        charmId, count, name: charmDefs[charmId].name, dropLevel: 1,
+        triggerText: charmDefs[charmId].triggerText, effectText: charmDefs[charmId].effectText,
+      }));
+      return { unlockedSlots: unlockedCharmSlots(), slots, bag: bagRows };
+    }
+
+    function virtualView() {
+      const slotOf = (v) => v ? { occupied: true, baseFormId: v.baseFormId, uniqueId: v.uniqueId, item: v.item }
+        : { occupied: false, baseFormId: 0, uniqueId: 0, item: null };
+      const rows = (list) => list.map(({ charmSlots: _c, ...r }) => ({ ...r, equipped: false }));
+      return {
+        ring2: slotOf(virtualState.ring2), belt: slotOf(virtualState.belt),
+        ring2Candidates: rows(ringItems), beltCandidates: rows(beltItems),
+      };
+    }
+
     function tokenView(tk) {
       const reason = tk.blocked || (wisdomCount <= 0 ? "감정 주문서가 부족합니다." : "");
       return {
@@ -144,11 +214,12 @@
         bagItems: bag,
         tokens: tokens.filter((t) => t.count > 0).map(tokenView),
         wisdomCount,
-        crafting: craftMode,
-        currencies: craftMode ? currencies : [],
-        jewellers: craftMode ? jewellers : [],
-        gemTargets: craftMode ? gemTargets.map(({ support, ...t }) => t) : [],
+        crafting: craftOn,
+        currencies: craftOn ? currencies : [],
+        jewellers: craftOn ? jewellers : [],
+        gemTargets: craftOn ? gemTargets.map(({ support, ...t }) => t) : [],
         maxGemSockets: 5,
+        ...(slotsMode ? { charms: charmsView(), virtual: virtualView() } : {}),
       };
     }
 
@@ -163,8 +234,8 @@
         activeTab: currentTab, gemGeneration: 1, contentGeneration: 1, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
         maps: mapsState,
         contentFeatures: {
-          crafting: craftMode, mapEntry: false, jewelSocketing: false, charms: false,
-          itemDrops: true, identification: true, equipmentStats: true, virtualSlots: false, contentGeneration: 1,
+          crafting: craftOn, mapEntry: false, jewelSocketing: false, charms: slotsMode,
+          itemDrops: true, identification: true, equipmentStats: true, virtualSlots: slotsMode, contentGeneration: 1,
         },
         className: "전사", unallocatedPoints: 0, enforceGemRequirements: true,
         panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
@@ -273,6 +344,45 @@
           gem.socketCount = cur.targetSockets;
           return done(`${cur.name} 사용: 보조 소켓 ${cur.targetSockets}칸.`);
         }
+        case "gearEquipRing2": {
+          const it = ringItems.find((r) => r.baseFormId === cmd.baseFormId && r.uniqueId === cmd.uniqueId);
+          if (!it) return fail("반지2로 낄 반지를 찾지 못했습니다.");
+          virtualState.ring2 = it;
+          return done(`${it.item.name}을(를) 반지 2 칸에 꼈습니다.`);
+        }
+        case "gearUnequipRing2":
+          if (!virtualState.ring2) return fail("반지 2 칸이 비어 있습니다.");
+          virtualState.ring2 = null;
+          return done("반지 2 칸을 비웠습니다.");
+        case "gearEquipBelt": {
+          const it = beltItems.find((r) => r.baseFormId === cmd.baseFormId && r.uniqueId === cmd.uniqueId);
+          if (!it) return fail("찰 허리띠를 찾지 못했습니다.");
+          virtualState.belt = it;
+          // 칸이 줄면 넘치는 호신부는 가방으로 돌아간다.
+          for (let i = it.charmSlots; i < charmSlots.length; ++i) returnCharm(i);
+          return done(`${it.item.name}을(를) 찼습니다.`);
+        }
+        case "gearUnequipBelt":
+          if (!virtualState.belt) return fail("허리띠 칸이 비어 있습니다.");
+          virtualState.belt = null;
+          for (let i = 0; i < charmSlots.length; ++i) returnCharm(i);
+          return done("허리띠를 풀었습니다. 호신부는 가방으로 돌아갔습니다.");
+        case "gearEquipGen1Charm": {
+          const i = cmd.slotIndex;
+          if (!(i >= 0 && i < unlockedCharmSlots())) return fail("열리지 않은 호신부 칸입니다.");
+          if (charmSlots[i]) return fail("이미 호신부가 있는 칸입니다.");
+          if (!(charmBag[cmd.charmId] > 0)) return fail("가방에 그 호신부가 없습니다.");
+          charmBag[cmd.charmId] -= 1;
+          // 해동 호신부는 발동 중인 모습(충전·남은 시간)을 보이도록 예시 값을 준다. 게임은 충전 0에서 시작한다.
+          charmSlots[i] = cmd.charmId === "charm.Thawing"
+            ? { charmId: cmd.charmId, charges: 12, remainingSec: 2.4 }
+            : { charmId: cmd.charmId, charges: 0, remainingSec: 0 };
+          return done(`${charmDefs[cmd.charmId].name}을(를) 칸 ${i + 1}에 넣었습니다.`);
+        }
+        case "gearUnequipGen1Charm":
+          if (!charmSlots[cmd.slotIndex]) return fail("빈 호신부 칸입니다.");
+          returnCharm(cmd.slotIndex);
+          return done("호신부를 가방으로 돌렸습니다.");
         default:
           return null;
       }
@@ -297,7 +407,8 @@
         window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
         push();
       };
-      if (cmd.op === "gearIdentifyToken" || cmd.op.startsWith("gearApplyGen1")) setTimeout(reply, RESPONSE_DELAY_MS);
+      if (cmd.op === "gearIdentifyToken" || cmd.op.startsWith("gearApplyGen1") || cmd.op.startsWith("gearEquip") ||
+        cmd.op.startsWith("gearUnequip")) setTimeout(reply, RESPONSE_DELAY_MS);
       else reply();
     };
 

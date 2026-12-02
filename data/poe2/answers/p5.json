@@ -46742,7 +46742,7 @@
       "game/rarity.datc64.json": "860834dfded25713ae6a7ac8c0db764d9fc860cb0fad5b31767f757fb2d9e6f9",
       "game/tieredcurrency.datc64.json": "dca5a8ac5958df5b971e68ef41e74a0b721e5be011e51d1da09ef3eab7cf9717",
       "manifest.xml": "850a36ad315ca510fa7a6cdc64a6b50a3d17eef0789c1e0f5c2ce3c95282f184",
-      "project/item-rules.json": "c8ad9c6550fb9c1cd9d0291a3b3a52d80be4f7d20763dd3719512dda4b34dc39"
+      "project/item-rules.json": "1d760e9947334b44343e64023f5cae4b2bb91b99600e911ea83a4699ad9f0403"
     }
   },
   "probabilityCases": [
@@ -46988,6 +46988,20 @@
     "affixRequiredLevelRatio": 0.8,
     "alchemyModCount": 4,
     "chanceUniqueChance": 0.1,
+    "charmDropWeights": {
+      "charm.Amethyst": 1,
+      "charm.Antidote": 0,
+      "charm.Dousing": 1,
+      "charm.Golden": 1,
+      "charm.Grounding": 1,
+      "charm.Ruby": 1,
+      "charm.Sapphire": 1,
+      "charm.Silver": 1,
+      "charm.Staunching": 1,
+      "charm.Stone": 1,
+      "charm.Thawing": 1,
+      "charm.Topaz": 1
+    },
     "currencyDropWeights": {
       "currency.Alchemy": 95,
       "currency.Annulment": 20,
@@ -47018,6 +47032,7 @@
       "affixRequiredLevelRatio": "P5-2. Affixes require floor(modifier level times this ratio).",
       "alchemyModCount": "PoE2 Alchemy description, decision 350. Alchemy replaces existing affixes with four rare affixes.",
       "chanceUniqueChance": "Decision 357. Chance converts eligible equipment to a matching unique with probability 0.10.",
+      "charmDropWeights": "Provisional P5-4 balance. Charms have equal weights and are filtered by drop level. Antidote is 0 (decision 392: no poison path against the player yet).",
       "currencyDropWeights": "Decision 375. Relative weights among currencies available at the monster level.",
       "jewelRareModCountWeights": "Decisions 165 and 357. Rare jewel identification weights for 3 and 4 affixes.",
       "lootDrop": "Decision 373. Token, currency and unique drop rules retain the generation-0 kill roll.",

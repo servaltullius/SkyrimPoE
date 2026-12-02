@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/DeathListener.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -310,6 +311,15 @@ namespace SkyrimPoE::Runtime
                         const auto curSt = SaveLoad::GetStateCopy();
                         double mapIiq = mapKill.bonusIiqPct;
                         double mapIir = mapKill.bonusIirPct + (snap ? snap->itemRarityPct : 0.0);
+                        if (Gen1CharmRuntime::System()) {
+                            // 세대 1의 고유급은 드롭 표와 같은 보스·용 판정으로 본다.
+                            if (killedProf.rarity >= Core::MonsterRarity::Rare || isBoss || isDragon) {
+                                Gen1CharmRuntime::TryTrigger(Core::Gen1CharmTrigger::RareOrUniqueKill);
+                            }
+                            // 스냅샷에 들어간 이전 호신부 수치를 현재 수치로 교체해 중복 적용을 막는다.
+                            mapIir += Gen1CharmRuntime::ActiveBonuses().itemRarityPct -
+                                (snap ? snap->gen1CharmItemRarityPct : 0.0);
+                        }
                         if (mapKill.dropMapTier != 0) {
                             const auto tierMask = mapKill.isBoss ? atlasTierMaskBeforeBoss : curSt.atlas.completedTierMask;
                             mapIiq += Core::MapSystem::AtlasBonusIiqPct(tierMask);
@@ -330,6 +340,10 @@ namespace SkyrimPoE::Runtime
                             });
                             RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 4차 전직의 공물을 획득했습니다!");
                         }
+                    }
+                    // 세대 1 황금 호신부는 이번 처치의 충전을 받기 전에 발동하고 드롭을 판정한다.
+                    if (allowKillEffects) {
+                        Gen1CharmRuntime::RechargeOnKill(killedProf.rarity, isBoss, isDragon);
                     }
                     // 보스 이정표의 최대 정신력 보상을 즉시 반영한다.
                     if (exileRes.levelsGained > 0 && SaveLoad::WorldGemGeneration() != 0) {

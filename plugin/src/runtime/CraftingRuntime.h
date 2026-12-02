@@ -160,6 +160,11 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static CraftActionResult UnequipVirtualBelt();
         [[nodiscard]] static CraftActionResult EquipCharm(std::uint8_t slotIndex, Core::CharmKind kind);
         [[nodiscard]] static CraftActionResult UnequipCharm(std::uint8_t slotIndex);
+        [[nodiscard]] static CraftActionResult EquipGen1Charm(std::uint8_t slotIndex, std::string_view charmId);
+        [[nodiscard]] static CraftActionResult UnequipGen1Charm(std::uint8_t slotIndex);
+        static void SyncGen1CharmSlots(RE::PlayerCharacter* player, std::uint8_t unlockedSlots);
+        // 호출자가 직렬 거래 안에서 장착 기록의 제거까지 맡는다.
+        static bool ReturnGen1CharmToInventory(RE::PlayerCharacter* player, std::string_view charmId);
         [[nodiscard]] static CraftActionResult SocketPassiveJewel(
             std::uint32_t nodeId,
             RE::FormID baseFormId,

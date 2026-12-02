@@ -6,8 +6,11 @@
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
@@ -28,6 +31,13 @@ namespace SkyrimPoE::Runtime
         Core::KillTracker* g_killTracker = nullptr;
         Core::SkillSystem* g_skillSystem = nullptr;
         Core::CharmSystem* g_charmSystem = nullptr;
+        std::optional<Core::Gen1CharmSystem> g_gen1Charms;
+        std::atomic_bool g_clearGen1CharmObservations{ false };
+        bool g_playerWasStaggered = false;
+        // 되돌리기·로딩·사망 뒤 첫 관찰 프레임은 기준만 잡는다. 이미 걸려 있던 비틀거림·감속을 새 신호로 보지 않게 한다.
+        bool g_gen1ObservationNeedsBaseline = true;
+        using ActiveEffectIdentity = std::pair<const RE::ActiveEffect*, std::uint16_t>;
+        std::vector<ActiveEffectIdentity> g_playerSeenSlows;
         const Core::DataPack* g_dataPack = nullptr;
         const Core::Config* g_config = nullptr;
         bool g_installed = false;
@@ -511,6 +521,10 @@ namespace SkyrimPoE::Runtime
         // 검수 M6: 같은 프레임 연속 피격에서 Layer2 재빌드 전에 이미 켜진 참 보너스를 즉시 반영한다.
         void ApplyPendingCharmBonuses(Core::StatSnapshot& effectiveSnap)
         {
+            if (Gen1CharmRuntime::System()) {
+                Core::ApplyGen1CharmBonuses(effectiveSnap, Gen1CharmRuntime::ActiveBonuses());
+                return;
+            }
             if (!g_charmSystem || !g_config || !g_config->enableCharms || !Core::ActiveContentFeatures().charms) {
                 return;
             }
@@ -1463,6 +1477,17 @@ namespace SkyrimPoE::Runtime
                 return value;
             }
             Core::StatSnapshot effectiveSnap = *snap;
+            if (Gen1CharmRuntime::Enabled() && isHit && preResistD * deflectPass > 0.0 &&
+                !mapping.useAverageElemental) {
+                using Trigger = Core::Gen1CharmTrigger;
+                switch (mapping.type) {
+                    case Core::DamageType::Fire: Gen1CharmRuntime::TryTrigger(Trigger::FireHit, generation); break;
+                    case Core::DamageType::Cold: Gen1CharmRuntime::TryTrigger(Trigger::ColdHit, generation); break;
+                    case Core::DamageType::Lightning: Gen1CharmRuntime::TryTrigger(Trigger::LightningHit, generation); break;
+                    case Core::DamageType::Chaos: Gen1CharmRuntime::TryTrigger(Trigger::ChaosHit, generation); break;
+                    default: break;
+                }
+            }
             if (preResistD * deflectPass > 0.0 && CanApplyCombatEffects(generation) &&
                 g_charmSystem && g_config->enableCharms && Core::ActiveContentFeatures().charms &&
                 !mapping.useAverageElemental) {
@@ -1745,6 +1770,161 @@ namespace SkyrimPoE::Runtime
         t_cycloneCtx = previous_;
     }
 
+    void Gen1CharmRuntime::Initialize(const Core::Gen1ItemPack* pack)
+    {
+        if (pack) {
+            g_gen1Charms.emplace(pack);
+        }
+    }
+
+    Core::Gen1CharmSystem* Gen1CharmRuntime::System() noexcept
+    {
+        return g_gen1Charms ? &*g_gen1Charms : nullptr;
+    }
+
+    bool Gen1CharmRuntime::Enabled() noexcept
+    {
+        return System() && g_config && g_config->enableCharms && Core::ActiveContentFeatures().charms;
+    }
+
+    Core::CharmActiveBonuses Gen1CharmRuntime::ActiveBonuses()
+    {
+        return Enabled() ? System()->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
+    }
+
+    bool Gen1CharmRuntime::TryTrigger(Core::Gen1CharmTrigger trigger, std::optional<std::uint64_t> combatGeneration)
+    {
+        if (!Enabled()) {
+            return false;
+        }
+        const auto generation = combatGeneration.value_or(g_queue ? g_queue->CurrentGeneration() : 0);
+        // 피해 훅·상태 이상 경로는 주 스레드가 아닐 수 있어 저장 거래 잠금(g_txMutex)을 잡지 않는다. 그 잠금은 주 스레드가
+        // 엔진 인벤토리 함수를 부르는 동안에도 쥐고 있어, 여기서 기다리면 피격 스레드가 멈추거나 엔진 잠금과 얽힐 수 있다.
+        // 호신부 상태는 시스템 자체 잠금, 저장 상태 사본은 g_stateMutex로 지키고, 저장은 거래 안에서 시스템 칸을 직접 읽는다.
+        if (!CanApplyCombatEffects(generation) || !ModState::AllowsGameplay()) {
+            return false;
+        }
+        const auto before = ActiveBonuses();
+        if (!System()->TryTrigger(trigger)) {
+            return false;
+        }
+        SaveLoad::PersistCharmSlotsFromSystem();
+        const auto bonuses = ActiveBonuses();
+        if (g_statEngine) {
+            g_statEngine->UpdateLayer2([&](Core::Layer2Input& layer) { layer.charmBonuses = bonuses; });
+        }
+        for (const auto& id : bonuses.activeGen1CharmIds) {
+            if (std::ranges::find(before.activeGen1CharmIds, id) != before.activeGen1CharmIds.end()) {
+                continue;
+            }
+            const auto* pack = EquipmentSync::Gen1Items();
+            if (const auto* definition = pack ? pack->FindCharm(id) : nullptr) {
+                const auto message = std::format("[호신부] {} 발동!", definition->nameKo.value_or(definition->nameEn));
+                PostHudNotice(generation, message.c_str());
+            }
+        }
+        return true;
+    }
+
+    void Gen1CharmRuntime::RechargeOnKill(Core::MonsterRarity rarity, bool isBoss, bool isDragon)
+    {
+        if (Enabled()) {
+            SaveLoad::RunSerializedTransaction([&]() {
+                System()->OnKillRecharge(rarity, isBoss, isDragon);
+                SaveLoad::PersistCharmSlotsFromSystem();
+            });
+        }
+    }
+
+    void Gen1CharmRuntime::ResetOnRevert()
+    {
+        if (auto* system = System()) {
+            system->ResetOnRevert();
+            g_clearGen1CharmObservations.store(true, std::memory_order_release);
+            if (g_statEngine) {
+                g_statEngine->UpdateLayer2([](Core::Layer2Input& layer) { layer.charmBonuses = {}; });
+            }
+        }
+    }
+
+    void Gen1CharmRuntime::Tick(double deltaSec, bool gamePaused)
+    {
+        if (!Enabled() || gamePaused) {
+            return;
+        }
+        SaveLoad::RunSerializedTransaction([&]() {
+            if (System()->Tick(deltaSec, gamePaused) && g_statEngine) {
+                const auto bonuses = ActiveBonuses();
+                g_statEngine->UpdateLayer2([&](Core::Layer2Input& layer) { layer.charmBonuses = bonuses; });
+            }
+        });
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (g_clearGen1CharmObservations.exchange(false, std::memory_order_acq_rel) ||
+            !player || !player->Is3DLoaded() || player->IsDead()) {
+            g_playerWasStaggered = false;
+            g_playerSeenSlows.clear();
+            g_gen1ObservationNeedsBaseline = true;
+            return;
+        }
+        const bool baseline = std::exchange(g_gen1ObservationNeedsBaseline, false);
+        // 결정 389 근사: 스카이림 그래프가 비틀거림을 보고한 뒤에만 감지하고 중단할 수 있다.
+        const auto* actorState = player->AsActorState();
+        const bool staggered = actorState && actorState->IsStaggered();
+        if (staggered && !g_playerWasStaggered && !baseline) {
+            TryTrigger(Core::Gen1CharmTrigger::Stun);
+        }
+        g_playerWasStaggered = staggered;
+
+        // 결정 390 근사: 감소형 SpeedMult 마법 효과를 탐지하고 그 효과만 해제한다.
+        // 엔진의 감속을 한 프레임 늦게 감지할 수 있으며 플레이어 SpeedMult는 직접 수정하지 않는다.
+        std::vector<ActiveEffectIdentity> currentSlows;
+        auto* magicTarget = player->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        const auto isSlow = [](RE::ActiveEffect* effect) {
+            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) {
+                return false;
+            }
+            // 능력·질병과 지속 없는 상시 효과는 감속 신호로 보지 않는다(다른 모드의 상시 감속, 과적 등을 지우지 않게).
+            if (const auto* spell = effect->spell; spell &&
+                (spell->GetSpellType() == RE::MagicSystem::SpellType::kAbility ||
+                 spell->GetSpellType() == RE::MagicSystem::SpellType::kDisease)) {
+                return false;
+            }
+            const auto* base = effect->GetBaseObject();
+            return base && effect->duration > 0.0f && base->data.primaryAV == RE::ActorValue::kSpeedMult &&
+                base->IsDetrimental() && std::abs(effect->GetMagnitude()) > 0.0f;
+        };
+        if (effects) {
+            for (auto* effect : *effects) {
+                if (isSlow(effect)) {
+                    currentSlows.emplace_back(effect, effect->usUniqueID);
+                }
+            }
+        }
+        if (!baseline && std::ranges::any_of(currentSlows, [](const auto& identity) {
+                return std::ranges::find(g_playerSeenSlows, identity) == g_playerSeenSlows.end();
+            })) {
+            TryTrigger(Core::Gen1CharmTrigger::Slow);
+        }
+        g_playerSeenSlows = std::move(currentSlows);
+        const auto bonuses = ActiveBonuses();
+        if (staggered && bonuses.cannotBeStunned) {
+            player->NotifyAnimationGraph("staggerStop");
+        }
+        if (effects && bonuses.ignoreSlows && !g_playerSeenSlows.empty()) {
+            // 목록을 도는 중에 해제하지 않도록 먼저 모은다.
+            std::vector<RE::ActiveEffect*> toDispel;
+            for (auto* effect : *effects) {
+                if (isSlow(effect)) {
+                    toDispel.push_back(effect);
+                }
+            }
+            for (auto* effect : toDispel) {
+                effect->Dispel(false);
+            }
+        }
+    }
+
     bool CombatHooks::Install(
         Core::CommandQueue* queue,
         Core::StatEngine* statEngine,
@@ -1906,6 +2086,7 @@ namespace SkyrimPoE::Runtime
         }
         Core::ActiveEnemyArmourBreaks().Advance(gamePaused ? 0.0 : deltaSec,
             g_queue ? g_queue->CurrentGeneration() : 0);
+        Gen1CharmRuntime::Tick(deltaSec, gamePaused);
         if (g_charmSystem && Core::ActiveContentFeatures().charms && g_charmSystem->Tick(deltaSec, gamePaused)) {
             if (g_statEngine) {
                 const auto bonuses = g_charmSystem->ComputeActiveBonuses();

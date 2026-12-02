@@ -616,6 +616,14 @@
   const g2Jeweller = document.getElementById("g2-jeweller");
   const g2JewellerResult = document.getElementById("g2-jeweller-result");
   const g2LockedText = document.getElementById("g2-locked-text");
+  const g2Locked = document.getElementById("g2-locked");
+  const g2SlotsRoot = document.getElementById("g2-slots");
+  const g2Virtual = document.getElementById("g2-virtual");
+  const g2VirtualError = document.getElementById("g2-virtual-error");
+  const g2CharmOpen = document.getElementById("g2-charm-open");
+  const g2CharmSlots = document.getElementById("g2-charm-slots");
+  const g2CharmBag = document.getElementById("g2-charm-bag");
+  const g2CharmError = document.getElementById("g2-charm-error");
   const g2Scrolls = ["g2-left-scroll", "g2-item-scroll", "g2-right-scroll", "g2-tokens"]
     .map((id) => document.getElementById(id))
     .filter(Boolean);
@@ -1129,8 +1137,8 @@
     g2Craft.classList.toggle("hidden", !on);
     if (g2LockedText) {
       g2LockedText.textContent = on
-        ? "참, 두 번째 반지·벨트 칸은 다음 업데이트에서 열립니다."
-        : "화폐 오브 제작, 참, 두 번째 반지·벨트 칸은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.";
+        ? "호신부, 두 번째 반지·허리띠 칸은 다음 업데이트에서 열립니다."
+        : "화폐 오브 제작, 호신부, 두 번째 반지·허리띠 칸은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.";
     }
     if (!on) return;
 
@@ -1181,6 +1189,183 @@
     renderCraftResult(g2JewellerResult, "gem");
   }
 
+  // ---- 반지2·허리띠·호신부(P5-4, 계획 12.4 E7) ----
+  // 자료: gen1Gear.virtual { ring2, belt, ring2Candidates, beltCandidates }, gen1Gear.charms { unlockedSlots, slots[3], bag[] }.
+  // 명령은 게임이 한 직렬 거래로 처리하고 알림(op·reqId)으로 답한다. 거절은 그 영역 아래에 붙이고, 성공은 알림을 둔다.
+  const G2_SLOT_OPS = new Set(["gearEquipRing2", "gearUnequipRing2", "gearEquipBelt", "gearUnequipBelt",
+    "gearEquipGen1Charm", "gearUnequipGen1Charm"]);
+  let g2SlotRequest = null; // { op, reqId, area: "virtual"|"charm", timer }
+  let g2SlotError = null;   // { area, message }
+  let g2VirtualOpen = null; // "ring2" | "belt" | null — 후보 목록을 펼친 칸
+
+  function clearSlotRequest() {
+    if (g2SlotRequest && g2SlotRequest.timer) clearTimeout(g2SlotRequest.timer);
+    g2SlotRequest = null;
+  }
+
+  function sendSlotCommand(area, cmd) {
+    if (g2SlotRequest) return;
+    const reqId = window.poeNextReqId();
+    g2SlotError = null;
+    g2SlotRequest = {
+      op: cmd.op, reqId, area,
+      timer: setTimeout(() => {
+        if (g2SlotRequest && g2SlotRequest.reqId === reqId) {
+          g2SlotRequest = null;
+          g2SlotError = { area, message: "게임이 응답하지 않았습니다. 다시 시도하세요." };
+          renderG2(true);
+        }
+      }, G2_REQUEST_TIMEOUT_MS),
+    };
+    renderG2(true);
+    window.poeSendCommand({ ...cmd, reqId });
+  }
+
+  function renderSlotError(box, area) {
+    const message = g2SlotError && g2SlotError.area === area ? g2SlotError.message : "";
+    box.textContent = "";
+    box.classList.toggle("hidden", !message);
+    box.classList.toggle("is-err", Boolean(message));
+    if (message) box.appendChild(el("span", "g2-craft-msg", message));
+  }
+
+  function slotButton(label, disabled, onClick) {
+    const btn = el("button", "g2-btn", label);
+    btn.type = "button";
+    btn.disabled = disabled;
+    btn.onclick = () => { if (!btn.disabled) onClick(); };
+    return btn;
+  }
+
+  function renderVirtualSlots(v) {
+    g2Virtual.textContent = "";
+    const busy = Boolean(g2SlotRequest);
+    const defs = [
+      { key: "ring2", label: "반지 2", slot: v.ring2, candidates: v.ring2Candidates || [], equipOp: "gearEquipRing2",
+        unequipOp: "gearUnequipRing2", empty: "감정한 반지가 가방에 없습니다. 봉인된 장신구 토큰을 감정하세요." },
+      { key: "belt", label: "허리띠", slot: v.belt, candidates: v.beltCandidates || [], equipOp: "gearEquipBelt",
+        unequipOp: "gearUnequipBelt", empty: "감정한 허리띠가 가방에 없습니다. 봉인된 벨트 토큰(토큰 목록의 '벨트')을 감정하세요." },
+    ];
+    for (const d of defs) {
+      const occupied = Boolean(d.slot && d.slot.occupied);
+      const item = occupied ? d.slot.item : null;
+      const row = el("div", "g2-slot-row");
+      row.appendChild(el("span", "g2-row-slot", d.label));
+      const body = el("span", "g2-row-body");
+      body.appendChild(el("span", `g2-row-name ${item ? rarityClass(item.rarity) : ""}`,
+        item ? item.name : (occupied ? "알 수 없는 장비" : "비어 있음")));
+      if (item && Array.isArray(item.implicit) && item.implicit.length > 0) {
+        body.appendChild(el("span", "g2-row-sub", item.implicit.map(lineText).join(" · ")));
+      }
+      row.appendChild(body);
+      const actions = el("span", "g2-slot-actions");
+      const open = g2VirtualOpen === d.key;
+      actions.appendChild(slotButton(open ? "닫기" : (occupied ? "바꾸기" : "장착"), busy, () => {
+        g2VirtualOpen = open ? null : d.key;
+        renderG2(true);
+      }));
+      if (occupied) {
+        actions.appendChild(slotButton("해제", busy, () => sendSlotCommand("virtual", { op: d.unequipOp })));
+      }
+      row.appendChild(actions);
+      g2Virtual.appendChild(row);
+      if (!open) continue;
+      const list = el("div", "g2-slot-candidates");
+      const candidates = d.candidates.filter((c) => !(occupied && c.baseFormId === d.slot.baseFormId && c.uniqueId === d.slot.uniqueId));
+      if (candidates.length === 0) list.appendChild(el("div", "g2-empty-inline", d.empty));
+      for (const c of candidates) {
+        const cr = el("div", "g2-slot-row");
+        const cb = el("span", "g2-row-body");
+        cb.appendChild(el("span", `g2-row-name ${c.item ? rarityClass(c.item.rarity) : ""}`, c.item ? c.item.name : c.displayName));
+        // 스카이림 폼 이름은 PoE 이름과 다를 때만 덧붙인다.
+        if (c.item && c.displayName && c.displayName !== c.item.name) cb.appendChild(el("span", "g2-row-sub", c.displayName));
+        cr.appendChild(cb);
+        const met = c.item ? requirementsMet(c.item.requirements) : true;
+        const btn = slotButton("장착", busy, () => {
+          g2VirtualOpen = null;
+          sendSlotCommand("virtual", { op: d.equipOp, baseFormId: c.baseFormId, uniqueId: c.uniqueId });
+        });
+        if (!met) btn.title = "요구치를 채우지 못하면 장착해도 PoE 수치(허리띠는 호신부 칸)가 적용되지 않습니다.";
+        cr.appendChild(btn);
+        list.appendChild(cr);
+      }
+      g2Virtual.appendChild(list);
+    }
+    renderSlotError(g2VirtualError, "virtual");
+  }
+
+  function renderCharms(c) {
+    g2CharmSlots.textContent = "";
+    g2CharmBag.textContent = "";
+    const busy = Boolean(g2SlotRequest);
+    const unlocked = Math.max(0, Number(c.unlockedSlots) || 0);
+    const slots = Array.isArray(c.slots) ? c.slots : [];
+    g2CharmOpen.textContent = `열린 칸 ${unlocked}/${slots.length || 3}`;
+    let freeSlot = -1;
+    slots.forEach((s, i) => {
+      const locked = i >= unlocked;
+      const row = el("div", `g2-slot-row ${locked ? "is-locked" : ""}`);
+      row.appendChild(el("span", "g2-row-slot", `칸 ${i + 1}`));
+      const body = el("span", "g2-row-body");
+      if (!s.charmId) {
+        body.appendChild(el("span", "g2-row-name", locked ? "잠김" : "비어 있음"));
+        body.appendChild(el("span", "g2-row-sub", locked ? "호신부 칸이 있는 허리띠를 차면 열립니다." : "아래 가방의 호신부를 장착하세요."));
+        if (!locked && freeSlot < 0) freeSlot = i;
+      } else {
+        body.appendChild(el("span", "g2-row-name", s.name));
+        body.appendChild(el("span", "g2-row-sub", `${s.triggerText} · ${s.effectText} ${fmt(s.durationSec, 1)}초`));
+        const bar = el("span", "g2-charge-bar");
+        const active = Number(s.remainingSec) > 0;
+        const fill = el("span", `g2-charge-fill ${active ? "is-active" : ""}`);
+        const max = Math.max(1, Number(s.chargesMax) || 1);
+        fill.style.width = `${Math.min(100, (Math.max(0, Number(s.charges) || 0) / max) * 100)}%`;
+        bar.appendChild(fill);
+        body.appendChild(bar);
+      }
+      row.appendChild(body);
+      const tags = el("span", "g2-row-tags");
+      if (s.charmId) {
+        const active = Number(s.remainingSec) > 0;
+        tags.appendChild(el("span", `g2-tag ${active ? "is-active" : "is-faint"}`,
+          active ? `발동 중 ${fmt(s.remainingSec, 1)}초` : `충전 ${fmt(s.charges)}/${fmt(s.chargesMax)} (사용 ${fmt(s.chargesUsed)})`));
+      }
+      row.appendChild(tags);
+      if (s.charmId) {
+        row.appendChild(slotButton("해제", busy, () => sendSlotCommand("charm", { op: "gearUnequipGen1Charm", slotIndex: i })));
+      }
+      g2CharmSlots.appendChild(row);
+    });
+    const bag = Array.isArray(c.bag) ? c.bag : [];
+    if (bag.length === 0) {
+      g2CharmBag.appendChild(el("div", "g2-empty", "가방에 호신부가 없습니다. 마법 이상 몬스터를 처치하면 떨어집니다."));
+    }
+    for (const b of bag) {
+      const row = el("div", "g2-slot-row");
+      const body = el("span", "g2-row-body");
+      body.appendChild(el("span", "g2-row-name", `${b.name} ×${fmt(b.count)}`));
+      body.appendChild(el("span", "g2-row-sub", `${b.triggerText} · ${b.effectText}`));
+      row.appendChild(body);
+      const btn = slotButton("장착", busy || freeSlot < 0, () =>
+        sendSlotCommand("charm", { op: "gearEquipGen1Charm", slotIndex: freeSlot, charmId: b.charmId }));
+      btn.title = freeSlot < 0 ? (unlocked === 0 ? "호신부 칸이 있는 허리띠를 먼저 차세요." : "빈 호신부 칸이 없습니다. 먼저 하나를 해제하세요.")
+        : "새로 장착한 호신부는 충전 0에서 시작합니다.";
+      row.appendChild(btn);
+      g2CharmBag.appendChild(row);
+    }
+    renderSlotError(g2CharmError, "charm");
+  }
+
+  function renderG2Slots(g) {
+    if (!g2SlotsRoot) return;
+    const f = (lastData && lastData.contentFeatures) || {};
+    const show = Boolean(g && g.virtual && g.charms && f.virtualSlots && f.charms);
+    g2SlotsRoot.classList.toggle("hidden", !show);
+    if (g2Locked) g2Locked.classList.toggle("hidden", Boolean(show && g && g.crafting));
+    if (!show) return;
+    renderVirtualSlots(g.virtual);
+    renderCharms(g.charms);
+  }
+
   function renderG2Stats() {
     g2Stats.textContent = "";
     const s = lastData && lastData.stats;
@@ -1211,6 +1396,7 @@
       lastData && lastData.exileLevel, g2Selected, g2TokenError, g2InFlight && g2InFlight.key,
       g2GemSelected, g2CraftState && [g2CraftState.kind, g2CraftState.currencyId, g2CraftState.target, g2CraftState.phase,
         g2CraftState.message],
+      g2SlotRequest && g2SlotRequest.reqId, g2SlotError, g2VirtualOpen, lastData && lastData.contentFeatures,
     ]);
   }
 
@@ -1227,6 +1413,7 @@
     renderG2Tokens(g);
     renderG2Stats();
     renderG2Craft(g, resolved);
+    renderG2Slots(g);
     g2Scrolls.forEach((node, i) => { node.scrollTop = scrollTops[i]; });
   }
 
@@ -1242,6 +1429,9 @@
     clearCraftTimer();
     g2CraftState = null;
     g2GemSelected = null;
+    clearSlotRequest();
+    g2SlotError = null;
+    g2VirtualOpen = null;
     g2AwaitCreated = null;
     g2LastSignature = "";
   }
@@ -1317,6 +1507,14 @@
         renderG2(true);
         return true;
       }
+      // 반지2·허리띠·호신부 응답: 거절은 그 영역 아래에 붙이고 떠 있는 알림은 거둔다.
+      if (g2SlotRequest && G2_SLOT_OPS.has(d.op) && d.op === g2SlotRequest.op && Number(d.reqId) === g2SlotRequest.reqId) {
+        const area = g2SlotRequest.area;
+        clearSlotRequest();
+        g2SlotError = ok ? null : { area, message: message || "처리하지 못했습니다." };
+        renderG2(true);
+        return !ok;
+      }
       const request = g2InFlight;
       if (!request || d.op !== request.op || Number(d.reqId) !== request.reqId) return false;
       clearG2InFlight();
@@ -1339,6 +1537,8 @@
       g2TokenError = null;
       clearG2InFlight();
       resetCraftFor(null);
+      g2SlotError = null;
+      g2VirtualOpen = null;
       g2AwaitCreated = null;
       g2LastSignature = "";
     },

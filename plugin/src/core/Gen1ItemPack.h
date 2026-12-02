@@ -26,6 +26,18 @@ namespace SkyrimPoE::Core
         Jeweller, Regret
     };
 
+    enum class Gen1CharmTrigger
+    {
+        Freeze, Bleed, Poison, Ignite, Shock, Stun, Slow,
+        FireHit, ColdHit, LightningHit, ChaosHit, RareOrUniqueKill
+    };
+
+    enum class Gen1CharmEffectKind
+    {
+        ImmuneFreeze, ImmuneBleed, ImmunePoison, ImmuneIgnite, ImmuneShock,
+        CannotBeStunned, IgnoreSlows, FireResist, ColdResist, LightningResist, ChaosResist, ItemRarity
+    };
+
     struct Gen1Range
     {
         double min;
@@ -122,6 +134,27 @@ namespace SkyrimPoE::Core
         std::string baseItemTypeId;
     };
 
+    struct Gen1CharmDefinition
+    {
+        struct Effect
+        {
+            Gen1CharmEffectKind kind;
+            double value;
+        };
+
+        std::string id;
+        std::string nameEn;
+        std::optional<std::string> nameKo;
+        std::string baseItemTypeId;
+        std::uint32_t dropLevel;
+        Gen1CharmTrigger trigger;
+        double durationSec;
+        std::uint32_t chargesUsed;
+        std::uint32_t chargesMax;
+        std::string buffText;
+        Effect effect;
+    };
+
     struct Gen1LootRules
     {
         struct UncutKind
@@ -162,6 +195,7 @@ namespace SkyrimPoE::Core
         std::array<std::uint32_t, 5> tokenTierItemLevel{};
         double affixRequiredLevelRatio = 0;
         std::map<std::string, std::uint32_t, std::less<>> currencyDropWeights;
+        std::map<std::string, std::uint32_t, std::less<>> charmDropWeights;
         Gen1LootRules lootDrop;
     };
 
@@ -176,8 +210,10 @@ namespace SkyrimPoE::Core
             Gen1ItemFamily family, std::optional<Gen1Defence> defence = std::nullopt) const;
         [[nodiscard]] const Gen1Affix* FindAffix(std::string_view id) const noexcept;
         [[nodiscard]] const Gen1CurrencyDefinition* FindCurrency(std::string_view id) const noexcept;
+        [[nodiscard]] const Gen1CharmDefinition* FindCharm(std::string_view id) const noexcept;
         [[nodiscard]] const auto& Affixes() const noexcept { return affixes_; }
         [[nodiscard]] const auto& Currencies() const noexcept { return currencies_; }
+        [[nodiscard]] const auto& Charms() const noexcept { return charms_; }
         [[nodiscard]] const Gen1ItemRules& Rules() const noexcept { return rules_; }
         [[nodiscard]] const Gen1DefenceCurvePoint* DefenceAt(
             Gen1ItemFamily family, Gen1Defence defence, std::uint32_t level) const noexcept;
@@ -189,6 +225,7 @@ namespace SkyrimPoE::Core
         std::map<std::string, Gen1ItemBase, std::less<>> bases_;
         std::map<std::string, Gen1Affix, std::less<>> affixes_;
         std::map<std::string, Gen1CurrencyDefinition, std::less<>> currencies_;
+        std::map<std::string, Gen1CharmDefinition, std::less<>> charms_;
         std::map<std::pair<Gen1ItemFamily, Gen1Defence>,
             std::array<std::optional<Gen1DefenceCurvePoint>, kCurveLevels>> defence_;
         std::map<Gen1ItemFamily, std::array<std::optional<Gen1WeaponCurvePoint>, kCurveLevels>> weapons_;

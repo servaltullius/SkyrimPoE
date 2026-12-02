@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/HitReaction.h"
 #include "runtime/MetaRuntime.h"
@@ -565,20 +566,23 @@ namespace SkyrimPoE::Runtime
             return out;
         }
         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const bool gen1 = Gen1CharmRuntime::System() != nullptr;
         // 검수 Major 3: 같은 프레임 직전 타격에서 이미 켜진 정화의 참 면역도 실시간 반영
         // 결정 362: 참이 꺼진 패키지에서는 참 면역·발동을 보지 않는다(core 게이트와 이중 방어).
         const bool charmsEnabled = Core::ActiveContentFeatures().charms;
         const auto liveCharm = (charmsEnabled && g_charmSystem && g_config && g_config->enableCharms)
             ? g_charmSystem->ComputeActiveBonuses()
             : Core::CharmActiveBonuses{};
-        const bool freezeImmune = (snap && snap->cannotBeFrozen) || liveCharm.freezeImmune;
-        const bool bleedImmune = (snap && snap->bleedImmune) || liveCharm.bleedImmune;
+        const bool freezeImmune = (snap && (gen1 ? snap->gen1CannotBeFrozenBeforeCharms : snap->cannotBeFrozen)) ||
+            liveCharm.freezeImmune;
+        const bool bleedImmune = (snap && (gen1 ? snap->gen1BleedImmuneBeforeCharms : snap->bleedImmune)) ||
+            liveCharm.bleedImmune;
         if (snap && snap->elementalAilmentImmune &&
             (kind == Core::AilmentKind::Ignite || kind == Core::AilmentKind::Chill ||
              kind == Core::AilmentKind::Freeze || kind == Core::AilmentKind::Shock)) {
             return out;
         }
-        if ((kind == Core::AilmentKind::Freeze || kind == Core::AilmentKind::Chill) && freezeImmune) {
+        if ((kind == Core::AilmentKind::Freeze || (!gen1 && kind == Core::AilmentKind::Chill)) && freezeImmune) {
             return out;
         }
         if (kind == Core::AilmentKind::Bleed && bleedImmune) {
@@ -589,6 +593,34 @@ namespace SkyrimPoE::Runtime
         const auto& rules = Core::ActiveRuleValues();
         const double durationMultiplier = snap
             ? std::max(0.0, 1.0 - snap->passiveAilments.reducedIncomingAilmentDurationPct / 100.0) : 1.0;
+        bool gen1CharmTriggered = false;
+        bool gen1SlowTriggered = false;
+        if (gen1) {
+            // 현재 플레이어에게 적용하는 중독 경로는 없다.
+            if (kind == Core::AilmentKind::Poison || kind == Core::AilmentKind::Count || durationMultiplier <= 0.0) {
+                return out;
+            }
+            const auto bonuses = Gen1CharmRuntime::ActiveBonuses();
+            const bool slow = kind == Core::AilmentKind::Chill || kind == Core::AilmentKind::Freeze;
+            if ((slow && bonuses.ignoreSlows) ||
+                (kind == Core::AilmentKind::Freeze && bonuses.freezeImmune) ||
+                (kind == Core::AilmentKind::Bleed && bonuses.bleedImmune) ||
+                (kind == Core::AilmentKind::Ignite && bonuses.igniteImmune) ||
+                (kind == Core::AilmentKind::Shock && bonuses.shockImmune)) {
+                return out;
+            }
+            using Trigger = Core::Gen1CharmTrigger;
+            switch (kind) {
+                case Core::AilmentKind::Freeze: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Freeze); break;
+                case Core::AilmentKind::Bleed: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Bleed); break;
+                case Core::AilmentKind::Ignite: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Ignite); break;
+                case Core::AilmentKind::Shock: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Shock); break;
+                default: break;
+            }
+            // 결정 390: 우리 냉각·빙결도 감속 발동 신호다. 은은 새 적용만 차단한다.
+            // 해동이 이미 빙결을 막았으면 은의 충전은 쓰지 않는다.
+            gen1SlowTriggered = slow && !gen1CharmTriggered && Gen1CharmRuntime::TryTrigger(Trigger::Slow);
+        }
         const bool moving = IsMoving(RE::PlayerCharacter::GetSingleton());
         {
             std::scoped_lock lk(g_mutex);
@@ -596,6 +628,27 @@ namespace SkyrimPoE::Runtime
                 return out;
             }
             AdvancePlayerAilments(moving);
+            if (gen1CharmTriggered || gen1SlowTriggered) {
+                if (gen1CharmTriggered) {
+                    switch (kind) {
+                        case Core::AilmentKind::Freeze: g_playerAilments.chillRemainingSec = 0.0; break;
+                        case Core::AilmentKind::Bleed:
+                            g_playerAilments.bleedRemainingSec = 0.0;
+                            g_playerAilments.bleedDpsSkyrim = 0.0;
+                            break;
+                        case Core::AilmentKind::Ignite:
+                            g_playerAilments.igniteRemainingSec = 0.0;
+                            g_playerAilments.igniteDpsSkyrim = 0.0;
+                            break;
+                        case Core::AilmentKind::Shock:
+                            g_playerAilments.shockRemainingSec = 0.0;
+                            g_playerAilments.shockMult = 1.0;
+                            break;
+                        default: break;
+                    }
+                }
+                return out;
+            }
             if (charmsEnabled && g_charmSystem && g_config && g_charmSystem->TryTriggerOnAilment(kind, g_config->enableCharms)) {
                 out.purifyingCharmTriggered = true;
                 // 정화의 참 발동 시 남아 있던 동결과 출혈도 즉시 정화한다(C-22).

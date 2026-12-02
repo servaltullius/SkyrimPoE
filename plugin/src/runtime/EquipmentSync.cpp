@@ -1,11 +1,14 @@
 #include "PCH.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/CraftingRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModState.h"
 #include "runtime/SaveLoad.h"
 
 #include "core/ContentFeatures.h"
+#include "core/Gen1DropForms.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
 
@@ -151,6 +154,10 @@ namespace SkyrimPoE::Runtime
             if (const auto slot = ClassifyArmorEquipSlot(armor)) {
                 return Core::ClassifyGen1Equipment(*slot, ClassifyDefenseSubtype(armor));
             }
+        }
+        if (baseObj->As<RE::TESObjectMISC>() &&
+            Core::Gen1BeltBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(baseObj->GetFormID()))) {
+            return Core::Gen1EquipmentCategory{ Core::Gen1ItemFamily::Belt, std::nullopt };
         }
         return std::nullopt;
     }
@@ -324,6 +331,8 @@ namespace SkyrimPoE::Runtime
                 m.slotGroup = EquipSlotToTokenGroup(slot, false);
                 m.defenseSubtype = ClassifyDefenseSubtype(armor);
                 m.isAmulet = (slot == Core::EquipSlot::Amulet);
+            } else if (gen1 && slot == Core::EquipSlot::Belt) {
+                m.slotGroup = Core::TokenSlotGroup::Belt;
             }
 
             if (gen1) {
@@ -444,7 +453,8 @@ namespace SkyrimPoE::Runtime
 
         // 5단계(결정 162): 가상 반지2(Ring2) — 플레이어 가방에 존재하고 Ring1과 동일 개체가 아닐 때만 귀속
         bool clearVirtualRing2 = false;
-        if (!gen1 && st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
+        const auto features = Core::ActiveContentFeatures();
+        if ((!gen1 || features.virtualSlots) && st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
             auto* ringForm = RE::TESForm::LookupByID<RE::TESObjectARMO>(st.virtualRing2BaseFormId);
             const auto ring1Key = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Ring1)].key;
             auto* extra = ringForm
@@ -453,12 +463,16 @@ namespace SkyrimPoE::Runtime
             const bool isRingArmor = ringForm && ClassifyArmorEquipSlot(ringForm) == Core::EquipSlot::Ring1;
             const bool sameAsRing1 = ring1Key.IsValid() && ring1Key == st.virtualRing2Key;
             const bool physicallyWorn = extra && (extra->HasType<RE::ExtraWorn>() || extra->HasType<RE::ExtraWornLeft>());
-            if (isRingArmor && extra && !sameAsRing1 && !physicallyWorn) {
+            const auto record = gen1 && extra ? ItemTracker::FindGen1ByKey(st.virtualRing2Key, st.virtualRing2BaseFormId)
+                                              : std::nullopt;
+            const auto* base = record ? g_gen1Items->FindBase(record->baseId) : nullptr;
+            if (isRingArmor && extra && !sameAsRing1 && !physicallyWorn &&
+                (!gen1 || (base && base->family == Core::Gen1ItemFamily::Ring))) {
                 fillSlot(Core::EquipSlot::Ring2, ringForm, extra, false);
             } else {
                 clearVirtualRing2 = true;
             }
-        } else if (!gen1 && (st.virtualRing2BaseFormId != 0 || st.virtualRing2Key.IsValid())) {
+        } else if ((!gen1 || features.virtualSlots) && (st.virtualRing2BaseFormId != 0 || st.virtualRing2Key.IsValid())) {
             clearVirtualRing2 = true;
         }
 
@@ -511,6 +525,19 @@ namespace SkyrimPoE::Runtime
         } else if (!gen1 && st.virtualBeltKey.IsValid()) {
             clearVirtualBelt = true;
         }
+        if (gen1 && features.virtualSlots && (st.virtualBeltBaseFormId != 0 || st.virtualBeltKey.IsValid())) {
+            auto* belt = RE::TESForm::LookupByID<RE::TESObjectMISC>(st.virtualBeltBaseFormId);
+            const auto baseId = belt ? Core::Gen1BeltBaseIdFromLocalFormId(
+                FormIds::ResolveLocalFormIdIfOurs(belt->GetFormID())) : std::nullopt;
+            auto* extra = baseId ? ItemTracker::FindExtraListByKey(player, belt, st.virtualBeltKey) : nullptr;
+            const auto record = extra ? ItemTracker::FindGen1ByKey(st.virtualBeltKey, st.virtualBeltBaseFormId)
+                                      : std::nullopt;
+            if (record && record->baseId == *baseId && Core::ValidateGen1ItemAgainstPack(*g_gen1Items, *record)) {
+                fillSlot(Core::EquipSlot::Belt, belt, extra, false);
+            } else {
+                clearVirtualBelt = true;
+            }
+        }
 
         if (clearVirtualRing2 || clearVirtualBelt) {
             SaveLoad::UpdateState([&](PersistentState& s) {
@@ -526,6 +553,8 @@ namespace SkyrimPoE::Runtime
         }
 
         const bool applyGearEffects = !MapDeviceRuntime::IsUninstallCleanupActive();
+        const auto& gen1BeltRecord = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Belt)].gen1Record;
+        const auto gen1CharmSlots = gen1BeltRecord ? gen1BeltRecord->charmSlots : std::uint8_t{ 0 };
         // 5단계(결정 162): 장착 벨트에 따라 개방 참 슬롯 수(0~3)를 CharmSystem에 동기화
         if (!gen1 && applyGearEffects && g_charmSystem) {
             const auto& beltMeta = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Belt)];
@@ -547,6 +576,16 @@ namespace SkyrimPoE::Runtime
         // 검수 C5: 단일 조합 지점(SaveLoad::SyncStateToStatEngine)으로 전달
         if (applyGearEffects) {
             SaveLoad::SyncStateToStatEngine();
+            // 보존 모드(플레이 불가)에서는 호신부 칸을 건드리지 않는다(가방 반환은 인벤토리를 바꿈).
+            if (gen1 && ModState::AllowsGameplay()) {
+                constexpr auto beltSlot = static_cast<std::size_t>(Core::EquipSlot::Belt);
+                const auto snap = features.charms && gen1CharmSlots > 0 ? SaveLoad::RebuildStatSnapshot() : nullptr;
+                // 칸이 있는 허리띠인데 스냅숏을 얻지 못했으면 요구치 판정을 못 하므로 지금 열린 칸을 그대로 둔다.
+                if (!(features.charms && gen1CharmSlots > 0 && !snap)) {
+                    CraftingRuntime::SyncGen1CharmSlots(player,
+                        snap && snap->gearSlotActive[beltSlot] ? gen1CharmSlots : std::uint8_t{ 0 });
+                }
+            }
         }
     }
 

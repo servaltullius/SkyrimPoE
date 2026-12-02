@@ -2520,9 +2520,24 @@ html, body {
 .g2-craft-result.is-err .g2-craft-msg { color: var(--sk-danger); }
 .g2-gem-list { margin-bottom: 6px; max-height: 180px; overflow-y: auto; }
 
+/* 반지2·허리띠·호신부(P5-4) */
+.g2-slot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 20px; border-bottom: 1px solid var(--sk-line); }
+/* 이름이 버튼에 밀려 사라지지 않도록, 폭이 모자라면 버튼·태그가 다음 줄 오른쪽으로 내려간다 */
+.g2-slot-row > .g2-row-body { flex: 1 1 120px; }
+.g2-slot-row > .g2-slot-actions, .g2-slot-row > .g2-row-tags, .g2-slot-row > .g2-btn { margin-left: auto; }
+.g2-slot-row.is-locked { opacity: 0.55; }
+.g2-slot-actions { display: flex; gap: 6px; flex: none; }
+.g2-slot-candidates { padding: 2px 0 6px 18px; border-bottom: 1px solid var(--sk-line); }
+.g2-charge-bar { position: relative; height: 3px; margin-top: 3px; background: var(--sk-line-strong); border-radius: 1px; overflow: hidden; }
+.g2-charge-fill { position: absolute; inset: 0 auto 0 0; background: var(--sk-brass); }
+.g2-charge-fill.is-active { background: var(--sk-text); }
+.g2-tag.is-active { color: var(--sk-text); }
+
 /* 좁은 창: 오른쪽 열을 줄이고 행의 칸 이름 폭을 줄인다 */
 @media (max-width: 1100px) {
   .g2 { grid-template-columns: minmax(220px, 1fr) minmax(300px, 1.3fr) minmax(200px, 0.8fr); }
   .g2-row-slot { width: 52px; }
   .g2-cur-grid { grid-template-columns: minmax(0, 1fr); }
+  .g2-slot-row { padding: 6px 12px; }
+  .g2-slot-candidates { padding-left: 10px; }
 }

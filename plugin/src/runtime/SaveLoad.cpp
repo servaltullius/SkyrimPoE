@@ -18,6 +18,7 @@
 
 #include "core/ContentFeatures.h"
 #include "core/Gen1ItemPack.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "core/ItemAffixParser.h"
 #include "core/EnergyShield.h"
 #include "core/MapSave.h"
@@ -411,7 +412,9 @@ namespace SkyrimPoE::Runtime
             ItemTracker::Clear();
             EquipmentSync::Clear();
             MapDeviceRuntime::ResetOnRevert(afterCleanup);
-            if (g_charmSystem) {
+            if (Gen1CharmRuntime::System()) {
+                Gen1CharmRuntime::ResetOnRevert();
+            } else if (g_charmSystem) {
                 g_charmSystem->ResetOnRevert();
             }
             // The just-transferred WDRP/SPDM and map cleanup requests belong to the new state.
@@ -521,7 +524,9 @@ namespace SkyrimPoE::Runtime
             {
                 std::scoped_lock txLock(g_txMutex);
                 state = SaveLoad::GetStateCopy();
-                if (g_charmSystem) {
+                if (auto* charms = Gen1CharmRuntime::System()) {
+                    state.gen1CharmSlots = charms->Slots();
+                } else if (g_charmSystem) {
                     state.charmSlots = g_charmSystem->Slots();
                 }
                 tracked = GemInventory::TakeSnapshotForSave();
@@ -818,6 +823,9 @@ namespace SkyrimPoE::Runtime
             RestoreGen1Gear(pending, gearState, preserved.gear);
             auto reservedKeys = ReservedGen1Keys(preserved.items);
             ItemTracker::RestoreFromSave(std::move(loaded), std::move(reservedKeys));
+            if (auto* charms = Gen1CharmRuntime::System()) {
+                charms->SetSlots(gearState.gen1CharmSlots, 0);
+            }
             {
                 std::scoped_lock stateLock(g_stateMutex);
                 g_state.virtualRing2Key = gearState.virtualRing2Key;
@@ -1289,7 +1297,7 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
-            if (g_charmSystem) {
+            if (!gen1 && g_charmSystem) {
                 g_charmSystem->SetSlots(loadedState.charmSlots, 0);
             }
             GemInventory::RestoreFromSave(std::move(loadedGems), SaveLoad::WorldGemGeneration());
@@ -2228,6 +2236,15 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    std::shared_ptr<const Core::StatSnapshot> SaveLoad::RebuildStatSnapshot()
+    {
+        if (!ModState::AllowsGameplay() || !g_statEngine || !g_dataPack || !g_config || !g_dataPack->IsLoaded()) {
+            return nullptr;
+        }
+        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+        return g_statEngine->GetSnapshot();
+    }
+
     void SaveLoad::DeferSpeedRevert(RE::FormID actorId, float appliedDelta)
     {
         (void)QueueSpeedRevert(actorId, appliedDelta, false);
@@ -2261,6 +2278,12 @@ namespace SkyrimPoE::Runtime
 
     void SaveLoad::PersistCharmSlotsFromSystem()
     {
+        if (auto* charms = Gen1CharmRuntime::System()) {
+            auto slots = charms->Slots();
+            std::scoped_lock lock(g_stateMutex);
+            g_state.gen1CharmSlots = std::move(slots);
+            return;
+        }
         if (!g_charmSystem) {
             return;
         }

@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string>
+#include <vector>
 
 namespace SkyrimPoE::Core
 {
@@ -23,6 +25,13 @@ namespace SkyrimPoE::Core
         bool freezeImmune = false;
         bool bleedImmune = false;
         std::uint8_t activeMask = 0;  // bit k = CharmKind(k) 현재 활성
+        bool poisonImmune = false;
+        bool igniteImmune = false;
+        bool shockImmune = false;
+        bool cannotBeStunned = false;
+        bool ignoreSlows = false;
+        double itemRarityPct = 0.0;
+        std::vector<std::string> activeGen1CharmIds;
     };
 
     // 5단계(결정 162): 벨트 참(Charms, 1~3칸) 자동 발동·처치 충전·지속시간 관리 순수 엔진

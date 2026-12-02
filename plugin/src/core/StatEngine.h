@@ -489,6 +489,16 @@ namespace SkyrimPoE::Core
         bool elementalAilmentImmune = false;  // Purity of Elements
         bool cannotBeFrozen = false;          // Wanderlust / 정화의 참 / Purity of Elements
         bool bleedImmune = false;             // 정화의 참
+        bool poisonImmune = false;
+        bool igniteImmune = false;
+        bool shockImmune = false;
+        bool cannotBeStunned = false;
+        bool ignoreSlows = false;
+        // 피격 훅과 처치 이벤트가 스냅샷 재계산 전에 호신부 상태를 즉시 반영할 때 사용한다.
+        std::array<double, 4> gen1ResistsBeforeCharms{};
+        bool gen1CannotBeFrozenBeforeCharms = false;
+        bool gen1BleedImmuneBeforeCharms = false;
+        double gen1CharmItemRarityPct = 0.0;
         std::uint8_t activeCharmMask = 0;     // 이 스냅샷에 이미 반영된 참 비트마스크(같은 프레임 연속 피격 보정용)
         bool shavronneChaosEs = false;        // Shavronne's Wrappings
         bool starforgeShock = false;          // Starforge
@@ -531,6 +541,8 @@ namespace SkyrimPoE::Core
         std::array<ComputedSkillStats, kSkillSlotCount> slotStats{};
         std::unordered_map<std::uint64_t, ComputedSkillStats> triggeredSpellStats;
     };
+
+    void ApplyGen1CharmBonuses(StatSnapshot& snapshot, const CharmActiveBonuses& bonuses);
 
     struct SpiritTogglePreview
     {

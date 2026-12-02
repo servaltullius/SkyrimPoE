@@ -105,6 +105,25 @@ namespace SkyrimPoE::Core
             unit(rng) < ScaledChance(rules.uncutChance, multiplier, rules.uncutChanceCap)) {
             drops.emplace_back(RollUncutGem(rules, level, rng));
         }
+        // 세대 0과 같은 호신부 드롭 확률과 상한. 종류는 세대 1 팩의 드롭 레벨과 가중치를 따른다.
+        constexpr double charmChance = 0.05;
+        constexpr double charmChanceCap = 0.35;
+        if (context.allowCharms && config.enableCharms &&
+            (boss || context.monsterRarity != MonsterRarity::Normal) &&
+            unit(rng) < ScaledChance(charmChance, multiplier, charmChanceCap)) {
+            std::vector<const Gen1CharmDefinition*> charms;
+            weights.clear();
+            for (const auto& [id, weight] : itemRules.charmDropWeights) {
+                if (const auto* charm = pack.FindCharm(id); weight > 0 && charm && charm->dropLevel <= level) {
+                    charms.push_back(charm);
+                    weights.push_back(weight);
+                }
+            }
+            if (!charms.empty()) {
+                std::discrete_distribution<std::size_t> charmPicker(weights.begin(), weights.end());
+                drops.emplace_back(Gen1CharmDrop{ charms[charmPicker(rng)]->id });
+            }
+        }
         return drops;
     }
 }

@@ -135,6 +135,7 @@ namespace SkyrimPoE::Runtime
         static void RunSerializedTransaction(const std::function<void()>& txFn);
         static void AddRevertCallback(std::function<void()> cb);
         static void SyncStateToStatEngine();
+        [[nodiscard]] static std::shared_ptr<const Core::StatSnapshot> RebuildStatSnapshot();
         static void PersistCharmSlotsFromSystem();
 
         // 재검수 R-9: 원복해야 할 NPC kTemporary SpeedMult(냉각·빙결·가속)를 그 액터를 찾지 못해 지금 되돌릴 수 없을 때 맡긴다.

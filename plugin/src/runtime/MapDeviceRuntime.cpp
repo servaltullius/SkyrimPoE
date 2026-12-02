@@ -1,4 +1,6 @@
 #include "PCH.h"
+#include "runtime/Gen1CharmRuntime.h"
+#include "runtime/CraftingRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/AilmentRuntime.h"
@@ -3199,7 +3201,7 @@ namespace SkyrimPoE::Runtime
             }
             remaining.jewels = state.socketedJewels.size();
             remaining.charms = static_cast<std::size_t>(std::ranges::count_if(state.charmSlots,
-                [](const auto& slot) { return slot.occupied; }));
+                [](const auto& slot) { return slot.occupied; })) + state.gen1CharmSlots.size();
             return remaining;
         }
 
@@ -3344,7 +3346,23 @@ namespace SkyrimPoE::Runtime
                     ++returnedCharms;
                 }
             }
+            if (auto* charms = Gen1CharmRuntime::System()) {
+                st.gen1CharmSlots = charms->Slots();
+                std::erase_if(st.gen1CharmSlots, [&](const auto& charm) {
+                    if (!CraftingRuntime::ReturnGen1CharmToInventory(player, charm.charmId)) {
+                        SKSE::log::warn("MapDeviceRuntime: uninstall could not return {}; kept in its charm slot.",
+                            charm.charmId);
+                        return false;
+                    }
+                    ++returnedCharms;
+                    return true;
+                });
+                charms->SetSlots(st.gen1CharmSlots, 0);
+            }
             remaining = CountUninstallCleanupRemaining(st);
+            if (remaining.Empty()) {
+                Gen1CharmRuntime::ResetOnRevert();
+            }
             if (g_charmSystem) {
                 if (remaining.Empty()) {
                     g_charmSystem->ResetOnRevert();
@@ -3380,6 +3398,7 @@ namespace SkyrimPoE::Runtime
                 state.slots = std::move(st.slots);
                 state.socketedJewels = std::move(st.socketedJewels);
                 state.charmSlots = st.charmSlots;
+                state.gen1CharmSlots = std::move(st.gen1CharmSlots);
                 if (remaining.Empty()) {
                     state.activeAuraMask = 0;
                     state.virtualRing2Key = {};

@@ -3,6 +3,7 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
@@ -344,13 +345,15 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] Gen1TokenCheck PrepareGen1Identification(RE::PlayerCharacter* player,
             std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup slotGroup, bool uniqueToken = false)
         {
-            if (!Core::ActiveContentFeatures().identification) {
+            const auto features = Core::ActiveContentFeatures();
+            if (!features.identification) {
                 return std::string_view("봉인 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (uniqueToken) {
                 return std::string_view("고유 토큰 감정은 아직 열리지 않았습니다.");
             }
-            if (slotGroup == Core::TokenSlotGroup::Belt) {
+            const bool belt = slotGroup == Core::TokenSlotGroup::Belt;
+            if (belt && !(features.virtualSlots && features.charms)) {
                 return std::string_view("벨트 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (!player || !g_gen1ItemPack) {
@@ -359,7 +362,7 @@ namespace SkyrimPoE::Runtime
             const auto& levels = g_gen1ItemPack->Rules().tokenTierItemLevel;
             if (tier == 0 || tier > levels.size() ||
                 (rarity != Core::ItemRarity::Magic && rarity != Core::ItemRarity::Rare) ||
-                static_cast<std::size_t>(slotGroup) >= Core::kStandardTokenSlotGroupCount) {
+                static_cast<std::size_t>(slotGroup) >= Core::kDroppableTokenSlotGroupCount) {
                 return std::string_view("잘못된 봉인 토큰 정보입니다.");
             }
 
@@ -383,6 +386,13 @@ namespace SkyrimPoE::Runtime
                 rarity == Core::ItemRarity::Magic ? Core::Gen1Rarity::Magic : Core::Gen1Rarity::Rare,
                 {}
             };
+            if (belt) {
+                if (!Core::CanIdentifyGen1Item(*g_gen1ItemPack, Core::Gen1ItemFamily::Belt,
+                        std::nullopt, plan.itemLevel, plan.rarity)) {
+                    return std::string_view("감정할 벨트 베이스 또는 어픽스 후보가 없습니다.");
+                }
+                return plan;
+            }
             std::unordered_set<RE::FormID> seen;
             std::map<std::pair<Core::Gen1ItemFamily, std::optional<Core::Gen1Defence>>, bool> available;
             for (auto* form : CollectBaseCandidatesForToken(tier, slotGroup, true)) {
@@ -444,6 +454,30 @@ namespace SkyrimPoE::Runtime
                 ChangeGen1IdentificationCost(player, form, static_cast<std::int32_t>(debited)) == debited;
         }
 
+        RE::TESObjectMISC* LookupGen1CharmMisc(std::string_view charmId)
+        {
+            const auto localId = Core::Gen1CharmLocalFormId(charmId);
+            auto* form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+            if (!form || form->IsDeleted()) {
+                return nullptr;
+            }
+            const auto contentId = Core::Gen1CharmIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(form->GetFormID()));
+            return contentId == charmId ? form : nullptr;
+        }
+
+        bool ChangeGen1CharmCount(RE::PlayerCharacter* player, RE::TESObjectMISC* form, std::int32_t amount)
+        {
+            const auto delta = ChangeGen1IdentificationCost(player, form, amount);
+            if (delta == amount) {
+                return true;
+            }
+            if (delta != 0 && (!std::in_range<std::int32_t>(-delta) ||
+                ChangeGen1IdentificationCost(player, form, static_cast<std::int32_t>(-delta)) != -delta)) {
+                SKSE::log::error("CraftingRuntime: could not restore charm count for {:08X}.", form->GetFormID());
+            }
+            return false;
+        }
+
         [[nodiscard]] CraftActionResult IdentifyGen1Token(RE::PlayerCharacter* player,
             std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup slotGroup)
         {
@@ -460,16 +494,29 @@ namespace SkyrimPoE::Runtime
                 std::optional<Core::Gen1ItemRecord> rolled;
                 {
                     std::scoped_lock lock(g_rngMutex);
-                    const auto& candidate = plan.candidates[std::uniform_int_distribution<std::size_t>(
-                        0, plan.candidates.size() - 1)(g_rng)];
-                    form = candidate.form;
-                    rolled = Core::IdentifyGen1Item(*g_gen1ItemPack, candidate.category.family,
-                        candidate.category.defence, plan.itemLevel, plan.rarity, g_rng);
+                    if (slotGroup == Core::TokenSlotGroup::Belt) {
+                        rolled = Core::IdentifyGen1Item(*g_gen1ItemPack, Core::Gen1ItemFamily::Belt,
+                            std::nullopt, plan.itemLevel, plan.rarity, g_rng);
+                    } else {
+                        const auto& candidate = plan.candidates[std::uniform_int_distribution<std::size_t>(
+                            0, plan.candidates.size() - 1)(g_rng)];
+                        form = candidate.form;
+                        rolled = Core::IdentifyGen1Item(*g_gen1ItemPack, candidate.category.family,
+                            candidate.category.defence, plan.itemLevel, plan.rarity, g_rng);
+                    }
                 }
                 if (!rolled || !Core::ValidateGen1ItemRecord(*rolled) ||
                     !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *rolled)) {
                     result.message = "감정 중 유효한 어픽스를 생성하지 못했습니다.";
                     return;
+                }
+                if (slotGroup == Core::TokenSlotGroup::Belt) {
+                    const auto localId = Core::Gen1BeltLocalFormId(rolled->baseId);
+                    form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+                    if (!form || form->IsDeleted() || !ItemTracker::CanTrackGen1BaseForm(form->GetFormID())) {
+                        result.message = "감정한 벨트 베이스의 게임 폼을 찾지 못했습니다.";
+                        return;
+                    }
                 }
                 std::unique_ptr<RE::ExtraDataList, decltype(&UniqueIdUtil::DestroyGameExtraDataList)> extra(
                     UniqueIdUtil::CreateGameExtraDataList(), &UniqueIdUtil::DestroyGameExtraDataList);
@@ -766,6 +813,7 @@ namespace SkyrimPoE::Runtime
             if (obj.Is(RE::FormType::Misc)) {
                 const auto localId = FormIds::ResolveLocalFormIdIfOurs(obj.GetFormID());
                 return localId != 0 && (FormIds::IsBeltBaseLocalFormId(localId) ||
+                    (g_gen1ItemPack && Core::Gen1BeltBaseIdFromLocalFormId(localId).has_value()) ||
                     FormIds::JewelColorFromLocalFormId(localId).has_value() ||
                     FormIds::IsMapItemLocalFormId(localId));
             }
@@ -810,7 +858,8 @@ namespace SkyrimPoE::Runtime
                 isAmulet = (eqSlot == Core::EquipSlot::Amulet);
             } else {
                 const auto localId = FormIds::ResolveLocalFormIdIfOurs(misc->GetFormID());
-                if (FormIds::IsBeltBaseLocalFormId(localId)) {
+                if (FormIds::IsBeltBaseLocalFormId(localId) ||
+                    (g_gen1ItemPack && Core::Gen1BeltBaseIdFromLocalFormId(localId).has_value())) {
                     eqSlot = Core::EquipSlot::Belt;
                     slotGroup = Core::TokenSlotGroup::Belt;
                 } else if (const auto jColor = FormIds::JewelColorFromLocalFormId(localId); jColor.has_value()) {
@@ -1220,7 +1269,7 @@ namespace SkyrimPoE::Runtime
             return res;
         }
         auto* baseObj = RE::TESForm::LookupByID<RE::TESBoundObject>(baseFormId);
-        if (!baseObj || (!baseObj->As<RE::TESObjectWEAP>() && !baseObj->As<RE::TESObjectARMO>())) {
+        if (!baseObj) {
             res.message = "대상 장비를 찾을 수 없습니다.";
             return res;
         }
@@ -1984,7 +2033,19 @@ namespace SkyrimPoE::Runtime
                     res.message = "반지1에 이미 착용 중인 반지는 반지2에 중복 장착할 수 없습니다.";
                     return;
                 }
+                if (g_gen1ItemPack) {
+                    const auto record = ItemTracker::FindGen1ByKey(finalKey, baseFormId);
+                    const auto* base = record ? g_gen1ItemPack->FindBase(record->baseId) : nullptr;
+                    if (!base || base->family != Core::Gen1ItemFamily::Ring) {
+                        res.message = "감정한 세대 1 반지만 반지2에 장착할 수 있습니다.";
+                        return;
+                    }
+                }
             } else {
+                if (g_gen1ItemPack) {
+                    res.message = "감정한 세대 1 반지만 반지2에 장착할 수 있습니다.";
+                    return;
+                }
                 const auto untracked = InspectUntrackedItems(player, armor);
                 RE::ExtraDataList* targetExtra = nullptr;
                 if (untracked.hasPlainStack) {
@@ -2064,7 +2125,9 @@ namespace SkyrimPoE::Runtime
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* misc = RE::TESForm::LookupByID<RE::TESObjectMISC>(baseFormId);
         const auto localId = misc ? FormIds::ResolveLocalFormIdIfOurs(misc->GetFormID()) : 0;
-        if (!player || !misc || !FormIds::IsBeltBaseLocalFormId(localId) || !g_itemData || !g_itemData->IsLoaded()) {
+        const auto gen1BaseId = Core::Gen1BeltBaseIdFromLocalFormId(localId);
+        const bool validForm = g_gen1ItemPack ? gen1BaseId.has_value() : FormIds::IsBeltBaseLocalFormId(localId);
+        if (!player || !misc || !validForm || !g_itemData || !g_itemData->IsLoaded()) {
             res.message = "벨트 칸에는 유효한 허리띠 장비만 장착할 수 있습니다.";
             return res;
         }
@@ -2078,7 +2141,19 @@ namespace SkyrimPoE::Runtime
                     res.message = "가방에서 해당 벨트 개체를 찾지 못했습니다.";
                     return;
                 }
+                if (g_gen1ItemPack) {
+                    const auto record = ItemTracker::FindGen1ByKey(finalKey, baseFormId);
+                    if (!record || record->baseId != *gen1BaseId ||
+                        !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *record)) {
+                        res.message = "감정한 세대 1 벨트만 장착할 수 있습니다.";
+                        return;
+                    }
+                }
             } else {
+                if (g_gen1ItemPack) {
+                    res.message = "감정한 세대 1 벨트만 장착할 수 있습니다.";
+                    return;
+                }
                 const auto untracked = InspectUntrackedItems(player, misc);
                 if (untracked.untrackedTotal < 1) {
                     res.message = "가방에 장착할 일반 벨트가 없습니다.";
@@ -2218,6 +2293,117 @@ namespace SkyrimPoE::Runtime
             res.message = "참을 가방으로 회수했습니다.";
         });
         return res;
+    }
+
+    CraftActionResult CraftingRuntime::EquipGen1Charm(std::uint8_t slotIndex, std::string_view charmId)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* system = Gen1CharmRuntime::System();
+        if (!Core::ActiveContentFeatures().charms || !player || !system || slotIndex >= Core::kMaxGen1CharmSlots) {
+            return { false, "호신부 칸을 사용할 수 없습니다." };
+        }
+        const auto* charm = g_gen1ItemPack ? g_gen1ItemPack->FindCharm(charmId) : nullptr;
+        auto* form = charm ? LookupGen1CharmMisc(charm->id) : nullptr;
+        if (!form) {
+            return { false, "해당 호신부를 찾지 못했습니다." };
+        }
+        CraftActionResult result;
+        SaveLoad::RunSerializedTransaction([&]() {
+            const auto slot = system->SlotViews()[slotIndex];
+            if (!slot.unlocked) {
+                result.message = "벨트가 열어 준 호신부 칸만 사용할 수 있습니다.";
+                return;
+            }
+            if (CountBoundObjectInInventory(player, form) < 1) {
+                result.message = "가방에 선택한 호신부가 없습니다.";
+                return;
+            }
+            auto* previousForm = slot.charmId.empty() ? nullptr : LookupGen1CharmMisc(slot.charmId);
+            if (!slot.charmId.empty() && !previousForm) {
+                result.message = "장착 중인 호신부의 게임 폼을 찾지 못했습니다.";
+                return;
+            }
+            if (!ChangeGen1CharmCount(player, form, -1)) {
+                result.message = "가방에서 호신부를 꺼내지 못했습니다.";
+                return;
+            }
+            const bool returnedPrevious = previousForm && ChangeGen1CharmCount(player, previousForm, 1);
+            if ((previousForm && !returnedPrevious) || !system->EquipCharm(slotIndex, charm->id)) {
+                const bool removedPrevious = !returnedPrevious || ChangeGen1CharmCount(player, previousForm, -1);
+                const bool refunded = ChangeGen1CharmCount(player, form, 1);
+                if (!removedPrevious || !refunded) {
+                    SKSE::log::error("CraftingRuntime: charm equip rollback incomplete (previous {}, new {}).",
+                        removedPrevious, refunded);
+                }
+                result.message = "호신부를 장착하지 못했습니다.";
+                return;
+            }
+            SaveLoad::PersistCharmSlotsFromSystem();
+            result.ok = true;
+            result.resultBaseFormId = form->GetFormID();
+            result.message = charm->nameKo.value_or(charm->nameEn) + "을(를) 장착했습니다.";
+        });
+        return result;
+    }
+
+    CraftActionResult CraftingRuntime::UnequipGen1Charm(std::uint8_t slotIndex)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* system = Gen1CharmRuntime::System();
+        if (!player || !system || slotIndex >= Core::kMaxGen1CharmSlots) {
+            return { false, "잘못된 호신부 칸입니다." };
+        }
+        CraftActionResult result;
+        SaveLoad::RunSerializedTransaction([&]() {
+            const auto slot = system->SlotViews()[slotIndex];
+            if (slot.charmId.empty()) {
+                result.message = "비어 있는 호신부 칸입니다.";
+                return;
+            }
+            auto* form = LookupGen1CharmMisc(slot.charmId);
+            if (!form || !ChangeGen1CharmCount(player, form, 1)) {
+                result.message = "호신부를 가방으로 회수하지 못했습니다.";
+                return;
+            }
+            if (!system->UnequipCharm(slotIndex)) {
+                if (!ChangeGen1CharmCount(player, form, -1)) {
+                    SKSE::log::error("CraftingRuntime: charm unequip rollback incomplete.");
+                }
+                result.message = "호신부 회수를 완료하지 못했습니다.";
+                return;
+            }
+            SaveLoad::PersistCharmSlotsFromSystem();
+            result.ok = true;
+            result.message = "호신부를 가방으로 회수했습니다.";
+        });
+        return result;
+    }
+
+    bool CraftingRuntime::ReturnGen1CharmToInventory(RE::PlayerCharacter* player, std::string_view charmId)
+    {
+        auto* form = LookupGen1CharmMisc(charmId);
+        return player && form && ChangeGen1CharmCount(player, form, 1);
+    }
+
+    void CraftingRuntime::SyncGen1CharmSlots(RE::PlayerCharacter* player, std::uint8_t unlockedSlots)
+    {
+        if (auto* system = Gen1CharmRuntime::System()) {
+            SaveLoad::RunSerializedTransaction([&]() {
+                system->SetUnlockedSlots(unlockedSlots);
+                for (const auto& slot : system->Slots()) {
+                    if (slot.slotIndex < unlockedSlots) {
+                        continue;
+                    }
+                    if (ReturnGen1CharmToInventory(player, slot.charmId)) {
+                        system->UnequipCharm(slot.slotIndex);
+                    } else {
+                        SKSE::log::warn("CraftingRuntime: could not return {} from locked charm slot {}; kept equipped.",
+                            slot.charmId, slot.slotIndex);
+                    }
+                }
+                SaveLoad::PersistCharmSlotsFromSystem();
+            });
+        }
     }
 
     CraftActionResult CraftingRuntime::SocketPassiveJewel(

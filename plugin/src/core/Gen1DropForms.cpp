@@ -47,6 +47,10 @@ namespace SkyrimPoE::Core
             if (const auto localId = UncutGemLocalFormId(*uncut)) {
                 return Gen1DropForm{ *localId, Gen1DropFormKind::UncutGem, 1 };
             }
+        } else if (const auto* charm = std::get_if<Gen1CharmDrop>(&drop)) {
+            if (const auto localId = Gen1CharmLocalFormId(charm->charmId); localId && pack.FindCharm(charm->charmId)) {
+                return Gen1DropForm{ *localId, Gen1DropFormKind::Charm, 1 };
+            }
         } else if (std::holds_alternative<Gen1UniqueTokenDrop>(drop) && uniqueTokenFormId != 0) {
             return Gen1DropForm{ uniqueTokenFormId, Gen1DropFormKind::UniqueToken, 2 };
         }
