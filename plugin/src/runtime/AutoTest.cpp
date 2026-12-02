@@ -6025,6 +6025,13 @@ namespace SkyrimPoE::Runtime
             return out;
         }
 
+        // 연쇄 장면(SPR2) 경로 검사 값. 화염구는 표적 중심보다 약 20 앞(플레이어 쪽)에서 맞고(Gen1Trace: 표적 400 앞, 적중점 380),
+        // 연쇄 투사체는 그 적중점에서 Gen1PassClearance(산적 약 53)만큼 나간 자리에서 출발한다. 투사체 충돌 반경은 18
+        // (SPOE_Proj_Fireball CollisionRadius, houseCARL 확인)이라 양옆 광선은 반경 + 여유 12로 30만큼 떨어뜨린다.
+        constexpr float kSpellsChainImpactOffset = 20.0f;
+        constexpr float kSpellsChainLaunchClearance = 50.0f;
+        constexpr float kSpellsChainPathHalfWidth = 30.0f;
+
         struct SpellsDirectionScore
         {
             float yaw = 0.0f;
@@ -6078,9 +6085,35 @@ namespace SkyrimPoE::Runtime
             }
             if (job.kind == SpellJobKind::Chain && !job.targets.empty()) {
                 const auto first = SpellsPointAtYaw(feet, yaw, job.targets[0].first, job.targets[0].second, 60.0f);
+                // 연쇄는 가장 가까운 다음 표적(#2)으로만 나간다. 실제 경로는 첫 표적 중심이 아니라 플레이어 쪽 적중점에서
+                // 몸 밖으로 비켜난 자리에서 출발하고 투사체는 반경이 있다. 중심끼리 가는 광선 하나로는 성 기둥과 16~18 떨어져
+                // 스치는 방향도 깨끗하다고 봐서, 위치가 몇씩 달라질 때마다 연쇄 투사체가 기둥에 맞았다(2026-12-02 SPR2 20/42 실패).
+                // 적중점에서 시작하는 경로와 그 양옆(투사체 반경 + 여유)을 함께 본다. 나머지 표적은 맞지 않아야 할 쪽이라 중심 광선만 본다.
+                auto toOrigin = origin - first;
+                toOrigin.z = 0.0f;
+                const float toOriginLen = toOrigin.Length();
+                const auto impact = toOriginLen > 1.0f ? first + toOrigin * (kSpellsChainImpactOffset / toOriginLen) : first;
                 for (std::size_t i = 1; i < job.targets.size(); ++i) {
-                    ray(first, SpellsPointAtYaw(feet, yaw, job.targets[i].first, job.targets[i].second, 60.0f), 40.0f,
-                        std::format("연쇄 1→{}", i + 1));
+                    const auto to = SpellsPointAtYaw(feet, yaw, job.targets[i].first, job.targets[i].second, 60.0f);
+                    if (i != 1) {
+                        ray(first, to, 40.0f, std::format("연쇄 1→{}", i + 1));
+                        continue;
+                    }
+                    auto path = to - impact;
+                    const float pathLen = path.Length();
+                    if (pathLen <= kSpellsChainLaunchClearance) {
+                        ray(first, to, 40.0f, "연쇄 1→2");
+                        continue;
+                    }
+                    path = path / pathLen;
+                    RE::NiPoint3 side{ -path.y, path.x, 0.0f };
+                    const float sideLen = side.Length();
+                    side = sideLen > 0.01f ? side / sideLen : RE::NiPoint3{};
+                    const auto start = impact + path * kSpellsChainLaunchClearance;
+                    for (const float offset : { 0.0f, -kSpellsChainPathHalfWidth, kSpellsChainPathHalfWidth }) {
+                        ray(start + side * offset, to + side * offset, 40.0f,
+                            offset == 0.0f ? std::string("연쇄 1→2") : std::format("연쇄 1→2 옆 {:+.0f}", offset));
+                    }
                 }
             }
             if (auto* lists = RE::ProcessLists::GetSingleton()) {
