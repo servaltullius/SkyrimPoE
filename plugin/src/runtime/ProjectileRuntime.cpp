@@ -140,6 +140,9 @@ namespace SkyrimPoE::Runtime
             RE::NiPoint3 point{};
             double remainingSec = 0.0;
             Gen1WorldStamp world{};
+            // 얼음 덩이 연출 투사체(SPOE_Proj_IceChunk). 폭발 없는 Lobber라 착지한 채 몇 분 남았다(2026-12-02 사용자 발견).
+            // 피해를 처리하는 착지 시각에 함께 지운다. 연출 없이 예약한 범위(주기 적중 등)는 비어 있다.
+            RE::ProjectileHandle chunk{};
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -990,6 +993,14 @@ namespace SkyrimPoE::Runtime
                     angleRoll, u01(ProjRng()), Core::kGen1MortarGravityUnitsPerSec2);
                 const RE::NiPoint3 point{ from.x + static_cast<float>(landing.offsetX),
                     from.y + static_cast<float>(landing.offsetY), from.z };
+                {
+                    // 범위를 예약하지 못하면 연출 투사체만 남으므로(지울 시각이 없음) 쏘지도 않는다.
+                    std::scoped_lock lk(g_shotMutex);
+                    if (g_pendingGen1Areas.size() >= kMaxPendingGen1Areas) {
+                        continue;
+                    }
+                }
+                RE::ProjectileHandle chunkHandle{};
                 if (chunkForm) {
                     const auto horizontal = NormalizeVec(RE::NiPoint3{ static_cast<float>(landing.offsetX),
                         static_cast<float>(landing.offsetY), 0.0f });
@@ -999,7 +1010,6 @@ namespace SkyrimPoE::Runtime
                     RE::NiPoint3 origin = from;
                     // 발사 높이를 올리지 않아야 착지 거리 계산(같은 높이)과 맞는다.
                     const RE::Projectile::ProjectileRot angles{ -std::asin(std::clamp(dir.z, -1.0f, 1.0f)), std::atan2(dir.x, dir.y) };
-                    RE::ProjectileHandle handle{};
                     RE::Projectile::LaunchData data(chunkForm, player, origin, angles);
                     data.useOrigin = true;
                     data.autoAim = false;
@@ -1007,13 +1017,13 @@ namespace SkyrimPoE::Runtime
                     if (formSpeed > 1e-3 && landing.launchSpeed > 0.0) {
                         data.power = static_cast<float>(landing.launchSpeed / formSpeed);
                     }
-                    RE::Projectile::Launch(&handle, data);
-                    SuppressTdmTargetLockOverride(handle, player);
+                    RE::Projectile::Launch(&chunkHandle, data);
+                    SuppressTdmTargetLockOverride(chunkHandle, player);
                 }
                 std::scoped_lock lk(g_shotMutex);
                 if (g_pendingGen1Areas.size() < kMaxPendingGen1Areas) {
                     g_pendingGen1Areas.push_back(PendingGen1Area{ cast, static_cast<std::size_t>(sourceIndex), point, landing.flightSec,
-                        CurrentGen1WorldStamp() });
+                        CurrentGen1WorldStamp(), chunkHandle });
                     if (g_testHitTarget != 0) {
                         ++g_testHitResult.gen1IceChunks;
                     }
@@ -2823,6 +2833,11 @@ namespace SkyrimPoE::Runtime
         // 3) 세대 1: 투사체 수명·사거리·주기 적중, 얼음 덩이 착지, 봉인 누적
         TickGen1Shots(deltaSec, gen1Probes);
         for (auto& area : readyAreas) {
+            // 착지한 연출 투사체는 세계가 바뀌었어도 지운다(남아 있으면 바닥에 몇 분 머문다).
+            if (auto chunk = area.chunk.get(); chunk && !chunk->IsDeleted() &&
+                !chunk->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed)) {
+                chunk->Kill();
+            }
             // 얼음 덩이 착지: 예약 뒤 다른 세계로 옮겼으면 버린다(EnqueueGen1Area가 실행 때 한 번 더 본다).
             if (area.sourceIndex < area.cast.gen1.sources.size() && IsSameGen1World(area.world)) {
                 const auto vfxId = VfxForDamageType(DominantDamageTypeOf(area.cast.gen1.sources[area.sourceIndex].hitDamage));

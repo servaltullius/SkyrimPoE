@@ -1240,12 +1240,17 @@ namespace SkyrimPoE::Runtime
                 std::uint64_t burstsBefore = 0;
                 bool stageDecreased = false;
                 std::optional<Clock::time_point> firstArrowHitAt;
+                std::optional<RE::NiPoint3> archerAnchor;  // BUF4 궁수 소환 자리(벗어나면 되돌린다)
+                std::uint32_t archerSnaps = 0;
+                float archerClosest = 0.0f;  // 전투 시작 뒤 플레이어와 가장 가까웠던 거리
+                std::optional<Clock::time_point> lastOutsiderSweepAt;  // 장면 동안 들어온 NPC를 끄는 주기 정리
                 double wardRadius = 0.0;
                 std::optional<Clock::time_point> ailmentsAppliedAt;
                 double recoveryDueSec = 0.0;
                 std::uint64_t recoveriesBefore = 0;
                 AilmentRuntime::PlayerAilmentTimers ailmentsBefore;
             } buffProbe;
+            std::uint32_t playerHealthRestores = 0;  // ProtectSpellsPlayer가 체력을 채운 횟수
         };
         SpellsTestState g_spells;
         constexpr double kEnemyEsWaitSec = 2.0;
@@ -6251,7 +6256,12 @@ namespace SkyrimPoE::Runtime
             return JoinStrings(states, ", ");
         }
 
-        // 장면 밖 액터(1500 안, 살아 있음, 아군·장면 표적 아님)를 시험 동안 비활성으로 둔다. 시험 끝(ReleaseSpellsState, 최종 저장 전)에 Enable.
+        // 장면 밖 정리 반경. 1500이던 것을 2500으로 넓혔다(2026-12-02): 이 로드 오더의 MysticismMagic.esp가 화염 폭풍(NVM3·NVM5)의
+        // 효과 범위를 80피트(약 1700)까지 넓혀, 1500~1700에 있던 성 사람들이 현상금 0인 채로 플레이어와 전투에 들어갔다.
+        // 시전 전 적대 액터 기록(DescribeSpellsOutsiders)과 같은 2500.
+        constexpr float kSpellsOutsiderRadius = 2500.0f;
+
+        // 장면 밖 액터(kSpellsOutsiderRadius 안, 살아 있음, 아군·장면 표적 아님)를 시험 동안 비활성으로 둔다. 시험 끝(ReleaseSpellsState, 최종 저장 전)에 Enable.
         // - 적대: 필수·보호·고유여도 전투를 멈추고 끈다(결정 382). 예전에는 그대로 뒀는데, 드래곤스리치에서 적대가 된
         //   카이우스 사령관이 BUF4 동안 플레이어 곁에 남아 궁수 장면을 망쳤다(2026-12-02). 되살린 뒤에도 적대일 수 있지만
         //   입력 세이브는 쓰지 않으므로 시험이 남기는 출력 세이브에만 남는다.
@@ -6269,7 +6279,7 @@ namespace SkyrimPoE::Runtime
                 const auto actor = handle.get();
                 if (!actor || actor.get() == player || actor->IsDisabled() ||
                     std::ranges::find(scene, actor->GetFormID()) != scene.end() ||
-                    actor->GetPosition().GetDistance(player->GetPosition()) > 1500.0f) {
+                    actor->GetPosition().GetDistance(player->GetPosition()) > kSpellsOutsiderRadius) {
                     continue;
                 }
                 // 시체도 투사체를 막는다(2026-11-30 원본 주문 촉발 반복이 시체에 맞음). 죽은 액터는 적대·고유 여부와 관계없이 비활성.
@@ -7269,6 +7279,7 @@ namespace SkyrimPoE::Runtime
                 NativeProbeLayout::Single, 0.0, SpellsCheck::ShockMetaEnergy, { kVanillaFirebolt } },
         };
         constexpr std::size_t kNativeFirstExtraCase = 13;  // 여기부터 버프 탐침 뒤의 추가 판정(NVM5~NVE3)
+        constexpr RE::FormID kCrimeFactionWhiterunId = 0x0267EA;  // CrimeFactionWhiterun(Skyrim.esm, houseCARL로 확인)
         constexpr std::size_t kNativeFireboltFullCase = 0;  // 보조 없는 동일 주문 직격의 기준
         constexpr std::size_t kNativeChillCase = 7;    // NVA1
         constexpr std::size_t kNativeMetaCase = 8;     // NVM1
@@ -7310,6 +7321,91 @@ namespace SkyrimPoE::Runtime
                 }
             }
             return out;
+        }
+
+        // 범죄 경보 진단(2026-12-02 사용자 요청). 성 사람의 첫 적대가 늘 화염 폭풍을 터뜨리는 NVM3·NVM5 직후에 나타나,
+        // 폭풍이 누구를 맞혀 범죄가 되는지 가르려고 경우마다 화이트런 현상금, 동료(3000 안)의 적대·전투 대상, 장면 표적의 적대를 남긴다.
+        std::string DescribeSpellsCrimeState(RE::PlayerCharacter* player)
+        {
+            if (!player) {
+                return "플레이어 없음";
+            }
+            auto* whiterun = RE::TESForm::LookupByID<RE::TESFaction>(kCrimeFactionWhiterunId);
+            std::vector<std::string> allies;
+            if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                for (const auto& handle : lists->highActorHandles) {
+                    const auto actor = handle.get();
+                    if (!actor || actor->IsDead() || actor->GetPosition().GetDistance(player->GetPosition()) > 3000.0f ||
+                        !SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                        continue;
+                    }
+                    const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
+                    allies.push_back(std::format("{:08X} 적대 {}·전투 {}·대상 {:08X}·비활성 {}", actor->GetFormID(),
+                        actor->IsHostileToActor(player), actor->IsInCombat(), target ? target->GetFormID() : 0u, actor->IsDisabled()));
+                }
+            }
+            std::vector<std::string> targets;
+            for (const auto& handle : g_spells.nativeProbe.targets) {
+                if (const auto t = handle.get()) {
+                    targets.push_back(std::format("{:08X} 적대 {}", t->GetFormID(), t->IsHostileToActor(player)));
+                }
+            }
+            return std::format("범죄 상태: 화이트런 현상금 {}(폭력 {}·비폭력 {}), 동료 [{}], 장면 표적 [{}]",
+                whiterun ? whiterun->GetCrimeGold() : -1, whiterun ? whiterun->GetCrimeGoldViolent() : -1,
+                whiterun ? whiterun->GetCrimeGoldNonViolent() : -1, JoinStrings(allies, ", "), JoinStrings(targets, ", "));
+        }
+
+        // 같은 세션의 보조 없는 화염 화살 직격(경우 0). 아직 없으면 0.
+        double NativeBaselineDirectHit()
+        {
+            const auto& np = g_spells.nativeProbe;
+            if (np.results.size() <= kNativeFireboltFullCase || np.results[kNativeFireboltFullCase].empty()) {
+                return 0.0;
+            }
+            const auto hits = NativeDirectHits(np.results[kNativeFireboltFullCase].front());
+            return hits.empty() ? 0.0 : hits.front();
+        }
+
+        // 원본 주문 엔진 피해가 세션 전체에서 0.7배로 나온 회차가 있었다(2026-12-02, 화염·냉기·화염 폭풍 모두, 16:30 뒤 8번 중 4번).
+        // 효과 크기가 정해지기 전 단계(난이도, 표적 저항, 시전자 파괴 배율) 가운데 무엇이 다른지 가르려고 기준 경우에서 한 줄 남긴다.
+        std::string DescribeEngineDamageContext(RE::PlayerCharacter* player, RE::Actor* target)
+        {
+            if (!player) {
+                return "플레이어 없음";
+            }
+            std::vector<std::string> gmst;
+            if (auto* col = RE::GameSettingCollection::GetSingleton()) {
+                for (const char* key : { "fDiffMultHPByPCVE", "fDiffMultHPByPCE", "fDiffMultHPByPCN", "fDiffMultHPByPCH",
+                         "fDiffMultHPByPCVH", "fDiffMultHPByPCL" }) {
+                    const auto* setting = col->GetSetting(key);
+                    gmst.push_back(setting ? std::format("{} {:.2f}", key + 15, setting->GetFloat()) : std::format("{} 없음", key + 15));
+                }
+            }
+            auto* pav = player->AsActorValueOwner();
+            auto* tav = target ? target->AsActorValueOwner() : nullptr;
+            // 마법 저항을 준 효과를 가리려고 표적의 활성 효과(EditorID·크기·원본 플러그인)를 남긴다. MagicTarget은 AsMagicTarget()으로만.
+            std::vector<std::string> effects;
+            auto* magicTarget = target ? target->AsMagicTarget() : nullptr;
+            if (auto* list = magicTarget ? magicTarget->GetActiveEffectList() : nullptr) {
+                for (auto* ae : *list) {
+                    const auto* mgef = ae ? ae->GetBaseObject() : nullptr;
+                    if (!mgef || effects.size() >= 16) {
+                        continue;
+                    }
+                    const char* edid = mgef->GetFormEditorID();
+                    const auto* file = mgef->GetFile(0);
+                    effects.push_back(std::format("{}({}, AV {}, {:.1f}{})", edid && *edid ? edid : std::format("{:08X}", mgef->GetFormID()),
+                        file ? file->GetFilename() : std::string_view("?"), static_cast<int>(mgef->data.primaryAV), ae->magnitude,
+                        ae->flags.any(RE::ActiveEffect::Flag::kInactive) ? ", 꺼짐" : ""));
+                }
+            }
+            return std::format("엔진 피해 맥락: 난이도 {}, 플레이어가 주는 피해 배율 [{}], 플레이어 파괴 배율 {:.1f}·파괴 위력 {:.1f}·파괴 기술 {:.0f}, "
+                "표적 {:08X} 마법 저항 {:.1f}·화염 저항 {:.1f}·냉기 저항 {:.1f}, 표적 효과 [{}]",
+                player->GetGameStatsData().difficulty, JoinStrings(gmst, ", "),
+                pav->GetActorValue(RE::ActorValue::kDestructionModifier), pav->GetActorValue(RE::ActorValue::kDestructionPowerModifier),
+                pav->GetActorValue(RE::ActorValue::kDestruction), target ? target->GetFormID() : 0u,
+                tav ? tav->GetActorValue(RE::ActorValue::kResistMagic) : -1.0f, tav ? tav->GetActorValue(RE::ActorValue::kResistFire) : -1.0f,
+                tav ? tav->GetActorValue(RE::ActorValue::kResistFrost) : -1.0f, JoinStrings(effects, ", "));
         }
 
         std::string DescribeNativeProbeCase(std::size_t i)
@@ -7401,14 +7497,16 @@ namespace SkyrimPoE::Runtime
                 CheckSpells(SpellsCheck::NativeSealRepeatDamage, ok, std::format("반복 / 첫 시전 [{}](기대 {:.3f}±0.03). {}",
                     JoinStrings(shown, ", "), want, DescribeNativeProbeCase(i)));
             }
-            // NVM1(P4b-3 R2): 메타가 발동한 화염 화살이 표적을 즉시 출처(3)로 맞히고, 직격이 20 × 피해 배율(보조 × CoC −20%)이며,
+            // NVM1(P4b-3 R2): 메타가 발동한 화염 화살이 표적을 즉시 출처(3)로 맞히고, 직격이 기준 직격 × 피해 배율(보조 × CoC −20%)이며,
             // 매지카가 줄고, 발동은 한 번, 발동된 적중이 에너지를 다시 만들지 않는다(관찰 끝 에너지 0).
             {
                 const std::size_t i = kNativeMetaCase;
                 const auto r = first(i, 0);
                 const auto hits = NativeDirectHits(r);
                 const bool instantSource = !r.samples.empty() && r.samples.front().castingSource == 3;
-                const double want = 20.0 * np.metaScale;
+                // 기준 직격은 같은 세션의 보조 없는 화염 화살(경우 0)에서 잰다. 표적이 세션마다 마법 저항 30을 받는 회차가 있어
+                // 고정값 20으로는 0.7배로 틀렸다(2026-12-02, 원인은 표적 쪽 저항, P5 계획 12.2).
+                const double want = NativeBaselineDirectHit() * np.metaScale;
                 const bool damageOk = !hits.empty() && np.metaScale > 0.0 && withinTol(hits.front(), want, want * 0.03);
                 const bool ok = instantSource && damageOk && np.metaTriggers == 1 && np.metaEnergyAfter == 0.0 &&
                     np.metaMagickaDrop > 1.0f;
@@ -7825,11 +7923,12 @@ namespace SkyrimPoE::Runtime
             case SpellsCheck::ElementalAilmentMetaEnergy: {
                 const double scale = view.children.empty() ? 0.0 : view.children.front().damageScale;
                 const double firstHit = hits.empty() ? 0.0 : hits.front();
-                CheckSpells(check, view.triggers == 1 && std::abs(scale - 1.0) <= 0.01 &&
-                        std::abs(firstHit - 20.0) <= 20.0 * 0.03 && source == 3,
+                const double baseHit = NativeBaselineDirectHit();  // NVM1과 같은 이유로 같은 세션의 기준 직격에 견준다
+                CheckSpells(check, view.triggers == 1 && std::abs(scale - 1.0) <= 0.01 && baseHit > 0.0 &&
+                        std::abs(firstHit - baseHit) <= baseHit * 0.03 && source == 3,
                     std::format("첫 동결 에너지 {:.3f}(기대 {:.3f}±1%), 발동 {}회(기대 1), 피해 배율 {:.3f}(기대 1.000±1%), "
-                                "첫 직격 {:.2f}(기대 20.00±3%), 첫 출처 {}(기대 3). {}",
-                        np.freezeEnergyFirst, np.freezeEnergyExpected, view.triggers, scale, firstHit, source,
+                                "첫 직격 {:.2f}(기대 기준 직격 {:.2f}±3%), 첫 출처 {}(기대 3). {}",
+                        np.freezeEnergyFirst, np.freezeEnergyExpected, view.triggers, scale, firstHit, baseHit, source,
                         DescribeNativeProbeCase(np.index)));
                 break;
             }
@@ -8394,6 +8493,10 @@ namespace SkyrimPoE::Runtime
                     out.push_back(a ? CombatHooks::GetMagicProbeForTest(a->GetFormID()) : CombatHooks::MagicProbeResult{});
                 }
                 LogInfo(std::format("Spells 탐침 {}.", DescribeNativeProbeCase(np.index)));
+                if (np.index == kNativeFireboltFullCase) {
+                    LogInfo(DescribeEngineDamageContext(player, np.targets.empty() ? nullptr : np.targets.front().get().get()));
+                }
+                LogInfo(std::format("Spells 탐침 {} 뒤 {}.", kNativeProbeCases[np.index].label, DescribeSpellsCrimeState(player)));
                 if (np.index == kNativeMetaCase && np.metaSlot) {
                     const auto views = MetaRuntime::GetSlotViews();
                     const auto& view = views[*np.metaSlot];
@@ -8446,6 +8549,11 @@ namespace SkyrimPoE::Runtime
         constexpr double kBuffArrowSettleSec = 0.5;
         constexpr float kBuffAttackerAggression = 2.0f;  // 스카이림 공격성 2: 적과 중립 모두 공격  // 화살 피격 뒤 버프 틱 여러 번이 돌 시간
         constexpr float kBuffProbePlayerHealth = 1000.0f;
+        constexpr float kBuffArcherAnchorSlack = 48.0f;  // 궁수가 소환 자리에서 이만큼 벗어나면 되돌린다
+        constexpr RE::FormID kBuffArcherBowId = 0x0302CA;    // DraugrBow(고대 노드 활, Skyrim.esm, houseCARL로 확인)
+        constexpr RE::FormID kBuffArcherArrowId = 0x034182;  // DraugrArrow(고대 노드 화살, Skyrim.esm, houseCARL로 확인)
+        constexpr std::uint32_t kBuffArcherArrowCount = 60;
+        constexpr double kBuffOutsiderSweepSec = 1.0;
 
         // 소환한 공격자를 플레이어와 싸우게 붙잡는다(BUF1·BUF2·BUF4, items IT6). 공격성 2와 StartCombat 한 번으로는
         // 산적·드라우그가 끝까지 플레이어에게 적대가 아닌 회차가 있었다(2026-12-01 4·5·7차, 2026-12-02 spells·items, 원인 미확정).
@@ -8472,10 +8580,31 @@ namespace SkyrimPoE::Runtime
             const double sinceStart = std::chrono::duration<double>(now - *st.combatSince).count();
             if (!hostile && sinceStart >= kAttackerHostileWaitSec) {
                 const auto* base = attacker->GetActorBase();
-                st.respawnNotes.push_back(std::format("{:08X}(기본 {:08X}) {:.1f}초 동안 적대 false·전투 {}·대상 {:08X}·공격성 {:.0f}·재시작 {}회",
+                // 공격성 2를 넣었는데 -1로 읽힌 회차가 있었다(2026-12-02 두 번, 새로 소환한 4마리 모두). 낮추는 수정치나
+                // 진정 같은 효과가 붙었는지 가르려고 기본값·수정치와 걸린 효과(EditorID·원형 번호)를 남긴다.
+                const auto aggression = RE::ActorValue::kAggression;
+                std::vector<std::string> effects;
+                // MagicTarget은 런타임마다 위치가 달라(SE 0x98, AE 0xA0) AsMagicTarget()으로만 접근한다. Actor에서 바로 부르면
+                // 컴파일 때의 위치로 vtable을 읽어 null 함수를 불렀다(2026-12-02 17:42 크래시, SkyrimPoE.dll+1D0D26).
+                auto* magicTarget = attacker->AsMagicTarget();
+                if (auto* list = magicTarget ? magicTarget->GetActiveEffectList() : nullptr) {
+                    for (auto* ae : *list) {
+                        const auto* mgef = ae ? ae->GetBaseObject() : nullptr;
+                        if (mgef && effects.size() < 8) {
+                            const char* edid = mgef->GetFormEditorID();
+                            effects.push_back(std::format("{}(원형 {}{})", edid && *edid ? edid : std::format("{:08X}", mgef->GetFormID()),
+                                static_cast<int>(mgef->GetArchetype()), ae->flags.any(RE::ActiveEffect::Flag::kInactive) ? ", 꺼짐" : ""));
+                        }
+                    }
+                }
+                st.respawnNotes.push_back(std::format("{:08X}(기본 {:08X}) {:.1f}초 동안 적대 false·전투 {}·대상 {:08X}·공격성 {:.0f}"
+                    "(기본 {:.0f}, 영구 {:.0f}, 임시 {:.0f}, 손상 {:.0f})·효과 [{}]·재시작 {}회",
                     attacker->GetFormID(), base ? base->GetFormID() : 0u, sinceStart, attacker->IsInCombat(),
-                    target ? target->GetFormID() : 0u,
-                    attacker->AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression), st.restarts));
+                    target ? target->GetFormID() : 0u, attacker->AsActorValueOwner()->GetActorValue(aggression),
+                    attacker->AsActorValueOwner()->GetBaseActorValue(aggression),
+                    attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, aggression),
+                    attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, aggression),
+                    attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, aggression), JoinStrings(effects, ", "), st.restarts));
                 st.combatSince.reset();
                 st.lastStartCombat.reset();
                 st.restarts = 0;
@@ -8488,6 +8617,24 @@ namespace SkyrimPoE::Runtime
                 ++st.restarts;
             }
             return AttackerEngage::Waiting;
+        }
+
+        // BUF4 궁수 진단: 소환 자리를 지켰는지(되돌린 횟수·가장 가까운 거리)와 손에 든 무기·화살.
+        std::string DescribeBuffArcher(RE::Actor* archer, RE::PlayerCharacter* player, const SpellsTestState::BuffProbe& probe)
+        {
+            if (!archer || !player || !probe.archerAnchor) {
+                return {};
+            }
+            const auto name = [](const RE::TESForm* form) {
+                if (!form) {
+                    return std::string("없음");
+                }
+                const char* edid = form->GetFormEditorID();
+                return edid && *edid ? std::format("{:08X}({})", form->GetFormID(), edid) : std::format("{:08X}", form->GetFormID());
+            };
+            return std::format(" 궁수 지금 거리 {:.0f}·가장 가까움 {:.0f}(소환 {:.0f}), 자리로 되돌림 {}회, 오른손 {}, 화살 {}.",
+                archer->GetPosition().GetDistance(player->GetPosition()), probe.archerClosest, kBuffArcherDistance, probe.archerSnaps,
+                name(archer->GetEquippedObject(false)), name(archer->GetCurrentAmmo()));
         }
 
         std::string DescribeAttackerRespawns(const AttackerEngageState& st)
@@ -8554,6 +8701,38 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        constexpr float kSpellsPlayerHealthFloor = 0.6f;
+
+        // 시험 중 플레이어 보호(2026-12-02 사용자 결정 383). 드래곤스리치에서 범죄 경보로 적대가 된 NPC에게 플레이어가 죽어
+        // 세션이 '예상 밖의 로드'로 끊겼다(다섯 번 중 셋). 체력이 최대의 kSpellsPlayerHealthFloor 아래로 내려가면 체력만 채운다.
+        // 피해 수정치만 되돌리므로 판정이 보는 값(철의 수호 저장, 폭발, BUF 탐침이 되돌리는 원래 피해)은 바뀌지 않고,
+        // 매지카 부족 판정(NVM4)이 있어 매지카는 건드리지 않는다. 채울 때마다 플레이어를 노리는 액터를 남겨 원인을 가린다.
+        void ProtectSpellsPlayer(RE::PlayerCharacter* player)
+        {
+            if (!player || player->IsDead()) {
+                return;
+            }
+            const float current = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+            const float damage = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth);
+            const float max = current - damage;  // 피해 수정치는 음수
+            if (max <= 0.0f || current >= max * kSpellsPlayerHealthFloor) {
+                return;
+            }
+            std::vector<std::string> attackers;
+            if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                for (const auto& handle : lists->highActorHandles) {
+                    const auto actor = handle.get();
+                    if (actor && !actor->IsDead() && actor->GetActorRuntimeData().currentCombatTarget.get().get() == player) {
+                        attackers.push_back(DescribeSpellsActor(actor->GetFormID(), player));
+                    }
+                }
+            }
+            RestorePlayerVitals(player, false, true);
+            ++g_spells.playerHealthRestores;
+            LogInfo(std::format("Spells 플레이어 보호 {}번째: 체력 {:.0f}/{:.0f}(바닥 {:.0f}%) → 채움. 플레이어를 노리는 액터 [{}].",
+                g_spells.playerHealthRestores, current, max, kSpellsPlayerHealthFloor * 100.0f, JoinStrings(attackers, ", ")));
+        }
+
         bool PumpBuffProbes(RE::PlayerCharacter* player, bool ready, bool dialogue, bool extraCase)
         {
             auto& probe = g_spells.buffProbe;
@@ -8598,7 +8777,8 @@ namespace SkyrimPoE::Runtime
                         kSpellsMetaBuffProbeTimeoutSec, player && player->IsDead(), probe.combatStarted, view.active,
                         hits, probe.stagesBefore, view.stages, probe.burstsBefore, view.bursts,
                         hits == 0 ? " 회피·막기를 지난 궁수 화살 피격을 관측하지 못함." : "",
-                        attackerState + DescribeAttackerRespawns(probe.engage)));
+                        attackerState + DescribeBuffArcher(g_spells.targets.empty() ? nullptr : g_spells.targets.front().get().get(),
+                                            player, probe) + DescribeAttackerRespawns(probe.engage)));
                 }
                 return finish(false, std::format("제한 {}초, 플레이어 사망 {}. 켜짐 {}(기대 1), 전투 시작 {}. 저장 {:.2f}(철의 수호 기대 >0), "
                     "방출 {}회(기대 1), 단계 {}(한기의 방어구 준비 기대 ≥1), 폭발 {}회(기대 ≥1), 회복 {}회(긴요한 시기 기대 ≥1), 다음 회복 {:.2f}초.{}",
@@ -8736,11 +8916,29 @@ namespace SkyrimPoE::Runtime
                 // 공격자는 장면마다 새로 소환하고 끝에 지우므로 되돌리지 않는다.
                 attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, kBuffAttackerAggression);
                 if (archer) {
-                    // 드라우그 궁수가 활을 두고 다가와 근접으로 때렸다(2026-12-02 두 번: 거리 112·116, 화살 피격 0).
-                    // 이동 속도 배율 0으로 자리를 지키게 하려 했다(장면마다 새로 소환하고 끝에 지우므로 되돌리지 않음).
-                    // 효과는 확인되지 않았다: 넣은 뒤 네 번 중 세 번은 궁수가 350에서 107~113까지 다가와 있었다(2026-12-02).
-                    // 짐 무게를 바꿔 이동 속도를 다시 계산하게 하는 방법도 두 번 모두 효과가 없어 뺐다. P5 계획 12.2.
-                    attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kSpeedMult, 0.0f);
+                    // 드라우그 궁수가 350에서 약 110까지 다가와 근접으로 때렸다(2026-12-02 여러 번, 화살 피격 0). 진단해 보니
+                    // 오른손에 고대 노드 도끼(DraugrWarAxe)를 들고 화살이 없었다(이 로드 오더에서 궁수 무장이 바뀜, 원인 모드 미확인).
+                    // 활이 아닌 무기를 빼고 고대 노드 활과 화살을 직접 쥐여 준다. 이동 속도 배율 0·짐 무게 갱신·이동 금지 플래그는 효과가 없었고,
+                    // 소환 자리에서 벗어나면 매 틱 되돌리는 것은 동작했다(P5 계획 12.2). 궁수는 끝에 지우므로 되돌리지 않는다.
+                    auto* bow = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kBuffArcherBowId);
+                    auto* arrow = RE::TESForm::LookupByID<RE::TESAmmo>(kBuffArcherArrowId);
+                    auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+                    if (!bow || !arrow || !equipMgr) {
+                        return finish(false, "고대 노드 활(0302CA)·화살(034182)이나 ActorEquipManager를 찾지 못함.");
+                    }
+                    // 활만 주면 전투 AI가 도끼를 다시 들었다(같은 날: 화살은 장착됐지만 오른손은 도끼). 활이 아닌 무기를 모두 뺀다.
+                    const auto counts = attacker->GetInventoryCounts([](RE::TESBoundObject& obj) { return obj.IsWeapon(); });
+                    for (const auto& [obj, count] : counts) {
+                        if (obj != bow && count > 0) {
+                            attacker->RemoveItem(obj, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                        }
+                    }
+                    attacker->AddObjectToContainer(bow, nullptr, 1, nullptr);
+                    attacker->AddObjectToContainer(arrow, nullptr, kBuffArcherArrowCount, nullptr);
+                    equipMgr->EquipObject(attacker.get(), bow, nullptr, 1, nullptr, false, true, false, true);
+                    equipMgr->EquipObject(attacker.get(), arrow, nullptr, kBuffArcherArrowCount, nullptr, false, true, false, true);
+                    probe.archerAnchor = attacker->GetPosition();
+                    probe.archerClosest = attacker->GetPosition().GetDistance(player->GetPosition());
                 }
                 attacker->EnableAI(true);
                 attacker->StartCombat(player);
@@ -8758,10 +8956,24 @@ namespace SkyrimPoE::Runtime
                 QueueTestActorDelete(g_spells.targets.front());
                 g_spells.targets.clear();
                 probe.combatStarted = false;
+                probe.archerAnchor.reset();
                 probe.startedAt = now;
                 return false;
             }
+            // 장면 정리 뒤에 걸어 들어온 NPC(2026-12-02 카이우스가 들어와 궁수의 전투 대상이 됨)도 1초마다 끈다.
+            if (!probe.lastOutsiderSweepAt ||
+                std::chrono::duration<double>(now - *probe.lastOutsiderSweepAt).count() >= kBuffOutsiderSweepSec) {
+                DisableSpellsOutsiders(player);
+                probe.lastOutsiderSweepAt = now;
+            }
             if (archer) {
+                if (probe.archerAnchor) {
+                    probe.archerClosest = std::min(probe.archerClosest, attacker->GetPosition().GetDistance(player->GetPosition()));
+                    if (attacker->GetPosition().GetDistance(*probe.archerAnchor) > kBuffArcherAnchorSlack) {
+                        attacker->SetPosition(*probe.archerAnchor, true);
+                        ++probe.archerSnaps;
+                    }
+                }
                 probe.stageDecreased = probe.stageDecreased || view.stages < probe.previousStages;
                 probe.previousStages = view.stages;
                 probe.lowestAttackerHealth = std::min(probe.lowestAttackerHealth, attackerHealth);
@@ -8779,10 +8991,10 @@ namespace SkyrimPoE::Runtime
                 // 궁수 체력은 동료가 끼어들면 줄 수 있어 판정에 넣지 않고 기록만 한다(폭발 여부는 폭발 횟수로 본다).
                 return finish(hits > 0 && view.bursts == probe.burstsBefore && !probe.stageDecreased,
                     std::format("화살 피격 {}회(기대 ≥1), 폭발 {} → {}회(기대 증가 0), 단계 {} → {}, 중간 감소 {}(기대 0), "
-                        "궁수 체력 {:.2f} → {:.2f}, 최저 {:.2f}, 궁수 거리 {:.0f}(소환 {:.0f}, 참고).",
+                        "궁수 체력 {:.2f} → {:.2f}, 최저 {:.2f}(참고).{}",
                         hits, probe.burstsBefore, view.bursts, probe.stagesBefore, view.stages, probe.stageDecreased,
                         probe.attackerHealthBefore, attackerHealth, probe.lowestAttackerHealth,
-                        attacker->GetPosition().GetDistance(player->GetPosition()), kBuffArcherDistance));
+                        DescribeBuffArcher(attacker.get(), player, probe)));
             }
             if (check == SpellsCheck::ArcticArmourMeleeBurst) {
                 if (view.bursts >= 1) {
@@ -9435,6 +9647,7 @@ namespace SkyrimPoE::Runtime
                 break;
             case Step::Jobs: {
                 closeDialogue();
+                ProtectSpellsPlayer(player);
                 if (!PumpSpellJobs(player, ready, dialogue)) {
                     break;
                 }
