@@ -149,17 +149,6 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static TestHitResult GetHitForTest();
         // 자동 시험 전용(주 갱신 스레드): 스카이림 원본 주문 투사체를 원점·방향·power로 한 발 쏜다(결정 297 배율 전달 확인).
         static bool LaunchNativeSpellForTest(RE::SpellItem* spell, const RE::NiPoint3& origin, const RE::NiPoint3& dir, float power);
-        // 자동 시험 전용(P4b-3 F1): MissileProjectile::AddImpact 훅이 지정 표적을 맞힌 횟수·첫 시각·스레드.
-        // 출처 꼬리표를 AddImpact 안에서 남길 수 있는지(피해 처리보다 먼저 오는지) 보려고 쓴다. 0을 주면 끈다.
-        struct ImpactProbeResult
-        {
-            std::uint32_t count = 0;
-            std::optional<std::chrono::steady_clock::time_point> firstAt;        // 훅에 들어온 때(엔진 처리 전)
-            std::optional<std::chrono::steady_clock::time_point> firstReturnAt;  // 엔진 AddImpact가 끝난 때
-            std::size_t firstThread = 0;  // std::thread::id 해시
-        };
-        static void SetImpactProbeTargetForTest(RE::FormID actorId);
-        [[nodiscard]] static ImpactProbeResult GetImpactProbeForTest();
         static void ResetOnRevert();
     };
 }

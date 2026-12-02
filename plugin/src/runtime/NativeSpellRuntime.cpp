@@ -485,31 +485,11 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
-    namespace
-    {
-        std::atomic<RE::FormID> g_castProbeSpell{ 0 };
-        std::atomic<std::uint32_t> g_castProbeCount{ 0 };
-    }
-
-    void NativeSpellRuntime::SetSpellCastProbeForTest(RE::FormID spellId)
-    {
-        g_castProbeCount.store(0, std::memory_order_relaxed);
-        g_castProbeSpell.store(spellId, std::memory_order_release);
-    }
-
-    std::uint32_t NativeSpellRuntime::GetSpellCastProbeCountForTest()
-    {
-        return g_castProbeCount.load(std::memory_order_acquire);
-    }
-
     void NativeSpellRuntime::OnNativeSpellCast(
         RE::MagicCaster* caster,
         RE::MagicItem* spell,
         bool dualCast)
     {
-        if (spell && spell->GetFormID() == g_castProbeSpell.load(std::memory_order_acquire)) {
-            g_castProbeCount.fetch_add(1, std::memory_order_acq_rel);
-        }
         if (g_inNativeAugmentLaunch || !caster || !spell || !g_queue) {
             return;
         }

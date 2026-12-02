@@ -104,11 +104,8 @@ namespace SkyrimPoE::Runtime
             std::uint32_t hits = 0;
             double rawSum = 0.0;     // 엔진이 넘긴 체력 감소(양수) 합
             double firstRaw = 0.0;
-            std::optional<std::chrono::steady_clock::time_point> firstHitAt;
             RE::FormID lastSpell = 0;
             std::vector<double> rawHits;  // 적중마다의 값(앞 256개)
-            std::vector<RE::FormID> spells;  // 피해를 준 효과의 주문 폼(중복 없이, 앞 8개. P4b-3 F1: 망토·룬은 원래 주문과 다를 수 있음)
-            std::size_t firstHitThread = 0;  // 첫 적중을 처리한 스레드(std::thread::id 해시)
             // P4b-3 런타임 설계용(출처 구분·직격 판정): 호출마다의 활성 효과 값(앞 12개)
             struct EffectSample
             {

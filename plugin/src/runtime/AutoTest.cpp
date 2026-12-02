@@ -81,6 +81,16 @@ namespace SkyrimPoE::Runtime
         using Clock = std::chrono::steady_clock;
         using json = nlohmann::json;
 
+        // 소환한 공격자를 플레이어와 싸우게 붙잡는 상태(PumpAttackerEngage 참고).
+        struct AttackerEngageState
+        {
+            std::optional<Clock::time_point> combatSince;
+            std::optional<Clock::time_point> lastStartCombat;
+            int respawns = 0;
+            std::uint32_t restarts = 0;
+            std::vector<std::string> respawnNotes;
+        };
+
         constexpr auto kMarkerFilename = "SkyrimPoE.autotest";
         constexpr auto kReportFilename = "SkyrimPoE.autotest.log";
         constexpr auto kPrevReportFilename = "SkyrimPoE.autotest.previous.log";
@@ -1042,6 +1052,7 @@ namespace SkyrimPoE::Runtime
             std::optional<float> wardHealthDamageBefore;
             bool wardHealthBoosted = false;
             RE::ActorHandle wardAttacker{};
+            AttackerEngageState wardEngage;
             bool wardCombatStarted = false;
             std::optional<Clock::time_point> wardActiveSince;
             double wardArmourBodyOff = 0.0;
@@ -1209,11 +1220,7 @@ namespace SkyrimPoE::Runtime
                 double metaChildCost = 0.0;
                 double freezeEnergyExpected = 0.0;
                 double freezeEnergyFirst = 0.0;
-                // P4b-3 F1(비투사체 발동 수단) 관찰: 발사 직전 값
-                std::vector<float> hpBefore;  // 표적마다
-                float magickaBefore = 0.0f;
-                std::size_t fireThread = 0;
-                Clock::time_point firedAt{};
+                float magickaBefore = 0.0f;  // 메타 발동 직전 매지카
                 double settleSec = 0.0;  // 앞 경우가 정한, 다음 경우 전 대기 시간
             } nativeProbe;
 
@@ -1225,6 +1232,7 @@ namespace SkyrimPoE::Runtime
                 std::optional<float> healthDamageBefore;
                 std::optional<float> magickaDamageBefore;
                 bool combatStarted = false;
+                AttackerEngageState engage;
                 float attackerHealthBefore = 0.0f;
                 float lowestAttackerHealth = 0.0f;
                 std::uint32_t stagesBefore = 0;
@@ -5717,8 +5725,6 @@ namespace SkyrimPoE::Runtime
             }
             g_spells.regenDelta = 0.0f;
             CombatHooks::SetMagicProbeTargetsForTest({});
-            ProjectileRuntime::SetImpactProbeTargetForTest(0);  // P4b-3 F1 관찰 탐침도 끈다
-            NativeSpellRuntime::SetSpellCastProbeForTest(0);
             auto* player = RE::PlayerCharacter::GetSingleton();
             ReleaseNativeProbeBinding(player);
             ReleaseBuffProbe(player);
@@ -6134,7 +6140,9 @@ namespace SkyrimPoE::Runtime
         }
 
         // 동료·아군을 플레이어 뒤로 옮긴다(장면 사선 밖). 처음 옮길 때 원래 자리를 적어 두고 시험 끝(ReleaseSpellsState)에 되돌린다.
-        void MoveSpellsAlliesBehind(RE::PlayerCharacter* player)
+        // disableInstead: 공격자가 플레이어를 때려야 하는 장면(BUF)은 옮기지 않고 끈다. 동료가 전투에 끼면 공격자가 동료를
+        // 대상으로 잡고 StartCombat(player)로도 돌아오지 않았다(2026-12-02 BUF4: 궁수 전투 대상이 리디아). 끝에 되살린다.
+        void MoveSpellsAlliesBehind(RE::PlayerCharacter* player, bool disableInstead = false)
         {
             auto* lists = RE::ProcessLists::GetSingleton();
             if (!player || !lists) {
@@ -6149,6 +6157,13 @@ namespace SkyrimPoE::Runtime
                 if (!actor || actor.get() == player || actor->IsDead() || actor->IsDisabled() || !actor->Is3DLoaded() ||
                     std::ranges::find(scene, actor->GetFormID()) != scene.end() ||
                     actor->GetPosition().GetDistance(feet) > 2500.0f || !SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                    continue;
+                }
+                if (disableInstead) {
+                    moved.push_back(std::format("{:08X} '{}' 비활성(공격자 장면)", actor->GetFormID(), actor->GetDisplayFullName()));
+                    actor->StopCombat();
+                    g_spells.disabledOutsiders.push_back({ actor->GetFormID(), actor->GetHandle(), actor->GetPosition() });
+                    actor->Disable();
                     continue;
                 }
                 const float back = 220.0f + 80.0f * static_cast<float>(index / 2);
@@ -6237,7 +6252,9 @@ namespace SkyrimPoE::Runtime
         }
 
         // 장면 밖 액터(1500 안, 살아 있음, 아군·장면 표적 아님)를 시험 동안 비활성으로 둔다. 시험 끝(ReleaseSpellsState, 최종 저장 전)에 Enable.
-        // - 적대: 되살리기가 확실한 것만. 필수·보호·고유 액터는 건드리지 않고 로그만 남긴다.
+        // - 적대: 필수·보호·고유여도 전투를 멈추고 끈다(결정 382). 예전에는 그대로 뒀는데, 드래곤스리치에서 적대가 된
+        //   카이우스 사령관이 BUF4 동안 플레이어 곁에 남아 궁수 장면을 망쳤다(2026-12-02). 되살린 뒤에도 적대일 수 있지만
+        //   입력 세이브는 쓰지 않으므로 시험이 남기는 출력 세이브에만 남는다.
         // - 비적대 구경꾼(NPC가 장면 사선을 걸어 다님, 2026-11-30 SPR5·SPR6 실패): 고유·필수여도 비활성으로 둔다.
         //   적대가 아니라 비활성 동안 전투·AI 상태가 꼬일 일이 없고, 입력 세이브는 쓰지 않으며 출력 세이브 전에 되살린다.
         void DisableSpellsOutsiders(RE::PlayerCharacter* player)
@@ -6268,12 +6285,12 @@ namespace SkyrimPoE::Runtime
                 const bool hostile = actor->IsHostileToActor(player);
                 const auto* base = actor->GetActorBase();
                 const bool special = actor->IsEssential() || actor->IsProtected() || (base && base->IsUnique());
-                if (hostile && special) {
-                    done.push_back(std::format("{} 그대로(적대·필수·보호·고유)", DescribeSpellsActor(actor->GetFormID(), player)));
-                    continue;
-                }
+                // 설명은 전투를 멈추기 전에 만든다(멈춘 뒤에는 적대 판정이 false로 바뀐다).
                 done.push_back(std::format("{} 비활성({}{})", DescribeSpellsActor(actor->GetFormID(), player),
                     hostile ? "적대" : "비적대", special ? "·필수·보호·고유" : ""));
+                if (hostile) {
+                    actor->StopCombat();
+                }
                 g_spells.disabledOutsiders.push_back({ actor->GetFormID(), actor->GetHandle(), actor->GetPosition() });
                 actor->Disable();
             }
@@ -7193,17 +7210,12 @@ namespace SkyrimPoE::Runtime
         // NVP: 원본 주문 투사체의 power가 엔진 피해에 곱해지는지(구현이 기대는 엔진 동작).
         // NVR: 원본 주문(화염 화살)을 빈 칸에 연결하고 보조를 꽂아, 갈래·관통한 뒤·촉발 반복 투사체가 받은 엔진 피해 비율을 잰다.
         // CombatHooks 탐침이 모드 보정(보조 피해 배율·치명타·PoE 방어) 전의 엔진 값을 표적마다 모은다.
-        // P4b-3 F1(계획 12.3): 메타 젬이 비투사체 원본 주문을 발동할 수단을 고르려고, 투사체 종류별 대표 주문을
-        //   CastInstant  플레이어 즉시 시전자의 CastSpellImmediate(대상 = 표적)
-        //   CastSelf     플레이어 즉시 시전자의 CastSpellImmediate(대상 = 플레이어, 자기 대상 주문)
-        //   Clone        Projectile::Launch(결정 297 복제 발사, Beam·Lobber에도 되는지)
-        // 로 쏘고, 효과 1.0과 0.5의 엔진 피해, 표적 체력 감소, 매지카 감소, SpellCast 훅 통과 횟수, 피해를 준 효과의 주문 폼,
-        // AddImpact와 피해 처리의 순서·스레드를 관찰 로그(OBSERVE F1)로 남긴다. 점검으로 세지 않는다.
-        // 2026-11-30 두 번 실행 뒤 뺀 것: 불꽃의 룬(AI를 끈 표적이 다가오지 않아 네 방식 모두 터지지 않음, 판정 못 함),
-        // 오른손 즉시 시전(1차는 안 나가고 2차는 맞음, 즉시 시전자와 같은 결과라 정보가 없음).
+        // P4b-3 F1(계획 12.3, 비투사체 원본 주문의 발동 수단 관찰)은 2026-11-30 관찰을 마쳤고, 2026-12-02 정규 실행에서
+        // 뺐다. 화염 폭풍·눈보라 자기 시전이 드래곤스리치의 구경꾼(카이우스·이릴레스)을 적대로 만들어 뒤 탐침이 멈췄다.
+        // 관찰 코드(즉시·자기 시전 경우, SpellCast·AddImpact 탐침)는 커밋 ada9ac1까지의 이력에 있다.
         // MetaFire(P4b-3 R2): 빈 칸에 치명타 시 시전 젬과 그 안의 원본 주문을 시험 세션에서만 직접 넣고(미준비 우회),
         // 큰 치명타 사건 하나로 에너지를 채워 MetaRuntime이 발동하게 한다.
-        enum class NativeProbeMode { Clone, BoundVolley, CastInstant, CastSelf, MetaFire, MetaCritHit, MetaCompare, MetaAilmentHit };
+        enum class NativeProbeMode { Clone, BoundVolley, MetaFire, MetaCritHit, MetaCompare, MetaAilmentHit };
         enum class NativeProbeLayout { Single, Line, Fork, Near };
         struct NativeProbeCase
         {
@@ -7213,7 +7225,6 @@ namespace SkyrimPoE::Runtime
             float scale = 1.0f;
             std::string_view support;
             NativeProbeLayout layout = NativeProbeLayout::Single;
-            bool observeOnly = false;     // F1 관찰(점검 아님)
             double settleAfterSec = 0.0;  // 다음 경우 전에 기다릴 시간(위험 지대가 사라지게)
             std::optional<SpellsCheck> metaCheck;
             std::array<std::uint32_t, 2> metaChildIds{};  // 첫 칸 0이면 localId를 담는다.
@@ -7222,8 +7233,6 @@ namespace SkyrimPoE::Runtime
         constexpr std::uint32_t kVanillaFireball = 0x01C789;  // MAG_Fireball(충돌 폭발)
         constexpr std::uint32_t kVanillaLightningBolt = 0x02DD29;  // 번개 화살(Beam 투사체)
         constexpr std::uint32_t kVanillaFireStorm = 0x07A82B;      // 화염 폭풍(자기 중심 폭발, 투사체 없음)
-        constexpr std::uint32_t kVanillaFlameCloak = 0x03AE9F;     // 불꽃 망토(자기 망토)
-        constexpr std::uint32_t kVanillaBlizzard = 0x07E8E4;       // 눈보라(자기 중심 위험 지대, Cone 투사체)
         constexpr std::uint32_t kVanillaIceSpike = 0x02B96C;       // 얼음 송곳(냉기 Missile 직격 25)
         constexpr std::array kNativeProbeCases{
             NativeProbeCase{ "화염 화살 복제 발사 power 1.0", kVanillaFirebolt, NativeProbeMode::Clone, 1.0f },
@@ -7243,42 +7252,28 @@ namespace SkyrimPoE::Runtime
             NativeProbeCase{ "치명타 시 시전 발동(화염 화살)", kVanillaFirebolt, NativeProbeMode::MetaFire, 1.0f, {},
                 NativeProbeLayout::Single },
             NativeProbeCase{ "실제 치명타의 메타 에너지", kVanillaFirebolt, NativeProbeMode::MetaCritHit, 1.0f, {},
-                NativeProbeLayout::Single, false, 0.0, SpellsCheck::CritBuildsMetaEnergy },
+                NativeProbeLayout::Single, 0.0, SpellsCheck::CritBuildsMetaEnergy },
             NativeProbeCase{ "메타의 화염 폭풍 자기 시전", kVanillaFireStorm, NativeProbeMode::MetaFire, 1.0f, {},
-                NativeProbeLayout::Near, false, 0.0, SpellsCheck::MetaSelfCastFires },
+                NativeProbeLayout::Near, 0.0, SpellsCheck::MetaSelfCastFires },
             NativeProbeCase{ "매지카 부족으로 메타 자식 건너뜀", kVanillaFirebolt, NativeProbeMode::MetaFire, 1.0f, {},
-                NativeProbeLayout::Single, false, 0.0, SpellsCheck::MetaSkipsWithoutMagicka },
+                NativeProbeLayout::Single, 0.0, SpellsCheck::MetaSkipsWithoutMagicka },
             NativeProbeCase{ "동결로 원소 상태 이상 메타 발동", kVanillaFirebolt, NativeProbeMode::MetaFire, 1.0f, {},
-                NativeProbeLayout::Single, false, 0.0, SpellsCheck::ElementalAilmentMetaEnergy },
-            // ---- P4b-3 F1 관찰(인덱스 13부터) ----
-            NativeProbeCase{ "F1 화염 화살 즉시 시전 1.0", kVanillaFirebolt, NativeProbeMode::CastInstant, 1.0f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 화염 화살 즉시 시전 0.5", kVanillaFirebolt, NativeProbeMode::CastInstant, 0.5f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 번개 화살 즉시 시전 1.0", kVanillaLightningBolt, NativeProbeMode::CastInstant, 1.0f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 번개 화살 즉시 시전 0.5", kVanillaLightningBolt, NativeProbeMode::CastInstant, 0.5f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 번개 화살 복제 발사 1.0", kVanillaLightningBolt, NativeProbeMode::Clone, 1.0f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 번개 화살 복제 발사 0.5", kVanillaLightningBolt, NativeProbeMode::Clone, 0.5f, {}, NativeProbeLayout::Single, true },
-            NativeProbeCase{ "F1 화염 폭풍 자기 시전 1.0", kVanillaFireStorm, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true },
-            NativeProbeCase{ "F1 화염 폭풍 자기 시전 0.5", kVanillaFireStorm, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true },
-            NativeProbeCase{ "F1 불꽃 망토 자기 시전 1.0", kVanillaFlameCloak, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true },
-            NativeProbeCase{ "F1 불꽃 망토 자기 시전 0.5", kVanillaFlameCloak, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true },
-            NativeProbeCase{ "F1 눈보라 자기 시전 1.0", kVanillaBlizzard, NativeProbeMode::CastSelf, 1.0f, {}, NativeProbeLayout::Near, true, 20.0 },
-            NativeProbeCase{ "F1 눈보라 자기 시전 0.5", kVanillaBlizzard, NativeProbeMode::CastSelf, 0.5f, {}, NativeProbeLayout::Near, true, 20.0 },
+                NativeProbeLayout::Single, 0.0, SpellsCheck::ElementalAilmentMetaEnergy },
             NativeProbeCase{ "메타의 화염 화살과 화염 폭풍 동시 발동", kVanillaFirebolt, NativeProbeMode::MetaFire, 1.0f, {},
-                NativeProbeLayout::Near, false, 0.0, SpellsCheck::MetaFiresBothChildren, { kVanillaFirebolt, kVanillaFireStorm } },
+                NativeProbeLayout::Near, 0.0, SpellsCheck::MetaFiresBothChildren, { kVanillaFirebolt, kVanillaFireStorm } },
             NativeProbeCase{ "스킬 칸과 메타의 화염 화살 배율", kVanillaFirebolt, NativeProbeMode::MetaCompare, 1.0f,
-                "sup.ControlledDestruction", NativeProbeLayout::Single, false, 0.0, SpellsCheck::SkillAndMetaMultipliersStaySeparate },
+                "sup.ControlledDestruction", NativeProbeLayout::Single, 0.0, SpellsCheck::SkillAndMetaMultipliersStaySeparate },
             NativeProbeCase{ "화염 화살 직격의 점화 메타 에너지", kVanillaFirebolt, NativeProbeMode::MetaAilmentHit, 1.0f, {},
-                NativeProbeLayout::Single, false, 0.0, SpellsCheck::IgniteMetaEnergy },
+                NativeProbeLayout::Single, 0.0, SpellsCheck::IgniteMetaEnergy },
             NativeProbeCase{ "번개 화살 직격의 감전 메타 에너지", kVanillaLightningBolt, NativeProbeMode::MetaAilmentHit, 1.0f, {},
-                NativeProbeLayout::Single, false, 0.0, SpellsCheck::ShockMetaEnergy, { kVanillaFirebolt } },
+                NativeProbeLayout::Single, 0.0, SpellsCheck::ShockMetaEnergy, { kVanillaFirebolt } },
         };
-        constexpr std::size_t kNativeJudgedCases = 13;  // 기존 판정 뒤에 F1 관찰
-        constexpr std::size_t kNativeFirstExtraCase = 25;  // F1 관찰 뒤에 추가 판정
+        constexpr std::size_t kNativeFirstExtraCase = 13;  // 여기부터 버프 탐침 뒤의 추가 판정(NVM5~NVE3)
         constexpr std::size_t kNativeFireboltFullCase = 0;  // 보조 없는 동일 주문 직격의 기준
         constexpr std::size_t kNativeChillCase = 7;    // NVA1
         constexpr std::size_t kNativeMetaCase = 8;     // NVM1
-        static_assert(!kNativeProbeCases[kNativeJudgedCases - 1].observeOnly && kNativeProbeCases[kNativeJudgedCases].observeOnly &&
-                      kNativeProbeCases[kNativeFirstExtraCase - 1].observeOnly && !kNativeProbeCases[kNativeFirstExtraCase].observeOnly);
+        static_assert(kNativeProbeCases[kNativeFirstExtraCase - 1].metaCheck == SpellsCheck::ElementalAilmentMetaEnergy &&
+                      kNativeProbeCases[kNativeFirstExtraCase].metaCheck == SpellsCheck::MetaFiresBothChildren);
         enum NativeProbePhase : int {
             kProbeClear = 0, kProbeSocket, kProbeSpawn, kProbeLoad, kProbeSeals, kProbeFire, kProbeFreezeEnergy, kProbeObserve
         };
@@ -7843,48 +7838,6 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        // P4b-3 F1 관찰 한 줄(점검 아님). 발사 직전 값(np.hpBefore 등)과 지금 값을 비교한다.
-        std::string DescribeF1Observation(RE::PlayerCharacter* player, const std::vector<CombatHooks::MagicProbeResult>& results)
-        {
-            const auto& np = g_spells.nativeProbe;
-            const auto& c = kNativeProbeCases[np.index];
-            const auto ms = [&](const std::optional<std::chrono::steady_clock::time_point>& at) {
-                return at ? std::format("{:.0f}ms", std::chrono::duration<double, std::milli>(*at - np.firedAt).count())
-                          : std::string("없음");
-            };
-            std::vector<std::string> per;
-            for (std::size_t k = 0; k < np.targets.size() && k < results.size(); ++k) {
-                const auto a = np.targets[k].get();
-                const float hpNow = a ? a->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
-                const float hpLost = k < np.hpBefore.size() ? np.hpBefore[k] - hpNow : 0.0f;
-                std::vector<std::string> forms;
-                for (const auto id : results[k].spells) {
-                    const auto* form = RE::TESForm::LookupByID(id);
-                    const char* edid = form ? form->GetFormEditorID() : nullptr;
-                    forms.push_back(edid && *edid ? std::format("{:08X}({})", id, edid) : std::format("{:08X}", id));
-                }
-                per.push_back(std::format("#{} 엔진 피해 합 {:.3f}·{}회·체력 감소 {:.2f}·효과 주문 [{}]·첫 피해 {}·피해 스레드 {}",
-                    k + 1, results[k].rawSum, results[k].hits, hpLost, JoinStrings(forms, ", "), ms(results[k].firstHitAt),
-                    results[k].hits == 0 ? "없음" : (results[k].firstHitThread == np.fireThread ? "주 갱신" : "다른 스레드")));
-                // P4b-3 런타임 설계용: 호출마다 시전 출처(0 왼손, 1 오른손, 2 기타, 3 즉시)·경과/지속·효과 고유 ID·지속 피해 판정
-                std::vector<std::string> samples;
-                for (const auto& s : results[k].samples) {
-                    samples.push_back(std::format("src{} t{:.3f}/{:.2f} uid{} {} mgef{:08X} {:.3f}", s.castingSource,
-                        s.elapsedSeconds, s.duration, s.uniqueId, s.dot ? "dot" : "hit", s.effectId, s.raw));
-                }
-                if (!samples.empty()) {
-                    per.push_back(std::format("#{} 호출 [{}]", k + 1, JoinStrings(samples, "; ")));
-                }
-            }
-            const auto impact = ProjectileRuntime::GetImpactProbeForTest();
-            const float magickaNow = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
-            return std::format("OBSERVE F1 {}: 효과 {:.2f}, 주문 {:06X}, 매지카 {:.1f} -> {:.1f}(감소 {:.1f}), SpellCast 훅 {}회, "
-                               "AddImpact {}회(진입 {}, 끝 {}, 스레드 {}), 표적 {}",
-                c.label, c.scale, c.localId, np.magickaBefore, magickaNow, np.magickaBefore - magickaNow,
-                NativeSpellRuntime::GetSpellCastProbeCountForTest(), impact.count, ms(impact.firstAt), ms(impact.firstReturnAt),
-                impact.count == 0 ? "없음" : (impact.firstThread == np.fireThread ? "주 갱신" : "다른 스레드"), JoinStrings(per, " / "));
-        }
-
         // true를 돌려주면 탐침이 모두 끝난 것이다.
         bool PumpNativeProbes(RE::PlayerCharacter* player, bool ready, bool dialogue, bool extraCases)
         {
@@ -7924,19 +7877,16 @@ namespace SkyrimPoE::Runtime
             const auto finishCase = [&](std::string note) {
                 CombatHooks::SetMagicProbeTargetsForTest({});
                 ProjectileRuntime::SetHitTargetForTest(0);
-                ProjectileRuntime::SetImpactProbeTargetForTest(0);
-                NativeSpellRuntime::SetSpellCastProbeForTest(0);
                 const auto& c = kNativeProbeCases[np.index];
-                if (player && SpellsProbeInOriginalWorld() &&
-                    (c.mode == NativeProbeMode::CastSelf || c.metaCheck == SpellsCheck::MetaSelfCastFires)) {
-                    // 망토·위험 지대 같은 자기 효과를 풀어 다음 경우의 표적에 닿지 않게 한다.
+                if (player && SpellsProbeInOriginalWorld() && c.metaCheck == SpellsCheck::MetaSelfCastFires) {
+                    // 화염 폭풍의 자기 효과를 풀어 다음 경우의 표적에 닿지 않게 한다.
                     auto* dataHandler = RE::TESDataHandler::GetSingleton();
                     auto* selfSpell = dataHandler ? dataHandler->LookupForm<RE::SpellItem>(c.localId, "Skyrim.esm") : nullptr;
                     if (auto* magicTarget = player->AsMagicTarget(); selfSpell && magicTarget) {
                         auto self = player->GetHandle();
                         magicTarget->DispelEffect(selfSpell, self);
                     }
-                    if (c.metaCheck == SpellsCheck::MetaSelfCastFires && std::erase(np.addedSpells, selfSpell) > 0) {
+                    if (std::erase(np.addedSpells, selfSpell) > 0) {
                         player->RemoveSpell(selfSpell);
                     }
                 }
@@ -8278,18 +8228,6 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                 }
-                if (c.observeOnly) {
-                    np.hpBefore.clear();
-                    for (const auto& handle : np.targets) {
-                        const auto a = handle.get();
-                        np.hpBefore.push_back(a ? a->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) : 0.0f);
-                    }
-                    np.magickaBefore = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
-                    np.fireThread = std::hash<std::thread::id>{}(std::this_thread::get_id());
-                    np.firedAt = Clock::now();
-                    NativeSpellRuntime::SetSpellCastProbeForTest(spell->GetFormID());
-                    ProjectileRuntime::SetImpactProbeTargetForTest(t->GetFormID());
-                }
                 if (c.mode == NativeProbeMode::MetaFire || UsesBoundMetaProbe(c)) {
                     // MetaRuntime이 칸을 계획할 때까지 기다린다(0.25초 주기).
                     const auto views = MetaRuntime::GetSlotViews();
@@ -8371,16 +8309,7 @@ namespace SkyrimPoE::Runtime
                         return false;
                     }
                 }
-                if (c.mode == NativeProbeMode::CastInstant || c.mode == NativeProbeMode::CastSelf) {
-                    auto* castWith = player->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
-                    if (!castWith) {
-                        finishCase("시전자가 없음");
-                        return false;
-                    }
-                    RE::TESObjectREFR* castTarget = c.mode == NativeProbeMode::CastSelf ? static_cast<RE::TESObjectREFR*>(player)
-                                                                                       : static_cast<RE::TESObjectREFR*>(t.get());
-                    castWith->CastSpellImmediate(spell, false, castTarget, c.scale, false, 0.0f, player);
-                } else if (c.mode == NativeProbeMode::Clone) {
+                if (c.mode == NativeProbeMode::Clone) {
                     if (!ProjectileRuntime::LaunchNativeSpellForTest(spell, origin, dir, c.scale)) {
                         finishCase("발사 실패");
                         return false;
@@ -8493,9 +8422,6 @@ namespace SkyrimPoE::Runtime
                 } else if (c.metaCheck) {
                     JudgeNativeMetaProbe(player, c, out);
                 }
-                if (kNativeProbeCases[np.index].observeOnly) {
-                    LogInfo(DescribeF1Observation(player, out));
-                }
                 finishCase({});
                 return false;
             }
@@ -8520,6 +8446,61 @@ namespace SkyrimPoE::Runtime
         constexpr double kBuffArrowSettleSec = 0.5;
         constexpr float kBuffAttackerAggression = 2.0f;  // 스카이림 공격성 2: 적과 중립 모두 공격  // 화살 피격 뒤 버프 틱 여러 번이 돌 시간
         constexpr float kBuffProbePlayerHealth = 1000.0f;
+
+        // 소환한 공격자를 플레이어와 싸우게 붙잡는다(BUF1·BUF2·BUF4, items IT6). 공격성 2와 StartCombat 한 번으로는
+        // 산적·드라우그가 끝까지 플레이어에게 적대가 아닌 회차가 있었다(2026-12-01 4·5·7차, 2026-12-02 spells·items, 원인 미확정).
+        // 처치 루프(A5)처럼 싸우지 않으면 1초마다 StartCombat을 다시 부르고, 전투 시작 3초 뒤에도 적대가 아니면 새로 소환한다.
+        constexpr double kAttackerRestartCombatSec = 1.0;
+        constexpr double kAttackerHostileWaitSec = 3.0;
+        constexpr int kAttackerMaxRespawns = 3;
+
+        enum class AttackerEngage { Fighting, Waiting, Respawn };
+
+        // 전투 시작(공격성·AI·StartCombat)을 한 뒤 매 틱 부른다. Respawn이면 호출자가 공격자를 지우고 새로 소환한다.
+        AttackerEngage PumpAttackerEngage(RE::Actor* attacker, RE::PlayerCharacter* player, AttackerEngageState& st,
+            Clock::time_point now)
+        {
+            if (!st.combatSince) {
+                st.combatSince = now;
+                st.lastStartCombat = now;
+            }
+            const auto target = attacker->GetActorRuntimeData().currentCombatTarget.get();
+            const bool hostile = attacker->IsHostileToActor(player);
+            if (hostile && attacker->IsInCombat() && target.get() == player) {
+                return AttackerEngage::Fighting;
+            }
+            const double sinceStart = std::chrono::duration<double>(now - *st.combatSince).count();
+            if (!hostile && sinceStart >= kAttackerHostileWaitSec) {
+                const auto* base = attacker->GetActorBase();
+                st.respawnNotes.push_back(std::format("{:08X}(기본 {:08X}) {:.1f}초 동안 적대 false·전투 {}·대상 {:08X}·공격성 {:.0f}·재시작 {}회",
+                    attacker->GetFormID(), base ? base->GetFormID() : 0u, sinceStart, attacker->IsInCombat(),
+                    target ? target->GetFormID() : 0u,
+                    attacker->AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression), st.restarts));
+                st.combatSince.reset();
+                st.lastStartCombat.reset();
+                st.restarts = 0;
+                ++st.respawns;
+                return AttackerEngage::Respawn;
+            }
+            if (std::chrono::duration<double>(now - *st.lastStartCombat).count() >= kAttackerRestartCombatSec) {
+                attacker->StartCombat(player);
+                st.lastStartCombat = now;
+                ++st.restarts;
+            }
+            return AttackerEngage::Waiting;
+        }
+
+        std::string DescribeAttackerRespawns(const AttackerEngageState& st)
+        {
+            if (st.respawnNotes.empty()) {
+                return " 공격자 다시 소환 0회.";
+            }
+            std::string out = std::format(" 공격자 다시 소환 {}회(적대가 아니어서): ", st.respawnNotes.size());
+            for (std::size_t i = 0; i < st.respawnNotes.size(); ++i) {
+                out += (i == 0 ? "" : " / ") + st.respawnNotes[i];
+            }
+            return out + ".";
+        }
 
         std::string DescribeTimeOfNeedTicks(std::optional<std::uint8_t> slot)
         {
@@ -8616,12 +8597,14 @@ namespace SkyrimPoE::Runtime
                         "화살 피격 {}회(기대 ≥1), 단계 {} → {}(기대 감소 없음), 폭발 {} → {}회(기대 증가 0).{}{}",
                         kSpellsMetaBuffProbeTimeoutSec, player && player->IsDead(), probe.combatStarted, view.active,
                         hits, probe.stagesBefore, view.stages, probe.burstsBefore, view.bursts,
-                        hits == 0 ? " 회피·막기를 지난 궁수 화살 피격을 관측하지 못함." : "", attackerState));
+                        hits == 0 ? " 회피·막기를 지난 궁수 화살 피격을 관측하지 못함." : "",
+                        attackerState + DescribeAttackerRespawns(probe.engage)));
                 }
                 return finish(false, std::format("제한 {}초, 플레이어 사망 {}. 켜짐 {}(기대 1), 전투 시작 {}. 저장 {:.2f}(철의 수호 기대 >0), "
                     "방출 {}회(기대 1), 단계 {}(한기의 방어구 준비 기대 ≥1), 폭발 {}회(기대 ≥1), 회복 {}회(긴요한 시기 기대 ≥1), 다음 회복 {:.2f}초.{}",
                     kSpellsMetaBuffProbeTimeoutSec, player && player->IsDead(), view.active, probe.combatStarted, view.storedDamagePoe,
-                    view.releases, view.stages, view.bursts, view.recoveries, view.nextRecoverySec, attackerState));
+                    view.releases, view.stages, view.bursts, view.recoveries, view.nextRecoverySec,
+                    attackerState + DescribeAttackerRespawns(probe.engage)));
             }
             if (!ready || dialogue) {
                 return false;
@@ -8716,7 +8699,7 @@ namespace SkyrimPoE::Runtime
                     g_spells.baseYaw = PickSpellsDirection(player, archerScene);
                     player->SetAngle({ 0.0f, 0.0f, g_spells.baseYaw });
                 }
-                MoveSpellsAlliesBehind(player);
+                MoveSpellsAlliesBehind(player, true);
                 const auto handle = SpawnNpcInFrontOfPlayer(player, archer ? kBuffArcherNpcId : kGemsTargetNpcId,
                     archer ? kBuffArcherDistance : 100.0f, 0.0f, 2500.0f, false);
                 const auto attacker = handle.get();
@@ -8752,9 +8735,30 @@ namespace SkyrimPoE::Runtime
                 // 산적 레코드를 덮는 모드 때문으로 추정). 공격성 2(중립도 공격)로 올려 전투가 풀리지 않게 한다.
                 // 공격자는 장면마다 새로 소환하고 끝에 지우므로 되돌리지 않는다.
                 attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, kBuffAttackerAggression);
+                if (archer) {
+                    // 드라우그 궁수가 활을 두고 다가와 근접으로 때렸다(2026-12-02 두 번: 거리 112·116, 화살 피격 0).
+                    // 이동 속도 배율 0으로 자리를 지키게 하려 했다(장면마다 새로 소환하고 끝에 지우므로 되돌리지 않음).
+                    // 효과는 확인되지 않았다: 넣은 뒤 네 번 중 세 번은 궁수가 350에서 107~113까지 다가와 있었다(2026-12-02).
+                    // 짐 무게를 바꿔 이동 속도를 다시 계산하게 하는 방법도 두 번 모두 효과가 없어 뺐다. P5 계획 12.2.
+                    attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kSpeedMult, 0.0f);
+                }
                 attacker->EnableAI(true);
                 attacker->StartCombat(player);
                 probe.combatStarted = true;
+                return false;
+            }
+            if (PumpAttackerEngage(attacker.get(), player, probe.engage, now) == AttackerEngage::Respawn) {
+                LogInfo(std::format("Spells {}: {}", kSpellsChecks[static_cast<std::size_t>(check)],
+                    DescribeAttackerRespawns(probe.engage)));
+                if (probe.engage.respawns > kAttackerMaxRespawns) {
+                    return finish(false, std::format("공격자를 {}번 새로 소환해도 플레이어에게 적대가 되지 않음.{}",
+                        kAttackerMaxRespawns, DescribeAttackerRespawns(probe.engage)));
+                }
+                // 새 공격자에게 시간 제한 전체를 준다(지운 공격자는 공용 지연 삭제 대기열로).
+                QueueTestActorDelete(g_spells.targets.front());
+                g_spells.targets.clear();
+                probe.combatStarted = false;
+                probe.startedAt = now;
                 return false;
             }
             if (archer) {
@@ -8775,9 +8779,10 @@ namespace SkyrimPoE::Runtime
                 // 궁수 체력은 동료가 끼어들면 줄 수 있어 판정에 넣지 않고 기록만 한다(폭발 여부는 폭발 횟수로 본다).
                 return finish(hits > 0 && view.bursts == probe.burstsBefore && !probe.stageDecreased,
                     std::format("화살 피격 {}회(기대 ≥1), 폭발 {} → {}회(기대 증가 0), 단계 {} → {}, 중간 감소 {}(기대 0), "
-                        "궁수 체력 {:.2f} → {:.2f}, 최저 {:.2f}(참고).",
+                        "궁수 체력 {:.2f} → {:.2f}, 최저 {:.2f}, 궁수 거리 {:.0f}(소환 {:.0f}, 참고).",
                         hits, probe.burstsBefore, view.bursts, probe.stagesBefore, view.stages, probe.stageDecreased,
-                        probe.attackerHealthBefore, attackerHealth, probe.lowestAttackerHealth));
+                        probe.attackerHealthBefore, attackerHealth, probe.lowestAttackerHealth,
+                        attacker->GetPosition().GetDistance(player->GetPosition()), kBuffArcherDistance));
             }
             if (check == SpellsCheck::ArcticArmourMeleeBurst) {
                 if (view.bursts >= 1) {
@@ -11732,7 +11737,9 @@ namespace SkyrimPoE::Runtime
             g_items.tempGearAdded.clear();
         }
 
-        // 철의 수호 장면 밖 액터(1500 안, 아군·공격자 아님)를 장면 동안 비활성으로 두고 끝에 되살린다(BUF1의 DisableSpellsOutsiders 규칙).
+        // 철의 수호 장면 밖 액터(1500 안, 공격자 아님)를 장면 동안 비활성으로 두고 끝에 되살린다(BUF1의 DisableSpellsOutsiders 규칙).
+        // 아군(동료)도 끈다: 동료가 전투에 끼면 공격자가 동료를 대상으로 잡고 StartCombat(player)로도 돌아오지 않았다
+        // (2026-12-02 IT6 실패 한 번·BUF4, 4.6 아님). 적대인 필수·보호·고유 액터도 끈다(결정 382). ReleaseItemsWard가 저장 전에 되살린다.
         void DisableItemsOutsiders(RE::PlayerCharacter* player, RE::FormID keepId)
         {
             auto* lists = RE::ProcessLists::GetSingleton();
@@ -11746,18 +11753,15 @@ namespace SkyrimPoE::Runtime
                     actor->GetPosition().GetDistance(player->GetPosition()) > 1500.0f) {
                     continue;
                 }
-                if (!actor->IsDead() && SkillExecution::IsAllyOfPlayer(player, actor.get())) {
-                    continue;
-                }
+                const bool ally = !actor->IsDead() && SkillExecution::IsAllyOfPlayer(player, actor.get());
                 const bool hostile = !actor->IsDead() && actor->IsHostileToActor(player);
                 const auto* base = actor->GetActorBase();
                 const bool special = actor->IsEssential() || actor->IsProtected() || (base && base->IsUnique());
-                if (hostile && special) {
-                    done.push_back(std::format("{:08X} 그대로(적대·필수·보호·고유)", actor->GetFormID()));
-                    continue;
+                if (ally || hostile) {
+                    actor->StopCombat();
                 }
-                done.push_back(std::format("{:08X} 비활성({})", actor->GetFormID(),
-                    actor->IsDead() ? "시체" : hostile ? "적대" : "비적대"));
+                done.push_back(std::format("{:08X} 비활성({}{})", actor->GetFormID(),
+                    actor->IsDead() ? "시체" : ally ? "아군" : hostile ? "적대" : "비적대", special ? "·필수·보호·고유" : ""));
                 g_items.disabledOutsiders.emplace_back(actor->GetHandle(), actor->GetFormID());
                 actor->Disable();
             }
@@ -11801,6 +11805,7 @@ namespace SkyrimPoE::Runtime
             const auto healthDamage = std::exchange(g_items.wardHealthDamageBefore, std::nullopt);
             const bool healthBoosted = std::exchange(g_items.wardHealthBoosted, false);
             g_items.wardActiveSince.reset();
+            g_items.wardEngage = {};
             g_items.wardHealthDamageAtCombat.reset();
             g_items.wardTargetLatched = false;
             if (!owner) {
@@ -13077,6 +13082,21 @@ namespace SkyrimPoE::Runtime
                         player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth);
                     break;
                 }
+                if (PumpAttackerEngage(attacker.get(), player, g_items.wardEngage, now) == AttackerEngage::Respawn) {
+                    LogInfo(std::format("Items IT6:{}", DescribeAttackerRespawns(g_items.wardEngage)));
+                    if (g_items.wardEngage.respawns > kAttackerMaxRespawns) {
+                        FinishItemsWard(player, false, std::format("{}. 공격자를 {}번 새로 소환해도 플레이어에게 적대가 되지 않음.{}",
+                            g_items.wardSetupDetail, kAttackerMaxRespawns, DescribeAttackerRespawns(g_items.wardEngage)));
+                        break;
+                    }
+                    // 지운 공격자는 공용 지연 삭제 대기열로 보내고, 다음 틱에 새 공격자를 소환해 전투를 다시 시작한다.
+                    attacker->StopCombat();
+                    QueueTestActorDelete(std::exchange(g_items.wardAttacker, {}));
+                    g_items.wardCombatStarted = false;
+                    g_items.wardTargetLatched = false;
+                    g_items.wardActiveSince.reset();
+                    break;
+                }
                 const auto combatTarget = attacker->GetActorRuntimeData().currentCombatTarget.get();
                 // 동료가 끼어들면 전투 대상이 바뀔 수 있어, 저장이 보인 틱이 아니라 전투 시작 뒤 매 틱에 플레이어 대상 여부를 기록해 둔다.
                 if (!attacker->IsDead() && attacker->IsInCombat() && combatTarget.get() == player) {
@@ -13089,7 +13109,8 @@ namespace SkyrimPoE::Runtime
                     attacker->GetFormID(), attacker->GetPosition().GetDistance(player->GetPosition()), !attacker->IsDead(),
                     attacker->IsInCombat(), combatTarget.get() == player, g_items.wardTargetLatched,
                     attacker->IsHostileToActor(player),
-                    outsidersStillDisabled(), g_items.wardHealthDamageAtCombat.value_or(0.0f), healthDamageNow);
+                    outsidersStillDisabled(), g_items.wardHealthDamageAtCombat.value_or(0.0f), healthDamageNow) +
+                    DescribeAttackerRespawns(g_items.wardEngage);
                 if (view.storedDamagePoe > 0.0) {
                     // BuffRuntime은 저장을 일으킨 피격의 공격자를 구분하지 않는다. CombatHooks는 막히지 않은 물리 피격 일반(근접·화살 등)의
                     // 경감량을 근접 분기보다 먼저 보고한다. 그래서 구경꾼을 비활성으로 둔 채 소환한 공격자만 플레이어와 전투 중이고,
