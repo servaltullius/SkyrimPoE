@@ -34,6 +34,11 @@ namespace SkyrimPoE::Runtime
         g_dirty.store(true, std::memory_order_release);
     }
 
+    const Core::Gen1ItemPack* EquipmentSync::Gen1Items() noexcept
+    {
+        return g_gen1Items;
+    }
+
     std::optional<Core::EquipSlot> EquipmentSync::ClassifyArmorEquipSlot(const RE::TESObjectARMO* armor) noexcept
     {
         if (!armor) {

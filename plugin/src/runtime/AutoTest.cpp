@@ -34,6 +34,7 @@
 #include "core/ContentCheck.h"
 #include "core/GemTransaction.h"
 #include "core/Gen1DropForms.h"
+#include "core/Gen1ItemStats.h"
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
@@ -13263,6 +13264,13 @@ namespace SkyrimPoE::Runtime
                     !sameRatio(weaponProbe.phys.max, nakedProbe.phys.max);
                 const bool runtimeEngineOk = naked->snap && worn->snap && !naked->gear[mainIdx].occupied &&
                     !naked->snap->gearSlotActive[mainIdx] && worn->snap->gearSlotActive[mainIdx] == weaponMeets;
+                // 결정 384: 스탯 엔진에 넘기는 주무기 태그는 스카이림 폼 종류가 아니라 추적 무기의 PoE 베이스를 따라야 한다.
+                // 같은 팩으로 기대값을 계산하고, 무기가 실린 스카이림 폼 종류를 함께 남겨 검·도끼 폼에서도 철퇴인지 보이게 한다.
+                const auto* gen1Pack = EquipmentSync::Gen1Items();
+                const auto expectedTag = gen1Pack ? Core::Gen1MeleeWeaponTag(*gen1Pack, weapon.record.baseId) : std::nullopt;
+                const auto* weaponForm = RE::TESForm::LookupByID<RE::TESObjectWEAP>(weapon.baseFormId);
+                const std::string formTag = weaponForm ? EquipmentSync::ClassifyWeaponTag(weaponForm) : std::string("없음");
+                const bool tagOk = expectedTag && worn->equipment.mainWeaponTag == *expectedTag;
                 std::vector<std::string> attackRows;
                 for (std::size_t i = 0; worn->snap && naked->snap && i < Core::kSkillSlotCount; ++i) {
                     const auto& ws = worn->snap->slotStats[i];
@@ -13276,13 +13284,15 @@ namespace SkyrimPoE::Runtime
                         ws.baseHitDamage.byType[phys].min, ws.baseHitDamage.byType[phys].max));
                 }
                 CheckItems(ItemsCheck::ObserveMeleeWeaponStats,
-                    weaponStatsOk && weaponProbe.ok && linear && differsFromNaked && runtimeEngineOk, std::format(
-                        "장비 동기화 추적 무기 물리 {:.1f}~{:.1f}, 초당 {:.2f}회, 치명 {:.1f}%, 무기 태그 '{}'. 스탯 엔진 탐침(준비 관문 끔): "
+                    weaponStatsOk && tagOk && weaponProbe.ok && linear && differsFromNaked && runtimeEngineOk, std::format(
+                        "장비 동기화 추적 무기 물리 {:.1f}~{:.1f}, 초당 {:.2f}회, 치명 {:.1f}%, 무기 태그 '{}'(기대 '{}': PoE 베이스 {}, "
+                        "스카이림 폼 {:08X} 종류 '{}'). 스탯 엔진 탐침(준비 관문 끔): "
                         "맨손 [{}] → 무기 [{}](맨손과 다름 {}), 무기 물리 2배 입력 [{}](정확히 2배 {}). 런타임 엔진 주무기 칸 활성 "
                         "맨손 {}(기대 false) → 착용 {}(기대 요구치 충족 {}). 런타임 공격 젬 칸: {}. P4b-4 전이라 세대 1 근접 공격 젬이 "
                         "ready가 아니어서 실제 근접 스킬 타격 교체는 이 시험에서 돌리지 않는다(결정 275 관찰).",
                         wg.baseWeaponPhysMin, wg.baseWeaponPhysMax, wg.baseWeaponAttackRate, wg.baseWeaponCritChancePct,
-                        worn->equipment.mainWeaponTag, nakedProbe.detail, weaponProbe.detail, differsFromNaked,
+                        worn->equipment.mainWeaponTag, expectedTag.value_or("없음"), weapon.record.baseId, weapon.baseFormId, formTag,
+                        nakedProbe.detail, weaponProbe.detail, differsFromNaked,
                         doubledProbe.detail, linear, naked->snap && naked->snap->gearSlotActive[mainIdx],
                         worn->snap && worn->snap->gearSlotActive[mainIdx], weaponMeets,
                         attackRows.empty() ? std::string("없음") : JoinStrings(attackRows, ", ")));

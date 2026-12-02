@@ -1025,3 +1025,38 @@ POE_TEST("PassiveStatParser: every ailment-chance line in real tree.json is pars
     POE_CHECK_NEAR(poison.spellPoisonChancePct, 15.0, 1e-9);
     POE_CHECK_NEAR(poison.poisonChancePct, 20.0, 1e-9);
 }
+
+POE_TEST("Mace weapon passives apply to the OneHandMace and TwoHandMace main-hand tags (decision 384)")
+{
+    constexpr auto mace = static_cast<std::size_t>(PassiveWeapon::Mace);
+    constexpr auto oneHand = static_cast<std::size_t>(PassiveWeapon::OneHand);
+    constexpr auto twoHand = static_cast<std::size_t>(PassiveWeapon::TwoHand);
+
+    // 같은 20%를 "한손 무기" 묶음에 넣은 값이 기준이다. 철퇴 패시브가 철퇴 태그에 붙으면 두 결과가 같아야 한다.
+    auto reference = CombatInput();
+    reference.mainWeaponTag = "OneHandSword";
+    reference.passives.weapons[oneHand].speedIncPct = 20.0;
+    const double withOneHand = Snapshot(reference)->slotStats[0].attackSpeedMult;
+
+    auto input = CombatInput();
+    input.passives.weapons[mace].speedIncPct = 20.0;
+    input.mainWeaponTag = "OneHandSword";
+    const double asSword = Snapshot(input)->slotStats[0].attackSpeedMult;
+    input.mainWeaponTag = "OneHandMace";
+    const double asMace = Snapshot(input)->slotStats[0].attackSpeedMult;
+    POE_CHECK(asMace > asSword);
+    POE_CHECK_NEAR(asMace, withOneHand, 1e-9);
+
+    // 양손 철퇴(결정 384 전에는 나오지 않던 태그)도 철퇴 패시브를 받는다.
+    input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)].isTwoHanded = true;
+    reference.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)].isTwoHanded = true;
+    reference.passives.weapons[oneHand].speedIncPct = 0.0;
+    reference.passives.weapons[twoHand].speedIncPct = 20.0;
+    reference.mainWeaponTag = "TwoHandAxe";
+    input.mainWeaponTag = "TwoHandAxe";
+    const double asAxe = Snapshot(input)->slotStats[0].attackSpeedMult;
+    input.mainWeaponTag = "TwoHandMace";
+    const double asTwoHandMace = Snapshot(input)->slotStats[0].attackSpeedMult;
+    POE_CHECK(asTwoHandMace > asAxe);
+    POE_CHECK_NEAR(asTwoHandMace, Snapshot(reference)->slotStats[0].attackSpeedMult, 1e-9);
+}

@@ -45,6 +45,8 @@ namespace SkyrimPoE::Runtime
     public:
         static void Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem = nullptr,
             const Core::Gen1ItemPack* gen1Items = nullptr);
+        // 세대 1 아이템 팩(세대 0이면 nullptr). AutoTest가 기대값을 같은 팩으로 계산할 때 쓴다.
+        [[nodiscard]] static const Core::Gen1ItemPack* Gen1Items() noexcept;
 
         // 방어구·무기 분류 공용 헬퍼(UiBridge·CraftingRuntime 공용)
         [[nodiscard]] static std::optional<Core::EquipSlot> ClassifyArmorEquipSlot(const RE::TESObjectARMO* armor) noexcept;
