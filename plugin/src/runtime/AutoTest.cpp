@@ -7383,29 +7383,52 @@ namespace SkyrimPoE::Runtime
             }
             auto* pav = player->AsActorValueOwner();
             auto* tav = target ? target->AsActorValueOwner() : nullptr;
-            // 마법 저항을 준 효과를 가리려고 표적의 활성 효과(EditorID·크기·원본 플러그인)를 남긴다. MagicTarget은 AsMagicTarget()으로만.
-            std::vector<std::string> effects;
+            // 마법 저항 30을 준 출처를 가리려고(2026-12-02, 앞 16개만 남긴 목록에는 없었음) 표적의 마법 저항을 기본값·수정치로 나누고,
+            // 마법 저항을 바꾸는 활성 효과는 개수 제한 없이 효과와 그 효과를 건 원본(주문·능력·마법부여)의 EditorID·플러그인까지 남긴다.
+            // MagicTarget은 AsMagicTarget()으로만 접근한다.
+            const auto formName = [](const RE::TESForm* form) {
+                if (!form) {
+                    return std::string("없음");
+                }
+                const char* edid = form->GetFormEditorID();
+                const auto* file = form->GetFile(0);
+                return std::format("{}({})", edid && *edid ? std::string(edid) : std::format("{:08X}", form->GetFormID()),
+                    file ? file->GetFilename() : std::string_view("?"));
+            };
+            std::vector<std::string> resistEffects;
+            std::size_t effectCount = 0;
             auto* magicTarget = target ? target->AsMagicTarget() : nullptr;
             if (auto* list = magicTarget ? magicTarget->GetActiveEffectList() : nullptr) {
                 for (auto* ae : *list) {
                     const auto* mgef = ae ? ae->GetBaseObject() : nullptr;
-                    if (!mgef || effects.size() >= 16) {
+                    if (!mgef) {
                         continue;
                     }
-                    const char* edid = mgef->GetFormEditorID();
-                    const auto* file = mgef->GetFile(0);
-                    effects.push_back(std::format("{}({}, AV {}, {:.1f}{})", edid && *edid ? edid : std::format("{:08X}", mgef->GetFormID()),
-                        file ? file->GetFilename() : std::string_view("?"), static_cast<int>(mgef->data.primaryAV), ae->magnitude,
-                        ae->flags.any(RE::ActiveEffect::Flag::kInactive) ? ", 꺼짐" : ""));
+                    ++effectCount;
+                    if (mgef->data.primaryAV != RE::ActorValue::kResistMagic && mgef->data.secondaryAV != RE::ActorValue::kResistMagic) {
+                        continue;
+                    }
+                    resistEffects.push_back(std::format("{} 크기 {:.1f}{} ← {}", formName(mgef), ae->magnitude,
+                        ae->flags.any(RE::ActiveEffect::Flag::kInactive) ? "(꺼짐)" : "", formName(ae->spell)));
                 }
             }
+            std::string resistDetail = "표적 없음";
+            if (target) {
+                const auto magic = RE::ActorValue::kResistMagic;
+                const auto* base = target->GetActorBase();
+                resistDetail = std::format("기본 {:.1f}·영구 {:.1f}·임시 {:.1f}·손상 {:.1f}, 종족 {}, 기본 NPC {}, 활성 효과 {}개 중 마법 저항 효과 [{}]",
+                    tav->GetBaseActorValue(magic), target->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, magic),
+                    target->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, magic),
+                    target->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, magic), formName(target->GetRace()),
+                    formName(base), effectCount, JoinStrings(resistEffects, ", "));
+            }
             return std::format("엔진 피해 맥락: 난이도 {}, 플레이어가 주는 피해 배율 [{}], 플레이어 파괴 배율 {:.1f}·파괴 위력 {:.1f}·파괴 기술 {:.0f}, "
-                "표적 {:08X} 마법 저항 {:.1f}·화염 저항 {:.1f}·냉기 저항 {:.1f}, 표적 효과 [{}]",
+                "표적 {:08X} 마법 저항 {:.1f}·화염 저항 {:.1f}·냉기 저항 {:.1f}, 마법 저항 구성 [{}]",
                 player->GetGameStatsData().difficulty, JoinStrings(gmst, ", "),
                 pav->GetActorValue(RE::ActorValue::kDestructionModifier), pav->GetActorValue(RE::ActorValue::kDestructionPowerModifier),
                 pav->GetActorValue(RE::ActorValue::kDestruction), target ? target->GetFormID() : 0u,
                 tav ? tav->GetActorValue(RE::ActorValue::kResistMagic) : -1.0f, tav ? tav->GetActorValue(RE::ActorValue::kResistFire) : -1.0f,
-                tav ? tav->GetActorValue(RE::ActorValue::kResistFrost) : -1.0f, JoinStrings(effects, ", "));
+                tav ? tav->GetActorValue(RE::ActorValue::kResistFrost) : -1.0f, resistDetail);
         }
 
         std::string DescribeNativeProbeCase(std::size_t i)
@@ -8564,6 +8587,85 @@ namespace SkyrimPoE::Runtime
 
         enum class AttackerEngage { Fighting, Waiting, Respawn };
 
+        // 공격자가 적대가 안 된 회차의 원인을 가르는 상세 진단(2026-12-02 BUF4 궁수 네 번: 성 사람들이 적대였던 실행에서만 남,
+        // 공격성 임시 수정치 -3이 보인 회차 있음). 공격자의 모든 활성 효과(원형·크기·주문·시전자), 팩션과 플레이어에 대한 팩션 반응,
+        // 플레이어 쪽 체력·전투 상태와 AI 상태를 바꾸는 효과(진정·공포·광란·언데드 퇴치·은신·마비·외투·변장)를 남긴다.
+        std::string DescribeAttackerHostility(RE::Actor* attacker, RE::PlayerCharacter* player)
+        {
+            if (!attacker || !player) {
+                return {};
+            }
+            const auto formName = [](const RE::TESForm* form) {
+                if (!form) {
+                    return std::string("없음");
+                }
+                const char* edid = form->GetFormEditorID();
+                return edid && *edid ? std::string(edid) : std::format("{:08X}", form->GetFormID());
+            };
+            using Archetype = RE::EffectArchetypes::ArchetypeID;
+            const auto aiArchetype = [](Archetype a) {
+                switch (a) {
+                case Archetype::kCalm:
+                case Archetype::kDemoralize:
+                case Archetype::kFrenzy:
+                case Archetype::kInvisibility:
+                case Archetype::kParalysis:
+                case Archetype::kTurnUndead:
+                case Archetype::kCloak:
+                case Archetype::kRally:
+                case Archetype::kDisguise:
+                case Archetype::kEtherealize:
+                    return true;
+                default:
+                    return false;
+                }
+            };
+            const auto describeEffects = [&](RE::Actor* actor, bool onlyRelevant) {
+                std::vector<std::string> out;
+                std::size_t total = 0;
+                auto* magicTarget = actor->AsMagicTarget();  // SE 0x98·AE 0xA0이라 Actor에서 바로 부르지 않는다
+                if (auto* list = magicTarget ? magicTarget->GetActiveEffectList() : nullptr) {
+                    for (auto* ae : *list) {
+                        const auto* mgef = ae ? ae->GetBaseObject() : nullptr;
+                        if (!mgef) {
+                            continue;
+                        }
+                        ++total;
+                        const auto archetype = mgef->GetArchetype();
+                        const auto& data = mgef->data;
+                        const bool touchesAggression = data.primaryAV == RE::ActorValue::kAggression ||
+                                                       data.secondaryAV == RE::ActorValue::kAggression ||
+                                                       data.primaryAV == RE::ActorValue::kConfidence;
+                        if (onlyRelevant && !aiArchetype(archetype) && !touchesAggression) {
+                            continue;
+                        }
+                        const auto caster = ae->GetCasterActor();
+                        out.push_back(std::format("{}(원형 {}, 크기 {:.1f}{}{}, 주문 {}, 시전자 {:08X})", formName(mgef),
+                            static_cast<int>(archetype), ae->magnitude, touchesAggression ? ", 공격성·자신감 AV" : "",
+                            ae->flags.any(RE::ActiveEffect::Flag::kInactive) ? ", 꺼짐" : "", formName(ae->spell),
+                            caster ? caster->GetFormID() : 0u));
+                    }
+                }
+                return std::format("{}개 [{}]", total, JoinStrings(out, ", "));
+            };
+            std::vector<std::string> factions;
+            attacker->VisitFactions([&](RE::TESFaction* faction, std::int8_t rank) {
+                if (faction) {
+                    factions.push_back(std::format("{}:{}", formName(faction), static_cast<int>(rank)));
+                }
+                return false;
+            });
+            auto* playerAv = player->AsActorValueOwner();
+            const float health = playerAv->GetActorValue(RE::ActorValue::kHealth);
+            const float healthMax = health - player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth);
+            return std::format("공격자 {:08X}: 팩션 반응 공격자→플레이어 {}·플레이어→공격자 {}, 플레이어가 공격자에 적대 {}, 동료 {}, "
+                               "팩션 [{}], 효과 {}. 플레이어: 체력 {:.0f}/{:.0f}, 전투 {}, 자신감 {:.0f}, AI 관련 효과 {}.",
+                attacker->GetFormID(), static_cast<int>(attacker->GetFactionReaction(player)),
+                static_cast<int>(player->GetFactionReaction(attacker)), player->IsHostileToActor(attacker), attacker->IsPlayerTeammate(),
+                JoinStrings(factions, ", "), describeEffects(attacker, false), health, healthMax, player->IsInCombat(),
+                attacker->AsActorValueOwner()->GetActorValue(RE::ActorValue::kConfidence), describeEffects(player, true));
+        }
+
         // 전투 시작(공격성·AI·StartCombat)을 한 뒤 매 틱 부른다. Respawn이면 호출자가 공격자를 지우고 새로 소환한다.
         AttackerEngage PumpAttackerEngage(RE::Actor* attacker, RE::PlayerCharacter* player, AttackerEngageState& st,
             Clock::time_point now)
@@ -8605,6 +8707,7 @@ namespace SkyrimPoE::Runtime
                     attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, aggression),
                     attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, aggression),
                     attacker->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, aggression), JoinStrings(effects, ", "), st.restarts));
+                LogInfo(std::format("공격자 적대 진단: {}", DescribeAttackerHostility(attacker, player)));
                 st.combatSince.reset();
                 st.lastStartCombat.reset();
                 st.restarts = 0;
