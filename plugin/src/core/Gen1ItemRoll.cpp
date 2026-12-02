@@ -74,6 +74,35 @@ namespace SkyrimPoE::Core
             item.itemLevel = itemLevel;
             return CanRollGen1Affix(pack, item);
         }
+
+        // 감정과 미추적 장비의 첫 화폐가 같이 쓰는 기록 바탕. 난수 소비 순서(implicit → 참 칸)를 감정과 같게 둔다.
+        Gen1ItemRecord MakeGen1BaseRecord(const Gen1ItemBase& base, Gen1ItemFamily family, std::uint32_t itemLevel,
+            std::mt19937_64& rng)
+        {
+            Gen1ItemRecord item;
+            item.baseId = base.id;
+            item.itemClass = family == Gen1ItemFamily::Jewel ? Gen1ItemClass::Jewel : Gen1ItemClass::Equipment;
+            item.rarity = Gen1Rarity::Normal;
+            item.itemLevel = itemLevel;
+            item.implicitValues = RollGen1ItemValues(base.implicitLines, rng);
+            if (base.charmSlots) {
+                auto firstValue = item.implicitValues.begin();
+                for (const auto& line : base.implicitLines) {
+                    if (line.textTemplate == "Has # Charm Slot" && line.ranges.size() == 1 &&
+                        line.ranges.front().min == (*base.charmSlots)[0] &&
+                        line.ranges.front().max == (*base.charmSlots)[1]) {
+                        item.charmSlots = static_cast<std::uint8_t>(*firstValue);
+                        break;
+                    }
+                    firstValue += line.ranges.size();
+                }
+                if (item.charmSlots == 0) {
+                    item.charmSlots = static_cast<std::uint8_t>(std::uniform_int_distribution<unsigned>(
+                        (*base.charmSlots)[0], (*base.charmSlots)[1])(rng));
+                }
+            }
+            return item;
+        }
     }
 
     Gen1AffixCandidates GetGen1AffixCandidates(
@@ -217,28 +246,8 @@ namespace SkyrimPoE::Core
             return std::nullopt;
         }
         const auto& base = *bases[std::uniform_int_distribution<std::size_t>(0, bases.size() - 1)(rng)];
-        Gen1ItemRecord item;
-        item.baseId = base.id;
-        item.itemClass = family == Gen1ItemFamily::Jewel ? Gen1ItemClass::Jewel : Gen1ItemClass::Equipment;
+        auto item = MakeGen1BaseRecord(base, family, itemLevel, rng);
         item.rarity = rarity;
-        item.itemLevel = itemLevel;
-        item.implicitValues = RollGen1ItemValues(base.implicitLines, rng);
-        if (base.charmSlots) {
-            auto firstValue = item.implicitValues.begin();
-            for (const auto& line : base.implicitLines) {
-                if (line.textTemplate == "Has # Charm Slot" && line.ranges.size() == 1 &&
-                    line.ranges.front().min == (*base.charmSlots)[0] &&
-                    line.ranges.front().max == (*base.charmSlots)[1]) {
-                    item.charmSlots = static_cast<std::uint8_t>(*firstValue);
-                    break;
-                }
-                firstValue += line.ranges.size();
-            }
-            if (item.charmSlots == 0) {
-                item.charmSlots = static_cast<std::uint8_t>(std::uniform_int_distribution<unsigned>(
-                    (*base.charmSlots)[0], (*base.charmSlots)[1])(rng));
-            }
-        }
         const auto target = RollGen1ModCount(pack.Rules(), item.itemClass, rarity, rng);
         for (std::size_t i = 0; i < target; ++i) {
             auto affix = RollGen1Affix(pack, item, rng);
@@ -322,5 +331,27 @@ namespace SkyrimPoE::Core
         const auto best = std::ranges::max_element(bases, {}, [](const auto* base) { return base->req.level; });
         // FindBases returns ascending IDs, and max_element keeps the first tie.
         return best == bases.end() ? nullptr : *best;
+    }
+
+    std::optional<Gen1ItemRecord> MakeGen1UntrackedRecord(
+        const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
+        std::uint32_t itemLevel, std::mt19937_64& rng)
+    {
+        // 장신구·벨트·주얼은 곡선 베이스가 없다(결정 358). 감정하지 않은 것은 PoE 수치가 없으므로 기록도 만들지 않는다
+        // (장비 수치의 SelectEquipmentCurveBase와 같은 범위).
+        switch (family) {
+        case Gen1ItemFamily::Amulet:
+        case Gen1ItemFamily::Ring:
+        case Gen1ItemFamily::Belt:
+        case Gen1ItemFamily::Jewel:
+            return std::nullopt;
+        default:
+            break;
+        }
+        const auto* base = SelectGen1UntrackedBase(pack, family, defence, itemLevel);
+        if (!base) {
+            return std::nullopt;
+        }
+        return MakeGen1BaseRecord(*base, family, itemLevel, rng);
     }
 }

@@ -2,6 +2,7 @@
 
 #include "core/CharmSystem.h"
 #include "core/DataPack.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/ItemData.h"
 #include "core/ItemTypes.h"
 #include "core/PassiveTree.h"
@@ -11,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +32,7 @@ namespace SkyrimPoE::Runtime
         RE::FormID resultBaseFormId = 0;
         Core::InventoryItemKey resultKey{};
         Core::PoEItemRecord resultRecord{};
+        std::optional<Core::Gen1ItemRecord> resultGen1Record;  // 세대 1 화폐 결과(미리 보기면 적용했을 때의 결과 종류만 뜻함)
     };
 
     struct PlayerBagItemEntry
@@ -119,11 +122,31 @@ namespace SkyrimPoE::Runtime
         // 5단계(결정 164): 고유 봉인 토큰 + 감정 주문서로 16종 PoE1 고유 아이템 중 1종 감정(forcedUniqueId 비우면 랜덤)
         [[nodiscard]] static CraftActionResult IdentifyUniqueToken(std::string_view forcedUniqueId = {});
 
+        // P5-3(결정 350·358, P5 계획 4.7·12.3 D1~D3): 세대 1 화폐(콘텐츠 ID)를 장비 한 개에 쓴다.
+        // uniqueId 0이면 미추적 장비(처음 쓰면 곡선 베이스·유배자 레벨로 기록을 만듦), preferEquipped는 세대 0과 같은 뜻.
+        // dryRun이면 판정만 하고 화폐·장비·기록을 바꾸지 않는다(UI 미리 보기). 적용과 같은 판정 함수를 쓴다.
+        [[nodiscard]] static CraftActionResult ApplyGen1CurrencyToItem(
+            std::string_view currencyId,
+            RE::FormID baseFormId,
+            std::uint16_t uniqueId,
+            bool preferEquipped = false,
+            bool dryRun = false);
+
         [[nodiscard]] static CraftActionResult ApplyOrbToItem(
             Core::CurrencyKind orb,
             RE::FormID baseFormId,
             std::uint16_t uniqueId,
             bool preferEquipped = false);
+
+        // P5-3(결정 270, P5 계획 4.7 D4): 세대 1 쥬얼러 오브(하위·상위·완벽 → 보조 소켓 3·4·5).
+        // 대상은 bagGemKey가 유효하면 가방의 추적 스킬 젬, 아니면 slotIndex 칸의 루트 젬(childInstanceId 0) 또는
+        // 메타에 담긴 젬(childInstanceId, 거절용으로만 받음). dryRun이면 판정만 한다.
+        [[nodiscard]] static CraftActionResult ApplyGen1JewellerToGem(
+            std::string_view currencyId,
+            std::uint8_t slotIndex,
+            std::uint64_t childInstanceId,
+            Core::InventoryItemKey bagGemKey,
+            bool dryRun = false);
 
         // slotIndex의 주 젬 또는 발동 젬 내부 주문 젬(triggeredSpellInstanceId != 0)에 쥬얼러 오브 적용
         [[nodiscard]] static CraftActionResult ApplyJewellerToGem(

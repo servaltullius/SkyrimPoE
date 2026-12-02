@@ -1150,6 +1150,24 @@ namespace SkyrimPoE::Runtime
         return false;
     }
 
+    bool GemInventory::SetPlayerTrackedGemSockets(
+        RE::PlayerCharacter* player, const Core::InventoryItemKey& key, std::uint8_t sockets)
+    {
+        const auto entry = FindPlayerTrackedEntry(player, key);
+        if (!entry) {
+            return false;
+        }
+        // 확인과 바꾸기 사이에 이벤트가 키를 바꿨을 수 있으므로 불변 instanceId로 고친다(레벨 변경과 같음).
+        std::scoped_lock lock(g_mutex);
+        for (auto& current : g_entries) {
+            if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
+                current.gem.socketCount = sockets;
+                return true;
+            }
+        }
+        return false;
+    }
+
     std::vector<TrackedGemEntry> GemInventory::TakeSnapshotForSave()
     {
         std::scoped_lock lock(g_mutex);

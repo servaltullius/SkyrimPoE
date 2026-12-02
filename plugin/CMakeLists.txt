@@ -217,6 +217,7 @@ add_executable(skyrimpoe_tests
     tests/test_p5_item_pack.cpp
     tests/test_p5_item_roll.cpp
     tests/test_p5_currency.cpp
+    tests/test_p5_crafting.cpp
     tests/test_p5_item_record.cpp
     tests/test_p5_affix_vocab.cpp
     tests/test_p5_item_stats.cpp

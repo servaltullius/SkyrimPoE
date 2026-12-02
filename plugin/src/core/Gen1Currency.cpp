@@ -214,4 +214,36 @@ namespace SkyrimPoE::Core
         }
         return result;
     }
+
+    std::string_view Gen1CurrencyResultText(Gen1CurrencyResult result, Gen1CurrencyAction action) noexcept
+    {
+        switch (result) {
+        case Result::Applied:        return "화폐를 사용했습니다.";
+        case Result::Destroyed:      return "장비가 파괴되었습니다.";
+        case Result::WrongRarity:
+            switch (action) {
+            case Action::Transmute:
+            case Action::Chance:     return "일반 장비에만 쓸 수 있습니다.";
+            case Action::Augment:
+            case Action::Regal:      return "마법 장비에만 쓸 수 있습니다.";
+            case Action::Alchemy:    return "일반·마법 장비에만 쓸 수 있습니다.";
+            case Action::Chaos:
+            case Action::Exalt:      return "희귀 장비에만 쓸 수 있습니다.";
+            case Action::Annul:      return "마법·희귀 장비에만 쓸 수 있습니다.";
+            case Action::Divine:     return "일반 장비에는 쓸 수 없습니다.";
+            default:                 return "이 희귀도의 장비에는 쓸 수 없습니다.";
+            }
+        case Result::Full:           return "어픽스 자리가 모두 찼습니다.";
+        case Result::NoCandidates:
+            return action == Action::Chance ? "이 부위·유형의 고유 장비가 없습니다." : "붙일 수 있는 어픽스가 없습니다.";
+        case Result::NoAffixes:      return "지울 어픽스가 없습니다.";
+        case Result::NoRanges:       return "다시 굴릴 수 있는 값이 없습니다.";
+        case Result::Equipped:       return "장착 중인 장비에는 쓸 수 없습니다. 먼저 벗으세요.";
+        case Result::QuestItem:      return "퀘스트 물건에는 쓸 수 없습니다.";
+        case Result::WrongItemClass: return "이 화폐를 쓸 수 없는 물건입니다.";
+        case Result::Unsupported:    return "이 화폐는 장비에 쓰지 않습니다.";
+        case Result::InvalidItem:    return "장비 기록이 올바르지 않아 화폐를 쓸 수 없습니다.";
+        }
+        return "화폐를 쓸 수 없습니다.";
+    }
 }

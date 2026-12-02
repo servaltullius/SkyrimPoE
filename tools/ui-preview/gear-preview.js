@@ -10,6 +10,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     // &gear=empty: 장비·토큰이 하나도 없는 상태, &gear=missing: 장비 자료(gen1Gear)가 아직 오지 않은 상태.
     const gearMode = options.get("gear") || "";
+    // &craft=1: 세대 1 화폐 제작이 켜진 화면(P5-3). 화폐·쥬얼러 규칙은 예시이며 게임 판정과 같지 않다.
+    const craftMode = options.get("craft") === "1";
     let nextUnique = 300;
     let currentTab = "gear";
     let rollCount = 0;
@@ -81,6 +83,34 @@
       { baseFormId: 0x12eb6, uniqueId: 12, displayName: "철 방패", equipped: true, item: heavyShield },
       { baseFormId: 0x12e4d, uniqueId: 13, displayName: "철 투구", equipped: false, item: magicHelm },
     ];
+    if (craftMode) {
+      // 기록 없는 가방 장비(처음 화폐를 쓰면 기록이 생김).
+      bag.push({ baseFormId: 0x13790, uniqueId: 0, displayName: "철 전투 도끼", equipped: false, tracked: false, count: 2,
+        item: { ...rareMace, name: "좁은 철퇴", baseId: "base.Slim_Mace", rarity: "normal", affixes: [], implicit: [],
+          requirements: req(0, 0, 0, 0), local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55 }) } });
+    }
+    const currencies = [
+      { id: "currency.Transmutation", name: "진화의 오브", action: "transmute", dropLevel: 1, count: 4 },
+      { id: "currency.Augmentation", name: "확장의 오브", action: "augment", dropLevel: 1, count: 2 },
+      { id: "currency.Regal", name: "제왕의 오브", action: "regal", dropLevel: 5, count: 1 },
+      { id: "currency.Alchemy", name: "연금술의 오브", action: "alchemy", dropLevel: 5, count: 0 },
+      { id: "currency.Exalted", name: "엑잘티드 오브", action: "exalt", dropLevel: 5, count: 1 },
+      { id: "currency.Chaos", name: "카오스 오브", action: "chaos", dropLevel: 12, count: 2 },
+      { id: "currency.Chance", name: "기회의 오브", action: "chance", dropLevel: 12, count: 1 },
+      { id: "currency.Annulment", name: "소멸의 오브", action: "annul", dropLevel: 35, count: 1 },
+      { id: "currency.Divine", name: "신성한 오브", action: "divine", dropLevel: 35, count: 0 },
+    ];
+    const jewellers = [
+      { id: "currency.LesserJeweller", name: "하위 쥬얼러 오브", targetSockets: 3, dropLevel: 25, count: 2 },
+      { id: "currency.GreaterJeweller", name: "상위 쥬얼러 오브", targetSockets: 4, dropLevel: 45, count: 1 },
+      { id: "currency.PerfectJeweller", name: "완벽한 쥬얼러 오브", targetSockets: 5, dropLevel: 65, count: 0 },
+    ];
+    const gemTargets = [
+      { kind: "slot", slotIndex: 0, bagUniqueId: 0, gemId: "gem.Fireball", name: "화염구", level: 5, socketCount: 2 },
+      { kind: "slot", slotIndex: 2, bagUniqueId: 0, gemId: "gem.CastOnCriticalStrike", name: "치명타 시 시전", level: 3, socketCount: 3 },
+      { kind: "slot", slotIndex: 4, bagUniqueId: 0, gemId: "gem.Fork", name: "분기", level: 1, socketCount: 0, support: true },
+      { kind: "bag", slotIndex: -1, bagUniqueId: 41, gemId: "gem.IceNova", name: "얼음 회오리", level: 2, socketCount: 2 },
+    ];
     // canIdentify가 참인데 게임이 거절하는 토큰(석궁 후보 없음)도 하나 둔다. 행 옆 오류를 본다.
     const tokens = [
       { tier: 2, rarity: "rare", rarityCode: 2, slotGroup: 0, slotLabel: "한손 무기", isUniqueToken: false,
@@ -114,6 +144,11 @@
         bagItems: bag,
         tokens: tokens.filter((t) => t.count > 0).map(tokenView),
         wisdomCount,
+        crafting: craftMode,
+        currencies: craftMode ? currencies : [],
+        jewellers: craftMode ? jewellers : [],
+        gemTargets: craftMode ? gemTargets.map(({ support, ...t }) => t) : [],
+        maxGemSockets: 5,
       };
     }
 
@@ -128,8 +163,8 @@
         activeTab: currentTab, gemGeneration: 1, contentGeneration: 1, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
         maps: mapsState,
         contentFeatures: {
-          crafting: false, mapEntry: false, jewelSocketing: false, charms: false,
-          itemDrops: true, identification: true, equipmentStats: true,
+          crafting: craftMode, mapEntry: false, jewelSocketing: false, charms: false,
+          itemDrops: true, identification: true, equipmentStats: true, virtualSlots: false, contentGeneration: 1,
         },
         className: "전사", unallocatedPoints: 0, enforceGemRequirements: true,
         panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
@@ -200,6 +235,44 @@
           return { ...done(`${rolled.item.name}을(를) 감정했습니다.`),
             createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
         }
+        case "gearApplyGen1Currency": {
+          const cur = currencies.find((c) => c.id === cmd.currencyId);
+          if (!cur || cur.count <= 0) return fail("화폐가 부족합니다.");
+          const entry = cmd.preferEquipped
+            ? equipped.find((s) => s.baseFormId === cmd.baseFormId)
+            : bag.find((b) => b.baseFormId === cmd.baseFormId && b.uniqueId === cmd.uniqueId);
+          if (!entry || !entry.item) return fail("대상 장비를 찾을 수 없습니다.");
+          const rarity = entry.tracked === false ? "normal" : entry.item.rarity;
+          const allowed = { transmute: ["normal"], augment: ["magic"], regal: ["magic"], alchemy: ["normal", "magic"],
+            exalt: ["rare"], chaos: ["rare"], chance: ["normal"], annul: ["magic", "rare"], divine: ["magic", "rare", "unique"] };
+          if (!(allowed[cur.action] || []).includes(rarity)) return fail("이 희귀도의 장비에는 쓸 수 없습니다.");
+          if (cur.action === "chance") return fail("이 부위·유형의 고유 장비가 없습니다.");
+          if (cmd.preview) return done(`${cur.name}을(를) 쓸 수 있습니다.`);
+          cur.count -= 1;
+          const next = { transmute: "magic", augment: "magic", regal: "rare", alchemy: "rare" }[cur.action] || rarity;
+          if (entry.tracked === false && !cmd.preferEquipped) {
+            const created = { baseFormId: entry.baseFormId, uniqueId: nextUnique++ };
+            entry.count -= 1;
+            if (entry.count <= 0) bag.splice(bag.indexOf(entry), 1);
+            bag.unshift({ ...created, displayName: entry.displayName, equipped: false,
+              item: { ...entry.item, rarity: next, affixes: [affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+7% increased Attack Speed")] } });
+            return { ...done(`${cur.name} 사용: ${entry.item.name}`), createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
+          }
+          entry.item = { ...entry.item, rarity: next };
+          return done(`${cur.name} 사용: ${entry.item.name}`);
+        }
+        case "gearApplyGen1Jeweller": {
+          const cur = jewellers.find((c) => c.id === cmd.currencyId);
+          if (!cur || cur.count <= 0) return fail("쥬얼러 오브가 부족합니다.");
+          const gem = gemTargets.find((t) => (cmd.bagUniqueId > 0 ? t.bagUniqueId === cmd.bagUniqueId : t.slotIndex === cmd.slotIndex));
+          if (!gem) return fail("대상 젬을 찾지 못했습니다.");
+          if (gem.support) return fail("보조 젬에는 쥬얼러 오브를 쓸 수 없습니다.");
+          if (gem.socketCount >= cur.targetSockets) return fail("이미 이 오브가 만드는 소켓 수 이상인 젬입니다.");
+          if (cmd.preview) return done(`${cur.name}을(를) 쓸 수 있습니다(보조 소켓 ${cur.targetSockets}칸).`);
+          cur.count -= 1;
+          gem.socketCount = cur.targetSockets;
+          return done(`${cur.name} 사용: 보조 소켓 ${cur.targetSockets}칸.`);
+        }
         default:
           return null;
       }
@@ -224,7 +297,7 @@
         window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
         push();
       };
-      if (cmd.op === "gearIdentifyToken") setTimeout(reply, RESPONSE_DELAY_MS);
+      if (cmd.op === "gearIdentifyToken" || cmd.op.startsWith("gearApplyGen1")) setTimeout(reply, RESPONSE_DELAY_MS);
       else reply();
     };
 

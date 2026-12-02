@@ -951,4 +951,45 @@ namespace SkyrimPoE::Core
         trigSlot.linkedAttackSlot = attackSlotIndex;
         return { true, "발동 젬을 공격 칸에 연결했습니다.", std::nullopt };
     }
+
+    Gen1JewellerResult ApplyGen1Jeweller(
+        GemInstance& gem, const Gen1JewellerTarget& target, std::uint8_t targetSockets, bool dryRun) noexcept
+    {
+        if (targetSockets < 3 || targetSockets > kMaxGemSockets) {
+            return Gen1JewellerResult::InvalidCurrency;
+        }
+        if (target.itemGranted) {
+            return Gen1JewellerResult::ItemGranted;
+        }
+        if (target.insideMeta) {
+            return Gen1JewellerResult::InsideMeta;
+        }
+        if (target.kind == GemKind::Support) {
+            return Gen1JewellerResult::SupportGem;
+        }
+        if (target.kind == GemKind::Unknown) {
+            return Gen1JewellerResult::UnknownGem;
+        }
+        if (gem.socketCount >= targetSockets) {
+            return Gen1JewellerResult::AlreadyAtLeast;
+        }
+        if (!dryRun) {
+            gem.socketCount = targetSockets;
+        }
+        return Gen1JewellerResult::Applied;
+    }
+
+    std::string_view Gen1JewellerResultText(Gen1JewellerResult result) noexcept
+    {
+        switch (result) {
+        case Gen1JewellerResult::Applied:         return "젬의 보조 소켓을 늘렸습니다.";
+        case Gen1JewellerResult::AlreadyAtLeast:  return "이미 이 오브가 만드는 소켓 수 이상인 젬입니다.";
+        case Gen1JewellerResult::SupportGem:      return "보조 젬에는 쥬얼러 오브를 쓸 수 없습니다.";
+        case Gen1JewellerResult::InsideMeta:      return "메타 젬에 담긴 주문에는 쥬얼러 오브를 쓸 수 없습니다.";
+        case Gen1JewellerResult::ItemGranted:     return "아이템이 주는 스킬은 소켓 수가 스킬 레벨로 정해집니다.";
+        case Gen1JewellerResult::UnknownGem:      return "쥬얼러 오브를 쓸 수 있는 스킬 젬이 아닙니다.";
+        case Gen1JewellerResult::InvalidCurrency: return "쥬얼러 오브가 아닙니다.";
+        }
+        return "쥬얼러 오브를 쓸 수 없습니다.";
+    }
 }

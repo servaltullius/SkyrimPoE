@@ -46,20 +46,22 @@ namespace
     }
 }
 
-POE_TEST("ContentFeatures: generation 1 enables item drops, identification and equipment stats (P5-2)")
+POE_TEST("ContentFeatures: generation 1 enables drops, identification, equipment stats and crafting without virtual slots (P5-3)")
 {
     const auto legacy = ContentFeaturesFor(0);
     POE_CHECK(legacy.itemDrops && legacy.identification && legacy.crafting && legacy.equipmentStats &&
               legacy.mapDrops && legacy.poe1DualWieldBonus && legacy.mapEntry && legacy.charms &&
-              legacy.monsterPromotion && legacy.jewelSocketing && legacy.starterCurrency);
+              legacy.monsterPromotion && legacy.jewelSocketing && legacy.starterCurrency && legacy.virtualSlots);
     const auto poe2 = ContentFeaturesFor(1);
-    POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats);
-    POE_CHECK(!poe2.crafting && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
+    POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats && poe2.crafting);
+    POE_CHECK(!poe2.virtualSlots && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
               !poe2.charms && !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
-    for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique" }) {
+    // 세대 1 화폐·쥬얼러 명령은 제작을 따른다(P5-3). PoE1 오브·쥬얼러 명령은 런타임이 세대 1에서 따로 거절한다.
+    for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique", "gearApplyGen1Currency", "gearApplyGen1Jeweller" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
-    for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2" }) {
+    // 결정 385: 가상 반지2·벨트 장착은 P5-4 전까지 세대 1에서 닫는다.
+    for (const auto* command : { "gearEquipRing2", "gearEquipBelt" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && !AllowsGearCommand(poe2, command));
     }
     for (const auto* command : { "gearUnequipRing2", "gearUnequipBelt", "gearUnequipCharm" }) {
@@ -69,9 +71,9 @@ POE_TEST("ContentFeatures: generation 1 enables item drops, identification and e
     POE_CHECK(ActiveContentGeneration() == 0);
     {
         const ScopedGeneration generation(1);
-        POE_CHECK(ActiveContentGeneration() == 1 && !ActiveContentFeatures().crafting);
+        POE_CHECK(ActiveContentGeneration() == 1 && ActiveContentFeatures().crafting && !ActiveContentFeatures().virtualSlots);
     }
-    POE_CHECK(ActiveContentFeatures().crafting);
+    POE_CHECK(ActiveContentFeatures().crafting && ActiveContentFeatures().virtualSlots);
 }
 
 POE_TEST("ContentFeatures: charm equip follows charms and identification follows its own flag (decisions 362, 370)")
@@ -88,6 +90,7 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
 
     // 참만 켠 경우: 제작이 꺼져 있어도 참 장착은 열린다.
     auto charmsOnly = ContentFeaturesFor(1);
+    charmsOnly.crafting = false;
     charmsOnly.charms = true;
     POE_CHECK(AllowsGearCommand(charmsOnly, "gearEquipCharm"));
     POE_CHECK(!AllowsGearCommand(charmsOnly, "gearApplyOrb"));

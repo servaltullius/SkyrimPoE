@@ -48,4 +48,10 @@ namespace SkyrimPoE::Core
     [[nodiscard]] const Gen1ItemBase* SelectGen1UntrackedBase(
         const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
         std::uint32_t itemLevel);
+    // 결정 358: 미추적 장비에 처음 화폐를 쓸 때의 기록. 아이템 레벨 = itemLevel, 베이스 = 그 레벨의 곡선 베이스(SelectGen1UntrackedBase),
+    // 일반 희귀도, 어픽스 없음, implicit 값과 참 칸 수는 감정(IdentifyGen1Item)과 같은 방식으로 굴린다.
+    // 베이스가 없거나 곡선이 없는 계열(장신구·벨트·주얼: 감정해야만 PoE 장비가 됨)이면 nullopt.
+    [[nodiscard]] std::optional<Gen1ItemRecord> MakeGen1UntrackedRecord(
+        const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
+        std::uint32_t itemLevel, std::mt19937_64& rng);
 }

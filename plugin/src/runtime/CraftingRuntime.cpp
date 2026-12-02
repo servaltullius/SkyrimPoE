@@ -2,12 +2,14 @@
 #include "runtime/CraftingRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
+#include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
 
 #include "core/ContentFeatures.h"
 #include "core/Config.h"
+#include "core/Gen1Currency.h"
 #include "core/Gen1DropForms.h"
 #include "core/Gen1ItemRoll.h"
 #include "core/ItemCrafting.h"
@@ -141,10 +143,35 @@ namespace SkyrimPoE::Runtime
             return (it != counts.end()) ? it->second : 0;
         }
 
+        [[nodiscard]] RE::TESObjectMISC* LookupGen1CurrencyForm(std::string_view currencyId)
+        {
+            const auto localId = Core::Gen1CurrencyLocalFormId(currencyId);
+            return localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+        }
+
         [[nodiscard]] RE::TESObjectMISC* LookupGen1WisdomForm()
         {
-            const auto localId = Core::Gen1CurrencyLocalFormId("currency.Wisdom");
-            return localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+            return LookupGen1CurrencyForm("currency.Wisdom");
+        }
+
+        [[nodiscard]] bool IsWornExtra(const RE::ExtraDataList* extra)
+        {
+            return extra && (extra->HasType<RE::ExtraWorn>() || extra->HasType<RE::ExtraWornLeft>());
+        }
+
+        // 퀘스트 물건 여부는 인벤토리 항목 단위다(별칭이 붙은 개체가 하나라도 있으면 그 폼 항목 전체가 퀘스트 물건).
+        [[nodiscard]] bool IsQuestObjectInInventory(RE::TESObjectREFR* owner, const RE::TESBoundObject* obj)
+        {
+            auto* changes = owner ? owner->GetInventoryChanges(true) : nullptr;
+            if (!changes || !changes->entryList) {
+                return false;
+            }
+            for (auto* entry : *changes->entryList) {
+                if (entry && entry->object == obj) {
+                    return entry->IsQuestObject();
+                }
+            }
+            return false;
         }
 
         // 검수 C1: ExtraUniqueID가 없는 미추적(일반) 수량만 정확히 집계해 추적 희귀 장비 오삭제를 차단한다.
@@ -1157,6 +1184,186 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
+    CraftActionResult CraftingRuntime::ApplyGen1CurrencyToItem(
+        std::string_view currencyId,
+        RE::FormID baseFormId,
+        std::uint16_t uniqueId,
+        bool preferEquipped,
+        bool dryRun)
+    {
+        using Action = Core::Gen1CurrencyAction;
+        using Result = Core::Gen1CurrencyResult;
+        CraftActionResult res;
+        // 결정 362·370: UI 게이트(AllowsGearCommand)를 거치지 않는 호출도 막는 이중 방어.
+        if (!Core::ActiveContentFeatures().crafting) {
+            res.message = "화폐 제작은 아직 열리지 않았습니다.";
+            return res;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !g_gen1ItemPack) {
+            res.message = "세대 1 아이템 데이터가 아직 준비되지 않았습니다.";
+            return res;
+        }
+        const auto* currency = g_gen1ItemPack->FindCurrency(currencyId);
+        if (!currency) {
+            res.message = "알 수 없는 화폐입니다.";
+            return res;
+        }
+        if (currency->action == Action::Identify || currency->action == Action::Jeweller || currency->action == Action::Regret) {
+            res.message = std::string(Core::Gen1CurrencyResultText(Result::Unsupported, currency->action));
+            return res;
+        }
+        const std::string currencyName = currency->nameKo.value_or(currency->nameEn);
+        auto* currencyForm = LookupGen1CurrencyForm(currencyId);
+        if (!currencyForm) {
+            res.message = currencyName + "의 게임 폼을 찾지 못했습니다.";
+            return res;
+        }
+        auto* baseObj = RE::TESForm::LookupByID<RE::TESBoundObject>(baseFormId);
+        if (!baseObj || (!baseObj->As<RE::TESObjectWEAP>() && !baseObj->As<RE::TESObjectARMO>())) {
+            res.message = "대상 장비를 찾을 수 없습니다.";
+            return res;
+        }
+        const auto category = EquipmentSync::ClassifyGen1Equipment(baseObj);
+        if (!category) {
+            res.message = "PoE 장비로 쓰지 않는 물건입니다.";
+            return res;
+        }
+        if (!ItemTracker::CanTrackGen1BaseForm(baseFormId)) {
+            res.message = "기록할 수 없는 장비입니다.";
+            return res;
+        }
+
+        SaveLoad::RunSerializedTransaction([&]() {
+            if (CountBoundObjectInInventory(player, currencyForm) < 1) {
+                res.message = currencyName + "이(가) 부족합니다.";
+                return;
+            }
+
+            // 대상 개체: 추적 장비는 키로, 미추적 장비는 세대 0과 같은 순서(가방 일반 스택 → 가방 개체 → 착용 개체)로 고른다.
+            RE::ExtraDataList* targetExtra = nullptr;
+            Core::InventoryItemKey existingKey{};
+            if (uniqueId != 0) {
+                existingKey = Core::InventoryItemKey{ player->GetFormID(), uniqueId };
+                targetExtra = ItemTracker::FindExtraListByKey(player, baseObj, existingKey);
+                if (!targetExtra) {
+                    res.message = "가방에서 대상 장비를 찾지 못했습니다.";
+                    return;
+                }
+            } else {
+                // 검수 C1(세대 0): 미추적 수량만 보고 골라 추적 장비를 잘못 고르지 않는다.
+                const auto untracked = InspectUntrackedItems(player, baseObj);
+                if (untracked.untrackedTotal < 1) {
+                    res.message = "가방에서 기록 없는 대상 장비를 찾지 못했습니다.";
+                    return;
+                }
+                if (preferEquipped && untracked.wornUntracked) {
+                    targetExtra = untracked.wornUntracked;
+                } else if (untracked.hasPlainStack) {
+                    targetExtra = nullptr;
+                } else if (untracked.bagUntracked) {
+                    targetExtra = untracked.bagUntracked;
+                } else {
+                    targetExtra = untracked.wornUntracked;
+                }
+            }
+
+            const auto st = SaveLoad::GetStateCopy();
+            const auto exileLevel = std::clamp<std::uint32_t>(st.exileLevel, 1, Core::kMaxExileLevel);
+            std::optional<Core::Gen1ItemRecord> working;
+            bool newRecord = false;
+            if (existingKey.IsValid()) {
+                working = ItemTracker::FindGen1ByKey(existingKey, baseFormId);
+            }
+            if (!working) {
+                // 결정 358: 기록이 없으면 처음 화폐를 쓰는 미추적 장비로 본다(유배자 레벨, 곡선 베이스).
+                if (!ItemTracker::HasGen1TrackingSpace()) {
+                    res.message = "장비 기록 공간이 가득 차 새 장비에 화폐를 쓸 수 없습니다.";
+                    return;
+                }
+                std::scoped_lock lock(g_rngMutex);
+                working = Core::MakeGen1UntrackedRecord(*g_gen1ItemPack, category->family, category->defence, exileLevel, g_rng);
+                newRecord = true;
+            }
+            if (!working) {
+                const auto family = category->family;
+                const bool jewellery = family == Core::Gen1ItemFamily::Amulet || family == Core::Gen1ItemFamily::Ring ||
+                    family == Core::Gen1ItemFamily::Belt || family == Core::Gen1ItemFamily::Jewel;
+                res.message = jewellery ? "감정하지 않은 장신구에는 화폐를 쓸 수 없습니다. 봉인 토큰으로 감정한 장신구만 됩니다."
+                                        : "이 장비에 맞는 PoE2 베이스가 없습니다.";
+                return;
+            }
+
+            Core::Gen1CurrencyOptions options;
+            options.equipped = IsWornExtra(targetExtra);
+            options.questItem = IsQuestObjectInInventory(player, baseObj);
+            // 고유는 P5-5에서 들어온다. 그 전에는 후보가 없어 기회의 오브는 "고유 없음"으로 거절된다(P5 계획 4.7).
+            Result result;
+            {
+                std::scoped_lock lock(g_rngMutex);
+                result = Core::ApplyGen1Currency(*g_gen1ItemPack, *currency, *working, g_rng, options, dryRun);
+            }
+            if (result == Result::Destroyed) {
+                // 고유 후보를 넘기지 않으므로 나올 수 없다. 파괴(확인 창·개체 삭제)는 P5-5에서 고유와 함께 연다.
+                SKSE::log::error("CraftingRuntime: {} returned Destroyed without unique candidates.", currency->id);
+                res.message = "기회의 오브 파괴는 아직 열리지 않았습니다.";
+                return;
+            }
+            if (result != Result::Applied) {
+                res.message = std::string(Core::Gen1CurrencyResultText(result, currency->action));
+                return;
+            }
+            if (!Core::ValidateGen1ItemRecord(*working) || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *working)) {
+                res.message = "제작 결과가 올바르지 않아 취소했습니다.";
+                return;
+            }
+            if (dryRun) {
+                res.ok = true;
+                res.resultBaseFormId = baseFormId;
+                res.resultKey = existingKey;
+                res.message = currencyName + "을(를) 쓸 수 있습니다.";
+                return;
+            }
+
+            // 성공 판정 뒤에만 고유 ID 보장(스택이면 1개 분리) → 화폐 1 차감 → 기록 저장. 저장 실패면 화폐를 되돌린다.
+            const auto finalKey = existingKey.IsValid() ? existingKey : ItemTracker::EnsureUniqueId(player, baseObj, targetExtra);
+            if (!finalKey.IsValid()) {
+                res.message = "장비 고유 ID 발급에 실패해 화폐를 쓰지 않았습니다.";
+                return;
+            }
+            const auto debited = -ChangeGen1IdentificationCost(player, currencyForm, -1);
+            if (debited != 1) {
+                if (!RestoreGen1IdentificationDebit(player, currencyForm, debited)) {
+                    SKSE::log::error("CraftingRuntime: {} debit could not be restored ({}).", currency->id, debited);
+                    res.message = currencyName + " 차감에 실패했고 차감된 화폐를 모두 돌려주지 못했습니다.";
+                } else {
+                    res.message = currencyName + " 차감에 실패했습니다.";
+                }
+                return;
+            }
+            if (!ItemTracker::UpsertGen1(finalKey, baseFormId, *working, false, newRecord)) {
+                const bool refunded = RestoreGen1IdentificationDebit(player, currencyForm, debited);
+                if (!refunded) {
+                    SKSE::log::error("CraftingRuntime: {} refund after a tracking failure did not complete.", currency->id);
+                }
+                res.message = refunded ? "장비 기록 저장에 실패해 화폐를 되돌렸습니다."
+                                       : "장비 기록 저장에 실패했고 화폐를 돌려주지 못했습니다.";
+                return;
+            }
+            const auto* base = g_gen1ItemPack->FindBase(working->baseId);
+            res.ok = true;
+            res.resultBaseFormId = baseFormId;
+            res.resultKey = finalKey;
+            res.resultGen1Record = *working;
+            res.message = currencyName + " 사용: " + (base ? base->nameKo.value_or(base->nameEn) : working->baseId);
+        });
+
+        if (res.ok && !dryRun) {
+            EquipmentSync::RefreshFromPlayerNow();
+        }
+        return res;
+    }
+
     CraftActionResult CraftingRuntime::ApplyOrbToItem(
         Core::CurrencyKind orb,
         RE::FormID baseFormId,
@@ -1168,6 +1375,11 @@ namespace SkyrimPoE::Runtime
         const auto features = Core::ActiveContentFeatures();
         if (!features.crafting) {
             res.message = "화폐 제작은 아직 열리지 않았습니다.";
+            return res;
+        }
+        // 세대 1은 세대 1 화폐(ApplyGen1CurrencyToItem)만 쓴다. PoE1 오브 경로가 세대 1 장비를 고치지 않게 막는다.
+        if (g_gen1ItemPack) {
+            res.message = "세대 1에서는 PoE1 오브를 쓰지 않습니다.";
             return res;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1353,6 +1565,155 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
+    CraftActionResult CraftingRuntime::ApplyGen1JewellerToGem(
+        std::string_view currencyId,
+        std::uint8_t slotIndex,
+        std::uint64_t childInstanceId,
+        Core::InventoryItemKey bagGemKey,
+        bool dryRun)
+    {
+        CraftActionResult res;
+        if (!Core::ActiveContentFeatures().crafting) {
+            res.message = "쥬얼러 오브 사용은 아직 열리지 않았습니다.";
+            return res;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !g_gen1ItemPack || !g_dataPack || !g_dataPack->IsLoaded()) {
+            res.message = "젬 데이터가 준비되지 않았습니다.";
+            return res;
+        }
+        const auto* currency = g_gen1ItemPack->FindCurrency(currencyId);
+        if (!currency || currency->action != Core::Gen1CurrencyAction::Jeweller || !currency->targetSockets) {
+            res.message = std::string(Core::Gen1JewellerResultText(Core::Gen1JewellerResult::InvalidCurrency));
+            return res;
+        }
+        const std::string currencyName = currency->nameKo.value_or(currency->nameEn);
+        auto* currencyForm = LookupGen1CurrencyForm(currencyId);
+        if (!currencyForm) {
+            res.message = currencyName + "의 게임 폼을 찾지 못했습니다.";
+            return res;
+        }
+        const bool bagTarget = bagGemKey.IsValid();
+        if (!bagTarget && slotIndex >= Core::kSkillSlotCount) {
+            res.message = "잘못된 스킬 칸입니다.";
+            return res;
+        }
+
+        SaveLoad::RunSerializedTransaction([&]() {
+            if (CountBoundObjectInInventory(player, currencyForm) < 1) {
+                res.message = currencyName + "이(가) 부족합니다.";
+                return;
+            }
+            const auto generation = SaveLoad::WorldGemGeneration();
+            // 젬 종류: 원본 주문은 주문, 그 밖은 실행 가능한 세대 1 젬 정의에서. 원본 공격·모르는 젬은 Unknown(거절).
+            const auto classify = [&](const Core::GemInstance& gem) -> std::optional<Core::GemKind> {
+                if (Core::IsNativeSpellId(gem.gemId)) {
+                    return Core::GemKind::Spell;
+                }
+                if (Core::IsNativeBindingId(gem.gemId)) {
+                    return Core::GemKind::Unknown;
+                }
+                if (!Core::GemForms::AllowsExecution(generation, gem.gemId)) {
+                    res.message = std::string(Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(generation, gem.gemId).reason));
+                    return std::nullopt;
+                }
+                const auto* def = g_dataPack->FindGem(gem.gemId, generation);
+                return def ? def->kind : Core::GemKind::Unknown;
+            };
+
+            Core::GemInstance target;
+            Core::Gen1JewellerTarget context;
+            PersistentState working;
+            if (bagTarget) {
+                const auto peeked = GemInventory::PeekPlayerTrackedGem(player, bagGemKey);
+                if (!peeked) {
+                    res.message = "가방에서 대상 젬을 찾지 못했습니다.";
+                    return;
+                }
+                target = *peeked;
+                const auto kind = classify(target);
+                if (!kind) {
+                    return;
+                }
+                context.kind = *kind;
+            } else {
+                working = SaveLoad::GetStateCopy();
+                const auto& slot = working.slots[slotIndex];
+                if (!slot.occupied) {
+                    res.message = "그 칸에 젬이 없습니다.";
+                    return;
+                }
+                if (childInstanceId == 0) {
+                    target = slot.gem;
+                    const auto kind = classify(target);
+                    if (!kind) {
+                        return;
+                    }
+                    context.kind = *kind;
+                } else {
+                    const auto child = std::ranges::find(slot.gem.socketedGems, childInstanceId, &Core::GemInstance::instanceId);
+                    if (child == slot.gem.socketedGems.end()) {
+                        res.message = "칸 안에서 대상 젬을 찾지 못했습니다.";
+                        return;
+                    }
+                    target = *child;
+                    const auto rootKind = classify(slot.gem);
+                    if (!rootKind) {
+                        return;
+                    }
+                    const auto childKind = classify(target);
+                    if (!childKind) {
+                        return;
+                    }
+                    context.kind = *childKind;
+                    // 결정 269: 메타 젬 소켓의 주문·원본 주문은 담긴 것이라 자기 소켓이 없다. 그 밖의 자식은 보조 젬이다.
+                    context.insideMeta = *rootKind == Core::GemKind::Trigger && *childKind != Core::GemKind::Support;
+                }
+            }
+
+            const auto outcome = Core::ApplyGen1Jeweller(target, context, *currency->targetSockets, dryRun);
+            if (outcome != Core::Gen1JewellerResult::Applied) {
+                res.message = std::string(Core::Gen1JewellerResultText(outcome));
+                return;
+            }
+            if (dryRun) {
+                res.ok = true;
+                res.message = std::format("{}을(를) 쓸 수 있습니다(보조 소켓 {}칸).", currencyName, *currency->targetSockets);
+                return;
+            }
+
+            const auto debited = -ChangeGen1IdentificationCost(player, currencyForm, -1);
+            if (debited != 1) {
+                if (!RestoreGen1IdentificationDebit(player, currencyForm, debited)) {
+                    SKSE::log::error("CraftingRuntime: {} debit could not be restored ({}).", currency->id, debited);
+                    res.message = currencyName + " 차감에 실패했고 차감된 화폐를 모두 돌려주지 못했습니다.";
+                } else {
+                    res.message = currencyName + " 차감에 실패했습니다.";
+                }
+                return;
+            }
+            if (bagTarget) {
+                if (!GemInventory::SetPlayerTrackedGemSockets(player, bagGemKey, target.socketCount)) {
+                    const bool refunded = RestoreGen1IdentificationDebit(player, currencyForm, debited);
+                    res.message = refunded ? "젬 기록을 바꾸지 못해 화폐를 되돌렸습니다." : "젬 기록을 바꾸지 못했고 화폐를 돌려주지 못했습니다.";
+                    return;
+                }
+            } else {
+                // C-30: 바꾼 칸의 루트 젬 소켓 수만 병합한다(메타에 담긴 자식은 위에서 거절됨).
+                SaveLoad::UpdateState([&](PersistentState& st) {
+                    st.slots[slotIndex].gem.socketCount = target.socketCount;
+                });
+            }
+            res.ok = true;
+            res.message = std::format("{} 사용: 보조 소켓 {}칸.", currencyName, target.socketCount);
+        });
+
+        if (res.ok && !dryRun) {
+            SaveLoad::SyncStateToStatEngine();
+        }
+        return res;
+    }
+
     CraftActionResult CraftingRuntime::ApplyJewellerToGem(
         std::uint8_t slotIndex,
         std::uint64_t triggeredSpellInstanceId)
@@ -1360,6 +1721,11 @@ namespace SkyrimPoE::Runtime
         CraftActionResult res;
         if (!Core::ActiveContentFeatures().crafting) {
             res.message = "쥬얼러 오브 사용은 아직 열리지 않았습니다.";
+            return res;
+        }
+        // 세대 1은 하위·상위·완벽 쥬얼러(ApplyGen1JewellerToGem)만 쓴다. 세대 0 잔재(발동 젬 안 주문 허용 등)를 막는다.
+        if (g_gen1ItemPack) {
+            res.message = "세대 1에서는 하위·상위·완벽 쥬얼러 오브를 씁니다.";
             return res;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1588,7 +1954,7 @@ namespace SkyrimPoE::Runtime
     CraftActionResult CraftingRuntime::EquipVirtualRing2(RE::FormID baseFormId, std::uint16_t uniqueId)
     {
         CraftActionResult res;
-        if (!Core::ActiveContentFeatures().crafting) {
+        if (!Core::ActiveContentFeatures().crafting || !Core::ActiveContentFeatures().virtualSlots) {
             res.message = "두 번째 반지 칸은 아직 열리지 않았습니다.";
             return res;
         }
@@ -1691,7 +2057,7 @@ namespace SkyrimPoE::Runtime
     CraftActionResult CraftingRuntime::EquipVirtualBelt(RE::FormID baseFormId, std::uint16_t uniqueId)
     {
         CraftActionResult res;
-        if (!Core::ActiveContentFeatures().crafting) {
+        if (!Core::ActiveContentFeatures().crafting || !Core::ActiveContentFeatures().virtualSlots) {
             res.message = "벨트 칸은 아직 열리지 않았습니다.";
             return res;
         }

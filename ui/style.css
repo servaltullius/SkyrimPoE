@@ -2495,8 +2495,34 @@ html, body {
 .g2-locked-title { font-size: 11px; color: var(--sk-faint); letter-spacing: 0.08em; }
 .g2-locked-text { margin: 6px 0 0; font-size: 12px; line-height: 1.7; color: var(--sk-muted); }
 
+/* 화폐·쥬얼러(P5-3): 대상 고르기 → 화폐 누르기(미리 보기) → 확인 */
+.g2-craft { margin: 18px 0 0; padding-top: 4px; border-top: 1px solid var(--sk-line); }
+.g2-craft-head { display: flex; align-items: baseline; gap: 10px; margin: 12px 20px 6px; }
+.g2-craft-title { font-size: 13px; font-weight: 600; color: var(--sk-text); }
+.g2-craft-target { flex: 1; min-width: 0; font-size: 11px; color: var(--sk-faint); text-align: right;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g2-cur-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 0 20px; }
+.g2-cur {
+  display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px;
+  border: 1px solid var(--sk-line-strong); border-radius: 2px; background: transparent;
+  color: var(--sk-text); font-size: 12px; text-align: left; cursor: pointer;
+}
+.g2-cur:hover:not(:disabled) { border-color: var(--sk-brass-dim); background: rgba(184, 149, 90, 0.08); }
+.g2-cur.is-selected { border-color: var(--sk-brass); background: rgba(184, 149, 90, 0.14); }
+.g2-cur:disabled { color: var(--sk-faint); cursor: default; }
+.g2-cur-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g2-cur-count { flex: none; font-size: 11px; color: var(--sk-muted); font-variant-numeric: tabular-nums; }
+.g2-cur:disabled .g2-cur-count { color: var(--sk-faint); }
+.g2-craft-result { display: flex; align-items: center; gap: 10px; margin: 8px 20px 0; font-size: 12px; line-height: 1.6; }
+.g2-craft-result.hidden { display: none; }
+.g2-craft-msg { flex: 1; min-width: 0; color: var(--sk-muted); }
+.g2-craft-result.is-ok .g2-craft-msg { color: var(--sk-text); }
+.g2-craft-result.is-err .g2-craft-msg { color: var(--sk-danger); }
+.g2-gem-list { margin-bottom: 6px; max-height: 180px; overflow-y: auto; }
+
 /* 좁은 창: 오른쪽 열을 줄이고 행의 칸 이름 폭을 줄인다 */
 @media (max-width: 1100px) {
   .g2 { grid-template-columns: minmax(220px, 1fr) minmax(300px, 1.3fr) minmax(200px, 0.8fr); }
   .g2-row-slot { width: 52px; }
+  .g2-cur-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -20,6 +20,7 @@
 #include "runtime/UncutGemRuntime.h"
 
 #include "core/ContentFeatures.h"
+#include "core/Gen1DropForms.h"
 #include "core/EnemyEsHud.h"
 #include "core/GemTransaction.h"
 #include "core/ItemCrafting.h"
@@ -44,6 +45,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace SkyrimPoE::Runtime
 {
@@ -875,6 +877,26 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        // UI가 화폐 행동을 고를 때 쓰는 짧은 이름(core 열거형과 1:1).
+        [[nodiscard]] std::string_view Gen1CurrencyActionCode(Core::Gen1CurrencyAction action) noexcept
+        {
+            switch (action) {
+            case Core::Gen1CurrencyAction::Identify:  return "identify";
+            case Core::Gen1CurrencyAction::Transmute: return "transmute";
+            case Core::Gen1CurrencyAction::Augment:   return "augment";
+            case Core::Gen1CurrencyAction::Regal:     return "regal";
+            case Core::Gen1CurrencyAction::Alchemy:   return "alchemy";
+            case Core::Gen1CurrencyAction::Chaos:     return "chaos";
+            case Core::Gen1CurrencyAction::Exalt:     return "exalt";
+            case Core::Gen1CurrencyAction::Annul:     return "annul";
+            case Core::Gen1CurrencyAction::Divine:    return "divine";
+            case Core::Gen1CurrencyAction::Chance:    return "chance";
+            case Core::Gen1CurrencyAction::Jeweller:  return "jeweller";
+            case Core::Gen1CurrencyAction::Regret:    return "regret";
+            }
+            return "unknown";
+        }
+
         json BuildGen1GearPayload(RE::PlayerCharacter* player, std::uint32_t exileLevel,
             const Core::StatSnapshot* snap, std::int32_t wisdomCount)
         {
@@ -908,22 +930,135 @@ namespace SkyrimPoE::Runtime
 
             json bag = json::array();
             const auto playerId = player->GetFormID();
+            const bool crafting = Core::ActiveContentFeatures().crafting;
+            // 인벤토리는 한 번만 훑어 기록 있는 장비와 기록 없는 장비(화폐 제작이 켜졌을 때) 목록에 같이 쓴다.
+            // P5-3(결정 358): 기록 없는 가방 장비는 처음 화폐를 쓰면 곡선 베이스로 기록이 생긴다. 카드는 장착 칸의 미추적 장비와
+            // 같게 유배자 레벨 곡선 베이스로 그린다. 엔진이 고유 ID만 붙이고 세대 1 기록이 없는 장비도 기록 없는 장비다.
+            // 고유 ID가 없는 개체(겹친 묶음·따로 떨어진 개체)는 같은 폼끼리 한 줄로 합친다(UI가 폼·고유 번호로 고르므로).
+            std::vector<json> untrackedRows;
+            std::unordered_map<RE::FormID, std::size_t> plainRowByForm;
             for (const auto& entry : CraftingRuntime::ListPlayerCraftableItems(player)) {
+                const auto record = entry.uniqueId != 0
+                    ? ItemTracker::FindGen1ByKey({ playerId, entry.uniqueId }, entry.baseFormId)
+                    : std::nullopt;
+                if (record) {
+                    if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record)) {
+                        bag.push_back({
+                            { "baseFormId", entry.baseFormId },
+                            { "uniqueId", entry.uniqueId },
+                            { "displayName", entry.displayName },
+                            { "equipped", entry.equipped },
+                            { "item", std::move(*card) }
+                        });
+                    }
+                    continue;
+                }
+                if (!crafting || entry.equipped) {
+                    continue;
+                }
                 if (entry.uniqueId == 0) {
-                    continue;
+                    if (const auto it = plainRowByForm.find(entry.baseFormId); it != plainRowByForm.end()) {
+                        auto& row = untrackedRows[it->second];
+                        row["count"] = row["count"].get<std::int32_t>() + entry.count;
+                        continue;
+                    }
                 }
-                const Core::InventoryItemKey key{ playerId, entry.uniqueId };
-                const auto record = ItemTracker::FindGen1ByKey(key, entry.baseFormId);
-                if (!record) {
-                    continue;
+                auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(entry.baseFormId);
+                const auto category = form ? EquipmentSync::ClassifyGen1Equipment(form) : std::nullopt;
+                auto card = category ? Core::BuildGen1EquipmentPayload(*g_gen1Items, *category, exileLevel) : std::nullopt;
+                if (!card) {
+                    continue;  // 장신구·벨트처럼 곡선 베이스가 없는 것은 감정해야만 PoE 장비가 된다.
                 }
-                if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record)) {
-                    bag.push_back({
-                        { "baseFormId", entry.baseFormId },
-                        { "uniqueId", entry.uniqueId },
-                        { "displayName", entry.displayName },
-                        { "equipped", entry.equipped },
-                        { "item", std::move(*card) }
+                if (entry.uniqueId == 0) {
+                    plainRowByForm.emplace(entry.baseFormId, untrackedRows.size());
+                }
+                untrackedRows.push_back({
+                    { "baseFormId", entry.baseFormId },
+                    { "uniqueId", entry.uniqueId },
+                    { "displayName", entry.displayName },
+                    { "equipped", false },
+                    { "tracked", false },
+                    { "count", entry.count },
+                    { "item", std::move(*card) }
+                });
+            }
+            for (auto& row : untrackedRows) {
+                bag.push_back(std::move(row));
+            }
+
+            // P5-3: 장비에 쓰는 화폐와 쥬얼러(콘텐츠 ID, 보유 수). 감정 주문서·후회의 오브는 각자 자리(감정·트리)에서 쓴다.
+            // 보유 수는 화폐 폼 전부를 한 번의 인벤토리 조회로 센다(패널은 0.25초마다 갱신됨).
+            json currencies = json::array();
+            json jewellers = json::array();
+            if (crafting) {
+                using Action = Core::Gen1CurrencyAction;
+                std::unordered_map<std::string_view, RE::TESBoundObject*> formById;
+                std::unordered_set<const RE::TESBoundObject*> forms;
+                for (const auto& [currencyId, currency] : g_gen1Items->Currencies()) {
+                    if (currency.action == Action::Identify || currency.action == Action::Regret) {
+                        continue;
+                    }
+                    const auto local = Core::Gen1CurrencyLocalFormId(currency.id);
+                    auto* form = local ? FormIds::Lookup<RE::TESObjectMISC>(*local) : nullptr;
+                    formById.emplace(currencyId, form);
+                    if (form) {
+                        forms.insert(form);
+                    }
+                }
+                const auto counts = player->GetInventoryCounts([&](RE::TESBoundObject& obj) { return forms.contains(&obj); });
+                for (const auto& [currencyId, currency] : g_gen1Items->Currencies()) {
+                    const auto formIt = formById.find(currencyId);
+                    if (formIt == formById.end()) {
+                        continue;
+                    }
+                    const auto countIt = formIt->second ? counts.find(formIt->second) : counts.end();
+                    json row{
+                        { "id", currency.id },
+                        { "name", currency.nameKo.value_or(currency.nameEn) },
+                        { "count", countIt != counts.end() ? countIt->second : 0 },
+                        { "dropLevel", currency.dropLevel },
+                    };
+                    if (currency.action == Action::Jeweller) {
+                        row["targetSockets"] = currency.targetSockets.value_or(0);
+                        jewellers.push_back(std::move(row));
+                    } else {
+                        row["action"] = Gen1CurrencyActionCode(currency.action);
+                        currencies.push_back(std::move(row));
+                    }
+                }
+            }
+
+            // 쥬얼러 대상: 스킬 칸의 루트 젬(메타 포함)과 가방의 추적 스킬 젬. 거절(보조·메타에 담김 등)은 미리 보기가 알린다.
+            json gemTargets = json::array();
+            if (crafting) {
+                const auto state = SaveLoad::GetStateCopy();
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    const auto& slot = state.slots[i];
+                    if (!slot.occupied) {
+                        continue;
+                    }
+                    gemTargets.push_back({
+                        { "kind", "slot" },
+                        { "slotIndex", i },
+                        { "bagUniqueId", 0 },
+                        { "gemId", slot.gem.gemId },
+                        { "name", DisplayGemName(slot.gem.gemId) },
+                        { "level", slot.gem.level },
+                        { "socketCount", slot.gem.socketCount },
+                    });
+                }
+                for (const auto& tracked : GemInventory::ListPlayerGems(player).trackedGems) {
+                    if (tracked.key.uniqueId == 0) {
+                        continue;
+                    }
+                    gemTargets.push_back({
+                        { "kind", "bag" },
+                        { "slotIndex", -1 },
+                        { "bagUniqueId", tracked.key.uniqueId },
+                        { "gemId", tracked.gem.gemId },
+                        { "name", DisplayGemName(tracked.gem.gemId) },
+                        { "level", tracked.gem.level },
+                        { "socketCount", tracked.gem.socketCount },
                     });
                 }
             }
@@ -948,7 +1083,12 @@ namespace SkyrimPoE::Runtime
                 { "equippedSlots", std::move(equipped) },
                 { "bagItems", std::move(bag) },
                 { "tokens", std::move(tokens) },
-                { "wisdomCount", wisdomCount }
+                { "wisdomCount", wisdomCount },
+                { "crafting", crafting },
+                { "currencies", std::move(currencies) },
+                { "jewellers", std::move(jewellers) },
+                { "gemTargets", std::move(gemTargets) },
+                { "maxGemSockets", Core::kMaxGemSockets }
             };
         }
 
@@ -1019,6 +1159,7 @@ namespace SkyrimPoE::Runtime
                     { "jewelSocketing", features.jewelSocketing }, { "charms", features.charms },
                     { "itemDrops", features.itemDrops },
                     { "identification", features.identification }, { "equipmentStats", features.equipmentStats },
+                    { "virtualSlots", features.virtualSlots }, { "contentGeneration", Core::ActiveContentGeneration() },
                 };
             }
             root["exileLevel"] = state.exileLevel;
@@ -2755,6 +2896,52 @@ namespace SkyrimPoE::Runtime
                                 static_cast<std::uint8_t>(slotVal),
                                 spellInstId);
                         }
+                    } else if (op == "gearApplyGen1Currency" || op == "gearApplyGen1Jeweller") {
+                        // P5-3: 세대 1 화폐·쥬얼러. preview면 판정만 하고 바꾸지 않는다(결과 종류 미리 보기).
+                        const bool preview = cmd.contains("preview") && cmd["preview"].is_boolean() && cmd["preview"].get<bool>();
+                        const bool idOk = cmd.contains("currencyId") && cmd["currencyId"].is_string() &&
+                            cmd["currencyId"].get_ref<const std::string&>().size() <= Core::kMaxGen1ContentIdBytes;
+                        const std::string currencyId = idOk ? cmd["currencyId"].get<std::string>() : std::string{};
+                        if (op == "gearApplyGen1Currency") {
+                            std::int64_t baseFormVal = 0;
+                            std::int64_t uidVal = 0;
+                            const bool preferEquipped = cmd.contains("preferEquipped") &&
+                                cmd["preferEquipped"].is_boolean() && cmd["preferEquipped"].get<bool>();
+                            if (!idOk || !ReadBoundedInt(cmd, "baseFormId", 1, 0xFFFFFFFFLL, baseFormVal) ||
+                                !ReadBoundedInt(cmd, "uniqueId", 0, 0xFFFFLL, uidVal)) {
+                                craftRes = { false, "잘못된 화폐 사용 요청입니다." };
+                            } else {
+                                craftRes = CraftingRuntime::ApplyGen1CurrencyToItem(currencyId,
+                                    static_cast<RE::FormID>(baseFormVal), static_cast<std::uint16_t>(uidVal), preferEquipped, preview);
+                            }
+                        } else {
+                            std::int64_t slotVal = -1;
+                            std::int64_t bagUidVal = 0;
+                            std::uint64_t childId = 0;
+                            bool childOk = true;
+                            if (cmd.contains("childInstanceId")) {
+                                childOk = cmd["childInstanceId"].is_number_unsigned();
+                                childId = childOk ? cmd["childInstanceId"].get<std::uint64_t>() : 0;
+                            }
+                            if (!idOk || !childOk ||
+                                !ReadBoundedInt(cmd, "slotIndex", -1, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), slotVal) ||
+                                !ReadBoundedInt(cmd, "bagUniqueId", 0, 0xFFFFLL, bagUidVal) ||
+                                (slotVal < 0) == (bagUidVal == 0)) {
+                                craftRes = { false, "잘못된 쥬얼러 오브 요청입니다." };
+                            } else {
+                                const Core::InventoryItemKey bagKey = bagUidVal > 0
+                                    ? Core::InventoryItemKey{ player->GetFormID(), static_cast<std::uint16_t>(bagUidVal) }
+                                    : Core::InventoryItemKey{};
+                                craftRes = CraftingRuntime::ApplyGen1JewellerToGem(currencyId,
+                                    static_cast<std::uint8_t>(std::max<std::int64_t>(0, slotVal)), childId, bagKey, preview);
+                            }
+                        }
+                        if (preview) {
+                            // 미리 보기는 상태를 바꾸지 않으므로 알림만 보내고(장비 탭이 행에 붙임) 패널 자료는 다시 보내지 않는다.
+                            toastContext.extra["preview"] = true;
+                            PushToastToJs(craftRes.ok, craftRes.message);
+                            return;
+                        }
                     } else if (op == "gearIdentifyUnique") {
                         // C-19: 사용자 JS 명령 경로에서는 시험용 forcedUniqueId 지정을 허용하지 않는다.
                         craftRes = CraftingRuntime::IdentifyUniqueToken("");
@@ -2800,8 +2987,8 @@ namespace SkyrimPoE::Runtime
                         craftRes = { false, "지원하지 않는 장비·제작 명령입니다." };
                     }
 
-                    // 감정으로 생긴 아이템을 UI가 정확히 고를 수 있게 식별자를 함께 보낸다.
-                    if (craftRes.ok && (op == "gearIdentifyToken" || op == "gearIdentifyUnique") &&
+                    // 감정·첫 화폐로 생기거나 고유 번호를 받은 아이템을 UI가 정확히 고를 수 있게 식별자를 함께 보낸다.
+                    if (craftRes.ok && (op == "gearIdentifyToken" || op == "gearIdentifyUnique" || op == "gearApplyGen1Currency") &&
                         craftRes.resultBaseFormId != 0 &&
                         craftRes.resultKey.uniqueId != 0) {
                         toastContext.extra["createdBaseFormId"] = craftRes.resultBaseFormId;

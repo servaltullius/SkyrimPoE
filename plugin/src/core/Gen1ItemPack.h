@@ -177,6 +177,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] const Gen1Affix* FindAffix(std::string_view id) const noexcept;
         [[nodiscard]] const Gen1CurrencyDefinition* FindCurrency(std::string_view id) const noexcept;
         [[nodiscard]] const auto& Affixes() const noexcept { return affixes_; }
+        [[nodiscard]] const auto& Currencies() const noexcept { return currencies_; }
         [[nodiscard]] const Gen1ItemRules& Rules() const noexcept { return rules_; }
         [[nodiscard]] const Gen1DefenceCurvePoint* DefenceAt(
             Gen1ItemFamily family, Gen1Defence defence, std::uint32_t level) const noexcept;

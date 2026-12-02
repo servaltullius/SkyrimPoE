@@ -34,6 +34,7 @@
 #include "core/ContentCheck.h"
 #include "core/GemTransaction.h"
 #include "core/Gen1DropForms.h"
+#include "core/Gen1ItemRoll.h"
 #include "core/Gen1ItemStats.h"
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
@@ -47,6 +48,7 @@
 #include "core/UiBuildCheck.h"
 #include "core/WorldStampLink.h"
 
+#include <functional>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -947,14 +949,15 @@ namespace SkyrimPoE::Runtime
         // 시험을 이어 갈 수 없는 실패만 실행을 멈춘다.
         enum class ItemsCheck : std::size_t {
             LoadAndConfig, KillAndDirectDrops, WorldDropRecovery, TokenIdentifyAndPayload,
-            EquipmentStatsAndReqs, ObserveMeleeWeaponStats, IronWardGearArmour, SaveReloadRoundTrip
+            EquipmentStatsAndReqs, ObserveMeleeWeaponStats, IronWardGearArmour, SaveReloadRoundTrip,
+            Gen1CurrencyRuntime, JewellerAndSpirit
         };
         constexpr std::array kItemsChecks{
             "IT0_LoadAndConfig", "IT1_KillAndDirectDrops", "IT2_WorldDropRecovery", "IT3_TokenIdentifyAndPayload",
             "IT4_EquipmentStatsAndReqs", "IT5_ObserveMeleeWeaponStats", "IT6_IronWardGearArmour",
-            "IT7_SaveReloadRoundTrip"
+            "IT7_SaveReloadRoundTrip", "IT8_Gen1CurrencyRuntime", "IT9_JewellerAndSpirit"
         };
-        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::SaveReloadRoundTrip) + 1);
+        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::JewellerAndSpirit) + 1);
 
         enum class ItemsStep {
             Prepare, Menu, LoadInput, KillDrops, WorldDropCorpse, WorldDropSettle, Identify, Equipment,
@@ -13672,6 +13675,324 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        // P5-3(계획 12.3 D1~D6): 세대 1 화폐·쥬얼러·장비 Spirit을 게임 안에서 본다. 철의 수호(IT6) 뒤, 저장 전에 한 틱에 끝낸다.
+        // 시험이 쓴 화폐 수·젬 소켓 수·임시 장비는 끝에 모두 되돌려 출력 세이브(IT7)에 남기지 않는다.
+        void RunItemsCrafting(RE::PlayerCharacter* player)
+        {
+            const auto* pack = EquipmentSync::Gen1Items();
+            auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+            if (!player || !pack || !equipMgr) {
+                CheckItems(ItemsCheck::Gen1CurrencyRuntime, false, "플레이어·세대 1 아이템 팩·ActorEquipManager 없음.");
+                CheckItems(ItemsCheck::JewellerAndSpirit, false, "플레이어·세대 1 아이템 팩·ActorEquipManager 없음.");
+                return;
+            }
+            const auto currencyForm = [](std::string_view id) -> RE::TESBoundObject* {
+                const auto local = Core::Gen1CurrencyLocalFormId(id);
+                return local ? FormIds::Lookup<RE::TESObjectMISC>(*local) : nullptr;
+            };
+            // 쓸 화폐의 원래 수를 적어 두고 끝에 되돌린다.
+            constexpr std::array<std::string_view, 12> kUsed{ "currency.Transmutation", "currency.Augmentation", "currency.Regal",
+                "currency.Exalted", "currency.Chaos", "currency.Annulment", "currency.Divine", "currency.Alchemy", "currency.Chance",
+                "currency.LesserJeweller", "currency.GreaterJeweller", "currency.PerfectJeweller" };
+            std::vector<std::pair<RE::TESBoundObject*, std::int32_t>> original;
+            for (const auto id : kUsed) {
+                if (auto* form = currencyForm(id)) {
+                    original.emplace_back(form, player->GetItemCount(form));
+                }
+            }
+            const auto count = [&](std::string_view id) {
+                auto* form = currencyForm(id);
+                return form ? player->GetItemCount(form) : -1;
+            };
+            const auto give = [&](std::string_view id, std::int32_t n) { SetItemsCount(player, currencyForm(id), n); };
+            // 가방에 넣은 임시 장비 개체의 고유 ID. 엔진이 붙였으면 그 키로, 없으면 0(미추적 스택)으로 화폐를 쓴다.
+            const auto engineUid = [&](RE::TESBoundObject* obj) -> std::uint16_t {
+                auto* changes = player->GetInventoryChanges(true);
+                if (!obj || !changes || !changes->entryList) return 0;
+                for (auto* entry : *changes->entryList) {
+                    if (!entry || entry->object != obj || !entry->extraLists) continue;
+                    for (auto* extra : *entry->extraLists) {
+                        const auto* unique = extra ? extra->GetByType<RE::ExtraUniqueID>() : nullptr;
+                        if (unique && unique->baseID == player->GetFormID() && unique->uniqueID != 0) return unique->uniqueID;
+                    }
+                }
+                return 0;
+            };
+            const auto exileLevel = std::clamp<std::uint32_t>(SaveLoad::GetStateCopy().exileLevel, 1, Core::kMaxExileLevel);
+
+            // ---- IT8: 장비 화폐 ----
+            std::vector<std::string> steps;
+            bool currencyOk = original.size() == kUsed.size();
+            auto* weaponForm = PickItemsTempForm(player, kItemsTempOneHandIds, g_items.weapon ? g_items.weapon->baseFormId : 0);
+            std::vector<Core::InventoryItemKey> createdKeys;
+            if (!weaponForm) {
+                currencyOk = false;
+                steps.push_back("가방에 없는 임시 한손 무기 후보 0개");
+            } else {
+                player->AddObjectToContainer(weaponForm, nullptr, 1, nullptr);
+                g_items.tempGearAdded.push_back(weaponForm->GetFormID());
+                const auto base = weaponForm->GetFormID();
+                Core::InventoryItemKey key{};
+                // 엔진이 고유 ID를 붙였으면 기록은 없어도 그 키로 고른다(처음 화폐가 그 키에 기록을 만든다).
+                if (const auto uid = engineUid(weaponForm); uid != 0) {
+                    key = { player->GetFormID(), uid };
+                    createdKeys.push_back(key);
+                }
+                steps.push_back(std::format("임시 무기 {:08X} 엔진 고유 ID {}", base, key.uniqueId));
+                // 한 단계: 화폐 수를 n으로 맞춘 뒤 쓰고, 성공 여부·화폐 감소·기록 상태를 기대와 비교한다.
+                const auto step = [&](std::string_view label, std::string_view id, bool preview, bool expectOk,
+                                      std::function<bool(const std::optional<Core::Gen1ItemRecord>&)> expectRecord) {
+                    give(id, 1);
+                    const auto res = CraftingRuntime::ApplyGen1CurrencyToItem(id, base, key.uniqueId, false, preview);
+                    const auto spent = 1 - count(id);
+                    if (res.ok && !preview && res.resultKey.IsValid() && res.resultKey != key) {
+                        key = res.resultKey;
+                        createdKeys.push_back(key);
+                    }
+                    const auto record = key.IsValid() ? ItemTracker::FindGen1ByKey(key, base) : std::nullopt;
+                    const bool ok = res.ok == expectOk && spent == (expectOk && !preview ? 1 : 0) && expectRecord(record);
+                    currencyOk = currencyOk && ok;
+                    steps.push_back(std::format("{} {}{}(소모 {}{}){}", label, res.ok ? "성공" : "거절",
+                        ok ? "" : "✗", spent,
+                        record ? std::format(", {} {}개", static_cast<int>(record->rarity), record->affixes.size()) : "",
+                        res.ok ? "" : std::format(" '{}'", res.message)));
+                };
+                using R = Core::Gen1Rarity;
+                const auto none = [](const auto& r) { return !r.has_value(); };
+                const auto is = [](R rarity, std::size_t affixes) {
+                    return [=](const std::optional<Core::Gen1ItemRecord>& r) {
+                        return r && r->rarity == rarity && r->affixes.size() == affixes;
+                    };
+                };
+                step("엑잘티드(일반)", "currency.Exalted", false, false, none);
+                step("진화 미리 보기", "currency.Transmutation", true, true, none);
+                step("진화", "currency.Transmutation", false, true, is(R::Magic, 1));
+                // 결정 358: 첫 화폐로 생긴 기록은 유배자 레벨·그 레벨 곡선 베이스.
+                if (const auto rec = key.IsValid() ? ItemTracker::FindGen1ByKey(key, base) : std::nullopt) {
+                    const auto category = EquipmentSync::ClassifyGen1Equipment(weaponForm);
+                    const auto* curve = category ? Core::SelectGen1UntrackedBase(*pack, category->family, category->defence, exileLevel) : nullptr;
+                    const bool baseOk = curve && rec->baseId == curve->id && rec->itemLevel == exileLevel;
+                    currencyOk = currencyOk && baseOk;
+                    steps.push_back(std::format("첫 기록 베이스 {}·레벨 {}(기대 {}·{}){}", rec->baseId, rec->itemLevel,
+                        curve ? curve->id : "없음", exileLevel, baseOk ? "" : "✗"));
+                }
+                step("확장", "currency.Augmentation", false, true, is(R::Magic, 2));
+                step("확장(꽉 참)", "currency.Augmentation", false, false, is(R::Magic, 2));
+                step("제왕", "currency.Regal", false, true, is(R::Rare, 3));
+                step("엑잘티드", "currency.Exalted", false, true, is(R::Rare, 4));
+                step("카오스", "currency.Chaos", false, true, is(R::Rare, 4));
+                step("소멸", "currency.Annulment", false, true, is(R::Rare, 3));
+                step("신성", "currency.Divine", false, true, is(R::Rare, 3));
+                step("연금술(희귀)", "currency.Alchemy", false, false, is(R::Rare, 3));
+                step("기회(희귀)", "currency.Chance", false, false, is(R::Rare, 3));
+            }
+            // 기회의 오브는 고유가 들어오는 P5-5 전까지 일반 장비에도 '고유 없음'으로 거절된다(미소모).
+            if (auto* chanceForm = PickItemsTempForm(player, kItemsTempOneHandIds, weaponForm ? weaponForm->GetFormID() : 0)) {
+                player->AddObjectToContainer(chanceForm, nullptr, 1, nullptr);
+                g_items.tempGearAdded.push_back(chanceForm->GetFormID());
+                give("currency.Chance", 1);
+                const auto res = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Chance", chanceForm->GetFormID(),
+                    engineUid(chanceForm), false, false);
+                const bool ok = !res.ok && count("currency.Chance") == 1 && res.message.find("고유") != std::string::npos;
+                currencyOk = currencyOk && ok;
+                steps.push_back(std::format("기회(일반) {}{} '{}'", res.ok ? "성공" : "거절", ok ? "" : "✗", res.message));
+            }
+            // 세대 1에서 PoE1 오브 경로와 가상 벨트·반지2 장착은 거절(결정 385).
+            {
+                give("currency.Transmutation", 1);
+                const auto legacy = CraftingRuntime::ApplyOrbToItem(Core::CurrencyKind::Transmutation,
+                    weaponForm ? weaponForm->GetFormID() : 0, 0, false);
+                const auto features = Core::ActiveContentFeatures();
+                const bool gateOk = !legacy.ok && count("currency.Transmutation") == 1 &&
+                    !Core::AllowsGearCommand(features, "gearEquipBelt") && !Core::AllowsGearCommand(features, "gearEquipRing2") &&
+                    Core::AllowsGearCommand(features, "gearApplyGen1Currency") && features.crafting && !features.virtualSlots;
+                currencyOk = currencyOk && gateOk;
+                steps.push_back(std::format("PoE1 오브 {} '{}', 벨트·반지2 장착 열림 {}·{}{}", legacy.ok ? "성공" : "거절",
+                    legacy.message, Core::AllowsGearCommand(features, "gearEquipBelt"),
+                    Core::AllowsGearCommand(features, "gearEquipRing2"), gateOk ? "" : "✗"));
+            }
+            RemoveItemsTempGear(player);
+            for (const auto& key : createdKeys) {
+                ItemTracker::RemoveByKey(key);
+            }
+            CheckItems(ItemsCheck::Gen1CurrencyRuntime, currencyOk, JoinStrings(steps, " / ") + ".");
+
+            // ---- IT9: 쥬얼러(스킬 칸 루트 젬)와 장비 Spirit ----
+            std::vector<std::string> jsteps;
+            bool jewellerOk = true;
+            const auto state = SaveLoad::GetStateCopy();
+            std::optional<std::size_t> slotIndex;
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                if (state.slots[i].occupied && state.slots[i].gem.socketCount < 3 &&
+                    !Core::IsNativeBindingId(state.slots[i].gem.gemId)) {
+                    slotIndex = i;
+                    break;
+                }
+            }
+            if (!slotIndex) {
+                jewellerOk = false;
+                jsteps.push_back("보조 소켓 3칸 미만인 루트 젬 칸 0개");
+            } else {
+                const auto slot = static_cast<std::uint8_t>(*slotIndex);
+                const auto originalSockets = state.slots[slot].gem.socketCount;
+                const auto sockets = [&] { return SaveLoad::GetStateCopy().slots[slot].gem.socketCount; };
+                const auto jstep = [&](std::string_view label, std::string_view id, bool preview, bool expectOk, std::uint8_t expectSockets) {
+                    give(id, 1);
+                    const auto res = CraftingRuntime::ApplyGen1JewellerToGem(id, slot, 0, {}, preview);
+                    const auto spent = 1 - count(id);
+                    const auto now = sockets();
+                    const bool ok = res.ok == expectOk && spent == (expectOk && !preview ? 1 : 0) && now == expectSockets;
+                    jewellerOk = jewellerOk && ok;
+                    jsteps.push_back(std::format("{} {}{}(소모 {}, 소켓 {}){}", label, res.ok ? "성공" : "거절", ok ? "" : "✗",
+                        spent, now, res.ok ? "" : std::format(" '{}'", res.message)));
+                };
+                jsteps.push_back(std::format("칸 {} {} 소켓 {}", slot + 1, state.slots[slot].gem.gemId, originalSockets));
+                jstep("하위 미리 보기", "currency.LesserJeweller", true, true, originalSockets);
+                jstep("하위", "currency.LesserJeweller", false, true, 3);
+                jstep("하위(이미 3)", "currency.LesserJeweller", false, false, 3);
+                jstep("상위", "currency.GreaterJeweller", false, true, 4);
+                const auto legacy = CraftingRuntime::ApplyJewellerToGem(slot, 0);
+                jewellerOk = jewellerOk && !legacy.ok && sockets() == 4;
+                jsteps.push_back(std::format("PoE1 쥬얼러 {} '{}'", legacy.ok ? "성공" : "거절", legacy.message));
+                // 메타 젬에 담긴 주문은 거절. 입력 세이브에 그런 칸이 없으면 돌지 않았다고 남긴다.
+                bool metaChecked = false;
+                for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                    const auto& meta = state.slots[i];
+                    const auto* def = meta.occupied && g_dataPack ? g_dataPack->FindGem(meta.gem.gemId, 1) : nullptr;
+                    if (!def || def->kind != Core::GemKind::Trigger) {
+                        continue;
+                    }
+                    const auto child = std::ranges::find_if(meta.gem.socketedGems, [](const Core::GemInstance& g) {
+                        const auto* d = g_dataPack->FindGem(g.gemId, 1);
+                        return Core::IsNativeSpellId(g.gemId) || (d && d->kind != Core::GemKind::Support);
+                    });
+                    if (child == meta.gem.socketedGems.end()) {
+                        continue;
+                    }
+                    give("currency.PerfectJeweller", 1);
+                    const auto res = CraftingRuntime::ApplyGen1JewellerToGem("currency.PerfectJeweller",
+                        static_cast<std::uint8_t>(i), child->instanceId, {}, false);
+                    const bool ok = !res.ok && count("currency.PerfectJeweller") == 1 && res.message.find("메타") != std::string::npos;
+                    jewellerOk = jewellerOk && ok;
+                    jsteps.push_back(std::format("칸 {} 메타에 담긴 {} {}{} '{}'", i + 1, child->gemId, res.ok ? "성공" : "거절",
+                        ok ? "" : "✗", res.message));
+                    metaChecked = true;
+                    break;
+                }
+                if (!metaChecked) {
+                    jsteps.push_back("메타에 담긴 주문 거절: 주문을 담은 메타 칸 없음(게임 미확인)");
+                }
+                SaveLoad::UpdateState([&](PersistentState& st) { st.slots[slot].gem.socketCount = originalSockets; });
+                SaveLoad::SyncStateToStatEngine();
+            }
+
+            // 가방의 추적 스킬 젬: 완벽 쥬얼러로 5칸(보조 젬이면 거절), 장부 값을 보고 끝에 원래 소켓 수로 되돌린다.
+            {
+                const auto tracked = GemInventory::ListPlayerGems(player).trackedGems;
+                const auto bagGem = std::ranges::find_if(tracked, [](const TrackedGemEntry& e) {
+                    return e.key.IsValid() && e.gem.socketCount < Core::kMaxGemSockets;
+                });
+                if (bagGem == tracked.end()) {
+                    jsteps.push_back(std::format("가방 추적 젬 쥬얼러: 5칸 미만 추적 젬 없음(추적 젬 {}개, 게임 미확인)", tracked.size()));
+                } else {
+                    const auto* def = g_dataPack ? g_dataPack->FindGem(bagGem->gem.gemId, 1) : nullptr;
+                    const bool support = def && def->kind == Core::GemKind::Support;
+                    const auto originalBag = bagGem->gem.socketCount;
+                    give("currency.PerfectJeweller", 1);
+                    const auto res = CraftingRuntime::ApplyGen1JewellerToGem("currency.PerfectJeweller", 0, 0, bagGem->key, false);
+                    const auto now = GemInventory::PeekPlayerTrackedGem(player, bagGem->key);
+                    const auto nowSockets = now ? now->socketCount : 0;
+                    const bool ok = support
+                        ? (!res.ok && count("currency.PerfectJeweller") == 1 && nowSockets == originalBag)
+                        : (res.ok && count("currency.PerfectJeweller") == 0 && nowSockets == Core::kMaxGemSockets);
+                    jewellerOk = jewellerOk && ok;
+                    jsteps.push_back(std::format("가방 {} 완벽 {}{}(소켓 {} → {}){}", bagGem->gem.gemId, res.ok ? "성공" : "거절",
+                        ok ? "" : "✗", originalBag, nowSockets, res.ok ? "" : std::format(" '{}'", res.message)));
+                    if (res.ok) {
+                        (void)GemInventory::SetPlayerTrackedGemSockets(player, bagGem->key, originalBag);
+                    }
+                }
+            }
+
+            // 장비 Spirit: Spirit 접두가 붙은 임시 몸통을 입으면 최대 Spirit이 그 값만큼 는다.
+            if (auto* cuirass = PickItemsTempForm(player, kItemsHeavyCuirassIds, 0)) {
+                const auto category = EquipmentSync::ClassifyGen1Equipment(cuirass);
+                // 능력치 요구치가 0인 같은 계열·방어 유형 베이스를 고른다(곡선 베이스는 힘 10을 요구해 시험 캐릭터가 못 채움).
+                std::mt19937_64 rng(384);
+                std::optional<Core::Gen1ItemRecord> record;
+                if (category) {
+                    for (const auto* candidate : pack->FindBases(category->family, category->defence)) {
+                        if (candidate->req.strength == 0 && candidate->req.dexterity == 0 && candidate->req.intelligence == 0 &&
+                            candidate->req.level <= exileLevel && !candidate->charmSlots) {
+                            record = Core::Gen1ItemRecord{ .baseId = candidate->id, .itemLevel = exileLevel,
+                                .implicitValues = Core::RollGen1ItemValues(candidate->implicitLines, rng) };
+                            break;
+                        }
+                    }
+                }
+                const auto* spiritAffix = pack->FindAffix("affix.IncreasedSpirit1");
+                const double spiritValue = spiritAffix && !spiritAffix->lines.empty() && !spiritAffix->lines[0].ranges.empty()
+                    ? spiritAffix->lines[0].ranges[0].min : 0.0;
+                bool spiritOk = false;
+                std::string spiritDetail = "Spirit 기록을 만들지 못함";
+                if (record && spiritAffix) {
+                    record->rarity = Core::Gen1Rarity::Magic;
+                    record->itemLevel = std::max(record->itemLevel, spiritAffix->level);
+                    record->affixes.push_back({ spiritAffix->id, spiritAffix->type, { spiritValue } });
+                    const auto bodyIdx = static_cast<std::size_t>(Core::EquipSlot::Body);
+                    (void)UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::Body });
+                    bool untrackedLeft = false;
+                    const auto key = ItemTracker::AddObjectWithTrackedUniqueId(player, cuirass, UniqueIdUtil::CreateGameExtraDataList(),
+                        nullptr, ItemTracker::UntrackedAddPolicy::RemoveAgain, &untrackedLeft, true);
+                    g_items.tempGearAdded.push_back(cuirass->GetFormID());
+                    // Spirit 접두(레벨 16)는 요구 레벨을 floor(16 × 0.8) = 12로 올린다. 시험 캐릭터 레벨이 낮으면 요구치 미달로
+                    // 칸이 꺼지므로, 판정 동안만 유배자 레벨을 요구 레벨까지 올렸다가 되돌린다(힘 요구치는 기록에 남김).
+                    const auto stats = category ? Core::ComputeGen1ItemStats(*pack, *category, exileLevel, &*record) : std::nullopt;
+                    const auto originalLevel = SaveLoad::GetStateCopy().exileLevel;
+                    const auto liftedLevel = std::max(originalLevel, stats ? stats->requirements.level : originalLevel);
+                    SaveLoad::UpdateState([&](PersistentState& st) { st.exileLevel = liftedLevel; });
+                    SaveLoad::SyncStateToStatEngine();
+                    const auto lifted = EvaluateItemsGear();
+                    if (key.IsValid() && Core::ValidateGen1ItemRecord(*record) && Core::ValidateGen1ItemAgainstPack(*pack, *record) &&
+                        ItemTracker::UpsertGen1(key, cuirass->GetFormID(), *record, false, true) &&
+                        EquipItemsTracked(player, equipMgr, { cuirass->GetFormID(), key, *record }, nullptr)) {
+                        const auto worn = EvaluateItemsGear();
+                        const double wiredSpirit = worn->equipment.gen1Passives[bodyIdx].flatSpirit;
+                        const auto maxBefore = lifted->snap ? lifted->snap->maxSpirit : 0u;
+                        const auto maxWorn = worn->snap ? worn->snap->maxSpirit : 0u;
+                        const bool active = worn->snap && worn->snap->gearSlotActive[bodyIdx];
+                        (void)UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::Body });
+                        const auto after = EvaluateItemsGear();
+                        const auto maxAfter = after->snap ? after->snap->maxSpirit : 0u;
+                        spiritOk = wiredSpirit == spiritValue && active &&
+                            maxWorn == maxBefore + static_cast<std::uint32_t>(spiritValue) && maxAfter == maxBefore;
+                        spiritDetail = std::format("Spirit {} 몸통(요구 L{}·힘{}, 판정 중 레벨 {} → {}): 장비 동기화 Spirit 줄 {:.0f}, "
+                            "착용 활성 {}, 최대 Spirit {} → {} → 벗은 뒤 {}(기대 +{:.0f} 뒤 원래)",
+                            record->baseId, stats ? stats->requirements.level : 0u, stats ? stats->requirements.strength : 0u,
+                            originalLevel, liftedLevel, wiredSpirit, active, maxBefore, maxWorn, maxAfter, spiritValue);
+                    } else {
+                        spiritDetail = std::format("임시 몸통 추적·기록·착용 실패(키 {}, 추적 없이 남음 {})", key.IsValid(), untrackedLeft);
+                    }
+                    RemoveItemsTempGear(player);
+                    if (key.IsValid()) {
+                        ItemTracker::RemoveByKey(key);
+                    }
+                    SaveLoad::UpdateState([&](PersistentState& st) { st.exileLevel = originalLevel; });
+                    SaveLoad::SyncStateToStatEngine();
+                }
+                jewellerOk = jewellerOk && spiritOk;
+                jsteps.push_back(spiritDetail);
+            } else {
+                jewellerOk = false;
+                jsteps.push_back("가방에 없는 임시 중갑 몸통 후보 0개");
+            }
+
+            for (const auto& [form, n] : original) {
+                SetItemsCount(player, form, n);
+            }
+            CheckItems(ItemsCheck::JewellerAndSpirit, jewellerOk, JoinStrings(jsteps, " / ") + ".");
+        }
+
         void FinishItemsWard(RE::PlayerCharacter* player, bool ok, const std::string& detail)
         {
             CheckItems(ItemsCheck::IronWardGearArmour, ok, detail);
@@ -13679,6 +14000,7 @@ namespace SkyrimPoE::Runtime
             if (std::exchange(g_items.wardFallbackCuirass, false)) {
                 RemoveItemsTempGear(player);
             }
+            RunItemsCrafting(player);
             PrepareItemsSave(player);
         }
 

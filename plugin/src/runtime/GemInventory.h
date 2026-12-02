@@ -88,6 +88,9 @@ namespace SkyrimPoE::Runtime
         // 장부 항목의 레벨만 바꾼다. 바꿨으면 true.
         static bool SetPlayerTrackedGemLevel(
             RE::PlayerCharacter* player, const Core::InventoryItemKey& key, std::uint8_t level);
+        // 장부 항목의 보조 소켓 수만 바꾼다(세대 1 쥬얼러 오브, 결정 270). 바꿨으면 true.
+        static bool SetPlayerTrackedGemSockets(
+            RE::PlayerCharacter* player, const Core::InventoryItemKey& key, std::uint8_t sockets);
 
         // 코세이브 직렬화/복원 (메모리 전용, 엔진 호출 없음)
         [[nodiscard]] static std::vector<TrackedGemEntry> TakeSnapshotForSave();

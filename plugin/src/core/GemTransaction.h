@@ -248,4 +248,22 @@ namespace SkyrimPoE::Core
             const DataPack& pack,
             std::uint32_t generation = 0);
     };
+
+    // 세대 1 쥬얼러 오브(결정 270, P5 계획 4.7). 하위·상위·완벽은 보조 소켓을 3·4·5칸으로 만든다(줄이지 않음).
+    enum class Gen1JewellerResult : std::uint8_t
+    {
+        Applied, AlreadyAtLeast, SupportGem, InsideMeta, ItemGranted, UnknownGem, InvalidCurrency
+    };
+
+    struct Gen1JewellerTarget
+    {
+        GemKind kind = GemKind::Unknown;  // 스카이림 원본 주문은 Spell로 넘긴다
+        bool insideMeta = false;          // 메타 젬 소켓에 담긴 주문 젬·원본 주문
+        bool itemGranted = false;         // 아이템이 주는 스킬(소켓 수가 스킬 레벨로 정해짐)
+    };
+
+    // 판정 순서: 화폐 값 → 아이템 부여 → 메타에 담김 → 보조 → 모르는 젬 → 이미 그 수 이상. dryRun이면 젬을 바꾸지 않는다.
+    [[nodiscard]] Gen1JewellerResult ApplyGen1Jeweller(
+        GemInstance& gem, const Gen1JewellerTarget& target, std::uint8_t targetSockets, bool dryRun = false) noexcept;
+    [[nodiscard]] std::string_view Gen1JewellerResultText(Gen1JewellerResult result) noexcept;
 }

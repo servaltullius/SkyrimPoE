@@ -364,3 +364,35 @@ POE_TEST("P4b-3 Spirit: two slots of the same ready meta gem reserve separately,
         POE_CHECK(std::popcount(snap->effectiveActiveAuraMask) == 1);
     }
 }
+
+POE_TEST("P5-3 equipment Spirit raises maximum Spirit and removing it applies the shortage rule")
+{
+    const auto pack = LoadPack(LoadGen1CoreJson());
+    Layer1Input input;
+    input.gemGeneration = 1;
+    Place(input, 0, "gem.IronWard", 1);
+    Place(input, 1, "gem.ArcticArmour", 2);
+    Place(input, 5, kCoC, 3);
+    input.activeAuraMask = Bit(0) | Bit(1) | Bit(5);
+
+    // 장비 없이 최대 100: 메타(100)까지 190을 요청하면 가장 높은 칸(5)만 꺼진다.
+    const auto bare = Compute(pack, input);
+    POE_CHECK(bare->maxSpirit == 100 && bare->requestedSpirit == 160 && bare->reservedSpirit == 60);
+    POE_CHECK(bare->effectiveActiveAuraMask == (Bit(0) | Bit(1)));
+
+    // 몸통 장비의 Spirit +100(세대 1 장비 전역 줄)을 입으면 최대 200이 되어 모두 켜진다.
+    constexpr auto body = static_cast<std::size_t>(EquipSlot::Body);
+    input.equippedGear[body].occupied = true;
+    input.equippedGear[body].isCrafted = true;
+    input.gen1GearPassives[body].flatSpirit = 100.0;
+    const auto worn = Compute(pack, input);
+    POE_CHECK(worn->maxSpirit == 200 && worn->reservedSpirit == 160);
+    POE_CHECK(worn->effectiveActiveAuraMask == input.activeAuraMask);
+
+    // 벗으면(칸 비움) 다시 100이 되고 높은 칸이 꺼지며 요청은 남는다.
+    input.equippedGear[body].occupied = false;
+    const auto removed = Compute(pack, input);
+    POE_CHECK(removed->maxSpirit == 100 && removed->requestedSpirit == 160 && removed->reservedSpirit == 60);
+    POE_CHECK(removed->effectiveActiveAuraMask == (Bit(0) | Bit(1)));
+    POE_CHECK((input.activeAuraMask & Bit(5)) != 0);
+}

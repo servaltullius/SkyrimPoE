@@ -338,7 +338,7 @@
           </div>
           <div id="g2-left-scroll" class="g2-scroll">
             <div id="g2-equipped" class="g2-list"></div>
-            <div class="g2-section-label">감정한 장비 <span id="g2-bag-count" class="g2-section-count"></span></div>
+            <div class="g2-section-label"><span id="g2-bag-label">감정한 장비</span> <span id="g2-bag-count" class="g2-section-count"></span></div>
             <div id="g2-bag" class="g2-list"></div>
           </div>
         </section>
@@ -366,9 +366,24 @@
           </div>
           <div id="g2-right-scroll" class="g2-scroll">
             <div id="g2-stats" class="sk2-kv g2-kv"></div>
+            <div id="g2-craft" class="g2-craft hidden">
+              <div class="g2-craft-head">
+                <span class="g2-craft-title">화폐</span>
+                <span id="g2-craft-target" class="g2-craft-target"></span>
+              </div>
+              <div id="g2-currency" class="g2-cur-grid"></div>
+              <div id="g2-craft-result" class="g2-craft-result hidden"></div>
+              <div class="g2-craft-head">
+                <span class="g2-craft-title">쥬얼러 오브</span>
+                <span id="g2-gem-target" class="g2-craft-target"></span>
+              </div>
+              <div id="g2-gem-list" class="g2-list g2-gem-list"></div>
+              <div id="g2-jeweller" class="g2-cur-grid"></div>
+              <div id="g2-jeweller-result" class="g2-craft-result hidden"></div>
+            </div>
             <div class="g2-locked">
               <div class="g2-locked-title">아직 열리지 않은 기능</div>
-              <p class="g2-locked-text">화폐 오브 제작, 참, 두 번째 반지·벨트 칸은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.</p>
+              <p id="g2-locked-text" class="g2-locked-text">화폐 오브 제작, 참, 두 번째 반지·벨트 칸은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.</p>
             </div>
           </div>
         </aside>
