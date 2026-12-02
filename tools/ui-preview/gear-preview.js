@@ -1,0 +1,244 @@
+// 화폐 제작 전 장비 탭(장착 장비 수치·봉인 토큰 감정) 미리보기: ?panel=gear 일 때만 켠다.
+// 게임의 gen1Gear 모양을 그대로 흉내 내고 gearIdentifyToken을 처리해, 게임 없이 화면 흐름을 확인한다.
+// 아이템 이름·수치는 예시이며 실제 팩 값과 같지 않다.
+(() => {
+  "use strict";
+
+  const options = new URLSearchParams(location.search);
+  if (options.get("panel") !== "gear") return;
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // &gear=empty: 장비·토큰이 하나도 없는 상태, &gear=missing: 장비 자료(gen1Gear)가 아직 오지 않은 상태.
+    const gearMode = options.get("gear") || "";
+    let nextUnique = 300;
+    let currentTab = "gear";
+    let rollCount = 0;
+    const RESPONSE_DELAY_MS = 700;
+
+    const local = (values) => ({
+      armour: 0, evasion: 0, energyShield: 0, blockChance: 0,
+      weaponPhysMin: 0, weaponPhysMax: 0, weaponCritChance: 0, weaponAttackRate: 0,
+      localFlatFireMin: 0, localFlatFireMax: 0, localFlatColdMin: 0, localFlatColdMax: 0,
+      localFlatLightningMin: 0, localFlatLightningMax: 0, critDamageBonusPct: 0,
+      ...values,
+    });
+    const req = (level, str, dex, int) => ({ level, str, dex, int });
+    const line = (text, scope, rollable, extra) => ({ text, scope, rollable, ...extra });
+    const affix = (affixId, type, text, scope = "local", rollable = true) => line(text, scope, rollable, { affixId, type });
+
+    // 감정한 희귀 메이스(로컬 어픽스 포함).
+    const rareMace = {
+      baseId: "base.Warpick", name: "전쟁 곡괭이", rarity: "rare", itemLevel: 24,
+      implicit: [line("+7% to Critical Damage Bonus", "local", true)],
+      affixes: [
+        affix("affix.LocalIncreasedPhysicalDamagePercent2", "prefix", "48% increased Physical Damage"),
+        affix("affix.LocalAddedPhysicalDamage2", "prefix", "Adds 2 to 4 Physical Damage"),
+        affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+5% increased Attack Speed"),
+        affix("affix.LocalCriticalStrikeChance2", "suffix", "+1.25% to Critical Hit Chance"),
+        { affixId: "affix.Legacy", type: "suffix", text: null, scope: null, rollable: false },
+      ],
+      requirements: req(18, 41, 0, 0),
+      local: local({ weaponPhysMin: 18, weaponPhysMax: 34, weaponCritChance: 6.25, weaponAttackRate: 1.52, critDamageBonusPct: 7 }),
+    };
+    // 미추적 갑옷(레벨 곡선 기본 수치, 요구치 0).
+    const curveBody = {
+      baseId: "base.Leather_Vest", name: "가죽 조끼", rarity: "normal", itemLevel: 34,
+      implicit: [], affixes: [], requirements: req(0, 0, 0, 0),
+      local: local({ evasion: 96 }),
+    };
+    // 요구치를 못 채운 감정 방패(힘 요구치가 높다).
+    const heavyShield = {
+      baseId: "base.Splintered_Tower_Shield", name: "쪼개진 탑 방패", rarity: "magic", itemLevel: 40,
+      implicit: [line("Grants Skill: Raise Shield", "global", false)],
+      affixes: [
+        affix("affix.LocalIncreasedPhysicalDamageReductionRating3", "prefix", "+38 to Armour"),
+        affix("affix.FireResist2", "suffix", "+14% to Fire Resistance", "global"),
+      ],
+      requirements: req(38, 86, 0, 0),
+      local: local({ armour: 122, blockChance: 26 }),
+    };
+    // 가방의 감정한 매직 투구(착용하지 않음).
+    const magicHelm = {
+      baseId: "base.Rusted_Greathelm", name: "녹슨 대형 투구", rarity: "magic", itemLevel: 18,
+      implicit: [],
+      affixes: [affix("affix.IncreasedLife2", "prefix", "+22 to maximum Life", "global")],
+      requirements: req(11, 21, 0, 0),
+      local: local({ armour: 41 }),
+    };
+
+    const equipped = [
+      { slotIndex: 0, slotLabel: "주무기", baseFormId: 0x13982, uniqueId: 11, displayName: "강철 메이스",
+        tracked: true, requirementMet: true, weaponAttackRate: 1.52, item: rareMace },
+      { slotIndex: 1, slotLabel: "보조장비", baseFormId: 0x12eb6, uniqueId: 12, displayName: "철 방패",
+        tracked: true, requirementMet: false, weaponAttackRate: 0, item: heavyShield },
+      { slotIndex: 3, slotLabel: "갑옷", baseFormId: 0x3619e, uniqueId: 0, displayName: "가죽 갑옷",
+        tracked: false, requirementMet: true, weaponAttackRate: 0, item: curveBody },
+      { slotIndex: 7, slotLabel: "반지 1", baseFormId: 0x1cf2a, uniqueId: 0, displayName: "은 반지",
+        tracked: false, requirementMet: true, weaponAttackRate: 0, item: null },
+    ];
+    const bag = [
+      { baseFormId: 0x13982, uniqueId: 11, displayName: "강철 메이스", equipped: true, item: rareMace },
+      { baseFormId: 0x12eb6, uniqueId: 12, displayName: "철 방패", equipped: true, item: heavyShield },
+      { baseFormId: 0x12e4d, uniqueId: 13, displayName: "철 투구", equipped: false, item: magicHelm },
+    ];
+    // canIdentify가 참인데 게임이 거절하는 토큰(석궁 후보 없음)도 하나 둔다. 행 옆 오류를 본다.
+    const tokens = [
+      { tier: 2, rarity: "rare", rarityCode: 2, slotGroup: 0, slotLabel: "한손 무기", isUniqueToken: false,
+        count: 2, displayName: "봉인된 희귀 한손 무기", serverFail: null },
+      { tier: 1, rarity: "magic", rarityCode: 1, slotGroup: 4, slotLabel: "갑옷", isUniqueToken: false,
+        count: 1, displayName: "봉인된 매직 갑옷", serverFail: null },
+      { tier: 5, rarity: "rare", rarityCode: 2, slotGroup: 1, slotLabel: "양손·원거리", isUniqueToken: false,
+        count: 1, displayName: "봉인된 희귀 양손·원거리 무기",
+        serverFail: "감정할 베이스 장비 또는 어픽스 후보가 없습니다." },
+      { tier: 3, rarity: "rare", rarityCode: 2, slotGroup: 8, slotLabel: "벨트", isUniqueToken: false,
+        count: 1, displayName: "봉인된 희귀 벨트", serverFail: null, blocked: "벨트 토큰 감정은 아직 열리지 않았습니다." },
+      { tier: 1, rarity: "unique", rarityCode: 3, slotGroup: 0, slotLabel: "고유", isUniqueToken: true,
+        count: 1, displayName: "봉인된 고유 토큰", serverFail: null, blocked: "고유 토큰 감정은 아직 열리지 않았습니다." },
+    ];
+    let wisdomCount = 3;
+
+    function tokenView(tk) {
+      const reason = tk.blocked || (wisdomCount <= 0 ? "감정 주문서가 부족합니다." : "");
+      return {
+        tier: tk.tier, rarity: tk.rarity, rarityCode: tk.rarityCode, slotGroup: tk.slotGroup, slotLabel: tk.slotLabel,
+        isUniqueToken: tk.isUniqueToken, count: tk.count, displayName: tk.displayName,
+        canIdentify: !reason, disabledReason: reason,
+      };
+    }
+
+    function gen1Gear() {
+      if (gearMode === "missing") return undefined;
+      if (gearMode === "empty") return { equippedSlots: [], bagItems: [], tokens: [], wisdomCount: 0 };
+      return {
+        equippedSlots: equipped,
+        bagItems: bag,
+        tokens: tokens.filter((t) => t.count > 0).map(tokenView),
+        wisdomCount,
+      };
+    }
+
+    const mapsState = {
+      active: { active: false }, travelInProgress: false, inPackCell: false, unauthorizedInPackCell: false,
+      uninstallCleanupArmed: false, atlas: {}, bagMaps: [],
+    };
+
+    function build() {
+      // 스킬 탭 렌더러가 장비 탭보다 먼저 돌므로, 스킬 탭이 읽는 최상위 자료도 함께 보낸다.
+      return {
+        activeTab: currentTab, gemGeneration: 1, contentGeneration: 1, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
+        maps: mapsState,
+        contentFeatures: {
+          crafting: false, mapEntry: false, jewelSocketing: false, charms: false,
+          itemDrops: true, identification: true, equipmentStats: true,
+        },
+        className: "전사", unallocatedPoints: 0, enforceGemRequirements: true,
+        panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
+        slots: Array.from({ length: 9 }, (_, i) => ({ slotIndex: i, occupied: false })),
+        inventory: [], nativeSpells: [], uncutGems: [],
+        stats: {
+          str: 58, dex: 24, intel: 20, poeMaxLife: 486, poeMaxMana: 92,
+          spiritReserved: 0, spiritMax: 100, esCurrent: 0, esMax: 0, armour: 163, evasion: 96,
+          physDR: 3, elemDR: 0, attackBlock: 0, fireResist: 14, coldResist: 0, lightningResist: 0, chaosResist: 0,
+        },
+        gear: { loaded: false },
+        gen1Gear: gen1Gear(),
+      };
+    }
+
+    function push() {
+      window.poeUpdatePanel(JSON.stringify(build()));
+    }
+
+    const done = (message) => ({ ok: true, message });
+    const fail = (message) => ({ ok: false, message });
+
+    // 감정 결과 예시: 토큰 부위에 맞춰 돌아가며 만든다.
+    function rollItem(tk) {
+      rollCount += 1;
+      const rarity = tk.rarityCode === 2 ? "rare" : "magic";
+      if (tk.slotGroup === 4) {
+        return {
+          displayName: "가죽 갑옷",
+          item: {
+            baseId: "base.Leather_Vest", name: "가죽 조끼", rarity, itemLevel: 14, implicit: [],
+            affixes: [affix("affix.LocalIncreasedEvasionRating1", "prefix", "+18 to Evasion Rating")],
+            requirements: req(9, 0, 17, 0), local: local({ evasion: 52 }),
+          },
+        };
+      }
+      return {
+        displayName: rollCount % 2 ? "철 검" : "강철 도끼",
+        item: {
+          baseId: "base.Shortsword", name: rollCount % 2 ? "짧은 검" : "손도끼", rarity, itemLevel: 22,
+          implicit: [],
+          affixes: [
+            affix("affix.LocalAddedFireDamage1", "prefix", "Adds 3 to 5 Fire Damage"),
+            affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+7% increased Attack Speed"),
+          ],
+          requirements: req(16, 0, 32, 0),
+          local: local({ weaponPhysMin: 7, weaponPhysMax: 14, weaponCritChance: 5, weaponAttackRate: 1.6,
+            localFlatFireMin: 3, localFlatFireMax: 5 }),
+        },
+      };
+    }
+
+    function apply(cmd) {
+      switch (cmd.op) {
+        case "gearIdentifyToken": {
+          const tk = tokens.find((t) => t.tier === cmd.tier && t.rarityCode === cmd.rarityCode &&
+            t.slotGroup === cmd.slotGroup && !t.isUniqueToken);
+          if (!tk || tk.count <= 0) return fail("감정에 사용할 수 있는 봉인 토큰이 없습니다.");
+          if (tk.blocked) return fail(tk.blocked);
+          if (wisdomCount <= 0) return fail("감정 주문서가 부족합니다.");
+          if (tk.serverFail) return fail(tk.serverFail);
+          tk.count -= 1;
+          wisdomCount -= 1;
+          const rolled = rollItem(tk);
+          const created = { baseFormId: 0x20000 + nextUnique, uniqueId: nextUnique++ };
+          // 목록 맨 앞에 넣어, 첫 새 항목을 추측해 고르는 방식이면 틀리게 보이도록 한다.
+          bag.unshift({ ...created, equipped: false, ...rolled });
+          return { ...done(`${rolled.item.name}을(를) 감정했습니다.`),
+            createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
+        }
+        default:
+          return null;
+      }
+    }
+
+    window.poeCommand = (message) => {
+      const cmd = JSON.parse(message);
+      if (cmd.op === "close") {
+        window.poeOnPanelClose();
+        return;
+      }
+      if (cmd.op === "switchTab") currentTab = cmd.tab;
+      if (cmd.op === "refresh" || cmd.op === "switchTab") {
+        push();
+        return;
+      }
+      const result = apply(cmd);
+      if (result === null) return;
+      // 게임처럼 응답에 명령의 op·reqId를 싣고, 알림을 먼저 보낸 뒤 패널 자료를 보낸다.
+      // 감정은 게임의 명령 대기열을 흉내 내 조금 늦게 답해, 진행 중 중복 클릭이 막히는지 볼 수 있다.
+      const reply = () => {
+        window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
+        push();
+      };
+      if (cmd.op === "gearIdentifyToken") setTimeout(reply, RESPONSE_DELAY_MS);
+      else reply();
+    };
+
+    // 다른 명령의 서버 오류(감정과 상관없는 응답)를 흉내 낸다. 토큰 행에 붙지 않고 전역 알림으로 떠야 한다.
+    window.poePreviewGear = {
+      unrelatedError() {
+        window.poeToast(JSON.stringify({ ok: false, message: "다른 명령의 오류입니다(미리보기).", op: "switchTab" }));
+      },
+    };
+
+    // 0.25초마다 같은 패널 자료를 다시 보내, 갱신 중에도 선택·스크롤·버튼 누름이 유지되는지 본다(U10).
+    setInterval(push, 250);
+
+    window.poeOnPanelOpen(JSON.stringify({ tab: "gear" }));
+    push();
+  });
+})();

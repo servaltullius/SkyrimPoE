@@ -837,6 +837,14 @@ namespace SkyrimPoE::Runtime
                 }
                 return;
             }
+            // 제작 실행(CraftingRuntime::ApplyOrbToItem)과 같은 지도 게이트: 꺼져 있으면 어떤 오브도 적용 불가로 보인다.
+            if (slotGroup == Core::TokenSlotGroup::Map && !Core::AllowsMapItemCrafting(Core::ActiveContentFeatures())) {
+                for (std::size_t i = 0; i < Core::kCurrencyKindCount; ++i) {
+                    outFlags.push_back(false);
+                    outReasons.push_back("지도 아이템 제작은 아직 열리지 않았습니다.");
+                }
+                return;
+            }
             Core::PoEItemRecord tmp;
             const Core::PoEItemRecord* rec = existingRecord;
             if (!rec) {
@@ -1618,43 +1626,51 @@ namespace SkyrimPoE::Runtime
                 gearJ["bagItems"] = std::move(bagArr);
 
                 // 5단계(결정 162): 벨트 참(Charms) 슬롯 + 가방 보유 참 직렬화 (잠긴 칸 보유 참 회수 포함)
+                // 결정 362: 참이 꺼져 있으면 열린 칸 0·빈 목록만 보낸다(제작이 켜져 있어도).
+                const bool charmsEnabled = Core::ActiveContentFeatures().charms;
                 json charmsJ;
-                const std::uint8_t unlockedCharms = g_charmSystem ? g_charmSystem->UnlockedSlots() : 0;
-                const auto liveCharmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
-                const auto activeBonuses = g_charmSystem ? g_charmSystem->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
-                charmsJ["unlockedSlots"] = unlockedCharms;
-                json cSlots = json::array();
-                for (std::size_t ci = 0; ci < Core::kMaxCharmSlots; ++ci) {
-                    const auto& cs = liveCharmSlots[ci];
-                    const auto* cMeta = g_itemData->FindCharm(cs.kind);
-                    const bool isAct = cs.occupied &&
-                        ((activeBonuses.activeMask & static_cast<std::uint8_t>(1u << static_cast<std::uint8_t>(cs.kind))) != 0);
-                    cSlots.push_back(json{
-                        { "slotIndex", ci },
-                        { "occupied", cs.occupied },
-                        { "locked", ci >= unlockedCharms },
-                        { "kind", static_cast<std::uint8_t>(cs.kind) },
-                        { "koName", cMeta ? cMeta->koName : std::string("참") },
-                        { "koDesc", cMeta ? cMeta->koDesc : std::string() },
-                        { "charges", std::round(cs.charges) },
-                        { "maxCharges", std::round(Core::CharmSystem::kMaxCharges) },
-                        { "active", isAct }
-                    });
+                if (charmsEnabled) {
+                    const std::uint8_t unlockedCharms = g_charmSystem ? g_charmSystem->UnlockedSlots() : 0;
+                    const auto liveCharmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
+                    const auto activeBonuses = g_charmSystem ? g_charmSystem->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
+                    charmsJ["unlockedSlots"] = unlockedCharms;
+                    json cSlots = json::array();
+                    for (std::size_t ci = 0; ci < Core::kMaxCharmSlots; ++ci) {
+                        const auto& cs = liveCharmSlots[ci];
+                        const auto* cMeta = g_itemData->FindCharm(cs.kind);
+                        const bool isAct = cs.occupied &&
+                            ((activeBonuses.activeMask & static_cast<std::uint8_t>(1u << static_cast<std::uint8_t>(cs.kind))) != 0);
+                        cSlots.push_back(json{
+                            { "slotIndex", ci },
+                            { "occupied", cs.occupied },
+                            { "locked", ci >= unlockedCharms },
+                            { "kind", static_cast<std::uint8_t>(cs.kind) },
+                            { "koName", cMeta ? cMeta->koName : std::string("참") },
+                            { "koDesc", cMeta ? cMeta->koDesc : std::string() },
+                            { "charges", std::round(cs.charges) },
+                            { "maxCharges", std::round(Core::CharmSystem::kMaxCharges) },
+                            { "active", isAct }
+                        });
+                    }
+                    charmsJ["slots"] = std::move(cSlots);
+                    const auto charmBagCounts = CraftingRuntime::CountAllCharms(player);
+                    json cBag = json::array();
+                    for (std::size_t ck = 0; ck < Core::kCharmKindCount; ++ck) {
+                        const auto kind = static_cast<Core::CharmKind>(ck);
+                        const auto* cMeta = g_itemData->FindCharm(kind);
+                        cBag.push_back(json{
+                            { "kind", ck },
+                            { "koName", cMeta ? cMeta->koName : std::string("참") },
+                            { "koDesc", cMeta ? cMeta->koDesc : std::string() },
+                            { "count", charmBagCounts[ck] }
+                        });
+                    }
+                    charmsJ["bagCounts"] = std::move(cBag);
+                } else {
+                    charmsJ["unlockedSlots"] = 0;
+                    charmsJ["slots"] = json::array();
+                    charmsJ["bagCounts"] = json::array();
                 }
-                charmsJ["slots"] = std::move(cSlots);
-                const auto charmBagCounts = CraftingRuntime::CountAllCharms(player);
-                json cBag = json::array();
-                for (std::size_t ck = 0; ck < Core::kCharmKindCount; ++ck) {
-                    const auto kind = static_cast<Core::CharmKind>(ck);
-                    const auto* cMeta = g_itemData->FindCharm(kind);
-                    cBag.push_back(json{
-                        { "kind", ck },
-                        { "koName", cMeta ? cMeta->koName : std::string("참") },
-                        { "koDesc", cMeta ? cMeta->koDesc : std::string() },
-                        { "count", charmBagCounts[ck] }
-                    });
-                }
-                charmsJ["bagCounts"] = std::move(cBag);
                 gearJ["charms"] = std::move(charmsJ);
 
                 // 쥬얼러 오브 대상 젬 목록(장착 스킬/발동 젬 + 발동 젬 내부 주문 젬)
@@ -1879,12 +1895,47 @@ namespace SkyrimPoE::Runtime
             g_lastSkillRuntimePayload = std::move(payload);
         }
 
+        // 명령을 처리하는 동안 보내는 알림에 그 명령의 op·reqId(와 결과 정보)를 싣는다. UI는 이것으로
+        // 응답을 자기 요청에 맞춰 붙이고, 다른 명령의 알림은 전역 알림으로 둔다(주 스레드 전용).
+        struct ToastCommandContext
+        {
+            std::string op;
+            std::uint64_t reqId = 0;
+            json extra = json::object();
+        };
+        ToastCommandContext* g_toastContext = nullptr;
+
+        class ScopedToastContext
+        {
+        public:
+            explicit ScopedToastContext(ToastCommandContext& context) :
+                previous_(std::exchange(g_toastContext, &context))
+            {}
+            ~ScopedToastContext() { g_toastContext = previous_; }
+            ScopedToastContext(const ScopedToastContext&) = delete;
+            ScopedToastContext& operator=(const ScopedToastContext&) = delete;
+
+        private:
+            ToastCommandContext* previous_;
+        };
+
         void PushToastToJs(bool ok, const std::string& message)
         {
             if (!UiHost::ViewUsable(UiHost::View::Panel) || !g_panelDomReady.load(std::memory_order_acquire)) {
                 return;
             }
             json j{ { "ok", ok }, { "message", message } };
+            if (g_toastContext) {
+                if (!g_toastContext->op.empty()) {
+                    j["op"] = g_toastContext->op;
+                }
+                if (g_toastContext->reqId > 0) {
+                    j["reqId"] = g_toastContext->reqId;
+                }
+                for (const auto& [key, value] : g_toastContext->extra.items()) {
+                    j[key] = value;
+                }
+            }
             const std::string payload = j.dump(-1, ' ', false, json::error_handler_t::replace);
             UiHost::Call(UiHost::View::Panel, kJsToast, payload.c_str());
         }
@@ -2161,6 +2212,11 @@ namespace SkyrimPoE::Runtime
                 }
 
                 const std::string op = cmd.contains("op") && cmd["op"].is_string() ? cmd["op"].get<std::string>() : "";
+                ToastCommandContext toastContext{ op };
+                if (const auto reqField = cmd.find("reqId"); reqField != cmd.end() && reqField->is_number_unsigned()) {
+                    toastContext.reqId = reqField->get<std::uint64_t>();
+                }
+                const ScopedToastContext toastScope(toastContext);
                 const auto content = SaveLoad::GetContentGeneration();
                 const std::string_view expectedBuildId = content ? std::string_view(content->buildId) : std::string_view{};
                 const auto buildField = cmd.find("buildId");
@@ -2621,7 +2677,7 @@ namespace SkyrimPoE::Runtime
                 if (op.starts_with("gear")) {
                     if (!Core::AllowsGearCommand(Core::ActiveContentFeatures(), op)) {
                         g_gearGateRejections.fetch_add(1, std::memory_order_relaxed);
-                        PushToastToJs(false, "현재 콘텐츠 세대에서 이 장비·제작 명령을 사용할 수 없습니다.");
+                        PushToastToJs(false, "이 장비·제작 기능은 아직 열리지 않았습니다.");
                         PushPanelStateToJs();
                         return;
                     }
@@ -2744,6 +2800,13 @@ namespace SkyrimPoE::Runtime
                         craftRes = { false, "지원하지 않는 장비·제작 명령입니다." };
                     }
 
+                    // 감정으로 생긴 아이템을 UI가 정확히 고를 수 있게 식별자를 함께 보낸다.
+                    if (craftRes.ok && (op == "gearIdentifyToken" || op == "gearIdentifyUnique") &&
+                        craftRes.resultBaseFormId != 0 &&
+                        craftRes.resultKey.uniqueId != 0) {
+                        toastContext.extra["createdBaseFormId"] = craftRes.resultBaseFormId;
+                        toastContext.extra["createdUniqueId"] = craftRes.resultKey.uniqueId;
+                    }
                     PushToastToJs(craftRes.ok, craftRes.message);
                     PushPanelStateToJs();
                     return;
@@ -3338,12 +3401,14 @@ namespace SkyrimPoE::Runtime
         const int guardCur = guardSnap.active ? static_cast<int>(std::llround(guardSnap.currentShieldSkyrim)) : 0;
         const int guardMax = guardSnap.active ? static_cast<int>(std::llround(guardSnap.maxShieldSkyrim)) : 0;
         const std::size_t hhStacks = MonsterRuntime::ActiveHeadhunterStackCount();
-        const std::uint8_t charmUnlocked = g_charmSystem ? g_charmSystem->UnlockedSlots() : 0u;
-        const auto charmBonuses = g_charmSystem ? g_charmSystem->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
+        // 결정 362: 참이 꺼진 패키지는 HUD에 참 칸을 보내지 않는다(열린 칸 0, 빈 목록). 변화 감지 값도 같이 비운다.
+        const bool charmsEnabled = Core::ActiveContentFeatures().charms;
+        const std::uint8_t charmUnlocked = (charmsEnabled && g_charmSystem) ? g_charmSystem->UnlockedSlots() : 0u;
+        const auto charmBonuses = (charmsEnabled && g_charmSystem) ? g_charmSystem->ComputeActiveBonuses() : Core::CharmActiveBonuses{};
         const auto charmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
         std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
         std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
-        for (std::size_t ci = 0; ci < Core::kMaxCharmSlots; ++ci) {
+        for (std::size_t ci = 0; charmsEnabled && ci < Core::kMaxCharmSlots; ++ci) {
             if (charmSlots[ci].occupied) {
                 charmCharges[ci] = static_cast<int>(std::llround(charmSlots[ci].charges));
                 charmKinds[ci] = static_cast<int>(charmSlots[ci].kind);

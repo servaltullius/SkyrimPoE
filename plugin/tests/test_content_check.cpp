@@ -320,11 +320,15 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    // 3: P4b-3 메타 젬 원본 주문 연결 명령(bindNativeSpellInMeta)과 메타·버프 표시.
-    static_assert(kUiProtocolVersion == 3);
-    const auto result = Evaluate(buildId, 3, buildId, kUiProtocolVersion);
+    // 4: P5-2 장비 탭의 gen1Gear(아이템 local 수치 포함)와 감정 전용 장비 탭.
+    static_assert(kUiProtocolVersion == 4);
+    const auto result = Evaluate(buildId, 4, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
+    // 앞 판(3)의 UI는 상태를 바꾸지 못한다.
+    const auto stale = Evaluate(buildId, 3, buildId, kUiProtocolVersion);
+    POE_CHECK(!stale.match);
+    POE_CHECK(stale.reason == "UI protocol mismatch");
 }
 
 POE_TEST("UiBuildCheck: rejects absent or differing build IDs")

@@ -72,6 +72,9 @@ namespace SkyrimPoE::Runtime
             bool gen1GateOnly = false;
             // "spells"(P4b-2): 세대 1 주문 6종 시전·주문 보조 14종·미가공 보조 젬 새기기(계획 7장, 완료 조건 C6·C7·C12).
             bool spellsOnly = false;
+            // "items"(P5-2, 계획 7장·C6·C13): 세대 1 처치 드롭·바닥 드롭 회수·토큰 감정·장비 수치와 요구치·근접 피해 관찰·
+            // 장비 방어도로 철의 수호 저장·ITEM v3 저장 재로드(IT0~IT7). 출력은 out_save(없으면 <temp_save>_final).
+            bool itemsOnly = false;
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
@@ -79,7 +82,7 @@ namespace SkyrimPoE::Runtime
                 if (!outSave.empty()) {
                     return outSave;
                 }
-                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly) {
+                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly || itemsOnly) {
                     return tempSave + kCleanupFinalSuffix;
                 }
                 return tempSave;
@@ -88,7 +91,7 @@ namespace SkyrimPoE::Runtime
             [[nodiscard]] bool UsesTestSession() const noexcept
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
-                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly;
+                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly;
             }
         };
 
@@ -354,7 +357,7 @@ namespace SkyrimPoE::Runtime
                     }
                     if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
-                        mode != "gen1gate" && mode != "spells") {
+                        mode != "gen1gate" && mode != "spells" && mode != "items") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -368,7 +371,8 @@ namespace SkyrimPoE::Runtime
                         (out.newGameOnly && mode != "newgame") ||
                         (out.preserveOnly && mode != "preserve") ||
                         (out.gen1GateOnly && mode != "gen1gate") ||
-                        (out.spellsOnly && mode != "spells");
+                        (out.spellsOnly && mode != "spells") ||
+                        (out.itemsOnly && mode != "items");
                     if (anyOther) {
                         return std::nullopt;
                     }
@@ -383,6 +387,7 @@ namespace SkyrimPoE::Runtime
                     out.preserveOnly = mode == "preserve";
                     out.gen1GateOnly = mode == "gen1gate";
                     out.spellsOnly = mode == "spells";
+                    out.itemsOnly = mode == "items";
                 } else if (key == "timeout_sec") {
                     try {
                         const double sec = std::stod(val);
@@ -447,7 +452,7 @@ namespace SkyrimPoE::Runtime
                     if (!out.outSave.empty() && SameSaveStem(out.baselineSave, out.outSave)) {
                         return std::nullopt;
                     }
-                    if ((out.cleanupOnly || out.gemsOnly || out.firstInstall || out.spellsOnly) &&
+                    if ((out.cleanupOnly || out.gemsOnly || out.firstInstall || out.spellsOnly || out.itemsOnly) &&
                         SameSaveStem(out.baselineSave, out.EffectiveOutSave())) {
                         return std::nullopt;
                     }

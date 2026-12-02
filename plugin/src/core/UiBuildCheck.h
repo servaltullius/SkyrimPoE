@@ -10,7 +10,9 @@ namespace SkyrimPoE::Core::UiBuildCheck
     // 2(P4b-1, 결정 268): 미가공 젬 명령(uncutEngrave·uncutLevelUp)과 패널의 gemGeneration·uncutGems.
     // 3(P4b-3 작업 순서 6): 메타 젬에 원본 주문을 담는 bindNativeSpellInMeta 명령과 패널의 칸별 meta·buff·powerSlot,
     //   원본 주문의 metaChecks·metaSlots, 인벤토리의 metaBlock, 스킬 탭 실시간 갱신(poeUpdateSkillRuntime).
-    inline constexpr std::uint64_t kUiProtocolVersion = 3;
+    // 4(P5-2, 7단계-P5-계획 4.15): 패널의 gen1Gear(장착 칸·감정한 가방 장비·봉인 토큰·감정 주문서 수, 아이템의 local 수치)와
+    //   감정만 켜진 장비 탭(gearIdentifyToken), 참 장착 게이트 분리(gearEquipCharm은 charms를 따름).
+    inline constexpr std::uint64_t kUiProtocolVersion = 4;
 
     enum class OperationKind { ReadOnly, StateChanging };
 

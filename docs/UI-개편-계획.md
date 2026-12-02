@@ -172,3 +172,7 @@
 - GPT: `~/.cxw/research/20261201-065253-7f5303/`
 - Neon: `~/.cxw/스카이림_poe_모드-magelight-research-review-20261201-065259/round1.result.md`
 - Claude 메모: 세션 scratchpad `uiux/magelight_claude.md`
+
+### 6.9 P5-2 장비·감정 탭 추가 (2026-12-02, 미커밋)
+- `docs/7단계-P5-계획.md` 4.15·12.2에 맞춰 세대 1 장비 탭 잠금을 해제하고(`crafting || identification || equipmentStats`), `#tab-panel-gear2` 화면(장착·감정 가방 목록, 상세 카드·`local` 전투 수치·요구치, 봉인 토큰 감정 + `op`/`reqId`·`createdBaseFormId`/`createdUniqueId` 상관관계 및 중복 클릭 잠금, 잠긴 제작/호신부 안내)과 `?panel=gear` 미리보기(`tools/ui-preview/gear-preview.js`)를 추가했다.
+- UI 프로토콜 판을 `3 → 4`로 올렸고, 스킬 탭 `lastCommandSlot`도 `op`/`reqId` 일치 시에만 소비하도록 맞췄다. 새 금지 CSS(`box-shadow`/`linear-gradient`/`filter`/`backdrop-filter`) 0건, 미리보기·`node --check`·Codex 독립 검수 PASS. 게임 안 Magelight 실동작은 미확인.

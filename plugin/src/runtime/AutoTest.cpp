@@ -234,6 +234,7 @@ namespace SkyrimPoE::Runtime
             NewGameOnly,
             PreserveOnly,
             Gen1GateOnly,
+            ItemsOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -367,6 +368,7 @@ namespace SkyrimPoE::Runtime
             case Phase::NewGameOnly: return "NewGameOnly";
             case Phase::PreserveOnly: return "PreserveOnly";
             case Phase::Gen1GateOnly: return "Gen1GateOnly";
+            case Phase::ItemsOnly: return "ItemsOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
             default: return "Unknown";
@@ -599,7 +601,11 @@ namespace SkyrimPoE::Runtime
         bool g_sessionUnexpectedLoad = false;  // g_msgMutex
         std::uint64_t g_sessionLoadStarts = 0; // g_msgMutex
         std::uint64_t g_newGameCount = 0;      // g_msgMutex
+        // items 진행 중 새 게임(kNewGame)이 오면 세운다. 새 게임은 로드 시작 수를 올리지 않아 따로 막는다(g_msgMutex).
+        bool g_itemsUnexpectedNewGame = false;
         std::uint64_t g_newGameFrame = 0;      // g_msgMutex
+        // 로드 시작·새 게임마다 오른다. 지연 삭제 대기열은 같은 월드에서 넣은 액터에만 삭제 표시를 붙인다(g_msgMutex).
+        std::uint64_t g_worldEpoch = 0;
 
         struct CleanupTestState
         {
@@ -923,6 +929,138 @@ namespace SkyrimPoE::Runtime
             double attackBlockBeforeSave = 0.0;
         };
         Gen1GateTestState g_gen1Gate;
+
+        // P5-2 아이템 시험(-Only items, 계획 7장·C6·C13, 결정 275·303·370~378): 세대 1 처치 드롭과 바닥 드롭 회수,
+        // 토큰 감정과 gen1Gear 페이로드, 장비 수치·요구치·쌍수 보너스 없음, 근접 무기 수치 관찰, 장비 방어도만으로
+        // 철의 수호 저장, ITEM v3 저장·재로드 왕복. 판정 실패는 기록하고 다음 판정으로 넘어가며, 로드·저장·폼 조회처럼
+        // 시험을 이어 갈 수 없는 실패만 실행을 멈춘다.
+        enum class ItemsCheck : std::size_t {
+            LoadAndConfig, KillAndDirectDrops, WorldDropRecovery, TokenIdentifyAndPayload,
+            EquipmentStatsAndReqs, ObserveMeleeWeaponStats, IronWardGearArmour, SaveReloadRoundTrip
+        };
+        constexpr std::array kItemsChecks{
+            "IT0_LoadAndConfig", "IT1_KillAndDirectDrops", "IT2_WorldDropRecovery", "IT3_TokenIdentifyAndPayload",
+            "IT4_EquipmentStatsAndReqs", "IT5_ObserveMeleeWeaponStats", "IT6_IronWardGearArmour",
+            "IT7_SaveReloadRoundTrip"
+        };
+        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::SaveReloadRoundTrip) + 1);
+
+        enum class ItemsStep {
+            Prepare, Menu, LoadInput, KillDrops, WorldDropCorpse, WorldDropSettle, Identify, Equipment,
+            IronWard, SaveOut, ReloadOut
+        };
+        constexpr std::array kItemsStepNames{
+            "Prepare", "Menu", "LoadInput", "KillDrops", "WorldDropCorpse", "WorldDropSettle", "Identify",
+            "Equipment", "IronWard", "SaveOut", "ReloadOut"
+        };
+        static_assert(kItemsStepNames.size() == static_cast<std::size_t>(ItemsStep::ReloadOut) + 1);
+
+        // 감정으로 생긴 추적 장비 하나(가방 또는 착용).
+        struct ItemsTrackedItem
+        {
+            RE::FormID baseFormId = 0;
+            Core::InventoryItemKey key{};
+            Core::Gen1ItemRecord record;
+        };
+
+        // 저장 전 착용 칸 하나의 비교 기준.
+        struct ItemsSavedSlot
+        {
+            bool occupied = false;
+            RE::FormID baseFormId = 0;
+            Core::InventoryItemKey key{};
+            std::optional<Core::Gen1ItemRecord> record;
+            Core::EquippedSlotInput input{};
+        };
+
+        struct ItemsTestState
+        {
+            ItemsStep step = ItemsStep::Prepare;
+            std::string buildId;
+            std::string outSlot;
+            Clock::time_point since{};
+            GemsRetry retry{ 3 };
+            std::uint64_t loadStartsAtStep = 0;
+            std::uint64_t postLoadSeqBeforeReload = 0;
+            std::array<bool, kItemsChecks.size()> checked{};
+
+            // 시험 변이를 적용한 월드: 입력 세이브를 불러온 때의 로드 시작 수. 지금 수가 다르면(예상 밖 로드·출력 재로드)
+            // 그 월드의 칸·오라·체력·장비·가방을 되돌리는 정리를 새 월드에 적용하지 않는다.
+            std::optional<std::uint64_t> ownerLoadStarts;
+            std::optional<std::uint64_t> ownerNewGames;  // 새 게임은 로드 시작 수를 올리지 않으므로 새 게임 수도 함께 본다
+            // 시험이 만든 시체(IT1 처치, IT2 스키버). 바닥 드롭 정리는 이 시체에서 나온 드롭만 대상으로 한다.
+            std::vector<RE::FormID> ownedCorpseIds;
+            // 소유 시체 한정 정리가 살아 있지만 다른 셀에 있어 지우지 않고 추적을 남긴 시험 드롭 누적 수(> 0이면 저장하지 않음).
+            std::size_t dropsRetainedOtherCell = 0;
+            // 원복해야 할 시험 임시 변경(성공·실패·중단 모두 원복). 설정·신 모드는 월드와 무관한 전역 값이라 항상 원복한다.
+            std::optional<bool> enableLootDropsBefore;
+            std::optional<bool> godModeBefore;
+            std::vector<RE::FormID> tempGearAdded;  // 시험이 넣은 미추적 장비(폼마다 1개)
+            // 바닥 드롭 회수(ReturnAllToCorpsesNow)는 입력 세이브에 추적 드롭이 0개임을 확인한 소유 월드에서만 한다.
+            bool ownsDropCleanup = false;
+
+            // 세대 1 드롭 폼(허용·금지: 감정 주문서·봉인 토큰·화폐·미가공 젬 포함) 가방 기준. 가방을 바꾸기 전에 기록하고,
+            // 정상 경로(장비 시험 끝)와 예외·시간 초과·중단 경로(ReleaseItemsState)가 모두 이 기준으로 되돌린다.
+            std::set<RE::FormID> dropForms;
+            // 되돌리는 대상은 시험이 넣거나 쓸 수 있는 허용 폼(주문서·토큰·화폐·미가공 젬)만이다. 금지 폼은 비교만 한다.
+            std::set<RE::FormID> restoreForms;
+            std::map<RE::FormID, std::int32_t> dropFormsAtLoad;
+            bool inventoryBaselineSet = false;
+            std::int32_t wisdomAtLoad = 0;
+
+            // IT1
+            HostileKillLoopState killLoop;
+            std::uint32_t kills = 0;
+            WorldDropTracker::DropGateStats dropBefore{};
+            std::map<RE::FormID, std::int32_t> bagBeforeKills;
+            bool firstTributeBeforeKills = false;
+            std::vector<RE::ActorHandle> killCorpses;
+
+            // IT2
+            RE::ActorHandle dropCorpse{};
+            std::string worldDropDetail;
+            bool worldDropPrepOk = false;
+            bool worldDropSpawned = false;
+            std::size_t activeBeforeSpawn = 0;
+            std::size_t activeAfterSpawn = 0;
+            std::int32_t tokenInBagBeforeSpawn = 0;
+            std::int32_t tokenOnCorpseBeforeSpawn = 0;
+
+            // IT3~IT5
+            std::optional<ItemsTrackedItem> weapon;  // T1 희귀 한손 무기
+            std::optional<ItemsTrackedItem> body;    // T1 희귀 몸통(요구치를 채운 것을 우선)
+            std::vector<ItemsTrackedItem> extras;    // 그 밖에 감정한 장비(가방에 남김)
+
+            // IT6
+            bool wardSetupDone = false;
+            bool wardFallbackCuirass = false;
+            std::optional<std::uint8_t> wardSlot;
+            std::optional<std::uint16_t> wardAuraMaskBefore;  // 철의 수호 Spirit 확보를 위해 잠시 끈 오라 비트의 원래 값
+            double wardStoredBeforeCombat = -1.0;
+            std::optional<float> wardHealthDamageAtCombat;
+            bool wardTargetLatched = false;  // StartCombat 뒤 한 틱이라도 공격자가 플레이어를 전투 대상으로 잡았는지
+            std::optional<float> wardHealthDamageBefore;
+            bool wardHealthBoosted = false;
+            RE::ActorHandle wardAttacker{};
+            bool wardCombatStarted = false;
+            std::optional<Clock::time_point> wardActiveSince;
+            double wardArmourBodyOff = 0.0;
+            double wardArmourBodyOn = 0.0;
+            std::string wardSetupDetail;
+            std::vector<std::pair<RE::ActorHandle, RE::FormID>> disabledOutsiders;
+
+            // IT7
+            std::array<ItemsSavedSlot, 2> savedSlots{};  // 0 = 주무기, 1 = 몸통
+            std::vector<ItemsTrackedItem> bagBeforeSave;
+            std::map<RE::FormID, std::int32_t> dropFormsBeforeSave;
+            std::vector<std::string> gearPanelCardsBeforeSave;
+            std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> gearBeforeSave{};
+            std::array<double, Core::kEquipSlotCount> critBonusBeforeSave{};
+            std::string mainWeaponTagBeforeSave;
+            std::string engineSummaryBeforeSave;
+            std::string weaponProbeBeforeSave;
+        };
+        ItemsTestState g_items;
 
         struct GemsTestState
         {
@@ -1553,6 +1691,71 @@ namespace SkyrimPoE::Runtime
             ++g_warnCount;
             WriteLine("WARN", msg);
         }
+
+        // 시험이 만든 액터는 Disable()과 SetDelete(true)를 같은 작업에서 잇달아 부르지 않는다. 그렇게 지운 스키버의 이동 처리에서
+        // 게임이 튕겼다(설계-현황 4.6: 프로토타입 6, 2026-12-02 items IT2→IT3. SkyrimSE.exe+0783642, MovementControllerNPC,
+        // 삭제 표시·폼 ID 0). 지도 스폰 정리(결정 178)처럼 먼저 끄고, kTestActorDeleteDelaySec 뒤 같은 월드에서 꺼진 것과
+        // 기본 객체를 다시 확인한 다음에만 삭제 표시를 붙인다. 대기열은 AutoTest::Tick이 모든 모드에서 비운다.
+        constexpr double kTestActorDeleteDelaySec = 3.0;
+
+        struct PendingTestActorDelete
+        {
+            RE::ActorHandle handle{};
+            RE::FormID formId = 0;  // 기록용(핸들을 잃은 뒤에도 무엇이었는지 남긴다)
+            RE::FormID baseId = 0;
+            std::uint64_t worldEpoch = 0;
+            Clock::time_point disabledAt{};
+        };
+        std::vector<PendingTestActorDelete> g_testActorDeletes;
+
+        std::uint64_t CurrentWorldEpoch()
+        {
+            std::scoped_lock lock(g_msgMutex);
+            return g_worldEpoch;
+        }
+
+        void QueueTestActorDelete(const RE::ActorHandle& handle)
+        {
+            const auto actor = handle.get();
+            if (!actor || actor->IsDeleted() || actor->IsPlayerRef()) {
+                return;
+            }
+            actor->Disable();
+            const auto* base = actor->GetBaseObject();
+            g_testActorDeletes.push_back(
+                { handle, actor->GetFormID(), base ? base->GetFormID() : 0, CurrentWorldEpoch(), Clock::now() });
+        }
+
+        void QueueTestActorDeletes(std::vector<RE::ActorHandle>& handles)
+        {
+            for (const auto& handle : handles) {
+                QueueTestActorDelete(handle);
+            }
+            handles.clear();
+        }
+
+        bool HasPendingTestActorDeletes() { return !g_testActorDeletes.empty(); }
+
+        // 출력 세이브 저장 요청 전: 지연 삭제 대기열이 빌 때까지(최대 kSaveWaitForActorDeletesSec) 저장을 미룬다.
+        // 저장 직전에 끈 시험 액터가 삭제 표시 없이 출력 세이브에 남지 않게 한다. stepElapsedSec는 저장 단계에 들어온 뒤 시간.
+        constexpr double kSaveWaitForActorDeletesSec = 8.0;
+        bool g_saveWaitGaveUpLogged = false;
+        bool DelaySaveForTestActorDeletes(double stepElapsedSec)
+        {
+            if (!HasPendingTestActorDeletes()) {
+                g_saveWaitGaveUpLogged = false;
+                return false;
+            }
+            if (stepElapsedSec < kSaveWaitForActorDeletesSec) {
+                return true;
+            }
+            if (!std::exchange(g_saveWaitGaveUpLogged, true)) {
+                LogInfo(std::format("저장 전 {:.0f}초를 기다려도 시험 액터 {}개가 삭제 대기 중이라 끈 채로 저장함.",
+                    kSaveWaitForActorDeletesSec, g_testActorDeletes.size()));
+            }
+            return false;
+        }
+
         void Check(std::string_view name, bool ok, const std::string& detail)
         {
             const auto hCheck = std::ranges::find(kHChecks, name);
@@ -2041,7 +2244,8 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
                 if (actor->IsDisabled()) {
-                    actor->SetDelete(true);
+                    // 삭제 표시는 공용 지연 삭제 대기열이 끈 뒤 3초에 붙인다(4.6).
+                    QueueTestActorDelete(g_hArenaCompanion);
                     g_hCompanionCleanupOk = true;
                 }
             }
@@ -2220,9 +2424,19 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        void CheckItems(ItemsCheck check, bool passed, const std::string& detail)
+        {
+            const auto index = static_cast<std::size_t>(check);
+            if (!std::exchange(g_items.checked[index], true)) {
+                Check(kItemsChecks[index], passed, detail);
+            }
+        }
+
         void ReleaseGemsCastState();
         void ReleaseSpellsState();
         void ReleaseGen1GateState(bool removeTempGear);
+        void ReleaseItemsState();
+        void TickItemsOnly();
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
         bool ObserveAndEnforceManualSaveGuard();
@@ -2247,6 +2461,7 @@ namespace SkyrimPoE::Runtime
             // 경로 탐침만 도는 조사 실행은 H26·H27 두 건만 기대한다.
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
+                g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
                 g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size()) :
@@ -2258,6 +2473,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.reactOnly ? static_cast<int>(kReactCheckNames.size()) : kExpectedAutoTestChecks;
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
+                g_cfg.itemsOnly ? " (items run)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
                 g_cfg.firstInstall ? " (first-install run)" : g_cfg.gemsOnly ? " (gems-only run)" :
@@ -2342,6 +2558,12 @@ namespace SkyrimPoE::Runtime
                     ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size();
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
+                }
+            } else if (g_cfg.itemsOnly) {
+                ReleaseItemsState();
+                for (std::size_t i = 0; i < kItemsChecks.size(); ++i) {
+                    CheckItems(static_cast<ItemsCheck>(i), false,
+                        std::format("건너뜀 ({}). {}", kItemsStepNames[static_cast<std::size_t>(g_items.step)], reason));
                 }
             } else if (g_cfg.newGameOnly) {
                 for (std::size_t i = 0; i < kNewGameChecks.size(); ++i) {
@@ -3764,41 +3986,69 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        void SweepPendingDeleteMobs(std::vector<RE::ActorHandle>& pending)
+        // AutoTest::Tick이 모든 모드에서 부른다. 같은 월드·같은 기본 객체이고 끈 지 kTestActorDeleteDelaySec가 지난 액터에만
+        // 삭제 표시를 붙인다(아직 켜져 있으면 다시 끈다). 다른 월드에서 넣은 항목은 지우지 않고 버린다(남은 것은 셀 초기화에 맡김).
+        void SweepTestActorDeletes()
         {
-            std::erase_if(pending, [](const RE::ActorHandle& handle) {
-                const auto mob = handle.get();
-                if (!mob) {
+            if (g_testActorDeletes.empty()) {
+                return;
+            }
+            auto* ui = RE::UI::GetSingleton();
+            if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || !IsPlayerReadyInWorld()) {
+                return;
+            }
+            const auto epoch = CurrentWorldEpoch();
+            const auto now = Clock::now();
+            std::size_t droppedCount = 0;
+            std::string droppedOtherWorld;
+            std::erase_if(g_testActorDeletes, [&](const PendingTestActorDelete& entry) {
+                if (entry.worldEpoch != epoch) {
+                    droppedOtherWorld += std::format("{}{:08X}", droppedCount++ == 0 ? "" : ", ", entry.formId);
                     return true;
                 }
-                if (mob->IsDisabled()) {
-                    mob->SetDelete(true);
+                const auto actor = entry.handle.get();
+                if (!actor || actor->IsDeleted()) {
+                    LogInfo(std::format("시험 액터 {:08X}는 삭제 표시 전에 {}(끈 뒤 {:.1f}초) 대기열에서 뺌.", entry.formId,
+                        actor ? "이미 삭제 표시가 붙어" : "핸들이 무효가 되어",
+                        std::chrono::duration<double>(now - entry.disabledAt).count()));
                     return true;
                 }
-                mob->Disable();
-                return false;
+                const auto* base = actor->GetBaseObject();
+                if (!base || base->GetFormID() != entry.baseId) {
+                    LogInfo(std::format("시험 액터 {:08X}의 기본 객체가 바뀌어 삭제 표시를 붙이지 않음(기록 {:08X}).",
+                        actor->GetFormID(), entry.baseId));
+                    return true;
+                }
+                if (!actor->IsDisabled()) {
+                    actor->Disable();
+                    return false;
+                }
+                const double sinceDisable = std::chrono::duration<double>(now - entry.disabledAt).count();
+                if (sinceDisable < kTestActorDeleteDelaySec) {
+                    return false;
+                }
+                const auto formId = actor->GetFormID();
+                const bool loaded3D = actor->Is3DLoaded();
+                actor->SetDelete(true);
+                LogInfo(std::format("시험 액터 {:08X} 삭제 표시(끈 뒤 {:.1f}초, 3D 로드 {}).", formId, sinceDisable, loaded3D));
+                return true;
             });
+            if (droppedCount != 0) {
+                LogInfo(std::format("다른 월드에서 삭제를 기다리던 시험 액터 {}개({})는 지우지 않고 대기열에서 뺌.",
+                    droppedCount, droppedOtherWorld));
+            }
         }
 
-        // A5: 아직 Disable이 반영되지 않은 항목도 SetDelete(true) 없이 목록에서 버리지 않는다.
-        void DisposePendingDeleteMobsNow(std::vector<RE::ActorHandle>& pending)
+        // 처치 루프가 끈 적을 공용 지연 삭제 대기열로 옮긴다(같은 작업에서 SetDelete하지 않음, 4.6).
+        void SweepPendingDeleteMobs(std::vector<RE::ActorHandle>& pending)
         {
-            for (const auto& handle : pending) {
-                if (const auto mob = handle.get()) {
-                    mob->Disable();
-                    mob->SetDelete(true);
-                }
-            }
-            pending.clear();
+            QueueTestActorDeletes(pending);
         }
 
         void ResetKillLoopState(HostileKillLoopState& loop)
         {
-            if (const auto mob = std::exchange(loop.activeMob, {}).get()) {
-                mob->Disable();
-                mob->SetDelete(true);
-            }
-            DisposePendingDeleteMobsNow(loop.pendingDeleteMobs);
+            QueueTestActorDelete(std::exchange(loop.activeMob, {}));
+            QueueTestActorDeletes(loop.pendingDeleteMobs);
             loop.pendingDeleteSince.reset();
             loop.mobFormId = 0;
             loop.firstHitSent = false;
@@ -5214,6 +5464,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_gems.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(g_gems.finalSlot)) fail("출력 슬롯 저장 요청에 실패했습니다.");
@@ -5354,8 +5605,7 @@ namespace SkyrimPoE::Runtime
         {
             for (auto& handle : g_spells.targets) {
                 if (const auto target = handle.get()) {
-                    target->Disable();
-                    target->SetDelete(true);
+                    QueueTestActorDelete(handle);
                     g_spells.retiredTargets.push_back(handle);
                 }
             }
@@ -7350,8 +7600,7 @@ namespace SkyrimPoE::Runtime
                     if (resetAilments) {
                         AilmentRuntime::OnActorReset(t->GetFormID());
                     }
-                    t->Disable();
-                    t->SetDelete(true);
+                    QueueTestActorDelete(handle);
                     g_spells.retiredTargets.push_back(handle);
                 }
             }
@@ -7666,8 +7915,7 @@ namespace SkyrimPoE::Runtime
             const auto despawn = [&]() {
                 for (auto& handle : np.targets) {
                     if (const auto t = handle.get()) {
-                        t->Disable();
-                        t->SetDelete(true);
+                        QueueTestActorDelete(handle);
                         g_spells.retiredTargets.push_back(handle);
                     }
                 }
@@ -9255,6 +9503,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_spells.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(g_spells.finalSlot)) fail("출력 슬롯 저장 요청에 실패했습니다.");
@@ -9497,6 +9746,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_firstInstall.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(g_firstInstall.finalSlot)) fail("출력 슬롯 저장 요청에 실패했습니다.");
@@ -9903,6 +10153,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_newGame.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(g_newGame.outSlot)) fail("새 게임 출력 슬롯 저장 요청에 실패했습니다.");
@@ -10196,6 +10447,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_preserve.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(outStem)) {
@@ -10247,16 +10499,10 @@ namespace SkyrimPoE::Runtime
         void ReleaseGen1GateState(bool removeTempGear)
         {
             ResetKillLoopState(g_gen1Gate.killLoop);
-            DisposePendingDeleteMobsNow(g_gen1Gate.killCorpses);
-            if (const auto mob = std::exchange(g_gen1Gate.naturalMob, {}).get()) {
-                mob->Disable();
-                mob->SetDelete(true);
-            }
+            QueueTestActorDeletes(g_gen1Gate.killCorpses);
+            QueueTestActorDelete(std::exchange(g_gen1Gate.naturalMob, {}));
             g_gen1Gate.naturalMobId = 0;
-            if (const auto mob = std::exchange(g_gen1Gate.esMob, {}).get()) {
-                mob->Disable();
-                mob->SetDelete(true);
-            }
+            QueueTestActorDelete(std::exchange(g_gen1Gate.esMob, {}));
             g_gen1Gate.esMobId = 0;
             if (g_config) {
                 if (const auto v = std::exchange(g_gen1Gate.enableLootDropsBefore, std::nullopt)) {
@@ -10633,9 +10879,9 @@ namespace SkyrimPoE::Runtime
                         g_gen1Gate.activeDropsBefore, activeNow, bagNow == g_gen1Gate.bagBeforeKills,
                         g_gen1Gate.firstTributeBeforeKills, stNow.atlas.firstTributeGiven));
 
-                    // 판정 뒤 시체 정리(Disable + SetDelete).
-                    DisposePendingDeleteMobsNow(g_gen1Gate.killCorpses);
-                    DisposePendingDeleteMobsNow(g_gen1Gate.killLoop.pendingDeleteMobs);
+                    // 판정 뒤 시체 정리(끄고 공용 지연 삭제 대기열로, 4.6).
+                    QueueTestActorDeletes(g_gen1Gate.killCorpses);
+                    QueueTestActorDeletes(g_gen1Gate.killLoop.pendingDeleteMobs);
 
                     // G2: 희귀 몬스터 처치를 가방 직접 지급으로 여러 번 불러, 세대 1 표의 물건만 생기고 공물은 생기지 않는지 본다.
                     // 희귀 배수에서 한 번 부를 때 아무것도 안 나올 확률은 약 2.5%라 5회면 사실상 0이다.
@@ -10706,8 +10952,8 @@ namespace SkyrimPoE::Runtime
                     CheckGen1Gate(static_cast<std::size_t>(Gen0GateCheck::KillDropPositive), gp1Ok, std::format(
                         "kills={}, calls={}, gateRej={}, rolls={}, phys={}.",
                         g_gen1Gate.kills, calls, gateRej, rolls, phys));
-                    DisposePendingDeleteMobsNow(g_gen1Gate.killCorpses);
-                    DisposePendingDeleteMobsNow(g_gen1Gate.killLoop.pendingDeleteMobs);
+                    QueueTestActorDeletes(g_gen1Gate.killCorpses);
+                    QueueTestActorDeletes(g_gen1Gate.killLoop.pendingDeleteMobs);
                 }
 
                 // 드롭 INI 복원 후 승격 INI를 메모리에서 켜고 자연 승격 관찰로 넘어간다.
@@ -10755,9 +11001,7 @@ namespace SkyrimPoE::Runtime
                 const auto rolls = promoAfter.rollEntries - g_gen1Gate.promoBefore.rollEntries;
                 const auto prof = MonsterRuntime::GetProfileCopy(g_gen1Gate.naturalMobId);
 
-                mob->Disable();
-                mob->SetDelete(true);
-                g_gen1Gate.naturalMob = {};
+                QueueTestActorDelete(std::exchange(g_gen1Gate.naturalMob, {}));
 
                 if (g_gen1Gate.packageGeneration == 0) {
                     const bool gp2Ok = g_gen1Gate.naturalInCombatSec >= 3.0 && rej == 0 && scans > 0 && rolls > 0;
@@ -10795,12 +11039,8 @@ namespace SkyrimPoE::Runtime
                 }
                 auto mob = g_gen1Gate.esMob.get();
                 // G3 끝(성공·실패 모두): 관찰용 적을 지우고 승격 INI 메모리 값과 무적을 되돌린 뒤 다음 단계로 간다.
-                const auto finishPromoStep = [&mob]() {
-                    if (mob) {
-                        mob->Disable();
-                        mob->SetDelete(true);
-                    }
-                    g_gen1Gate.esMob = {};
+                const auto finishPromoStep = []() {
+                    QueueTestActorDelete(std::exchange(g_gen1Gate.esMob, {}));
                     g_gen1Gate.esMobId = 0;
                     if (g_config) {
                         if (const auto v = std::exchange(g_gen1Gate.enableMonsterPromotionBefore, std::nullopt)) {
@@ -11017,6 +11257,7 @@ namespace SkyrimPoE::Runtime
                     } else if (!saveMatched && ready && engineIdle && !dialogue) {
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_gen1Gate.retry.Poll(elapsed)) {
                         case Action::Request:
                             if (!RequestSessionSave(g_gen1Gate.outSlot)) fail("gen1gate 출력 슬롯 저장 요청에 실패했습니다.");
@@ -11107,6 +11348,2020 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             }
+        }
+
+        // ===== P5-2 아이템 시험(-Only items) =====
+        // houseCARL로 대조한 Skyrim.esm 폼(CraftingRuntime의 토큰 후보 표와 같은 값).
+        constexpr RE::FormID kIronMaceId = 0x00013982;       // IronMace (T1 한손 후보)
+        // 가방에 없는 것만 쓰므로(되돌릴 때 기존 묶음을 건드리지 않게) 입력 세이브가 쇠 무기를 들고 있어도 고를 수 있게 강철·엘프 한손도 둔다
+        // (Skyrim.esm SteelDagger/SteelSword/SteelMace/SteelWarAxe, ElvenDagger/ElvenSword/ElvenMace/ElvenWarAxe, houseCARL 대조).
+        constexpr std::array<RE::FormID, 12> kItemsTempOneHandIds{ kIronDaggerId, kIronSwordId, kIronMaceId, kIronWarAxeId,
+            0x00013986, 0x00013989, 0x00013988, 0x00013983, 0x0001399E, 0x000139A1, 0x000139A0, 0x0001399B };
+        // 중갑 몸통: Iron / Steel / Dwarven / Orcish / Ebony Cuirass. 추적 레코드가 없으면 요구치 0·곡선 방어도(결정 372·377).
+        constexpr std::array<RE::FormID, 5> kItemsHeavyCuirassIds{ 0x00012E49, 0x00013952, 0x0001394D, 0x00013957, 0x00013961 };
+        constexpr std::uint32_t kItemsTargetKills = 3;
+        // 희귀 몬스터 직접 지급 표본 수. 한 번에 아무것도 안 나올 확률이 약 2.5%라(G2 주석) 합계는 확실히 0보다 크고,
+        // 미가공 젬·후회의 오브 같은 개별 종류는 이 표본으로 보장되지 않아 종류별 수는 기록만 한다.
+        constexpr std::uint32_t kItemsDirectRolls = 25;
+        constexpr int kItemsBodyAttempts = 3;       // T1 몸통 감정 최대 횟수(요구치를 채운 중갑을 찾을 때까지)
+        constexpr int kItemsHighTierAttempts = 5;   // T5 몸통 감정 최대 횟수(요구치 미달을 찾을 때까지, 못 찾으면 IT4 실패)
+        constexpr int kItemsIdentifyBudget = 1 + kItemsBodyAttempts + kItemsHighTierAttempts;
+        constexpr double kItemsWardActiveTimeoutSec = 15.0;
+        constexpr double kItemsWardHitTimeoutSec = 45.0;
+        constexpr float kItemsWardPlayerHealth = 1000.0f;
+        constexpr float kItemsWardAttackerAggression = 2.0f;  // 스카이림 공격성 2: 적과 중립 모두 공격(BUF1과 같은 값)
+        // CraftingRuntime.cpp PrepareGen1Identification의 주문서 부족 사유(IT3 거절 사유 대조).
+        constexpr std::string_view kItemsWisdomShortageReason = "감정 주문서가 부족합니다.";
+
+        void NextItems(ItemsStep step)
+        {
+            g_items.step = step;
+            g_items.since = Clock::now();
+            g_items.retry = GemsRetry(3);
+        }
+
+        void BeginItemsLoad(ItemsStep step)
+        {
+            NextItems(step);
+            g_items.postLoadSeqBeforeReload = SaveLoad::GetLastPostLoadInitDiagnostics().sequence;
+            std::scoped_lock lock(g_msgMutex);
+            g_items.loadStartsAtStep = g_sessionLoadStarts;
+            g_expectedLoadStem.clear();
+            g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
+        }
+
+        // 시험 변이를 적용한 월드(입력 세이브를 불러온 뒤 다른 로드가 없었음)인지.
+        bool ItemsInOwnerWorld()
+        {
+            if (!g_items.ownerLoadStarts || !g_items.ownerNewGames) {
+                return false;
+            }
+            std::scoped_lock lock(g_msgMutex);
+            return g_sessionLoadStarts == *g_items.ownerLoadStarts && g_newGameCount == *g_items.ownerNewGames &&
+                !g_itemsUnexpectedNewGame;
+        }
+
+        RE::TESObjectMISC* LookupItemsWisdomForm()
+        {
+            const auto localId = Core::Gen1CurrencyLocalFormId("currency.Wisdom");
+            return localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+        }
+
+        RE::TESObjectMISC* LookupItemsTokenForm(std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup group)
+        {
+            return FormIds::Lookup<RE::TESObjectMISC>(FormIds::SealedTokenLocalFormId(tier, rarity, group));
+        }
+
+        std::int32_t ItemsCount(RE::PlayerCharacter* player, RE::TESBoundObject* obj)
+        {
+            return player && obj ? player->GetItemCount(obj) : 0;
+        }
+
+        // 가방의 그 폼(미추적 묶음) 수를 target으로 맞춘다. 시험이 넣거나 뺀 감정 주문서·토큰을 되돌릴 때 쓴다.
+        void SetItemsCount(RE::PlayerCharacter* player, RE::TESBoundObject* obj, std::int32_t target)
+        {
+            if (!player || !obj || target < 0) {
+                return;
+            }
+            const auto now = player->GetItemCount(obj);
+            if (now < target) {
+                player->AddObjectToContainer(obj, nullptr, target - now, nullptr);
+            } else if (now > target) {
+                player->RemoveItem(obj, now - target, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+            }
+        }
+
+        // 세대 1 드롭 폼 전체의 가방 수(없는 폼은 0으로 채워 되돌릴 때 늘어난 폼도 빼게 한다).
+        std::map<RE::FormID, std::int32_t> CountItemsDropForms(RE::PlayerCharacter* player)
+        {
+            auto counts = CountFormsIn(player, g_items.dropForms);
+            for (const auto id : g_items.dropForms) {
+                counts.try_emplace(id, 0);
+            }
+            return counts;
+        }
+
+        // 가방의 세대 1 드롭 폼을 입력 세이브를 불러온 때의 수로 되돌린다(소유 월드에서만).
+        void RestoreItemsInventory(RE::PlayerCharacter* player)
+        {
+            if (!player || !g_items.inventoryBaselineSet || !ItemsInOwnerWorld()) {
+                return;
+            }
+            for (const auto& [formId, count] : g_items.dropFormsAtLoad) {
+                if (g_items.restoreForms.contains(formId)) {
+                    SetItemsCount(player, RE::TESForm::LookupByID<RE::TESBoundObject>(formId), count);
+                }
+            }
+        }
+
+        std::string DescribeItemsInventoryDiff(const std::map<RE::FormID, std::int32_t>& now)
+        {
+            std::map<RE::FormID, std::int32_t> diff;
+            for (const auto& [form, count] : now) {
+                const auto it = g_items.dropFormsAtLoad.find(form);
+                const auto delta = count - (it == g_items.dropFormsAtLoad.end() ? 0 : it->second);
+                if (delta != 0) {
+                    diff[form] = delta;
+                }
+            }
+            return DescribeCounts(diff);
+        }
+
+        // 추적 바닥 드롭을 시험 시체 소유(ownedCorpseIds)와 그 밖(외부)으로 나눈다.
+        struct ItemsDropAudit
+        {
+            std::vector<SavedWorldDropEntry> owned;
+            std::vector<SavedWorldDropEntry> external;
+        };
+
+        // 처치 루프가 소환한 적(살아 있는 지금의 적과 지울 예정인 적)도 시험 소유 시체로 둔다. 처치 확정 전에 멈춰도
+        // 그 시체에서 나온 드롭이 외부 드롭으로 잘못 분류되지 않게 한다.
+        void NoteItemsKillLoopMobs()
+        {
+            const auto note = [](RE::FormID id) {
+                if (id != 0 && std::ranges::find(g_items.ownedCorpseIds, id) == g_items.ownedCorpseIds.end()) {
+                    g_items.ownedCorpseIds.push_back(id);
+                }
+            };
+            note(g_items.killLoop.mobFormId);
+            if (const auto mob = g_items.killLoop.activeMob.get()) {
+                note(mob->GetFormID());
+            }
+            for (const auto& handle : g_items.killLoop.pendingDeleteMobs) {
+                if (const auto mob = handle.get()) {
+                    note(mob->GetFormID());
+                }
+            }
+        }
+
+        ItemsDropAudit AuditItemsDrops()
+        {
+            NoteItemsKillLoopMobs();
+            ItemsDropAudit audit;
+            for (const auto& entry : WorldDropTracker::TakeSnapshotForSave()) {
+                const bool owned = std::ranges::find(g_items.ownedCorpseIds, entry.corpseRefFormId) != g_items.ownedCorpseIds.end();
+                (owned ? audit.owned : audit.external).push_back(entry);
+            }
+            return audit;
+        }
+
+        struct ItemsDropCleanup
+        {
+            std::size_t owned = 0;      // 정리 전 시험 소유 드롭
+            std::size_t external = 0;   // 정리 전 외부 드롭(건드리지 않음)
+            WorldDropTracker::OwnedDropDiscardResult discard{};
+            std::size_t leftOnFloor = 0;  // 정리 뒤 남은 시험 소유 드롭
+        };
+
+        // 시험 시체 소유 드롭만 정리한다(시체로 회수하지 않고 바닥 물건을 지움). ReturnAllToCorpsesNow는 모든 추적 드롭을 대상으로
+        // 하므로 여기서 부르지 않는다. 실내면 그 셀의 바닥 물건만 지우고, 실외는 칸 경계를 넘을 수 있어 셀 조건을 두지 않는다.
+        ItemsDropCleanup DiscardItemsOwnedDrops()
+        {
+            ItemsDropCleanup out;
+            const auto audit = AuditItemsDrops();
+            out.owned = audit.owned.size();
+            out.external = audit.external.size();
+            if (!audit.owned.empty()) {
+                RE::FormID cellId = 0;
+                if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                    if (const auto* cell = player->GetParentCell(); cell && cell->IsInteriorCell()) {
+                        cellId = cell->GetFormID();
+                    }
+                }
+                out.discard = WorldDropTracker::DiscardOwnedCorpseDropsForTest(g_items.ownedCorpseIds, cellId);
+                g_items.dropsRetainedOtherCell += out.discard.retainedOtherCell;
+                out.leftOnFloor = AuditItemsDrops().owned.size();
+            }
+            return out;
+        }
+
+        std::string DescribeItemsDropCleanup(const ItemsDropCleanup& c)
+        {
+            return std::format("시험 소유 {}개(추적 해제 {}, 바닥 물건 삭제 {}, 핸들 만료·이미 회수 {}, 다른 셀이라 추적 유지 {}, "
+                "미추적 빛기둥 정리 {}), 외부 {}개는 그대로, 남은 시험 드롭 {}",
+                c.owned, c.discard.untracked, c.discard.deletedRefs, c.discard.alreadyGone, c.discard.retainedOtherCell,
+                c.discard.beamsSwept, c.external, c.leftOnFloor);
+        }
+
+        // 가방(착용 포함)의 세대 1 추적 장비 목록.
+        std::vector<ItemsTrackedItem> ListItemsTrackedBag(RE::PlayerCharacter* player)
+        {
+            std::vector<ItemsTrackedItem> out;
+            if (!player) {
+                return out;
+            }
+            const auto owner = player->GetFormID();
+            for (const auto& entry : CraftingRuntime::ListPlayerCraftableItems(player)) {
+                if (entry.uniqueId == 0) {
+                    continue;
+                }
+                const Core::InventoryItemKey key{ owner, entry.uniqueId };
+                if (auto record = ItemTracker::FindGen1ByKey(key, entry.baseFormId)) {
+                    out.push_back({ entry.baseFormId, key, std::move(*record) });
+                }
+            }
+            return out;
+        }
+
+        std::string DescribeItemsRecord(const Core::Gen1ItemRecord& record)
+        {
+            std::vector<std::string> ids;
+            for (const auto& affix : record.affixes) {
+                ids.push_back(affix.affixId);
+            }
+            return std::format("{} 희귀도 {} ilvl {} 어픽스 {}개[{}]", record.baseId, static_cast<int>(record.rarity),
+                record.itemLevel, record.affixes.size(), JoinStrings(ids, ","));
+        }
+
+        std::string DescribeItemsSlot(const Core::EquippedSlotInput& slot)
+        {
+            return std::format("occupied={}, tracked={}, 희귀도 {}, ilvl {}, 물리 {:.1f}~{:.1f}, 초당 {:.2f}회, "
+                "방어 {:.1f}/{:.1f}/{:.1f}, 막기 {:.1f}, 요구 L{}/힘{}/민{}/지{}",
+                slot.occupied, slot.isCrafted, static_cast<int>(slot.rarity), slot.itemLevel, slot.baseWeaponPhysMin,
+                slot.baseWeaponPhysMax, slot.baseWeaponAttackRate, slot.baseArmour, slot.baseEvasion, slot.baseEnergyShield,
+                slot.baseBlockChance, slot.reqLevel, slot.reqStr, slot.reqDex, slot.reqInt);
+        }
+
+        bool IsValidItemsRecord(const Core::Gen1ItemRecord& record)
+        {
+            return !record.baseId.empty() && record.itemClass == Core::Gen1ItemClass::Equipment &&
+                record.rarity == Core::Gen1Rarity::Rare && record.itemLevel > 0 && !record.affixes.empty();
+        }
+
+        // 스탯 엔진과 같은 판정(StatEngine.cpp의 요구치 고정점): 추적 장비만 유배자 레벨·능력치 요구치를 본다.
+        bool ItemsMeetsRequirements(const Core::EquippedSlotInput& slot, const Core::StatSnapshot& snap) noexcept
+        {
+            return !slot.isCrafted || (snap.exileLevel >= slot.reqLevel && snap.str >= slot.reqStr &&
+                snap.dex >= slot.reqDex && snap.intel >= slot.reqInt);
+        }
+
+        bool SameItemsSlotValues(const Core::EquippedSlotInput& a, const Core::EquippedSlotInput& b) noexcept
+        {
+            const auto same = [](double x, double y) { return std::abs(x - y) < 1e-6; };
+            return a.occupied == b.occupied && a.isCrafted == b.isCrafted && a.baseFormId == b.baseFormId &&
+                a.rarity == b.rarity && a.itemLevel == b.itemLevel && a.reqLevel == b.reqLevel && a.reqStr == b.reqStr &&
+                a.reqDex == b.reqDex && a.reqInt == b.reqInt && a.isWeapon == b.isWeapon && a.isTwoHanded == b.isTwoHanded &&
+                same(a.baseArmour, b.baseArmour) && same(a.baseEvasion, b.baseEvasion) &&
+                same(a.baseEnergyShield, b.baseEnergyShield) && same(a.baseBlockChance, b.baseBlockChance) &&
+                same(a.baseWeaponPhysMin, b.baseWeaponPhysMin) && same(a.baseWeaponPhysMax, b.baseWeaponPhysMax) &&
+                same(a.baseWeaponCritChancePct, b.baseWeaponCritChancePct) &&
+                same(a.baseWeaponAttackRate, b.baseWeaponAttackRate);
+        }
+
+        struct ItemsEval
+        {
+            std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> gear{};
+            std::array<EquippedSlotMeta, Core::kEquipSlotCount> meta{};
+            EquippedStatsSnapshot equipment{};
+            std::shared_ptr<const Core::StatSnapshot> snap;
+        };
+
+        __declspec(noinline) std::unique_ptr<ItemsEval> EvaluateItemsGear()
+        {
+            EquipmentSync::RefreshFromPlayerNow();
+            if (g_statEngine && g_dataPack && g_config) {
+                (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+            }
+            auto out = std::make_unique<ItemsEval>();
+            out->gear = EquipmentSync::GetCurrentGearSnapshot();
+            out->meta = EquipmentSync::GetCurrentGearMeta();
+            out->equipment = EquipmentSync::GetCurrentEquipment();
+            out->snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            return out;
+        }
+
+        // 착용 칸을 비운다. 추적 장비는 그 ExtraDataList로 벗겨 같은 베이스의 다른 묶음을 건드리지 않는다.
+        // 유효한 키의 ExtraDataList를 다시 찾아도 없으면 엉뚱한 묶음을 벗기지 않도록 그 칸을 건드리지 않고 false를 돌려준다.
+        bool UnequipItemsSlots(RE::PlayerCharacter* player, RE::ActorEquipManager* equipMgr,
+            std::initializer_list<Core::EquipSlot> slots, std::string* detail = nullptr)
+        {
+            if (!player || !equipMgr) {
+                return false;
+            }
+            bool extraMissing = false;
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                EquipmentSync::RefreshFromPlayerNow();
+                const auto meta = EquipmentSync::GetCurrentGearMeta();
+                bool removedAny = false;
+                for (const auto slot : slots) {
+                    const auto& m = meta[static_cast<std::size_t>(slot)];
+                    if (!m.occupied || m.baseFormId == 0) {
+                        continue;
+                    }
+                    auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(m.baseFormId);
+                    if (!obj) {
+                        continue;
+                    }
+                    RE::ExtraDataList* extra = nullptr;
+                    if (m.key.IsValid()) {
+                        extra = ItemTracker::FindExtraListByKey(player, obj, m.key);
+                        if (!extra) {
+                            (void)ItemTracker::RelinkPickedUpItems(player);
+                            extra = ItemTracker::FindExtraListByKey(player, obj, m.key);
+                        }
+                        if (!extra) {
+                            extraMissing = true;
+                            if (detail) {
+                                *detail += std::format(" 칸 {} 키 {:08X}:{}의 ExtraDataList 없음.", static_cast<int>(slot),
+                                    m.key.ownerFormId, m.key.uniqueId);
+                            }
+                            continue;
+                        }
+                    }
+                    equipMgr->UnequipObject(player, obj, extra, 1, nullptr, false, true, false, true);
+                    removedAny = true;
+                }
+                if (!removedAny) {
+                    break;
+                }
+            }
+            EquipmentSync::RefreshFromPlayerNow();
+            const auto meta = EquipmentSync::GetCurrentGearMeta();
+            const bool allEmpty = std::ranges::none_of(slots, [&](Core::EquipSlot slot) {
+                return meta[static_cast<std::size_t>(slot)].occupied;
+            });
+            return allEmpty && !extraMissing;
+        }
+
+        bool EquipItemsTracked(RE::PlayerCharacter* player, RE::ActorEquipManager* equipMgr, const ItemsTrackedItem& item,
+            const RE::BGSEquipSlot* slot)
+        {
+            auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(item.baseFormId);
+            auto* extra = obj && player ? ItemTracker::FindExtraListByKey(player, obj, item.key) : nullptr;
+            if (!player || !equipMgr || !obj || !extra) {
+                return false;
+            }
+            equipMgr->EquipObject(player, obj, extra, 1, slot, false, true, false, true);
+            return true;
+        }
+
+        // 시험이 넣을 미추적 장비 폼: 가방에 같은 폼이 하나도 없는 후보만 쓴다(빼낼 때 원래 물건이나 추적 장비를 건드리지 않게).
+        RE::TESBoundObject* PickItemsTempForm(RE::PlayerCharacter* player, std::span<const RE::FormID> candidates,
+            RE::FormID avoidBase)
+        {
+            for (const auto fid : candidates) {
+                if (fid == avoidBase) {
+                    continue;
+                }
+                auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(fid);
+                if (obj && player && player->GetItemCount(obj) == 0) {
+                    return obj;
+                }
+            }
+            return nullptr;
+        }
+
+        void RemoveItemsTempGear(RE::PlayerCharacter* player)
+        {
+            if (player && !g_items.tempGearAdded.empty()) {
+                auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+                for (const auto fid : g_items.tempGearAdded) {
+                    auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(fid);
+                    if (!obj) {
+                        continue;
+                    }
+                    if (equipMgr) {
+                        equipMgr->UnequipObject(player, obj, nullptr, 1, nullptr, false, true, false, true);
+                    }
+                    if (player->GetItemCount(obj) > 0) {
+                        player->RemoveItem(obj, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    }
+                }
+                EquipmentSync::RefreshFromPlayerNow();
+            }
+            g_items.tempGearAdded.clear();
+        }
+
+        // 철의 수호 장면 밖 액터(1500 안, 아군·공격자 아님)를 장면 동안 비활성으로 두고 끝에 되살린다(BUF1의 DisableSpellsOutsiders 규칙).
+        void DisableItemsOutsiders(RE::PlayerCharacter* player, RE::FormID keepId)
+        {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!player || !lists) {
+                return;
+            }
+            std::vector<std::string> done;
+            for (const auto& handle : lists->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || actor.get() == player || actor->IsDisabled() || actor->GetFormID() == keepId ||
+                    actor->GetPosition().GetDistance(player->GetPosition()) > 1500.0f) {
+                    continue;
+                }
+                if (!actor->IsDead() && SkillExecution::IsAllyOfPlayer(player, actor.get())) {
+                    continue;
+                }
+                const bool hostile = !actor->IsDead() && actor->IsHostileToActor(player);
+                const auto* base = actor->GetActorBase();
+                const bool special = actor->IsEssential() || actor->IsProtected() || (base && base->IsUnique());
+                if (hostile && special) {
+                    done.push_back(std::format("{:08X} 그대로(적대·필수·보호·고유)", actor->GetFormID()));
+                    continue;
+                }
+                done.push_back(std::format("{:08X} 비활성({})", actor->GetFormID(),
+                    actor->IsDead() ? "시체" : hostile ? "적대" : "비적대"));
+                g_items.disabledOutsiders.emplace_back(actor->GetHandle(), actor->GetFormID());
+                actor->Disable();
+            }
+            if (!done.empty()) {
+                LogInfo(std::format("Items 철의 수호 장면 밖 액터: {}.", JoinStrings(done, ", ")));
+            }
+        }
+
+        void RestoreItemsOutsiders()
+        {
+            for (const auto& [handle, id] : g_items.disabledOutsiders) {
+                if (const auto actor = handle.get(); actor && !actor->IsDeleted() && actor->IsDisabled()) {
+                    actor->Enable(false);
+                }
+            }
+            if (!g_items.disabledOutsiders.empty()) {
+                LogInfo(std::format("Items: 비활성으로 둔 장면 밖 액터 {}명을 되살림.", g_items.disabledOutsiders.size()));
+            }
+            g_items.disabledOutsiders.clear();
+        }
+
+        // 처치 루프의 현재 적·대기 적과 IT1 처치 시체를 모두 공용 지연 삭제 대기열로 옮긴다(4.6).
+        void QueueItemsKillActors()
+        {
+            ResetKillLoopState(g_items.killLoop);
+            QueueTestActorDeletes(g_items.killCorpses);
+        }
+
+        // 철의 수호 장면이 바꾼 것을 되돌린다. 시험 주입·미준비 허용은 전역 값이라 항상 끄고, 공격자·전투·칸·오라 비트·체력·구경꾼은
+        // 소유 월드에서만 되돌린다(예상 밖 로드 뒤 새 월드의 상태를 바꾸지 않게).
+
+        void ReleaseItemsWard(RE::PlayerCharacter* player)
+        {
+            BuffRuntime::SetTestAllowUnready(false);
+            CombatHooks::SetTestArmourInjection(0.0);
+            const bool owner = ItemsInOwnerWorld();
+            const auto attackerHandle = std::exchange(g_items.wardAttacker, {});
+            const bool combatStarted = std::exchange(g_items.wardCombatStarted, false);
+            const auto slot = std::exchange(g_items.wardSlot, std::nullopt);
+            const auto maskBefore = std::exchange(g_items.wardAuraMaskBefore, std::nullopt);
+            const auto healthDamage = std::exchange(g_items.wardHealthDamageBefore, std::nullopt);
+            const bool healthBoosted = std::exchange(g_items.wardHealthBoosted, false);
+            g_items.wardActiveSince.reset();
+            g_items.wardHealthDamageAtCombat.reset();
+            g_items.wardTargetLatched = false;
+            if (!owner) {
+                if (slot || maskBefore || healthBoosted || !g_items.disabledOutsiders.empty()) {
+                    LogInfo(std::format("Items: 다른 월드라 철의 수호 정리(칸 {}, 오라 비트 {}, 체력 보정 {}, 구경꾼 {}명)를 적용하지 않음.",
+                        slot.has_value(), maskBefore.has_value(), healthBoosted, g_items.disabledOutsiders.size()));
+                }
+                g_items.disabledOutsiders.clear();
+                return;
+            }
+            if (const auto attacker = attackerHandle.get()) {
+                attacker->StopCombat();
+                QueueTestActorDelete(attackerHandle);
+            }
+            if (combatStarted && player) {
+                player->StopCombat();
+                AilmentRuntime::ClearPlayerAilments();
+            }
+            if (slot) {
+                ClearSpellsProbeSlot(*slot);
+            }
+            if (maskBefore) {
+                SaveLoad::UpdateState([mask = *maskBefore](PersistentState& st) { st.activeAuraMask = mask; });
+                SaveLoad::SyncStateToStatEngine();
+            }
+            if (healthBoosted) {
+                if (auto* av = player ? player->AsActorValueOwner() : nullptr) {
+                    const auto health = RE::ActorValue::kHealth;
+                    RestorePlayerVitals(player, false, true);
+                    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, health, -kItemsWardPlayerHealth);
+                    if (healthDamage) {
+                        const float damageNow = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, health);
+                        av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, health, *healthDamage - damageNow);
+                    }
+                }
+            }
+            RestoreItemsOutsiders();
+        }
+
+        // 성공·실패·예외·시간 초과·예상 밖 로드 모두에서 부른다. 설정·신 모드는 항상, 월드에 묶인 것은 소유 월드에서만 되돌린다.
+        void ReleaseItemsState()
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const bool owner = ItemsInOwnerWorld();
+            ReleaseItemsWard(player);
+            if (owner) {
+                if (g_items.ownsDropCleanup && g_items.step < ItemsStep::SaveOut) {
+                    // 시험 시체에서 나온 추적 드롭만 소유 시체 한정 API로 정리한 뒤 시체를 지운다(외부 드롭·회수 함수는 쓰지 않음).
+                    const auto cleanup = DiscardItemsOwnedDrops();
+                    if (cleanup.owned != 0 || cleanup.external != 0) {
+                        LogInfo(std::format("Items 정리: {}.", DescribeItemsDropCleanup(cleanup)));
+                    }
+                }
+                QueueItemsKillActors();
+                QueueTestActorDelete(std::exchange(g_items.dropCorpse, {}));
+                RemoveItemsTempGear(player);
+                if (g_items.step < ItemsStep::SaveOut) {
+                    RestoreItemsInventory(player);
+                }
+            } else {
+                g_items.killLoop = {};
+                g_items.ownedCorpseIds.clear();
+                g_items.killCorpses.clear();
+                g_items.dropCorpse = {};
+                g_items.tempGearAdded.clear();
+            }
+            g_items.ownsDropCleanup = false;
+            if (g_config) {
+                if (const auto v = std::exchange(g_items.enableLootDropsBefore, std::nullopt)) {
+                    g_config->enableLootDrops = *v;
+                }
+            }
+            if (const auto god = std::exchange(g_items.godModeBefore, std::nullopt)) {
+                SetPlayerGodModeFlag(*god);
+            }
+        }
+
+        struct ItemsPanelView
+        {
+            bool parsed = false;
+            bool hasGen1Gear = false;
+            std::int64_t wisdomCount = -1;
+            json gear;
+        };
+
+        ItemsPanelView ReadItemsPanel()
+        {
+            ItemsPanelView view;
+            try {
+                auto panel = json::parse(UiBridge::BuildPanelJsonForTestOnMainThread());
+                view.parsed = true;
+                if (const auto it = panel.find("gen1Gear"); it != panel.end() && it->is_object()) {
+                    view.hasGen1Gear = true;
+                    view.gear = std::move(*it);
+                    view.wisdomCount = view.gear.value("wisdomCount", std::int64_t{ -1 });
+                }
+            } catch (...) {
+                view.parsed = false;
+            }
+            return view;
+        }
+
+        // gen1Gear 목록(bagItems 또는 equippedSlots)에서 같은 베이스 폼·uniqueId의 카드("item")를 찾는다.
+        const json* FindItemsPanelCard(const ItemsPanelView& view, const char* listKey, const ItemsTrackedItem& item)
+        {
+            if (!view.hasGen1Gear) {
+                return nullptr;
+            }
+            const auto list = view.gear.find(listKey);
+            if (list == view.gear.end() || !list->is_array()) {
+                return nullptr;
+            }
+            for (const auto& row : *list) {
+                if (!row.is_object() || row.value("uniqueId", std::uint32_t{ 0 }) != item.key.uniqueId ||
+                    row.value("baseFormId", std::uint32_t{ 0 }) != item.baseFormId) {
+                    continue;
+                }
+                const auto card = row.find("item");
+                return card != row.end() && card->is_object() ? &*card : nullptr;
+            }
+            return nullptr;
+        }
+
+        // 카드의 baseId와 어픽스 ID 집합이 추적 레코드와 같은지(어픽스 하나가 줄 여러 개로 나뉘어도 ID 집합으로 본다).
+        bool ItemsPanelCardMatches(const json* card, const Core::Gen1ItemRecord& record)
+        {
+            if (!card || !card->is_object() || card->value("baseId", std::string{}) != record.baseId) {
+                return false;
+            }
+            std::set<std::string> want;
+            std::set<std::string> got;
+            for (const auto& affix : record.affixes) {
+                want.insert(affix.affixId);
+            }
+            if (const auto rows = card->find("affixes"); rows != card->end() && rows->is_array()) {
+                for (const auto& row : *rows) {
+                    if (const auto id = row.is_object() ? row.find("affixId") : row.end(); id != row.end() && id->is_string()) {
+                        got.insert(id->get<std::string>());
+                    }
+                }
+            }
+            return !want.empty() && want == got;
+        }
+
+        struct ItemsIdentifyResult
+        {
+            std::optional<ItemsTrackedItem> item;
+            bool costOk = false;  // 토큰·감정 주문서가 각각 정확히 1개 줄고 추적 장비가 1개 늘었는지
+            std::string detail;
+        };
+
+        // 봉인 토큰 1개를 넣고 감정한다(감정 주문서는 호출부가 준비). viaCommand면 UI 명령(gearIdentifyToken)으로,
+        // 아니면 CraftingRuntime::IdentifyToken으로 부른다. 감정되지 않으면 넣은 토큰을 회수한다.
+        ItemsIdentifyResult IdentifyItemsToken(RE::PlayerCharacter* player, std::uint8_t tier, Core::ItemRarity rarity,
+            Core::TokenSlotGroup group, bool viaCommand)
+        {
+            ItemsIdentifyResult out;
+            auto* token = LookupItemsTokenForm(tier, rarity, group);
+            auto* wisdom = LookupItemsWisdomForm();
+            if (!player || !token || !wisdom) {
+                out.detail = "토큰 또는 감정 주문서 폼 없음";
+                return out;
+            }
+            player->AddObjectToContainer(token, nullptr, 1, nullptr);
+            const auto tokenBefore = ItemsCount(player, token);
+            const auto wisdomBefore = ItemsCount(player, wisdom);
+            const auto trackedBefore = ItemTracker::CountTracked();
+            std::string message;
+            if (viaCommand) {
+                const auto bagBefore = ListItemsTrackedBag(player);
+                const json cmd{
+                    { "op", "gearIdentifyToken" },
+                    { "tier", tier },
+                    { "rarityCode", static_cast<int>(rarity) },
+                    { "slotGroup", static_cast<int>(group) },
+                    { "buildId", g_items.buildId },
+                    { "uiProtocol", Core::UiBuildCheck::kUiProtocolVersion }
+                };
+                UiBridge::ExecuteCommandForTestOnMainThread(cmd.dump());
+                std::vector<ItemsTrackedItem> added;
+                for (auto& after : ListItemsTrackedBag(player)) {
+                    if (std::ranges::none_of(bagBefore, [&](const ItemsTrackedItem& b) {
+                            return b.key == after.key && b.baseFormId == after.baseFormId;
+                        })) {
+                        added.push_back(std::move(after));
+                    }
+                }
+                message = std::format("UI 명령, 새 추적 장비 {}개", added.size());
+                if (added.size() == 1) {
+                    out.item = std::move(added.front());
+                }
+            } else {
+                const auto result = CraftingRuntime::IdentifyToken(tier, rarity, group);
+                message = result.message;
+                if (result.ok) {
+                    if (auto record = ItemTracker::FindGen1ByKey(result.resultKey, result.resultBaseFormId)) {
+                        out.item = ItemsTrackedItem{ result.resultBaseFormId, result.resultKey, std::move(*record) };
+                    }
+                }
+            }
+            const auto tokenAfter = ItemsCount(player, token);
+            const auto wisdomAfter = ItemsCount(player, wisdom);
+            const auto trackedAfter = ItemTracker::CountTracked();
+            out.costOk = out.item.has_value() && tokenAfter == tokenBefore - 1 && wisdomAfter == wisdomBefore - 1 &&
+                trackedAfter == trackedBefore + 1;
+            if (!out.item && tokenAfter == tokenBefore) {
+                player->RemoveItem(token, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+            }
+            out.detail = std::format("T{} 칸묶음 {}: '{}', 토큰 {}→{}, 주문서 {}→{}, 추적 {}→{}, 결과 [{}]", tier,
+                static_cast<int>(group), message, tokenBefore, tokenAfter, wisdomBefore, wisdomAfter, trackedBefore,
+                trackedAfter, out.item ? DescribeItemsRecord(out.item->record) : std::string("없음"));
+            return out;
+        }
+
+        // 착용 칸의 추적 레코드가 그 장비의 레코드와 같은지(장비 동기화 메타·장부 조회·칸 입력 모두).
+        bool ItemsSlotMatchesTracked(const ItemsEval& eval, Core::EquipSlot slot, const ItemsTrackedItem& item)
+        {
+            const auto i = static_cast<std::size_t>(slot);
+            const auto& m = eval.meta[i];
+            const auto& g = eval.gear[i];
+            const auto ledger = ItemTracker::FindGen1ByKey(item.key, item.baseFormId);
+            return m.occupied && m.key == item.key && m.baseFormId == item.baseFormId && m.gen1Record &&
+                *m.gen1Record == item.record && ledger && *ledger == item.record && g.isCrafted &&
+                g.rarity == static_cast<Core::ItemRarity>(item.record.rarity) && g.itemLevel == item.record.itemLevel;
+        }
+
+        // 요구치 판정이 스탯 엔진의 칸 활성·미달 표시와 맞는지.
+        bool ItemsRequirementConsistent(const ItemsEval& eval, Core::EquipSlot slot, bool& meetsOut)
+        {
+            const auto i = static_cast<std::size_t>(slot);
+            if (!eval.snap) {
+                meetsOut = false;
+                return false;
+            }
+            meetsOut = ItemsMeetsRequirements(eval.gear[i], *eval.snap);
+            return eval.snap->gearSlotActive[i] == meetsOut && eval.snap->gearSlotReqFailed[i] == !meetsOut;
+        }
+
+        // ItemStatTotals(ItemTypes.h)는 double 필드 뒤에 bool 6개가 오는 표준 배치라, double 구간과 bool을 따로 비교한다.
+        bool SameItemStatTotals(const Core::ItemStatTotals& a, const Core::ItemStatTotals& b)
+        {
+            constexpr std::size_t kDoubleBytes = offsetof(Core::ItemStatTotals, cannotBeFrozen);
+            static_assert(kDoubleBytes % sizeof(double) == 0);
+            std::array<double, kDoubleBytes / sizeof(double)> x{};
+            std::array<double, kDoubleBytes / sizeof(double)> y{};
+            std::memcpy(x.data(), &a, kDoubleBytes);
+            std::memcpy(y.data(), &b, kDoubleBytes);
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                if (!(std::abs(x[i] - y[i]) < 1e-6)) {
+                    return false;
+                }
+            }
+            return a.cannotBeFrozen == b.cannotBeFrozen && a.shavronneChaosEs == b.shavronneChaosEs &&
+                a.starforgeShock == b.starforgeShock && a.dealNoElemental == b.dealNoElemental &&
+                a.berekProlif == b.berekProlif && a.headhunter == b.headhunter;
+        }
+
+        // 결정 275 관찰용 스탯 엔진 탐침: 세대 1 근접 공격 젬 하나와 주무기 칸만 넣은 독립 엔진으로 공격 물리 기본 피해를 계산한다.
+        // 런타임 엔진에서는 근접 공격 젬이 P4b-4 전이라 ready가 아니어서 계산되지 않으므로 탐침만 준비 관문을 끈다.
+        struct ItemsWeaponProbe
+        {
+            bool ok = false;
+            std::string gemId;
+            Core::DamageRange phys{};
+            double attackSpeedMult = 0.0;
+            double baseCritPct = 0.0;
+            std::string detail;
+        };
+
+        const Core::SkillEffectDefinition* FindItemsMeleeProbeGem()
+        {
+            if (!g_dataPack) {
+                return nullptr;
+            }
+            // 단위 시험(test_p5_item_stats)에서 세대 1 철퇴 무기로 계산이 확인된 젬을 먼저 쓰고, 없으면 근접 공격 젬 중 ID가 가장 앞선 것.
+            if (const auto* earthquake = g_dataPack->FindGem("gem.Earthquake", 1);
+                earthquake && earthquake->kind == Core::GemKind::AttackMelee && earthquake->levels.contains(1)) {
+                return earthquake;
+            }
+            const Core::SkillEffectDefinition* best = nullptr;
+            for (const auto& [id, def] : g_dataPack->AllGems()) {
+                if (def.kind == Core::GemKind::AttackMelee && def.levels.contains(1) && (!best || def.id < best->id)) {
+                    best = &def;
+                }
+            }
+            return best;
+        }
+
+        __declspec(noinline) ItemsWeaponProbe RunItemsWeaponProbe(const Core::EquippedSlotInput* mainHand,
+            std::string_view weaponTag, double physScale = 1.0)
+        {
+            ItemsWeaponProbe out;
+            const auto* gem = FindItemsMeleeProbeGem();
+            if (!gem || !g_dataPack || !g_config) {
+                out.detail = "세대 1 근접 공격 젬 정의 없음";
+                return out;
+            }
+            out.gemId = gem->id;
+            auto l1 = std::make_unique<Core::Layer1Input>();
+            l1->gemGeneration = 1;
+            l1->enforceGemReadiness = false;
+            l1->passives.poe2 = true;
+            l1->exileLevel = std::clamp<std::uint32_t>(SaveLoad::GetStateCopy().exileLevel, 1, Core::kMaxExileLevel);
+            for (std::size_t i = 0; i < l1->slots.size(); ++i) {
+                l1->slots[i].slotIndex = static_cast<std::uint8_t>(i);
+            }
+            l1->slots[0].occupied = true;
+            l1->slots[0].gem = Core::GemInstance{ .instanceId = 1, .gemId = gem->id, .level = 1, .quality = 0, .xp = 0,
+                .socketCount = 1 };
+            if (mainHand && mainHand->occupied) {
+                auto& slot = l1->equippedGear[static_cast<std::size_t>(Core::EquipSlot::MainHand)];
+                slot = *mainHand;
+                // 탐침 엔진에는 클래스·트리가 없어 능력치가 기본값이다. 요구치 때문에 무기가 빠지지 않게 탐침 사본의 요구치를 0으로 둔다
+                // (런타임 엔진의 요구치 판정은 IT4·IT5에서 따로 본다).
+                slot.reqLevel = 0;
+                slot.reqStr = 0;
+                slot.reqDex = 0;
+                slot.reqInt = 0;
+                slot.baseWeaponPhysMin *= physScale;
+                slot.baseWeaponPhysMax *= physScale;
+                l1->mainWeaponTag = std::string(weaponTag);
+            }
+            auto config = std::make_unique<Core::Config>(*g_config);
+            config->enforceGemRequirements = false;
+            auto engine = std::make_unique<Core::StatEngine>(Core::ActiveContentFeatures());
+            engine->SetLayer1(*l1);
+            (void)engine->RebuildIfDirty(*g_dataPack, *config);
+            const auto snap = engine->GetSnapshot();
+            if (!snap) {
+                out.detail = "탐침 스냅숏 없음";
+                return out;
+            }
+            const auto& st = snap->slotStats[0];
+            const bool weaponActive = !mainHand || !mainHand->occupied ||
+                snap->gearSlotActive[static_cast<std::size_t>(Core::EquipSlot::MainHand)];
+            out.phys = st.baseHitDamage.byType[static_cast<std::size_t>(Core::DamageType::Physical)];
+            out.attackSpeedMult = st.attackSpeedMult;
+            out.baseCritPct = st.baseCritChancePct;
+            out.ok = st.gemId == gem->id && weaponActive && out.phys.min > 0.0 && out.phys.max >= out.phys.min;
+            out.detail = std::format("{} 물리 {:.2f}~{:.2f}, 공격 속도 배율 {:.3f}, 기본 치명 {:.1f}%{}", gem->id, out.phys.min,
+                out.phys.max, out.attackSpeedMult, out.baseCritPct, weaponActive ? "" : ", 탐침 주무기 칸 비활성");
+            return out;
+        }
+
+        // 스탯 엔진 요약(저장 전후 비교용). 전투 충전처럼 시간에 따라 바뀌는 값은 넣지 않는다.
+        std::string DescribeItemsEngineSummary(const Core::StatSnapshot* snap)
+        {
+            if (!snap) {
+                return "엔진 스냅숏 없음";
+            }
+            std::string active;
+            for (std::size_t i = 0; i < Core::kEquipSlotCount; ++i) {
+                active += snap->gearSlotActive[i] ? (snap->gearSlotReqFailed[i] ? 'X' : 'A') : (snap->gearSlotReqFailed[i] ? 'x' : '-');
+            }
+            return std::format("Lv{} 힘{}/민{}/지{}, 생명력 {:.2f}, 마나 {:.2f}, ES {:.2f}, 방어도 {:.2f}, 회피 {:.2f}, 명중 {:.2f}, "
+                "저항 {:.1f}/{:.1f}/{:.1f}/{:.1f}, 공격 막기 {:.2f}, 주문 막기 {:.2f}, 칸 활성 {}",
+                snap->exileLevel, snap->str, snap->dex, snap->intel, snap->poeMaxLife, snap->poeMaxMana, snap->poeMaxEnergyShield,
+                snap->armour, snap->evasion, snap->accuracy, snap->fireResist, snap->coldResist, snap->lightningResist,
+                snap->chaosResist, snap->attackBlockChance, snap->spellBlockChance, active);
+        }
+
+        // gen1Gear 착용 카드를 칸별로 줄인 문자열(칸 번호, baseId, 정렬한 affixId, 요구치 충족, 추적 여부) 목록.
+        std::vector<std::string> DescribeItemsPanelCards(const ItemsPanelView& panel)
+        {
+            std::vector<std::string> cards;
+            if (!panel.hasGen1Gear) {
+                return cards;
+            }
+            const auto list = panel.gear.find("equippedSlots");
+            if (list == panel.gear.end() || !list->is_array()) {
+                return cards;
+            }
+            for (const auto& row : *list) {
+                if (!row.is_object()) {
+                    continue;
+                }
+                std::string baseId = "-";
+                std::vector<std::string> affixIds;
+                if (const auto card = row.find("item"); card != row.end() && card->is_object()) {
+                    baseId = card->value("baseId", std::string{});
+                    if (const auto rows = card->find("affixes"); rows != card->end() && rows->is_array()) {
+                        for (const auto& affix : *rows) {
+                            if (const auto id = affix.is_object() ? affix.find("affixId") : affix.end();
+                                id != affix.end() && id->is_string()) {
+                                affixIds.push_back(id->get<std::string>());
+                            }
+                        }
+                    }
+                }
+                std::ranges::sort(affixIds);
+                cards.push_back(std::format("칸{}|{}|[{}]|충족{}|추적{}", row.value("slotIndex", -1), baseId,
+                    JoinStrings(affixIds, ","), row.value("requirementMet", false), row.value("tracked", false)));
+            }
+            std::ranges::sort(cards);
+            return cards;
+        }
+
+        // IT6를 끝낸다: 판정, 철의 수호 장면 정리, 대체 몸통 제거와 추적 몸통 재착용, 저장 준비로 넘어감.
+        void FinishItemsWard(RE::PlayerCharacter* player, bool ok, const std::string& detail);
+        void PrepareItemsSave(RE::PlayerCharacter* player);
+
+        void TickItemsOnly()
+        {
+            using Step = ItemsStep;
+            using Action = GemsRetry::Action;
+            bool loading = false, signaled = false, succeeded = false, saveMatched = false;
+            bool unexpectedLoad = false, unexpectedSave = false, unexpectedNewGame = false;
+            std::uint64_t before = 0;
+            std::uint64_t currentLoadStarts = 0;
+            {
+                std::scoped_lock lock(g_msgMutex);
+                loading = g_preLoadMatched;
+                signaled = g_postLoadSignaled;
+                succeeded = g_postLoadSucceeded;
+                saveMatched = g_saveMatched;
+                before = g_saveSequenceAtMessage;
+                unexpectedLoad = g_sessionUnexpectedLoad;
+                unexpectedSave = g_sessionUnexpectedSave;
+                unexpectedNewGame = g_itemsUnexpectedNewGame;
+                currentLoadStarts = g_sessionLoadStarts;
+            }
+            const bool loadStartedInStep = loading || (currentLoadStarts > g_items.loadStartsAtStep);
+            const auto now = Clock::now();
+            const auto elapsed = std::chrono::duration<double>(now - g_items.since).count();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            const auto stepName = kItemsStepNames[static_cast<std::size_t>(g_items.step)];
+            const auto fail = [&](std::string_view detail) {
+                FinishAndScheduleQuit(std::format("[items:{}] {}", stepName, detail));
+            };
+            const double stepTimeoutSec = g_items.step == Step::KillDrops ? 180.0 :
+                g_items.step == Step::IronWard ? 120.0 : 90.0;
+            if (unexpectedLoad || unexpectedSave || unexpectedNewGame || (signaled && !succeeded) || elapsed > stepTimeoutSec ||
+                std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
+                fail(unexpectedNewGame ? "items 시험 중 예상 밖의 새 게임이 시작되었습니다." :
+                    (unexpectedLoad || unexpectedSave) ? "items 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
+                    signaled && !succeeded ? "items 세이브 로드에 실패했습니다." : "items 시험 대기 시간이 초과되었습니다.");
+                return;
+            }
+            const bool ready = IsPlayerReadyInWorld() && ui && !ui->GameIsPaused() && player && !player->IsDead();
+            const bool mainMenu = ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME);
+            const bool dialogue = ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME);
+            const bool engineIdle = !loading && ui && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) &&
+                (mainMenu ? !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) :
+                    !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
+            const auto generation = SaveLoad::WorldGemGeneration();
+            auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+            auto* rightSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(kRightHandSlotId);
+            auto* leftSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(kLeftHandSlotId);
+            constexpr auto mainIdx = static_cast<std::size_t>(Core::EquipSlot::MainHand);
+            constexpr auto offIdx = static_cast<std::size_t>(Core::EquipSlot::OffHand);
+            constexpr auto bodyIdx = static_cast<std::size_t>(Core::EquipSlot::Body);
+
+            if (!signaled && (g_items.step == Step::LoadInput || g_items.step == Step::ReloadOut)) {
+                CloseGemsDialogue(ui);
+                const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+                if (loadStartedInStep || !engineIdle || dialogue || !(mainMenu || ready) ||
+                    (manager && manager->GetRuntimeData().thread.isBusy)) {
+                    return;
+                }
+                switch (g_items.retry.Poll(elapsed, 4.0)) {
+                case Action::Request: {
+                    const auto& stem = g_items.step == Step::ReloadOut ? g_items.outSlot : g_cfg.baselineSave;
+                    std::string loadReason;
+                    const bool sent = RequestLoadSave(stem, &loadReason);
+                    LogInfo(std::format("Items {} load request {} for '{}', sent={} ({}).",
+                        stepName, g_items.retry.Attempts(), stem, sent, loadReason));
+                    break;
+                }
+                case Action::Exhausted: fail(g_items.retry.ExhaustionMessage("Items load start")); break;
+                case Action::Wait: break;
+                }
+                return;
+            }
+
+            switch (g_items.step) {
+            case Step::Prepare: {
+                const auto pack = SaveLoad::GetContentGeneration();
+                const bool gen1 = pack && pack->contentGeneration == 1 && ModState::AllowsGameplay();
+                const bool sessionOk = gen1 && BeginAutoTestSession(g_items.outSlot, false);
+                if (!sessionOk) {
+                    CheckItems(ItemsCheck::LoadAndConfig, false, std::format(
+                        "pack={}, game/gen={}/{}, outSave='{}', sessionOk={}. items는 세대 1 패키지 전용.",
+                        pack.has_value(), pack ? pack->game : "none", pack ? pack->contentGeneration : 0u,
+                        g_items.outSlot, sessionOk));
+                    fail(gen1 ? "items 시작 세션 보호 준비에 실패했습니다." : "items 모드는 세대 1 패키지에서만 돕니다.");
+                    break;
+                }
+                g_items.buildId = pack->buildId;
+                NextItems(Step::Menu);
+                break;
+            }
+            case Step::Menu: {
+                if (elapsed >= 2.0 && engineIdle && (mainMenu || ready)) {
+                    BeginItemsLoad(Step::LoadInput);
+                }
+                break;
+            }
+            case Step::LoadInput: {
+                if (!signaled || !ready) {
+                    break;
+                }
+                // 이 월드가 시험 변이를 적용하는 소유 월드다. 가방·칸·장비를 바꾸기 전에 기록한다.
+                {
+                    std::scoped_lock lock(g_msgMutex);
+                    g_items.ownerLoadStarts = g_sessionLoadStarts;
+                    g_items.ownerNewGames = g_newGameCount;
+                }
+                BlockSessionManualSaves(*player);
+                const auto load = SaveLoad::GetLastLoadDiagnostics();
+                const auto mode = ModState::Get();
+                const auto features = Core::ActiveContentFeatures();
+                const bool normal = load.decision && load.decision->disposition == Core::SaveDisposition::Normal &&
+                    mode->mode == ModMode::Normal && load.collectionComplete && generation == 1;
+                const bool featuresOk = features.itemDrops && features.identification && features.equipmentStats &&
+                    !features.poe1DualWieldBonus;
+                auto* wisdom = LookupItemsWisdomForm();
+                const bool formsOk = wisdom && equipMgr && rightSlot && leftSlot &&
+                    LookupItemsTokenForm(1, Core::ItemRarity::Rare, Core::TokenSlotGroup::OneHandWeapon) &&
+                    LookupItemsTokenForm(1, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body) &&
+                    LookupItemsTokenForm(3, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body) &&
+                    LookupItemsTokenForm(5, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body);
+                const auto formSets = BuildGen1DropFormSets();
+                g_items.dropForms = formSets.allowed;
+                g_items.dropForms.insert(formSets.forbidden.begin(), formSets.forbidden.end());
+                g_items.restoreForms = formSets.allowed;
+                g_items.dropFormsAtLoad = CountItemsDropForms(player);
+                g_items.inventoryBaselineSet = true;
+                g_items.wisdomAtLoad = ItemsCount(player, wisdom);
+                // 입력 세이브에 이미 추적 바닥 드롭이 있으면, 시험의 회수(ReturnAllToCorpsesNow)가 그것까지 시체로 돌려 버린다.
+                // 기존 월드 드롭을 건드리지 않도록 이 경우는 시험을 시작하지 않는다.
+                const auto activeDropsAtLoad = WorldDropTracker::ActiveCount();
+                const bool noExistingDrops = activeDropsAtLoad == 0;
+                const auto eval = EvaluateItemsGear();
+                CheckItems(ItemsCheck::LoadAndConfig, normal && featuresOk && formsOk && noExistingDrops, std::format(
+                    "save='{}', worldGen={}, outSave='{}', decision={} ({}), normalMode={}, collectionComplete={}, "
+                    "기능 itemDrops={}·identification={}·equipmentStats={}·poe1DualWieldBonus={}(기대 false), 폼 조회={}, "
+                    "입력 세이브의 추적 바닥 드롭 {}(기대 0), 유배자 Lv{} 힘{}/민{}/지{}, 감정 주문서 {}, 추적 장비 {}, "
+                    "세대 1 드롭 폼 {}종.",
+                    g_cfg.baselineSave, generation, g_items.outSlot,
+                    load.decision ? SaveDispositionName(load.decision->disposition) : "none",
+                    load.decision ? load.decision->reason : "", mode->mode == ModMode::Normal, load.collectionComplete,
+                    features.itemDrops, features.identification, features.equipmentStats, features.poe1DualWieldBonus,
+                    formsOk, activeDropsAtLoad, eval->snap ? eval->snap->exileLevel : 0u, eval->snap ? eval->snap->str : 0u,
+                    eval->snap ? eval->snap->dex : 0u, eval->snap ? eval->snap->intel : 0u, g_items.wisdomAtLoad,
+                    ItemTracker::CountTracked(), g_items.dropForms.size()));
+                if (!normal) {
+                    fail("입력 세이브가 세대 1 Normal 모드로 열리지 않았습니다.");
+                    break;
+                }
+                if (!formsOk || !g_config) {
+                    fail("감정 주문서·봉인 토큰·장착 슬롯 폼 또는 설정을 찾지 못했습니다.");
+                    break;
+                }
+                if (!noExistingDrops) {
+                    fail(std::format("입력 세이브에 추적 바닥 드롭 {}개가 있어, 그것을 건드리지 않도록 드롭 시험을 시작하지 않습니다.",
+                        activeDropsAtLoad));
+                    break;
+                }
+                RE::FormID enemyId = 0;
+                std::uint32_t enemyLvl = 1;
+                if (!PickSaveEarnEnemyNpc(player, enemyId, enemyLvl)) {
+                    fail("처치 드롭 시험용 Skyrim.esm 적 원형을 찾지 못했습니다.");
+                    break;
+                }
+                g_items.ownsDropCleanup = true;
+                g_items.enableLootDropsBefore = g_config->enableLootDrops;
+                g_config->enableLootDrops = true;
+                g_items.godModeBefore = RE::PlayerCharacter::IsGodMode();
+                SetPlayerGodModeFlag(true);
+                g_items.killLoop = {};
+                g_items.killLoop.enemyNpcId = enemyId;
+                g_items.killLoop.enemyLevel = enemyLvl;
+                g_items.kills = 0;
+                g_items.dropBefore = WorldDropTracker::GetGateStatsForTest();
+                g_items.bagBeforeKills = CountItemsDropForms(player);
+                g_items.firstTributeBeforeKills = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
+                g_items.killCorpses.clear();
+                NextItems(Step::KillDrops);
+                break;
+            }
+            case Step::KillDrops: {
+                if (!ready || !g_config) {
+                    break;
+                }
+                RE::ActorHandle confirmedMob{};
+                std::string killErr;
+                // 판정이 끝날 때까지 시체를 Disable하지 않는다(OnKillAwarded가 꺼진 시체를 시체 없음으로 보기 때문).
+                const auto outcome = StepHostileKillLoop(
+                    player, g_items.killLoop, now, /*disableAfterConfirm=*/false, confirmedMob, killErr);
+                NoteItemsKillLoopMobs();
+                if (outcome == KillLoopOutcome::Failed) {
+                    fail(std::format("처치 드롭 시험 처치 실패: {}", killErr));
+                    break;
+                }
+                if (outcome == KillLoopOutcome::KillConfirmed) {
+                    ++g_items.kills;
+                    g_items.killCorpses.push_back(confirmedMob);
+                    if (const auto mob = confirmedMob.get()) {
+                        g_items.ownedCorpseIds.push_back(mob->GetFormID());
+                    }
+                }
+                if (g_items.kills < kItemsTargetKills) {
+                    break;
+                }
+
+                // IT1 ① 처치 드롭: 처치마다 세대 1 표로 굴림 1회, 게이트 거절 0, 시체에 금지 폼 0, 가방·첫 공물 불변.
+                const auto formSets = BuildGen1DropFormSets();
+                const auto dropAfter = WorldDropTracker::GetGateStatsForTest();
+                const auto calls = dropAfter.onKillAwardedCalls - g_items.dropBefore.onKillAwardedCalls;
+                const auto gateRej = dropAfter.gen1GateRejections - g_items.dropBefore.gen1GateRejections;
+                const auto rolls = dropAfter.rollEntries - g_items.dropBefore.rollEntries;
+                const auto phys = dropAfter.physicalCreations - g_items.dropBefore.physicalCreations;
+                std::int32_t corpseAllowed = 0;
+                std::int32_t corpseForbidden = 0;
+                for (const auto& handle : g_items.killCorpses) {
+                    if (const auto corpse = handle.get()) {
+                        corpseAllowed += SumCounts(CountFormsIn(corpse.get(), formSets.allowed));
+                        corpseForbidden += SumCounts(CountFormsIn(corpse.get(), formSets.forbidden));
+                    }
+                }
+                const bool bagSameAfterKills = CountItemsDropForms(player) == g_items.bagBeforeKills;
+                const bool firstTributeSame =
+                    SaveLoad::GetStateCopy().atlas.firstTributeGiven == g_items.firstTributeBeforeKills;
+                const bool killOk = calls == g_items.kills && gateRej == 0 && rolls == g_items.kills &&
+                    corpseForbidden == 0 && bagSameAfterKills && firstTributeSame;
+
+                // IT1 ② 희귀 몬스터 가방 직접 지급 표본: 허용 폼만 늘고(합계 > 0) 금지 폼·공물은 그대로.
+                const auto directBefore = WorldDropTracker::GetGateStatsForTest();
+                const auto allowedBefore = CountFormsIn(player, formSets.allowed);
+                const auto forbiddenBefore = CountFormsIn(player, formSets.forbidden);
+                const auto tributeBefore = MapDeviceRuntime::CountPlayerTributes(player);
+                std::uint32_t trueReturns = 0;
+                for (std::uint32_t i = 0; i < kItemsDirectRolls; ++i) {
+                    if (WorldDropTracker::OnKillAwarded(
+                            RE::ActorHandle{}, 50, true, false, Core::MonsterRarity::Rare,
+                            6, 0.0, 0.0, /*guaranteeFirstTribute=*/true, /*deliverToPlayer=*/true)) {
+                        ++trueReturns;
+                    }
+                }
+                const auto directAfter = WorldDropTracker::GetGateStatsForTest();
+                const auto allowedAfter = CountFormsIn(player, formSets.allowed);
+                const auto forbiddenAfter = CountFormsIn(player, formSets.forbidden);
+                const auto tributeAfter = MapDeviceRuntime::CountPlayerTributes(player);
+                std::map<RE::FormID, std::int32_t> added;
+                std::int32_t addedAllowed = 0;
+                bool anyAllowedDecreased = false;
+                for (const auto& [form, after] : allowedAfter) {
+                    const auto it = allowedBefore.find(form);
+                    const auto delta = after - (it == allowedBefore.end() ? 0 : it->second);
+                    if (delta > 0) {
+                        added[form] = delta;
+                        addedAllowed += delta;
+                    }
+                }
+                for (const auto& [form, beforeCount] : allowedBefore) {
+                    const auto it = allowedAfter.find(form);
+                    if ((it == allowedAfter.end() ? 0 : it->second) < beforeCount) {
+                        anyAllowedDecreased = true;
+                    }
+                }
+                // 종류별 수(기록용): 봉인·고유 토큰, 세대 1 화폐, 미가공 젬.
+                std::set<RE::FormID> tokenForms;
+                std::set<RE::FormID> currencyForms;
+                std::set<RE::FormID> uncutForms;
+                const auto collect = [](std::set<RE::FormID>& to, RE::FormID localId) {
+                    if (auto* form = FormIds::Lookup<RE::TESObjectMISC>(localId)) {
+                        to.insert(form->GetFormID());
+                    }
+                };
+                for (std::size_t off = 0; off < FormIds::kSealedTokenCount; ++off) {
+                    collect(tokenForms, FormIds::kSealedTokenBase + static_cast<RE::FormID>(off));
+                }
+                collect(tokenForms, FormIds::kUniqueSealedToken);
+                for (const auto& entry : Core::CurrencyForms::kForms) {
+                    collect(currencyForms, entry.localFormId);
+                }
+                for (const auto& entry : Core::UncutForms::kForms) {
+                    collect(uncutForms, entry.localFormId);
+                }
+                std::int32_t addedTokens = 0;
+                std::int32_t addedCurrency = 0;
+                std::int32_t addedUncut = 0;
+                for (const auto& [form, count] : added) {
+                    addedTokens += tokenForms.contains(form) ? count : 0;
+                    addedCurrency += currencyForms.contains(form) ? count : 0;
+                    addedUncut += uncutForms.contains(form) ? count : 0;
+                }
+                // 후회의 오브: 생성 화폐 표에 있고 ESP 폼이 풀리며 세대 1 허용 드롭 폼에 들어 있는지(드롭 가중치는 단위 시험 몫).
+                const auto regretLocal = Core::Gen1CurrencyLocalFormId("currency.Regret");
+                auto* regretForm = regretLocal ? FormIds::Lookup<RE::TESObjectMISC>(*regretLocal) : nullptr;
+                const bool regretInPool = regretForm && formSets.allowed.contains(regretForm->GetFormID()) &&
+                    currencyForms.contains(regretForm->GetFormID());
+                const auto regretDropped = regretForm && added.contains(regretForm->GetFormID())
+                    ? added.at(regretForm->GetFormID()) : 0;
+                const auto physDelta = directAfter.physicalCreations - directBefore.physicalCreations;
+                const bool directOk = trueReturns == 0 &&
+                    (directAfter.onKillAwardedCalls - directBefore.onKillAwardedCalls) == kItemsDirectRolls &&
+                    (directAfter.gen1GateRejections - directBefore.gen1GateRejections) == 0 &&
+                    (directAfter.rollEntries - directBefore.rollEntries) == kItemsDirectRolls &&
+                    addedAllowed > 0 && !anyAllowedDecreased && physDelta == static_cast<std::uint64_t>(addedAllowed) &&
+                    forbiddenAfter == forbiddenBefore && tributeAfter == tributeBefore;
+                // 시험이 가방에 넣은 물건을 되돌려 출력 세이브에 남기지 않는다.
+                for (const auto& [formId, count] : added) {
+                    if (auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(formId)) {
+                        player->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    }
+                }
+                const bool bagRestored = CountItemsDropForms(player) == g_items.bagBeforeKills;
+                // 처치 드롭은 확률이라 처치 3회에서 실물이 0개일 수 있다. 그 수는 판정에 넣지 않고 그대로 적으며,
+                // 실제로 세대 1 표 물건이 나오는지는 직접 지급 표본(허용 폼 증가 > 0, 금지 폼 0)으로 판정한다.
+                // 세 값은 서로 겹치므로 더하지 않는다: physicalCreations는 시체 지급을 포함한 전달 시도마다 늘어난다.
+                const auto killAudit = AuditItemsDrops();
+                const bool killDropsObservedZero = corpseAllowed == 0 && killAudit.owned.empty();
+
+                // 처치용 설정을 되돌린다. 철의 수호(IT6)는 실제 피격을 봐야 하므로 신 모드도 여기서 원복한다.
+                if (const auto v = std::exchange(g_items.enableLootDropsBefore, std::nullopt)) {
+                    g_config->enableLootDrops = *v;
+                }
+                if (const auto god = std::exchange(g_items.godModeBefore, std::nullopt)) {
+                    SetPlayerGodModeFlag(*god);
+                }
+
+                // IT2 준비: 처치에서 나온 시험 소유 바닥 드롭을 소유 시체 한정 API로 지우고 시체를 지운 뒤, 새 스키버를 공격자 없이 죽인다.
+                // 외부(시험 시체가 아닌) 드롭이 섞여 있으면 그것은 건드리지 않고 멈춘다.
+                const auto killCleanup = DiscardItemsOwnedDrops();
+                const bool killCleanupOk = killCleanup.external == 0 && killCleanup.discard.retainedOtherCell == 0 &&
+                    killCleanup.leftOnFloor == 0;
+                // IT1은 정리 결과까지 합쳐 여기서 한 번만 기록한다(CheckItems는 처음 기록만 남기므로 정리 전에 기록하면 통과로 굳는다).
+                CheckItems(ItemsCheck::KillAndDirectDrops,
+                    killOk && directOk && regretInPool && bagRestored && killCleanupOk, std::format(
+                    "처치 {}회: calls={}, gateRej={}(기대 0), rolls={}(기대 처치 수), 금지 폼 {}(기대 0), 가방 불변 {}, 첫 공물 불변 {}. "
+                    "처치 드롭 관찰(확률이라 판정 제외{}): ① 시체 안 허용 폼 실물 {}, ② 시험 시체 소유 추적 바닥 드롭 {}(외부 {}), "
+                    "③ 전달 시도 physicalCreations {}(시체 지급 포함, ①②와 겹침). "
+                    "직접 지급 {}회: trueReturns={}(기대 0), rolls+={}, phys+={}, 가방 허용 +{}(기대 phys+와 같고 >0; 토큰 {}·화폐 {}·"
+                    "미가공 젬 {}), 허용 감소 {}(기대 false), 금지 불변 {}, 공물 {}→{}. 후회의 오브: 생성 화폐 표·ESP 폼({})·세대 1 허용 드롭 폼 "
+                    "포함 {}(드롭 가중치 분포는 Gen1LootTable 단위 시험 몫), 이번 25회 표본 실출현 {}개. 되돌린 뒤 가방 기준과 같음 {}. "
+                    "처치 드롭 정리 {}(기대 외부 0·다른 셀 유지 0·남은 시험 드롭 0): {}.",
+                    g_items.kills, calls, gateRej, rolls, corpseForbidden, bagSameAfterKills, firstTributeSame,
+                    killDropsObservedZero ? ", 이번 처치에서는 시체·바닥 모두 0개" : "", corpseAllowed, killAudit.owned.size(),
+                    killAudit.external.size(), phys,
+                    kItemsDirectRolls, trueReturns, directAfter.rollEntries - directBefore.rollEntries, physDelta, addedAllowed,
+                    addedTokens, addedCurrency, addedUncut, anyAllowedDecreased, forbiddenAfter == forbiddenBefore,
+                    tributeBefore, tributeAfter, regretForm ? std::format("{:08X}", regretForm->GetFormID()) : "폼 없음",
+                    regretInPool, regretDropped, bagRestored, killCleanupOk, DescribeItemsDropCleanup(killCleanup)));
+                if (!killCleanupOk) {
+                    fail(std::format("처치 드롭 정리 실패(외부 드롭 혼입 또는 다른 셀에 남은 시험 드롭): {}.",
+                        DescribeItemsDropCleanup(killCleanup)));
+                    break;
+                }
+                const auto leftOnFloor = killCleanup.leftOnFloor;
+                QueueItemsKillActors();
+                const auto activeBeforeSpawn = WorldDropTracker::ActiveCount();
+                g_items.dropCorpse = SpawnNpcInFrontOfPlayer(player, kEncSkeeverId, 75.0f, 0.0f, 0.0f, false);
+                if (const auto skeever = g_items.dropCorpse.get()) {
+                    g_items.ownedCorpseIds.push_back(skeever->GetFormID());
+                    (void)skeever->DoDamage(1200.0f, nullptr, true);
+                }
+                g_items.worldDropPrepOk = leftOnFloor == 0 && activeBeforeSpawn == 0 && g_items.dropCorpse.get();
+                g_items.worldDropDetail = std::format("처치 드롭 정리({}) 뒤 추적 {}(기대 0), 시체 소환 {}",
+                    DescribeItemsDropCleanup(killCleanup), activeBeforeSpawn, static_cast<bool>(g_items.dropCorpse.get()));
+                NextItems(Step::WorldDropCorpse);
+                break;
+            }
+            case Step::WorldDropCorpse: {
+                if (!ready) {
+                    break;
+                }
+                const auto corpse = g_items.dropCorpse.get();
+                const bool corpseReady = corpse && corpse->IsDead() && corpse->Is3DLoaded();
+                if (elapsed < 0.5 || (!corpseReady && elapsed < 5.0)) {
+                    break;
+                }
+                auto* token = LookupItemsTokenForm(3, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body);
+                // 입력 세이브나 앞 단계에서 남았을 수 있는 미추적 빛기둥을 먼저 정리해, 회수 판정의 고아 수가 이번 드롭만 보게 한다.
+                const auto orphansBeforeSpawn = WorldDropTracker::SweepOrphanBeamsNearPlayer();
+                // 생성 전 기준: 추적 바닥 드롭 수, 가방의 토큰 수, 시체의 토큰 수.
+                g_items.activeBeforeSpawn = WorldDropTracker::ActiveCount();
+                g_items.tokenInBagBeforeSpawn = ItemsCount(player, token);
+                g_items.tokenOnCorpseBeforeSpawn = corpse && token
+                    ? SumCounts(CountFormsIn(corpse.get(), { token->GetFormID() })) : 0;
+                // SpawnPhysicalDropFromContainer가 안에서 AddObjectToContainer -> RemoveItem(kDropping)을 한 번에 한다(E7과 같음).
+                g_items.worldDropSpawned = corpseReady && token &&
+                    WorldDropTracker::SpawnPhysicalDropFromContainer(corpse.get(), token, 2, false);
+                g_items.activeAfterSpawn = WorldDropTracker::ActiveCount();
+                g_items.worldDropDetail += std::format(", 생성 전 고아 빛기둥 정리 {}, 시체 준비 {}, 바닥 드롭 생성 {}, 추적 {}→{}(기대 +1), "
+                    "생성 전 가방 토큰 {}·시체 토큰 {}", orphansBeforeSpawn, corpseReady, g_items.worldDropSpawned,
+                    g_items.activeBeforeSpawn, g_items.activeAfterSpawn, g_items.tokenInBagBeforeSpawn,
+                    g_items.tokenOnCorpseBeforeSpawn);
+                g_items.worldDropPrepOk = g_items.worldDropPrepOk && g_items.activeBeforeSpawn == 0 &&
+                    g_items.activeAfterSpawn == g_items.activeBeforeSpawn + 1;
+                NextItems(Step::WorldDropSettle);
+                break;
+            }
+            case Step::WorldDropSettle: {
+                if (!ready || elapsed < 1.0) {
+                    break;
+                }
+                auto* token = LookupItemsTokenForm(3, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body);
+                const auto corpse = g_items.dropCorpse.get();
+                const auto activeBeforeReturn = WorldDropTracker::ActiveCount();
+                const auto orphansBefore = WorldDropTracker::SweepOrphanBeamsNearPlayer();
+                // 회수 전: 추적 드롭이 정확히 IT2 스키버 소유 1건이고 외부 0건이어야 회수 함수를 부른다.
+                const auto audit = AuditItemsDrops();
+                const RE::FormID corpseId = corpse ? corpse->GetFormID() : 0;
+                const bool auditOk = audit.external.empty() && audit.owned.size() == 1 && corpseId != 0 &&
+                    audit.owned.front().corpseRefFormId == corpseId;
+                // 선행 조건이 참일 때만 ReturnAllToCorpsesNow를 부른다(이때 추적 드롭은 이 스키버의 드롭 하나뿐).
+                // 조건이 깨지면 회수 함수를 부르지 않고 소유 시체 한정 API로 시험 드롭만 지운다.
+                std::size_t leftOnFloor = 0;
+                ItemsDropCleanup cleanup{};
+                if (auditOk) {
+                    leftOnFloor = WorldDropTracker::ReturnAllToCorpsesNow();
+                } else {
+                    cleanup = DiscardItemsOwnedDrops();
+                    leftOnFloor = cleanup.leftOnFloor;
+                }
+                const auto activeAfterReturn = WorldDropTracker::ActiveCount();
+                const auto orphansAfter = WorldDropTracker::SweepOrphanBeamsNearPlayer();
+                const auto tokenOnCorpse = corpse && token
+                    ? SumCounts(CountFormsIn(corpse.get(), { token->GetFormID() })) : 0;
+                const auto tokenInBag = ItemsCount(player, token);
+                const bool ok = g_items.worldDropPrepOk && g_items.worldDropSpawned && auditOk &&
+                    activeBeforeReturn == g_items.activeBeforeSpawn + 1 && orphansBefore == 0 && leftOnFloor == 0 &&
+                    activeAfterReturn == g_items.activeBeforeSpawn && orphansAfter == 0 &&
+                    tokenOnCorpse == g_items.tokenOnCorpseBeforeSpawn + 1 && tokenInBag == g_items.tokenInBagBeforeSpawn;
+                CheckItems(ItemsCheck::WorldDropRecovery, ok, std::format(
+                    "{}. 1초 뒤 추적 {}(기대 생성 전 +1), 고아 빛기둥 {}(기대 0), 회수 전 시험 소유 {}·외부 {}(기대 1·0, 스키버 {:08X} 소유 {}), "
+                    "{}, 회수 뒤 바닥 {}(기대 0)·추적 {}(기대 생성 전 {})·"
+                    "고아 {}(기대 0), 시체 토큰 {}→{}(기대 +1), 가방 토큰 {}→{}(기대 불변).",
+                    g_items.worldDropDetail, activeBeforeReturn, orphansBefore, audit.owned.size(), audit.external.size(),
+                    corpseId, auditOk, auditOk ? std::string("시체 회수(ReturnAllToCorpsesNow)") :
+                        std::format("선행 조건 실패로 회수 함수 대신 소유 시체 한정 정리: {}", DescribeItemsDropCleanup(cleanup)),
+                    leftOnFloor, activeAfterReturn,
+                    g_items.activeBeforeSpawn, orphansAfter, g_items.tokenOnCorpseBeforeSpawn, tokenOnCorpse,
+                    g_items.tokenInBagBeforeSpawn, tokenInBag));
+                QueueTestActorDelete(std::exchange(g_items.dropCorpse, {}));
+                if (!auditOk) {
+                    fail(std::format("바닥 드롭 회수 선행 조건(시험 소유 1건·IT2 스키버·외부 0건)이 맞지 않아 회수 함수를 부르지 않고 "
+                        "시험 소유 드롭만 정리했습니다: {}.", DescribeItemsDropCleanup(cleanup)));
+                    break;
+                }
+                NextItems(Step::Identify);
+                break;
+            }
+            case Step::Identify: {
+                if (!ready || dialogue) {
+                    break;
+                }
+                auto* wisdom = LookupItemsWisdomForm();
+                auto* weaponToken = LookupItemsTokenForm(1, Core::ItemRarity::Rare, Core::TokenSlotGroup::OneHandWeapon);
+
+                // ① 감정 주문서 0개: UI 명령과 직접 호출 모두 거절되고 토큰이 그대로인지(UI 명령이 장비 분기까지 갔는지는 게이트 통과 수로 본다).
+                // 가방 변경은 모두 dropFormsAtLoad 기준으로 되돌린다(정상 경로는 장비 시험 끝, 중단 경로는 ReleaseItemsState).
+                const auto wisdomOriginal = ItemsCount(player, wisdom);
+                SetItemsCount(player, wisdom, 0);
+                player->AddObjectToContainer(weaponToken, nullptr, 1, nullptr);
+                const auto tokenBeforeReject = ItemsCount(player, weaponToken);
+                const auto wisdomBeforeReject = ItemsCount(player, wisdom);
+                const bool rejectPremiseOk = tokenBeforeReject >= 1 && wisdomBeforeReject == 0;
+                const auto trackedBeforeReject = ItemTracker::CountTracked();
+                PlayerTokenStackEntry probe{};
+                probe.localFormId = FormIds::SealedTokenLocalFormId(1, Core::ItemRarity::Rare, Core::TokenSlotGroup::OneHandWeapon);
+                probe.tier = 1;
+                probe.rarity = Core::ItemRarity::Rare;
+                probe.slotGroup = Core::TokenSlotGroup::OneHandWeapon;
+                probe.count = tokenBeforeReject;
+                const std::string rejectReason(CraftingRuntime::IdentifyTokenDisabledReason(player, probe));
+                const auto gateBeforeReject = UiBridge::GetGateStatsForTest();
+                const json rejectCmd{
+                    { "op", "gearIdentifyToken" },
+                    { "tier", 1 },
+                    { "rarityCode", static_cast<int>(Core::ItemRarity::Rare) },
+                    { "slotGroup", static_cast<int>(Core::TokenSlotGroup::OneHandWeapon) },
+                    { "buildId", g_items.buildId },
+                    { "uiProtocol", Core::UiBuildCheck::kUiProtocolVersion }
+                };
+                UiBridge::ExecuteCommandForTestOnMainThread(rejectCmd.dump());
+                const auto gateAfterReject = UiBridge::GetGateStatsForTest();
+                const auto directReject = CraftingRuntime::IdentifyToken(
+                    1, Core::ItemRarity::Rare, Core::TokenSlotGroup::OneHandWeapon);
+                const bool rejectOk = rejectPremiseOk && rejectReason == kItemsWisdomShortageReason &&
+                    gateAfterReject.gearGatePasses == gateBeforeReject.gearGatePasses + 1 &&
+                    gateAfterReject.gearGateRejections == gateBeforeReject.gearGateRejections &&
+                    !directReject.ok && directReject.message == kItemsWisdomShortageReason &&
+                    ItemsCount(player, weaponToken) == tokenBeforeReject &&
+                    ItemsCount(player, wisdom) == 0 && ItemTracker::CountTracked() == trackedBeforeReject;
+                const auto rejectDetail = std::format(
+                    "주문서 0개 거절: 전제 토큰 {}(기대 ≥1)·주문서 {}(기대 0), 사유 '{}'(기대 '{}'), UI 게이트 통과 +{}(기대 1)·"
+                    "거절 +{}(기대 0), 직접 호출 ok={} '{}', 토큰 {}→{}(기대 불변), 추적 {}→{}",
+                    tokenBeforeReject, wisdomBeforeReject, rejectReason, kItemsWisdomShortageReason,
+                    gateAfterReject.gearGatePasses - gateBeforeReject.gearGatePasses,
+                    gateAfterReject.gearGateRejections - gateBeforeReject.gearGateRejections, directReject.ok,
+                    directReject.message, tokenBeforeReject, ItemsCount(player, weaponToken), trackedBeforeReject,
+                    ItemTracker::CountTracked());
+                // 넣은 토큰을 빼고, 감정할 만큼 주문서를 채운다(장비 시험 끝에 입력 세이브의 수로 되돌림).
+                SetItemsCount(player, weaponToken, tokenBeforeReject - 1);
+                SetItemsCount(player, wisdom, wisdomOriginal + kItemsIdentifyBudget);
+
+                // ② 같은 UI 명령을 주문서가 있을 때 다시 보내 T1 희귀 한손 무기를 감정한다(양성 대조).
+                const auto gateBeforeWeapon = UiBridge::GetGateStatsForTest();
+                auto weapon = IdentifyItemsToken(player, 1, Core::ItemRarity::Rare, Core::TokenSlotGroup::OneHandWeapon, true);
+                const auto gateAfterWeapon = UiBridge::GetGateStatsForTest();
+                const bool weaponOk = weapon.item && weapon.costOk && weapon.item->key.IsValid() &&
+                    IsValidItemsRecord(weapon.item->record) &&
+                    gateAfterWeapon.gearGatePasses == gateBeforeWeapon.gearGatePasses + 1;
+                // ③ T1 희귀 몸통은 직접 호출로 감정한다.
+                auto body = IdentifyItemsToken(player, 1, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body, false);
+                const bool bodyOk = body.item && body.costOk && body.item->key.IsValid() &&
+                    IsValidItemsRecord(body.item->record);
+
+                // ④ 패널 gen1Gear: 두 장비 카드(baseId·어픽스 ID)와 지금 감정 주문서 수.
+                const auto panel = ReadItemsPanel();
+                const bool weaponCard = weapon.item &&
+                    ItemsPanelCardMatches(FindItemsPanelCard(panel, "bagItems", *weapon.item), weapon.item->record);
+                const bool bodyCard = body.item &&
+                    ItemsPanelCardMatches(FindItemsPanelCard(panel, "bagItems", *body.item), body.item->record);
+                const auto wisdomNow = ItemsCount(player, wisdom);
+                const bool panelOk = panel.hasGen1Gear && weaponCard && bodyCard && panel.wisdomCount == wisdomNow;
+                CheckItems(ItemsCheck::TokenIdentifyAndPayload, rejectOk && weaponOk && bodyOk && panelOk, std::format(
+                    "{}. 무기(UI 명령, 게이트 통과 +{}): {}. 몸통(직접 호출): {}. 패널 gen1Gear {}, 무기 카드 {}, 몸통 카드 {}, "
+                    "wisdomCount {}(가방 {}).",
+                    rejectDetail, gateAfterWeapon.gearGatePasses - gateBeforeWeapon.gearGatePasses, weapon.detail,
+                    body.detail, panel.hasGen1Gear, weaponCard, bodyCard, panel.wisdomCount, wisdomNow));
+                if (!weapon.item || !body.item) {
+                    // 장비가 없으면 IT4~IT7을 돌 수 없다. 가방은 ReleaseItemsState가 입력 기준으로 되돌린다.
+                    fail("감정된 추적 무기 또는 몸통이 없어 장비 시험을 이어 갈 수 없습니다.");
+                    break;
+                }
+                g_items.weapon = std::move(weapon.item);
+                g_items.body = std::move(body.item);
+                NextItems(Step::Equipment);
+                break;
+            }
+            case Step::Equipment: {
+                if (!ready || dialogue || !g_items.weapon || !g_items.body) {
+                    break;
+                }
+                const auto& weapon = *g_items.weapon;
+                std::string unequipDetail;
+
+                // IT4 ① 맨손·몸통 없음 기준.
+                const bool nakedOk = UnequipItemsSlots(player, equipMgr,
+                    { Core::EquipSlot::MainHand, Core::EquipSlot::OffHand, Core::EquipSlot::Body }, &unequipDetail);
+                const auto naked = EvaluateItemsGear();
+
+                // IT4 ② 추적 무기(오른손) + 추적 몸통.
+                const bool equippedWeapon = EquipItemsTracked(player, equipMgr, weapon, rightSlot);
+                const bool equippedBody = EquipItemsTracked(player, equipMgr, *g_items.body, nullptr);
+                const auto worn = EvaluateItemsGear();
+                const auto& wg = worn->gear[mainIdx];
+                const auto& bg = worn->gear[bodyIdx];
+                const bool weaponStatsOk = equippedWeapon && ItemsSlotMatchesTracked(*worn, Core::EquipSlot::MainHand, weapon) &&
+                    wg.isWeapon && !wg.isTwoHanded && wg.baseWeaponPhysMin > 0.0 &&
+                    wg.baseWeaponPhysMax >= wg.baseWeaponPhysMin && wg.baseWeaponAttackRate > 0.0;
+                const bool bodyStatsOk = equippedBody &&
+                    ItemsSlotMatchesTracked(*worn, Core::EquipSlot::Body, *g_items.body) &&
+                    bg.baseArmour + bg.baseEvasion + bg.baseEnergyShield > 0.0;
+                bool weaponMeets = false;
+                bool bodyMeets = false;
+                const bool weaponReqOk = ItemsRequirementConsistent(*worn, Core::EquipSlot::MainHand, weaponMeets);
+                const bool bodyReqOk = ItemsRequirementConsistent(*worn, Core::EquipSlot::Body, bodyMeets);
+                // 패널 착용 카드: 추적 표시와 요구치 표시가 엔진 판정과 같은지.
+                const auto panel = ReadItemsPanel();
+                const auto equippedRowOk = [&](const ItemsTrackedItem& item, bool meets) {
+                    if (!panel.hasGen1Gear) {
+                        return false;
+                    }
+                    const auto list = panel.gear.find("equippedSlots");
+                    if (list == panel.gear.end() || !list->is_array()) {
+                        return false;
+                    }
+                    for (const auto& row : *list) {
+                        if (row.is_object() && row.value("uniqueId", std::uint32_t{ 0 }) == item.key.uniqueId &&
+                            row.value("baseFormId", std::uint32_t{ 0 }) == item.baseFormId) {
+                            const auto card = row.find("item");
+                            return row.value("tracked", false) && row.value("requirementMet", !meets) == meets &&
+                                card != row.end() && ItemsPanelCardMatches(&*card, item.record);
+                        }
+                    }
+                    return false;
+                };
+                const bool panelOk = equippedRowOk(weapon, weaponMeets) && equippedRowOk(*g_items.body, bodyMeets);
+                std::string detail = std::format(
+                    "맨손 해제 {}. 무기 착용 {}: {} [{}], 요구치 충족 {}·엔진 일치 {}. 몸통 착용 {}: {} [{}], 요구치 충족 {}·엔진 일치 {}. "
+                    "패널 착용 카드 {}.",
+                    nakedOk, equippedWeapon, DescribeItemsSlot(wg), DescribeItemsRecord(weapon.record), weaponMeets,
+                    weaponReqOk, equippedBody, DescribeItemsSlot(bg), DescribeItemsRecord(g_items.body->record), bodyMeets,
+                    bodyReqOk, panelOk);
+
+                // IT6에 쓸 추적 중갑(방어도 > 0, 요구치 충족)을 찾는다. 첫 몸통이 아니면 T1 몸통을 더 감정한다(최대 kItemsBodyAttempts개).
+                const auto wardReady = [&](const ItemsEval& e) {
+                    return e.snap && e.gear[bodyIdx].isCrafted && e.gear[bodyIdx].baseArmour > 0.0 &&
+                        e.snap->gearSlotActive[bodyIdx];
+                };
+                bool haveWardBody = wardReady(*worn);
+                std::vector<std::string> bodyTries;
+                for (int attempt = 1; !haveWardBody && attempt < kItemsBodyAttempts; ++attempt) {
+                    auto extra = IdentifyItemsToken(player, 1, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body, false);
+                    bodyTries.push_back(extra.detail);
+                    if (!extra.item) {
+                        break;
+                    }
+                    if (!EquipItemsTracked(player, equipMgr, *extra.item, nullptr)) {
+                        g_items.extras.push_back(std::move(*extra.item));
+                        continue;
+                    }
+                    const auto tryEval = EvaluateItemsGear();
+                    if (wardReady(*tryEval)) {
+                        haveWardBody = true;
+                        g_items.extras.push_back(std::move(*g_items.body));
+                        g_items.body = std::move(extra.item);
+                    } else {
+                        g_items.extras.push_back(std::move(*extra.item));
+                    }
+                }
+                if (!bodyTries.empty()) {
+                    detail += std::format(" 철의 수호용 중갑 추가 감정 {}회(찾음 {}): {}.", bodyTries.size(), haveWardBody,
+                        JoinStrings(bodyTries, " / "));
+                }
+
+                // IT4 ③ 요구치 미달 장비는 수치가 빠진다: T5 희귀 몸통을 입혀 방어·생명력·능력치가 몸통을 벗은 상태와 같은지 본다.
+                // 최대 kItemsHighTierAttempts개 안에 미달 표본이 한 번도 안 나오면 이 확인을 하지 못한 것이므로 실패로 둔다.
+                const bool noBodyOk = UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::Body }, &unequipDetail);
+                const auto noBody = EvaluateItemsGear();
+                bool highTierFound = false;
+                bool highTierOk = noBodyOk;
+                std::vector<std::string> highTries;
+                for (int attempt = 0; attempt < kItemsHighTierAttempts && !highTierFound; ++attempt) {
+                    auto high = IdentifyItemsToken(player, 5, Core::ItemRarity::Rare, Core::TokenSlotGroup::Body, false);
+                    if (!high.item) {
+                        highTierOk = false;
+                        highTries.push_back(high.detail);
+                        break;
+                    }
+                    const bool equipped = EquipItemsTracked(player, equipMgr, *high.item, nullptr);
+                    const auto highEval = EvaluateItemsGear();
+                    bool meets = false;
+                    const bool consistent = equipped && ItemsSlotMatchesTracked(*highEval, Core::EquipSlot::Body, *high.item) &&
+                        ItemsRequirementConsistent(*highEval, Core::EquipSlot::Body, meets);
+                    std::string row = std::format("{} → 착용 {}, {}, 충족 {}, 엔진 일치 {}", high.detail, equipped,
+                        DescribeItemsSlot(highEval->gear[bodyIdx]), meets, consistent);
+                    highTierOk = highTierOk && consistent && high.costOk;
+                    if (consistent && !meets && highEval->snap && noBody->snap) {
+                        highTierFound = true;
+                        const auto same = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+                        const auto& hs = *highEval->snap;
+                        const auto& ns = *noBody->snap;
+                        const bool excluded = same(hs.armour, ns.armour) && same(hs.evasion, ns.evasion) &&
+                            same(hs.poeMaxEnergyShield, ns.poeMaxEnergyShield) && same(hs.poeMaxLife, ns.poeMaxLife) &&
+                            hs.str == ns.str && hs.dex == ns.dex && hs.intel == ns.intel;
+                        highTierOk = highTierOk && excluded;
+                        row += std::format(", 수치 제외 {}(방어도 {:.1f}/{:.1f}, 회피 {:.1f}/{:.1f}, ES {:.1f}/{:.1f}, 생명력 {:.1f}/{:.1f}; "
+                            "T5 착용/몸통 없음)", excluded, hs.armour, ns.armour, hs.evasion, ns.evasion,
+                            hs.poeMaxEnergyShield, ns.poeMaxEnergyShield, hs.poeMaxLife, ns.poeMaxLife);
+                    }
+                    highTries.push_back(std::move(row));
+                    g_items.extras.push_back(std::move(*high.item));
+                }
+                highTierOk = highTierOk && highTierFound;
+                detail += std::format(" T5 요구치 미달 확인({}): {}.", highTierFound ? "찾음" :
+                    std::format("{}회 안에 미달 표본 없음 — 수치 제외를 확인하지 못해 실패", kItemsHighTierAttempts),
+                    JoinStrings(highTries, " / "));
+
+                // IT4 ④ 쌍수: 추적 무기만 든 기준(왼손·방패 없음) 대비 미추적 한손 무기를 왼손에 더했을 때 막기 증분 0(결정 370,
+                // 패시브 같은 별도 막기 공급원이 있어도 증분으로 본다).
+                const bool rewornBody = UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::Body }, &unequipDetail) &&
+                    EquipItemsTracked(player, equipMgr, *g_items.body, nullptr);
+                const bool offEmpty = UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::OffHand }, &unequipDetail);
+                const auto oneHand = EvaluateItemsGear();
+                auto* offWeapon = PickItemsTempForm(player, kItemsTempOneHandIds, weapon.baseFormId);
+                bool dualOk = false;
+                if (offWeapon && offEmpty && oneHand->snap && !oneHand->gear[offIdx].occupied) {
+                    player->AddObjectToContainer(offWeapon, nullptr, 1, nullptr);
+                    g_items.tempGearAdded.push_back(offWeapon->GetFormID());
+                    equipMgr->EquipObject(player, offWeapon, nullptr, 1, leftSlot, false, true, false, true);
+                    const auto dual = EvaluateItemsGear();
+                    const double blockDelta = dual->snap ? dual->snap->attackBlockChance - oneHand->snap->attackBlockChance : -1.0;
+                    dualOk = ItemsSlotMatchesTracked(*dual, Core::EquipSlot::MainHand, weapon) &&
+                        dual->gear[offIdx].occupied && dual->gear[offIdx].isWeapon && !dual->gear[offIdx].isTwoHanded &&
+                        dual->gear[offIdx].baseFormId == offWeapon->GetFormID() &&
+                        HasUntrackedGen1WeaponCurve(dual->gear[offIdx]) && dual->snap && std::abs(blockDelta) < 1e-9;
+                    detail += std::format(" 쌍수 {}: 왼손 {:08X} {}, 막기 한손 {:.2f} → 쌍수 {:.2f}(증분 기대 0, PoE1 쌍수 보너스 없음).",
+                        dualOk, offWeapon->GetFormID(), DescribeItemsSlot(dual->gear[offIdx]), oneHand->snap->attackBlockChance,
+                        dual->snap ? dual->snap->attackBlockChance : -1.0);
+                } else {
+                    detail += std::format(" 쌍수: 왼손 비움 {}, 가방에 없는 미추적 한손 무기 후보 {}.", offEmpty, offWeapon != nullptr);
+                }
+                RemoveItemsTempGear(player);
+                if (!unequipDetail.empty()) {
+                    detail += " 해제 문제:" + unequipDetail;
+                }
+                CheckItems(ItemsCheck::EquipmentStatsAndReqs, nakedOk && weaponStatsOk && bodyStatsOk && weaponReqOk &&
+                    bodyReqOk && panelOk && highTierOk && dualOk && rewornBody, detail);
+
+                // IT5 근접 절대 피해 관찰(결정 275): 맨손과 추적 무기 장착 상태를 같은 독립 스탯 엔진 탐침으로 계산해 공격 물리 기본 피해가
+                // 무기 수치로 바뀌는지, 무기 물리를 2배로 한 입력에서 정확히 2배가 되는지(무기 수치가 엔진 공격 계산에 선형으로 들어감) 본다.
+                const auto nakedProbe = RunItemsWeaponProbe(nullptr, {});
+                const auto weaponProbe = RunItemsWeaponProbe(&wg, worn->equipment.mainWeaponTag);
+                const auto doubledProbe = RunItemsWeaponProbe(&wg, worn->equipment.mainWeaponTag, 2.0);
+                const auto sameRatio = [](double a, double b) { return std::abs(a - b) <= 1e-6 * std::max(1.0, std::abs(b)); };
+                const bool linear = weaponProbe.ok && doubledProbe.ok &&
+                    sameRatio(doubledProbe.phys.min, 2.0 * weaponProbe.phys.min) &&
+                    sameRatio(doubledProbe.phys.max, 2.0 * weaponProbe.phys.max);
+                const bool differsFromNaked = !sameRatio(weaponProbe.phys.min, nakedProbe.phys.min) ||
+                    !sameRatio(weaponProbe.phys.max, nakedProbe.phys.max);
+                const bool runtimeEngineOk = naked->snap && worn->snap && !naked->gear[mainIdx].occupied &&
+                    !naked->snap->gearSlotActive[mainIdx] && worn->snap->gearSlotActive[mainIdx] == weaponMeets;
+                std::vector<std::string> attackRows;
+                for (std::size_t i = 0; worn->snap && naked->snap && i < Core::kSkillSlotCount; ++i) {
+                    const auto& ws = worn->snap->slotStats[i];
+                    if (ws.gemId.empty() || !Core::IsAttackGemKind(ws.kind)) {
+                        continue;
+                    }
+                    const auto phys = static_cast<std::size_t>(Core::DamageType::Physical);
+                    const auto& ns = naked->snap->slotStats[i];
+                    attackRows.push_back(std::format("칸 {} {} 준비 {}: 물리 {:.1f}~{:.1f} → {:.1f}~{:.1f}", i + 1, ws.gemId,
+                        ws.requirementMet, ns.baseHitDamage.byType[phys].min, ns.baseHitDamage.byType[phys].max,
+                        ws.baseHitDamage.byType[phys].min, ws.baseHitDamage.byType[phys].max));
+                }
+                CheckItems(ItemsCheck::ObserveMeleeWeaponStats,
+                    weaponStatsOk && weaponProbe.ok && linear && differsFromNaked && runtimeEngineOk, std::format(
+                        "장비 동기화 추적 무기 물리 {:.1f}~{:.1f}, 초당 {:.2f}회, 치명 {:.1f}%, 무기 태그 '{}'. 스탯 엔진 탐침(준비 관문 끔): "
+                        "맨손 [{}] → 무기 [{}](맨손과 다름 {}), 무기 물리 2배 입력 [{}](정확히 2배 {}). 런타임 엔진 주무기 칸 활성 "
+                        "맨손 {}(기대 false) → 착용 {}(기대 요구치 충족 {}). 런타임 공격 젬 칸: {}. P4b-4 전이라 세대 1 근접 공격 젬이 "
+                        "ready가 아니어서 실제 근접 스킬 타격 교체는 이 시험에서 돌리지 않는다(결정 275 관찰).",
+                        wg.baseWeaponPhysMin, wg.baseWeaponPhysMax, wg.baseWeaponAttackRate, wg.baseWeaponCritChancePct,
+                        worn->equipment.mainWeaponTag, nakedProbe.detail, weaponProbe.detail, differsFromNaked,
+                        doubledProbe.detail, linear, naked->snap && naked->snap->gearSlotActive[mainIdx],
+                        worn->snap && worn->snap->gearSlotActive[mainIdx], weaponMeets,
+                        attackRows.empty() ? std::string("없음") : JoinStrings(attackRows, ", ")));
+
+                // 감정 주문서·토큰 등 세대 1 드롭 폼을 입력 세이브의 수로 되돌린다(중단 경로도 같은 기준을 쓴다).
+                RestoreItemsInventory(player);
+                NextItems(Step::IronWard);
+                break;
+            }
+            case Step::IronWard: {
+                if (!ready || dialogue) {
+                    break;
+                }
+                if (!g_items.wardSetupDone) {
+                    g_items.wardSetupDone = true;
+                    // 결정 303: 시험 방어도 주입 없이 실제 장비 방어도만으로 저장되는지 본다.
+                    CombatHooks::SetTestArmourInjection(0.0);
+                    // 막은 타격은 저장 보고를 건너뛰므로 왼손을 비운다.
+                    std::string unequipDetail;
+                    const bool handsOk = UnequipItemsSlots(player, equipMgr,
+                        { Core::EquipSlot::OffHand, Core::EquipSlot::Body }, &unequipDetail);
+                    const auto off = EvaluateItemsGear();
+                    g_items.wardArmourBodyOff = off->snap ? off->snap->armour : 0.0;
+                    std::string bodySource;
+                    if (g_items.body && EquipItemsTracked(player, equipMgr, *g_items.body, nullptr) &&
+                        [&] { const auto e = EvaluateItemsGear(); return e->snap && e->gear[bodyIdx].baseArmour > 0.0 &&
+                            e->snap->gearSlotActive[bodyIdx]; }()) {
+                        bodySource = std::format("추적 몸통 {}", g_items.body->record.baseId);
+                    } else {
+                        (void)UnequipItemsSlots(player, equipMgr, { Core::EquipSlot::Body }, &unequipDetail);
+                        if (auto* cuirass = PickItemsTempForm(player, kItemsHeavyCuirassIds, 0)) {
+                            player->AddObjectToContainer(cuirass, nullptr, 1, nullptr);
+                            g_items.tempGearAdded.push_back(cuirass->GetFormID());
+                            equipMgr->EquipObject(player, cuirass, nullptr, 1, nullptr, false, true, false, true);
+                            g_items.wardFallbackCuirass = true;
+                            bodySource = std::format("미추적 중갑 {:08X}(추적 몸통이 중갑·요구치 충족이 아님)", cuirass->GetFormID());
+                        } else {
+                            bodySource = "중갑 후보 없음";
+                        }
+                    }
+                    const auto on = EvaluateItemsGear();
+                    g_items.wardArmourBodyOn = on->snap ? on->snap->armour : 0.0;
+                    g_items.wardSetupDetail = std::format("주입 0, 왼손·몸통 해제 {}{}, 몸통 {}: {}, 방어도 몸통 없음 {:.1f} → 착용 {:.1f}",
+                        handsOk, unequipDetail, bodySource, DescribeItemsSlot(on->gear[bodyIdx]), g_items.wardArmourBodyOff,
+                        g_items.wardArmourBodyOn);
+                    if (!handsOk || !on->gear[bodyIdx].occupied || on->gear[offIdx].occupied ||
+                        !(g_items.wardArmourBodyOn > 0.0 && g_items.wardArmourBodyOn > g_items.wardArmourBodyOff)) {
+                        FinishItemsWard(player, false, g_items.wardSetupDetail + "(기대 왼손 빔, 착용 > 몸통 없음, > 0).");
+                        break;
+                    }
+                    const auto freeSlot = FindSpellsProbeFreeSlot();
+                    if (!freeSlot) {
+                        FinishItemsWard(player, false, g_items.wardSetupDetail + ". 철의 수호를 넣을 빈 스킬 칸 0개(기대 1개 이상).");
+                        break;
+                    }
+                    // Spirit 확보: 켜 둔 오라·버프 비트를 모두 잠시 끄고(원래 마스크는 ReleaseItemsWard가 되돌림) 새 칸의 철의 수호만 켠다.
+                    // 기존 칸의 철의 수호도 이 비트를 꺼서 시험 칸 하나만 저장한다.
+                    const auto stBefore = SaveLoad::GetStateCopy();
+                    std::vector<std::string> pausedAuras;
+                    std::size_t existingWards = 0;
+                    for (std::size_t i = 0; i < stBefore.slots.size(); ++i) {
+                        const auto& slot = stBefore.slots[i];
+                        if (slot.occupied && slot.gem.gemId == BuffRuntime::kIronWardGemId) {
+                            ++existingWards;
+                        }
+                        if ((stBefore.activeAuraMask & (1u << i)) != 0) {
+                            pausedAuras.push_back(std::format("칸 {} {}", i + 1, slot.occupied ? slot.gem.gemId : std::string("빈 칸")));
+                        }
+                    }
+                    g_items.wardAuraMaskBefore = stBefore.activeAuraMask;
+                    SaveLoad::UpdateState([&](PersistentState& st) {
+                        auto& slot = st.slots[*freeSlot];
+                        slot = Core::SkillSlot{};
+                        slot.slotIndex = *freeSlot;
+                        slot.occupied = true;
+                        slot.gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
+                            .gemId = std::string(BuffRuntime::kIronWardGemId), .level = 1, .quality = 0, .xp = 0, .socketCount = 2 };
+                        st.activeAuraMask = static_cast<std::uint16_t>(1u << *freeSlot);
+                    });
+                    g_items.wardSlot = freeSlot;
+                    SaveLoad::SyncStateToStatEngine();
+                    if (g_statEngine && g_dataPack && g_config) {
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                    }
+                    BuffRuntime::SetTestAllowUnready(true);
+                    const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                    g_items.wardSetupDetail += std::format(". 철의 수호 칸 {}, 원래 오라 마스크 {:#06x}(잠시 끔: {}), 기존 철의 수호 칸 {}개, "
+                        "Spirit 예약 {}/{}(요청 {}), 실행 준비 {}",
+                        *freeSlot + 1, stBefore.activeAuraMask, pausedAuras.empty() ? std::string("없음") : JoinStrings(pausedAuras, ", "),
+                        existingWards, snap ? snap->reservedSpirit : 0u, snap ? snap->maxSpirit : 0u,
+                        snap ? snap->requestedSpirit : 0u,
+                        Core::GemForms::AllowsExecution(1, BuffRuntime::kIronWardGemId) ? "ready" : "미준비(시험 허용)");
+                    const auto health = RE::ActorValue::kHealth;
+                    g_items.wardHealthDamageBefore = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, health);
+                    player->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, health, kItemsWardPlayerHealth);
+                    g_items.wardHealthBoosted = true;
+                    RestorePlayerVitals(player, false, true);
+                    DisableItemsOutsiders(player, 0);
+                    break;
+                }
+                const auto view = g_items.wardSlot ? BuffRuntime::GetBuffViews()[*g_items.wardSlot] : BuffRuntime::SlotView{};
+                if (!g_items.wardAttacker.get()) {
+                    if (!view.active || view.gemId != BuffRuntime::kIronWardGemId) {
+                        if (elapsed > kItemsWardActiveTimeoutSec) {
+                            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                            FinishItemsWard(player, false, std::format("{}. 철의 수호가 {:.0f}초 안에 켜지지 않음(Spirit {}/{}, 요청 {}).",
+                                g_items.wardSetupDetail, kItemsWardActiveTimeoutSec, snap ? snap->reservedSpirit : 0u,
+                                snap ? snap->maxSpirit : 0u, snap ? snap->requestedSpirit : 0u));
+                        }
+                        break;
+                    }
+                    g_items.wardAttacker = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, 100.0f, 0.0f, 2500.0f, false);
+                    const auto attacker = g_items.wardAttacker.get();
+                    if (!attacker) {
+                        FinishItemsWard(player, false, g_items.wardSetupDetail + ". 근접 공격자 소환 0명(기대 1명).");
+                        break;
+                    }
+                    attacker->EnableAI(false);
+                    break;
+                }
+                const auto attacker = g_items.wardAttacker.get();
+                if (!attacker->Is3DLoaded()) {
+                    break;
+                }
+                const auto outsidersStillDisabled = [] {
+                    return std::ranges::all_of(g_items.disabledOutsiders, [](const auto& entry) {
+                        const auto actor = entry.first.get();
+                        return !actor || actor->IsDisabled();
+                    });
+                };
+                if (!g_items.wardCombatStarted) {
+                    // 전투 전 저장이 0이어야 이 공격자의 피격으로 0 → >0이 된 것을 볼 수 있다.
+                    g_items.wardStoredBeforeCombat = view.storedDamagePoe;
+                    if (view.storedDamagePoe != 0.0) {
+                        FinishItemsWard(player, false, std::format("{}. 공격자 전투 전 저장 {:.2f}(기대 0).",
+                            g_items.wardSetupDetail, view.storedDamagePoe));
+                        break;
+                    }
+                    // BUF1과 같이 공격성 2로 올려 전투가 풀리지 않게 한다(공격자는 끝에 지운다).
+                    attacker->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, kItemsWardAttackerAggression);
+                    attacker->EnableAI(true);
+                    attacker->StartCombat(player);
+                    g_items.wardCombatStarted = true;
+                    g_items.wardActiveSince = now;
+                    g_items.wardHealthDamageAtCombat =
+                        player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth);
+                    break;
+                }
+                const auto combatTarget = attacker->GetActorRuntimeData().currentCombatTarget.get();
+                // 동료가 끼어들면 전투 대상이 바뀔 수 있어, 저장이 보인 틱이 아니라 전투 시작 뒤 매 틱에 플레이어 대상 여부를 기록해 둔다.
+                if (!attacker->IsDead() && attacker->IsInCombat() && combatTarget.get() == player) {
+                    g_items.wardTargetLatched = true;
+                }
+                const float healthDamageNow = player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth);
+                const auto attackerState = std::format(
+                    "공격자 {:08X} 거리 {:.0f}, 살아 있음 {}, 전투 {}, 전투 대상이 플레이어 {}(전투 시작 뒤 한 번이라도 {}), 적대 {}, "
+                    "구경꾼 비활성 유지 {}, 플레이어 체력 손상 {:.1f} → {:.1f}",
+                    attacker->GetFormID(), attacker->GetPosition().GetDistance(player->GetPosition()), !attacker->IsDead(),
+                    attacker->IsInCombat(), combatTarget.get() == player, g_items.wardTargetLatched,
+                    attacker->IsHostileToActor(player),
+                    outsidersStillDisabled(), g_items.wardHealthDamageAtCombat.value_or(0.0f), healthDamageNow);
+                if (view.storedDamagePoe > 0.0) {
+                    // BuffRuntime은 저장을 일으킨 피격의 공격자를 구분하지 않는다. CombatHooks는 막히지 않은 물리 피격 일반(근접·화살 등)의
+                    // 경감량을 근접 분기보다 먼저 보고한다. 그래서 구경꾼을 비활성으로 둔 채 소환한 공격자만 플레이어와 전투 중이고,
+                    // 전투 전 0이던 저장이 >0이 됐는지로 출처를 좁힌다.
+                    const bool sourceOk = !attacker->IsDead() && g_items.wardTargetLatched &&
+                        outsidersStillDisabled() && g_items.wardStoredBeforeCombat == 0.0;
+                    FinishItemsWard(player, sourceOk, std::format("{}. 저장 {:.2f} → {:.2f}(기대 0 → >0, 상한 {:.2f}), 켜짐 {}. {}. "
+                        "한계: 물리 경감 보고는 근접 분기 전에 수행되고(물리 피격 일반) BuffRuntime은 공격자 ID를 구분하지 않아, "
+                        "출처는 전투 상태·구경꾼 비활성으로만 좁힘.",
+                        g_items.wardSetupDetail, g_items.wardStoredBeforeCombat, view.storedDamagePoe, view.maxStoredDamagePoe,
+                        view.active, attackerState));
+                    break;
+                }
+                const double waited = g_items.wardActiveSince
+                    ? std::chrono::duration<double>(now - *g_items.wardActiveSince).count() : 0.0;
+                if (waited > kItemsWardHitTimeoutSec) {
+                    FinishItemsWard(player, false, std::format("{}. {:.0f}초 동안 저장 0(기대 >0). {}, 켜짐 {}.",
+                        g_items.wardSetupDetail, kItemsWardHitTimeoutSec, attackerState, view.active));
+                }
+                break;
+            }
+            case Step::SaveOut: {
+                CloseDialogueWhileAwaitingSave(ui);
+                const auto write = SaveLoad::GetLastSaveDiagnostics();
+                if (!saveMatched || write.sequence == before) {
+                    if (elapsed >= kScenarioASaveTimeoutSec) {
+                        fail("items 출력 슬롯 저장이 코세이브 콜백에 도달하지 못했습니다.");
+                    } else if (!saveMatched && ready && engineIdle && !dialogue) {
+                        const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+                        if (manager && manager->GetRuntimeData().thread.isBusy) break;
+                        if (DelaySaveForTestActorDeletes(elapsed)) break;
+                        switch (g_items.retry.Poll(elapsed)) {
+                        case Action::Request:
+                            if (!RequestSessionSave(g_items.outSlot)) fail("items 출력 슬롯 저장 요청에 실패했습니다.");
+                            break;
+                        case Action::Exhausted: fail(g_items.retry.ExhaustionMessage("Items out save")); break;
+                        case Action::Wait: break;
+                        }
+                    }
+                    break;
+                }
+                const bool ess = g_session.pendingSaveFiles &&
+                    SaveFileUpdated(g_session.pendingSaveFiles->ess, g_session.pendingSaveFiles->essBefore, g_session.pendingSaveRequestedAt);
+                const bool skse = g_session.pendingSaveFiles &&
+                    SaveFileUpdated(g_session.pendingSaveFiles->cosave, g_session.pendingSaveFiles->cosaveBefore, g_session.pendingSaveRequestedAt);
+                const bool hasItemRec = std::ranges::find(write.recordTypes, Core::SaveRecord::kRecordItems) != write.recordTypes.end();
+                const bool callback = write.sequence == before + 1 && write.complete && write.failedRecords == 0 &&
+                    !write.replayed && write.generation && IsGen1Target(*write.generation) &&
+                    write.generation->buildId == g_items.buildId && hasItemRec;
+                if (callback && !(ess && skse) && elapsed < kScenarioASaveTimeoutSec) {
+                    break;
+                }
+                if (!callback || !ess || !skse) {
+                    CheckItems(ItemsCheck::SaveReloadRoundTrip, false, std::format(
+                        "save='{}' 쓰기 실패: callback={}, ITEM 기록 {}, essUpdated={}, skseUpdated={}, replayed={}.",
+                        g_items.outSlot, callback, hasItemRec, ess, skse, write.replayed));
+                    fail("items 출력 슬롯 저장 검증에 실패했습니다.");
+                    break;
+                }
+                BeginItemsLoad(Step::ReloadOut);
+                break;
+            }
+            case Step::ReloadOut: {
+                if (!signaled || !ready) {
+                    break;
+                }
+                BlockSessionManualSaves(*player);
+                const auto postInit = SaveLoad::GetLastPostLoadInitDiagnostics();
+                const bool postInitDone = postInit.sequence > g_items.postLoadSeqBeforeReload;
+                if (!postInitDone && elapsed < 15.0) {
+                    break;
+                }
+                const auto load = SaveLoad::GetLastLoadDiagnostics();
+                const bool normal = load.decision && load.decision->disposition == Core::SaveDisposition::Normal &&
+                    load.receivedLoad && load.collectionComplete && ModState::AllowsGameplay() && generation == 1;
+                const bool genr = load.generation && load.generation->status == Core::GenerationRecordStatus::Valid &&
+                    IsGen1Target(load.generation->value);
+                const auto eval = EvaluateItemsGear();
+                std::vector<std::string> rows;
+                bool slotsOk = true;
+                bool keyDrift = false;
+                // 키 보존 정책: 재로드 뒤 칸의 실제 키로 장부를 다시 찾아 레코드가 없으면 실패, 레코드가 같고 키(UID)만 바뀌었으면
+                // 실패로 두지 않고 "키 바뀜"으로 적는다(UID 재배정은 게임 미확인 동작).
+                constexpr std::array<Core::EquipSlot, 2> kSavedSlots{ Core::EquipSlot::MainHand, Core::EquipSlot::Body };
+                for (std::size_t s = 0; s < kSavedSlots.size(); ++s) {
+                    const auto& saved = g_items.savedSlots[s];
+                    const auto i = static_cast<std::size_t>(kSavedSlots[s]);
+                    const auto& m = eval->meta[i];
+                    const auto ledger = m.key.IsValid() ? ItemTracker::FindGen1ByKey(m.key, m.baseFormId) : std::nullopt;
+                    const bool recordSame = saved.record && m.gen1Record && *m.gen1Record == *saved.record && ledger &&
+                        *ledger == *saved.record;
+                    const bool drift = m.key != saved.key;
+                    keyDrift = keyDrift || drift;
+                    slotsOk = slotsOk && saved.occupied && m.occupied && m.baseFormId == saved.baseFormId && recordSame;
+                    rows.push_back(std::format("{}: 장부 재조회 {}, 레코드 같음 {} ({} → {}), 키 {:08X}:{} → {:08X}:{}{}",
+                        Core::EquipSlotKoreanName(kSavedSlots[s]), ledger.has_value(), recordSame,
+                        saved.record ? DescribeItemsRecord(*saved.record) : std::string("없음"),
+                        m.gen1Record ? DescribeItemsRecord(*m.gen1Record) : std::string("없음"), saved.key.ownerFormId,
+                        saved.key.uniqueId, m.key.ownerFormId, m.key.uniqueId, drift ? "(키 바뀜)" : ""));
+                }
+                // 10칸 전체의 장비 동기화 계산 수치(칸 입력 + ItemStatTotals + 무기 치명 피해 보너스)와 주무기 태그.
+                std::vector<std::string> slotDiffs;
+                for (std::size_t i = 0; i < Core::kEquipSlotCount; ++i) {
+                    const auto& slotBefore = g_items.gearBeforeSave[i];
+                    const auto& slotAfter = eval->equipment.slots[i];
+                    const bool same = SameItemsSlotValues(slotAfter, slotBefore) &&
+                        SameItemStatTotals(slotAfter.stats, slotBefore.stats) &&
+                        std::abs(eval->equipment.gen1WeaponCritDamageBonusPct[i] - g_items.critBonusBeforeSave[i]) < 1e-6;
+                    if (!same) {
+                        slotDiffs.push_back(std::format("칸 {} [{}] → [{}]", i, DescribeItemsSlot(slotBefore),
+                            DescribeItemsSlot(slotAfter)));
+                    }
+                }
+                const bool weaponTagSame = eval->equipment.mainWeaponTag == g_items.mainWeaponTagBeforeSave;
+                // 스탯 엔진 요약과 무기 탐침(같은 주무기 칸이면 같은 공격 물리 피해).
+                const auto engineSummary = DescribeItemsEngineSummary(eval->snap.get());
+                const bool engineSame = engineSummary == g_items.engineSummaryBeforeSave;
+                const auto weaponProbe = RunItemsWeaponProbe(&eval->gear[mainIdx], eval->equipment.mainWeaponTag);
+                const bool probeSame = weaponProbe.detail == g_items.weaponProbeBeforeSave;
+                // 가방(착용 포함) 추적 장비: 저장 전 키로 다시 찾고, 없으면 베이스 폼 + 레코드로 짝을 찾아 키 바뀜으로 적는다.
+                auto bagAfter = ListItemsTrackedBag(player);
+                // 키 정책(가방), 2단계:
+                // 1) 저장 전 항목 전부를 베이스 필터 없이 같은 키로 먼저 찾는다. 키가 재로드 가방이나 장부 어디든 살아 있으면 그 항목의
+                //    베이스 폼과 레코드가 둘 다 같아야 하고, 하나라도 다르면 실패(같은 베이스 두 장비의 레코드가 뒤바뀐 결함을 잡음).
+                //    맞춘 재로드 항목은 소비 표시한다.
+                // 2) 1단계를 모두 마친 뒤, 키가 실제로 사라진 항목만 아직 소비되지 않은 재로드 항목에서 베이스 + 레코드 짝을 찾고 키 바뀜으로 적는다.
+                std::size_t bagMatched = 0;
+                std::size_t bagKeyDrift = 0;
+                std::vector<std::string> bagMismatches;
+                std::vector<bool> consumed(bagAfter.size(), false);
+                std::vector<const ItemsTrackedItem*> keyGone;
+                for (const auto& want : g_items.bagBeforeSave) {
+                    const auto sameKey = std::ranges::find_if(bagAfter, [&](const ItemsTrackedItem& got) {
+                        return got.key == want.key;
+                    });
+                    const bool inLedger = ItemTracker::FindGen1ByKey(want.key).has_value();
+                    if (sameKey == bagAfter.end() && !inLedger) {
+                        keyGone.push_back(&want);
+                        continue;
+                    }
+                    const auto index = static_cast<std::size_t>(std::distance(bagAfter.begin(), sameKey));
+                    if (sameKey != bagAfter.end() && !consumed[index] && sameKey->baseFormId == want.baseFormId &&
+                        sameKey->record == want.record) {
+                        consumed[index] = true;
+                        ++bagMatched;
+                    } else {
+                        if (sameKey != bagAfter.end()) {
+                            consumed[index] = true;
+                        }
+                        bagMismatches.push_back(std::format("키 {:08X}:{} 살아 있음(가방 {}, 장부 {}) 그러나 베이스·레코드 다름: {:08X} {} → {}",
+                            want.key.ownerFormId, want.key.uniqueId, sameKey != bagAfter.end(), inLedger, want.baseFormId,
+                            DescribeItemsRecord(want.record), sameKey != bagAfter.end()
+                                ? std::format("{:08X} {}", sameKey->baseFormId, DescribeItemsRecord(sameKey->record))
+                                : std::string("가방에 없음")));
+                    }
+                }
+                for (const auto* want : keyGone) {
+                    std::size_t found = bagAfter.size();
+                    for (std::size_t k = 0; k < bagAfter.size(); ++k) {
+                        if (!consumed[k] && bagAfter[k].baseFormId == want->baseFormId && bagAfter[k].record == want->record) {
+                            found = k;
+                            break;
+                        }
+                    }
+                    if (found < bagAfter.size()) {
+                        consumed[found] = true;
+                        ++bagMatched;
+                        ++bagKeyDrift;
+                    } else {
+                        bagMismatches.push_back(std::format("{:08X}:{} {:08X} 키 사라짐·같은 베이스+레코드 없음({})", want->key.ownerFormId,
+                            want->key.uniqueId, want->baseFormId, DescribeItemsRecord(want->record)));
+                    }
+                }
+                const auto leftoverAfter = static_cast<std::size_t>(std::ranges::count(consumed, false));
+                const bool bagOk = bagMismatches.empty() && bagMatched == g_items.bagBeforeSave.size() && leftoverAfter == 0;
+                // 패널 gen1Gear 착용 카드: 칸 번호·baseId·정렬한 affixId·요구치 충족·추적 여부를 칸별로 저장 전과 대조한다.
+                const auto panel = ReadItemsPanel();
+                const auto cards = DescribeItemsPanelCards(panel);
+                const bool panelOk = panel.hasGen1Gear && !cards.empty() && cards == g_items.gearPanelCardsBeforeSave;
+                const bool bagFormsSame = CountItemsDropForms(player) == g_items.dropFormsBeforeSave;
+                const bool ok = normal && genr && postInitDone && postInit.starterGrantedCount == 0 && slotsOk &&
+                    slotDiffs.empty() && weaponTagSame && engineSame && probeSame && bagOk && panelOk && bagFormsSame;
+                CheckItems(ItemsCheck::SaveReloadRoundTrip, ok, std::format(
+                    "save='{}', normal={}, GENR={}, postInitDone={} (granted={}). {}. 장비 동기화 10칸 수치 다른 칸 {}개{}{}, "
+                    "주무기 태그 같음 {}. 엔진 요약 같음 {} [{}]{}. 무기 탐침 같음 {} [{}]. 추적 장비 {}/{}개 같음(남은 새 항목 {}, "
+                    "키 바뀜 {}, 불일치 [{}]). 패널 착용 카드 같음 {} [{}]{}. 세대 1 드롭 폼 가방 같음 {}. 착용 칸 키 바뀜 {}.",
+                    g_items.outSlot, normal, genr, postInitDone, postInit.starterGrantedCount, JoinStrings(rows, "; "),
+                    slotDiffs.size(), slotDiffs.empty() ? "" : ": ", JoinStrings(slotDiffs, "; "), weaponTagSame, engineSame,
+                    engineSummary, engineSame ? std::string() : std::format(" (저장 전 [{}])", g_items.engineSummaryBeforeSave),
+                    probeSame, weaponProbe.detail, bagMatched, g_items.bagBeforeSave.size(), leftoverAfter, bagKeyDrift,
+                    bagMismatches.empty() ? std::string("없음") : JoinStrings(bagMismatches, "; "),
+                    panelOk, JoinStrings(cards, " / "),
+                    panelOk ? std::string() : std::format(" (저장 전 [{}])", JoinStrings(g_items.gearPanelCardsBeforeSave, " / ")),
+                    bagFormsSame, keyDrift));
+                ReleaseItemsState();
+                g_session.completedNormally = true;
+                FinishAndScheduleQuit("세대 1 items 검증을 마쳤습니다.");
+                break;
+            }
+            }
+        }
+
+        void FinishItemsWard(RE::PlayerCharacter* player, bool ok, const std::string& detail)
+        {
+            CheckItems(ItemsCheck::IronWardGearArmour, ok, detail);
+            ReleaseItemsWard(player);
+            if (std::exchange(g_items.wardFallbackCuirass, false)) {
+                RemoveItemsTempGear(player);
+            }
+            PrepareItemsSave(player);
+        }
+
+        // 저장 직전: 추적 무기(오른손)·추적 몸통을 입고 왼손을 비운 채, 시험이 넣은 물건이 남지 않았는지 보고 비교 기준을 남긴다.
+        // 전제(바닥 추적 드롭 0, 세대 1 드롭 폼 가방 수가 입력과 같음, 두 추적 장비 착용)가 하나라도 어긋나면 출력 세이브가 craft
+        // 입력으로 깨끗하지 않으므로 IT7 실패를 기록하고 저장하지 않은 채 끝낸다.
+        void PrepareItemsSave(RE::PlayerCharacter* player)
+        {
+            auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+            auto* rightSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(kRightHandSlotId);
+            RemoveItemsTempGear(player);
+            std::string unequipDetail;
+            const bool handsCleared = UnequipItemsSlots(player, equipMgr,
+                { Core::EquipSlot::MainHand, Core::EquipSlot::OffHand, Core::EquipSlot::Body }, &unequipDetail);
+            const bool weaponOn = g_items.weapon && EquipItemsTracked(player, equipMgr, *g_items.weapon, rightSlot);
+            const bool bodyOn = g_items.body && EquipItemsTracked(player, equipMgr, *g_items.body, nullptr);
+            const auto eval = EvaluateItemsGear();
+            constexpr std::array<Core::EquipSlot, 2> kSavedSlots{ Core::EquipSlot::MainHand, Core::EquipSlot::Body };
+            for (std::size_t s = 0; s < kSavedSlots.size(); ++s) {
+                const auto i = static_cast<std::size_t>(kSavedSlots[s]);
+                const auto& m = eval->meta[i];
+                g_items.savedSlots[s] = { m.occupied, m.baseFormId, m.key, m.gen1Record, eval->gear[i] };
+            }
+            g_items.gearBeforeSave = eval->equipment.slots;
+            g_items.critBonusBeforeSave = eval->equipment.gen1WeaponCritDamageBonusPct;
+            g_items.mainWeaponTagBeforeSave = eval->equipment.mainWeaponTag;
+            g_items.engineSummaryBeforeSave = DescribeItemsEngineSummary(eval->snap.get());
+            g_items.weaponProbeBeforeSave = RunItemsWeaponProbe(&eval->gear[static_cast<std::size_t>(Core::EquipSlot::MainHand)],
+                eval->equipment.mainWeaponTag).detail;
+            g_items.bagBeforeSave = ListItemsTrackedBag(player);
+            g_items.dropFormsBeforeSave = CountItemsDropForms(player);
+            g_items.gearPanelCardsBeforeSave = DescribeItemsPanelCards(ReadItemsPanel());
+
+            const auto activeDrops = WorldDropTracker::ActiveCount();
+            const auto ownedDropsLeft = AuditItemsDrops().owned.size();
+            const bool formsSame = g_items.dropFormsBeforeSave == g_items.dropFormsAtLoad;
+            const bool worn = handsCleared && weaponOn && bodyOn && g_items.savedSlots[0].record &&
+                g_items.savedSlots[1].record && g_items.weapon && g_items.body &&
+                g_items.savedSlots[0].key == g_items.weapon->key && g_items.savedSlots[1].key == g_items.body->key &&
+                !eval->gear[static_cast<std::size_t>(Core::EquipSlot::OffHand)].occupied;
+            const bool owner = ItemsInOwnerWorld();
+            LogInfo(std::format("Items 저장 준비: 소유 월드 {}, 무기 {} [{}], 몸통 {} [{}], 가방 추적 장비 {}개, 바닥 추적 드롭 {}, "
+                "세대 1 드롭 폼이 입력과 같음 {}, 감정 주문서 {}, 착용 카드 [{}].", owner, weaponOn,
+                DescribeItemsSlot(g_items.savedSlots[0].input), bodyOn, DescribeItemsSlot(g_items.savedSlots[1].input),
+                g_items.bagBeforeSave.size(), activeDrops, formsSame, ItemsCount(player, LookupItemsWisdomForm()),
+                JoinStrings(g_items.gearPanelCardsBeforeSave, " / ")));
+            if (!owner || activeDrops != 0 || ownedDropsLeft != 0 || g_items.dropsRetainedOtherCell != 0 || !formsSame || !worn) {
+                CheckItems(ItemsCheck::SaveReloadRoundTrip, false, std::format(
+                    "저장 전 정리 실패로 출력 세이브를 쓰지 않음: 소유 월드 {}, 바닥 추적 드롭 {}(기대 0, 시험 소유 {}), "
+                    "다른 셀이라 추적을 남긴 시험 드롭 누적 {}(기대 0), 드롭 폼 차이 [{}](기대 없음), 추적 장비 착용·왼손 빔 {}{}.",
+                    owner, activeDrops, ownedDropsLeft, g_items.dropsRetainedOtherCell,
+                    DescribeItemsInventoryDiff(g_items.dropFormsBeforeSave), worn, unequipDetail));
+                FinishAndScheduleQuit("[items:SaveOut] 저장 전 정리 전제가 맞지 않아 출력 세이브를 쓰지 않고 끝냅니다.");
+                return;
+            }
+            {
+                std::scoped_lock lock(g_msgMutex);
+                g_expectedSaveStem = g_items.outSlot;
+                g_saveMatched = false;
+                g_saveAtNextMessage.reset();
+                g_sessionSaveRequested = false;
+            }
+            NextItems(ItemsStep::SaveOut);
         }
 
         bool ObserveCleanupCandidate(RE::PlayerCharacter* player, bool succeeded)
@@ -14050,6 +16305,11 @@ namespace SkyrimPoE::Runtime
         g_newGame = {};
         g_preserve = {};
         g_gen1Gate = {};
+        g_items = {};
+        {
+            std::scoped_lock lock(g_msgMutex);
+            g_itemsUnexpectedNewGame = false;
+        }
         g_saveEarn = {};
         g_p4bGems = {};
         g_p4bPanelChecked = false;
@@ -14066,7 +16326,7 @@ namespace SkyrimPoE::Runtime
         // 스타터 젬(Cyclone Lv28 등) 통합 시험이 가능하도록 전체/단축 조사 실행 중에만 임시 false 적용(종료 시 원복).
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
-            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly) {
+            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -14084,6 +16344,12 @@ namespace SkyrimPoE::Runtime
             g_gen1Gate.since = Clock::now();
             g_gen1Gate.lastTick = g_gen1Gate.since;
             EnterPhase(Phase::Gen1GateOnly);
+            return;
+        }
+        if (g_cfg.itemsOnly) {
+            g_items.outSlot = g_cfg.EffectiveOutSave();
+            g_items.since = Clock::now();
+            EnterPhase(Phase::ItemsOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -14154,6 +16420,10 @@ namespace SkyrimPoE::Runtime
         if (!IsEnabled()) {
             return;
         }
+        {
+            std::scoped_lock lock(g_msgMutex);
+            ++g_worldEpoch;
+        }
         if (g_cfg.UsesTestSession()) {
             const auto stem = StripSaveStem(saveName);
             bool unexpected = false;
@@ -14183,9 +16453,21 @@ namespace SkyrimPoE::Runtime
             return;
         }
         const auto frame = MainUpdateHook::EngineFrameCount();
-        std::scoped_lock lock(g_msgMutex);
-        ++g_newGameCount;
-        g_newGameFrame = frame;
+        bool itemsWorldChanged = false;
+        {
+            std::scoped_lock lock(g_msgMutex);
+            ++g_newGameCount;
+            ++g_worldEpoch;
+            g_newGameFrame = frame;
+            if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
+                g_itemsUnexpectedNewGame = true;
+                itemsWorldChanged = true;
+            }
+        }
+        if (itemsWorldChanged) {
+            // items는 입력 세이브의 월드에서만 변이를 적용한다. 새 게임 월드로 바뀌면 다음 틱에 정리 없이 멈추고 저장을 막는다.
+            SaveLoad::LockTestSessionForQuit(true);
+        }
     }
 
     void AutoTest::OnPostLoadGame(bool succeeded)
@@ -14290,6 +16572,9 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
+        // 모든 모드 공통: 끈 시험 액터에 3초 뒤 삭제 표시(4.6).
+        SweepTestActorDeletes();
+
         if (g_cfg.gen1GateOnly) {
             try {
                 TickGen1GateOnly();
@@ -14297,6 +16582,17 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit(std::format("Gen1Gate AutoTest failed: {}", e.what()));
             } catch (...) {
                 FinishAndScheduleQuit("Gen1Gate AutoTest failed with an unknown exception.");
+            }
+            return;
+        }
+
+        if (g_cfg.itemsOnly) {
+            try {
+                TickItemsOnly();
+            } catch (const std::exception& e) {
+                FinishAndScheduleQuit(std::format("Items AutoTest failed: {}", e.what()));
+            } catch (...) {
+                FinishAndScheduleQuit("Items AutoTest failed with an unknown exception.");
             }
             return;
         }
@@ -14733,14 +17029,17 @@ namespace SkyrimPoE::Runtime
             }
 
             if (availPoints >= g_saveEarn.plan.pointCost && !g_saveEarn.loop.activeMob.get()) {
-                // A5: Disable 반영 후 SetDelete(true)까지 끝난 뒤 저장으로 넘어간다(한도 뒤 남은 항목도 ReleaseSaveEarnState가 SetDelete 호출).
-                if (!g_saveEarn.loop.pendingDeleteMobs.empty()) {
+                // A5: 끈 적이 공용 지연 삭제 대기열에서 삭제 표시까지 받은 뒤 저장으로 넘어간다(4.6). 대기열은 끈 뒤 3초에 비므로
+                // 10초를 넘기면 남은 것은 끈 채로 저장하고 기록한다.
+                if (HasPendingTestActorDeletes()) {
                     if (!g_saveEarn.loop.pendingDeleteSince) {
                         g_saveEarn.loop.pendingDeleteSince = now;
                     }
-                    if (std::chrono::duration<double>(now - *g_saveEarn.loop.pendingDeleteSince).count() < 3.0) {
+                    if (std::chrono::duration<double>(now - *g_saveEarn.loop.pendingDeleteSince).count() < 10.0) {
                         break;
                     }
+                    LogInfo(std::format("세대 1 save: 시험 액터 {}개가 10초 뒤에도 삭제 대기 중이라 끈 채로 저장함.",
+                        g_testActorDeletes.size()));
                 }
                 ReleaseSaveEarnState();
                 const double xpPerKill = g_saveEarn.kills > 0

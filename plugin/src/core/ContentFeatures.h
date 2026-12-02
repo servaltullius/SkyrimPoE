@@ -50,7 +50,18 @@ namespace SkyrimPoE::Core
         if (command == "gearIdentifyToken" || command == "gearIdentifyUnique") {
             return features.identification;
         }
+        // 참 장착은 제작이 아니라 참 기능을 따른다(결정 362·370). 회수(gearUnequipCharm)는 위에서 늘 허용.
+        if (command == "gearEquipCharm") {
+            return features.charms;
+        }
         return features.crafting;
+    }
+
+    // 지도 아이템에 화폐를 쓰는 것은 제작과 지도 기능(드롭 또는 입장)이 함께 켜졌을 때만(결정 362).
+    // 제작 실행(CraftingRuntime)과 UI의 적용 가능 표시(UiBridge)가 같은 판정을 쓴다.
+    [[nodiscard]] constexpr bool AllowsMapItemCrafting(ContentFeatures features) noexcept
+    {
+        return features.crafting && (features.mapDrops || features.mapEntry);
     }
 
     // 콘텐츠 검사가 통과한 뒤 main이 한 번 정한다. 정하기 전(단위 시험 포함)은 세대 0이다.

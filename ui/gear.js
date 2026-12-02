@@ -593,11 +593,461 @@
     }
   }
 
+  // ==== 화폐 제작 전 장비 탭(7단계-P5-계획 4.15, 결정 308) ====
+  // 장착 장비의 PoE 수치·요구치·어픽스를 보고 봉인 토큰을 감정한다. 자료는 패널의 gen1Gear.
+  // 0.25초 갱신에도 선택·스크롤·누르던 버튼이 흔들리지 않게, 보이는 자료가 같으면 다시 그리지 않는다.
+  const g2Root = document.getElementById("tab-panel-gear2");
+  const g2Equipped = document.getElementById("g2-equipped");
+  const g2EqCount = document.getElementById("g2-eq-count");
+  const g2Bag = document.getElementById("g2-bag");
+  const g2BagCount = document.getElementById("g2-bag-count");
+  const g2Item = document.getElementById("g2-item");
+  const g2ItemTag = document.getElementById("g2-item-tag");
+  const g2Wisdom = document.getElementById("g2-wisdom");
+  const g2Tokens = document.getElementById("g2-tokens");
+  const g2Stats = document.getElementById("g2-stats");
+  const g2Scrolls = ["g2-left-scroll", "g2-item-scroll", "g2-right-scroll", "g2-tokens"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+
+  let g2Selected = null; // { source: "equipped", slotIndex } | { source: "bag", baseFormId, uniqueId }
+  let g2TokenError = null; // { key, message } 감정 거절을 그 토큰 행에 붙인다.
+  // 진행 중인 감정 요청 { reqId, key, timer }. 응답은 op·reqId가 같을 때만 이 요청의 것으로 본다.
+  let g2InFlight = null;
+  // 감정 성공 응답이 알려 준 새 장비 { baseFormId, uniqueId }. 가방 목록에 나타나면 고른다.
+  let g2AwaitCreated = null;
+  // 게임이 응답하지 않고 버린 요청(예: 같은 요청 번호)으로 버튼이 영영 잠기지 않게 하는 안전 시간.
+  const G2_REQUEST_TIMEOUT_MS = 8000;
+  let g2LastSignature = "";
+
+  const RARITY_LABEL = { normal: "일반", magic: "매직", rare: "희귀", unique: "고유" };
+
+  function isGen1View(data) {
+    return Boolean(data && data.contentFeatures && data.contentFeatures.crafting === false);
+  }
+
+  function rarityClass(rarity) {
+    return RARITY_LABEL[rarity] ? `rarity-${rarity}` : "rarity-normal";
+  }
+
+  function tokenKey(tk) {
+    return `${tk.tier}:${tk.rarityCode}:${tk.slotGroup}:${tk.isUniqueToken ? 1 : 0}`;
+  }
+
+  function fmt(value, digits) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "0";
+    const d = digits === undefined ? 0 : digits;
+    // 소수 끝의 0은 지운다(1.50 → 1.5).
+    return String(Number(n.toFixed(d)));
+  }
+
+  // 문장이 없는 줄(팩에서 사라진 어픽스 등)은 내부 ID 대신 사용자 문구로 보인다.
+  function lineText(line) {
+    if (!line) return "";
+    return line.textKo || line.text || "알 수 없는 속성";
+  }
+
+  function g2Data() {
+    return (lastData && lastData.gen1Gear) || null;
+  }
+
+  function resolveG2Selection(g) {
+    const eq = (g && g.equippedSlots) || [];
+    const bag = (g && g.bagItems) || [];
+    if (g2AwaitCreated) {
+      // 게임이 알려 준 식별자와 같은 장비만 고른다(알림이 패널 자료보다 먼저 오면 다음 갱신까지 기다린다).
+      const created = bag.find((b) => b.baseFormId === g2AwaitCreated.baseFormId && b.uniqueId === g2AwaitCreated.uniqueId);
+      if (created) {
+        g2AwaitCreated = null;
+        g2Selected = { source: "bag", baseFormId: created.baseFormId, uniqueId: created.uniqueId };
+        return { kind: "bag", entry: created };
+      }
+    }
+    if (g2Selected && g2Selected.source === "equipped") {
+      // slotIndex는 장비 칸 번호다(목록 순서가 아님). 빈 칸은 목록에 없다.
+      const slot = eq.find((s) => s.slotIndex === g2Selected.slotIndex);
+      if (slot) return { kind: "equipped", entry: slot };
+    } else if (g2Selected && g2Selected.source === "bag") {
+      const item = bag.find((b) => b.baseFormId === g2Selected.baseFormId && b.uniqueId === g2Selected.uniqueId);
+      if (item) return { kind: "bag", entry: item };
+    }
+    if (eq.length > 0) {
+      g2Selected = { source: "equipped", slotIndex: eq[0].slotIndex };
+      return { kind: "equipped", entry: eq[0] };
+    }
+    if (bag.length > 0) {
+      g2Selected = { source: "bag", baseFormId: bag[0].baseFormId, uniqueId: bag[0].uniqueId };
+      return { kind: "bag", entry: bag[0] };
+    }
+    g2Selected = null;
+    return null;
+  }
+
+  // 요구치: 레벨은 유배자 레벨, 능력치는 PoE 힘·민첩·지능과 비교한다.
+  function requirementParts(req) {
+    if (!req) return [];
+    const stats = (lastData && lastData.stats) || {};
+    const level = Number(lastData && lastData.exileLevel) || 0;
+    const parts = [
+      ["레벨", Number(req.level) || 0, level],
+      ["힘", Number(req.str) || 0, Number(stats.str) || 0],
+      ["민첩", Number(req.dex) || 0, Number(stats.dex) || 0],
+      ["지능", Number(req.int) || 0, Number(stats.intel) || 0],
+    ];
+    return parts.filter(([, need]) => need > 0).map(([label, need, have]) => ({ label, need, have, met: have >= need }));
+  }
+
+  function requirementsMet(req) {
+    return requirementParts(req).every((p) => p.met);
+  }
+
+  function appendG2Row(list, opts) {
+    const btn = el("button", "g2-row");
+    btn.type = "button";
+    if (opts.selected) btn.classList.add("is-selected");
+    if (opts.slotLabel) btn.appendChild(el("span", "g2-row-slot", opts.slotLabel));
+    const body = el("span", "g2-row-body");
+    body.appendChild(el("span", `g2-row-name ${opts.nameClass || ""}`, opts.name));
+    if (opts.sub) body.appendChild(el("span", "g2-row-sub", opts.sub));
+    btn.appendChild(body);
+    const tags = el("span", "g2-row-tags");
+    for (const tag of opts.tags || []) tags.appendChild(el("span", `g2-tag ${tag.cls || ""}`, tag.text));
+    btn.appendChild(tags);
+    btn.onclick = opts.onClick;
+    list.appendChild(btn);
+  }
+
+  function itemTags(item, tracked, reqMet) {
+    const tags = [];
+    if (!tracked) {
+      tags.push({ text: "미감정", cls: "is-faint" });
+    } else if (item) {
+      tags.push({ text: RARITY_LABEL[item.rarity] || "일반", cls: rarityClass(item.rarity) });
+    }
+    if (reqMet === false) tags.push({ text: "요구치 미달", cls: "is-danger" });
+    return tags;
+  }
+
+  function renderG2Lists(g, resolved) {
+    g2Equipped.textContent = "";
+    g2Bag.textContent = "";
+    const eq = (g && g.equippedSlots) || [];
+    const bag = (g && g.bagItems) || [];
+    g2EqCount.textContent = eq.length > 0 ? `${eq.length}칸` : "";
+    g2BagCount.textContent = bag.length > 0 ? String(bag.length) : "";
+
+    if (!g) {
+      g2Equipped.appendChild(el("div", "g2-empty", "장비 정보를 불러오는 중입니다."));
+      return;
+    }
+    if (eq.length === 0) {
+      g2Equipped.appendChild(el("div", "g2-empty", "입은 무기·방어구·장신구가 없습니다."));
+    }
+    for (const slot of eq) {
+      const item = slot.item || null;
+      const selected = resolved && resolved.kind === "equipped" && resolved.entry === slot;
+      appendG2Row(g2Equipped, {
+        slotLabel: slot.slotLabel,
+        name: item ? item.name : slot.displayName,
+        nameClass: item ? rarityClass(item.rarity) : "",
+        sub: item ? slot.displayName : "",
+        tags: itemTags(item, Boolean(slot.tracked), slot.requirementMet),
+        selected,
+        onClick: () => {
+          g2Selected = { source: "equipped", slotIndex: slot.slotIndex };
+          g2AwaitCreated = null;
+          renderG2(true);
+        },
+      });
+    }
+
+    if (bag.length === 0) {
+      g2Bag.appendChild(el("div", "g2-empty", "감정한 장비가 없습니다. 봉인 토큰을 감정하면 여기에 보입니다."));
+    }
+    for (const entry of bag) {
+      const item = entry.item || null;
+      const selected = resolved && resolved.kind === "bag" && resolved.entry === entry;
+      const tags = itemTags(item, true, item ? requirementsMet(item.requirements) : true);
+      if (entry.equipped) tags.unshift({ text: "착용 중", cls: "is-faint" });
+      appendG2Row(g2Bag, {
+        name: item ? item.name : entry.displayName,
+        nameClass: item ? rarityClass(item.rarity) : "",
+        sub: entry.displayName,
+        tags,
+        selected,
+        onClick: () => {
+          g2Selected = { source: "bag", baseFormId: entry.baseFormId, uniqueId: entry.uniqueId };
+          g2AwaitCreated = null;
+          renderG2(true);
+        },
+      });
+    }
+  }
+
+  function localStatRows(local) {
+    if (!local) return [];
+    const rows = [];
+    const range = (min, max) => `${fmt(min)}–${fmt(max)}`;
+    if (Number(local.weaponAttackRate) > 0) {
+      rows.push(["물리 피해", range(local.weaponPhysMin, local.weaponPhysMax)]);
+      for (const [label, min, max] of [
+        ["화염 피해", local.localFlatFireMin, local.localFlatFireMax],
+        ["냉기 피해", local.localFlatColdMin, local.localFlatColdMax],
+        ["번개 피해", local.localFlatLightningMin, local.localFlatLightningMax],
+      ]) {
+        if (Number(max) > 0) rows.push([label, range(min, max)]);
+      }
+      rows.push(["치명타 확률", `${fmt(local.weaponCritChance, 2)}%`]);
+      rows.push(["초당 공격", fmt(local.weaponAttackRate, 2)]);
+    }
+    if (Number(local.critDamageBonusPct) > 0) rows.push(["치명타 피해 보너스", `+${fmt(local.critDamageBonusPct, 2)}%`]);
+    if (Number(local.armour) > 0) rows.push(["방어도", fmt(local.armour)]);
+    if (Number(local.evasion) > 0) rows.push(["회피", fmt(local.evasion)]);
+    if (Number(local.energyShield) > 0) rows.push(["에너지 실드", fmt(local.energyShield)]);
+    if (Number(local.blockChance) > 0) rows.push(["막기 확률", `${fmt(local.blockChance)}%`]);
+    return rows;
+  }
+
+  function appendLines(card, label, lines, isAffix) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    card.appendChild(el("div", "g2-section-label", label));
+    const list = el("div", "g2-lines");
+    for (const line of lines) {
+      const row = el("div", "g2-line");
+      if (isAffix) {
+        row.appendChild(el("span", `g2-line-kind ${line.type === "prefix" ? "is-prefix" : "is-suffix"}`,
+          line.type === "prefix" ? "접두" : "접미"));
+      }
+      row.appendChild(el("span", "g2-line-text", lineText(line) || "알 수 없는 속성"));
+      // 효과가 없다고 단정할 수 있을 때만 표시한다: 고정 속성의 rollable은 '계산에 들어감'과 같고,
+      // 어픽스는 팩에서 사라져 문장이 없는 경우(text가 null)만 확실히 효과가 없다.
+      const unapplied = isAffix ? !line.text && !line.textKo : line.rollable === false;
+      if (unapplied) {
+        const note = el("span", "g2-line-note", "효과 미적용");
+        note.title = "이 속성은 아직 능력치 계산에 들어가지 않습니다.";
+        row.appendChild(note);
+      }
+      list.appendChild(row);
+    }
+    card.appendChild(list);
+  }
+
+  function renderG2Item(g, resolved) {
+    g2Item.textContent = "";
+    if (!g) {
+      g2ItemTag.textContent = "";
+      g2Item.appendChild(el("div", "g2-empty", "장비 정보를 불러오는 중입니다."));
+      return;
+    }
+    if (!resolved) {
+      g2ItemTag.textContent = "";
+      g2Item.appendChild(el("div", "g2-empty", "보여 줄 장비가 없습니다. 장비를 입거나 봉인 토큰을 감정하면 수치를 볼 수 있습니다."));
+      return;
+    }
+    const entry = resolved.entry;
+    const item = entry.item || null;
+    const tracked = resolved.kind === "bag" || Boolean(entry.tracked);
+    g2ItemTag.textContent = resolved.kind === "equipped" ? `착용 · ${entry.slotLabel}` : (entry.equipped ? "가방 · 착용 중" : "가방");
+
+    const head = el("div", "g2-item-head");
+    head.appendChild(el("div", `g2-item-name ${item ? rarityClass(item.rarity) : ""}`, item ? item.name : entry.displayName));
+    if (item) head.appendChild(el("div", "g2-item-skyrim", entry.displayName));
+    const meta = el("div", "g2-item-meta");
+    if (item) {
+      meta.appendChild(el("span", rarityClass(item.rarity), tracked ? (RARITY_LABEL[item.rarity] || "일반") : "감정 전"));
+      meta.appendChild(el("span", "", `아이템 레벨 ${fmt(item.itemLevel)}`));
+    }
+    if (meta.childNodes.length > 0) head.appendChild(meta);
+    g2Item.appendChild(head);
+
+    if (!item) {
+      g2Item.appendChild(el("p", "g2-note", "감정하지 않은 장신구에는 PoE 수치가 붙지 않습니다. 봉인 토큰을 감정해 얻은 반지·목걸이만 수치가 있습니다."));
+      return;
+    }
+    if (!tracked) {
+      g2Item.appendChild(el("p", "g2-note",
+        `감정하지 않은 스카이림 장비입니다. 레벨 ${fmt(item.itemLevel)}에 맞춘 기본 수치만 적용되고, 어픽스와 요구치는 없습니다.`));
+    }
+    if (resolved.kind === "equipped" && entry.requirementMet === false) {
+      g2Item.appendChild(el("p", "g2-warn", "요구치를 채우지 못해 이 장비의 PoE 수치가 적용되지 않고 있습니다."));
+    }
+
+    const statRows = localStatRows(item.local);
+    g2Item.appendChild(el("div", "g2-section-label", "장비 수치"));
+    if (statRows.length === 0) {
+      g2Item.appendChild(el("div", "g2-empty-inline", "방어·무기 수치가 없는 장비입니다."));
+    } else {
+      const kv = el("div", "sk2-kv g2-kv");
+      for (const [k, v] of statRows) {
+        kv.appendChild(el("span", "sk2-kv-k", k));
+        kv.appendChild(el("span", "sk2-kv-v", v));
+      }
+      g2Item.appendChild(kv);
+    }
+
+    const parts = requirementParts(item.requirements);
+    g2Item.appendChild(el("div", "g2-section-label", "요구치"));
+    if (parts.length === 0) {
+      g2Item.appendChild(el("div", "g2-empty-inline", "요구치 없음"));
+    } else {
+      const reqRow = el("div", "g2-reqs");
+      for (const p of parts) {
+        const chip = el("span", `g2-req ${p.met ? "is-met" : "is-unmet"}`);
+        chip.appendChild(el("span", "g2-req-k", p.label));
+        chip.appendChild(el("span", "g2-req-v", fmt(p.need)));
+        if (!p.met) chip.title = `현재 ${fmt(p.have)}`;
+        reqRow.appendChild(chip);
+      }
+      g2Item.appendChild(reqRow);
+    }
+
+    appendLines(g2Item, "고정 속성", item.implicit, false);
+    if (tracked) {
+      if (Array.isArray(item.affixes) && item.affixes.length > 0) {
+        appendLines(g2Item, "어픽스", item.affixes, true);
+      } else {
+        g2Item.appendChild(el("div", "g2-section-label", "어픽스"));
+        g2Item.appendChild(el("div", "g2-empty-inline", "어픽스 없음"));
+      }
+    }
+  }
+
+  function renderG2Tokens(g) {
+    g2Tokens.textContent = "";
+    if (!g) {
+      g2Wisdom.textContent = "";
+      return;
+    }
+    const wisdom = Math.max(0, Number(g.wisdomCount) || 0);
+    g2Wisdom.textContent = `감정 주문서 ${wisdom}개`;
+    g2Wisdom.classList.toggle("is-empty", wisdom <= 0);
+    const tokens = g.tokens || [];
+    if (tokens.length === 0) {
+      g2Tokens.appendChild(el("div", "g2-empty", "가진 봉인 토큰이 없습니다. 몬스터를 처치하면 떨어집니다."));
+      return;
+    }
+    for (const tk of tokens) {
+      const key = tokenKey(tk);
+      const row = el("div", "g2-token");
+      const main = el("div", "g2-token-main");
+      const body = el("span", "g2-row-body");
+      body.appendChild(el("span", `g2-row-name ${rarityClass(tk.rarity)}`, tk.displayName || "봉인 토큰"));
+      const subParts = [tk.slotLabel, tk.isUniqueToken ? "" : `T${tk.tier}`].filter(Boolean);
+      body.appendChild(el("span", "g2-row-sub", subParts.join(" · ")));
+      main.appendChild(body);
+      main.appendChild(el("span", "g2-token-count", `×${fmt(tk.count)}`));
+      const pendingHere = Boolean(g2InFlight && g2InFlight.key === key);
+      const btn = el("button", "g2-btn", pendingHere ? "감정 중…" : "감정");
+      btn.type = "button";
+      // 감정 하나가 끝나기 전에는 모든 감정 버튼을 잠근다(같은 주문서·토큰을 두 번 쓰는 입력 방지).
+      btn.disabled = !tk.canIdentify || Boolean(g2InFlight);
+      btn.onclick = () => {
+        if (!tk.canIdentify || g2InFlight) return;
+        const reqId = window.poeNextReqId();
+        // 고유 토큰은 따로 감정한다(예전 제작 화면과 같은 명령).
+        const op = tk.isUniqueToken ? "gearIdentifyUnique" : "gearIdentifyToken";
+        g2TokenError = null;
+        g2AwaitCreated = null;
+        g2InFlight = {
+          reqId,
+          op,
+          key,
+          timer: setTimeout(() => {
+            if (g2InFlight && g2InFlight.reqId === reqId) {
+              g2InFlight = null;
+              renderG2(true);
+            }
+          }, G2_REQUEST_TIMEOUT_MS),
+        };
+        renderG2(true);
+        window.poeSendCommand(tk.isUniqueToken ? { op, reqId } : {
+          op,
+          reqId,
+          tier: tk.tier,
+          rarityCode: tk.rarityCode,
+          slotGroup: tk.slotGroup,
+        });
+      };
+      main.appendChild(btn);
+      row.appendChild(main);
+      if (g2TokenError && g2TokenError.key === key) {
+        row.appendChild(el("div", "g2-token-error", g2TokenError.message));
+      } else if (!tk.canIdentify && tk.disabledReason) {
+        row.appendChild(el("div", "g2-token-reason", tk.disabledReason));
+      }
+      g2Tokens.appendChild(row);
+    }
+  }
+
+  function renderG2Stats() {
+    g2Stats.textContent = "";
+    const s = lastData && lastData.stats;
+    if (!s) {
+      g2Stats.appendChild(el("span", "sk2-kv-k", "능력치를 불러오는 중입니다."));
+      return;
+    }
+    const rows = [
+      ["힘 / 민첩 / 지능", `${s.str ?? 0} / ${s.dex ?? 0} / ${s.intel ?? 0}`],
+      ["생명력 / 마나", `${s.poeMaxLife ?? 0} / ${s.poeMaxMana ?? 0}`],
+      ["에너지 실드", `${s.esCurrent ?? 0} / ${s.esMax ?? 0}`],
+      ["방어도 / 회피", `${s.armour ?? 0} / ${s.evasion ?? 0}`],
+      ["공격 막기", `${s.attackBlock ?? 0}%`],
+      ["화염 / 냉기 저항", `${s.fireResist ?? 0}% / ${s.coldResist ?? 0}%`],
+      ["번개 / 카오스 저항", `${s.lightningResist ?? 0}% / ${s.chaosResist ?? 0}%`],
+    ];
+    for (const [k, v] of rows) {
+      g2Stats.appendChild(el("span", "sk2-kv-k", k));
+      g2Stats.appendChild(el("span", "sk2-kv-v", v));
+    }
+  }
+
+  function g2SignatureOf(g) {
+    const s = (lastData && lastData.stats) || null;
+    return JSON.stringify([
+      g, s && [s.str, s.dex, s.intel, s.poeMaxLife, s.poeMaxMana, s.esCurrent, s.esMax, s.armour, s.evasion,
+        s.attackBlock, s.fireResist, s.coldResist, s.lightningResist, s.chaosResist],
+      lastData && lastData.exileLevel, g2Selected, g2TokenError, g2InFlight && g2InFlight.key,
+    ]);
+  }
+
+  function renderG2(force) {
+    if (!g2Root || !lastData) return;
+    const g = g2Data();
+    const resolved = resolveG2Selection(g);
+    const signature = g2SignatureOf(g);
+    if (!force && signature === g2LastSignature) return;
+    g2LastSignature = signature;
+    const scrollTops = g2Scrolls.map((node) => node.scrollTop);
+    renderG2Lists(g, resolved);
+    renderG2Item(g, resolved);
+    renderG2Tokens(g);
+    renderG2Stats();
+    g2Scrolls.forEach((node, i) => { node.scrollTop = scrollTops[i]; });
+  }
+
+  function clearG2InFlight() {
+    if (g2InFlight && g2InFlight.timer) clearTimeout(g2InFlight.timer);
+    g2InFlight = null;
+  }
+
+  function resetG2State() {
+    g2Selected = null;
+    g2TokenError = null;
+    clearG2InFlight();
+    g2AwaitCreated = null;
+    g2LastSignature = "";
+  }
+
   function renderAll() {
     if (!lastData) return;
+    // 화폐 제작이 꺼진 패키지는 장착 장비·감정 화면(tab-panel-gear2)을 그린다. 아래 제작 화면은 그대로.
+    if (isGen1View(lastData)) {
+      renderG2(false);
+      return;
+    }
     const gear = lastData.gear;
-    const craftingOff = Boolean(lastData.contentFeatures && lastData.contentFeatures.crafting === false);
-    if (craftingOff || !gear || !gear.loaded) {
+    if (!gear || !gear.loaded) {
       equippedList.textContent = "";
       if (charmsListEl) charmsListEl.textContent = "";
       bagList.textContent = "";
@@ -606,9 +1056,7 @@
       currencyGridEl.textContent = "";
       gearStatsGrid.textContent = "";
       itemCardEl.textContent = "";
-      itemCardEl.appendChild(el("div", "section-sub", craftingOff
-        ? "세대 1(PoE2)에는 아직 장비·제작 기능이 없습니다. 아이템과 제작은 P5에서 엽니다."
-        : "아이템 데이터(items.json)가 로드되지 않았습니다."));
+      itemCardEl.appendChild(el("div", "section-sub", "아이템 데이터(items.json)가 로드되지 않았습니다."));
       return;
     }
 
@@ -633,6 +1081,35 @@
   }
 
   window.poeGearModule = {
+    isGen1View,
+    // 서버 명령 응답 알림(detail에 op·reqId·생성 장비 식별자). 진행 중인 감정 요청과 op·reqId가 같을 때만
+    // 그 토큰 행에 붙인다. 감정 거절을 행에 붙였으면 true(떠 있는 알림은 app.js가 거둔다).
+    onServerToast(ok, message, detail) {
+      const d = detail || {};
+      const request = g2InFlight;
+      if (!request || d.op !== request.op || Number(d.reqId) !== request.reqId) return false;
+      clearG2InFlight();
+      if (!isActive || !lastData || !isGen1View(lastData)) return false;
+      if (ok) {
+        g2TokenError = null;
+        const baseFormId = Number(d.createdBaseFormId);
+        const uniqueId = Number(d.createdUniqueId);
+        g2AwaitCreated = baseFormId > 0 && uniqueId > 0 ? { baseFormId, uniqueId } : null;
+        renderG2(true);
+        return false;
+      }
+      g2AwaitCreated = null;
+      g2TokenError = { key: request.key, message: message || "감정하지 못했습니다." };
+      renderG2(true);
+      return Boolean(g2Tokens && g2Tokens.querySelector(".g2-token-error"));
+    },
+    // 탭을 옮기면 그 탭의 조작 오류·진행 중 요청·대기 선택을 지운다(결정 308 U5).
+    clearTransientErrors() {
+      g2TokenError = null;
+      clearG2InFlight();
+      g2AwaitCreated = null;
+      g2LastSignature = "";
+    },
     setActive(active) {
       isActive = Boolean(active);
       if (isActive && lastData) {
@@ -655,6 +1132,7 @@
     },
     onPanelClose() {
       isActive = false;
+      resetG2State();
       selectedRef = null;
       pendingStampBaseFormId = 0;
       prevTrackedBagKeySet.clear();

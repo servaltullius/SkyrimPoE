@@ -177,11 +177,13 @@
       const metaSlots = slots.map((s, i) => (s && s.gem.kind === "trigger" ? i : -1)).filter((i) => i >= 0);
       return {
         activeTab: currentTab, gemGeneration: GENERATION, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
-        // 게임처럼 세대 1은 아이템·제작·지도 입장을 끈다(결정 239·248). 장비·제작 탭이 잠긴 모습을 본다.
+        // 세대 1 예시는 장비 기능(제작·감정·장비 수치)을 모두 끈 패키지로 둬 잠긴 장비 탭 안내를 본다.
+        // 감정이 켜진 장비 탭은 ?panel=gear(gear-preview.js)에서 본다.
         maps: mapsState,
         contentFeatures: {
           crafting: GENERATION === 0, mapEntry: GENERATION === 0, jewelSocketing: GENERATION === 0,
           charms: GENERATION === 0, itemDrops: GENERATION === 0,
+          identification: GENERATION === 0, equipmentStats: GENERATION === 0,
         },
         className: "마녀", unallocatedPoints: 0, enforceGemRequirements: true,
         panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },

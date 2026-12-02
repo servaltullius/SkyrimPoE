@@ -20,12 +20,13 @@ def main():
 
     html = (UI / "index.html").read_text(encoding="utf-8").replace(
         '<script src="app.js"></script>',
-        '<script src="preview.js"></script>\n  <script src="skills-preview.js"></script>\n  <script src="app.js"></script>',
+        '<script src="preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
+        '  <script src="gear-preview.js"></script>\n  <script src="app.js"></script>',
     )
     assets = {
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
-           for name in ("preview", "skills-preview")},
+           for name in ("preview", "skills-preview", "gear-preview")},
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
            for name in ("app", "tree", "gear", "maps", "hud")},
         # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html, 값은 비어 있음).

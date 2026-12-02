@@ -473,6 +473,11 @@ namespace SkyrimPoE::Runtime
                 (d.kind == Core::DropKind::MapItem || d.kind == Core::DropKind::AscendancyTribute)) {
                 continue;
             }
+            // 결정 362: 주얼·참 드롭은 각 기능 플래그를 따른다(세대 0은 모두 켜져 있어 그대로).
+            if ((!features.jewelSocketing && d.kind == Core::DropKind::Jewel) ||
+                (!features.charms && d.kind == Core::DropKind::Charm)) {
+                continue;
+            }
             RE::TESObjectMISC* misc = nullptr;
             bool isCurr = false;
             bool isUniq = false;
@@ -808,6 +813,56 @@ namespace SkyrimPoE::Runtime
                 return std::ranges::find(finished, drop.dropRefFormId) != finished.end();
             });
         }
+    }
+
+    WorldDropTracker::OwnedDropDiscardResult WorldDropTracker::DiscardOwnedCorpseDropsForTest(
+        std::span<const RE::FormID> corpseIds, RE::FormID expectedCellId)
+    {
+        OwnedDropDiscardResult result;
+        if (corpseIds.empty()) {
+            return result;
+        }
+        std::vector<ActiveWorldDrop> owned;
+        {
+            std::scoped_lock lock(g_dropMutex);
+            for (const auto& drop : g_active) {
+                if (std::ranges::find(corpseIds, drop.corpseRefFormId) != corpseIds.end()) {
+                    owned.push_back(drop);
+                }
+            }
+        }
+        std::vector<RE::FormID> finished;
+        for (const auto& drop : owned) {
+            // 라이브 핸들만 쓴다(ResolveDropRef의 FormID 폴백을 쓰지 않음).
+            const auto ref = drop.dropHandle.get();
+            const auto* cell = ref ? ref->GetParentCell() : nullptr;
+            const bool live = ref && !ref->IsDeleted() && !ref->IsDisabled() && cell;
+            if (live && expectedCellId != 0 && cell->GetFormID() != expectedCellId) {
+                ++result.retainedOtherCell;
+                continue;
+            }
+            if (live) {
+                ref->Disable();
+                ref->SetDelete(true);
+                ++result.deletedRefs;
+            } else {
+                ++result.alreadyGone;
+            }
+            finished.push_back(drop.dropRefFormId);
+        }
+        if (!finished.empty()) {
+            {
+                std::scoped_lock lock(g_dropMutex);
+                const auto before = g_active.size();
+                std::erase_if(g_active, [&](const ActiveWorldDrop& drop) {
+                    return std::ranges::find(corpseIds, drop.corpseRefFormId) != corpseIds.end() &&
+                        std::ranges::find(finished, drop.dropRefFormId) != finished.end();
+                });
+                result.untracked = before - g_active.size();
+            }
+            result.beamsSwept = SweepOrphanBeamsNearPlayer();
+        }
+        return result;
     }
 
     std::vector<SavedWorldDropEntry> WorldDropTracker::TakeSnapshotForSave()

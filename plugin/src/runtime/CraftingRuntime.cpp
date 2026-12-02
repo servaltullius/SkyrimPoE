@@ -318,13 +318,13 @@ namespace SkyrimPoE::Runtime
             std::uint8_t tier, Core::ItemRarity rarity, Core::TokenSlotGroup slotGroup, bool uniqueToken = false)
         {
             if (!Core::ActiveContentFeatures().identification) {
-                return std::string_view("이 세대에서는 봉인 토큰을 감정할 수 없습니다.");
+                return std::string_view("봉인 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (uniqueToken) {
-                return std::string_view("이 세대에는 감정할 고유 아이템이 등록되지 않았습니다.");
+                return std::string_view("고유 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (slotGroup == Core::TokenSlotGroup::Belt) {
-                return std::string_view("이 세대에는 감정할 벨트 폼이 등록되지 않았습니다.");
+                return std::string_view("벨트 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (!player || !g_gen1ItemPack) {
                 return std::string_view("아이템 데이터가 아직 준비되지 않았습니다.");
@@ -339,7 +339,7 @@ namespace SkyrimPoE::Runtime
             auto* token = FormIds::Lookup<RE::TESObjectMISC>(FormIds::SealedTokenLocalFormId(tier, rarity, slotGroup));
             auto* wisdom = LookupGen1WisdomForm();
             if (!token || !wisdom) {
-                return std::string_view("토큰 또는 감정 주문서 폼을 찾을 수 없습니다.");
+                return std::string_view("봉인 토큰 또는 감정 주문서를 게임 데이터에서 찾지 못했습니다.");
             }
             if (CountBoundObjectInInventory(player, token) < 1) {
                 return std::string_view("감정에 사용할 수 있는 봉인 토큰이 없습니다.");
@@ -1164,6 +1164,12 @@ namespace SkyrimPoE::Runtime
         bool preferEquipped)
     {
         CraftActionResult res;
+        // 결정 362·370: UI 게이트(AllowsGearCommand)를 거치지 않는 호출도 막는 이중 방어.
+        const auto features = Core::ActiveContentFeatures();
+        if (!features.crafting) {
+            res.message = "화폐 제작은 아직 열리지 않았습니다.";
+            return res;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !g_itemData || !g_itemData->IsLoaded()) {
             res.message = "아이템 데이터가 아직 준비되지 않았습니다.";
@@ -1213,6 +1219,11 @@ namespace SkyrimPoE::Runtime
                 slotGroup = Core::TokenSlotGroup::Jewel;
                 jewelColor = *jColor;
             } else if (const auto mTier = FormIds::MapTierFromLocalFormId(localId); mTier.has_value()) {
+                // 지도 아이템 제작은 지도 기능이 켜졌을 때만(결정 362: crafting에서 지도 아이템 제외).
+                if (!Core::AllowsMapItemCrafting(features)) {
+                    res.message = "지도 아이템 제작은 아직 열리지 않았습니다.";
+                    return res;
+                }
                 slotGroup = Core::TokenSlotGroup::Map;
                 mapTier = *mTier;
             } else {
@@ -1347,6 +1358,10 @@ namespace SkyrimPoE::Runtime
         std::uint64_t triggeredSpellInstanceId)
     {
         CraftActionResult res;
+        if (!Core::ActiveContentFeatures().crafting) {
+            res.message = "쥬얼러 오브 사용은 아직 열리지 않았습니다.";
+            return res;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !g_dataPack || !g_dataPack->IsLoaded()) {
             res.message = "젬 데이터가 준비되지 않았습니다.";
@@ -1573,6 +1588,10 @@ namespace SkyrimPoE::Runtime
     CraftActionResult CraftingRuntime::EquipVirtualRing2(RE::FormID baseFormId, std::uint16_t uniqueId)
     {
         CraftActionResult res;
+        if (!Core::ActiveContentFeatures().crafting) {
+            res.message = "두 번째 반지 칸은 아직 열리지 않았습니다.";
+            return res;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(baseFormId);
         if (!player || !IsArmorPlayable(armor) ||
@@ -1672,6 +1691,10 @@ namespace SkyrimPoE::Runtime
     CraftActionResult CraftingRuntime::EquipVirtualBelt(RE::FormID baseFormId, std::uint16_t uniqueId)
     {
         CraftActionResult res;
+        if (!Core::ActiveContentFeatures().crafting) {
+            res.message = "벨트 칸은 아직 열리지 않았습니다.";
+            return res;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* misc = RE::TESForm::LookupByID<RE::TESObjectMISC>(baseFormId);
         const auto localId = misc ? FormIds::ResolveLocalFormIdIfOurs(misc->GetFormID()) : 0;
@@ -1754,6 +1777,10 @@ namespace SkyrimPoE::Runtime
     CraftActionResult CraftingRuntime::EquipCharm(std::uint8_t slotIndex, Core::CharmKind kind)
     {
         CraftActionResult res;
+        if (!Core::ActiveContentFeatures().charms) {
+            res.message = "참 장착은 아직 열리지 않았습니다.";
+            return res;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !g_charmSystem || slotIndex >= Core::kMaxCharmSlots) {
             res.message = "참 슬롯을 사용할 수 없습니다.";

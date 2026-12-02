@@ -21,6 +21,8 @@
   const tabPanelSkills = document.getElementById("tab-panel-skills");
   const tabPanelTree = document.getElementById("tab-panel-tree");
   const tabPanelGear = document.getElementById("tab-panel-gear");
+  // 화폐 제작이 열리기 전의 장비 탭(장착 장비 수치·봉인 토큰 감정). gear.js가 그린다.
+  const tabPanelGear2 = document.getElementById("tab-panel-gear2");
   const tabPanelMaps = document.getElementById("tab-panel-maps");
   const targetIndicator = document.getElementById("target-indicator");
   const slotsList = document.getElementById("slots-list");
@@ -39,7 +41,7 @@
   const sk2SpiritNote = document.getElementById("sk2-spirit-note");
   const panelShell = document.querySelector(".panel-shell");
 
-  const UI_PROTOCOL_VERSION = 3;
+  const UI_PROTOCOL_VERSION = 4;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
@@ -136,6 +138,7 @@
   let sk2Picker = null; // { kind: "equip"|"socket", slot, meta, label, source }
   let sk2Hover = null; // 정신력 미리보기 { slot, cost }
   let sk2SlotError = null; // { slot, message }
+  // 마지막으로 보낸 칸 명령 { slot, op, reqId }. 응답의 op·reqId가 같을 때만 그 칸에 결과를 붙인다.
   let lastCommandSlot = null;
   let toastTimer = 0;
   let lastLockSignature = "";
@@ -159,7 +162,12 @@
       text: "지도 입장과 아틀라스는 다음 업데이트에서 열립니다. 지금은 스킬 젬과 패시브 트리로 빌드를 만들 수 있습니다.",
     },
     gear: {
-      isLocked: (data) => Boolean(data && data.contentFeatures && data.contentFeatures.crafting === false),
+      // 감정·장비 수치·제작 중 하나라도 켜져 있거나 장비 자료(gen1Gear)가 오면 연다. 셋 다 꺼진 패키지만 잠근다.
+      isLocked: (data) => {
+        if (!data || !data.contentFeatures || data.gen1Gear) return false;
+        const f = data.contentFeatures;
+        return f.crafting === false && f.identification === false && f.equipmentStats === false;
+      },
       title: "장비·제작은 아직 열리지 않았습니다",
       text: "아이템 드롭과 제작은 다음 업데이트에서 열립니다. 지금은 스킬 젬과 패시브 트리로 빌드를 만들 수 있습니다.",
     },
@@ -172,6 +180,12 @@
   function isTabLocked(tab) {
     const entry = LOCKED_TABS[tab];
     return Boolean(entry && entry.isLocked(lastPanelData || lastLockSource));
+  }
+
+  // 장비 탭이 화폐 제작 전 화면(장착 장비·감정)을 쓰는지. 판단은 gear.js가 한다(그리기와 같은 기준).
+  function gearUsesGen1View() {
+    const m = window.poeGearModule;
+    return Boolean(m && typeof m.isGen1View === "function" && m.isGen1View(lastPanelData || lastLockSource));
   }
 
   function renderHeaderMeta(data) {
@@ -199,6 +213,9 @@
     if (previousTab !== activeTab) {
       hideToast();
       sk2SlotError = null;
+      if (window.poeGearModule && typeof window.poeGearModule.clearTransientErrors === "function") {
+        window.poeGearModule.clearTransientErrors();
+      }
     }
 
     tabBtnSkills.classList.toggle("active", isSkills);
@@ -221,10 +238,15 @@
     }
     tabPanelSkills.classList.toggle("hidden", !isSkills || skillsGen1);
     if (tabPanelSkills2) tabPanelSkills2.classList.toggle("hidden", !isSkills || !skillsGen1);
-    // 떠 있는 알림 배치는 세대 1 스킬 탭에만 쓴다(다른 탭은 기존처럼 머리줄 아래 띠).
-    if (panelShell) panelShell.classList.toggle("is-sk2", isSkills && skillsGen1);
+    const gearGen1 = gearUsesGen1View();
+    // 떠 있는 알림 배치는 세대 1 스킬 탭과 감정 장비 탭에만 쓴다(다른 탭은 기존처럼 머리줄 아래 띠).
+    if (panelShell) {
+      panelShell.classList.toggle("is-sk2", isSkills && skillsGen1);
+      panelShell.classList.toggle("is-gear2", isGear && gearGen1 && !lockedEntry);
+    }
     tabPanelTree.classList.toggle("hidden", !isTree);
-    if (tabPanelGear) tabPanelGear.classList.toggle("hidden", !isGear || Boolean(lockedEntry));
+    if (tabPanelGear) tabPanelGear.classList.toggle("hidden", !isGear || Boolean(lockedEntry) || gearGen1);
+    if (tabPanelGear2) tabPanelGear2.classList.toggle("hidden", !isGear || Boolean(lockedEntry) || !gearGen1);
     if (tabPanelMaps) tabPanelMaps.classList.toggle("hidden", !isMaps || Boolean(lockedEntry));
 
     if (window.poeTreeModule && typeof window.poeTreeModule.setActive === "function") {
@@ -1267,9 +1289,18 @@
   }
 
   function sendSlotCommand(payload) {
-    lastCommandSlot = Number.isInteger(payload.slot) ? payload.slot : null;
+    const reqId = Number.isInteger(payload.reqId) ? payload.reqId : window.poeNextReqId();
+    lastCommandSlot = Number.isInteger(payload.slot) ? { slot: payload.slot, op: payload.op, reqId } : null;
     sk2SlotError = null;
-    sendCommand(payload);
+    sendCommand({ ...payload, reqId });
+  }
+
+  // 서버 응답이 마지막 칸 명령의 것인지. 응답에 op·reqId가 실려 있으면(게임) 둘 다 같아야 하고,
+  // 실려 있지 않으면(예전 형식) 예전처럼 마지막 칸 명령의 응답으로 본다.
+  function isSlotCommandReply(detail) {
+    const d = detail || {};
+    if (d.op === undefined && d.reqId === undefined) return true;
+    return Boolean(lastCommandSlot && d.op === lastCommandSlot.op && Number(d.reqId) === lastCommandSlot.reqId);
   }
 
   // ---- 정신력 막대: 켜진 칸의 예약을 쌓아 보이고, 꺼진 젬의 스위치에 올리면 켰을 때를 미리 보인다 ----
@@ -2056,7 +2087,8 @@
 
   // fromServer: 게임이 보낸 명령 응답(poeToast)일 때만 참. 화면 안에서 난 오류(패널 갱신 오류,
   // 트리의 확인 안내 등)는 마지막 칸 명령과 상관없으므로 칸에 붙이지 않는다.
-  function showToast(ok, message, fromServer) {
+  // detail: 게임 응답의 원본(op·reqId와 명령별 결과 정보). 없을 수 있다.
+  function showToast(ok, message, fromServer, detail) {
     if (toastTimer) {
       clearTimeout(toastTimer);
       toastTimer = 0;
@@ -2073,14 +2105,20 @@
         panelToast.classList.add("hidden");
       }, 2600);
     }
-    if (fromServer && skillsGen1 && activeTab === "skills" && lastPanelData) {
-      const slotIndex = lastCommandSlot;
+    // 다른 명령(예: 장비 탭에서 늦게 온 감정 응답)의 응답은 칸 명령 기록을 건드리지 않는다.
+    if (fromServer && skillsGen1 && activeTab === "skills" && lastPanelData && isSlotCommandReply(detail)) {
+      const slotIndex = lastCommandSlot ? lastCommandSlot.slot : null;
       lastCommandSlot = null;
       const hadError = sk2SlotError !== null;
       sk2SlotError = !ok && Number.isInteger(slotIndex) ? { slot: slotIndex, message } : null;
       if (hadError || sk2SlotError) renderSkills2(lastPanelData);
       // 칸 행에 실제로 붙은 오류만 떠 있는 알림을 거둔다. 붙지 못했으면(칸이 사라짐 등) 알림으로 남긴다.
       if (sk2SlotError && sk2Rows.querySelector(".sk2-row-error")) panelToast.classList.add("hidden");
+    }
+    // 감정 장비 탭: 감정 거절은 누른 토큰 행 옆에 붙이고, 실제로 붙었으면 떠 있는 알림은 거둔다.
+    if (fromServer && activeTab === "gear" && window.poeGearModule &&
+        typeof window.poeGearModule.onServerToast === "function") {
+      if (window.poeGearModule.onServerToast(ok, message, detail)) panelToast.classList.add("hidden");
     }
   }
   window.poeShowToast = showToast;
@@ -2193,8 +2231,8 @@
       renderHeaderMeta(data);
       if (data.contentFeatures) lastLockSource = { contentFeatures: data.contentFeatures, maps: data.maps };
       renderSettingsState(data);
-      // 잠금 여부는 패널 자료(contentFeatures)로 정해지므로, 바뀌면 탭 표시를 다시 맞춘다.
-      const lockSignature = `${isTabLocked("gear")},${isTabLocked("maps")}`;
+      // 잠금 여부와 장비 탭 화면 종류는 패널 자료(contentFeatures)로 정해지므로, 바뀌면 탭 표시를 다시 맞춘다.
+      const lockSignature = `${isTabLocked("gear")},${isTabLocked("maps")},${gearUsesGen1View()}`;
       if (lockSignature !== lastLockSignature) {
         lastLockSignature = lockSignature;
         applyActiveTab(activeTab);
@@ -2320,7 +2358,7 @@
   window.poeToast = (jsonStr) => {
     try {
       const t = JSON.parse(jsonStr);
-      showToast(Boolean(t.ok), t.message || "", true);
+      showToast(Boolean(t.ok), t.message || "", true, t);
     } catch (_) {
     }
   };

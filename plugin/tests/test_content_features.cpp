@@ -65,12 +65,71 @@ POE_TEST("ContentFeatures: generation 1 enables item drops, identification and e
     for (const auto* command : { "gearUnequipRing2", "gearUnequipBelt", "gearUnequipCharm" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
+    POE_CHECK(AllowsGearCommand(legacy, "gearEquipCharm") && !AllowsGearCommand(poe2, "gearEquipCharm"));
     POE_CHECK(ActiveContentGeneration() == 0);
     {
         const ScopedGeneration generation(1);
         POE_CHECK(ActiveContentGeneration() == 1 && !ActiveContentFeatures().crafting);
     }
     POE_CHECK(ActiveContentFeatures().crafting);
+}
+
+POE_TEST("ContentFeatures: charm equip follows charms and identification follows its own flag (decisions 362, 370)")
+{
+    // 제작은 켜고 참만 끈 묶음(P5-3 뒤, P5-4 앞): 참 장착만 막히고 회수와 제작 명령은 그대로.
+    auto craftingOnly = ContentFeaturesFor(0);
+    craftingOnly.charms = false;
+    POE_CHECK(!AllowsGearCommand(craftingOnly, "gearEquipCharm"));
+    POE_CHECK(AllowsGearCommand(craftingOnly, "gearUnequipCharm"));
+    for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2", "gearEquipBelt",
+             "gearIdentifyToken", "gearIdentifyUnique" }) {
+        POE_CHECK(AllowsGearCommand(craftingOnly, command));
+    }
+
+    // 참만 켠 경우: 제작이 꺼져 있어도 참 장착은 열린다.
+    auto charmsOnly = ContentFeaturesFor(1);
+    charmsOnly.charms = true;
+    POE_CHECK(AllowsGearCommand(charmsOnly, "gearEquipCharm"));
+    POE_CHECK(!AllowsGearCommand(charmsOnly, "gearApplyOrb"));
+
+    // 감정만 켠 경우(세대 1 P5-2): 감정은 되고 제작 명령은 모두 막히며, 가상 칸·참 회수는 늘 허용.
+    ContentFeatures identifyOnly = ContentFeaturesFor(0);
+    identifyOnly.crafting = false;
+    identifyOnly.charms = false;
+    identifyOnly.identification = true;
+    POE_CHECK(AllowsGearCommand(identifyOnly, "gearIdentifyToken"));
+    POE_CHECK(AllowsGearCommand(identifyOnly, "gearIdentifyUnique"));
+    for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2", "gearEquipBelt",
+             "gearEquipCharm", "gearSomethingNew" }) {
+        POE_CHECK(!AllowsGearCommand(identifyOnly, command));
+    }
+    for (const auto* command : { "gearUnequipRing2", "gearUnequipBelt", "gearUnequipCharm" }) {
+        POE_CHECK(AllowsGearCommand(identifyOnly, command));
+    }
+
+    // 감정을 끄면 제작이 켜져 있어도 감정 명령은 막힌다.
+    auto noIdentify = ContentFeaturesFor(0);
+    noIdentify.identification = false;
+    POE_CHECK(!AllowsGearCommand(noIdentify, "gearIdentifyToken"));
+    POE_CHECK(!AllowsGearCommand(noIdentify, "gearIdentifyUnique"));
+    POE_CHECK(AllowsGearCommand(noIdentify, "gearApplyOrb"));
+    // 지도 아이템 제작: 제작 + (지도 드롭 또는 입장). 실행과 UI 표시가 이 판정 하나를 쓴다.
+    POE_CHECK(AllowsMapItemCrafting(ContentFeaturesFor(0)));
+    POE_CHECK(!AllowsMapItemCrafting(ContentFeaturesFor(1)));
+    auto craftingNoMaps = ContentFeaturesFor(0);
+    craftingNoMaps.mapDrops = false;
+    craftingNoMaps.mapEntry = false;
+    POE_CHECK(!AllowsMapItemCrafting(craftingNoMaps));
+    craftingNoMaps.mapEntry = true;
+    POE_CHECK(AllowsMapItemCrafting(craftingNoMaps));
+    craftingNoMaps.mapDrops = true;
+    craftingNoMaps.mapEntry = false;
+    POE_CHECK(AllowsMapItemCrafting(craftingNoMaps));  // 지도 드롭만 켜도 허용
+    auto mapsNoCrafting = ContentFeaturesFor(0);
+    mapsNoCrafting.crafting = false;
+    POE_CHECK(!AllowsMapItemCrafting(mapsNoCrafting));
+    static_assert(!AllowsGearCommand(ContentFeaturesFor(1), "gearEquipCharm"));
+    static_assert(AllowsGearCommand(ContentFeaturesFor(1), "gearIdentifyToken"));
 }
 
 POE_TEST("ItemData: accepts generation-1 v4 metadata and leaves contents to Gen1ItemPack")

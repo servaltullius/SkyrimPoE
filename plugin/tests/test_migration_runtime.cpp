@@ -225,6 +225,55 @@ POE_TEST("Spells marker parses as a session mode with a protected final slot and
     POE_CHECK(ParseMarker(repeated).has_value());
 }
 
+POE_TEST("Items marker parses as a session mode with a protected final slot and rejects conflicts")
+{
+    // P5-2 items: 입력 세이브 필수, 출력은 out_save(없으면 <temp_save>_final), 다른 모드와 함께 켤 수 없음.
+    std::istringstream valid("only=items\nsave=p4b_save\ntemp_save=p5tmp\nout_save=p5_items_out\nquit=true\n");
+    const auto parsed = ParseMarker(valid);
+    POE_CHECK(parsed && parsed->itemsOnly && !parsed->spellsOnly && !parsed->gen1GateOnly && !parsed->gemsOnly &&
+        !parsed->saveOnly && parsed->UsesTestSession());
+    POE_CHECK(parsed && parsed->baselineSave == "p4b_save" && parsed->EffectiveOutSave() == "p5_items_out");
+
+    std::istringstream defaultOut("only=ITEMS\nsave=p4b_save.ess\ntemp_save=Probe\n");
+    const auto defaultParsed = ParseMarker(defaultOut);
+    POE_CHECK(defaultParsed && defaultParsed->itemsOnly && defaultParsed->quitWhenDone &&
+        defaultParsed->EffectiveOutSave() == "Probe_final");
+
+    std::istringstream defaultTemp("only=items\nsave=p4b_save\nquit=true\n");
+    const auto defaultTempParsed = ParseMarker(defaultTemp);
+    POE_CHECK(defaultTempParsed && defaultTempParsed->EffectiveOutSave() == "SkyrimPoE_autotest_final");
+
+    for (const auto* bad : {
+        "only=items\nquit=true\n",                                         // 입력 세이브 없음
+        "only=items\nsave=p4b_save\nquit=false\n",                         // 시험 세션은 끝나면 종료
+        "only=items\nsave=p4b_save\nout_save=P4B_SAVE.ess\nquit=true\n",   // 출력이 입력을 덮음
+        "only=items\nsave=Probe_final\ntemp_save=Probe\nquit=true\n",      // 기본 출력이 입력을 덮음
+        "only=items\nsave=p4b_save\ntemp_save=P4B_SAVE\nquit=true\n",      // 임시 슬롯이 입력을 덮음
+        "only=items\nsave=p4b_save\ntemp_save=Probe\nout_save=bad/out\nquit=true\n",  // 출력 경로 구분자
+        "only=items\nsave=Probe_h_restore\ntemp_save=Probe\nquit=true\n",  // 체크포인트 이름의 입력
+        "only=items\nsave=p4b_save\npreserve_saves=a\nquit=true\n",        // preserve 전용 키
+        "only=item\nsave=p4b_save\nquit=true\n",                           // 모르는 모드 이름
+    }) {
+        std::istringstream in(bad);
+        POE_CHECK(!ParseMarker(in));
+    }
+    // 나머지 -Only 모드 11개 모두와 양방향(items 뒤에 다른 모드, 다른 모드 뒤에 items)으로 함께 켤 수 없음.
+    for (const std::string other : { "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve",
+             "gen1gate", "spells" }) {
+        std::istringstream itemsFirst("only=items\nonly=" + other + "\nsave=p4b_save\nquit=true\n");
+        POE_CHECK(!ParseMarker(itemsFirst));
+        std::istringstream otherFirst("only=" + other + "\nonly=items\nsave=p4b_save\nquit=true\n");
+        POE_CHECK(!ParseMarker(otherFirst));
+        // 대조: 그 모드만 지정하면 items 플래그는 켜지지 않는다(파싱이 거절되는 모드는 결과 없음).
+        std::istringstream alone("only=" + other + "\nsave=p4b_save\nquit=true\n");
+        const auto aloneParsed = ParseMarker(alone);
+        POE_CHECK(!aloneParsed || !aloneParsed->itemsOnly);
+    }
+    std::istringstream repeated("only=items\nonly=Items\nsave=p4b_save\nquit=true\n");
+    const auto repeatedParsed = ParseMarker(repeated);
+    POE_CHECK(repeatedParsed && repeatedParsed->itemsOnly);
+}
+
 namespace
 {
     std::vector<std::uint8_t> EncodeMapRun(std::uint32_t version, const ActiveMapState& run)

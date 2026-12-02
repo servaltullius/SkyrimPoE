@@ -71,6 +71,23 @@ namespace SkyrimPoE::Runtime
         // 삭제는 회차 셀 안의 참조에만 한다(FormID 재사용으로 다른 곳의 물건을 지우지 않게).
         static void DiscardDropsFromCorpses(std::span<const RE::FormID> corpseIds, RE::FormID runCellId);
 
+        // AutoTest 전용: corpseRefFormId가 corpseIds에 있는 추적 드롭만 정리한다(셀 조건만으로 다른 드롭을 고르지 않음).
+        // 바닥 물건은 보관한 라이브 핸들로만 찾는다(만료된 핸들을 FormID로 다시 찾지 않음: FormID 재사용으로 다른 물건을 지우지 않게).
+        // - 핸들이 살아 있고 삭제·비활성이 아니며 셀이 있고 expectedCellId가 0이거나 그 셀이면 지우고 추적에서 뺀다.
+        // - 핸들이 만료됐거나 이미 삭제·비활성·셀 없음이면 지우지 않고 추적에서 뺀다(alreadyGone).
+        // - 살아 있는데 다른 셀에 있으면 지우지도 추적에서 빼지도 않는다(retainedOtherCell).
+        // 빛기둥은 FormID만 보관돼 있어 직접 지우지 않고, 추적에서 뺀 뒤 SweepOrphanBeamsNearPlayer(현재 셀의 살아 있는 참조만 순회)로 정리한다.
+        struct OwnedDropDiscardResult
+        {
+            std::size_t untracked = 0;          // 추적에서 뺀 항목
+            std::size_t deletedRefs = 0;        // 실제로 Disable·SetDelete한 바닥 물건
+            std::size_t alreadyGone = 0;        // 핸들 만료·이미 삭제·비활성·셀 없음이라 지우지 않고 추적만 뺀 항목
+            std::size_t retainedOtherCell = 0;  // 살아 있지만 기대 셀이 아니라 지우지 않고 추적을 유지한 항목
+            std::size_t beamsSwept = 0;         // 추적 해제 뒤 정리한 현재 셀의 미추적 빛기둥
+        };
+        [[nodiscard]] static OwnedDropDiscardResult DiscardOwnedCorpseDropsForTest(
+            std::span<const RE::FormID> corpseIds, RE::FormID expectedCellId);
+
         // 코세이브 'WDRP' v1 스냅샷/복원/초기화(순수 메모리)
         [[nodiscard]] static std::vector<SavedWorldDropEntry> TakeSnapshotForSave();
         static void RestoreFromSave(std::vector<SavedWorldDropEntry> entries);

@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "core/ContentFeatures.h"
 #include "core/RulesPack.h"
 #include "core/SaveRecordFormat.h"
 #include "runtime/CombatHooks.h"
@@ -494,7 +495,8 @@ namespace SkyrimPoE::Runtime
 
         void EnqueueCharmBonusSync(std::uint64_t generation, const char* toastMsg)
         {
-            if (!g_queue) {
+            // 결정 362: 참이 꺼진 패키지에서는 발동 알림·보너스 동기화를 만들지 않는다(core 게이트와 이중 방어).
+            if (!g_queue || !Core::ActiveContentFeatures().charms) {
                 return;
             }
             std::string msg = toastMsg ? toastMsg : "";
@@ -518,7 +520,7 @@ namespace SkyrimPoE::Runtime
         // 검수 M6: 같은 프레임 연속 피격에서 Layer2 재빌드 전에 이미 켜진 참 보너스를 즉시 반영한다.
         void ApplyPendingCharmBonuses(Core::StatSnapshot& effectiveSnap)
         {
-            if (!g_charmSystem || !g_config || !g_config->enableCharms) {
+            if (!g_charmSystem || !g_config || !g_config->enableCharms || !Core::ActiveContentFeatures().charms) {
                 return;
             }
             const auto live = g_charmSystem->ComputeActiveBonuses();
@@ -589,7 +591,8 @@ namespace SkyrimPoE::Runtime
         void TryTriggerBastionOnProjectedLowLife(
             std::uint64_t generation, RE::PlayerCharacter* player, double remainingRaw, double diffMult)
         {
-            if (!CanApplyCombatEffects(generation) || !g_charmSystem || !g_config || !g_config->enableCharms || !player || remainingRaw <= 0.0) {
+            if (!CanApplyCombatEffects(generation) || !g_charmSystem || !g_config || !g_config->enableCharms ||
+                !Core::ActiveContentFeatures().charms || !player || remainingRaw <= 0.0) {
                 return;
             }
             auto* av = player->AsActorValueOwner();
@@ -1470,7 +1473,8 @@ namespace SkyrimPoE::Runtime
             }
             Core::StatSnapshot effectiveSnap = *snap;
             if (preResistD * deflectPass > 0.0 && CanApplyCombatEffects(generation) &&
-                g_charmSystem && g_config->enableCharms && !mapping.useAverageElemental) {
+                g_charmSystem && g_config->enableCharms && Core::ActiveContentFeatures().charms &&
+                !mapping.useAverageElemental) {
                 if (g_charmSystem->TryTriggerOnIncomingDamage(mapping.type, true)) {
                     switch (mapping.type) {
                         case Core::DamageType::Fire:
@@ -1911,7 +1915,7 @@ namespace SkyrimPoE::Runtime
         }
         Core::ActiveEnemyArmourBreaks().Advance(gamePaused ? 0.0 : deltaSec,
             g_queue ? g_queue->CurrentGeneration() : 0);
-        if (g_charmSystem && g_charmSystem->Tick(deltaSec, gamePaused)) {
+        if (g_charmSystem && Core::ActiveContentFeatures().charms && g_charmSystem->Tick(deltaSec, gamePaused)) {
             if (g_statEngine) {
                 const auto bonuses = g_charmSystem->ComputeActiveBonuses();
                 g_statEngine->UpdateLayer2([bonuses](Core::Layer2Input& l2) {

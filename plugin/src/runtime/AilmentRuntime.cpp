@@ -7,6 +7,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
+#include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
 #include "core/EnergyShield.h"
 #include "core/RulesPack.h"
@@ -565,7 +566,9 @@ namespace SkyrimPoE::Runtime
         }
         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         // 검수 Major 3: 같은 프레임 직전 타격에서 이미 켜진 정화의 참 면역도 실시간 반영
-        const auto liveCharm = (g_charmSystem && g_config && g_config->enableCharms)
+        // 결정 362: 참이 꺼진 패키지에서는 참 면역·발동을 보지 않는다(core 게이트와 이중 방어).
+        const bool charmsEnabled = Core::ActiveContentFeatures().charms;
+        const auto liveCharm = (charmsEnabled && g_charmSystem && g_config && g_config->enableCharms)
             ? g_charmSystem->ComputeActiveBonuses()
             : Core::CharmActiveBonuses{};
         const bool freezeImmune = (snap && snap->cannotBeFrozen) || liveCharm.freezeImmune;
@@ -593,7 +596,7 @@ namespace SkyrimPoE::Runtime
                 return out;
             }
             AdvancePlayerAilments(moving);
-            if (g_charmSystem && g_config && g_charmSystem->TryTriggerOnAilment(kind, g_config->enableCharms)) {
+            if (charmsEnabled && g_charmSystem && g_config && g_charmSystem->TryTriggerOnAilment(kind, g_config->enableCharms)) {
                 out.purifyingCharmTriggered = true;
                 // 정화의 참 발동 시 남아 있던 동결과 출혈도 즉시 정화한다(C-22).
                 g_playerAilments.bleedRemainingSec = 0.0;

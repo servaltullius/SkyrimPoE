@@ -427,6 +427,25 @@ namespace SkyrimPoE::Core
             payload["requirements"] = {
                 { "level", req.level }, { "str", req.strength }, { "dex", req.dexterity }, { "int", req.intelligence }
             };
+            // 로컬 줄을 적용한 장비 자체 수치(미추적은 레벨 곡선 베이스). 장비 동기화가 쓰는 값과 같다.
+            const auto& local = stats.local;
+            payload["local"] = {
+                { "armour", local.armour },
+                { "evasion", local.evasion },
+                { "energyShield", local.energyShield },
+                { "blockChance", local.blockChance },
+                { "weaponPhysMin", local.weapon.physMin },
+                { "weaponPhysMax", local.weapon.physMax },
+                { "weaponCritChance", local.weapon.critChance },
+                { "weaponAttackRate", local.weapon.attackRate },
+                { "localFlatFireMin", local.fire.min },
+                { "localFlatFireMax", local.fire.max },
+                { "localFlatColdMin", local.cold.min },
+                { "localFlatColdMax", local.cold.max },
+                { "localFlatLightningMin", local.lightning.min },
+                { "localFlatLightningMax", local.lightning.max },
+                { "critDamageBonusPct", local.critDamageBonusPct }
+            };
             return payload;
         }
     }

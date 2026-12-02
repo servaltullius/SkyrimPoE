@@ -1784,7 +1784,8 @@ html, body {
 
 /* 세대 1 스킬 탭: 알림은 패널 위에 떠서 레이아웃을 밀지 않는다. 왼쪽 아래는 칸 목록 아래 빈 자리라
    오른쪽 열의 능력치·안내를 가리지 않는다. 다른 탭은 기존처럼 머리줄 아래 띠로 둔다. */
-.panel-shell.is-sk2 .panel-toast {
+.panel-shell.is-sk2 .panel-toast,
+.panel-shell.is-gear2 .panel-toast {
   position: absolute;
   left: 18px;
   bottom: 18px;
@@ -1797,8 +1798,12 @@ html, body {
   color: var(--sk-text);
   pointer-events: none;
 }
-.panel-shell.is-sk2 .panel-toast.ok { background: #17221a; border-color: rgba(143, 191, 143, 0.45); color: #cfe8cf; }
-.panel-shell.is-sk2 .panel-toast.err { background: #2a1717; border-color: rgba(213, 119, 107, 0.55); color: #f3d2cc; }
+.panel-shell.is-sk2 .panel-toast.ok,
+.panel-shell.is-gear2 .panel-toast.ok { background: #17221a; border-color: rgba(143, 191, 143, 0.45); color: #cfe8cf; }
+.panel-shell.is-sk2 .panel-toast.err,
+.panel-shell.is-gear2 .panel-toast.err { background: #2a1717; border-color: rgba(213, 119, 107, 0.55); color: #f3d2cc; }
+/* 감정 장비 탭은 왼쪽 아래가 장비 목록이라 알림을 오른쪽 열 아래(능력치 안내 밑 빈자리)에 띄운다. */
+.panel-shell.is-gear2 .panel-toast { left: auto; right: 18px; max-width: 420px; }
 
 .sk2 {
   flex: 1;
@@ -2356,3 +2361,142 @@ html, body {
 .mastery-opt-btn:hover:not(:disabled) { background: rgba(184, 149, 90, 0.06); border-color: rgba(184, 149, 90, 0.5); }
 .mastery-opt-btn.selected { background: rgba(184, 149, 90, 0.1); border-color: #b8955a; color: #f1e3c4; }
 .tree-attribute-choice { border-color: rgba(232, 214, 180, 0.1); border-radius: 0; }
+
+/* ==== 장비 탭: 화폐 제작 전 장착 장비·봉인 토큰 감정(7단계-P5-계획 4.15, 결정 308) ====
+   스킬 탭(.sk2)과 같은 규칙: 상자 대신 구분선 행, 색은 희귀도·상태 구분에만, 그림자·필터·그라데이션 없음. */
+.g2 {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.35fr) minmax(240px, 0.9fr);
+  background: var(--sk-ink);
+  color: var(--sk-text);
+}
+.g2.hidden { display: none; }
+.g2 button { font-family: inherit; }
+.g2-col { min-height: 0; display: flex; flex-direction: column; }
+.g2-left, .g2-mid { border-right: 1px solid var(--sk-line-strong); }
+.g2-right { background: var(--sk-panel); }
+.g2-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid var(--sk-line);
+  flex: none;
+}
+.g2-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--sk-text); flex: 1; min-width: 0; }
+.g2-head-sub { font-size: 11px; color: var(--sk-faint); white-space: nowrap; }
+.g2-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.g2-list { display: flex; flex-direction: column; }
+.g2-section-label { margin: 16px 20px 6px; font-size: 11px; color: var(--sk-faint); letter-spacing: 0.08em; }
+.g2-section-count { margin-left: 4px; color: var(--sk-muted); font-variant-numeric: tabular-nums; }
+.g2-empty { padding: 12px 20px; font-size: 12px; line-height: 1.7; color: var(--sk-muted); }
+.g2-empty-inline { font-size: 12px; color: var(--sk-faint); }
+
+/* 장비 행 */
+.g2-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--sk-line);
+  background: transparent;
+  color: var(--sk-text);
+  text-align: left;
+  cursor: pointer;
+}
+.g2-row:hover { background: rgba(232, 214, 180, 0.025); }
+.g2-row.is-selected { background: rgba(184, 149, 90, 0.07); }
+.g2-row.is-selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--sk-brass);
+}
+.g2-row-slot { width: 64px; flex: none; font-size: 11px; color: var(--sk-faint); }
+.g2-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.g2-row-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g2-row-sub { font-size: 11px; color: var(--sk-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g2-row-tags { display: flex; gap: 6px; flex: none; }
+.g2-tag { font-size: 11px; white-space: nowrap; }
+.g2-tag.is-faint { color: var(--sk-faint); }
+.g2-tag.is-danger { color: var(--sk-danger); }
+
+/* 선택 장비 상세 */
+.g2-item-scroll { padding-bottom: 14px; }
+.g2-item-head { padding: 14px 20px 4px; }
+.g2-item-name { font-size: 17px; font-weight: 600; }
+.g2-item-skyrim { margin-top: 2px; font-size: 12px; color: var(--sk-muted); }
+.g2-item-meta { display: flex; gap: 12px; margin-top: 6px; font-size: 11px; color: var(--sk-faint); }
+.g2-note { margin: 10px 20px 0; font-size: 12px; line-height: 1.7; color: var(--sk-muted); }
+.g2-warn { margin: 10px 20px 0; font-size: 12px; line-height: 1.6; color: var(--sk-danger); }
+.g2-item .sk2-kv,
+.g2-item .g2-empty-inline { margin: 0 20px; }
+.g2-reqs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 20px; font-size: 12px; }
+.g2-req { display: inline-flex; align-items: baseline; gap: 4px; }
+.g2-req-k { color: var(--sk-muted); }
+.g2-req-v { font-variant-numeric: tabular-nums; }
+.g2-req.is-met .g2-req-v { color: var(--sk-text); }
+.g2-req.is-unmet .g2-req-k,
+.g2-req.is-unmet .g2-req-v { color: var(--sk-danger); }
+.g2-lines { margin: 0 20px; }
+.g2-line { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--sk-line); font-size: 12px; }
+.g2-line:last-child { border-bottom: 0; }
+.g2-line-kind { width: 28px; flex: none; font-size: 11px; color: var(--sk-faint); }
+.g2-line-kind.is-prefix { color: var(--tone-spell); }
+.g2-line-kind.is-suffix { color: var(--tone-buff); }
+.g2-line-text { flex: 1; min-width: 0; color: var(--sk-text); }
+.g2-line-note { flex: none; font-size: 11px; color: var(--sk-faint); }
+
+/* 봉인 토큰 감정 */
+.g2-identify {
+  flex: none;
+  max-height: 46%;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--sk-line-strong);
+  background: var(--sk-panel);
+}
+.g2-identify-head { display: flex; align-items: baseline; gap: 10px; padding: 10px 20px 8px; border-bottom: 1px solid var(--sk-line); flex: none; }
+.g2-identify-title { flex: 1; font-size: 13px; font-weight: 600; color: var(--sk-text); }
+.g2-wisdom { font-size: 12px; color: var(--sk-muted); font-variant-numeric: tabular-nums; }
+.g2-wisdom.is-empty { color: var(--sk-danger); }
+.g2-token-list { flex: 1; min-height: 0; overflow-y: auto; }
+.g2-token { padding: 7px 20px; border-bottom: 1px solid var(--sk-line); }
+.g2-token-main { display: flex; align-items: center; gap: 10px; }
+.g2-token-count { flex: none; font-size: 12px; color: var(--sk-muted); font-variant-numeric: tabular-nums; }
+.g2-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 14px;
+  border: 1px solid var(--sk-brass-dim);
+  border-radius: 2px;
+  background: rgba(184, 149, 90, 0.1);
+  color: var(--sk-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.g2-btn:hover:not(:disabled) { border-color: var(--sk-brass); background: rgba(184, 149, 90, 0.18); }
+.g2-btn:disabled { border-color: var(--sk-line-strong); background: transparent; color: var(--sk-faint); cursor: default; }
+.g2-token-reason { margin-top: 3px; font-size: 11px; color: var(--sk-faint); }
+.g2-token-error { margin-top: 3px; font-size: 11px; color: var(--sk-danger); }
+
+/* 오른쪽 열 */
+.g2-right .g2-kv { margin: 12px 20px 0; font-size: 12px; row-gap: 5px; }
+.g2-locked { margin: 18px 20px 0; padding-top: 12px; border-top: 1px solid var(--sk-line); }
+.g2-locked-title { font-size: 11px; color: var(--sk-faint); letter-spacing: 0.08em; }
+.g2-locked-text { margin: 6px 0 0; font-size: 12px; line-height: 1.7; color: var(--sk-muted); }
+
+/* 좁은 창: 오른쪽 열을 줄이고 행의 칸 이름 폭을 줄인다 */
+@media (max-width: 1100px) {
+  .g2 { grid-template-columns: minmax(220px, 1fr) minmax(300px, 1.3fr) minmax(200px, 0.8fr); }
+  .g2-row-slot { width: 52px; }
+}

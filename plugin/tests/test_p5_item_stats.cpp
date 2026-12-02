@@ -42,6 +42,21 @@ namespace
     {
         return { row.at("level"), row.at("str"), row.at("dex"), row.at("int") };
     }
+
+    // UI 페이로드의 "local" 객체를 정답표(Numbers)와 같은 모양으로 바꾼다.
+    Json PayloadLocalNumbers(const Json& local)
+    {
+        return {
+            { "armour", local.at("armour") }, { "evasion", local.at("evasion") },
+            { "energyShield", local.at("energyShield") }, { "blockChance", local.at("blockChance") },
+            { "physMin", local.at("weaponPhysMin") }, { "physMax", local.at("weaponPhysMax") },
+            { "critChance", local.at("weaponCritChance") }, { "attackRate", local.at("weaponAttackRate") },
+            { "critDamageBonusPct", local.at("critDamageBonusPct") },
+            { "fire", { local.at("localFlatFireMin"), local.at("localFlatFireMax") } },
+            { "cold", { local.at("localFlatColdMin"), local.at("localFlatColdMax") } },
+            { "lightning", { local.at("localFlatLightningMin"), local.at("localFlatLightningMax") } }
+        };
+    }
 }
 
 POE_TEST("P5 tracked equipment local stats and global lines match the independent PoB answer cases")
@@ -76,6 +91,13 @@ POE_TEST("P5 tracked equipment local stats and global lines match the independen
         }
         POE_CHECK(stats->requirements == Requirements(expected.at("requirements")));
         POE_CHECK(Json(PassiveStatParser::Describe(stats->global)) == expected.at("global"));
+        // 장비 탭 페이로드도 같은 로컬 수치를 싣는다(정답표와 직접 대조).
+        const auto payload = BuildGen1EquipmentPayload(pack, item);
+        POE_CHECK(payload && payload->contains("local"));
+        if (payload && PayloadLocalNumbers(payload->at("local")) != expected.at("local")) {
+            SkyrimPoE::Tests::Fail("equipment payload local values match PoB", __FILE__, __LINE__,
+                row.at("name").get<std::string>() + " " + payload->at("local").dump());
+        }
         const auto& expectedBase = Answers().at("bases").at(item.baseId);
         const auto actualBase = Numbers(stats->base);
         for (const char* key : { "armour", "evasion", "energyShield", "blockChance",
@@ -111,6 +133,18 @@ POE_TEST("P5 untracked equipment selects the independent curve base at the exile
             POE_CHECK(actualBase.at(key) == expectedBase.at(key));
         }
         POE_CHECK(stats->requirements == Requirements(expectedBase.at("req")));
+        // 미추적 장비 카드도 곡선 베이스의 로컬 수치를 싣는다(요구치는 0, 결정 377).
+        const auto card = BuildGen1EquipmentPayload(pack, { family, defence }, level);
+        POE_CHECK(card && card->at("baseId") == stats->baseId && card->contains("local"));
+        if (card) {
+            const auto local = PayloadLocalNumbers(card->at("local"));
+            POE_CHECK(local == Numbers(stats->local));
+            for (const char* key : { "armour", "evasion", "energyShield", "physMin", "physMax", "attackRate" }) {
+                if (expectedBase.at(key).get<double>() > 0.0) {
+                    POE_CHECK(local.at(key).get<double>() > 0.0);
+                }
+            }
+        }
     }
     POE_CHECK(!ComputeGen1ItemStats(pack, { Gen1ItemFamily::Shield, Gen1Defence::Clothing }, 1));
 
@@ -339,6 +373,12 @@ POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and sup
     POE_CHECK(affixes.at(1).at("type") == "prefix" && affixes.at(1).at("rollable") == true);
     POE_CHECK(affixes.at(3).at("text") == "+1.25% to Critical Hit Chance");
     POE_CHECK(affixes.at(3).at("type") == "suffix");
+    // 기존 키는 그대로 두고 "local"만 더한다.
+    for (const char* key : { "baseId", "name", "rarity", "itemLevel", "implicit", "affixes", "requirements", "local" }) {
+        POE_CHECK(payload->contains(key));
+    }
+    POE_CHECK(PayloadLocalNumbers(payload->at("local")) == maceCase->at("expected").at("local"));
+    POE_CHECK(payload->at("local").at("weaponPhysMax").get<double>() > payload->at("local").at("weaponPhysMin").get<double>());
 
     Gen1ItemRecord buckler;
     buckler.baseId = "base.Leather_Buckler";
