@@ -61,6 +61,11 @@ namespace SkyrimPoE::Core
         const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel,
         const Gen1ItemRecord* tracked = nullptr);
 
+    // 결정 384: 세대 1 근접 무기의 패시브 무기 종류("…으로 피해 증가" 등)는 스카이림 폼이 아니라 PoE 베이스를 따른다.
+    // 근접 베이스의 태그(mace·sword·axe·dagger)를 StatEngine의 주무기 태그("OneHandMace", "TwoHandMace", "Dagger" 등)로 바꾼다.
+    // 근접 계열이 아니거나 무기 종류 태그가 없으면 nullopt(호출자는 스카이림 폼 종류를 그대로 쓴다).
+    [[nodiscard]] std::optional<std::string> Gen1MeleeWeaponTag(const Gen1ItemPack& pack, std::string_view baseId);
+
     // The slot already holds its Skyrim identity and weapon flags.
     void ApplyGen1EquipmentValues(EquippedSlotInput& slot, const Gen1ItemStats& stats,
         const Gen1ItemRecord* tracked);

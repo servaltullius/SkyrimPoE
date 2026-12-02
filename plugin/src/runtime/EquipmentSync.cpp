@@ -273,6 +273,8 @@ namespace SkyrimPoE::Runtime
         auto rightKind = Core::SkyrimWeaponKind::NotAWeapon;
         const auto* rightObject = gen1 ? player->GetEquippedObject(false) : nullptr;
         const RE::ExtraDataList* rightExtra = nullptr;
+        // 결정 384: 세대 1 주무기의 패시브 무기 종류는 PoE 베이스(추적 장비는 감정한 베이스, 아니면 레벨 곡선 베이스)를 따른다.
+        std::optional<std::string> gen1MainWeaponTag;
 
         auto fillSlot = [&](Core::EquipSlot slot, RE::TESBoundObject* obj, RE::ExtraDataList* extra, bool isWeapon) {
             const auto idx = static_cast<std::size_t>(slot);
@@ -338,6 +340,9 @@ namespace SkyrimPoE::Runtime
                         Core::ApplyGen1EquipmentValues(input, *stats, record);
                         nextEquipment.gen1Passives[idx] = stats->global;
                         nextEquipment.gen1WeaponCritDamageBonusPct[idx] = stats->local.critDamageBonusPct;
+                        if (isWeapon && slot == Core::EquipSlot::MainHand) {
+                            gen1MainWeaponTag = Core::Gen1MeleeWeaponTag(*g_gen1Items, stats->baseId);
+                        }
                     }
                 }
             }
@@ -525,7 +530,9 @@ namespace SkyrimPoE::Runtime
             g_charmSystem->SetUnlockedSlots(unlocked);
         }
 
-        nextEquipment.mainWeaponTag = nextMeta[static_cast<std::size_t>(Core::EquipSlot::MainHand)].weaponTag;
+        // 칸 메타의 태그(스카이림 폼 종류)는 세대 0 제작 UI가 그대로 쓰므로 두고, 스탯 엔진에 넘기는 주무기 태그만 바꾼다.
+        nextEquipment.mainWeaponTag = gen1MainWeaponTag ? *gen1MainWeaponTag
+                                                        : nextMeta[static_cast<std::size_t>(Core::EquipSlot::MainHand)].weaponTag;
         {
             std::scoped_lock lock(g_gearMutex);
             g_equipment = std::move(nextEquipment);

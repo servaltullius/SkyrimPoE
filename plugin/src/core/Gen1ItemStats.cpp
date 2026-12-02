@@ -373,6 +373,24 @@ namespace SkyrimPoE::Core
         return EvaluateItem(pack, *base, exileLevel, nullptr);
     }
 
+    std::optional<std::string> Gen1MeleeWeaponTag(const Gen1ItemPack& pack, std::string_view baseId)
+    {
+        const auto* base = pack.FindBase(baseId);
+        if (!base || (base->family != Gen1ItemFamily::OneHandMelee && base->family != Gen1ItemFamily::TwoHandMelee)) {
+            return std::nullopt;
+        }
+        const auto has = [&](std::string_view tag) { return std::ranges::find(base->tags, tag) != base->tags.end(); };
+        const bool twoHand = base->family == Gen1ItemFamily::TwoHandMelee;
+        if (has("dagger")) {
+            return twoHand ? std::nullopt : std::optional<std::string>("Dagger");
+        }
+        const std::string_view kind = has("mace") ? "Mace" : has("sword") ? "Sword" : has("axe") ? "Axe" : "";
+        if (kind.empty()) {
+            return std::nullopt;
+        }
+        return std::string(twoHand ? "TwoHand" : "OneHand") + std::string(kind);
+    }
+
     void ApplyGen1EquipmentValues(EquippedSlotInput& slot, const Gen1ItemStats& stats,
         const Gen1ItemRecord* tracked)
     {

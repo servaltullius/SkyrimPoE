@@ -405,3 +405,36 @@ POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and sup
     const auto fallback = BuildGen1EquipmentPayload(ParsePack(source), ruby);
     POE_CHECK(fallback && fallback->at("name") == "Fixture");
 }
+
+POE_TEST("P5 gen1 melee passives follow the PoE base weapon class, not the Skyrim form (decision 384)")
+{
+    const auto& pack = ItemPack();
+    // 0.5 근접 베이스는 모두 철퇴라 스카이림 검·도끼 폼에 실려도 철퇴로 본다(결정 358).
+    POE_CHECK(Gen1MeleeWeaponTag(pack, "base.Slim_Mace") == std::optional<std::string>("OneHandMace"));
+    POE_CHECK(Gen1MeleeWeaponTag(pack, "base.Smithing_Hammer") == std::optional<std::string>("OneHandMace"));
+    POE_CHECK(Gen1MeleeWeaponTag(pack, "base.Greatmace") == std::optional<std::string>("TwoHandMace"));
+    // 근접이 아닌 베이스와 없는 베이스는 스카이림 폼 종류를 그대로 쓰게 비워 둔다.
+    POE_CHECK(!Gen1MeleeWeaponTag(pack, "base.Leather_Buckler"));
+    POE_CHECK(!Gen1MeleeWeaponTag(pack, "base.Ruby_Ring"));
+    POE_CHECK(!Gen1MeleeWeaponTag(pack, "base.No_Such_Base"));
+
+    // 1.0에서 검·도끼·단검 베이스가 들어오면 그 종류를 따른다.
+    auto source = EmptyPack();
+    const auto melee = [](std::string_view id, std::string_view family, std::initializer_list<const char*> tags) {
+        auto base = FixedBase(id, family);
+        base["tags"] = Json::array();
+        for (const auto* tag : tags) {
+            base["tags"].push_back(tag);
+        }
+        return base;
+    };
+    source["bases"].push_back(melee("base.Fixture_Sword", "OneHandMelee", { "default", "sword", "onehand" }));
+    source["bases"].push_back(melee("base.Fixture_Greataxe", "TwoHandMelee", { "default", "axe", "two_hand_weapon" }));
+    source["bases"].push_back(melee("base.Fixture_Dagger", "OneHandMelee", { "default", "dagger", "onehand" }));
+    source["bases"].push_back(melee("base.Fixture_Spear", "OneHandMelee", { "default", "spear", "onehand" }));
+    const auto fixtures = ParsePack(source);
+    POE_CHECK(Gen1MeleeWeaponTag(fixtures, "base.Fixture_Sword") == std::optional<std::string>("OneHandSword"));
+    POE_CHECK(Gen1MeleeWeaponTag(fixtures, "base.Fixture_Greataxe") == std::optional<std::string>("TwoHandAxe"));
+    POE_CHECK(Gen1MeleeWeaponTag(fixtures, "base.Fixture_Dagger") == std::optional<std::string>("Dagger"));
+    POE_CHECK(!Gen1MeleeWeaponTag(fixtures, "base.Fixture_Spear"));
+}
