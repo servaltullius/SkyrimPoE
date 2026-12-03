@@ -541,6 +541,14 @@ namespace SkyrimPoE::Core
         return state ? state->flammability.ChancePercent() : 0.0;
     }
 
+    void AilmentSystem::ForceFreezeForTest(std::uint32_t actorId, double now, double durationSec)
+    {
+        auto& st = states_[actorId];
+        // 기준 시각을 먼저 맞추지 않으면 다음 진행이 0초부터 지금까지를 한꺼번에 지나간 것으로 본다.
+        st.AdvanceTo(now, false);
+        st.poise[Index(PoiseKind::Freeze)].activeRemaining = std::max(0.0, durationSec);
+    }
+
     bool AilmentSystem::IsFrozen(std::uint32_t actorId) const noexcept
     {
         const auto it = states_.find(actorId);

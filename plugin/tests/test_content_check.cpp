@@ -296,7 +296,7 @@ POE_TEST("UiBuildCheck: classifies every known operation and treats unknown oper
     using namespace UiBuildCheck;
     constexpr std::string_view readOnly[] = { "close", "refresh", "treeSearchFocus", "switchTab" };
     constexpr std::string_view stateChanging[] = {
-        "equip", "bindNativeSpell", "bindNativeSpellInMeta", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
+        "equip", "bindNativeSpell", "bindNativeSpellInMeta", "bindNativeAttack", "assignInput", "clearInput", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
         "treeAllocatePath", "treeSetAttribute", "treeRefundNode", "treeRefundAll", "treeSelectClass", "treeSelectAscendancy",
         "treeClearAscendancy", "treeSelectMastery", "treeSocketJewel", "treeUnsocketJewel",
         "gearIdentifyToken", "gearIdentifyUnique", "gearApplyOrb", "gearApplyJeweller",

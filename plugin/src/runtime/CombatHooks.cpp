@@ -9,6 +9,8 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/MeleeProbe.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
@@ -619,6 +621,10 @@ namespace SkyrimPoE::Runtime
         // ---- 1. HitData 적용(AE 38586) 8개 호출 자리 ----
         void ProcessApplyHit(std::size_t siteIdx, RE::Actor* target, RE::HitData* hit)
         {
+            // P4b-4 R0 탐침: 우리 수정 전의 엔진 값(무기·attackData·피해)을 남긴다.
+            if (MeleeProbe::Active()) {
+                MeleeProbe::RecordHit(siteIdx, target, hit);
+            }
             if (!target || !hit || !g_statEngine || !g_dataPack || !g_config || !g_dataPack->IsLoaded()) {
                 return;
             }
@@ -674,8 +680,18 @@ namespace SkyrimPoE::Runtime
                     hit->flags.set(RE::HitData::Flag::kIgnoreCritical);
                 }
 
+                // P4b-4 R2(결정 320·321·393·395): 스킬 칸에 연결한 원본 일반·강공격의 보조 배율을 엔진 무기 피해에 곱한다.
+                if (!isCycloneHit && siteIdx < 7 && isRealHit && hit->totalDamage > 0.0f) {
+                    hit->totalDamage = static_cast<float>(hit->totalDamage * NativeAttackRuntime::PlayerWeaponHitMultiplier(target, *hit));
+                }
+
                 // 5단계(결정 163, 164) + 검수 C2: task_queue(siteIdx==7) 2중 적용 차단(siteIdx < 7)
                 if (siteIdx < 7 && isRealHit && hit->totalDamage > 0.0f) {
+                    // R4: 전령 효과 피해의 기반(결정 396)과 초과 피해 계산에 쓸, 우리 처리 전 엔진 피해와 적중 전 생명.
+                    const double heraldEngineDamage = static_cast<double>(hit->totalDamage);
+                    const auto* targetValues = target->AsActorValueOwner();
+                    const double heraldLifeBefore =
+                        targetValues ? static_cast<double>(targetValues->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
                     // 상태이상 역산의 입력은 대상 쪽 증폭(감전·희귀 대상 추가 피해) 전 값이다.
                     // 지속 피해 틱이 DealDirectSkillDamage에서 같은 증폭을 다시 받으므로, 여기서 넣으면 두 번 곱해진다.
                     const auto current = g_statEngine->GetSnapshot();
@@ -715,6 +731,13 @@ namespace SkyrimPoE::Runtime
                         target, SkillExecution::GetDifficultyMultiplier(false), generation,
                         hitTypes, false, true, snap);
                     hit->totalDamage = static_cast<float>(std::max(0.0, monRes.remainingHealthDamage));
+                    if (!isCycloneHit && (!hit->weapon || hit->flags.any(RE::HitData::Flag::kBash))) {
+                        NativeAttackRuntime::NoteOtherDamage(target->GetFormID(), false);  // 밀치기·폭발·함정은 무기 공격 적중이 아니다
+                    } else {
+                        // 엔진은 이 뒤에 난이도 배율을 곱해 생명을 깎는다(결정 53).
+                        NativeAttackRuntime::NoteWeaponHit(target, heraldEngineDamage, heraldLifeBefore,
+                            monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false));
+                    }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
                         if (siteIdx == 0 && t_cycloneCtx.active && t_cycloneCtx.outAbsorbedByMonsterEs) {
@@ -1138,6 +1161,10 @@ namespace SkyrimPoE::Runtime
                     // 생명 배율·ES·희귀도 보정을 걸지 않는다. 걸 때만 줄이면 되돌릴 때 체력이 늘어난 채 남는다.
                     if (baseEffect && baseEffect->IsDetrimental() && !recoversOnExpiry) {
                         RecordMagicProbeHit(targetId, self, static_cast<double>(-value));
+                        // R4 결정타 출처: 무기 마법부여는 무기 적중의 일부로 보고 덮어쓰지 않는다.
+                        if (!self->spell || self->spell->GetSpellType() != RE::MagicSystem::SpellType::kEnchantment) {
+                            NativeAttackRuntime::NoteOtherDamage(targetId, false);
+                        }
                         if (!SkillExecution::IsAllyOfPlayer(player, actor)) {
                             MonsterRuntime::NoteEngagedEnemy(targetId, MonsterRuntime::EngagementSource::PlayerMagic,
                                 self->spell ? self->spell->GetFormID() : 0, baseEffect->GetFormID());  // 결정 185: 적 ES 표시의 마지막 교전 적
@@ -2097,6 +2124,7 @@ namespace SkyrimPoE::Runtime
         Core::ActiveEnemyArmourBreaks().Advance(gamePaused ? 0.0 : deltaSec,
             g_queue ? g_queue->CurrentGeneration() : 0);
         Gen1CharmRuntime::Tick(deltaSec, gamePaused);
+        NativeAttackRuntime::Tick(gamePaused);
         if (g_charmSystem && Core::ActiveContentFeatures().charms && g_charmSystem->Tick(deltaSec, gamePaused)) {
             if (g_statEngine) {
                 const auto bonuses = g_charmSystem->ComputeActiveBonuses();

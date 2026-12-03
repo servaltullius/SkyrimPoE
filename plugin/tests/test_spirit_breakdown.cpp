@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/StatEngine.h"
+#include "core/WeaponClass.h"
 
 #include <nlohmann/json.hpp>
 
@@ -294,6 +295,35 @@ POE_TEST("StatEngine: generation-one Spirit reservation, support additions and m
         POE_CHECK(restored->reservedSpirit == 200 && restored->effectiveActiveAuraMask == l1.activeAuraMask);
     }
 
+    // P4b-4 R5: 전령은 맞는 무기를 들었을 때만 예약·활성된다. 벗으면 예약이 풀리고, 요청은 남아 다시 들면 돌아온다.
+    {
+        Layer1Input l1;
+        l1.gemGeneration = 1;
+        l1.enforceGemReadiness = false;
+        l1.slots[0] = { .slotIndex = 0, .occupied = true,
+            .gem = { .instanceId = 1, .gemId = "gem.HeraldOfIce", .level = 1, .socketCount = 2 } };
+        l1.slots[0].gem.socketedGems.push_back({ .instanceId = 2, .gemId = "sup.DeadlyHerald", .level = 1, .socketCount = 0 });
+        l1.activeAuraMask = 1u;
+        StatEngine engine;
+        const auto rebuild = [&](std::unordered_set<std::string> types) {
+            l1.mainHandPoeTypes = std::move(types);
+            engine.SetLayer1(l1);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            return engine.GetSnapshot();
+        };
+        const auto armed = rebuild(PoeWeaponTypes(SkyrimWeaponKind::OneHandSword));
+        POE_CHECK(armed->reservedSpirit == 50 && armed->effectiveActiveAuraMask == 1u && armed->weaponBlockedAuraMask == 0);
+        for (const auto kind : { SkyrimWeaponKind::HandToHand, SkyrimWeaponKind::NotAWeapon }) {
+            const auto bare = rebuild(PoeWeaponTypes(kind));
+            POE_CHECK(bare->reservedSpirit == 0 && bare->requestedSpirit == 50 && bare->effectiveActiveAuraMask == 0);
+            POE_CHECK(bare->weaponBlockedAuraMask == 1u && !bare->slotStats[0].auraActive);
+            POE_CHECK(engine.PreviewSpiritToggle(0, 1u, pack, config).weaponBlocked);
+        }
+        const auto again = rebuild(PoeWeaponTypes(SkyrimWeaponKind::Bow));
+        POE_CHECK(again->reservedSpirit == 50 && again->slotStats[0].auraActive);
+        POE_CHECK(!engine.PreviewSpiritToggle(0, 1u, pack, config).weaponBlocked);
+    }
+
     // CoEA 두 칸도 CanHaveMultipleOngoingSkillInstances이므로 둘 다 예약된다.
     {
         Layer1Input l1;
@@ -364,12 +394,12 @@ POE_TEST("StatEngine: generation-one Spirit reservation, support additions and m
         POE_CHECK(snap->reservedSpirit == 125);
     }
 
-    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬의 예약이 계속 막힌다(P4b-3에서 CoC가 ready가 되어 전령으로 바꿈).
+    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬이 켜지지 않는다(P4b-4부터 예약 젬은 모두 ready라 견본은 Ice Shot).
     {
         Layer1Input l1;
         l1.gemGeneration = 1;
         l1.slots[0] = { .slotIndex = 0, .occupied = true,
-            .gem = { .instanceId = 1, .gemId = "gem.HeraldOfIce", .level = 1, .socketCount = 2 } };
+            .gem = { .instanceId = 1, .gemId = "gem.IceShot", .level = 1, .socketCount = 2 } };
         l1.activeAuraMask = 1u;
 
         StatEngine engine;

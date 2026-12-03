@@ -795,12 +795,49 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    std::size_t AilmentRuntime::ApplyIgniteAround(const RE::NiPoint3& origin, float radius, double poeIgniteDps, double durationSec,
+        RE::FormID excludeId)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !std::isfinite(poeIgniteDps) || poeIgniteDps <= 0.0 || durationSec <= 0.0 ||
+            MapDeviceRuntime::IsUninstallCleanupActive()) {
+            return 0;
+        }
+        std::size_t applied = 0;
+        for (const auto& other : SkillExecution::CollectHostileTargets(player, origin, radius)) {
+            if (!other || other->GetFormID() == excludeId || other->IsDead()) {
+                continue;
+            }
+            const bool moving = IsMoving(other.get());
+            {
+                std::scoped_lock lk(g_mutex);
+                g_ailments.ProliferateIgniteAndShock(other->GetFormID(), poeIgniteDps, durationSec, 0.0, 0.0, false,
+                    g_ailmentTimeSec, moving, false);
+            }
+            MetaRuntime::ReportAilments(other.get(), true, poeIgniteDps * durationSec, false, false);  // 결정 397: 메타 에너지도 낸다
+            ++applied;
+        }
+        return applied;
+    }
+
     void AilmentRuntime::OnActorReset(RE::FormID actorId)
     {
         RevertTrackedSpeedByFormId(actorId);
         std::scoped_lock lk(g_mutex);
         g_ailments.RemoveActor(actorId);
         g_deadGraceElapsed.erase(actorId);
+    }
+
+    void AilmentRuntime::ForceFreezeForTest(RE::FormID targetId, double durationSec)
+    {
+        std::scoped_lock lk(g_mutex);
+        g_ailments.ForceFreezeForTest(targetId, g_ailmentTimeSec, durationSec);
+    }
+
+    void AilmentRuntime::ForceShockForTest(RE::FormID targetId, double durationSec)
+    {
+        std::scoped_lock lk(g_mutex);
+        g_ailments.ProliferateIgniteAndShock(targetId, 0.0, 0.0, 0.2, durationSec, false, g_ailmentTimeSec, false, false);
     }
 
     void AilmentRuntime::SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept

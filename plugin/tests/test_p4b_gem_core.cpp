@@ -911,10 +911,10 @@ POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up acro
     POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, iceShotTier }) == iceShotBefore);
     POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
 
-    // readyOnly=true 목록: 등급 5 이하의 ready 스킬 젬(Spark 1, Fireball·Frost Darts 3, Frost Bolt·Arc 5, Ice Nova 1).
+    // readyOnly=true 목록: 등급 5 이하의 ready 스킬 젬(Spark 1, Fireball·Frost Darts 3, Frost Bolt·Arc 5, Ice Nova·Cyclone 1).
     // Ball Lightning(등급 11)과 미준비 젬은 빠진다.
     POE_CHECK(UncutGems::ListEngravableGems({ UncutGemKind::Skill, 5 }, pack, true) ==
-              (std::vector<std::string>{ "gem.Arc", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.Spark" }));
+              (std::vector<std::string>{ "gem.Arc", "gem.Cyclone", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.Spark" }));
 
     // 레벨 1 스킬 새기기 -> 데이터 없는 실물
     const auto engLv1 = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 1 }, "gem.Spark", pack, inv);

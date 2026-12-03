@@ -5,6 +5,7 @@
 #include "core/DamageConversion.h"
 #include "core/EnergyShield.h"
 #include "core/RulesPack.h"
+#include "core/WeaponClass.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1770,7 +1771,8 @@ namespace SkyrimPoE::Core
 
         layer.activeAuraMask = proposedMask;
         const auto preview = ComputeSnapshot(layer, Layer2Input{}, pack, config, 0);
-        return { true, preview.slotStats[slotIndex].requirementMet, preview.requestedSpirit,
+        return { true, preview.slotStats[slotIndex].requirementMet,
+            (preview.weaponBlockedAuraMask & static_cast<std::uint16_t>(1u << slotIndex)) != 0, preview.requestedSpirit,
             preview.maxSpirit, preview.reservedSpirit };
     }
 
@@ -2024,6 +2026,7 @@ namespace SkyrimPoE::Core
         };
         std::unordered_map<std::string, ActiveAuraPick> bestByGemId;
         std::vector<ActiveAuraPick> activeAuras;
+        std::uint64_t weaponBlockedSpirit = 0;
         for (std::size_t i = 0; i < kSkillSlotCount; ++i) {
             if ((l1.activeAuraMask & static_cast<std::uint16_t>(1u << i)) == 0) continue;
             const auto& slot = l1.slots[i];
@@ -2037,6 +2040,12 @@ namespace SkyrimPoE::Core
             const std::uint32_t cost = ComputeGemSpiritCost(
                 slot.gem, *def, *lv, pack, p, snap,
                 config.enforceGemRequirements, l1.gemGeneration, l1.enforceGemReadiness);
+            if (l1.gemGeneration != 0 && l1.mainHandPoeTypes && !MeetsWeaponRequirement(def->weaponTypes, *l1.mainHandPoeTypes)) {
+                // 예약은 풀리지만 요청에는 남긴다. 그래야 벗은 동안 다른 젬을 켜서 다시 들 때 밀려나지 않는다.
+                snap.weaponBlockedAuraMask |= static_cast<std::uint16_t>(1u << i);
+                weaponBlockedSpirit += cost;
+                continue;
+            }
             const bool allowMultiple = l1.gemGeneration != 0 &&
                 def->skillTypes.contains("CanHaveMultipleOngoingSkillInstances");
             if (allowMultiple) {
@@ -2060,7 +2069,7 @@ namespace SkyrimPoE::Core
         for (const auto& pick : activeAuras) {
             totalReserved += pick.spiritCost;
         }
-        snap.requestedSpirit = totalReserved;
+        snap.requestedSpirit = totalReserved + weaponBlockedSpirit;
         while (totalReserved > snap.maxSpirit && !activeAuras.empty()) {
             totalReserved -= activeAuras.back().spiritCost;
             activeAuras.pop_back();

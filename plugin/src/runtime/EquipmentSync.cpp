@@ -125,6 +125,28 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    Core::WeaponClassification EquipmentSync::ClassifyWeapon(const RE::TESObjectWEAP* weapon)
+    {
+        constexpr RE::FormID kWarhammerKeywordId = 0x0006D930;  // WeapTypeWarhammer
+        if (!weapon) {
+            return {};
+        }
+        static const auto* const warhammer = RE::TESForm::LookupByID<RE::BGSKeyword>(kWarhammerKeywordId);
+        return { Core::ToSkyrimWeaponKind(static_cast<int>(weapon->GetWeaponType())), warhammer && weapon->HasKeyword(warhammer) };
+    }
+
+    Core::WeaponClassification EquipmentSync::ClassifyHeldWeapon(
+        RE::PlayerCharacter* player, bool leftHand, RE::FormID* weaponFormId)
+    {
+        auto* form = player ? player->GetEquippedObject(leftHand) : nullptr;
+        auto* weapon = form ? form->As<RE::TESObjectWEAP>() : nullptr;
+        if (weaponFormId) {
+            *weaponFormId = weapon ? weapon->GetFormID() : 0;
+        }
+        return weapon ? ClassifyWeapon(weapon)
+                      : Core::WeaponClassification{ form ? Core::SkyrimWeaponKind::NotAWeapon : Core::SkyrimWeaponKind::HandToHand, false };
+    }
+
     bool EquipmentSync::IsTwoHandedWeapon(const RE::TESObjectWEAP* weapon) noexcept
     {
         if (!weapon) {
@@ -278,6 +300,9 @@ namespace SkyrimPoE::Runtime
         const bool gen1 = g_gen1Items != nullptr;
         const bool equipmentStats = Core::ActiveContentFeatures().equipmentStats;
         EquippedStatsSnapshot nextEquipment;
+        if (gen1) {
+            nextEquipment.mainHand = ClassifyHeldWeapon(player, false);
+        }
         auto& nextGear = nextEquipment.slots;
         std::array<EquippedSlotMeta, Core::kEquipSlotCount> nextMeta{};
         bool mainHandBlocksOffHand = false;

@@ -245,7 +245,7 @@ namespace SkyrimPoE::Runtime
                     std::vector<double> chargeTimes;
                     if (s.values) {
                         for (std::size_t c = 0; c < slot.gem.socketedGems.size(); ++c) {
-                            if (!Core::IsNativeBindingId(slot.gem.socketedGems[c].gemId)) {
+                            if (!Core::IsNativeSpellId(slot.gem.socketedGems[c].gemId)) {
                                 continue;  // 보조(또는 예전 세이브의 수제 주문, 결정 299로 발동하지 않음)
                             }
                             auto plan = PlanChild(player, slot, c, *s.values, snap.get(), gemGen);

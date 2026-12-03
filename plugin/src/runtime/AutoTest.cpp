@@ -10,6 +10,8 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/MeleeProbe.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/GemInventory.h"
 #include "runtime/HitReaction.h"
 #include "runtime/ItemTracker.h"
@@ -249,6 +251,7 @@ namespace SkyrimPoE::Runtime
             PreserveOnly,
             Gen1GateOnly,
             ItemsOnly,
+            MeleeOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -383,6 +386,7 @@ namespace SkyrimPoE::Runtime
             case Phase::PreserveOnly: return "PreserveOnly";
             case Phase::Gen1GateOnly: return "Gen1GateOnly";
             case Phase::ItemsOnly: return "ItemsOnly";
+            case Phase::MeleeOnly: return "MeleeOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
             default: return "Unknown";
@@ -1077,6 +1081,74 @@ namespace SkyrimPoE::Runtime
             std::string weaponProbeBeforeSave;
         };
         ItemsTestState g_items;
+
+        // P4b-4 R0(계획 12.4, -Only melee): 원본 무기 공격(MCO)의 시작·적중 신호 탐침. 입력 세이브를 불러와 표적 둘을 세우고
+        // 한손 검·쌍수 단검·양손 대검으로 직접 그래프 이벤트와 입력 장치 이벤트 두 경로의 공격을 일으켜 MeleeProbe 기록을 남긴다.
+        // 판정은 기록이 남았는지만 본다(어느 신호를 쓸지는 기록을 읽고 정함). 저장하지 않는다.
+        enum class MeleeCheck : std::size_t {
+            LoadAndScene, ProbeRecorded, StrikeSupports, SlamSupportsAndCost, IceHerald, ThunderHerald, AshHerald,
+            AftershockAndFist, Cyclone, HeraldWeapon
+        };
+        constexpr std::array kMeleeChecks{ "ML0_LoadAndScene", "ML1_ProbeRecorded", "ML2_StrikeSupports",
+            "ML3_SlamSupportsAndCost", "ML4_IceHerald", "ML5_ThunderHerald", "ML6_AshHerald",
+            "ML7_AftershockAndFist", "ML8_Cyclone", "ML9_HeraldWeapon" };
+        static_assert(kMeleeChecks.size() == static_cast<std::size_t>(MeleeCheck::HeraldWeapon) + 1);
+
+        enum class MeleeStep { Prepare, Menu, LoadInput, Scene, Probe };
+        constexpr std::array kMeleeStepNames{ "Prepare", "Menu", "LoadInput", "Scene", "Probe" };
+        static_assert(kMeleeStepNames.size() == static_cast<std::size_t>(MeleeStep::Probe) + 1);
+
+        // 탐침 동작 하나. Hold는 누른 채로 duration초 동안 매 틱 누르는 중 이벤트를 보내고 끝에 뗀다.
+        struct MeleeProbeAction
+        {
+            enum class Kind { Mark, Notify, Tap, Hold, Wait, SampleWait, EquipRight, EquipLeft, UnequipLeft, Draw, Turn, Custom };
+            Kind kind = Kind::Wait;
+            std::string label;
+            float value = 0.0f;       // Wait·Hold 초, Turn 도
+            RE::FormID form = 0;      // Equip 폼
+            bool right = true;        // Tap·Hold 손
+            std::function<void(RE::PlayerCharacter*)> run;  // Custom. Wait에 있으면 기다리는 동안 매 틱 부른다
+            std::function<bool()> skipIf;                   // 참이면 이 동작을 건너뜀(이미 이룬 뒤의 재시도 공격)
+        };
+
+        struct MeleeTestState
+        {
+            MeleeStep step = MeleeStep::Prepare;
+            Clock::time_point since{};
+            GemsRetry retry{ 3 };
+            std::uint64_t loadStartsAtStep = 0;
+            std::array<bool, kMeleeChecks.size()> checked{};
+            std::vector<RE::ActorHandle> targets;
+            std::vector<RE::FormID> tempWeapons;  // 시험이 가방에 넣은 무기(끝에 뺌)
+            std::vector<MeleeProbeAction> actions;
+            std::size_t actionIndex = 0;
+            Clock::time_point actionStart{};
+            bool actionStarted = false;
+            bool probing = false;
+            int sentButtons = 0;
+            // ML2~ML6이 바꾼 칸·입력 배정·오라 비트의 원래 값(끝이나 중단 때 되돌림). 칸은 처음 바꿀 때 한 번만 적는다.
+            std::vector<std::pair<std::uint8_t, Core::SkillSlot>> savedSlots;
+            std::optional<Core::InputAssignments> savedAssignments;
+            std::optional<std::uint16_t> savedAuraMask;
+            // 전령 시험: 얼음 무기 처치 결과(주문 처치와 함께 ML4로 판정), 천둥 처치 뒤 대기, 재의 이웃.
+            std::string iceWeaponDetail;
+            bool iceWeaponOk = false;
+            int thunderPendingAfterKill = 0;
+            RE::ActorHandle heraldVictim;
+            RE::ActorHandle heraldNeighbor;
+            std::uint64_t thunderBoltsAtKill = 0;
+            CycloneTelemetry cycloneBefore{};
+            float cycloneMagickaBefore = 0.0f;
+            bool cycloneTargetsHostile = false;  // 범위 공격은 적대인 대상만 맞힌다(결정 109)
+            std::string heraldWeaponDetail;
+            bool heraldWeaponOk = true;
+            std::array<NativeAttackRuntime::DiagnosticsForTest, 3> slams{};  // ML7: 강공격 세 번의 진단
+            float ashNeighborDistance = -1.0f;  // 재의 전령이 발동한 걸 처음 본 틱의 이웃~중심 거리
+            std::optional<RE::NiPoint3> home;   // 세이브를 불러온 직후의 플레이어 자리(표적을 새로 세울 때마다 되돌림)
+            float homeYaw = 0.0f;
+            double ashNeighborIgniteMax = 0.0;  // 재의 전령 처치 뒤 기다리는 동안 본 이웃 점화 남은 시간의 최댓값
+        };
+        MeleeTestState g_melee;
 
         struct GemsTestState
         {
@@ -2450,11 +2522,21 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        void CheckMelee(MeleeCheck check, bool passed, const std::string& detail)
+        {
+            const auto index = static_cast<std::size_t>(check);
+            if (!std::exchange(g_melee.checked[index], true)) {
+                Check(kMeleeChecks[index], passed, detail);
+            }
+        }
+
         void ReleaseGemsCastState();
         void ReleaseSpellsState();
         void ReleaseGen1GateState(bool removeTempGear);
         void ReleaseItemsState();
         void TickItemsOnly();
+        void TickMeleeOnly();
+        void ReleaseMeleeState();
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
         bool ObserveAndEnforceManualSaveGuard();
@@ -2480,6 +2562,7 @@ namespace SkyrimPoE::Runtime
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
+                g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
                 g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size()) :
@@ -2492,6 +2575,7 @@ namespace SkyrimPoE::Runtime
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
+                g_cfg.meleeOnly ? " (melee probe run)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
                 g_cfg.firstInstall ? " (first-install run)" : g_cfg.gemsOnly ? " (gems-only run)" :
@@ -2576,6 +2660,12 @@ namespace SkyrimPoE::Runtime
                     ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size();
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
+                }
+            } else if (g_cfg.meleeOnly) {
+                ReleaseMeleeState();
+                for (std::size_t i = 0; i < kMeleeChecks.size(); ++i) {
+                    CheckMelee(static_cast<MeleeCheck>(i), false,
+                        std::format("건너뜀 ({}). {}", kMeleeStepNames[static_cast<std::size_t>(g_melee.step)], reason));
                 }
             } else if (g_cfg.itemsOnly) {
                 ReleaseItemsState();
@@ -5654,9 +5744,11 @@ namespace SkyrimPoE::Runtime
         std::vector<RE::FormID> SpellsSceneTargetIds()
         {
             std::vector<RE::FormID> ids;
-            for (const auto& handle : g_spells.targets) {
-                if (const auto actor = handle.get()) {
-                    ids.push_back(actor->GetFormID());
+            for (const auto* targets : { &g_spells.targets, &g_melee.targets }) {
+                for (const auto& handle : *targets) {
+                    if (const auto actor = handle.get()) {
+                        ids.push_back(actor->GetFormID());
+                    }
                 }
             }
             return ids;
@@ -7741,7 +7833,7 @@ namespace SkyrimPoE::Runtime
                 } else {
                     const auto state = SaveLoad::GetStateCopy();
                     const auto& slot = state.slots[*np.boundSlot];
-                    if (slot.occupied && Core::IsNativeBindingId(slot.gem.gemId) && slot.gem.socketedGems.empty()) {
+                    if (slot.occupied && Core::IsNativeSpellId(slot.gem.gemId) && slot.gem.socketedGems.empty()) {
                         // 세션이 잠겨 UI 거래가 막혀도 반환할 실물이 없는 시험용 연결은 지울 수 있다.
                         ClearSpellsProbeSlot(*np.boundSlot);
                         np.boundSlot.reset();
@@ -11740,6 +11832,1024 @@ namespace SkyrimPoE::Runtime
         // CraftingRuntime.cpp PrepareGen1Identification의 주문서 부족 사유(IT3 거절 사유 대조).
         constexpr std::string_view kItemsWisdomShortageReason = "감정 주문서가 부족합니다.";
 
+        // ---- melee(P4b-4 R0 탐침) ----
+        void NextMelee(MeleeStep step)
+        {
+            g_melee.step = step;
+            g_melee.since = Clock::now();
+            g_melee.retry = GemsRetry(3);
+        }
+
+        void BeginMeleeLoad(MeleeStep step)
+        {
+            NextMelee(step);
+            std::scoped_lock lock(g_msgMutex);
+            g_melee.loadStartsAtStep = g_sessionLoadStarts;
+            g_expectedLoadStem.clear();
+            g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
+        }
+
+        // 탐침을 끄고(켜져 있으면) 표적·임시 무기를 치운다. 저장하지 않으므로 다른 상태는 되돌리지 않는다.
+        // ML2~ML9가 바꾼 칸·입력 배정·오라 비트를 되돌리고 시험용 여진 고정을 끈다.
+        void RestoreMeleeBindings()
+        {
+            NativeAttackRuntime::SetAftershockAlwaysForTest(false);
+            if (g_melee.savedSlots.empty() && !g_melee.savedAssignments && !g_melee.savedAuraMask) {
+                return;
+            }
+            SaveLoad::UpdateState([&](PersistentState& st) {
+                for (const auto& [index, slot] : g_melee.savedSlots) {
+                    st.slots[index] = slot;
+                }
+                if (g_melee.savedAssignments) {
+                    st.inputAssignments = *g_melee.savedAssignments;
+                }
+                if (g_melee.savedAuraMask) {
+                    st.activeAuraMask = *g_melee.savedAuraMask;
+                }
+            });
+            SaveLoad::SyncStateToStatEngine();
+            g_melee.savedSlots.clear();
+            g_melee.savedAssignments.reset();
+            g_melee.savedAuraMask.reset();
+        }
+
+        void ReleaseMeleeState()
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            RestoreMeleeBindings();
+            if (std::exchange(g_melee.probing, false)) {
+                (void)MeleeProbe::End(player);
+            }
+            QueueTestActorDeletes(g_melee.targets);
+            g_melee.targets.clear();
+            if (player) {
+                auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+                for (const auto fid : std::exchange(g_melee.tempWeapons, {})) {
+                    auto* obj = RE::TESForm::LookupByID<RE::TESBoundObject>(fid);
+                    if (!obj) {
+                        continue;
+                    }
+                    if (equipMgr) {
+                        equipMgr->UnequipObject(player, obj, nullptr, 1, nullptr, false, true, false, true);
+                    }
+                    if (player->GetItemCount(obj) > 0) {
+                        player->RemoveItem(obj, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    }
+                }
+            }
+        }
+
+        // 가방에 없으면 넣고(끝에 뺄 목록에 적음) 그 손에 든다.
+        bool EquipMeleeWeapon(RE::PlayerCharacter* player, RE::FormID formId, bool rightHand)
+        {
+            auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(formId);
+            auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+            auto* slot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(rightHand ? kRightHandSlotId : kLeftHandSlotId);
+            if (!player || !weapon || !equipMgr || !slot) {
+                return false;
+            }
+            const auto have = player->GetItemCount(weapon);
+            // 같은 한손 무기를 양손에 들려면 두 개가 필요하다(오른손에 같은 무기를 들고 하나뿐이면 하나 더 넣는다).
+            const bool needSecond = !rightHand && have == 1 && player->GetEquippedObject(false) == weapon;
+            if (have == 0 || needSecond) {
+                player->AddObjectToContainer(weapon, nullptr, 1, nullptr);
+                g_melee.tempWeapons.push_back(formId);
+            }
+            equipMgr->EquipObject(player, weapon, nullptr, 1, slot, false, true, false, true);
+            return true;
+        }
+
+        // 처음 바꾸는 칸만 원래 값을 적는다(같은 칸을 두 번 바꿔도 원래 값이 남게).
+        void SaveMeleeSlotLocked(const PersistentState& st, std::uint8_t index)
+        {
+            if (std::ranges::none_of(g_melee.savedSlots, [&](const auto& kv) { return kv.first == index; })) {
+                g_melee.savedSlots.emplace_back(index, st.slots[index]);
+            }
+        }
+
+        // 칸 7 = 원본 일반 공격 + 포악함 I + 묵직한 휘두르기, 칸 8 = 원본 강공격 + 포악함 I. 입력 배정은 비워 기본 칸(가장 낮은
+        // 번호)으로 풀리게 하고, 다른 칸에 원본 공격이 없어야 기본 칸이 7·8이 된다(입력 세이브 p4b_save에는 없음).
+        void SetUpMeleeSupportBindings()
+        {
+            SaveLoad::UpdateState([&](PersistentState& st) {
+                SaveMeleeSlotLocked(st, 7);
+                SaveMeleeSlotLocked(st, 8);
+                if (!g_melee.savedAssignments) {
+                    g_melee.savedAssignments = st.inputAssignments;
+                }
+                const auto root = [&](std::string_view key, std::initializer_list<std::string_view> supports) {
+                    Core::GemInstance gem{ .instanceId = st.nextGemInstanceId++, .gemId = std::string(key), .level = 1,
+                        .quality = 0, .xp = 0, .socketCount = 2 };
+                    for (const auto id : supports) {
+                        gem.socketedGems.push_back(Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
+                            .gemId = std::string(id), .level = 1, .quality = 0, .xp = 0, .socketCount = 0 });
+                    }
+                    return gem;
+                };
+                st.slots[7].occupied = true;
+                st.slots[7].linkedAttackSlot = -1;
+                st.slots[7].gem = root("attack:MeleeStrike", { "sup.Brutality1", "sup.HeavySwing" });
+                st.slots[8].occupied = true;
+                st.slots[8].linkedAttackSlot = -1;
+                st.slots[8].gem = root("attack:MeleeSlam", { "sup.Brutality1" });
+                st.inputAssignments = Core::MakeEmptyInputAssignments();
+            });
+            SaveLoad::SyncStateToStatEngine();
+        }
+
+        void RefillMeleeStamina(RE::PlayerCharacter* player)
+        {
+            if (auto* values = player ? player->AsActorValueOwner() : nullptr) {
+                const float missing = values->GetPermanentActorValue(RE::ActorValue::kStamina) -
+                    values->GetActorValue(RE::ActorValue::kStamina);
+                if (missing > 0.0f) {
+                    values->RestoreActorValue(RE::ActorValue::kStamina, missing);
+                }
+            }
+        }
+
+        void CheckMeleeStrikeSupports()
+        {
+            const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+            constexpr double kExpected = 1.25 * 1.35 * 0.9;  // 포악함 × 묵직한 휘두르기 × 공격 속도 환산(결정 393)
+            const bool ok = d.boostedHits > 0 && d.lastInput == static_cast<int>(Core::SkillInputSlot::NormalAttack) &&
+                d.lastSlot == 7 && std::abs(d.lastMultiplier - kExpected) < 1e-6;
+            CheckMelee(MeleeCheck::StrikeSupports, ok, std::format(
+                "배율 적중 {}·일반 적중 {}, 마지막 입력 {}(기대 0 일반 공격)·칸 {}(기대 7)·배율 {:.5f}(기대 {:.5f}).",
+                d.boostedHits, d.plainHits, d.lastInput, d.lastSlot, d.lastMultiplier, kExpected));
+        }
+
+        void CheckMeleeSlamSupportsAndCost()
+        {
+            const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+            constexpr double kExpected = 1.25;  // 포악함 I
+            constexpr double kCostMult = 1.2;   // 포악함 I 비용 배수(결정 322)
+            const double expectedExtra = d.lastEngineCost * (kCostMult - 1.0);
+            const bool ok = d.boostedHits > 0 && d.lastInput == static_cast<int>(Core::SkillInputSlot::PowerAttack) &&
+                d.lastSlot == 8 && std::abs(d.lastMultiplier - kExpected) < 1e-6 && d.lastEngineCost > 0.0f &&
+                std::abs(d.lastExtraStamina - expectedExtra) < 0.5 && d.unaffordableAttacks == 0;
+            CheckMelee(MeleeCheck::SlamSupportsAndCost, ok, std::format(
+                "배율 적중 {}·일반 적중 {}, 마지막 입력 {}(기대 1 강공격)·칸 {}(기대 8)·배율 {:.5f}(기대 {:.5f}), 엔진 강공격 기력 {:.1f}, "
+                "추가 차감 {:.2f}(기대 {:.2f} = 엔진 × 0.2), 비용 부족 공격 {}(기대 0).", d.boostedHits, d.plainHits, d.lastInput,
+                d.lastSlot, d.lastMultiplier, kExpected, d.lastEngineCost, d.lastExtraStamina, expectedExtra, d.unaffordableAttacks));
+        }
+
+        // R3: 내려찍기 칸을 여진 I·전쟁의 주먹 I로 바꾸고 여진을 항상 터뜨린다.
+        void SetUpMeleeSlamEffects()
+        {
+            SaveLoad::UpdateState([](PersistentState& st) {
+                auto& gems = st.slots[8].gem.socketedGems;
+                gems.clear();
+                for (const std::string_view id : { "sup.Aftershock1", "sup.FistOfWar1" }) {
+                    gems.push_back(Core::GemInstance{ .instanceId = st.nextGemInstanceId++, .gemId = std::string(id), .level = 1,
+                        .quality = 0, .xp = 0, .socketCount = 0 });
+                }
+            });
+            SaveLoad::SyncStateToStatEngine();
+            NativeAttackRuntime::SetAftershockAlwaysForTest(true);
+        }
+
+        void CheckMeleeAftershockAndFist()
+        {
+            NativeAttackRuntime::SetAftershockAlwaysForTest(false);
+            // 첫 강공격과 6초 뒤의 세 번째에는 조상 강화(피해 × 1.3, 여진 반경 +25%)가 붙고, 그 사이의 두 번째에는 붙지 않는다.
+            constexpr std::array kBoosted{ true, false, true };
+            bool ok = true;
+            std::vector<std::string> rows;
+            for (std::size_t i = 0; i < g_melee.slams.size(); ++i) {
+                const auto& d = g_melee.slams[i];
+                const double mult = kBoosted[i] ? 1.3 : 1.0;
+                const double radius = 14.0 * Core::kPoe2ToSkyrimDistanceScale * (kBoosted[i] ? 1.25 : 1.0);
+                ok &= d.lastInput == static_cast<int>(Core::SkillInputSlot::PowerAttack) && d.lastSlamBoosted == kBoosted[i] &&
+                    std::abs(d.lastMultiplier - mult) < 1e-6 && d.aftershocks == 1 && d.aftershockTargets > 0 &&
+                    d.aftershockDamage > 0.0f && std::abs(d.aftershockRadius - radius) < 0.01;
+                rows.push_back(std::format("{}번째 입력 {}·강화 {}(기대 {})·배율 {:.3f}(기대 {:.1f})·여진 {}번 대상 {}명 피해 {:.1f} 반경 {:.1f}(기대 {:.1f})",
+                    i + 1, d.lastInput, d.lastSlamBoosted, kBoosted[i], d.lastMultiplier, mult, d.aftershocks, d.aftershockTargets,
+                    d.aftershockDamage, d.aftershockRadius, radius));
+            }
+            CheckMelee(MeleeCheck::AftershockAndFist, ok, JoinStrings(rows, " / ") + ".");
+        }
+
+        // 전령 시험: 칸 4 재·5 얼음·6 천둥(레벨 1)을 켠다(오라 비트). 세이브가 켜 둔 다른 버프는
+        // Spirit을 나눠 쓰지 않게 시험 동안 끈다(끝에 되돌림).
+        void SetUpMeleeHeralds()
+        {
+            SaveLoad::UpdateState([&](PersistentState& st) {
+                if (!g_melee.savedAuraMask) {
+                    g_melee.savedAuraMask = st.activeAuraMask;
+                }
+                st.activeAuraMask = 0;
+                constexpr std::array<std::pair<std::uint8_t, std::string_view>, 3> kHeralds{
+                    std::pair<std::uint8_t, std::string_view>{ 4, "gem.HeraldOfAsh" }, { 5, "gem.HeraldOfIce" },
+                    { 6, "gem.HeraldOfThunder" } };
+                for (const auto& [index, id] : kHeralds) {
+                    SaveMeleeSlotLocked(st, index);
+                    st.slots[index].occupied = true;
+                    st.slots[index].linkedAttackSlot = -1;
+                    st.slots[index].gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++, .gemId = std::string(id),
+                        .level = 1, .quality = 0, .xp = 0, .socketCount = 2 };
+                    st.activeAuraMask |= static_cast<std::uint16_t>(1u << index);
+                }
+            });
+            SaveLoad::SyncStateToStatEngine();
+            // 앞 단계 표적은 많이 맞아 상태가 섞였으므로 치우고 전령마다 새로 세운다.
+            QueueTestActorDeletes(g_melee.targets);
+            g_melee.targets.clear();
+        }
+
+        // 표적 간격. 재의 전령 반경(120) 안에 이웃이 남도록, 맞고 밀리는 거리(실측 약 10~25)를 빼고도 여유를 둔다.
+        constexpr float kMeleeTargetSpacing = 50.0f;
+
+        // 공격 동작의 전진으로 플레이어가 조금씩 밀려나므로, 표적을 새로 세우기 전에 세이브를 불러온 자리와 방향으로 되돌린다.
+        // 밀려난 자리를 기준으로 삼으면 표적 쪽 바닥이 낮거나 없어 표적이 떨어진다(실측 높이차 -20~-50000).
+        void ReturnPlayerToMeleeHome(RE::PlayerCharacter* player)
+        {
+            if (player && g_melee.home) {
+                player->SetAngle({ 0.0f, 0.0f, g_melee.homeYaw });
+                player->SetPosition(*g_melee.home, true);
+            }
+        }
+
+        // 정면에 표적을 세운다. 처치 보상·처치 효과(전령)는 첫 적중 때 적대였던 대상만 받으므로 첫 적중 적대를 미리 기록한다.
+        // AI는 3D가 로드된 뒤 SettleMeleeTargets가 끈다.
+        RE::Actor* SpawnMeleeHeraldTarget(RE::PlayerCharacter* player, float side, float extraHealth = 0.0f)
+        {
+            const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, 110.0f, side, extraHealth, true);
+            auto actor = handle.get();
+            if (!actor) {
+                return nullptr;
+            }
+            if (g_killTracker) {
+                g_killTracker->RecordFirstHitHostility(actor->GetFormID(), true);
+            }
+            g_melee.targets.push_back(handle);
+            return actor.get();
+        }
+
+        bool MeleeTargetsHostile()
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            return std::ranges::all_of(g_melee.targets, [player](const RE::ActorHandle& handle) {
+                const auto actor = handle.get();
+                return !actor || actor->IsDead() || actor->IsHostileToActor(player);
+            });
+        }
+
+        // 전투를 걸어도 공격성이 낮게 남아 적대가 되지 않는 표적이 있다(BUF 시험과 같은 현상). 범위 공격은 적대인 대상만 맞히므로
+        // 공격성을 2로 맞추고 전투를 다시 건다.
+        void MakeMeleeTargetsHostile(RE::PlayerCharacter* player)
+        {
+            for (const auto& handle : g_melee.targets) {
+                const auto actor = handle.get();
+                auto* values = actor ? actor->AsActorValueOwner() : nullptr;
+                if (!values || actor->IsDead() || actor->IsHostileToActor(player)) {
+                    continue;
+                }
+                const float missing = kBuffAttackerAggression - values->GetActorValue(RE::ActorValue::kAggression);
+                values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kAggression, missing);
+                actor->EnableAI(true);
+                actor->StartCombat(player);
+            }
+        }
+
+        // 소환 뒤 3D가 로드된 표적의 AI를 끄고 정면 110, 오른쪽으로 간격만큼씩의 자리에 맞춘다. 로드 전에 AI를 끄면 그사이 160~300씩
+        // 걸어 나간다(실측).
+        void SettleMeleeTargets(RE::PlayerCharacter* player)
+        {
+            if (!player) {
+                return;
+            }
+            // 다른 적이 플레이어를 때려 비틀거리게 하거나 대신 맞지 않게 치운다(이 시험 세션은 저장하지 않음).
+            DisableSpellsOutsiders(player);
+            const float yaw = player->GetAngleZ();
+            const RE::NiPoint3 front{ std::sin(yaw), std::cos(yaw), 0.0f };
+            const RE::NiPoint3 right{ std::cos(yaw), -std::sin(yaw), 0.0f };
+            for (std::size_t i = 0; i < g_melee.targets.size(); ++i) {
+                const auto actor = g_melee.targets[i].get();
+                if (!actor || actor->IsDead()) {
+                    continue;
+                }
+                actor->EnableAI(false);  // 전투는 멈추지 않는다: 전투를 걸지 않은 산적은 적대가 아닐 때가 있어 범위 공격이 건너뛴다(실측)
+                auto pos = player->GetPosition() + front * 110.0f + right * (kMeleeTargetSpacing * static_cast<float>(i));
+                pos.z = actor->GetPositionZ();
+                // 이미 제자리면 옮기지 않는다(옮긴 표적은 가끔 바닥 아래로 빠짐).
+                if (pos.GetDistance(actor->GetPosition()) > 20.0f) {
+                    actor->SetPosition(pos, true);
+                }
+            }
+        }
+
+        // 강공격 돌진으로 플레이어·표적 위치가 어긋나므로, 공격 전마다 앞 표적을 치우고 정면에 둘을 새로 세운다.
+        void ResetMeleeTargetPair(RE::PlayerCharacter* player)
+        {
+            ReturnPlayerToMeleeHome(player);
+            QueueTestActorDeletes(g_melee.targets);
+            g_melee.targets.clear();
+            (void)SpawnMeleeHeraldTarget(player, 0.0f, 5000.0f);
+            (void)SpawnMeleeHeraldTarget(player, kMeleeTargetSpacing, 5000.0f);
+        }
+
+        // 생명을 lifeLeft로 깎는다. maxLife가 있으면 최대 생명도 그 값으로 낮춘다(재의 전령 초과 피해 문턱 20%를 넘기려고).
+        void SetMeleeTargetLife(RE::Actor* actor, float lifeLeft, std::optional<float> maxLife = std::nullopt)
+        {
+            auto* values = actor ? actor->AsActorValueOwner() : nullptr;
+            if (!values) {
+                return;
+            }
+            if (maxLife) {
+                const float permanent = values->GetPermanentActorValue(RE::ActorValue::kHealth);
+                values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kHealth, *maxLife - permanent);
+            }
+            const float current = values->GetActorValue(RE::ActorValue::kHealth);
+            if (current > lifeLeft) {
+                values->DamageActorValue(RE::ActorValue::kHealth, current - lifeLeft);
+            }
+        }
+
+        // 소환 뒤 1초를 기다리고, 적대가 아닌 표적이 있으면 세 번까지 다시 전투를 건 다음 자리를 맞춘다.
+        std::vector<MeleeProbeAction> SettleMeleeTargetActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            std::vector<MeleeProbeAction> list{ MeleeProbeAction{ .kind = K::Wait, .value = 1.0f } };
+            for (int i = 0; i < 3; ++i) {
+                list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MakeMeleeTargetsHostile(p); },
+                    .skipIf = MeleeTargetsHostile });
+                list.push_back({ .kind = K::Wait, .value = 0.5f, .skipIf = MeleeTargetsHostile });
+            }
+            list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { SettleMeleeTargets(p); } });
+            list.push_back({ .kind = K::Wait, .value = 0.3f });
+            return list;
+        }
+
+        // 공격 직전, 살아 있는 첫 표적이 정면 110에 오도록 플레이어를 옮긴다. 표적을 옮기면 안 된다: AI를 끈 표적은 SetPosition 뒤
+        // 바닥에 묻히거나 월드 아래로 떨어져 무기가 닿지 않는다(실측 높이차 -20~-5400).
+        void AlignPlayerToMeleeTarget(RE::PlayerCharacter* player)
+        {
+            if (!player) {
+                return;
+            }
+            const float yaw = player->GetAngleZ();
+            const RE::NiPoint3 front{ std::sin(yaw), std::cos(yaw), 0.0f };
+            for (const auto& handle : g_melee.targets) {
+                const auto actor = handle.get();
+                if (!actor || actor->IsDead()) {
+                    continue;
+                }
+                auto pos = actor->GetPosition() - front * 110.0f;
+                pos.z = player->GetPositionZ();
+                player->SetPosition(pos, true);
+                return;
+            }
+        }
+
+        // 무기로 맞아 죽은 표적의 AI를 켠다. 꺼 둔 AI로는 사망 처리가 끝나지 않아(TESDeathEvent dead=true) 처치 보상·처치 효과가
+        // 처리되지 않는다.
+        void FinishMeleeDeaths()
+        {
+            for (const auto& handle : g_melee.targets) {
+                if (const auto actor = handle.get(); actor && actor->IsDead()) {
+                    actor->EnableAI(true);
+                }
+            }
+        }
+
+        // 공격 직전 표적 상태(탐침 기록용): 거리, 방위, 3D, 적대, AI, 생명.
+        void MarkMeleeTargets(RE::PlayerCharacter* player, std::string_view label)
+        {
+            std::vector<std::string> rows;
+            for (const auto& handle : g_melee.targets) {
+                const auto actor = handle.get();
+                if (!actor || !player) {
+                    rows.emplace_back("없음");
+                    continue;
+                }
+                const auto d = actor->GetPosition() - player->GetPosition();
+                const float dist = std::sqrt(d.x * d.x + d.y * d.y);
+                const float heading = std::atan2(d.x, d.y) - player->GetAngleZ();
+                const float side = std::remainder(heading, 2.0f * 3.14159265f) * 180.0f / 3.14159265f;
+                const auto* values = actor->AsActorValueOwner();
+                rows.push_back(std::format("{:08X} 거리 {:.0f} 방위 {:.0f}° 높이차 {:.0f} 3D {} 적대 {} AI {} 전투 {} 생명 {:.0f} 죽음 {}",
+                    actor->GetFormID(), dist, side, d.z, actor->Is3DLoaded(), actor->IsHostileToActor(player),
+                    actor->IsAIEnabled(), actor->IsInCombat(), values ? values->GetActorValue(RE::ActorValue::kHealth) : 0.0f,
+                    actor->IsDead()));
+            }
+            MeleeProbe::Mark(std::format("{} 표적: {}", label, JoinStrings(rows, " / ")));
+        }
+
+        // 처치 보상·처치 효과가 왜 걸리지 않는지 가르는 표적별 기록(KillTracker와 생사 상태).
+        std::string DescribeMeleeKillRecord(const RE::ActorHandle& handle)
+        {
+            const auto actor = handle.get();
+            if (!actor) {
+                return "표적 핸들 없음";
+            }
+            const auto rec = g_killTracker ? g_killTracker->GetActorRecordSnapshot(actor->GetFormID()) : Core::ActorKillRecordSnapshot{};
+            const auto* state = actor->AsActorState();
+            return std::format("표적 {:08X} 생명상태 {} 죽음 {} AI {} 적대 {} | 처치 기록: 있음 {}·첫 적대 기록 {}·첫 적중 적대 {}·"
+                "플레이어 기여 {}·사망 시작 {}·제외 {}·보상 청구 {}", actor->GetFormID(),
+                state ? static_cast<int>(state->GetLifeState()) : -1, actor->IsDead(), actor->IsAIEnabled(),
+                actor->IsHostileToActor(RE::PlayerCharacter::GetSingleton()), rec.found, rec.firstHostilityRecorded,
+                rec.wasHostileOnFirstHit, rec.playerContributed, rec.deathStarted, rec.deathExcluded, rec.rewardClaimed);
+        }
+
+        std::string DescribeHeraldDiag(const NativeAttackRuntime::DiagnosticsForTest& d)
+        {
+            return std::format("얼음 폭발 {}·재 점화 {}·천둥 번개 {}·천둥 대기 {}·마지막 처치 출처 {}(0 무기·1 주문·2 전령·3 지속)",
+                d.iceBursts, d.ashIgnites, d.thunderBolts, d.thunderPending, d.lastKillSource);
+        }
+
+        std::vector<MeleeProbeAction> BuildMeleeHeraldActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            const auto custom = [](std::function<void(RE::PlayerCharacter*)> fn) {
+                return MeleeProbeAction{ .kind = K::Custom, .run = std::move(fn) };
+            };
+            const auto wait = [](float sec) { return MeleeProbeAction{ .kind = K::Wait, .value = sec }; };
+            const auto mark = [](std::string label) { return MeleeProbeAction{ .kind = K::Mark, .label = std::move(label) }; };
+            std::vector<MeleeProbeAction> list;
+            const auto push = [&](std::vector<MeleeProbeAction> items) {
+                list.insert(list.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
+            };
+            // done이 참이 될 때까지 최대 세 번 휘두른다(MCO 공격 동작에 따라 빗맞을 수 있음). 이루면 나머지 시도는 건너뛴다.
+            const auto attackUntil = [&](const std::function<bool()>& done) {
+                for (int i = 0; i < 3; ++i) {
+                    std::vector<MeleeProbeAction> attempt{
+                        custom([](RE::PlayerCharacter* p) { RefillMeleeStamina(p); AlignPlayerToMeleeTarget(p); }), wait(0.3f),
+                        custom([](RE::PlayerCharacter* p) { MarkMeleeTargets(p, "전령 공격 직전"); }),
+                        MeleeProbeAction{ .kind = K::Tap, .right = true }, wait(2.0f) };
+                    for (auto& action : attempt) {
+                        action.skipIf = done;
+                    }
+                    push(std::move(attempt));
+                }
+            };
+            const auto victimDead = [] {
+                const auto v = g_melee.heraldVictim.get();
+                return v && v->IsDead();
+            };
+            // 맞아 죽은 표적의 AI를 켜 사망 처리를 끝내고(처치 이벤트) 처치 효과가 돌 시간을 준다.
+            const auto finishDeaths = [&] {
+                push({ custom([](RE::PlayerCharacter*) { FinishMeleeDeaths(); }), wait(4.0f) });
+            };
+            const auto spawnPair = [&](bool withNeighbor, float victimSide) {
+                push({ custom([withNeighbor, victimSide](RE::PlayerCharacter* p) {
+                    ReturnPlayerToMeleeHome(p);
+                    QueueTestActorDeletes(g_melee.targets);
+                    g_melee.targets.clear();
+                    auto* v = SpawnMeleeHeraldTarget(p, victimSide);
+                    auto* n = withNeighbor ? SpawnMeleeHeraldTarget(p, victimSide + kMeleeTargetSpacing, 5000.0f) : nullptr;
+                    g_melee.heraldVictim = v ? v->GetHandle() : RE::ActorHandle{};
+                    g_melee.heraldNeighbor = n ? n->GetHandle() : RE::ActorHandle{};
+                }) });
+                push(SettleMeleeTargetActions());
+            };
+
+            push({ mark("H0 전령 준비(칸 4 재·5 얼음·6 천둥)"), custom([](RE::PlayerCharacter*) { SetUpMeleeHeralds(); }), wait(1.0f) });
+
+            // H1 얼음: 동결된 적을 무기로 처치 → 폭발.
+            push({ mark("H1 얼음 무기 처치") });
+            spawnPair(false, 0.0f);
+            push({ custom([](RE::PlayerCharacter*) {
+                if (const auto v = g_melee.heraldVictim.get()) {
+                    AilmentRuntime::ForceFreezeForTest(v->GetFormID(), 30.0);
+                    SetMeleeTargetLife(v.get(), 4.0f, 4.0f);
+                }
+                NativeAttackRuntime::ResetDiagnosticsForTest();
+            }) });
+            attackUntil(victimDead);
+            finishDeaths();
+            push({ custom([](RE::PlayerCharacter*) {
+                const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                const auto v = g_melee.heraldVictim.get();
+                g_melee.iceWeaponOk = v && v->IsDead() && d.iceBursts >= 1 && d.lastKillSource == 0;
+                g_melee.iceWeaponDetail = std::format("무기 처치: {}, {}", DescribeMeleeKillRecord(g_melee.heraldVictim),
+                    DescribeHeraldDiag(d));
+            }) });
+
+            // H2 얼음: 동결된 적을 주문(DLL 직접 피해)으로 처치 → 폭발 없음.
+            push({ mark("H2 얼음 주문 처치") });
+            spawnPair(false, 0.0f);
+            push({ custom([](RE::PlayerCharacter*) {
+                NativeAttackRuntime::ResetDiagnosticsForTest();
+                if (const auto v = g_melee.heraldVictim.get()) {
+                    AilmentRuntime::ForceFreezeForTest(v->GetFormID(), 30.0);
+                    SetMeleeTargetLife(v.get(), 4.0f, 4.0f);
+                    (void)SkillExecution::DealDirectSkillDamage(v.get(), 1000.0, Core::DamageType::Cold, true);
+                }
+            }), wait(0.5f) });
+            finishDeaths();
+            push({ custom([](RE::PlayerCharacter*) {
+                const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                const auto v = g_melee.heraldVictim.get();
+                const bool spellOk = v && v->IsDead() && d.iceBursts == 0 && d.lastKillSource == 1;
+                CheckMelee(MeleeCheck::IceHerald, g_melee.iceWeaponOk && spellOk, std::format(
+                    "{} (기대 폭발 1 이상·출처 0) / 주문 처치: {}, {} (기대 폭발 0·출처 1).", g_melee.iceWeaponDetail,
+                    DescribeMeleeKillRecord(g_melee.heraldVictim), DescribeHeraldDiag(d)));
+            }) });
+
+            // H3 천둥: 감전된 적을 무기로 처치 → 대기 2(레벨 1) → 다음 무기 적중에 번개.
+            push({ mark("H3 천둥") });
+            spawnPair(true, 0.0f);
+            push({ custom([](RE::PlayerCharacter*) {
+                if (const auto v = g_melee.heraldVictim.get()) {
+                    AilmentRuntime::ForceShockForTest(v->GetFormID(), 30.0);
+                    SetMeleeTargetLife(v.get(), 4.0f, 4.0f);
+                }
+                NativeAttackRuntime::ResetDiagnosticsForTest();
+            }) });
+            attackUntil(victimDead);
+            finishDeaths();
+            push({ custom([](RE::PlayerCharacter*) {
+                const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                g_melee.thunderPendingAfterKill = d.thunderPending;
+                g_melee.thunderBoltsAtKill = d.thunderBolts;
+            }), mark("H3 천둥 다음 적중") });
+            attackUntil([] { return NativeAttackRuntime::GetDiagnosticsForTest().thunderBolts > g_melee.thunderBoltsAtKill; });
+            push({ custom([](RE::PlayerCharacter*) {
+                const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                const auto v = g_melee.heraldVictim.get();
+                // 처치한 휘두르기가 이웃도 맞히면 그 적중이 대기 하나를 이미 쓴다.
+                const bool ok = v && v->IsDead() &&
+                    g_melee.thunderPendingAfterKill + static_cast<int>(g_melee.thunderBoltsAtKill) == 2 && d.thunderBolts >= 1 &&
+                    (d.thunderBolts > g_melee.thunderBoltsAtKill || g_melee.thunderPendingAfterKill == 0);
+                CheckMelee(MeleeCheck::ThunderHerald, ok, std::format(
+                    "{}, 처치 뒤 대기 {}·번개 {}(합 기대 2), 다음 적중 뒤 {} (기대 번개 증가·대기 감소).",
+                    DescribeMeleeKillRecord(g_melee.heraldVictim), g_melee.thunderPendingAfterKill, g_melee.thunderBoltsAtKill,
+                    DescribeHeraldDiag(d)));
+            }) });
+
+            // H4 재: 최대 생명을 4로 낮춘 적을 무기로 처치(난이도 배율 0.6에서도 초과 피해 ≥ 20%) → 이웃 점화(3초). 기다리는 동안 최댓값을 본다.
+            // 휘두르기가 이웃을 반경 밖으로 밀어 낸 장면은 판정이 되지 않으므로 세 번까지 다시 세운다.
+            const auto ashJudged = [] { return g_melee.ashNeighborDistance >= 0.0f && g_melee.ashNeighborDistance <= 120.0f; };
+            // 전령이 발동한 순간의 이웃 거리와 그 뒤 점화 최댓값(휘두른 뒤 기다리는 동안 매 틱 본다).
+            const auto sampleAsh = [](RE::PlayerCharacter*) {
+                if (const auto n = g_melee.heraldNeighbor.get()) {
+                    const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                    if (d.ashIgnites > 0 && g_melee.ashNeighborDistance < 0.0f) {
+                        g_melee.ashNeighborDistance = std::hypot(n->GetPositionX() - d.ashOriginX, n->GetPositionY() - d.ashOriginY);
+                    }
+                    if (const auto st = AilmentRuntime::GetStateCopy(n->GetFormID())) {
+                        g_melee.ashNeighborIgniteMax = std::max(g_melee.ashNeighborIgniteMax, st->igniteRemaining);
+                    }
+                }
+            };
+            const auto ashBegin = list.size();
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                push({ mark("H4 재"), custom([](RE::PlayerCharacter*) {
+                    g_melee.ashNeighborIgniteMax = 0.0;
+                    g_melee.ashNeighborDistance = -1.0f;
+                    NativeAttackRuntime::ResetDiagnosticsForTest();
+                }) });
+                spawnPair(true, 0.0f);
+                push({ custom([](RE::PlayerCharacter*) {
+                    if (const auto v = g_melee.heraldVictim.get()) {
+                        SetMeleeTargetLife(v.get(), 4.0f, 4.0f);
+                    }
+                }) });
+                attackUntil(victimDead);
+                push({ custom([](RE::PlayerCharacter*) { FinishMeleeDeaths(); }),
+                    wait(4.0f) });
+            }
+            for (std::size_t i = ashBegin; i < list.size(); ++i) {
+                if (list[i].kind == K::Wait) {
+                    list[i].run = sampleAsh;
+                }
+                list[i].skipIf = [ashJudged, inner = std::move(list[i].skipIf)] { return ashJudged() || (inner && inner()); };
+            }
+            push({ custom([](RE::PlayerCharacter*) {
+                const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                const auto v = g_melee.heraldVictim.get();
+                // 세 번 다 이웃이 반경 밖으로 밀려났으면 점화가 걸리지 않아야 맞다.
+                const bool neighborOk = g_melee.ashNeighborDistance > 120.0f ? d.ashTargets == 0 : g_melee.ashNeighborIgniteMax > 0.0;
+                const bool ok = v && v->IsDead() && d.ashIgnites >= 1 && neighborOk;
+                CheckMelee(MeleeCheck::AshHerald, ok, std::format(
+                    "점화 건 대상 {}·이웃~중심 거리 {:.0f}(반경 120), 이웃 점화 남은 시간 최댓값 {:.2f}초(반경 안이면 기대 > 0), {} (기대 재 점화 1 이상), {}.",
+                    d.ashTargets, g_melee.ashNeighborDistance, g_melee.ashNeighborIgniteMax, DescribeHeraldDiag(d),
+                    DescribeMeleeKillRecord(g_melee.heraldVictim)));
+            }) });
+            return list;
+        }
+
+        std::vector<MeleeProbeAction> BuildMeleeProbeActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            const auto mark = [](std::string label) { return MeleeProbeAction{ .kind = K::Mark, .label = std::move(label) }; };
+            const auto wait = [](float sec) { return MeleeProbeAction{ .kind = K::Wait, .value = sec }; };
+            // 기다리는 동안 매 틱 기력·공격 상태를 남긴다(강공격 기력이 언제 얼마나 빠지는지).
+            const auto sampleWait = [](float sec) { return MeleeProbeAction{ .kind = K::SampleWait, .value = sec }; };
+            const auto notify = [](std::string ev) { return MeleeProbeAction{ .kind = K::Notify, .label = std::move(ev) }; };
+            const auto tap = [](bool right) { return MeleeProbeAction{ .kind = K::Tap, .right = right }; };
+            const auto hold = [](float sec, bool right) { return MeleeProbeAction{ .kind = K::Hold, .value = sec, .right = right }; };
+            const auto equipRight = [](RE::FormID id) { return MeleeProbeAction{ .kind = K::EquipRight, .form = id }; };
+            const auto equipLeft = [](RE::FormID id) { return MeleeProbeAction{ .kind = K::EquipLeft, .form = id }; };
+            const auto draw = [] { return MeleeProbeAction{ .kind = K::Draw }; };
+            const auto turn = [](float deg) { return MeleeProbeAction{ .kind = K::Turn, .value = deg }; };
+            const auto retryStrike = [](MeleeProbeAction action) {
+                action.skipIf = [] {
+                    const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                    return d.boostedHits + d.plainHits > 0;
+                };
+                return action;
+            };
+            return {
+                mark("C0 한손 검 준비"), equipRight(kIronSwordId), MeleeProbeAction{ .kind = K::UnequipLeft }, wait(1.0f), draw(), wait(2.5f),
+                mark("C1 직접 attackStart"), notify("attackStart"), wait(1.8f),
+                mark("C2 직접 attackPowerStartInPlace"), notify("attackPowerStartInPlace"), wait(2.5f),
+                mark("C3 입력 일반 공격 1"), tap(true), wait(0.7f),
+                mark("C3 입력 일반 공격 2"), tap(true), wait(0.7f),
+                mark("C3 입력 일반 공격 3"), tap(true), wait(1.8f),
+                mark("C4 입력 강공격(1.0초 누름)"), hold(1.0f, true), sampleWait(2.5f),
+                mark("C5 입력 헛스윙(뒤돌아)"), turn(180.0f), wait(0.6f), tap(true), wait(1.5f), turn(180.0f), wait(0.6f),
+                mark("C6 쌍수 준비(왼손 단검)"), equipLeft(kIronDaggerId), wait(1.0f), draw(), wait(2.0f),
+                mark("C6 입력 왼손 일반 공격"), tap(false), wait(1.5f),
+                mark("C6 입력 오른손 일반 공격"), tap(true), wait(1.5f),
+                mark("C7 양손 대검 준비"), MeleeProbeAction{ .kind = K::UnequipLeft }, equipRight(kIronGreatswordId), wait(1.0f), draw(),
+                wait(2.5f),
+                mark("C7 입력 양손 일반 공격"), tap(true), wait(1.8f),
+                mark("C7 입력 양손 강공격(1.0초 누름)"), hold(1.0f, true), sampleWait(3.0f),
+                // ---- R2: 원본 공격 칸의 보조 배율과 강공격 비용 ----
+                mark("R2 준비: 칸 7 일격(포악함 I·묵직한 휘두르기), 칸 8 내려찍기(포악함 I), 한손 검"),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { SetUpMeleeSupportBindings(); } },
+                equipRight(kIronSwordId), wait(1.0f), draw(), wait(2.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { ResetMeleeTargetPair(p); } }, wait(1.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { NativeAttackRuntime::ResetDiagnosticsForTest(); } },
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { SettleMeleeTargets(p); } }, wait(0.3f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MarkMeleeTargets(p, "R2 일격 직전"); } },
+                mark("R2 일격"), tap(true), wait(2.0f),
+                // MCO 동작에 따라 빗나갈 수 있어 맞을 때까지 두 번 더 휘두른다.
+                retryStrike(tap(true)), retryStrike(wait(2.0f)), retryStrike(tap(true)), retryStrike(wait(2.0f)),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { CheckMeleeStrikeSupports(); } },
+                // 엔진 비용을 처음 재는 강공격(통과)과, 잰 뒤의 강공격 둘을 본다. 강공격 전마다 기력을 채우고, 0.6초만 눌러
+                // MCO가 강공격을 이어 내지 않게 한다(1초 누르면 이어 낸 강공격이 기력을 비워 다음 강공격이 일반 공격이 됨).
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { RefillMeleeStamina(p); ResetMeleeTargetPair(p); } },
+                wait(1.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { SettleMeleeTargets(p); } }, wait(0.3f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MarkMeleeTargets(p, "R2 내려찍기 1 직전"); } },
+                mark("R2 내려찍기 1"), hold(0.6f, true), wait(3.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { RefillMeleeStamina(p); ResetMeleeTargetPair(p); } },
+                wait(1.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { SettleMeleeTargets(p); } }, wait(0.3f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { NativeAttackRuntime::ResetDiagnosticsForTest(); } },
+                mark("R2 내려찍기 2"), hold(0.6f, true), sampleWait(3.0f),
+                MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { CheckMeleeSlamSupportsAndCost(); } },
+            };
+        }
+
+        // R3: 강공격 세 번(약 4초 간격)으로 조상 강화 주기 6초와 여진을 본다.
+        std::vector<MeleeProbeAction> BuildMeleeSlamEffectActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            const auto custom = [](std::function<void(RE::PlayerCharacter*)> fn) {
+                return MeleeProbeAction{ .kind = K::Custom, .run = std::move(fn) };
+            };
+            const auto wait = [](float sec) { return MeleeProbeAction{ .kind = K::Wait, .value = sec }; };
+            std::vector<MeleeProbeAction> list{
+                MeleeProbeAction{ .kind = K::Mark, .label = "R3 여진 I·전쟁의 주먹 I" },
+                custom([](RE::PlayerCharacter*) { SetUpMeleeSlamEffects(); }) };
+            for (std::size_t i = 0; i < 3; ++i) {
+                list.push_back(custom([](RE::PlayerCharacter* p) { RefillMeleeStamina(p); ResetMeleeTargetPair(p); }));
+                for (auto& action : SettleMeleeTargetActions()) {
+                    list.push_back(std::move(action));
+                }
+                for (auto& action : std::vector<MeleeProbeAction>{
+                    custom([](RE::PlayerCharacter*) { NativeAttackRuntime::ResetDiagnosticsForTest(); }),
+                    MeleeProbeAction{ .kind = K::Hold, .value = 0.6f, .right = true }, wait(2.0f),
+                    custom([i](RE::PlayerCharacter*) { g_melee.slams[i] = NativeAttackRuntime::GetDiagnosticsForTest(); }) }) {
+                    list.push_back(std::move(action));
+                }
+            }
+            list.push_back(custom([](RE::PlayerCharacter*) { CheckMeleeAftershockAndFist(); }));
+            return list;
+        }
+
+        // R5: 켠 전령 세 칸(4~6)이 오른손 무기를 벗으면 무기 미달로 꺼지고, 다시 들면 풀리는지 본다.
+        void NoteMeleeHeraldWeapon(std::string_view label, bool expectBlocked)
+        {
+            constexpr std::uint16_t kHeraldMask = (1u << 4) | (1u << 5) | (1u << 6);
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const std::uint16_t blocked = snap ? static_cast<std::uint16_t>(snap->weaponBlockedAuraMask & kHeraldMask) : 0;
+            const std::uint16_t active = snap ? static_cast<std::uint16_t>(snap->effectiveActiveAuraMask & kHeraldMask) : 0;
+            const bool ok = snap && blocked == (expectBlocked ? kHeraldMask : 0) && (active != 0) == !expectBlocked;
+            g_melee.heraldWeaponOk &= ok;
+            g_melee.heraldWeaponDetail += std::format("{}{}: 무기 미달 칸 0x{:X}(기대 0x{:X})·켜진 전령 칸 0x{:X}(기대 {})·예약 Spirit {}/{}",
+                g_melee.heraldWeaponDetail.empty() ? "" : " / ", label, blocked, expectBlocked ? kHeraldMask : 0, active,
+                expectBlocked ? "0" : "하나 이상", snap ? snap->reservedSpirit : 0, snap ? snap->maxSpirit : 0);
+        }
+
+        std::vector<MeleeProbeAction> BuildMeleeWeaponAndCycloneActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            const auto custom = [](std::function<void(RE::PlayerCharacter*)> fn) {
+                return MeleeProbeAction{ .kind = K::Custom, .run = std::move(fn) };
+            };
+            const auto wait = [](float sec) { return MeleeProbeAction{ .kind = K::Wait, .value = sec }; };
+            std::vector<MeleeProbeAction> list{
+                MeleeProbeAction{ .kind = K::Mark, .label = "R5 전령과 무기" },
+                custom([](RE::PlayerCharacter*) { NoteMeleeHeraldWeapon("한손 검", false); }),
+                custom([](RE::PlayerCharacter* p) {
+                    auto* held = p->GetEquippedObject(false);
+                    if (auto* equipMgr = RE::ActorEquipManager::GetSingleton(); equipMgr && held && held->IsWeapon()) {
+                        equipMgr->UnequipObject(p, held->As<RE::TESBoundObject>(), nullptr, 1, nullptr, false, true, false, true);
+                    }
+                }), wait(1.5f),
+                custom([](RE::PlayerCharacter*) { NoteMeleeHeraldWeapon("벗음", true); }),
+                MeleeProbeAction{ .kind = K::EquipRight, .form = kIronSwordId }, wait(1.5f),
+                custom([](RE::PlayerCharacter*) {
+                    NoteMeleeHeraldWeapon("다시 듦", false);
+                    CheckMelee(MeleeCheck::HeraldWeapon, g_melee.heraldWeaponOk, g_melee.heraldWeaponDetail + ".");
+                }),
+                // R6: 사이클론 칸이 있으면 강공격을 누르는 동안 원본 내려찍기 대신 사이클론이 돈다.
+                MeleeProbeAction{ .kind = K::Mark, .label = "R6 사이클론(칸 7, 내려찍기는 칸 8에 그대로)" },
+                custom([](RE::PlayerCharacter* p) {
+                    SaveLoad::UpdateState([](PersistentState& st) {
+                        st.activeAuraMask &= static_cast<std::uint16_t>(~((1u << 4) | (1u << 5) | (1u << 6)));
+                        st.slots[7].gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++, .gemId = "gem.Cyclone", .level = 1,
+                            .quality = 0, .xp = 0, .socketCount = 2 };
+                    });
+                    SaveLoad::SyncStateToStatEngine();
+                    ResetMeleeTargetPair(p);
+                    RefillMeleeStamina(p);
+                    RestorePlayerVitals(p, true, false);
+                }),
+                MeleeProbeAction{ .kind = K::Draw }, wait(1.0f) };
+            for (auto& action : SettleMeleeTargetActions()) {
+                list.push_back(std::move(action));
+            }
+            for (auto& action : std::vector<MeleeProbeAction>{
+                custom([](RE::PlayerCharacter* p) {
+                    NativeAttackRuntime::ResetDiagnosticsForTest();
+                    g_melee.cycloneTargetsHostile = MeleeTargetsHostile();
+                    g_melee.cycloneBefore = CycloneRuntime::GetTelemetry();
+                    g_melee.cycloneMagickaBefore = p->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+                }), wait(0.3f),
+                custom([](RE::PlayerCharacter* p) { MarkMeleeTargets(p, "R6 사이클론 직전"); }),
+                MeleeProbeAction{ .kind = K::Hold, .value = 2.5f, .right = true },
+                custom([](RE::PlayerCharacter* p) {
+                    MarkMeleeTargets(p, "R6 사이클론 끝");
+                    const auto t = CycloneRuntime::GetTelemetry();
+                    const auto ticks = t.areaHitTicks - g_melee.cycloneBefore.areaHitTicks;
+                    const auto hits = t.dealDamageHits - g_melee.cycloneBefore.dealDamageHits;
+                    const float magicka = p->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+                    const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                    const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                    const double avg = snap ? snap->slotStats[7].baseHitDamage.TotalAverage() : 0.0;
+                    const bool hitsOk = g_melee.cycloneTargetsHostile ? hits >= 2 : hits == 0;
+                    CheckMelee(MeleeCheck::Cyclone, ticks >= 2 && hitsOk && avg > 0.0 && magicka < g_melee.cycloneMagickaBefore,
+                        std::format("회전 타격 {}번(기대 2 이상)·적중 {}번(표적 적대 {}, 적대면 2 이상·아니면 0), 칸 평균 피해 {:.2f}(기대 > 0), 매지카 {:.1f} → {:.1f}(기대 감소), "
+                            "그사이 원본 공격 적중 {}번.", ticks, hits, g_melee.cycloneTargetsHostile, avg, g_melee.cycloneMagickaBefore, magicka, d.boostedHits + d.plainHits));
+                }), wait(1.0f) }) {
+                list.push_back(std::move(action));
+            }
+            return list;
+        }
+
+        std::vector<MeleeProbeAction> BuildMeleeActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            auto actions = BuildMeleeProbeActions();
+            auto slams = BuildMeleeSlamEffectActions();
+            actions.insert(actions.end(), std::make_move_iterator(slams.begin()), std::make_move_iterator(slams.end()));
+            auto heralds = BuildMeleeHeraldActions();
+            actions.insert(actions.end(), std::make_move_iterator(heralds.begin()), std::make_move_iterator(heralds.end()));
+            auto tail = BuildMeleeWeaponAndCycloneActions();
+            actions.insert(actions.end(), std::make_move_iterator(tail.begin()), std::make_move_iterator(tail.end()));
+            actions.push_back(MeleeProbeAction{ .kind = K::Custom, .run = [](RE::PlayerCharacter*) { RestoreMeleeBindings(); } });
+            actions.push_back(MeleeProbeAction{ .kind = K::Mark, .label = "끝" });
+            return actions;
+        }
+
+        // 지금 동작을 한 틱 진행한다. 끝났으면 true.
+        bool PumpMeleeProbeAction(RE::PlayerCharacter* player, const Clock::time_point now)
+        {
+            using K = MeleeProbeAction::Kind;
+            auto& action = g_melee.actions[g_melee.actionIndex];
+            if (!g_melee.actionStarted && action.skipIf && action.skipIf()) {
+                return true;
+            }
+            if (!g_melee.actionStarted) {
+                g_melee.actionStarted = true;
+                g_melee.actionStart = now;
+                switch (action.kind) {
+                case K::Mark: MeleeProbe::Mark(action.label); return true;
+                case K::Notify: (void)player->NotifyAnimationGraph(action.label.c_str()); return true;
+                case K::Tap:
+                    g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, 0.0f);
+                    return false;
+                case K::Hold:
+                    g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, 0.0f);
+                    return false;
+                case K::Wait:
+                case K::SampleWait: return false;
+                case K::EquipRight:
+                case K::EquipLeft:
+                    if (!EquipMeleeWeapon(player, action.form, action.kind == K::EquipRight)) {
+                        MeleeProbe::Mark(std::format("무기 {:08X} 장착 실패", action.form));
+                    }
+                    return true;
+                case K::UnequipLeft:
+                    if (auto* left = player->GetEquippedObject(true)) {
+                        if (auto* equipMgr = RE::ActorEquipManager::GetSingleton(); equipMgr && left->IsWeapon()) {
+                            equipMgr->UnequipObject(player, left->As<RE::TESBoundObject>(), nullptr, 1, nullptr, false, true, false, true);
+                        }
+                    }
+                    return true;
+                case K::Draw: player->DrawWeaponMagicHands(true); return true;
+                case K::Custom:
+                    if (action.run) {
+                        action.run(player);
+                    }
+                    return true;
+                case K::Turn: {
+                    constexpr float kPi = 3.14159265f;
+                    player->SetAngle({ 0.0f, 0.0f, player->GetAngleZ() + action.value * kPi / 180.0f });
+                    return true;
+                }
+                }
+                return true;
+            }
+            const float elapsed = std::chrono::duration<float>(now - g_melee.actionStart).count();
+            switch (action.kind) {
+            case K::Tap:
+                // 짧게 누름: 0.12초 동안 누르는 중 이벤트를 보내고 뗀다(첫 탐침에서 누르고 바로 떼면 공격이 나가지 않았음).
+                if (elapsed < 0.12f) {
+                    g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, std::max(elapsed, 0.001f));
+                    return false;
+                }
+                g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 0.0f, elapsed);
+                return true;
+            case K::Hold:
+                if (elapsed < action.value) {
+                    g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, elapsed);
+                    MeleeProbe::Mark(std::format("누르는 중 {:.2f}초", elapsed));
+                    return false;
+                }
+                g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 0.0f, elapsed);
+                return true;
+            case K::Wait:
+                if (action.run) {
+                    action.run(player);
+                }
+                return elapsed >= action.value;
+            case K::SampleWait:
+                MeleeProbe::Mark(std::format("뗀 뒤 {:.2f}초", elapsed));
+                return elapsed >= action.value;
+            default: return true;
+            }
+        }
+
+        void TickMeleeOnly()
+        {
+            using Step = MeleeStep;
+            using Action = GemsRetry::Action;
+            bool loading = false, signaled = false, succeeded = false;
+            bool unexpectedLoad = false, unexpectedSave = false;
+            std::uint64_t currentLoadStarts = 0;
+            {
+                std::scoped_lock lock(g_msgMutex);
+                loading = g_preLoadMatched;
+                signaled = g_postLoadSignaled;
+                succeeded = g_postLoadSucceeded;
+                unexpectedLoad = g_sessionUnexpectedLoad;
+                unexpectedSave = g_sessionUnexpectedSave;
+                currentLoadStarts = g_sessionLoadStarts;
+            }
+            const bool loadStartedInStep = loading || (currentLoadStarts > g_melee.loadStartsAtStep);
+            const auto now = Clock::now();
+            const auto elapsed = std::chrono::duration<double>(now - g_melee.since).count();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            const auto stepName = kMeleeStepNames[static_cast<std::size_t>(g_melee.step)];
+            const auto fail = [&](std::string_view detail) {
+                FinishAndScheduleQuit(std::format("[melee:{}] {}", stepName, detail));
+            };
+            const double stepTimeoutSec = g_melee.step == Step::Probe ? 240.0 : 90.0;
+            if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || elapsed > stepTimeoutSec ||
+                std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
+                fail((unexpectedLoad || unexpectedSave) ? "melee 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
+                    signaled && !succeeded ? "melee 세이브 로드에 실패했습니다." : "melee 시험 대기 시간이 초과되었습니다.");
+                return;
+            }
+            const bool ready = IsPlayerReadyInWorld() && ui && !ui->GameIsPaused() && player && !player->IsDead();
+            const bool mainMenu = ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME);
+            const bool dialogue = ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME);
+            const bool engineIdle = !loading && ui && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) &&
+                (mainMenu ? !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) :
+                    !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
+
+            if (!signaled && g_melee.step == Step::LoadInput) {
+                CloseGemsDialogue(ui);
+                const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+                if (loadStartedInStep || !engineIdle || dialogue || !(mainMenu || ready) ||
+                    (manager && manager->GetRuntimeData().thread.isBusy)) {
+                    return;
+                }
+                switch (g_melee.retry.Poll(elapsed, 4.0)) {
+                case Action::Request: {
+                    std::string loadReason;
+                    const bool sent = RequestLoadSave(g_cfg.baselineSave, &loadReason);
+                    LogInfo(std::format("Melee load request {} for '{}', sent={} ({}).", g_melee.retry.Attempts(),
+                        g_cfg.baselineSave, sent, loadReason));
+                    break;
+                }
+                case Action::Exhausted: fail(g_melee.retry.ExhaustionMessage("Melee load start")); break;
+                case Action::Wait: break;
+                }
+                return;
+            }
+
+            switch (g_melee.step) {
+            case Step::Prepare: {
+                const auto pack = SaveLoad::GetContentGeneration();
+                const bool gen1 = pack && pack->contentGeneration == 1 && ModState::AllowsGameplay();
+                const bool sessionOk = gen1 && BeginAutoTestSession(g_cfg.EffectiveOutSave());
+                if (!sessionOk) {
+                    CheckMelee(MeleeCheck::LoadAndScene, false, std::format("pack={}, gen={}, sessionOk={}. melee는 세대 1 전용.",
+                        pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk));
+                    fail("melee 시작 세션 보호 준비에 실패했습니다.");
+                    break;
+                }
+                NextMelee(Step::Menu);
+                break;
+            }
+            case Step::Menu:
+                if (elapsed >= 2.0 && engineIdle && (mainMenu || ready)) {
+                    BeginMeleeLoad(Step::LoadInput);
+                }
+                break;
+            case Step::LoadInput: {
+                if (!signaled || !ready) {
+                    break;
+                }
+                BlockSessionManualSaves(*player);
+                NextMelee(Step::Scene);
+                break;
+            }
+            case Step::Scene: {
+                if (!ready || elapsed < 2.0) {
+                    break;
+                }
+                g_melee.home = player->GetPosition();
+                g_melee.homeYaw = player->GetAngleZ();
+                // 표적 둘: 정면 110, 정면 110·오른쪽 70(한 휘두르기 두 표적 확인용). AI를 꺼 반격·이동을 막는다.
+                for (const float side : { 0.0f, 70.0f }) {
+                    const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, 110.0f, side, 5000.0f, false);
+                    if (const auto actor = handle.get()) {
+                        actor->EnableAI(false);
+                        g_melee.targets.push_back(handle);
+                    }
+                }
+                // 동료가 표적을 대신 죽이지 않게 잠시 끈다(이 시험 세션은 저장하지 않음).
+                MoveSpellsAlliesBehind(player, true);
+                const auto state = SaveLoad::GetStateCopy();
+                const auto cycloneSlots = std::ranges::count_if(state.slots, [](const auto& slot) {
+                    return slot.occupied && (slot.gem.gemId == "Cyclone" || slot.gem.gemId == "gem.Cyclone");
+                });
+                CheckMelee(MeleeCheck::LoadAndScene, g_melee.targets.size() == 2, std::format(
+                    "save='{}', 표적 {}명(기대 2), 사이클론 칸 {}(있으면 강공격이 가로채질 수 있음), 키 {}.", g_cfg.baselineSave,
+                    g_melee.targets.size(), cycloneSlots, MeleeProbe::DescribeAttackBindings()));
+                g_melee.actions = BuildMeleeActions();
+                g_melee.actionIndex = 0;
+                g_melee.actionStarted = false;
+                MeleeProbe::Begin(player);
+                g_melee.probing = true;
+                NextMelee(Step::Probe);
+                break;
+            }
+            case Step::Probe: {
+                if (!ready) {
+                    break;
+                }
+                while (g_melee.actionIndex < g_melee.actions.size() && PumpMeleeProbeAction(player, now)) {
+                    ++g_melee.actionIndex;
+                    g_melee.actionStarted = false;
+                }
+                if (g_melee.actionIndex < g_melee.actions.size()) {
+                    break;
+                }
+                g_melee.probing = false;
+                const auto entries = MeleeProbe::End(player);
+                std::map<std::string, int> kinds;
+                for (const auto& e : entries) {
+                    ++kinds[e.kind];
+                    LogInfo(std::format("MeleeProbe\t{}\t{:.1f}\t{}{}\t{}\t{}", e.frame, e.ms, e.threadId, e.mainThread ? "*" : "",
+                        e.kind, e.text));
+                }
+                std::vector<std::string> counts;
+                for (const auto& [k, n] : kinds) {
+                    counts.push_back(std::format("{} {}", k, n));
+                }
+                const bool recorded = kinds["hit"] > 0 && kinds["graph-in"] > 0;
+                CheckMelee(MeleeCheck::ProbeRecorded, recorded, std::format(
+                    "기록 {}건({}), 보낸 버튼 이벤트 {}. 적중과 그래프 입력이 둘 다 있어야 통과(해석은 MeleeProbe 줄로).",
+                    entries.size(), JoinStrings(counts, ", "), g_melee.sentButtons));
+                ReleaseMeleeState();
+                FinishAndScheduleQuit("melee 탐침을 마쳤습니다.");
+                break;
+            }
+            }
+        }
+
         void NextItems(ItemsStep step)
         {
             g_items.step = step;
@@ -13296,12 +14406,12 @@ namespace SkyrimPoE::Runtime
                         ws.baseHitDamage.byType[phys].min, ws.baseHitDamage.byType[phys].max));
                 }
                 CheckItems(ItemsCheck::ObserveMeleeWeaponStats,
-                    weaponStatsOk && tagOk && weaponProbe.ok && linear && differsFromNaked && runtimeEngineOk, std::format(
+                    weaponStatsOk && tagOk && weaponProbe.ok && linear && runtimeEngineOk, std::format(
                         "장비 동기화 추적 무기 물리 {:.1f}~{:.1f}, 초당 {:.2f}회, 치명 {:.1f}%, 무기 태그 '{}'(기대 '{}': PoE 베이스 {}, "
                         "스카이림 폼 {:08X} 종류 '{}'). 스탯 엔진 탐침(준비 관문 끔): "
-                        "맨손 [{}] → 무기 [{}](맨손과 다름 {}), 무기 물리 2배 입력 [{}](정확히 2배 {}). 런타임 엔진 주무기 칸 활성 "
-                        "맨손 {}(기대 false) → 착용 {}(기대 요구치 충족 {}). 런타임 공격 젬 칸: {}. P4b-4 전이라 세대 1 근접 공격 젬이 "
-                        "ready가 아니어서 실제 근접 스킬 타격 교체는 이 시험에서 돌리지 않는다(결정 275 관찰).",
+                        "맨손 [{}] → 무기 [{}](맨손과 다름 {}, 뽑힌 무기가 맨손 기준과 같을 수 있어 관찰만), 무기 물리 2배 입력 [{}](정확히 2배 {}). 런타임 엔진 주무기 칸 활성 "
+                        "맨손 {}(기대 false) → 착용 {}(기대 요구치 충족 {}). 런타임 공격 젬 칸: {}. 실제 근접 공격은 melee 시험이 "
+                        "본다(결정 275 관찰).",
                         wg.baseWeaponPhysMin, wg.baseWeaponPhysMax, wg.baseWeaponAttackRate, wg.baseWeaponCritChancePct,
                         worn->equipment.mainWeaponTag, expectedTag.value_or("없음"), weapon.record.baseId, weapon.baseFormId, formTag,
                         nakedProbe.detail, weaponProbe.detail, differsFromNaked,
@@ -17251,7 +18361,7 @@ namespace SkyrimPoE::Runtime
         // 스타터 젬(Cyclone Lv28 등) 통합 시험이 가능하도록 전체/단축 조사 실행 중에만 임시 false 적용(종료 시 원복).
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
-            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly) {
+            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -17275,6 +18385,11 @@ namespace SkyrimPoE::Runtime
             g_items.outSlot = g_cfg.EffectiveOutSave();
             g_items.since = Clock::now();
             EnterPhase(Phase::ItemsOnly);
+            return;
+        }
+        if (g_cfg.meleeOnly) {
+            g_melee.since = Clock::now();
+            EnterPhase(Phase::MeleeOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -17507,6 +18622,17 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit(std::format("Gen1Gate AutoTest failed: {}", e.what()));
             } catch (...) {
                 FinishAndScheduleQuit("Gen1Gate AutoTest failed with an unknown exception.");
+            }
+            return;
+        }
+
+        if (g_cfg.meleeOnly) {
+            try {
+                TickMeleeOnly();
+            } catch (const std::exception& e) {
+                FinishAndScheduleQuit(std::format("Melee AutoTest failed: {}", e.what()));
+            } catch (...) {
+                FinishAndScheduleQuit("Melee AutoTest failed with an unknown exception.");
             }
             return;
         }

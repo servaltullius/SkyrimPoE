@@ -3,11 +3,11 @@
   "gameVersion": "0.5",
   "pobVersion": "0.23.1",
   "effectCounts": {
-    "implemented": 160,
-    "partial": 3,
-    "unsupported": 174,
-    "notApplicable": 196,
-    "deferred": 140
+    "implemented": 181,
+    "partial": 9,
+    "unsupported": 139,
+    "notApplicable": 202,
+    "deferred": 142
   },
   "gems": [
     {
@@ -11104,7 +11104,7 @@
       "name": "얼음의 전령",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -11144,10 +11144,13 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML4_IceHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11192,11 +11195,13 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "autotest:ML4_IceHerald"
+          ],
+          "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다.",
           "evidence": {
             "reads": [
               {
@@ -11227,8 +11232,8 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "attack_is_not_melee_override",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "전령 폭발은 근접 전용 효과를 받지 않는 범위 피해라 구분할 것이 없음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11253,8 +11258,8 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "never_freeze",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "전령 폭발은 상태 이상을 걸지 않음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11266,8 +11271,8 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "global_always_hit",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "이 모드에는 명중 판정이 없음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11279,11 +11284,14 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "attack",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML4_IceHerald"
+          ],
+          "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다.",
           "evidence": {
             "reads": []
           }
@@ -11292,11 +11300,13 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "area",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "autotest:ML4_IceHerald"
+          ],
+          "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다.",
           "evidence": {
             "reads": [
               {
@@ -11314,10 +11324,13 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML4_IceHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11336,10 +11349,12 @@
           "grantedEffectId": "HeraldOfIcePlayer",
           "statSet": 2,
           "key": "active_skill_base_physical_damage_%_to_convert_to_cold",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "autotest:ML4_IceHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -11347,61 +11362,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 9,
-        "notApplicable": 3,
+        "implemented": 3,
+        "partial": 3,
+        "unsupported": 0,
+        "notApplicable": 6,
         "deferred": 1
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "is_area_damage"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "attack_is_not_melee_override"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "never_freeze"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "global_always_hit"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "attack"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "area"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "active_skill_base_area_of_effect_radius"
-        },
-        {
-          "grantedEffectId": "HeraldOfIcePlayer",
-          "statSet": 2,
-          "key": "active_skill_base_physical_damage_%_to_convert_to_cold"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11414,7 +11383,7 @@
       "name": "재의 전령",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -11454,10 +11423,13 @@
           "grantedEffectId": "HeraldOfAshPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML6_AshHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11489,10 +11461,12 @@
           "grantedEffectId": "HeraldOfAshPlayer",
           "statSet": 1,
           "key": "herald_of_ash_overkill_threshold_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -11502,10 +11476,13 @@
           "grantedEffectId": "HeraldOfAshPlayer",
           "statSet": 2,
           "key": "herald_of_ash_burning_%_overkill_damage_per_minute",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML6_AshHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11546,10 +11523,13 @@
           "grantedEffectId": "HeraldOfAshPlayer",
           "statSet": 2,
           "key": "base_skill_effect_duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML6_AshHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11564,10 +11544,13 @@
           "grantedEffectId": "HeraldOfAshPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML6_AshHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11584,41 +11567,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 5,
         "partial": 0,
-        "unsupported": 5,
+        "unsupported": 0,
         "notApplicable": 3,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "HeraldOfAshPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "HeraldOfAshPlayer",
-          "statSet": 1,
-          "key": "herald_of_ash_overkill_threshold_%"
-        },
-        {
-          "grantedEffectId": "HeraldOfAshPlayer",
-          "statSet": 2,
-          "key": "herald_of_ash_burning_%_overkill_damage_per_minute"
-        },
-        {
-          "grantedEffectId": "HeraldOfAshPlayer",
-          "statSet": 2,
-          "key": "base_skill_effect_duration"
-        },
-        {
-          "grantedEffectId": "HeraldOfAshPlayer",
-          "statSet": 2,
-          "key": "active_skill_base_area_of_effect_radius"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -11631,7 +11588,7 @@
       "name": "천둥의 전령",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -11671,10 +11628,13 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 1,
           "key": "herald_of_thunder_storm_max_hits",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML5_ThunderHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -11684,10 +11644,13 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 1,
           "key": "base_deal_no_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML5_ThunderHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11706,10 +11669,13 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "herald_of_thunder_storm_max_hits",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML5_ThunderHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -11732,8 +11698,8 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "never_shock",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "전령 번개는 상태 이상을 걸지 않음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11745,8 +11711,8 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "attack_is_not_melee_override",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "전령 번개는 근접 전용 효과를 받지 않는 범위 피해라 구분할 것이 없음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11758,8 +11724,8 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "global_always_hit",
-          "status": "unsupported",
-          "reason": null,
+          "status": "notApplicable",
+          "reason": "이 모드에는 명중 판정이 없음",
           "stage": null,
           "test": null,
           "gap": null,
@@ -11771,11 +11737,14 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "attack",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML5_ThunderHerald"
+          ],
+          "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다.",
           "evidence": {
             "reads": []
           }
@@ -11784,10 +11753,12 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "autotest:ML5_ThunderHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -11797,10 +11768,13 @@
           "grantedEffectId": "HeraldOfThunderPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+            "autotest:ML5_ThunderHerald"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -11817,61 +11791,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 9,
-        "notApplicable": 1,
+        "implemented": 5,
+        "partial": 1,
+        "unsupported": 0,
+        "notApplicable": 4,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 1,
-          "key": "herald_of_thunder_storm_max_hits"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_damage"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "herald_of_thunder_storm_max_hits"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "never_shock"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "attack_is_not_melee_override"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "global_always_hit"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "attack"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "active_skill_base_physical_damage_%_to_convert_to_lightning"
-        },
-        {
-          "grantedEffectId": "HeraldOfThunderPlayer",
-          "statSet": 2,
-          "key": "active_skill_base_area_of_effect_radius"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -12426,7 +12354,7 @@
       "name": "사이클론",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "keep",
@@ -12471,9 +12399,9 @@
           "grantedEffectId": "Cyclone",
           "statSet": 1,
           "key": "cyclone_area_of_effect_+%_per_additional_melee_range",
-          "status": "unsupported",
-          "reason": null,
-          "stage": null,
+          "status": "deferred",
+          "reason": "PoE1에서 빌린 값. 추가 근접 범위 스탯이 이 모드에 없고, 1.0의 사이클론 데이터로 바꿀 때 다시 봄",
+          "stage": "P7",
           "test": null,
           "gap": null,
           "evidence": {
@@ -12484,9 +12412,9 @@
           "grantedEffectId": "Cyclone",
           "statSet": 1,
           "key": "cyclone_movement_speed_+%_final",
-          "status": "unsupported",
-          "reason": null,
-          "stage": null,
+          "status": "deferred",
+          "reason": "PoE1에서 빌린 값(이동 속도 감소). 1.0의 사이클론 데이터로 바꿀 때 다시 봄",
+          "stage": "P7",
           "test": null,
           "gap": null,
           "evidence": {
@@ -12497,10 +12425,13 @@
           "grantedEffectId": "Cyclone",
           "statSet": 1,
           "key": "is_area_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 ready: Cyclone takes area damage increases and reserves nothing",
+            "autotest:ML8_Cyclone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -12530,31 +12461,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 3,
+        "unsupported": 0,
         "notApplicable": 0,
-        "deferred": 1
+        "deferred": 3
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "Cyclone",
-          "statSet": 1,
-          "key": "cyclone_area_of_effect_+%_per_additional_melee_range"
-        },
-        {
-          "grantedEffectId": "Cyclone",
-          "statSet": 1,
-          "key": "cyclone_movement_speed_+%_final"
-        },
-        {
-          "grantedEffectId": "Cyclone",
-          "statSet": 1,
-          "key": "is_area_damage"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -13717,7 +13632,7 @@
       "name": "포악함 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -13753,11 +13668,13 @@
           "grantedEffectId": "SupportBrutalityPlayer",
           "statSet": 1,
           "key": "deal_no_elemental_damage",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only"
+          ],
+          "gap": "무기에 건 원소 마법부여 피해와 패시브의 원소 전환은 막지 않는다.",
           "evidence": {
             "reads": [
               {
@@ -13771,10 +13688,12 @@
           "grantedEffectId": "SupportBrutalityPlayer",
           "statSet": 1,
           "key": "base_deal_no_chaos_damage",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -13789,10 +13708,13 @@
           "grantedEffectId": "SupportBrutalityPlayer",
           "statSet": 1,
           "key": "support_brutality_physical_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+            "autotest:ML2_StrikeSupports"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -13805,31 +13727,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 3,
+        "implemented": 2,
+        "partial": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportBrutalityPlayer",
-          "statSet": 1,
-          "key": "deal_no_elemental_damage"
-        },
-        {
-          "grantedEffectId": "SupportBrutalityPlayer",
-          "statSet": 1,
-          "key": "base_deal_no_chaos_damage"
-        },
-        {
-          "grantedEffectId": "SupportBrutalityPlayer",
-          "statSet": 1,
-          "key": "support_brutality_physical_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -13842,7 +13748,7 @@
       "name": "묵직한 휘두르기",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -13878,10 +13784,13 @@
           "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
           "statSet": 1,
           "key": "support_melee_physical_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+            "autotest:ML2_StrikeSupports"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -13896,11 +13805,14 @@
           "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
           "statSet": 1,
           "key": "support_melee_physical_damage_attack_speed_+%_final",
-          "status": "unsupported",
+          "status": "partial",
           "reason": null,
           "stage": null,
-          "test": null,
-          "gap": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+            "autotest:ML2_StrikeSupports"
+          ],
+          "gap": "원본 공격은 애니메이션 속도를 바꾸지 않고 피해 × 0.9로 환산한다(결정 393).",
           "evidence": {
             "reads": [
               {
@@ -13912,26 +13824,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
-        "partial": 0,
-        "unsupported": 2,
+        "implemented": 1,
+        "partial": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
-          "statSet": 1,
-          "key": "support_melee_physical_damage_+%_final"
-        },
-        {
-          "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
-          "statSet": 1,
-          "key": "support_melee_physical_damage_attack_speed_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -14177,7 +14078,7 @@
       "name": "치명적인 전령",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -14218,10 +14119,12 @@
           "grantedEffectId": "SupportDeadlyHeraldsPlayer",
           "statSet": 1,
           "key": "support_deadly_heralds_damage_+%_final",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -14229,21 +14132,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportDeadlyHeraldsPlayer",
-          "statSet": 1,
-          "key": "support_deadly_heralds_damage_+%_final"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -14256,7 +14153,7 @@
       "name": "여진 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -14292,10 +14189,13 @@
           "grantedEffectId": "SupportAftershockChancePlayer",
           "statSet": 1,
           "key": "slam_aftershock_chance_%",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+            "autotest:ML7_AftershockAndFist"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -14303,21 +14203,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 1,
         "partial": 0,
-        "unsupported": 1,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "SupportAftershockChancePlayer",
-          "statSet": 1,
-          "key": "slam_aftershock_chance_%"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,
@@ -14330,7 +14224,7 @@
       "name": "전쟁의 주먹 I",
       "acquisition": {
         "dropCandidate": true,
-        "readyDrop": false
+        "readyDrop": true
       },
       "form": {
         "plan": "new",
@@ -14366,10 +14260,12 @@
           "grantedEffectId": "FistOfWarSupportPlayer",
           "statSet": 1,
           "key": "support_ancestral_slam_big_hit_max_count",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "autotest:ML7_AftershockAndFist"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -14379,10 +14275,13 @@
           "grantedEffectId": "FistOfWarSupportPlayer",
           "statSet": 1,
           "key": "ancestral_slam_interval_duration",
-          "status": "unsupported",
+          "status": "implemented",
           "reason": null,
           "stage": null,
-          "test": null,
+          "test": [
+            "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+            "autotest:ML7_AftershockAndFist"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -14390,26 +14289,15 @@
         }
       ],
       "effectCounts": {
-        "implemented": 0,
+        "implemented": 2,
         "partial": 0,
-        "unsupported": 2,
+        "unsupported": 0,
         "notApplicable": 0,
         "deferred": 0
       },
-      "readyBlockers": [
-        {
-          "grantedEffectId": "FistOfWarSupportPlayer",
-          "statSet": 1,
-          "key": "support_ancestral_slam_big_hit_max_count"
-        },
-        {
-          "grantedEffectId": "FistOfWarSupportPlayer",
-          "statSet": 1,
-          "key": "ancestral_slam_interval_duration"
-        }
-      ],
+      "readyBlockers": [],
       "missingInSource": [],
-      "ready": false,
+      "ready": true,
       "storage": {
         "inventory": "폼 아이템",
         "GENR": 1,

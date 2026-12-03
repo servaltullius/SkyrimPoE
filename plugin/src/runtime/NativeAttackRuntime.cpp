@@ -1,0 +1,668 @@
+#include "PCH.h"
+#include "runtime/NativeAttackRuntime.h"
+
+#include "core/DamageConversion.h"
+#include "core/DataPack.h"
+#include "core/GemForms.h"
+#include "core/HeraldCore.h"
+#include "core/StatEngine.h"
+#include "core/InputAssignment.h"
+#include "core/NativeBinding.h"
+#include "core/SaveRecordFormat.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/EquipmentSync.h"
+#include "runtime/FormIds.h"
+#include "runtime/ModState.h"
+#include "runtime/SaveLoad.h"
+#include "runtime/SkillExecution.h"
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <chrono>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+namespace SkyrimPoE::Runtime::NativeAttackRuntime
+{
+    namespace
+    {
+        using Clock = std::chrono::steady_clock;
+
+        // 강공격 비용 추가 차감을 기다리는 시간. 엔진은 적중 무렵(시작 뒤 1초 안팎) 기력을 깎는다(R0 실측).
+        constexpr double kCostWatchSec = 3.0;
+        // 기력이 이만큼 이상 줄어야 엔진 차감으로 본다(재생·반올림 흔들림 무시).
+        constexpr float kMinEngineDrop = 0.5f;
+
+        const Core::DataPack* g_pack = nullptr;
+        Core::StatEngine* g_statEngine = nullptr;
+        const Core::Config* g_config = nullptr;
+
+        // 전령: 대상별 마지막 플레이어 피해(결정타 출처), 천둥 대기, 전령 효과 실행 중 표시.
+        constexpr double kKillSourceWindowSec = 6.0;   // 마지막 피해가 이보다 오래면 출처를 모름(그 밖). 킬무브가 끝날 때까지 남긴다
+        constexpr float kPoeUnitToSkyrim = static_cast<float>(Core::kPoe2ToSkyrimDistanceScale);  // 결정 284
+        struct LastPlayerDamage
+        {
+            double at = 0.0;
+            Core::KillSource source = Core::KillSource::Other;
+            double engineDamage = 0.0;  // 무기 적중의 엔진 피해(보조 배율 뒤)
+            double healthDamage = 0.0;
+            double lifeBefore = 0.0;
+        };
+        std::unordered_map<RE::FormID, LastPlayerDamage> g_lastDamage;  // g_mutex로 지킨다
+        Core::ThunderState g_thunder;                                   // g_mutex로 지킨다
+        thread_local bool t_heraldEffect = false;
+        struct HeraldEffectScope
+        {
+            HeraldEffectScope() noexcept { t_heraldEffect = true; }
+            ~HeraldEffectScope() noexcept { t_heraldEffect = false; }
+        };
+
+        struct HandLatch
+        {
+            Core::AttackLatch latch{ 3.0 };
+            std::uint64_t attackId = 0;
+            bool unaffordable = false;  // 강공격 비용을 낼 수 없어 이 공격은 원래 공격
+            bool ancestral = false;     // 조상 강화가 붙은 강공격(전쟁의 주먹)
+            bool aftershockRolled = false;  // 이 강공격의 여진을 이미 굴림(공격마다 한 번)
+        };
+
+        // 여진(결정 394): 때린 자리에서 이 시간 뒤 터진다. 반경은 몰려오는 강타 첫 강타와 같은 14(1.4m).
+        constexpr double kAftershockDelaySec = 0.3;
+        constexpr double kAftershockRadiusPoe = 14.0;
+        // 게임 원본의 무해한 흙먼지 폭발(피해·힘·효과 0)과 거인 몽둥이가 땅을 치는 소리.
+        constexpr RE::FormID kAftershockVfxId = 0x0001A13B;    // FXdustDropMedExplosion
+        constexpr RE::FormID kAftershockSoundId = 0x000C4E30;  // WPNImpactCrGiantClubVsDirt
+        struct Aftershock
+        {
+            double dueAt = 0.0;
+            RE::NiPoint3 origin;
+            float damage = 0.0f;
+            float radius = 0.0f;
+            RE::FormID place = 0;  // 예약한 공간(실내면 셀, 실외면 월드). 문을 지나 공간이 바뀌면 버린다
+        };
+        std::vector<Aftershock> g_aftershocks;  // g_mutex로 지킨다
+        // 천둥의 전령 번개: 적중 처리 도중에 예약해 다음 주 갱신에서 낸다(결정 121).
+        struct ThunderBolt
+        {
+            RE::ActorHandle target;
+            double damage = 0.0;
+            double radiusPoe = 0.0;
+        };
+        std::vector<ThunderBolt> g_bolts;  // g_mutex로 지킨다
+        // 배율 계산과 적중 기록은 같은 적중 안에서 같은 스레드로 이어진다. 배율 쪽이 굴린 여진 반경을 기록 쪽이 피해와 함께 예약한다.
+        struct PendingAftershock
+        {
+            RE::FormID targetId = 0;
+            float radius = 0.0f;
+        };
+        thread_local PendingAftershock t_aftershock;
+        std::atomic<bool> g_aftershockAlwaysForTest{ false };
+        // 멈춤(메뉴) 시간을 뺀 놀이 시간(초). 이 파일의 모든 시한이 이 시계를 쓴다. 주 갱신만 올린다.
+        std::atomic<double> g_playSec{ 0.0 };
+        double g_lastTickSec = 0.0;           // 주 갱신만 쓴다(실제 시계)
+        std::optional<double> g_lastBoostAt;  // 마지막 조상 강화. g_mutex로 지킨다
+
+        struct PendingCost
+        {
+            double startedAt = 0.0;
+            float lastStamina = 0.0f;  // 앞 갱신의 기력(엔진이 깎은 양은 한 갱신 사이의 차이로 잰다)
+            double costMult = 1.0;
+            RE::FormID weaponForm = 0;
+            bool unaffordable = false;
+        };
+
+        std::mutex g_mutex;
+        // [0 오른손·1 왼손][0 일격·1 내려찍기]. 따로 두어 늦게 온 강공격 적중이 다음 일반 공격 시작에 확정분을 잃지 않는다.
+        std::array<std::array<HandLatch, 2>, 2> g_hands{};
+        std::optional<PendingCost> g_pending;
+        std::unordered_map<RE::FormID, float> g_engineCostByWeapon;  // 무기별로 마지막에 잰 엔진 강공격 기력
+        DiagnosticsForTest g_diag;  // g_mutex로 지킨다
+
+        double NowSec()
+        {
+            return g_playSec.load(std::memory_order_acquire);
+        }
+
+        bool Gen1Active()
+        {
+            return g_pack && g_pack->IsLoaded() && g_pack->Generation() == 1 && SaveLoad::WorldGemGeneration() == 1 &&
+                ModState::AllowsGameplay();
+        }
+
+        // 그 입력으로 지금 풀리는 칸이 원본 공격 칸이면 돌려준다.
+        std::optional<Core::ResolvedInput> ResolveAttack(const PersistentState& state, Core::SkillInputSlot input,
+            Core::WeaponClassification weapon)
+        {
+            if (!g_pack) {
+                return std::nullopt;
+            }
+            const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, input, weapon,
+                [](const Core::SkillSlot&) { return Core::InputReadiness::Ready; }, *g_pack);
+            if (!resolved.slotIndex || resolved.disabledReason != Core::InputDisabledReason::None ||
+                !Core::IsNativeAttackId(resolved.gemId)) {
+                return std::nullopt;
+            }
+            return resolved;
+        }
+
+        Core::NativeAttackAugmentStats AugmentFor(const PersistentState& state, std::uint8_t slotIndex)
+        {
+            return Core::ComputeNativeAttackAugment(state.slots[slotIndex], *g_pack, 1);
+        }
+
+        RE::FormID PlaceOf(const RE::TESObjectREFR* ref)
+        {
+            const auto* world = ref ? ref->GetWorldspace() : nullptr;
+            const auto* cell = ref ? ref->GetParentCell() : nullptr;
+            return world ? world->GetFormID() : cell ? cell->GetFormID() : 0;
+        }
+
+        bool RollPercent(double pct)
+        {
+            thread_local std::mt19937 rng{ std::random_device{}() };
+            return std::uniform_real_distribution<double>(0.0, 100.0)(rng) < pct;
+        }
+
+        // 근접 적중 하나의 결과를 진단에 남기고 배율을 돌려준다.
+        double NoteHit(double multiplier, Core::SkillInputSlot input, int slot)
+        {
+            std::scoped_lock lock(g_mutex);
+            ++(std::abs(multiplier - 1.0) > 1e-9 ? g_diag.boostedHits : g_diag.plainHits);
+            g_diag.lastMultiplier = multiplier;
+            g_diag.lastInput = static_cast<int>(input);
+            g_diag.lastSlot = slot;
+            return multiplier;
+        }
+
+        // 세대 1 사이클론 칸이 강공격 누르기를 맡고 있는지(내려찍기 칸보다 앞섬, 결정 398).
+        bool CycloneTakesPowerAttack(const PersistentState& state, Core::WeaponClassification weapon)
+        {
+            const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, Core::SkillInputSlot::PowerAttackHold, weapon,
+                [](const Core::SkillSlot& slot) {
+                    return Core::GemForms::AllowsExecution(1, slot.gem.gemId) ? Core::InputReadiness::Ready : Core::InputReadiness::NotReady;
+                }, *g_pack);
+            return resolved.slotIndex && resolved.disabledReason == Core::InputDisabledReason::None;
+        }
+
+        std::size_t HeraldBurst(const RE::NiPoint3& origin, double radiusPoe, double skyrimDamage, RE::FormID vfx, Core::DamageType type);
+
+        // 결정 393: 공격 속도 감소는 피해로 환산한다.
+        double HitMultiplier(const Core::NativeAttackAugmentStats& aug)
+        {
+            return aug.physicalDamageMult * aug.attackSpeedMult;
+        }
+    }
+
+    void Initialize(const Core::DataPack* pack, Core::StatEngine* statEngine, const Core::Config* config)
+    {
+        g_pack = pack;
+        g_statEngine = statEngine;
+        g_config = config;
+    }
+
+    void OnPlayerGraphEvent(std::string_view eventName)
+    {
+        if (!Gen1Active() || eventName.size() < 11) {
+            return;
+        }
+        const auto lower = [&](std::string_view prefix) {
+            return eventName.size() >= prefix.size() &&
+                std::equal(prefix.begin(), prefix.end(), eventName.begin(), [](char a, char b) {
+                    return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                });
+        };
+        const bool power = lower("attackPowerStart");
+        const bool normal = !power && lower("attackStart");
+        if (!power && !normal) {
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return;
+        }
+        const bool leftHand = eventName.find("LeftHand") != std::string_view::npos;
+        RE::FormID weaponForm = 0;
+        const auto weapon = EquipmentSync::ClassifyHeldWeapon(player, leftHand, &weaponForm);
+        const auto input = power ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        const auto state = SaveLoad::GetStateCopy();
+        const auto resolved = ResolveAttack(state, input, weapon);
+        const double now = NowSec();
+
+        bool unaffordable = false;
+        double boostIntervalSec = 0.0;
+        std::optional<PendingCost> pending;
+        if (resolved && power) {
+            const auto aug = AugmentFor(state, *resolved->slotIndex);
+            boostIntervalSec = aug.ancestralBoostIntervalSec;
+            if (aug.costMult > 1.0 + 1e-9) {
+                const auto* values = player->AsActorValueOwner();
+                const float stamina = values ? values->GetActorValue(RE::ActorValue::kStamina) : 0.0f;
+                float estimate = 0.0f;
+                {
+                    std::scoped_lock lock(g_mutex);
+                    if (const auto it = g_engineCostByWeapon.find(weaponForm); it != g_engineCostByWeapon.end()) {
+                        estimate = it->second;
+                    }
+                }
+                // 처음 쓰는 무기는 엔진 비용을 아직 재지 않았으므로 통과시키고 이번 차감으로 잰다.
+                unaffordable = estimate > 0.0f && stamina + 1e-3f < static_cast<float>(estimate * aug.costMult);
+                pending = PendingCost{ now, stamina, aug.costMult, weaponForm, unaffordable };
+            }
+        }
+
+        std::scoped_lock lock(g_mutex);
+        auto& hand = g_hands[leftHand ? 1 : 0][power ? 1 : 0];
+        if (eventName.find("DualWield") != std::string_view::npos) {
+            g_hands[1][1] = {};  // 쌍수 동시 공격은 오른손만 확정한다. 왼손의 앞 확정분이 남아 쓰이지 않게 한다.
+        }
+        if (resolved) {
+            hand.attackId = hand.latch.Begin(input, *resolved, weapon, now);
+            hand.unaffordable = unaffordable;
+            hand.aftershockRolled = false;
+            // 전쟁의 주먹: 주기가 찬 뒤 처음 쓰는 강공격에 붙는다(빗나가도 쓴 것). 비용을 못 낸 공격은 쓰지 않는다.
+            hand.ancestral = !unaffordable && boostIntervalSec > 0.0 &&
+                (!g_lastBoostAt || now - *g_lastBoostAt >= boostIntervalSec);
+            if (hand.ancestral) {
+                g_lastBoostAt = now;
+                ++g_diag.boostedSlams;
+            }
+        } else {
+            hand.latch.End(hand.attackId);
+            hand.attackId = 0;
+            hand.unaffordable = false;
+            hand.ancestral = false;
+        }
+        if (power) {
+            g_pending = pending;  // 취소한 앞 강공격의 비용 감시가 이 강공격에 남지 않게 빈 값으로도 덮는다
+        }
+    }
+
+    double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit)
+    {
+        t_aftershock = {};
+        // 무기로 밀치기(배시)는 일반·강공격이 아니다.
+        if (!Gen1Active() || !target || !hit.weapon || hit.flags.any(RE::HitData::Flag::kBash)) {
+            return 1.0;
+        }
+        const bool leftHand = hit.flags.any(RE::HitData::Flag::kLeftHand);
+        // 지금 든 무기가 아니라 맞힌 무기로 본다(화살이 날아가는 사이 근접 무기로 바꿀 수 있음).
+        const auto weapon = EquipmentSync::ClassifyWeapon(hit.weapon);
+        if (!Core::IsMeleeWeapon(weapon.kind)) {
+            return 1.0;  // 활·석궁은 P4b-5
+        }
+        const auto input = hit.flags.any(RE::HitData::Flag::kPowerAttack) ? Core::SkillInputSlot::PowerAttack
+                                                                            : Core::SkillInputSlot::NormalAttack;
+        const auto state = SaveLoad::GetStateCopy();
+        std::optional<std::uint8_t> slotIndex;
+        std::uint64_t instanceId = 0;
+        bool ancestral = false;
+        bool rollAftershock = false;
+        {
+            std::scoped_lock lock(g_mutex);
+            auto& hand = g_hands[leftHand ? 1 : 0][input == Core::SkillInputSlot::PowerAttack ? 1 : 0];
+            if (const auto latched = hand.latch.Get(hand.attackId, NowSec()); latched && latched->input == input) {
+                if (input == Core::SkillInputSlot::PowerAttack && hand.unaffordable) {
+                    ++g_diag.plainHits;  // 강공격 비용을 낼 수 없던 공격은 원래 공격
+                    return 1.0;
+                }
+                slotIndex = latched->slotIndex;
+                instanceId = latched->instanceId;
+                if (input == Core::SkillInputSlot::PowerAttack) {
+                    ancestral = hand.ancestral;
+                    rollAftershock = !std::exchange(hand.aftershockRolled, true);
+                }
+            }
+        }
+        if (!slotIndex) {
+            // 확정분이 없거나 분류가 다르면(강공격으로 바뀐 직후 등) 적중 쪽으로 다시 푼다.
+            const auto resolved = ResolveAttack(state, input, weapon);
+            if (!resolved) {
+                return NoteHit(1.0, input, -1);
+            }
+            slotIndex = resolved->slotIndex;
+            instanceId = resolved->instanceId;
+        }
+        const auto& slot = state.slots[*slotIndex];
+        // 공격 도중 칸의 젬이 바뀌었으면(인스턴스가 다름) 보조를 적용하지 않는다.
+        if (!slot.occupied || slot.gem.instanceId != instanceId || !Core::IsNativeAttackId(slot.gem.gemId)) {
+            return NoteHit(1.0, input, *slotIndex);
+        }
+        const auto aug = AugmentFor(state, *slotIndex);
+        if (rollAftershock && aug.aftershockChancePct > 0.0 &&
+            (g_aftershockAlwaysForTest.load(std::memory_order_acquire) || RollPercent(aug.aftershockChancePct))) {
+            const double areaMult = ancestral ? 1.0 + aug.ancestralBoostAreaIncPct / 100.0 : 1.0;
+            t_aftershock = { target->GetFormID(), static_cast<float>(kAftershockRadiusPoe * areaMult) * kPoeUnitToSkyrim };
+        }
+        if (input == Core::SkillInputSlot::PowerAttack) {
+            std::scoped_lock lock(g_mutex);
+            g_diag.lastSlamBoosted = ancestral;
+        }
+        return NoteHit(HitMultiplier(aug) * (ancestral ? aug.ancestralBoostDamageMult : 1.0), input, *slotIndex);
+    }
+
+    void Tick(bool gamePaused)
+    {
+        const double wall = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+        const double previous = std::exchange(g_lastTickSec, wall);
+        const double elapsed = previous > 0.0 ? wall - previous : 0.0;
+        if (gamePaused) {
+            return;
+        }
+        // 로딩·멈칫한 긴 공백은 놀이 시간으로 세지 않는다.
+        const double now = NowSec() + std::clamp(elapsed, 0.0, 0.25);
+        g_playSec.store(now, std::memory_order_release);
+
+        std::vector<Aftershock> due;
+        std::vector<ThunderBolt> bolts;
+        {
+            std::scoped_lock lock(g_mutex);
+            bolts.swap(g_bolts);
+            std::erase_if(g_aftershocks, [&](const Aftershock& a) {
+                if (a.dueAt > now) {
+                    return false;
+                }
+                due.push_back(a);
+                return true;
+            });
+        }
+        for (const auto& bolt : bolts) {
+            if (const auto victim = bolt.target.get()) {
+                (void)HeraldBurst(victim->GetPosition(), bolt.radiusPoe, bolt.damage, FormIds::kVfxShockNova, Core::DamageType::Lightning);
+            }
+        }
+        if (!due.empty()) {
+            // '화염 피해만 준다' 패시브면 원래 타격도 화염으로 바뀌므로 여진도 화염으로 준다.
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const auto type = snap && snap->passiveAilments.dealOnlyFire ? Core::DamageType::Fire : Core::DamageType::Physical;
+            const auto place = PlaceOf(RE::PlayerCharacter::GetSingleton());
+            for (const auto& a : due) {
+                if (a.place != place) {
+                    continue;
+                }
+                SkillExecution::SpawnVanillaHarmlessVfx(a.origin, kAftershockVfxId, kAftershockSoundId);
+                const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type);
+                std::scoped_lock lock(g_mutex);
+                ++g_diag.aftershocks;
+                g_diag.aftershockTargets = hits;
+                g_diag.aftershockDamage = a.damage;
+                g_diag.aftershockRadius = a.radius;
+            }
+        }
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* values = player ? player->AsActorValueOwner() : nullptr;
+        const auto* actorState = player ? player->AsActorState() : nullptr;
+        if (!values || !actorState) {
+            return;
+        }
+        const float stamina = values->GetActorValue(RE::ActorValue::kStamina);
+        // 엔진은 공격 상태가 적중(kHit)으로 넘어갈 때 강공격 기력을 깎는다(R0 실측: 상태 2 → 3과 같은 프레임).
+        const auto attackState = actorState->GetAttackState();
+        const bool engineCharged = attackState == RE::ATTACK_STATE_ENUM::kHit ||
+            attackState == RE::ATTACK_STATE_ENUM::kNextAttack || attackState == RE::ATTACK_STATE_ENUM::kFollowThrough;
+        float extra = 0.0f;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (!g_pending) {
+                return;
+            }
+            auto& pending = *g_pending;
+            if (now - pending.startedAt > kCostWatchSec) {
+                g_pending.reset();
+                return;
+            }
+            const float engineCost = std::exchange(pending.lastStamina, stamina) - stamina;
+            if (!engineCharged || engineCost < kMinEngineDrop) {
+                return;
+            }
+            if (stamina > kMinEngineDrop) {
+                g_engineCostByWeapon[pending.weaponForm] = engineCost;  // 바닥까지 깎인 값은 실제 비용보다 작아 기록하지 않는다
+            }
+            g_diag.lastEngineCost = engineCost;
+            g_diag.lastExtraStamina = 0.0f;
+            if (pending.unaffordable) {
+                ++g_diag.unaffordableAttacks;
+            } else {
+                extra = std::clamp(static_cast<float>(engineCost * (pending.costMult - 1.0)), 0.0f, std::max(0.0f, stamina));
+                g_diag.lastExtraStamina = extra;
+            }
+            g_pending.reset();
+        }
+        if (extra > 0.0f) {
+            values->DamageActorValue(RE::ActorValue::kStamina, extra);
+        }
+    }
+
+    void Reset()
+    {
+        std::scoped_lock lock(g_mutex);
+        g_hands = {};
+        g_pending.reset();
+        g_aftershocks.clear();
+        g_bolts.clear();
+        g_lastBoostAt.reset();
+        g_engineCostByWeapon.clear();
+        g_lastDamage.clear();
+        g_thunder.Reset();
+    }
+
+    namespace
+    {
+        Core::ActiveHeralds ActiveHeraldsFor(const PersistentState& st, const Core::StatSnapshot* snap,
+            Core::WeaponClassification weapon)
+        {
+            Core::ActiveHeralds active;
+            const auto poeTypes = Core::PoeWeaponTypes(weapon.kind, weapon.isWarhammer);
+            for (std::size_t i = 0; i < st.slots.size(); ++i) {
+                const auto& slot = st.slots[i];
+                if (!slot.occupied || ((st.activeAuraMask >> i) & 1u) == 0) {
+                    continue;
+                }
+                const auto& id = slot.gem.gemId;
+                std::optional<int>* level = id == "gem.HeraldOfIce" ? &active.iceLevel
+                    : id == "gem.HeraldOfAsh" ? &active.ashLevel
+                    : id == "gem.HeraldOfThunder" ? &active.thunderLevel : nullptr;
+                if (!level) {
+                    continue;
+                }
+                // Spirit 예약이 된(오라가 켜진) 칸만.
+                if (!(snap && snap->slotStats[i].auraActive)) {
+                    continue;
+                }
+                // 전령은 무기 14종(맨손 없음)이 필요하다. 무기를 벗으면 꺼진다(R5).
+                const auto* def = g_pack->FindGem(id, 1);
+                if (!def || !Core::MeetsWeaponRequirement(def->weaponTypes, poeTypes)) {
+                    continue;
+                }
+                *level = std::max<int>(1, slot.gem.level);
+                const bool deadly = std::ranges::any_of(slot.gem.socketedGems,
+                    [](const Core::GemInstance& g) { return g.gemId == "sup.DeadlyHerald"; });
+                (id == "gem.HeraldOfIce" ? active.iceDeadly : id == "gem.HeraldOfAsh" ? active.ashDeadly : active.thunderDeadly) = deadly;
+            }
+            return active;
+        }
+
+        void PruneLastDamageLocked(double now)
+        {
+            if (g_lastDamage.size() < 256) {
+                return;
+            }
+            std::erase_if(g_lastDamage, [&](const auto& kv) { return now - kv.second.at > kKillSourceWindowSec; });
+        }
+
+        // 전령 효과 범위 피해(주 갱신 스레드). 이 피해의 처치는 전령을 다시 부르지 않는다(결정 103의 깊이 1).
+        std::size_t HeraldBurst(const RE::NiPoint3& origin, double radiusPoe, double skyrimDamage, RE::FormID vfx,
+            Core::DamageType type)
+        {
+            if (!(skyrimDamage > 0.0)) {
+                return 0;
+            }
+            HeraldEffectScope scope;
+            return SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, skyrimDamage, vfx, type);
+        }
+    }
+
+    void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage)
+    {
+        if (!Gen1Active() || !target) {
+            return;
+        }
+        const double now = NowSec();
+        const auto position = target->GetPosition();
+        const auto place = PlaceOf(target);
+        bool thunderWaiting = false;
+        {
+            std::scoped_lock lock(g_mutex);
+            PruneLastDamageLocked(now);
+            g_lastDamage[target->GetFormID()] = { now, Core::KillSource::WeaponHit, engineDamage, healthDamage, lifeBefore };
+            if (const auto shock = std::exchange(t_aftershock, {}); shock.targetId == target->GetFormID() && engineDamage > 0.0) {
+                g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(engineDamage), shock.radius, place });
+            }
+            thunderWaiting = g_thunder.RemainingHits() > 0;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!thunderWaiting || target->IsDead() || SkillExecution::IsAllyOfPlayer(player, target)) {
+            return;
+        }
+        // 천둥: 감전 처치 뒤의 무기 적중마다 대기 하나를 써서 그 대상에 번개(처치한 적중은 처치 판정보다 먼저 와 새 대기를 쓰지 않음).
+        // 그사이 전령을 껐으면 남은 대기를 버린다.
+        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const auto active = ActiveHeraldsFor(SaveLoad::GetStateCopy(), snap.get(), EquipmentSync::ClassifyHeldWeapon(player, false));
+        std::scoped_lock lock(g_mutex);
+        if (!active.thunderLevel) {
+            g_thunder.Reset();
+        } else if (const auto bolt = g_thunder.OnWeaponHit(Core::KillSource::WeaponHit)) {
+            ++g_diag.thunderBolts;
+            g_bolts.push_back({ target->GetHandle(), engineDamage * bolt->attackDamageMultiplier * bolt->damageMultiplier, bolt->radius });
+        }
+        g_diag.thunderPending = g_thunder.RemainingHits();
+    }
+
+    void NoteOtherDamage(RE::FormID targetId, bool damageOverTime)
+    {
+        if (!Gen1Active() || targetId == 0) {
+            return;
+        }
+        const double now = NowSec();
+        const auto source = t_heraldEffect ? Core::KillSource::HeraldEffect
+            : damageOverTime ? Core::KillSource::DamageOverTime : Core::KillSource::Spell;
+        std::scoped_lock lock(g_mutex);
+        PruneLastDamageLocked(now);
+        auto& entry = g_lastDamage[targetId];
+        entry = { now, source, 0.0, 0.0, 0.0 };
+    }
+
+    std::function<void()> PrepareKillEffects(RE::Actor* victim)
+    {
+        if (!Gen1Active() || !victim) {
+            return {};
+        }
+        const RE::FormID victimId = victim->GetFormID();
+        const double now = NowSec();
+        std::optional<LastPlayerDamage> blow;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (const auto it = g_lastDamage.find(victimId); it != g_lastDamage.end()) {
+                if (now - it->second.at <= kKillSourceWindowSec) {
+                    blow = it->second;
+                }
+                g_lastDamage.erase(it);
+            }
+            g_diag.lastKillSource = static_cast<int>(blow ? blow->source : Core::KillSource::Other);
+        }
+        if (!blow || blow->source != Core::KillSource::WeaponHit) {
+            return {};  // 전령은 플레이어 무기 적중의 처치만 센다(결정 323)
+        }
+        const auto* values = victim->AsActorValueOwner();
+        const Core::KillEvent event{
+            .source = blow->source,
+            .victimFrozen = AilmentRuntime::IsFrozen(victimId),
+            .victimShocked = AilmentRuntime::ShockDamageMultiplier(victimId) > 1.0 + 1e-9,
+            .killingBlowDamage = blow->healthDamage,
+            .lifeBeforeBlow = blow->lifeBefore,
+            .victimMaxLife = values ? static_cast<double>(values->GetPermanentActorValue(RE::ActorValue::kHealth)) : 0.0,
+        };
+        return [event, engineDamage = blow->engineDamage, origin = victim->GetPosition(), victimId]() {
+            const auto state = SaveLoad::GetStateCopy();
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const auto active = ActiveHeraldsFor(state, snap.get(),
+                EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false));
+            const auto result = Core::EvaluateHeraldKill(event, active, *g_pack);
+            if (result.ice) {
+                const double damage = engineDamage * result.ice->attackDamageMultiplier * result.ice->damageMultiplier;
+                (void)HeraldBurst(origin, result.ice->radius, damage, FormIds::kVfxIceNova, Core::DamageType::Cold);
+                if (damage > 0.0) {
+                    std::scoped_lock lock(g_mutex);
+                    ++g_diag.iceBursts;
+                }
+            }
+            if (result.ash && snap && g_config) {
+                // 초과 피해는 난이도 배율까지 곱한 실제 생명 단위다. 점화 체계는 PoE 단위이고 틱마다 난이도 배율을 다시 곱하므로,
+                // 주는 피해 환산(선형)과 난이도 배율의 역으로 되돌린다.
+                const double skyrimPerPoe = Core::ConvertOffenseHit(1.0, snap->exileLevel, *g_pack, *g_config) *
+                    SkillExecution::GetDifficultyMultiplier(false);
+                if (skyrimPerPoe > 0.0) {
+                    const double poeDps = result.ash->baseIgniteDamagePerSec * result.ash->damageMultiplier / skyrimPerPoe;
+                    HeraldEffectScope scope;
+                    const auto ignited = AilmentRuntime::ApplyIgniteAround(origin,
+                        static_cast<float>(result.ash->radius) * kPoeUnitToSkyrim, poeDps, result.ash->durationSec, victimId);
+                    std::scoped_lock lock(g_mutex);
+                    ++g_diag.ashIgnites;
+                    g_diag.ashTargets = ignited;
+                    g_diag.ashOriginX = origin.x;
+                    g_diag.ashOriginY = origin.y;
+                }
+            }
+            std::scoped_lock lock(g_mutex);
+            g_thunder.OnKill(result);
+            g_diag.thunderPending = g_thunder.RemainingHits();
+        };
+    }
+
+    std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex)
+    {
+        if (!Gen1Active() || slotIndex >= state.slots.size() || !state.slots[slotIndex].occupied) {
+            return std::nullopt;
+        }
+        const auto kind = Core::ParseAttackBindingId(state.slots[slotIndex].gem.gemId);
+        if (!kind) {
+            return std::nullopt;
+        }
+        AttackSlotView view;
+        view.input = *kind == Core::NativeAttackKind::MeleeSlam ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, view.input,
+            EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false), [](const Core::SkillSlot&) { return Core::InputReadiness::Ready; },
+            *g_pack);
+        view.resolvedSlot = resolved.slotIndex ? static_cast<int>(*resolved.slotIndex) : -1;
+        view.resolved = view.resolvedSlot == static_cast<int>(slotIndex);
+        view.assigned = state.inputAssignments[static_cast<std::size_t>(view.input)] == slotIndex;
+        view.cycloneFirst = view.resolved && view.input == Core::SkillInputSlot::PowerAttack &&
+            CycloneTakesPowerAttack(state, EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false));
+        view.weaponMismatch = view.resolved && resolved.disabledReason == Core::InputDisabledReason::WeaponMismatch;
+        view.candidates = static_cast<int>(std::ranges::count_if(state.slots, [&](const Core::SkillSlot& slot) {
+            return slot.occupied && Core::SaveRecord::CanAssignGemToInput(view.input, slot.gem.gemId, g_pack);
+        }));
+        return view;
+    }
+
+    void SetAftershockAlwaysForTest(bool always) noexcept
+    {
+        g_aftershockAlwaysForTest.store(always, std::memory_order_release);
+    }
+
+    DiagnosticsForTest GetDiagnosticsForTest()
+    {
+        std::scoped_lock lock(g_mutex);
+        return g_diag;
+    }
+
+    void ResetDiagnosticsForTest()
+    {
+        std::scoped_lock lock(g_mutex);
+        g_diag = {};
+    }
+}

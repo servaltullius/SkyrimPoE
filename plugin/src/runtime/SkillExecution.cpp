@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/AilmentRuntime.h"
@@ -32,17 +33,13 @@ namespace SkyrimPoE::Runtime
         void SpawnHarmlessExplosionAt(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& origin,
-            RE::FormID vfxLocalId,
+            RE::BGSExplosion* expl,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
             float lifetimeSec = 0.0f)
         {
-            if (vfxLocalId == 0 || !player) {
-                return;
-            }
-            auto* expl = FormIds::Lookup<RE::BGSExplosion>(vfxLocalId);
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
-            if (!expl || !dataHandler) {
+            if (!player || !expl || !dataHandler) {
                 return;
             }
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
@@ -70,6 +67,19 @@ namespace SkyrimPoE::Runtime
                         rt.lifetime = lifetimeSec;
                     }
                 }
+            }
+        }
+
+        void SpawnHarmlessExplosionAt(
+            RE::PlayerCharacter* player,
+            const RE::NiPoint3& origin,
+            RE::FormID vfxLocalId,
+            const RE::NiPoint3& rotation = {},
+            float scale = 1.0f,
+            float lifetimeSec = 0.0f)
+        {
+            if (vfxLocalId != 0) {
+                SpawnHarmlessExplosionAt(player, origin, FormIds::Lookup<RE::BGSExplosion>(vfxLocalId), rotation, scale, lifetimeSec);
             }
         }
     }
@@ -272,6 +282,25 @@ namespace SkyrimPoE::Runtime
         SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
     }
 
+    void SkillExecution::SpawnVanillaHarmlessVfx(const RE::NiPoint3& origin, RE::FormID explosionFormId, RE::FormID soundFormId)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !player->Is3DLoaded() || player->IsDead()) {
+            return;
+        }
+        SpawnHarmlessExplosionAt(player, origin, RE::TESForm::LookupByID<RE::BGSExplosion>(explosionFormId));
+        auto* audio = soundFormId != 0 ? RE::BSAudioManager::GetSingleton() : nullptr;
+        auto* sound = audio ? RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(soundFormId) : nullptr;
+        if (!sound) {
+            return;
+        }
+        RE::BSSoundHandle handle;
+        if (audio->GetSoundHandle(handle, sound) && handle.IsValid()) {
+            handle.SetPosition(origin);
+            handle.Play();
+        }
+    }
+
     bool SkillExecution::DealDirectSkillDamage(
         RE::Actor* target,
         double rawSkyrimDamage,
@@ -292,6 +321,7 @@ namespace SkyrimPoE::Runtime
         }
 
         const auto targetId = target->GetFormID();
+        NativeAttackRuntime::NoteOtherDamage(targetId, isDamageOverTime);  // R4 결정타 출처(전령 효과 실행 중이면 전령 효과)
         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         if (!hitTypes && snap && snap->passiveAilments.dealOnlyFire && dominantType != Core::DamageType::Fire) {
             return false;

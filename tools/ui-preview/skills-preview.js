@@ -37,6 +37,26 @@
       { bindingId: "native:icestorm", name: "얼음 폭풍", school: "파괴", tags: ["냉기", "범위"], isArea: true },
     ];
 
+    // 스킬 칸에 연결하는 스카이림 원본 공격(P4b-4). &weapon=staff면 지금 든 무기가 맞지 않는 상태를 보인다.
+    const nativeAttacks = [
+      { bindingId: "attack:MeleeStrike", name: "일반 공격", input: "normalAttack",
+        description: "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+      { bindingId: "attack:MeleeSlam", name: "강공격", input: "powerAttack",
+        description: "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+    ];
+    const weaponMismatch = options.get("weapon") === "staff";
+    const inputAssignments = { normalAttack: -1, powerAttack: -1 };
+
+    function nativeAttackView(g, i) {
+      const input = nativeAttacks.find((a) => a.bindingId === g.gemId).input;
+      const candidates = slots.map((s, k) => (s && s.gem.gemId === g.gemId ? k : -1)).filter((k) => k >= 0);
+      const assigned = inputAssignments[input];
+      const resolvedSlot = candidates.includes(assigned) ? assigned : candidates[0];
+      const mult = g.socketedGems.some((c) => c.gemId === "brutality") ? 1.25 : 1;
+      return { hitDamageMult: mult, costMult: mult > 1 ? 1.2 : 1, input, resolved: resolvedSlot === i, assigned: assigned === i,
+        weaponMismatch: weaponMismatch && resolvedSlot === i, resolvedSlot, candidates: candidates.length };
+    }
+
     function gemNode(base, level, extra) {
       return {
         gemId: base.gemId, name: base.name, kind: base.kind, level,
@@ -63,6 +83,10 @@
     slots[4] = { gem: gemNode(GEMS.bash, 11), auraRequested: false };
     slots[4].gem.socketedGems.push(supportChild(GEMS.melee, 6));
     slots[6] = { gem: gemNode(GEMS.timeOfNeed, 6), auraRequested: false };
+    // &weapon=none이면 무기를 벗은 상태: 켜 둔 전령이 무기 미달로 꺼져 있다(P4b-4 R5).
+    const unarmed = options.get("weapon") === "none";
+    if (unarmed) slots[5] = { gem: gemNode(GEMS.heraldIce, 5), auraRequested: true };
+    const weaponUnmet = (gem) => unarmed && gem.kind === "herald";
 
     const bag = [
       { ...GEMS.spark, level: 7, tracked: true, uniqueId: nextUnique++ },
@@ -94,7 +118,7 @@
       let used = 0;
       const active = new Set();
       slots.forEach((s, i) => {
-        if (!s || !s.auraRequested || !reservable(s.gem)) return;
+        if (!s || !s.auraRequested || !reservable(s.gem) || weaponUnmet(s.gem)) return;
         const cost = spiritCostOf(s.gem);
         if (used + cost <= SPIRIT_MAX) {
           used += cost;
@@ -107,7 +131,7 @@
     function supportCheck(item, slot) {
       if (item.kind !== "support" || !slot) return null;
       const g = slot.gem;
-      if (item.gemId === "brutality" && !g.kind.startsWith("attack")) return { ok: false, reason: "공격 스킬에만 붙습니다." };
+      if (item.gemId === "brutality" && !g.kind.startsWith("attack") && g.kind !== "nativeAttack") return { ok: false, reason: "공격 스킬에만 붙습니다." };
       if (item.gemId === "spell_echo" && g.kind !== "spell" && g.kind !== "trigger") return { ok: false, reason: "주문에만 붙습니다." };
       if (item.gemId === "pierce" && g.gemId === "ice_nova") return { ok: false, reason: "투사체가 없는 스킬입니다." };
       if (g.socketedGems.some((c) => c.gemId === item.gemId)) return { ok: false, reason: "같은 보조 젬이 이미 붙어 있습니다." };
@@ -138,8 +162,14 @@
         powerSlot: g.gemId === "iron_ward",
         auraRequested: s.auraRequested,
         auraActive: spirit.active.has(i),
+        auraWeaponUnmet: s.auraRequested && weaponUnmet(g),
         computed: { spiritCost: spiritCostOf(g), requirementMet: true },
       };
+      if (g.kind === "nativeAttack") {
+        view.nativeAttack = nativeAttackView(g, i);
+        delete view.computed;
+        return view;
+      }
       if (g.kind === "spell") {
         Object.assign(view.computed, { avgDamage: g.gemId === "ice_nova" ? 184 : 96, critPct: 11.5, manaCost: 18, lifeCost: 0, areaMult: 1.2 });
       } else if (g.kind.startsWith("attack")) {
@@ -197,6 +227,9 @@
             ? slots.map((s, i) => (s ? { slot: i, ...supportCheck(item, s) } : null)).filter(Boolean)
             : undefined,
         })),
+        nativeAttacks: GENERATION === 1 ? nativeAttacks.map(({ input, ...a }) => ({
+          ...a, boundSlots: slots.map((s, i) => (s && s.gem.gemId === a.bindingId ? i : -1)).filter((i) => i >= 0),
+        })) : undefined,
         nativeSpells: nativeSpells.map((sp) => ({
           ...sp,
           boundSlot: slots.findIndex((s) => s && s.gem.kind === "nativeSpell" && s.gem.gemId === sp.bindingId),
@@ -249,6 +282,20 @@
           slots[cmd.slot] = { gem: { gemId: sp.bindingId, name: sp.name, kind: "nativeSpell", tags: sp.tags, socketCount: 2, socketedGems: [] }, auraRequested: false };
           return done(`칸 ${cmd.slot + 1}에 ${sp.name}을(를) 연결했습니다.`);
         }
+        case "bindNativeAttack": {
+          if (s) return fail("이미 젬이 있는 칸입니다.");
+          const at = nativeAttacks.find((x) => x.bindingId === cmd.bindingId);
+          if (!at) return fail("올바르지 않은 스카이림 공격 바인딩 키입니다.");
+          slots[cmd.slot] = { gem: { gemId: at.bindingId, name: at.name, kind: "nativeAttack", socketCount: 2, socketedGems: [] }, auraRequested: false };
+          return done("스카이림 공격을 스킬 칸에 연결했습니다.");
+        }
+        case "assignInput":
+          if (!s || s.gem.kind !== "nativeAttack") return fail("일반 공격 배정 실패: 빈 칸");
+          inputAssignments[cmd.input] = cmd.slot;
+          return done(`${cmd.input === "powerAttack" ? "강공격" : "일반 공격"}을(를) 칸 ${cmd.slot + 1}에 배정했습니다.`);
+        case "clearInput":
+          inputAssignments[cmd.input] = -1;
+          return done(`${cmd.input === "powerAttack" ? "강공격" : "일반 공격"} 배정을 자동으로 돌렸습니다.`);
         case "bindNativeSpellInMeta": {
           const sp = nativeSpells.find((x) => x.bindingId === cmd.bindingId);
           if (!s || !sp) return fail("대상을 찾지 못했습니다.");
@@ -285,7 +332,8 @@
             const base = Object.values(GEMS).find((g) => g.gemId === child.gemId);
             bag.push({ ...base, level: child.level, tracked: true, uniqueId: child.uniqueId });
           }
-          if (s.gem.kind !== "nativeSpell") {
+          for (const key of Object.keys(inputAssignments)) if (inputAssignments[key] === cmd.slot) inputAssignments[key] = -1;
+          if (s.gem.kind !== "nativeSpell" && s.gem.kind !== "nativeAttack") {
             const base = Object.values(GEMS).find((g) => g.gemId === s.gem.gemId);
             bag.push({ ...base, level: s.gem.level, tracked: true, uniqueId: nextUnique++ });
           }

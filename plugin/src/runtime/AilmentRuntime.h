@@ -121,6 +121,9 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimersForTest() noexcept;
         // 지정한 시험 표적의 주문 적중에서 점화 또는 감전 난수를 0으로 둔다. 표적 0이면 끈다.
         static void SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept;
+        // AutoTest 전용(P4b-4 전령 시험): 대상에 동결·감전을 바로 건다.
+        static void ForceFreezeForTest(RE::FormID targetId, double durationSec);
+        static void ForceShockForTest(RE::FormID targetId, double durationSec);
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;
@@ -131,6 +134,9 @@ namespace SkyrimPoE::Runtime
 
         // DeathListener 호출: SpeedMult 원복 + Berek's Respite 점화·감전 전파 (victim null이어도 actorId 즉시 정리)
         static void OnActorKilled(RE::FormID actorId, RE::Actor* victim, bool playerHasBerekProlif);
+        // 재의 전령(결정 397): origin 반경 안 적대 대상에게 점화(PoE 초당 피해, 지속 초)를 건다. 건 대상 수.
+        static std::size_t ApplyIgniteAround(const RE::NiPoint3& origin, float radius, double poeIgniteDps, double durationSec,
+            RE::FormID excludeId);
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;

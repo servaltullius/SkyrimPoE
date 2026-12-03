@@ -480,7 +480,7 @@
       "editorId": "SPOE_Gem_HeraldOfIce"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "HeraldOfIceOnKillPlayer": {
         "condition": "While active, shatter an enemy with a non-Herald Attack Hit",
@@ -506,7 +506,7 @@
       "editorId": "SPOE_Gem_HeraldOfAsh"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "HeraldOfAshOnKillPlayer": {
         "condition": "While active, sufficiently overkill an enemy with a non-Herald Attack",
@@ -532,7 +532,7 @@
       "editorId": "SPOE_Gem_HeraldOfThunder"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "additionalEffects": {
       "HeraldOfThunderOnKillPlayer": {
         "condition": "Subsequent Attack Hits after killing a Shocked enemy with a non-Herald Attack Hit while active",
@@ -608,7 +608,7 @@
       "editorId": "SPOE_Gem_Cyclone"
     },
     "dropCandidate": true,
-    "ready": false,
+    "ready": true,
     "borrowedFrom": "poe1-3.30",
     "naturalMaxLevel": 20,
     "attributeMultipliers": {
@@ -845,7 +845,7 @@
       "editorId": "SPOE_Gem_SupBrutality1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.HeavySwing",
@@ -865,7 +865,7 @@
       "editorId": "SPOE_Gem_SupHeavySwing"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.FirePenetration1",
@@ -945,7 +945,7 @@
       "editorId": "SPOE_Gem_SupDeadlyHerald"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.Aftershock1",
@@ -965,7 +965,7 @@
       "editorId": "SPOE_Gem_SupAftershock1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.FistOfWar1",
@@ -985,7 +985,7 @@
       "editorId": "SPOE_Gem_SupFistOfWar1"
     },
     "dropCandidate": true,
-    "ready": false
+    "ready": true
   },
   {
     "contentId": "sup.RapidCasting1",

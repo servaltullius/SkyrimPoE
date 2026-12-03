@@ -43,6 +43,11 @@ READY_GEM_BLOCKERS = {
     **{content_id: [] for content_id in (
         "gem.IronWard", "gem.ArcticArmour", "gem.TimeOfNeed", "gem.CastOnCriticalStrike", "gem.CastOnElementalAilment",
     )},
+    # P4b-4(R9): 전령 3종·근접 보조 5종·사이클론. 빌린 사이클론의 PoE1 전용 두 키는 1.0 데이터(P7)로 넘김.
+    **{content_id: [] for content_id in (
+        "gem.HeraldOfIce", "gem.HeraldOfAsh", "gem.HeraldOfThunder", "gem.Cyclone",
+        "sup.Brutality1", "sup.HeavySwing", "sup.DeadlyHerald", "sup.Aftershock1", "sup.FistOfWar1",
+    )},
 }
 
 
@@ -289,7 +294,7 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == [
         row["contentId"] for row in bundle if row["ready"]
     ]
-    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 27
+    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 36
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
@@ -334,11 +339,12 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert report["effectCounts"] == {status: total[status] for status in STATUSES}
     assert sum(report["effectCounts"].values()) == 673
     # P4b-3(P3-1): 긴요한 시기 duration을 해당 없음으로(195 → 196).
-    assert report["effectCounts"]["notApplicable"] == 196
+    # P4b-4(R9): 전령의 상태 이상·명중·근접 구분 플래그 6개를 해당 없음으로(196 → 202), 빌린 사이클론 두 키를 P7로(140 → 142).
+    assert report["effectCounts"]["notApplicable"] == 202
     # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
     # P4b-3(P3-1): 철의 수호 기절 배율을 넘김(later.stun)으로(139 → 140). 긴요한 시기 duration과 함께 339 → 337.
-    assert report["effectCounts"]["deferred"] == 140
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 337
+    assert report["effectCounts"]["deferred"] == 142
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 329
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):

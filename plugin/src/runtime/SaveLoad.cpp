@@ -19,6 +19,7 @@
 #include "core/ContentFeatures.h"
 #include "core/Gen1ItemPack.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "core/ItemAffixParser.h"
 #include "core/EnergyShield.h"
 #include "core/MapSave.h"
@@ -359,6 +360,10 @@ namespace SkyrimPoE::Runtime
                 l1.mainWeaponTag = std::move(gear.mainWeaponTag);
             }
 
+            if (l1.gemGeneration == 1) {
+                l1.mainHandPoeTypes = Core::PoeWeaponTypes(gear.mainHand.kind, gear.mainHand.isWarhammer);
+            }
+
             // 오라 토글, 정신력 보상 이정표 비트(결정 203), 패시브 주얼 소켓 선합산
             l1.activeAuraMask = state.activeAuraMask;
             l1.achievementMask = state.tree.ascendancyMilestonesBitmask;
@@ -417,6 +422,7 @@ namespace SkyrimPoE::Runtime
             } else if (g_charmSystem) {
                 g_charmSystem->ResetOnRevert();
             }
+            NativeAttackRuntime::Reset();
             // The just-transferred WDRP/SPDM and map cleanup requests belong to the new state.
             if (afterCleanup) {
                 return;

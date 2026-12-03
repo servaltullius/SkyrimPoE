@@ -534,12 +534,12 @@ POE_TEST("Ready starter content and pending diff select only ungranted ready gen
     POE_CHECK(ReadyStarterContent(0).empty());
     POE_CHECK(ReadyStarterContent(2).empty());
     const auto ready = ReadyStarterContent(1);
-    // P4b-1(결정 281): Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종이 ready에 더해짐(FormID 순, 27종).
-    POE_CHECK(ready.size() == 27 && ready.front().contentId == "gem.IceNova" && ready.front().localFormId == 0x000816u &&
-        ready[3].contentId == "gem.Spark" && ready[3].localFormId == 0x000880u &&
-        ready[9].contentId == "gem.Archmage" && ready[9].localFormId == 0x0008CAu &&
-        ready[10].contentId == "gem.IronWard" && ready[10].localFormId == 0x0008CBu &&
-        ready[14].contentId == "gem.CastOnElementalAilment" && ready[14].localFormId == 0x0008D0u &&
+    // P4b-1(결정 281): Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종,
+    // P4b-4: 전령 3종·근접 보조 5종·사이클론이 ready에 더해짐(FormID 순, 36종).
+    POE_CHECK(ready.size() == 36 && ready.front().contentId == "gem.Cyclone" && ready.front().localFormId == 0x000814u &&
+        ready[1].contentId == "gem.IceNova" && ready[4].contentId == "gem.Spark" && ready[4].localFormId == 0x000880u &&
+        ready[12].contentId == "gem.Archmage" && ready[12].localFormId == 0x0008CAu &&
+        ready[16].contentId == "gem.HeraldOfThunder" && ready[16].localFormId == 0x0008CEu &&
         ready.back().contentId == "sup.RapidCasting1" && ready.back().localFormId == 0x0008E1u);
     for (std::size_t i = 1; i < ready.size(); ++i) {
         POE_CHECK(ready[i - 1].localFormId < ready[i].localFormId);
@@ -872,9 +872,8 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
     const auto okRes = EvaluateCleanupItemExpectation(base);
     POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 1);
     const auto starterIds = ExpectedGen1StarterIdsForConfig(true);
-    POE_CHECK(starterIds.size() == 27 && starterIds.front() == "gem.IceNova" && starterIds[3] == "gem.Spark" &&
-        starterIds[9] == "gem.Archmage" && starterIds[13] == "gem.CastOnCriticalStrike" && starterIds[16] == "sup.Chain1" &&
-        starterIds.back() == "sup.RapidCasting1");
+    POE_CHECK(starterIds.size() == 36 && starterIds.front() == "gem.Cyclone" && starterIds[4] == "gem.Spark" &&
+        starterIds[12] == "gem.Archmage" && starterIds.back() == "sup.RapidCasting1");
 
     // 기대표 밖 항목, 기대표 젬의 빠짐·중복은 시작 지급 실패다.
     {

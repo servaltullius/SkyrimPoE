@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/UiBridge.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CraftingRuntime.h"
@@ -20,6 +21,7 @@
 #include "runtime/UiHost.h"
 #include "runtime/UncutGemRuntime.h"
 
+#include "core/InputAssignment.h"
 #include "core/ContentFeatures.h"
 #include "core/Gen1DropForms.h"
 #include "core/EnemyEsHud.h"
@@ -706,6 +708,12 @@ namespace SkyrimPoE::Runtime
             return json{ { "slots", std::move(slots) } }.dump(-1, ' ', false, json::error_handler_t::replace);
         }
 
+        // 원본 공격 칸의 이름과 설명(선택 창·칸 표시가 같이 쓴다).
+        constexpr std::string_view NativeAttackNameKo(std::string_view bindingId)
+        {
+            return bindingId == "attack:MeleeSlam" ? "강공격" : "일반 공격";
+        }
+
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
             std::uint32_t depth = 0, std::optional<std::uint8_t> slotIndex = std::nullopt)
         {
@@ -751,6 +759,28 @@ namespace SkyrimPoE::Runtime
                 j["tags"] = descOpt ? NativeDescriptorTagsJson(*descOpt) : json::array();
                 j["reason"] = descOpt ? "" : "로드 순서에서 주문을 찾을 수 없음";
                 j["socketedGems"] = json::array();
+                return j;
+            }
+
+            // P4b-4 R1(결정 320): 스킬 칸에 연결한 원본 일반·강공격. 실물 젬이 없고 보조만 꽂는다.
+            if (depth == 0 && gemGeneration >= 1 && Core::IsNativeAttackId(gem.gemId)) {
+                j["kind"] = "nativeAttack";
+                j["name"] = NativeAttackNameKo(gem.gemId);
+                j["reason"] = "";
+                const Core::SkillSlot view{ .slotIndex = slotIndex.value_or(0), .occupied = true, .gem = gem };
+                const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(view, *g_dataPack, gemGeneration)
+                                                : Core::NativeAttackAugmentStats{};
+                json children = json::array();
+                for (std::size_t i = 0; i < gem.socketedGems.size(); ++i) {
+                    auto child = SerializeGemInstance(gem.socketedGems[i], snap, depth + 1);
+                    const auto row = std::ranges::find(augment.supportRows, i, &Core::NativeSupportEvalRow::socketIndex);
+                    if (row != augment.supportRows.end()) {
+                        child["hasTarget"] = row->applied;
+                        child["statusReason"] = row->reason;
+                    }
+                    children.push_back(std::move(child));
+                }
+                j["socketedGems"] = std::move(children);
                 return j;
             }
 
@@ -1155,15 +1185,15 @@ namespace SkyrimPoE::Runtime
                 const auto state = SaveLoad::GetStateCopy();
                 for (std::size_t i = 0; i < state.slots.size(); ++i) {
                     const auto& slot = state.slots[i];
-                    if (!slot.occupied) {
-                        continue;
+                    if (!slot.occupied || Core::IsNativeAttackId(slot.gem.gemId)) {
+                        continue;  // 스카이림 원본 공격 연결은 쥬얼러 대상이 아니다(결정 386 ④)
                     }
                     gemTargets.push_back({
                         { "kind", "slot" },
                         { "slotIndex", i },
                         { "bagUniqueId", 0 },
                         { "gemId", slot.gem.gemId },
-                        { "name", DisplayGemName(slot.gem.gemId) },
+                        { "name", SerializeGemInstance(slot.gem, nullptr, 0, static_cast<std::uint8_t>(i)).value("name", slot.gem.gemId) },
                         { "level", slot.gem.level },
                         { "socketCount", slot.gem.socketCount },
                     });
@@ -1461,6 +1491,7 @@ namespace SkyrimPoE::Runtime
                 sj["linkedAttackSlot"] = s.linkedAttackSlot;
                 sj["auraRequested"] = (state.activeAuraMask & bit) != 0;
                 sj["auraActive"] = snap && ((snap->effectiveActiveAuraMask & bit) != 0);
+                sj["auraWeaponUnmet"] = snap && ((snap->weaponBlockedAuraMask & bit) != 0);
                 if (s.occupied) {
                     const auto worldGeneration = SaveLoad::WorldGemGeneration();
                     if (worldGeneration >= 1 && Core::IsNativeSpellId(s.gem.gemId)) {
@@ -1496,6 +1527,30 @@ namespace SkyrimPoE::Runtime
                                 { "areaSizeIgnored", Core::NativeAreaSizeSupportIgnored(a) }
                             };
                         }
+                    } else if (worldGeneration >= 1 && Core::IsNativeAttackId(s.gem.gemId)) {
+                        sj["reservable"] = false;
+                        sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
+                        const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(s, *g_dataPack, worldGeneration)
+                                                        : Core::NativeAttackAugmentStats{};
+                        const auto round2 = [](double v) { return std::round(v * 100.0) / 100.0; };
+                        json attack{
+                            // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
+                            { "hitDamageMult", round2(augment.physicalDamageMult * augment.attackSpeedMult) },
+                            { "costMult", round2(augment.costMult) },
+                            { "aftershockChancePct", round2(augment.aftershockChancePct) },
+                            { "ancestralIntervalSec", round2(augment.ancestralBoostIntervalSec) },
+                            { "ancestralDamageMult", round2(augment.ancestralBoostDamageMult) },
+                        };
+                        if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i)) {
+                            attack["input"] = view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack";
+                            attack["resolved"] = view->resolved;
+                            attack["assigned"] = view->assigned;
+                            attack["weaponMismatch"] = view->weaponMismatch;
+                            attack["cycloneFirst"] = view->cycloneFirst;
+                            attack["resolvedSlot"] = view->resolvedSlot;
+                            attack["candidates"] = view->candidates;
+                        }
+                        sj["nativeAttack"] = std::move(attack);
                     } else {
                         // 켜기 버튼: 세대 1은 예약 유형(HasReservation, 결정 272), 세대 0은 오라·전령. ToggleAuraSlot과 같은 기준.
                         const auto* def = g_dataPack ? g_dataPack->FindGem(s.gem.gemId, worldGeneration) : nullptr;
@@ -1516,6 +1571,24 @@ namespace SkyrimPoE::Runtime
             root["slots"] = std::move(slotsArr);
 
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
+            // P4b-4 R1: 선택 창의 '원본 공격'. 연결된 칸을 함께 보인다(같은 공격을 여러 칸에 연결할 수 있음).
+            if (gemGeneration == 1) {
+                json attacks = json::array();
+                for (const std::string_view bindingId : { std::string_view("attack:MeleeStrike"), std::string_view("attack:MeleeSlam") }) {
+                    json bound = json::array();
+                    for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                        if (state.slots[i].occupied && state.slots[i].gem.gemId == bindingId) {
+                            bound.push_back(i);
+                        }
+                    }
+                    attacks.push_back(json{ { "bindingId", bindingId }, { "name", NativeAttackNameKo(bindingId) },
+                        { "description", bindingId == "attack:MeleeSlam"
+                            ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다."
+                            : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+                        { "boundSlots", std::move(bound) } });
+                }
+                root["nativeAttacks"] = std::move(attacks);
+            }
             // 결정 308: 세대 1 보조 젬마다 칸별로 꽂을 수 있는지와 사유(선택 창의 '넣을 수 없음 + 사유').
             // 거래(SocketSubGem)와 같은 판정 함수를 쓰고, 남은 소켓 수는 보지 않는다(빈 소켓을 눌러 선택 창이 열림).
             std::array<std::optional<std::unordered_set<std::string>>, Core::kSkillSlotCount> slotNativeTypes;
@@ -3200,10 +3273,42 @@ namespace SkyrimPoE::Runtime
                 }
 
                 Core::GemTransactionResult txRes;
+                bool inputOnly = false;  // 입력 배정만 바꿨으면 젬 칸·주문 동기화를 다시 하지 않는다
                 // 결정 137(마)(ㅁ): 주 갱신 한 틱 안에서 코세이브 저장과 직렬화해 원자적으로 젬 거래 수행
                 SaveLoad::RunSerializedTransaction([&]() {
                     PersistentState st = SaveLoad::GetStateCopy();
                     PlayerGemAdapter adapter(player);
+
+                    // P4b-4 R1: 입력 배정은 젬을 옮기지 않고 어느 칸이 그 입력을 맡는지만 바꾼다(결정 274·277).
+                    if (op == "assignInput" || op == "clearInput") {
+                        const std::string inputName = cmd.contains("input") && cmd["input"].is_string()
+                            ? cmd["input"].get<std::string>() : "";
+                        const auto input = inputName == "normalAttack" ? std::optional(Core::SkillInputSlot::NormalAttack)
+                            : inputName == "powerAttack" ? std::optional(Core::SkillInputSlot::PowerAttack) : std::nullopt;
+                        std::int64_t inputSlot = -1;
+                        if (SaveLoad::WorldGemGeneration() != 1 || !input ||
+                            (op == "assignInput" &&
+                                !ReadBoundedInt(cmd, "slot", 0, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), inputSlot))) {
+                            txRes = { false, "잘못된 입력 배정 요청입니다.", std::nullopt };
+                            return;
+                        }
+                        Core::InputAssignmentResult assigned{ true, {} };
+                        SaveLoad::UpdateState([&](PersistentState& cur) {
+                            if (op == "assignInput") {
+                                assigned = Core::AssignInput(cur.inputAssignments, cur.slots, *input,
+                                    static_cast<std::size_t>(inputSlot), {}, g_dataPack);
+                            } else {
+                                (void)Core::UnassignInput(cur.inputAssignments, *input);
+                            }
+                        });
+                        const std::string label = inputName == "powerAttack" ? "강공격" : "일반 공격";
+                        txRes = { assigned.ok, !assigned.ok
+                            ? std::format("{} 배정 실패: {}", label, assigned.reason)
+                            : op == "assignInput" ? std::format("{}을(를) 칸 {}에 배정했습니다.", label, inputSlot + 1)
+                                                  : std::format("{} 배정을 자동으로 돌렸습니다.", label), std::nullopt };
+                        inputOnly = true;
+                        return;
+                    }
 
                     std::int64_t slotVal = -1;
                     if (!ReadBoundedInt(cmd, "slot", 0, static_cast<std::int64_t>(Core::kSkillSlotCount - 1), slotVal)) {
@@ -3247,6 +3352,11 @@ namespace SkyrimPoE::Runtime
                             txRes = Core::GemTransaction::BindNativeSkill(
                                 st.slots, st.nextGemInstanceId, slot, bindingId, defaultSockets, adapter);
                         }
+                    } else if (op == "bindNativeAttack") {
+                        const std::string bindingId = cmd.contains("bindingId") && cmd["bindingId"].is_string()
+                            ? cmd["bindingId"].get<std::string>() : "";
+                        txRes = Core::GemTransaction::BindNativeAttack(
+                            st.slots, st.nextGemInstanceId, slot, bindingId, defaultSockets, adapter, gemGeneration);
                     } else if (op == "bindNativeSpellInMeta") {
                         // P4b-3(결정 299·301·305): 메타 젬 빈 소켓에 익힌 원본 주문을 연결한다. 인벤토리는 건드리지 않고,
                         // 메타 켜기·입력 배정은 그대로 둔다. 해제는 unsocket(실물 반환 없음, F0).
@@ -3316,7 +3426,7 @@ namespace SkyrimPoE::Runtime
                             cur.slots = st.slots;
                             cur.nextGemInstanceId = std::max(cur.nextGemInstanceId, st.nextGemInstanceId);
                             // 검수 M8: 스킬 칸 교체·탈착 시 이전 오라 토글 비트를 정리해 새 오라 자동 ON을 방지
-                            if (op == "equip" || op == "unequip" || op == "bindNativeSpell") {
+                            if (op == "equip" || op == "unequip" || op == "bindNativeSpell" || op == "bindNativeAttack") {
                                 cur.activeAuraMask &= static_cast<std::uint16_t>(~(1u << slot));
                                 // 계획 4.7: 칸에서 젬을 빼거나 바꾸면 그 칸의 입력 배정을 푼다(결정 274).
                                 if (const auto cleared = Core::SaveRecord::ClearInputAssignmentsForSlot(cur, slot); cleared > 0) {
@@ -3337,7 +3447,7 @@ namespace SkyrimPoE::Runtime
                     }
                 });
 
-                if (txRes.ok || txRes.partialSlotMutation) {
+                if (!inputOnly && (txRes.ok || txRes.partialSlotMutation)) {
                     SaveLoad::SyncStateToStatEngine();
                     (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
                     ProxySpellRuntime::SyncProxySpellsFromState();

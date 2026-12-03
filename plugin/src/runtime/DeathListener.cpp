@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -89,6 +90,22 @@ namespace SkyrimPoE::Runtime
                     const bool isReanimated = actorState ? actorState->IsReanimated() : false;
                     const bool isCommanded = actor->IsCommandedActor();
                     g_killTracker->OnDeathStart(actorId, isSummoned, isReanimated, isCommanded);
+                    // 세대 1 전령은 죽는 동작을 기다리지 않고 결정타 순간에 발동한다. 자격은 처치 보상과 같은 기록(첫 적중 때 적대, 소환·되살림
+                    // 제외)과 회차 상태로 본다.
+                    // 결정타를 플레이어가 넣었을 때만(동료·환경이 마무리한 처치는 아님, 결정 323).
+                    const bool killedByPlayer = event->actorKiller && event->actorKiller->IsPlayerRef();
+                    if (auto effects = NativeAttackRuntime::PrepareKillEffects(actor); effects && killedByPlayer && g_queue) {
+                        const auto record = g_killTracker->GetActorRecordSnapshot(actorId);
+                        const auto runId = MapDeviceRuntime::GetActiveRunId();
+                        if (record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed &&
+                            (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {
+                            g_queue->EnqueueForGeneration(generation, [effects = std::move(effects)]() {
+                                if (!MapDeviceRuntime::IsUninstallCleanupActive()) {
+                                    effects();
+                                }
+                            });
+                        }
+                    }
                     return RE::BSEventNotifyControl::kContinue;
                 }
 
@@ -233,7 +250,8 @@ namespace SkyrimPoE::Runtime
                                 if (mana > 0.0) values->RestoreActorValue(RE::ActorValue::kMagicka, static_cast<float>(mana));
                             }
                         }
-                        if (victim && snap) {
+                        // 세대 1 전령은 사망 시작에서 이미 발동했다(NativeAttackRuntime::PrepareKillEffects).
+                        if (victim && snap && SaveLoad::WorldGemGeneration() == 0) {
                             if (snap->heraldOfIceActive && wasChilledOrFrozen) {
                                 ProjectileRuntime::TriggerHeraldOfIceBurst(victim->GetPosition(), *snap);
                             }

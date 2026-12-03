@@ -567,8 +567,9 @@ namespace SkyrimPoE::Core
             if (!ReturnNativeSlotChildren(slot.gem, inventory, lastKey, anyReturned)) {
                 return { false, "보조 젬을 인벤토리로 반환하지 못했습니다.", lastKey, anyReturned };
             }
+            const bool attack = IsNativeAttackId(slot.gem.gemId);
             ClearSkillSlot(slots, slotIndex);
-            return { true, "스카이림 주문 연결을 해제했습니다.", lastKey };
+            return { true, attack ? "스카이림 공격 연결을 해제했습니다." : "스카이림 주문 연결을 해제했습니다.", lastKey };
         }
 
         // 결정 106, 107, 145: 장착된 보조 젬·발동 안 주문/보조를 그대로 보존해 인벤토리로 반환

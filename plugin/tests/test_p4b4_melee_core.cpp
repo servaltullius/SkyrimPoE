@@ -5,7 +5,9 @@
 #include "core/HeraldCore.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
+#include "core/Config.h"
 #include "core/SaveRecordFormat.h"
+#include "core/StatEngine.h"
 #include "core/WeaponClass.h"
 
 #include <nlohmann/json.hpp>
@@ -236,7 +238,7 @@ POE_TEST("P4b4 native attack augment reads effective support values and multipli
     POE_CHECK_NEAR(together.attackSpeedMult, speed, 1e-9);
     POE_CHECK_NEAR(together.costMult, cost, 1e-9);
     POE_CHECK(!together.supportRows.back().applied && !together.supportRows.back().reason.empty());
-    const auto staged = ComputeNativeAttackAugment(slam, Pack());
+    const auto staged = ComputeNativeAttackAugment(slam, Pack(), 1, [](std::string_view) { return false; });
     POE_CHECK(staged.supportRows.size() == slam.gem.socketedGems.size());
     for (const auto& row : staged.supportRows) {
         POE_CHECK(!row.applied && !row.reason.empty());
@@ -629,4 +631,26 @@ POE_TEST("P4b4 Herald events match PoB, Ash includes the exact threshold, Thunde
     thunder.OnKill(level20);
     thunder.Reset();
     POE_CHECK(thunder.RemainingHits() == 0 && !thunder.OnWeaponHit(KillSource::WeaponHit));
+}
+
+POE_TEST("P4b4 ready: Cyclone takes area damage increases and reserves nothing")
+{
+    Config config;
+    config.enforceGemRequirements = false;
+    const auto average = [&](double areaIncPct) {
+        Layer1Input l1;
+        l1.gemGeneration = 1;
+        l1.mainHandPoeTypes = PoeWeaponTypes(OneHandSword);
+        l1.passives.incAreaDamagePct = areaIncPct;
+        l1.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.Cyclone", .level = 1 } };
+        StatEngine engine;
+        engine.SetLayer1(l1);
+        POE_CHECK(engine.RebuildIfDirty(Pack(), config));
+        const auto snap = engine.GetSnapshot();
+        POE_CHECK(snap->slotStats[0].gemId == "gem.Cyclone" && snap->reservedSpirit == 0);
+        return snap->slotStats[0].baseHitDamage.TotalAverage();
+    };
+    const double base = average(0.0);
+    POE_CHECK(base > 0.0);
+    POE_CHECK(std::abs(average(50.0) / base - 1.5) < 1e-6);
 }

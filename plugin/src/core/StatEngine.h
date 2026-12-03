@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace SkyrimPoE::Core
@@ -73,6 +74,8 @@ namespace SkyrimPoE::Core
         std::vector<ItemStatTotals> socketedJewelStats;
         // The live player pool outlives the stat engine input. Only set while the Phylactery is allocated.
         const EnergyShieldPool* phylacteryEnergyShield = nullptr;
+        // 주무기의 PoE2 무기 이름(WeaponClass). 있으면 무기를 요구하는 예약 젬(전령)은 이 무기로 쓸 수 있을 때만 켜진다. 없으면 보지 않는다.
+        std::optional<std::unordered_set<std::string>> mainHandPoeTypes;
         std::uint16_t activeAuraMask = 0;         // bit i = 스킬 칸 i의 오라/전령 ON 요청
         std::uint32_t achievementMask = 0;
         std::uint32_t gemGeneration = 0;
@@ -477,6 +480,7 @@ namespace SkyrimPoE::Core
         std::uint32_t reservedSpirit = 0;
         std::uint64_t requestedSpirit = 0;
         std::uint16_t effectiveActiveAuraMask = 0;
+        std::uint16_t weaponBlockedAuraMask = 0;  // 켜 두었지만 든 무기가 맞지 않아 꺼진 칸(예약도 하지 않음)
         bool heraldOfIceActive = false;
         double heraldOfIceExplosionMin = 0.0;
         double heraldOfIceExplosionMax = 0.0;
@@ -548,6 +552,7 @@ namespace SkyrimPoE::Core
     {
         bool canReserve = false;
         bool meetsRequirements = false;
+        bool weaponBlocked = false;
         std::uint64_t requestedSpirit = 0;
         std::uint32_t maxSpirit = 0;
         std::uint32_t reservedSpirit = 0;

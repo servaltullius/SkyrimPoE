@@ -2007,6 +2007,366 @@
       "key": "duration",
       "status": "notApplicable",
       "reason": "PoB의 지속 스킬 분류 플래그(baseFlags.duration). 이 젬에는 지속 시간 스탯이 없어 효과 지속 증가가 바꿀 값이 없음"
+    },
+    {
+      "contentId": "sup.Brutality1",
+      "grantedEffectId": "SupportBrutalityPlayer",
+      "statSet": 1,
+      "key": "deal_no_elemental_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only"
+      ],
+      "gap": "무기에 건 원소 마법부여 피해와 패시브의 원소 전환은 막지 않는다."
+    },
+    {
+      "contentId": "sup.Brutality1",
+      "grantedEffectId": "SupportBrutalityPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_chaos_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only"
+      ]
+    },
+    {
+      "contentId": "sup.Brutality1",
+      "grantedEffectId": "SupportBrutalityPlayer",
+      "statSet": 1,
+      "key": "support_brutality_physical_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+        "autotest:ML2_StrikeSupports"
+      ]
+    },
+    {
+      "contentId": "sup.HeavySwing",
+      "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
+      "statSet": 1,
+      "key": "support_melee_physical_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+        "autotest:ML2_StrikeSupports"
+      ]
+    },
+    {
+      "contentId": "sup.HeavySwing",
+      "grantedEffectId": "SupportMeleePhysicalDamagePlayer",
+      "statSet": 1,
+      "key": "support_melee_physical_damage_attack_speed_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+        "autotest:ML2_StrikeSupports"
+      ],
+      "gap": "원본 공격은 애니메이션 속도를 바꾸지 않고 피해 × 0.9로 환산한다(결정 393)."
+    },
+    {
+      "contentId": "sup.Aftershock1",
+      "grantedEffectId": "SupportAftershockChancePlayer",
+      "statSet": 1,
+      "key": "slam_aftershock_chance_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+        "autotest:ML7_AftershockAndFist"
+      ]
+    },
+    {
+      "contentId": "sup.FistOfWar1",
+      "grantedEffectId": "FistOfWarSupportPlayer",
+      "statSet": 1,
+      "key": "support_ancestral_slam_big_hit_max_count",
+      "status": "required",
+      "test": [
+        "autotest:ML7_AftershockAndFist"
+      ]
+    },
+    {
+      "contentId": "sup.FistOfWar1",
+      "grantedEffectId": "FistOfWarSupportPlayer",
+      "statSet": 1,
+      "key": "ancestral_slam_interval_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 native attack augment reads effective support values and multiplies applied supports only",
+        "autotest:ML7_AftershockAndFist"
+      ]
+    },
+    {
+      "contentId": "sup.DeadlyHerald",
+      "grantedEffectId": "SupportDeadlyHeraldsPlayer",
+      "statSet": 1,
+      "key": "support_deadly_heralds_damage_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML4_IceHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "autotest:ML4_IceHerald"
+      ],
+      "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다."
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "attack_is_not_melee_override",
+      "status": "notApplicable",
+      "reason": "전령 폭발은 근접 전용 효과를 받지 않는 범위 피해라 구분할 것이 없음"
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "never_freeze",
+      "status": "notApplicable",
+      "reason": "전령 폭발은 상태 이상을 걸지 않음"
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "global_always_hit",
+      "status": "notApplicable",
+      "reason": "이 모드에는 명중 판정이 없음"
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML4_IceHerald"
+      ],
+      "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다."
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "autotest:ML4_IceHerald"
+      ],
+      "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다."
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML4_IceHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfIce",
+      "grantedEffectId": "HeraldOfIcePlayer",
+      "statSet": 2,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_cold",
+      "status": "required",
+      "test": [
+        "autotest:ML4_IceHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfAsh",
+      "grantedEffectId": "HeraldOfAshPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML6_AshHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfAsh",
+      "grantedEffectId": "HeraldOfAshPlayer",
+      "statSet": 1,
+      "key": "herald_of_ash_overkill_threshold_%",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfAsh",
+      "grantedEffectId": "HeraldOfAshPlayer",
+      "statSet": 2,
+      "key": "herald_of_ash_burning_%_overkill_damage_per_minute",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML6_AshHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfAsh",
+      "grantedEffectId": "HeraldOfAshPlayer",
+      "statSet": 2,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML6_AshHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfAsh",
+      "grantedEffectId": "HeraldOfAshPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML6_AshHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 1,
+      "key": "herald_of_thunder_storm_max_hits",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML5_ThunderHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML5_ThunderHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "herald_of_thunder_storm_max_hits",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML5_ThunderHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "never_shock",
+      "status": "notApplicable",
+      "reason": "전령 번개는 상태 이상을 걸지 않음"
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "attack_is_not_melee_override",
+      "status": "notApplicable",
+      "reason": "전령 번개는 근접 전용 효과를 받지 않는 범위 피해라 구분할 것이 없음"
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "global_always_hit",
+      "status": "notApplicable",
+      "reason": "이 모드에는 명중 판정이 없음"
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML5_ThunderHerald"
+      ],
+      "gap": "전령 피해는 그 무기 적중의 엔진 피해에 배율을 곱한 값이다(결정 396). 공격·범위 피해 증가를 따로 더 받지 않는다."
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+      "status": "required",
+      "test": [
+        "autotest:ML5_ThunderHerald"
+      ]
+    },
+    {
+      "contentId": "gem.HeraldOfThunder",
+      "grantedEffectId": "HeraldOfThunderPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 Herald events match PoB, Ash includes the exact threshold, Thunder consumes weapon hits only",
+        "autotest:ML5_ThunderHerald"
+      ]
+    },
+    {
+      "contentId": "gem.Cyclone",
+      "grantedEffectId": "Cyclone",
+      "statSet": 1,
+      "key": "cyclone_area_of_effect_+%_per_additional_melee_range",
+      "status": "deferred",
+      "stage": "P7",
+      "reason": "PoE1에서 빌린 값. 추가 근접 범위 스탯이 이 모드에 없고, 1.0의 사이클론 데이터로 바꿀 때 다시 봄"
+    },
+    {
+      "contentId": "gem.Cyclone",
+      "grantedEffectId": "Cyclone",
+      "statSet": 1,
+      "key": "cyclone_movement_speed_+%_final",
+      "status": "deferred",
+      "stage": "P7",
+      "reason": "PoE1에서 빌린 값(이동 속도 감소). 1.0의 사이클론 데이터로 바꿀 때 다시 봄"
+    },
+    {
+      "contentId": "gem.Cyclone",
+      "grantedEffectId": "Cyclone",
+      "statSet": 1,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 ready: Cyclone takes area damage increases and reserves nothing",
+        "autotest:ML8_Cyclone"
+      ]
     }
   ]
 }

@@ -1,9 +1,13 @@
 #include "PCH.h"
+#include "core/InputAssignment.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/MeleeProbe.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ProjectileRuntime.h"
@@ -269,9 +273,22 @@ namespace SkyrimPoE::Runtime
             return g_rightHeld;
         }
 
-        [[nodiscard]] std::optional<std::uint8_t> FindEquippedCycloneSlot(const PersistentState& state) noexcept
+        [[nodiscard]] std::optional<std::uint8_t> FindEquippedCycloneSlot(const PersistentState& state)
         {
             const auto generation = SaveLoad::WorldGemGeneration();
+            if (generation != 0) {
+                // 세대 1: 콘텐츠 ID의 실행 방식(S12)과 입력 배정(강공격 누르기)으로 고른다. 무기 요구를 채우지 못하면 원래 강공격으로 둔다.
+                if (!g_dataPack || !g_dataPack->IsLoaded()) {
+                    return std::nullopt;
+                }
+                const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, Core::SkillInputSlot::PowerAttackHold,
+                    EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false),
+                    [generation](const Core::SkillSlot& slot) {
+                        return Core::GemForms::AllowsExecution(generation, slot.gem.gemId) ? Core::InputReadiness::Ready
+                                                                                            : Core::InputReadiness::NotReady;
+                    }, *g_dataPack);
+                return resolved.disabledReason == Core::InputDisabledReason::None ? resolved.slotIndex : std::nullopt;
+            }
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 const auto& slot = state.slots[i];
                 if (slot.occupied && Core::GemForms::AllowsExecution(generation, slot.gem.gemId) &&
@@ -525,7 +542,23 @@ namespace SkyrimPoE::Runtime
         // ---- 훅 & 이벤트 싱크 ----
         struct NotifyAnimationGraphHook
         {
+            // P4b-4 R0 탐침: 들어가는 이벤트와 결과(원래 함수가 거절했는지, 사이클론이 삼켰는지)를 조기 반환보다 앞에서 남긴다.
             static bool Thunk(RE::IAnimationGraphManagerHolder* a_this, const RE::BSFixedString& a_event)
+            {
+                const bool fromPlugin = t_sendingGraphEvent;
+                const bool result = ThunkImpl(a_this, a_event);
+                const auto name = a_event.empty() ? std::string_view{} : std::string_view(a_event.c_str());
+                if (MeleeProbe::Active()) {
+                    MeleeProbe::RecordNotify(name, result, fromPlugin);
+                }
+                // P4b-4 R2: 그래프가 받아들인 공격 시작만 확정한다(사이클론이 삼킨 강공격·플러그인이 보낸 이벤트는 제외).
+                if (result && !fromPlugin && !name.empty()) {
+                    NativeAttackRuntime::OnPlayerGraphEvent(name);
+                }
+                return result;
+            }
+
+            static bool ThunkImpl(RE::IAnimationGraphManagerHolder* a_this, const RE::BSFixedString& a_event)
             {
                 const auto callOrig = [&]() -> bool {
                     const auto orig = originalAddr.load(std::memory_order_acquire);

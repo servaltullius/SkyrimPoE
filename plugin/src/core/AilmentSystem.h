@@ -210,6 +210,9 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsChilledOrFrozen(std::uint32_t actorId) const noexcept;
         [[nodiscard]] double FlammabilityChancePercent(std::uint32_t actorId) const noexcept;
         [[nodiscard]] bool IsFrozen(std::uint32_t actorId) const noexcept;
+        // AutoTest 전용: 대상의 동결을 바로 건다(지속 초). now는 상태 이상 시계(대상의 시간 진행 기준).
+        // 감전은 ProliferateIgniteAndShock로 건다.
+        void ForceFreezeForTest(std::uint32_t actorId, double now, double durationSec);
         [[nodiscard]] const ActorAilmentState* GetState(std::uint32_t actorId) const noexcept;
         [[nodiscard]] std::vector<std::uint32_t> ActiveActorIds() const;
 

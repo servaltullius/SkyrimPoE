@@ -25,6 +25,7 @@
 #include "runtime/DeathListener.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
@@ -391,6 +392,7 @@ namespace
         Runtime::MapDeviceRuntime::InstallReturnDoorSink();
         Runtime::MonsterRuntime::Initialize(&g_statEngine, &g_itemData, &g_dataPack, &g_config);
         Runtime::AilmentRuntime::Initialize(&g_statEngine, legacyCharms, &g_dataPack, &g_config);
+        Runtime::NativeAttackRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
         (void)Runtime::GemInventory::Install(&g_commandQueue);
         (void)Runtime::ItemTracker::Install(&g_commandQueue, []() {
             Runtime::EquipmentSync::MarkDirty();

@@ -1,0 +1,105 @@
+#pragma once
+
+#include "core/SaveRecordState.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
+
+namespace RE
+{
+    class Actor;
+    class HitData;
+}
+
+namespace SkyrimPoE::Core
+{
+    class DataPack;
+    class StatEngine;
+    struct Config;
+}
+
+namespace SkyrimPoE::Runtime
+{
+    // P4b-4 R2(계획 12.4, 결정 320~322·393·395): 스킬 칸에 연결한 원본 일반 공격(`attack:MeleeStrike`)·강공격
+    // (`attack:MeleeSlam`)에 보조 젬을 얹는다. 원래 모션·엔진 무기 피해는 그대로 두고 적중 피해에 보조 배율을 곱한다.
+    //  - 공격 확정: 그래프 입력 `attackStart`(일격)·`attackPowerStart*`(내려찍기로 갱신)에서 손마다 하나를 묶는다.
+    //  - 적중: `HitData`의 강공격 플래그로 일격·내려찍기를, 왼손 플래그로 손을 가른다. 확정분과 다르면 적중 쪽으로 다시 푼다.
+    //  - 강공격 비용(결정 322): 시작 때 무기별로 마지막에 잰 엔진 비용으로 판정해 모자라면 그 공격은 원래 공격.
+    //    엔진이 실제로 기력을 깎는 순간(공격 상태가 적중으로 넘어감)에 깎인 양 × (비용 배수 − 1)을 더 깎는다.
+    //  - 묵직한 휘두르기의 공격 속도 10% 감소는 피해 × 0.9로 환산한다(결정 393).
+    //  - 전쟁의 주먹(R3): 주기가 찼으면 다음 강공격이 조상 강화(피해 × 1.3, 여진 반경 +25%). 여진(결정 394): 강공격마다 첫 적중에서
+    //    한 번 굴려, 그 적중 피해를 0.3초 뒤 때린 자리 반경 1.4m에 한 번 더 준다.
+    namespace NativeAttackRuntime
+    {
+        void Initialize(const Core::DataPack* pack, Core::StatEngine* statEngine, const Core::Config* config);
+
+        // 플레이어 그래프에 들어가는 이벤트(어느 스레드든). 원래 함수가 받아들였을 때만 부른다.
+        void OnPlayerGraphEvent(std::string_view eventName);
+
+        // 플레이어가 공격자인 실제 무기 적중(주 스레드, 사이클론 제외). 엔진 피해에 곱할 배율을 돌려준다(연결 없으면 1).
+        [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit);
+
+        // 주 갱신(주 스레드). 강공격 비용 추가 차감, 예약된 여진.
+        void Tick(bool gamePaused);
+
+        // ---- 세대 1 전령(R4, 결정 323·324·396·397) ----
+        // 플레이어 무기 적중(근접·활·사이클론, 주 스레드). engineDamage는 보조 배율을 곱한 엔진 피해(전령 효과 피해의 기반),
+        // lifeBefore는 이 적중 전 대상 생명, healthDamage는 우리 처리 뒤 생명 피해. 천둥 대기가 있으면 그 대상에 번개를 낸다.
+        void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage);
+        // 무기 적중이 아닌 플레이어 피해(DLL 직접·원본 주문·지속 피해). 전령 효과가 낸 피해는 전령 효과로 기록된다.
+        void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
+        // 사망 시작(TESDeathEvent dead=false, 결정타 시점). 죽는 동작이 끝나는 사망 확정(dead=true)은 몇 초 늦을 수 있어, 결정타 출처·
+        // 초과 피해·동결·감전·위치를 이때 묶는다. 전령이 발동할 수 있는 처치면 주 갱신에서 부를 함수를 돌려준다(아니면 빈 함수).
+        [[nodiscard]] std::function<void()> PrepareKillEffects(RE::Actor* victim);
+
+        // 스킬 탭 표시용(R1): 원본 공격이 든 칸이 자기 입력(일반 공격·강공격)을 지금 맡고 있는지.
+        struct AttackSlotView
+        {
+            Core::SkillInputSlot input = Core::SkillInputSlot::NormalAttack;
+            bool resolved = false;          // 그 입력이 지금 이 칸으로 풀림
+            bool assigned = false;          // 사용자가 이 칸을 직접 배정함
+            bool weaponMismatch = false;    // 이 칸으로 풀리지만 든 무기가 맞지 않아 원래 공격으로 나감
+            bool cycloneFirst = false;      // 강공격 칸인데 사이클론 칸이 강공격 누르기를 맡아 대신 나감
+            int resolvedSlot = -1;          // 그 입력을 맡은 칸(없으면 -1)
+            int candidates = 0;             // 그 입력을 맡을 수 있는 칸 수(2 이상이면 고를 수 있음)
+        };
+        [[nodiscard]] std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex);
+
+        // 되돌리기·로드: 확정분·비용 대기·무기별 비용 기록을 비운다.
+        void Reset();
+
+        // ---- AutoTest 전용 ----
+        // 여진 확률을 무시하고 항상(true) 터뜨린다. 여진 보조가 없는 칸에는 영향이 없다.
+        void SetAftershockAlwaysForTest(bool always) noexcept;
+        struct DiagnosticsForTest
+        {
+            std::uint64_t boostedHits = 0;      // 배율 ≠ 1을 곱한 적중 수
+            std::uint64_t plainHits = 0;        // 연결이 없거나 배율 1인 근접 적중 수
+            double lastMultiplier = 1.0;
+            int lastInput = -1;                 // Core::SkillInputSlot
+            int lastSlot = -1;
+            float lastEngineCost = 0.0f;        // 마지막으로 잰 엔진 강공격 기력
+            float lastExtraStamina = 0.0f;      // 그때 더 깎은 기력
+            std::uint64_t unaffordableAttacks = 0;
+            std::uint64_t boostedSlams = 0;     // 조상 강화가 붙은 강공격 수
+            bool lastSlamBoosted = false;       // 마지막 강공격 적중에 조상 강화가 붙었는지
+            std::uint64_t aftershocks = 0;      // 터진 여진 수
+            std::uint64_t aftershockTargets = 0;  // 마지막 여진이 맞힌 대상 수
+            float aftershockDamage = 0.0f;      // 마지막 여진 피해(그 적중의 엔진 피해)
+            float aftershockRadius = 0.0f;
+            std::uint64_t iceBursts = 0;
+            std::uint64_t ashIgnites = 0;       // 재의 전령이 발동한 처치 수
+            std::uint64_t ashTargets = 0;       // 마지막 재의 전령이 실제로 점화를 건 대상 수
+            float ashOriginX = 0.0f;            // 마지막 재의 전령 중심(결정타 순간의 위치)
+            float ashOriginY = 0.0f;
+            std::uint64_t thunderBolts = 0;
+            int thunderPending = 0;
+            int lastKillSource = -1;            // Core::KillSource
+        };
+        [[nodiscard]] DiagnosticsForTest GetDiagnosticsForTest();
+        void ResetDiagnosticsForTest();
+    }
+}

@@ -2013,6 +2013,10 @@ html, body {
 .sk2-side-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--sk-text); flex: 1; min-width: 0; }
 .sk2-detail-title { flex: 1; min-width: 0; }
 .sk2-side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px; }
+.sk2-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 12px 0 4px; }
+/* .sk2-text-btn은 빼기 버튼이라 올리면 빨갛다. 배정은 지우는 조작이 아니다. */
+.sk2-assign .sk2-text-btn:hover { color: var(--sk-brass); border-color: var(--sk-brass); }
+.sk2-assign-text { flex: 1 1 180px; font-size: 12px; line-height: 1.6; color: var(--sk-muted); }
 .sk2-hint { margin: 4px 0; font-size: 12px; line-height: 1.7; color: var(--sk-muted); }
 .sk2-section-label { margin: 16px 0 6px; font-size: 11px; color: var(--sk-faint); letter-spacing: 0.08em; }
 

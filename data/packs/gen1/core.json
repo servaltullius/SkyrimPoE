@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "114ebc7b591ba1bc0754b365cb12a1f7bf62c04d775a590720e407d0b015aee9",
+      "data/packs/gen1/gems.json": "964edc91495fc527c4dc36621df989accbe055bf3bfa3b6ff522b5bde0345dc4",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -30133,7 +30133,7 @@
       "displayGrade": null,
       "shape": "S9",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.HeraldOfAsh": {
       "name": "Herald of Ash",
@@ -31240,7 +31240,7 @@
       "displayGrade": null,
       "shape": "S9",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.HeraldOfThunder": {
       "name": "Herald of Thunder",
@@ -32585,7 +32585,7 @@
       "displayGrade": null,
       "shape": "S9",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "gem.CastOnCriticalStrike": {
       "name": "Cast on Critical",
@@ -36117,7 +36117,7 @@
       "displayGrade": null,
       "shape": "S12",
       "defaultInput": "holdPowerAttack",
-      "ready": false
+      "ready": true
     },
     "sup.Multishot1": {
       "name": "Multishot I",
@@ -37403,7 +37403,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.HeavySwing": {
       "name": "Heavy Swing",
@@ -37527,7 +37527,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.FirePenetration1": {
       "name": "Fire Penetration I",
@@ -37905,7 +37905,7 @@
       "displayGrade": null,
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.Aftershock1": {
       "name": "Aftershock I",
@@ -38001,7 +38001,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.FistOfWar1": {
       "name": "Fist of War I",
@@ -38102,7 +38102,7 @@
       "displayGrade": "I",
       "shape": "S11",
       "defaultInput": "none",
-      "ready": false
+      "ready": true
     },
     "sup.RapidCasting1": {
       "name": "Rapid Casting I",

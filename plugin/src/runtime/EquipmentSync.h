@@ -5,6 +5,7 @@
 #include "core/ItemData.h"
 #include "core/ItemTypes.h"
 #include "core/Types.h"
+#include "core/WeaponClass.h"
 
 #include <array>
 #include <cstdint>
@@ -35,6 +36,7 @@ namespace SkyrimPoE::Runtime
         std::array<Core::PassiveStatTotals, Core::kEquipSlotCount> gen1Passives{};
         std::array<double, Core::kEquipSlotCount> gen1WeaponCritDamageBonusPct{};
         std::string mainWeaponTag;
+        Core::WeaponClassification mainHand;  // 세대 1: 오른손 무기 분류(전령의 무기 요구)
     };
 
     // 결정 156, 162, 검수 C5/M3:
@@ -53,6 +55,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static Core::TokenSlotGroup EquipSlotToTokenGroup(Core::EquipSlot slot, bool isTwoHandedWeapon) noexcept;
         [[nodiscard]] static Core::DefenseSubtype ClassifyDefenseSubtype(const RE::TESObjectARMO* armor) noexcept;
         [[nodiscard]] static std::string ClassifyWeaponTag(const RE::TESObjectWEAP* weapon);
+        [[nodiscard]] static Core::WeaponClassification ClassifyWeapon(const RE::TESObjectWEAP* weapon);
+        // 손에 든 것의 무기 분류. 빈손은 맨손, 주문·방패·횃불은 무기 아님.
+        [[nodiscard]] static Core::WeaponClassification ClassifyHeldWeapon(
+            RE::PlayerCharacter* player, bool leftHand, RE::FormID* weaponFormId = nullptr);
         [[nodiscard]] static bool IsTwoHandedWeapon(const RE::TESObjectWEAP* weapon) noexcept;
         [[nodiscard]] static std::optional<Core::Gen1EquipmentCategory> ClassifyGen1Equipment(
             const RE::TESBoundObject* baseObj);

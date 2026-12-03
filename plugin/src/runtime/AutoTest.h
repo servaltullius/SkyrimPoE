@@ -75,6 +75,8 @@ namespace SkyrimPoE::Runtime
             // "items"(P5-2, 계획 7장·C6·C13): 세대 1 처치 드롭·바닥 드롭 회수·토큰 감정·장비 수치와 요구치·근접 피해 관찰·
             // 장비 방어도로 철의 수호 저장·ITEM v3 저장 재로드(IT0~IT7). 출력은 out_save(없으면 <temp_save>_final).
             bool itemsOnly = false;
+            // "melee"(P4b-4 R0): 원본 무기 공격(MCO)의 시작·적중 신호 탐침. 저장하지 않는다.
+            bool meleeOnly = false;
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
@@ -82,7 +84,7 @@ namespace SkyrimPoE::Runtime
                 if (!outSave.empty()) {
                     return outSave;
                 }
-                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly || itemsOnly) {
+                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly || itemsOnly || meleeOnly) {
                     return tempSave + kCleanupFinalSuffix;
                 }
                 return tempSave;
@@ -91,7 +93,7 @@ namespace SkyrimPoE::Runtime
             [[nodiscard]] bool UsesTestSession() const noexcept
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
-                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly;
+                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly;
             }
         };
 
@@ -357,7 +359,7 @@ namespace SkyrimPoE::Runtime
                     }
                     if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
-                        mode != "gen1gate" && mode != "spells" && mode != "items") {
+                        mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -372,7 +374,8 @@ namespace SkyrimPoE::Runtime
                         (out.preserveOnly && mode != "preserve") ||
                         (out.gen1GateOnly && mode != "gen1gate") ||
                         (out.spellsOnly && mode != "spells") ||
-                        (out.itemsOnly && mode != "items");
+                        (out.itemsOnly && mode != "items") ||
+                        (out.meleeOnly && mode != "melee");
                     if (anyOther) {
                         return std::nullopt;
                     }
@@ -388,6 +391,7 @@ namespace SkyrimPoE::Runtime
                     out.gen1GateOnly = mode == "gen1gate";
                     out.spellsOnly = mode == "spells";
                     out.itemsOnly = mode == "items";
+                    out.meleeOnly = mode == "melee";
                 } else if (key == "timeout_sec") {
                     try {
                         const double sec = std::stod(val);

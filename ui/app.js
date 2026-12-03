@@ -598,9 +598,11 @@
           auraCls = "btn btn-danger";
           const reqUnmet = gen1 && data.enforceGemRequirements !== false &&
             Boolean(slot.computed && slot.computed.requirementMet === false);
-          auraLabel = reqUnmet
-            ? `요구치 미달 · 대기 해제 (-${sCost})`
-            : `정신력 부족 · 대기 해제 (-${sCost})`;
+          auraLabel = slot.auraWeaponUnmet
+            ? `무기 필요 · 대기 해제 (-${sCost})`
+            : reqUnmet
+              ? `요구치 미달 · 대기 해제 (-${sCost})`
+              : `정신력 부족 · 대기 해제 (-${sCost})`;
         }
         const btnAura = el("button", auraCls, auraLabel);
         btnAura.type = "button";
@@ -1235,10 +1237,29 @@
     if (kind === "trigger") return "meta";
     if (kind === "support") return "support";
     if (kind === "nativeSpell") return "native";
+    if (kind === "nativeAttack") return "attack";
     return "spell";
   }
 
+  // 스카이림 원본에 연결한 칸은 실물 젬이 없어 레벨을 보이지 않는다.
+  function isNativeKind(kind) {
+    return kind === "nativeSpell" || kind === "nativeAttack";
+  }
+
+  // 원본 공격 칸이 자기 입력을 지금 맡고 있는지 한 줄로. 경고면 warn이 참이다.
+  function nativeAttackStatus(slot) {
+    const a = slot.nativeAttack;
+    if (!a || !a.input) return null;
+    const label = a.input === "powerAttack" ? "강공격" : "일반 공격";
+    if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
+    if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
+    if (a.resolved) return { text: `${label}에 적용 중`, warn: false };
+    if (a.resolvedSlot >= 0) return { text: `${label}은 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
+    return { text: `${label}에 적용되지 않음`, warn: true };
+  }
+
   function gemKindLabel(kind) {
+    if (kind === "nativeAttack") return "원본 공격";
     switch (gemTone(kind)) {
       case "attack": return "공격";
       case "buff": return kind === "herald" ? "전령" : (kind === "guard" ? "가드" : "버프");
@@ -1317,8 +1338,9 @@
         parts.push({ slot, cost: slotSpiritCost(slot) });
       }
     }
-    // 요구치 미달로 꺼진 칸은 정신력 문제가 아니므로 빼고, 정신력이 모자라 적용되지 않은 칸만 모은다.
+    // 요구치 미달이나 맞지 않는 무기로 꺼진 칸은 정신력 문제가 아니므로 빼고, 정신력이 모자라 적용되지 않은 칸만 모은다.
     const blocked = (data.slots || []).filter(s => s.occupied && slotReservable(s) && s.auraRequested && !s.auraActive &&
+      !s.auraWeaponUnmet &&
       !(data.enforceGemRequirements !== false && s.computed && s.computed.requirementMet === false));
     for (const p of parts) {
       const seg = el("div", `sk2-spirit-seg tone-${gemTone(p.slot.gem.kind)}`);
@@ -1369,8 +1391,10 @@
       state = "blocked";
       const reqUnmet = data.enforceGemRequirements !== false &&
         Boolean(slot.computed && slot.computed.requirementMet === false);
-      label = reqUnmet ? "요구치 미달" : "정신력 부족";
-      title = "켜 두었지만 적용되지 않았습니다. 누르면 켜기를 취소합니다.";
+      label = slot.auraWeaponUnmet ? "무기 필요" : reqUnmet ? "요구치 미달" : "정신력 부족";
+      title = slot.auraWeaponUnmet
+        ? "든 무기로는 쓸 수 없어 꺼져 있습니다. 무기를 들면 저절로 켜집니다. 누르면 켜기를 취소합니다."
+        : "켜 두었지만 적용되지 않았습니다. 누르면 켜기를 취소합니다.";
     }
     const btn = el("button", `sk2-switch is-${state}`);
     btn.type = "button";
@@ -1442,6 +1466,13 @@
       const nc = slot.nativeComputed;
       box.appendChild(numText("피해", `×${nc.damageMult}`));
       box.appendChild(numText("치명", nc.cannotCrit ? "불가" : `${nc.critPct}%`));
+      return box;
+    }
+    if (gem.kind === "nativeAttack" && slot.nativeAttack) {
+      box.appendChild(numText("피해", `×${slot.nativeAttack.hitDamageMult}`));
+      if ((slot.nativeAttack.costMult ?? 1) > 1 && slot.nativeAttack.input === "powerAttack") {
+        box.appendChild(numText("기력", `×${slot.nativeAttack.costMult}`));
+      }
       return box;
     }
     const c = slot.computed;
@@ -1553,9 +1584,11 @@
     const names = el("div", "sk2-names");
     const nameLine = el("div", "sk2-name");
     nameLine.appendChild(el("span", "sk2-name-text", gem.name));
-    if (gem.kind !== "nativeSpell") nameLine.appendChild(el("span", "sk2-level", `Lv.${gem.level}`));
+    if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", `Lv.${gem.level}`));
     names.appendChild(nameLine);
     const sub = el("div", "sk2-sub", gemKindLabel(gem.kind));
+    const attackStatus = nativeAttackStatus(slot);
+    if (attackStatus) sub.appendChild(el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text));
     if (slot.powerSlot) sub.appendChild(el("span", "sk2-sub-tag", "파워 · 포효 키"));
     if (gem.reason) sub.appendChild(el("span", "sk2-sub-warn", gem.reason));
     if (slot.computed && slot.computed.requirementMet === false) {
@@ -1615,7 +1648,8 @@
     if (picker.kind === "equip") {
       return [
         { key: "gems", label: "스킬 젬", count: equipCandidates(data).length },
-        { key: "nativeSpells", label: "원본 주문", count: gen1Native.length }
+        { key: "nativeSpells", label: "원본 주문", count: gen1Native.length },
+        { key: "nativeAttacks", label: "원본 공격", count: (data.nativeAttacks || []).length }
       ];
     }
     if (picker.meta) {
@@ -1730,7 +1764,19 @@
 
     const list = el("div", "sk2-pick-list");
     const entries = [];
-    if (p.source === "nativeSpells") {
+    if (p.source === "nativeAttacks") {
+      for (const at of data.nativeAttacks || []) {
+        const bound = at.boundSlots || [];
+        entries.push({
+          ok: true,
+          node: pickerItemButton({
+            tone: "attack", name: at.name, tags: [at.description], ok: true, reason: "",
+            right: bound.length > 0 ? `연결: 칸 ${bound.map(b => b + 1).join("·")}` : "",
+            onPick: () => pickAndClose(p, data, { op: "bindNativeAttack", reqId: window.poeNextReqId(), slot: p.slot, bindingId: at.bindingId })
+          })
+        });
+      }
+    } else if (p.source === "nativeSpells") {
       const spells = (data.nativeSpells || []).filter(sp => {
         if (nativeSpellFilter === "projectile") return Boolean(sp.isProjectile);
         if (nativeSpellFilter === "area") return Boolean(sp.isArea);
@@ -1800,7 +1846,8 @@
     const usable = entries.filter(e => e.ok);
     const blocked = entries.filter(e => !e.ok);
     if (entries.length === 0) {
-      list.appendChild(el("div", "sk2-empty-note", p.source === "nativeSpells"
+      list.appendChild(el("div", "sk2-empty-note", p.source === "nativeAttacks" ? "연결할 수 있는 원본 공격이 없습니다."
+        : p.source === "nativeSpells"
         ? "익힌 스카이림 마법이 없습니다. 주문서를 읽어 배우면 여기에 나옵니다."
         : (p.kind === "equip" ? "가방에 넣을 스킬 젬이 없습니다. 미가공 젬을 새기면 생깁니다." : "가방에 보조 젬이 없습니다. 미가공 보조 젬을 새기면 생깁니다.")));
     } else if (usable.length === 0) {
@@ -1836,11 +1883,21 @@
       if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
       return grid;
     }
+    if (gem.kind === "nativeAttack" && slot.nativeAttack) {
+      const na = slot.nativeAttack;
+      const status = nativeAttackStatus(slot);
+      if (status) add("상태", status.text);
+      add("적중 피해", `×${na.hitDamageMult}`);
+      if (na.input === "powerAttack") add("기력 비용", `×${na.costMult}`);
+      if (na.aftershockChancePct > 0) add("여진", `${na.aftershockChancePct}%`);
+      if (na.ancestralIntervalSec > 0) add("조상 강화", `${na.ancestralIntervalSec}초마다 피해 ×${na.ancestralDamageMult}`);
+      return grid;
+    }
     const c = slot.computed;
     if (!c) return grid;
     if (slotReservable(slot)) {
       add("정신력 예약", String(c.spiritCost ?? 0));
-      add("상태", slot.auraActive ? "켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
+      add("상태", slot.auraActive ? "켜짐" : slot.auraWeaponUnmet ? "무기를 들면 켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
       return grid;
     }
     if (isMetaSlot(slot)) {
@@ -1867,12 +1924,29 @@
       const t = el("div", "sk2-detail-title");
       const nm = el("h2", "sk2-side-title", gem.name);
       t.appendChild(nm);
-      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${gem.kind !== "nativeSpell" ? ` · Lv.${gem.level}` : ""}`));
+      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${!isNativeKind(gem.kind) ? ` · Lv.${gem.level}` : ""}`));
       head.appendChild(t);
       side.appendChild(head);
 
       const scroll = el("div", "sk2-side-scroll");
       scroll.appendChild(sk2DetailStats(slot, data));
+
+      // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
+      if (slot.nativeAttack && slot.nativeAttack.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned)) {
+        const na = slot.nativeAttack;
+        const label = na.input === "powerAttack" ? "강공격" : "일반 공격";
+        const line = el("div", "sk2-assign");
+        line.appendChild(el("span", "sk2-assign-text", na.assigned
+          ? `이 칸을 ${label}에 직접 배정했습니다.`
+          : `${label}을 맡을 칸이 ${na.candidates}개입니다. 정하지 않으면 번호가 가장 낮은 칸이 맡습니다.`));
+        const btn = el("button", "sk2-text-btn", na.assigned ? "자동으로" : "이 칸에 배정");
+        btn.type = "button";
+        btn.onclick = () => sendSlotCommand(na.assigned
+          ? { op: "clearInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input }
+          : { op: "assignInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input });
+        line.appendChild(btn);
+        scroll.appendChild(line);
+      }
 
       if (slot.meta || slot.buff) {
         const rt = el("div", "sk2-detail-runtime");

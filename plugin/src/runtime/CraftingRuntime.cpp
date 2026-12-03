@@ -2604,6 +2604,10 @@ namespace SkyrimPoE::Runtime
                     res.message = def->name + " 요구치(레벨/능력치)를 충족하지 못했습니다.";
                     return;
                 }
+                if (preview.weaponBlocked) {
+                    res.message = def->name + "은(는) 무기를 들어야 켤 수 있습니다.";
+                    return;
+                }
                 if (!preview.RequestFitsSpirit()) {
                     res.message = std::format("정신력이 부족합니다 (예약 필요 {} / 최대 {}).", preview.requestedSpirit, preview.maxSpirit);
                     return;

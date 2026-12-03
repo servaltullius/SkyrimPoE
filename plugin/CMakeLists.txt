@@ -173,6 +173,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/NativeSpellRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
+        src/runtime/MeleeProbe.cpp
+        src/runtime/NativeAttackRuntime.cpp
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
         src/runtime/UiHost.cpp
