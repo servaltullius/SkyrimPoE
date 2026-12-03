@@ -98,9 +98,11 @@ namespace SkyrimPoE::Runtime
 
         // 적 공격으로 플레이어에게 상태이상이 걸릴 때 정화의 참·면역 판정 및 실제 플레이어 상태이상 부여(C-22, N-3)
         // skyrimHitDamage > 0이면 해당 피해량 기준으로 점화/출혈 DoT 강도를 산정한다.
+        // combatGeneration: 피격을 받은 전투 세대. 주면 되돌리기 뒤 늦게 도착한 피격이 새 세계의 호신부를 쓰지 않는다.
         static PlayerAilmentOutcome TryApplyEnemyAilmentToPlayer(
             Core::AilmentKind kind,
-            double skyrimHitDamage = 0.0);
+            double skyrimHitDamage = 0.0,
+            std::optional<std::uint64_t> combatGeneration = std::nullopt);
 
         // CombatHooks의 마법 지속 피해와 같은 매지카 예약으로 ES 잔여 피해를 분배한다.
         [[nodiscard]] static double ApplyPlayerDotMindOverMatter(

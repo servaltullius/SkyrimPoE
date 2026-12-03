@@ -1537,6 +1537,7 @@
       g2TokenError = null;
       clearG2InFlight();
       resetCraftFor(null);
+      clearSlotRequest();
       g2SlotError = null;
       g2VirtualOpen = null;
       g2AwaitCreated = null;

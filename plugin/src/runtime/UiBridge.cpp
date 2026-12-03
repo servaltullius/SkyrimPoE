@@ -215,7 +215,7 @@ namespace SkyrimPoE::Runtime
             std::uint8_t charmActiveMask = 0;
             std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
             std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
-            std::array<int, Core::kMaxGen1CharmSlots> charmRemainingTenths{};
+            std::array<int, Core::kMaxGen1CharmSlots> charmActiveFlags{};
             bool mapActive = false;
             bool mapIsArena4 = false;
             bool mapInCell = false;
@@ -956,7 +956,7 @@ namespace SkyrimPoE::Runtime
                     { "slotIndex", i },
                     { "charmId", view.charmId },
                     { "name", charm ? charm->nameKo.value_or(charm->nameEn) : view.charmId },
-                    { "charges", view.charges },
+                    { "charges", std::floor(view.charges) },
                     { "chargesMax", view.chargesMax },
                     { "chargesUsed", charm ? charm->chargesUsed : 0 },
                     { "remainingSec", charmsEnabled ? view.remainingSec : 0.0 },
@@ -3737,7 +3737,7 @@ namespace SkyrimPoE::Runtime
         const auto charmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
         std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
         std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
-        std::array<int, Core::kMaxGen1CharmSlots> charmRemainingTenths{};
+        std::array<int, Core::kMaxGen1CharmSlots> charmActiveFlags{};
         // HUD 칩 배열은 세대 0·1 칸 수가 같다고 본다(같은 charmCharges·charmKinds 배열을 씀).
         static_assert(Core::kMaxGen1CharmSlots == Core::kMaxCharmSlots);
         std::optional<std::array<Core::Gen1CharmSystem::SlotView, Core::kMaxGen1CharmSlots>> gen1CharmViews;
@@ -3760,8 +3760,9 @@ namespace SkyrimPoE::Runtime
                 if (form != forms.end()) {
                     charmKinds[i] = static_cast<int>(form - forms.begin());
                 }
-                charmCharges[i] = static_cast<int>(std::llround(slot.charges));
-                charmRemainingTenths[i] = static_cast<int>(std::ceil(slot.remainingSec * 10.0));
+                // 소수 충전(예: 39.5)을 올림하면 발동 가능해 보이므로 내림한다. HUD는 남은 시간을 그리지 않아 발동 여부만 비교한다.
+                charmCharges[i] = static_cast<int>(std::floor(slot.charges));
+                charmActiveFlags[i] = slot.remainingSec > 0.0 ? 1 : 0;
             }
         }
 
@@ -3795,7 +3796,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask != charmBonuses.activeMask ||
             g_lastHud.charmCharges != charmCharges ||
             g_lastHud.charmKinds != charmKinds ||
-            g_lastHud.charmRemainingTenths != charmRemainingTenths ||
+            g_lastHud.charmActiveFlags != charmActiveFlags ||
             g_lastHud.mapActive != mapActive ||
             g_lastHud.mapIsArena4 != mapIsArena4 ||
             g_lastHud.mapInCell != mapInCell ||
@@ -3821,7 +3822,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask = charmBonuses.activeMask;
             g_lastHud.charmCharges = charmCharges;
             g_lastHud.charmKinds = charmKinds;
-            g_lastHud.charmRemainingTenths = charmRemainingTenths;
+            g_lastHud.charmActiveFlags = charmActiveFlags;
             g_lastHud.mapActive = mapActive;
             g_lastHud.mapIsArena4 = mapIsArena4;
             g_lastHud.mapInCell = mapInCell;

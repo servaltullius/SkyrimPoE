@@ -36,7 +36,11 @@ namespace SkyrimPoE::Runtime
         bool g_playerWasStaggered = false;
         // 되돌리기·로딩·사망 뒤 첫 관찰 프레임은 기준만 잡는다. 이미 걸려 있던 비틀거림·감속을 새 신호로 보지 않게 한다.
         bool g_gen1ObservationNeedsBaseline = true;
-        using ActiveEffectIdentity = std::pair<const RE::ActiveEffect*, std::uint16_t>;
+        // 효과 포인터는 순회 밖에서 살아 있다는 보장이 없어(MagicTarget::VisitActiveEffects 주석) 기본 효과 폼과 고유 번호로 구별한다.
+        using ActiveEffectIdentity = std::pair<RE::FormID, std::uint16_t>;
+        // 세대 1 호신부 상태를 저장 사본과 스탯 엔진에 게시하는 순서를 하나로 묶는다. 피격 스레드와 주 스레드가 각자 읽은
+        // 보너스를 늦게 써서 최신 값을 덮지 않도록, 잠금 안에서 다시 읽어 쓴다. 잠금 순서: 이 잠금 → 호신부 → 상태 → 스탯 엔진.
+        std::mutex g_gen1CharmPublishMutex;
         std::vector<ActiveEffectIdentity> g_playerSeenSlows;
         const Core::DataPack* g_dataPack = nullptr;
         const Core::Config* g_config = nullptr;
@@ -911,7 +915,7 @@ namespace SkyrimPoE::Runtime
                     const double pMaxHp = snap->poe2Passives ? player->GetActorValueMax(RE::ActorValue::kHealth) :
                         (pav ? pav->GetPermanentActorValue(RE::ActorValue::kHealth) : 100.0);
                     if (Core::PlayerHitMeetsAilmentThreshold(remainingRaw, pMaxHp) && RollUnit() < 0.20) {
-                        const auto ailOut = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Bleed, remainingRaw);
+                        const auto ailOut = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Bleed, remainingRaw, generation);
                         if (ailOut.purifyingCharmTriggered) {
                             EnqueueCharmBonusSync(generation, "[참] 정화의 참 자동 발동! (출혈 해제·면역)");
                         }
@@ -1545,14 +1549,14 @@ namespace SkyrimPoE::Runtime
                 const double maxEs = g_esPool ? g_esPool->Snapshot().max : 0.0;
                 if (Core::PlayerHitMeetsAilmentThreshold(finalRaw, pMaxHp, effectiveSnap, mapping.type, maxEs)) {
                     if (mapping.type == Core::DamageType::Cold) {
-                        const auto ailOut = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Freeze, finalRaw);
+                        const auto ailOut = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Freeze, finalRaw, generation);
                         if (ailOut.purifyingCharmTriggered) {
                             EnqueueCharmBonusSync(generation, "[참] 정화의 참 자동 발동! (빙결·출혈 면역)");
                         }
                     } else if (mapping.type == Core::DamageType::Fire && RollUnit() < 0.25) {
-                        (void)AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Ignite, finalRaw);
+                        (void)AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Ignite, finalRaw, generation);
                     } else if (mapping.type == Core::DamageType::Lightning && RollUnit() < 0.25) {
-                        (void)AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Shock, finalRaw);
+                        (void)AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Shock, finalRaw, generation);
                     }
                 }
             }
@@ -1808,11 +1812,7 @@ namespace SkyrimPoE::Runtime
         if (!System()->TryTrigger(trigger)) {
             return false;
         }
-        SaveLoad::PersistCharmSlotsFromSystem();
-        const auto bonuses = ActiveBonuses();
-        if (g_statEngine) {
-            g_statEngine->UpdateLayer2([&](Core::Layer2Input& layer) { layer.charmBonuses = bonuses; });
-        }
+        const auto bonuses = PublishState();
         for (const auto& id : bonuses.activeGen1CharmIds) {
             if (std::ranges::find(before.activeGen1CharmIds, id) != before.activeGen1CharmIds.end()) {
                 continue;
@@ -1824,6 +1824,17 @@ namespace SkyrimPoE::Runtime
             }
         }
         return true;
+    }
+
+    Core::CharmActiveBonuses Gen1CharmRuntime::PublishState()
+    {
+        std::scoped_lock lock(g_gen1CharmPublishMutex);
+        SaveLoad::PersistCharmSlotsFromSystem();
+        const auto bonuses = ActiveBonuses();
+        if (g_statEngine) {
+            g_statEngine->UpdateLayer2([&](Core::Layer2Input& layer) { layer.charmBonuses = bonuses; });
+        }
+        return bonuses;
     }
 
     void Gen1CharmRuntime::RechargeOnKill(Core::MonsterRarity rarity, bool isBoss, bool isDragon)
@@ -1839,6 +1850,7 @@ namespace SkyrimPoE::Runtime
     void Gen1CharmRuntime::ResetOnRevert()
     {
         if (auto* system = System()) {
+            std::scoped_lock lock(g_gen1CharmPublishMutex);
             system->ResetOnRevert();
             g_clearGen1CharmObservations.store(true, std::memory_order_release);
             if (g_statEngine) {
@@ -1853,9 +1865,8 @@ namespace SkyrimPoE::Runtime
             return;
         }
         SaveLoad::RunSerializedTransaction([&]() {
-            if (System()->Tick(deltaSec, gamePaused) && g_statEngine) {
-                const auto bonuses = ActiveBonuses();
-                g_statEngine->UpdateLayer2([&](Core::Layer2Input& layer) { layer.charmBonuses = bonuses; });
+            if (System()->Tick(deltaSec, gamePaused)) {
+                (void)PublishState();
             }
         });
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1879,7 +1890,6 @@ namespace SkyrimPoE::Runtime
         // 엔진의 감속을 한 프레임 늦게 감지할 수 있으며 플레이어 SpeedMult는 직접 수정하지 않는다.
         std::vector<ActiveEffectIdentity> currentSlows;
         auto* magicTarget = player->AsMagicTarget();
-        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
         const auto isSlow = [](RE::ActiveEffect* effect) {
             if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) {
                 return false;
@@ -1894,12 +1904,15 @@ namespace SkyrimPoE::Runtime
             return base && effect->duration > 0.0f && base->data.primaryAV == RE::ActorValue::kSpeedMult &&
                 base->IsDetrimental() && std::abs(effect->GetMagnitude()) > 0.0f;
         };
-        if (effects) {
-            for (auto* effect : *effects) {
+        // 활성 효과 목록은 잠기지 않고 다른 스레드가 효과를 지울 수 있다. 콜백 안에서 끝내고 값만 꺼낸다.
+        if (magicTarget) {
+            magicTarget->VisitActiveEffects([&](RE::ActiveEffect* effect) {
                 if (isSlow(effect)) {
-                    currentSlows.emplace_back(effect, effect->usUniqueID);
+                    const auto* base = effect->GetBaseObject();
+                    currentSlows.emplace_back(base ? base->GetFormID() : 0, effect->usUniqueID);
                 }
-            }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
         }
         if (!baseline && std::ranges::any_of(currentSlows, [](const auto& identity) {
                 return std::ranges::find(g_playerSeenSlows, identity) == g_playerSeenSlows.end();
@@ -1911,17 +1924,14 @@ namespace SkyrimPoE::Runtime
         if (staggered && bonuses.cannotBeStunned) {
             player->NotifyAnimationGraph("staggerStop");
         }
-        if (effects && bonuses.ignoreSlows && !g_playerSeenSlows.empty()) {
-            // 목록을 도는 중에 해제하지 않도록 먼저 모은다.
-            std::vector<RE::ActiveEffect*> toDispel;
-            for (auto* effect : *effects) {
+        if (magicTarget && bonuses.ignoreSlows && !g_playerSeenSlows.empty()) {
+            // Dispel은 효과에 표시만 하므로 콜백 안에서 불러도 된다(포인터를 순회 밖으로 가져가지 않음).
+            magicTarget->VisitActiveEffects([&](RE::ActiveEffect* effect) {
                 if (isSlow(effect)) {
-                    toDispel.push_back(effect);
+                    effect->Dispel(false);
                 }
-            }
-            for (auto* effect : toDispel) {
-                effect->Dispel(false);
-            }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
         }
     }
 

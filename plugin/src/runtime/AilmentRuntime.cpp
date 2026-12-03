@@ -559,7 +559,8 @@ namespace SkyrimPoE::Runtime
 
     AilmentRuntime::PlayerAilmentOutcome AilmentRuntime::TryApplyEnemyAilmentToPlayer(
         Core::AilmentKind kind,
-        double skyrimHitDamage)
+        double skyrimHitDamage,
+        std::optional<std::uint64_t> combatGeneration)
     {
         PlayerAilmentOutcome out{};
         if (MapDeviceRuntime::IsUninstallCleanupActive()) {
@@ -595,7 +596,12 @@ namespace SkyrimPoE::Runtime
             ? std::max(0.0, 1.0 - snap->passiveAilments.reducedIncomingAilmentDurationPct / 100.0) : 1.0;
         bool gen1CharmTriggered = false;
         bool gen1SlowTriggered = false;
+        // 여러 피격 스레드가 같은 면역을 동시에 비활성으로 읽고 각자 발동하지 않게, 면역 읽기와 발동을 한 잠금으로 묶는다.
+        // 잠금 순서: 이 잠금 → 호신부 게시·호신부·상태·스탯 엔진. g_mutex는 이 블록 밖에서 잡는다.
+        static std::mutex s_gen1CharmAilmentMutex;
+        std::unique_lock gen1CharmLock(s_gen1CharmAilmentMutex, std::defer_lock);
         if (gen1) {
+            gen1CharmLock.lock();
             // 현재 플레이어에게 적용하는 중독 경로는 없다.
             if (kind == Core::AilmentKind::Poison || kind == Core::AilmentKind::Count || durationMultiplier <= 0.0) {
                 return out;
@@ -611,15 +617,16 @@ namespace SkyrimPoE::Runtime
             }
             using Trigger = Core::Gen1CharmTrigger;
             switch (kind) {
-                case Core::AilmentKind::Freeze: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Freeze); break;
-                case Core::AilmentKind::Bleed: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Bleed); break;
-                case Core::AilmentKind::Ignite: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Ignite); break;
-                case Core::AilmentKind::Shock: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Shock); break;
+                case Core::AilmentKind::Freeze: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Freeze, combatGeneration); break;
+                case Core::AilmentKind::Bleed: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Bleed, combatGeneration); break;
+                case Core::AilmentKind::Ignite: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Ignite, combatGeneration); break;
+                case Core::AilmentKind::Shock: gen1CharmTriggered = Gen1CharmRuntime::TryTrigger(Trigger::Shock, combatGeneration); break;
                 default: break;
             }
             // 결정 390: 우리 냉각·빙결도 감속 발동 신호다. 은은 새 적용만 차단한다.
             // 해동이 이미 빙결을 막았으면 은의 충전은 쓰지 않는다.
-            gen1SlowTriggered = slow && !gen1CharmTriggered && Gen1CharmRuntime::TryTrigger(Trigger::Slow);
+            gen1SlowTriggered = slow && !gen1CharmTriggered && Gen1CharmRuntime::TryTrigger(Trigger::Slow, combatGeneration);
+            gen1CharmLock.unlock();
         }
         const bool moving = IsMoving(RE::PlayerCharacter::GetSingleton());
         {

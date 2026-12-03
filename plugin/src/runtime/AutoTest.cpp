@@ -14016,6 +14016,18 @@ namespace SkyrimPoE::Runtime
                     player != nullptr, pack != nullptr, charms != nullptr, Gen1CharmRuntime::Enabled()));
                 return;
             }
+            // 입력 세이브에 가상 칸이나 호신부가 이미 있으면 끝의 정리가 그것을 지우게 되므로, 건드리지 않고 실패로 남긴다.
+            {
+                const auto before = SaveLoad::GetStateCopy();
+                const auto views = charms->SlotViews();
+                const bool charmPresent = std::ranges::any_of(views, [](const auto& v) { return !v.charmId.empty(); });
+                if (before.virtualBeltKey.IsValid() || before.virtualRing2Key.IsValid() || charmPresent) {
+                    CheckItems(ItemsCheck::CharmsBeltRing2, false, std::format(
+                        "입력 세이브가 비어 있지 않음(가상 허리띠 {}, 반지 2 {}, 호신부 {}): 시험이 기존 장착을 지우지 않도록 건너뜀.",
+                        before.virtualBeltKey.IsValid(), before.virtualRing2Key.IsValid(), charmPresent));
+                    return;
+                }
+            }
             std::vector<std::string> steps;
             bool ok = true;
             const auto expect = [&](bool cond, std::string text) {
