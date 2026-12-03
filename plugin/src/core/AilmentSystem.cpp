@@ -118,6 +118,17 @@ namespace SkyrimPoE::Core
         return std::clamp(chance, 0.0, 100.0);
     }
 
+    double WeaponElementHitPoe(DamageType element, double lifeDamage, double targetMaxLife, std::uint32_t monsterLevel) noexcept
+    {
+        if (!(lifeDamage > 0.0) || !(targetMaxLife > 0.0)) {
+            return 0.0;
+        }
+        const auto& tables = ActiveRuleValues().levelTables;
+        const double reference = element == DamageType::Cold ? tables.At(tables.poiseThreshold, monsterLevel) * 0.5
+            : tables.At(tables.ailmentThreshold, monsterLevel);
+        return std::min(1.0, lifeDamage / targetMaxLife) * reference;
+    }
+
     double RawChillPercent(double coldDamage, double ailmentThreshold) noexcept
     {
         return ailmentThreshold > 0.0

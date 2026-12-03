@@ -406,6 +406,16 @@ class StatDescriptions:
         return selected + self.matching(parent, stats)
 
 
+def bundle_fields(row: dict) -> dict:
+    """묶음에서 팩으로 옮기는 표시·실행 필드. ready 젬은 화면 설명(helpKo)이 있어야 한다."""
+    if row["ready"] and not row.get("helpKo", "").strip():
+        raise ValueError(f"{row['contentId']}: ready 젬에 화면 설명(helpKo)이 없습니다.")
+    fields = {key: row[key] for key in ("contentId", "nameKo", "displayGrade", "shape", "defaultInput", "ready")}
+    if "helpKo" in row:
+        fields["helpKo"] = row["helpKo"]
+    return fields
+
+
 def fingerprint(gem: dict, descriptions: StatDescriptions) -> str:
     effects = []
     for effect in gem["effects"]:
@@ -824,7 +834,7 @@ def rebuild(
     for row in rows:
         if row.get("borrowedFrom") != "poe1-3.30":
             gem = compile_poe2_gem(row, gems[row["sourceKey"]], skills, gems_lua)
-            gem.update({key: row[key] for key in ("contentId", "nameKo", "displayGrade", "shape", "defaultInput", "ready")})
+            gem.update(bundle_fields(row))
             poe2_compiled[row["contentId"]] = gem
 
     active_level_curve = extract_common_active_level_curve(poe2_compiled)
@@ -835,7 +845,7 @@ def rebuild(
         content_id = row["contentId"]
         if row.get("borrowedFrom") == "poe1-3.30":
             gem = compile_borrowed_gem(row, core, active_level_curve)
-            gem.update({key: row[key] for key in ("contentId", "nameKo", "displayGrade", "shape", "defaultInput", "ready")})
+            gem.update(bundle_fields(row))
         else:
             gem = poe2_compiled[content_id]
         validate_gem_levels_and_interpolation(gem)

@@ -446,7 +446,7 @@ namespace SkyrimPoE::Runtime
         in.lightningHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Lightning)].Average();
         in.chaosHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average();
         // 결정 237: 맞은 피해 전체가 PoE2 강한 기절 누적에 들어간다(유형별 가중은 미확인이라 넣지 않음).
-        in.heavyStunHitPoe = poeDamage.TotalAverage();
+        in.heavyStunHitPoe = skillAilments.skipHeavyStun ? 0.0 : poeDamage.TotalAverage();
         in.targetAilmentThresholdPoe = Core::MapSystem::AilmentThreshold(monsterLevel);
         in.targetPoiseThresholdPoe = Core::MapSystem::PoiseThreshold(monsterLevel);
         in.isCrit = isCrit;
@@ -518,8 +518,7 @@ namespace SkyrimPoE::Runtime
         in.bleedRoll01 = u01(AilmentRng());
         in.poisonRoll01 = u01(AilmentRng());
         if (const auto test = g_ailmentRollForTest.load(std::memory_order_relaxed);
-            test.targetId != 0 && test.targetId == targetId && hitKind == HitKind::Spell &&
-            generatesMetaEnergy && SaveLoad::IsTestSessionOpen()) {
+            test.targetId != 0 && test.targetId == targetId && generatesMetaEnergy && SaveLoad::IsTestSessionOpen()) {
             if (test.kind == Core::AilmentKind::Ignite) {
                 in.igniteRoll01 = 0.0;
             } else if (test.kind == Core::AilmentKind::Shock) {

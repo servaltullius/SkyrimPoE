@@ -119,7 +119,7 @@ namespace SkyrimPoE::Runtime
             double chill = 0.0;
         };
         [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimersForTest() noexcept;
-        // 지정한 시험 표적의 주문 적중에서 점화 또는 감전 난수를 0으로 둔다. 표적 0이면 끈다.
+        // 지정한 시험 표적의 적중에서 점화 또는 감전 난수를 0으로 둔다. 표적 0이면 끈다.
         static void SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept;
         // AutoTest 전용(P4b-4 전령 시험): 대상에 동결·감전을 바로 건다.
         static void ForceFreezeForTest(RE::FormID targetId, double durationSec);

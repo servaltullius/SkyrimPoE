@@ -7829,5 +7829,54 @@
         "value": "0.5"
       }
     ]
+  },
+  {
+    "record_type": "Explosion",
+    "editorid": "SPOE_Vfx_SlamBurst",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "PoE 땅 충격 연출"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "SkyrimPoE\\vfx\\slam_burst.nif"
+      },
+      {
+        "field_path": "Sound1",
+        "value": "0C4E30:Skyrim.esm"
+      },
+      {
+        "field_path": "Radius",
+        "value": "140"
+      },
+      {
+        "field_path": "Force",
+        "value": "0"
+      },
+      {
+        "field_path": "Damage",
+        "value": "0"
+      },
+      {
+        "field_path": "Light",
+        "value": "01CBB3:Skyrim.esm"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "AlwaysUsesWorldOrientation"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "IgnoreImageSpaceSwap"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "NoControllerVibration"
+      }
+    ]
   }
 ]

@@ -4074,6 +4074,19 @@
       "retiredGeneration": null,
       "firstPlan": "keep",
       "decidedIn": "결정 354·367·387"
+    },
+    {
+      "formId": "0x000938",
+      "editorId": "SPOE_Vfx_SlamBurst",
+      "type": "EXPL",
+      "category": "effect",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "결정 399"
     }
   ]
 }

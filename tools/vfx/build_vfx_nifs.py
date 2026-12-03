@@ -6,6 +6,7 @@ Outputs under data/vfx/:
   - ice_nova.nif       : ground frost shockwave + 2-tier 30 crystal shards + swirling ice wisps + flying ice sparks
   - fire_burst.nif     : ground fire shockwave + billowing dome + 16 flamewave plumes + light rays + 48 hot embers
   - shock_burst.nif    : 14 branched 3D lightning arcs + shockwave ring + filament halo + 36 sparks + light rays
+  - slam_burst.nif     : ground cracks + low shockwave ring + dust wall + grit + impact flash (P4b-4 aftershock)
   - arc_bolt.nif       : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
   - frost_dart.nif     : sharp 6-sided crystal ice lance + speed rays + frost wisp trail + trailing ice sparkles
 
@@ -962,7 +963,7 @@ def make_orbiting_sparks(
 
 
 # ---------------------------------------------------------------------------
-# High-detail VFX NIF builders (7 total)
+# High-detail VFX NIF builders
 # ---------------------------------------------------------------------------
 
 def build_ball_lightning() -> bytes:
@@ -2012,12 +2013,96 @@ def build_frost_dart() -> bytes:
     return nb.build()
 
 
+def build_slam_burst() -> bytes:
+    """Aftershock ground slam: glowing ground cracks + low golden shockwave ring + kicked-up dust wall + flying grit + flash (0.62s AppInit, radius 140)."""
+    nb = NifBuilder()
+    root = nb.reserve("BSFadeNode")
+    bsx = nb.add_bsx_flags(0x00000011)
+    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
+    dur = 0.62
+    fire_grad = r"textures\effects\gradients\GradFireExplosion.dds"
+
+    def layer(name, verts, tris, texture, length, alpha_keys, scale_keys, base, scale, scroll=0.0, slsf1=None):
+        shader = nb.reserve("BSEffectShaderProperty")
+        ctrl = nb.add_shader_float_controller(
+            target_shader_idx=shader, variable=SHADER_VAR_ALPHA_MULT, duration=length, keys=alpha_keys, loop=False,
+        )
+        if scroll:
+            ctrl = nb.add_shader_float_controller(
+                target_shader_idx=shader, variable=SHADER_VAR_V_OFFSET, duration=length,
+                keys=[(0.0, 0.0), (length, scroll)], loop=False, next_controller=ctrl,
+            )
+        extra = {} if slsf1 is None else {"slsf1": slsf1}
+        nb.set_block(
+            shader, "BSEffectShaderProperty",
+            nb.pack_effect_shader(
+                source_texture=texture, greyscale_texture=fire_grad,
+                base_color=(base, base, base, 1.0), base_color_scale=scale, controller=ctrl, **extra,
+            ),
+        )
+        shape = nb.add_trishape(f"SlamBurst{name}Mesh", verts, tris, shader_idx=shader, alpha_idx=alpha)
+        node = nb.reserve("NiNode")
+        node_ctrl = nb.add_scale_only_controller(target_idx=node, duration=length, scale_keys=scale_keys, loop=False)
+        nb.set_block(node, "NiNode", nb.pack_node(f"SlamBurst{name}Node", flags=0x0000000E, controller=node_ctrl, children=[shape]))
+        return node
+
+    # 1. Ground cracks: the shock bolt ribbons pressed flat onto the floor.
+    bv, bt = make_radial_shock_bolts(count=11, inner_r=10.0, outer_r=142.0, width=22.0, jagged_amp=15.0, segments=8)
+    bv = [((x, y, 5.0 + z * 0.06), uv, color) for (x, y, z), uv, color in bv]
+    cracks = layer(
+        "Cracks", bv, bt, r"textures\effects\fxlightningbolt01.dds", dur,
+        [(0.0, 1.0), (0.30, 0.85), (dur, 0.0)], [(0.0, 0.45), (0.10, 1.0), (dur, 1.04)], 0.60, 3.2,
+    )
+    # 2. Low shockwave ring sweeping out to the damage radius.
+    pv, pt = make_expanding_ring(
+        inner_r=86.0, outer_r=140.0, segments=52, z_height=9.0, jagged_outer=10.0, uv_repeats=6.0,
+        c_in=(180, 120, 45, 0), c_mid=(255, 230, 150, 255), c_out=(150, 70, 25, 0),
+    )
+    pulse = layer(
+        "Pulse", pv, pt, r"textures\effects\swirltile.dds", 0.46,
+        [(0.0, 0.95), (0.18, 0.95), (0.46, 0.0)], [(0.0, 0.16), (0.16, 0.82), (0.46, 1.10)], 0.58, 3.0, scroll=1.6,
+    )
+    # 3. Dust wall kicked up behind the ring.
+    rv, rt = make_expanding_ring(
+        inner_r=48.0, outer_r=128.0, segments=48, z_height=44.0, jagged_outer=22.0, uv_repeats=4.0,
+        c_in=(190, 140, 80, 40), c_mid=(235, 195, 130, 220), c_out=(130, 75, 35, 40), swap_uv=True,
+    )
+    dust = layer(
+        "Dust", rv, rt, r"textures\effects\firewave01.dds", dur,
+        [(0.0, 0.7), (0.20, 0.8), (dur, 0.0)], [(0.0, 0.18), (0.20, 0.84), (dur, 1.12)], 0.55, 2.0, scroll=1.2,
+    )
+    # 4. Grit thrown upward.
+    ev, et = make_spark_debris_cloud(
+        count=44, r_min=20.0, r_max=135.0, z_min=8.0, z_max=110.0, streak_len=15.0, streak_w=6.0,
+        color_hot=(255, 230, 175, 255), color_outer=(170, 95, 35, 220), seed=7,
+    )
+    grit = layer(
+        "Grit", ev, et, r"textures\effects\sparksgrayglow.dds", dur,
+        [(0.0, 1.0), (0.30, 0.9), (dur, 0.0)], [(0.0, 0.20), (0.22, 0.86), (dur, 1.14)], 0.66, 3.2,
+    )
+    # 5. Impact flash.
+    cv, ct = make_uv_sphere(44.0, stacks=8, slices=12, color=(255, 240, 190, 255))
+    core = layer(
+        "Core", cv, ct, r"textures\effects\FXGlowSpotLinearAlpha.dds", 0.22,
+        [(0.0, 1.0), (0.08, 0.7), (0.22, 0.0)], [(0.0, 0.35), (0.10, 1.0), (0.22, 1.2)], 0.66, 2.2,
+        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE | SLSF1_SOFT_EFFECT,
+    )
+
+    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
+    nb.set_block(
+        root, "BSFadeNode",
+        nb.pack_node("SlamBurstRoot", extra_data=[bsx, text_keys], children=[cracks, pulse, dust, grit, core]),
+    )
+    return nb.build()
+
+
 ALL_BUILDERS = (
     ("ball_lightning.nif", build_ball_lightning),
     ("spark_proj.nif", build_spark_proj),
     ("ice_nova.nif", build_ice_nova),
     ("fire_burst.nif", build_fire_burst),
     ("shock_burst.nif", build_shock_burst),
+    ("slam_burst.nif", build_slam_burst),
     ("arc_bolt.nif", build_arc_bolt),
     ("frost_dart.nif", build_frost_dart),
 )

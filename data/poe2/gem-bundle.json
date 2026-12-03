@@ -2,6 +2,7 @@
   {
     "contentId": "gem.Spark",
     "nameKo": "전기불꽃",
+    "helpKo": "땅을 따라 불규칙하게 퍼지는 전기 불꽃 {base_number_of_projectiles}발을 뿌립니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemSpark",
     "gameId": "Metadata/Items/Gems/SkillGemSpark",
     "variantId": "Spark",
@@ -28,6 +29,7 @@
   {
     "contentId": "gem.Fireball",
     "nameKo": "화염구",
+    "helpKo": "화염구를 쏩니다. 적이나 벽에 닿으면 반경 {active_skill_base_area_of_effect_radius/10}m로 폭발합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemFireball",
     "gameId": "Metadata/Items/Gem/SkillGemFireball",
     "variantId": "Fireball",
@@ -58,6 +60,7 @@
   {
     "contentId": "gem.FrostBolt",
     "nameKo": "서리 구체",
+    "helpKo": "적을 꿰뚫는 느린 서리 구체를 쏩니다. 세게 맞은 적은 느려지고, 벽이나 땅에 닿으면 반경 {active_skill_base_area_of_effect_radius/10}m로 터집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemFrostBolt",
     "gameId": "Metadata/Items/Gems/SkillGemFrostbolt",
     "variantId": "FrostBolt",
@@ -84,6 +87,7 @@
   {
     "contentId": "gem.FrostDarts",
     "nameKo": "서리 화살침",
+    "helpKo": "얼음 화살침 {base_number_of_projectiles}발을 쏩니다. 냉각되거나 얼어붙은 적에게 맞으면 얼음 덩이가 튀어 피해를 더 줍니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemFrostDarts",
     "gameId": "Metadata/Items/Gem/SkillGemFrostDarts",
     "variantId": "FrostDarts",
@@ -114,6 +118,7 @@
   {
     "contentId": "gem.BallLightning",
     "nameKo": "구형 번개",
+    "helpKo": "적을 통과하는 느린 번개 구체를 쏩니다. {ball_lightning_base_hit_frequency_ms/1000}초마다 반경 {active_skill_base_area_of_effect_radius/10}m 안의 적에게 번개 피해를 줍니다. 감전을 잘 일으킵니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemBallLightning",
     "gameId": "Metadata/Items/Gems/SkillGemBallLightning",
     "variantId": "BallLightning",
@@ -144,6 +149,7 @@
   {
     "contentId": "gem.Arc",
     "nameKo": "연쇄 번개",
+    "helpKo": "적에게 번개를 잇고, 주변의 다른 적에게 {number_of_chains}번 더 옮겨 갑니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemArc",
     "gameId": "Metadata/Items/Gems/SkillGemArc",
     "variantId": "Arc",
@@ -164,6 +170,7 @@
   {
     "contentId": "gem.IceNova",
     "nameKo": "얼음 폭발",
+    "helpKo": "반경 {active_skill_base_area_of_effect_radius/10}m에 냉기 파동을 터뜨립니다. 적을 잘 얼리고, 가까운 적일수록 멀리 밀칩니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemIceNova",
     "gameId": "Metadata/Items/Gems/SkillGemIceNova",
     "variantId": "IceNova",
@@ -380,6 +387,7 @@
   {
     "contentId": "gem.Archmage",
     "nameKo": "대마법사",
+    "helpKo": "켜 두면 집중형이 아닌 주문 젬이 최대 마나에 비례해 번개 피해를 더 주고, 마나도 더 씁니다. 스카이림 원본 주문에는 적용되지 않습니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemArchmage",
     "gameId": "Metadata/Items/Gem/SkillGemArchmage",
     "variantId": "Archmage",
@@ -400,6 +408,7 @@
   {
     "contentId": "gem.IronWard",
     "nameKo": "철의 수호",
+    "helpKo": "켜 두면 방어도가 줄여 준 물리 피해를 저장합니다(방패나 무기로 막은 타격은 제외). 포효 키를 누르면 저장한 피해를 주변에 터뜨립니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemIronWard",
     "gameId": "Metadata/Items/Gem/SkillGemIronWard",
     "variantId": "IronWard",
@@ -425,6 +434,7 @@
   {
     "contentId": "gem.ArcticArmour",
     "nameKo": "한기의 방어구",
+    "helpKo": "켜 두면 얼음 방벽이 최대 {maximum_number_of_arctic_armour_stationary_stacks}단계까지 쌓입니다. 근접 공격을 맞으면 한 단계를 써서 때린 적에게 냉기 피해를 줍니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemArcticArmour",
     "gameId": "Metadata/Items/Gems/SkillGemArcticArmour",
     "variantId": "ArcticArmour",
@@ -445,6 +455,7 @@
   {
     "contentId": "gem.TimeOfNeed",
     "nameKo": "긴요한 시기",
+    "helpKo": "켜 두면 {base_cooldown_modifiable_repeat_interval_ms/1000}초마다 생명력을 회복하고 원소 상태 이상을 없앱니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemTimeOfNeed",
     "gameId": "Metadata/Items/Gem/SkillGemTimeOfNeed",
     "variantId": "TimeOfNeed",
@@ -465,6 +476,7 @@
   {
     "contentId": "gem.HeraldOfIce",
     "nameKo": "얼음의 전령",
+    "helpKo": "켜 둔 동안 얼어붙은 적을 무기로 처치하면, 반경 {active_skill_base_area_of_effect_radius/10}m에 그 타격 피해의 {@attack}%를 냉기로 줍니다. 냉기 마법이 부여된 무기로 계속 때리면 적이 얼어붙습니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemHeraldOfIce",
     "gameId": "Metadata/Items/Gems/SkillGemHeraldOfIce",
     "variantId": "HeraldOfIce",
@@ -491,6 +503,7 @@
   {
     "contentId": "gem.HeraldOfAsh",
     "nameKo": "재의 전령",
+    "helpKo": "켜 둔 동안 무기로 적을 처치할 때 남은 생명력보다 최대 생명력의 {herald_of_ash_overkill_threshold_%}% 이상 더 세게 때리면, 반경 {active_skill_base_area_of_effect_radius/10}m 안의 적을 {base_skill_effect_duration/1000}초 동안 불태웁니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemHeraldOfAsh",
     "gameId": "Metadata/Items/Gems/SkillGemHeraldOfAsh",
     "variantId": "HeraldOfAsh",
@@ -517,6 +530,7 @@
   {
     "contentId": "gem.HeraldOfThunder",
     "nameKo": "천둥의 전령",
+    "helpKo": "켜 둔 동안 감전된 적을 무기로 처치하면, 다음 무기 적중 {herald_of_thunder_storm_max_hits}번에 번개가 떨어져 반경 {active_skill_base_area_of_effect_radius/10}m에 그 타격 피해의 {@attack}%를 줍니다. 번개 마법이 부여된 무기로 때리면 확률로 감전됩니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemHeraldOfThunder",
     "gameId": "Metadata/Items/Gems/SkillGemHeraldOfThunder",
     "variantId": "HeraldOfThunder",
@@ -543,6 +557,7 @@
   {
     "contentId": "gem.CastOnCriticalStrike",
     "nameKo": "치명타 시 시전",
+    "helpKo": "켜 두면 주문과 사이클론의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemCastOnCriticalStrike",
     "gameId": "Metadata/Items/Gems/SkillGemCastOnCritical",
     "variantId": "CastOnCriticalStrike",
@@ -568,6 +583,7 @@
   {
     "contentId": "gem.CastOnElementalAilment",
     "nameKo": "원소 상태 이상 시 시전",
+    "helpKo": "켜 두면 적을 얼리거나 감전·점화시킬 때 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemCastOnElementalAilment",
     "gameId": "Metadata/Items/Gems/SkillGemCastOnElementalAilment",
     "variantId": "CastOnElementalAilment",
@@ -593,6 +609,7 @@
   {
     "contentId": "gem.Cyclone",
     "nameKo": "사이클론",
+    "helpKo": "강공격을 누르고 있는 동안 돌면서 주변 적을 계속 벱니다. 근접 무기가 필요합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemCyclone",
     "gameId": "Metadata/Items/Gems/SkillGemCyclone",
     "variantId": "Cyclone",
@@ -630,6 +647,7 @@
   {
     "contentId": "sup.Multishot1",
     "nameKo": "다중 사격 I",
+    "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 시전·공격 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemMultishotSupport",
     "gameId": "Metadata/Items/Gems/SupportGemScattershot",
     "variantId": "MultishotSupport",
@@ -650,6 +668,7 @@
   {
     "contentId": "sup.Chain1",
     "nameKo": "연쇄 I",
+    "helpKo": "투사체가 {number_of_chains}번 더 옮겨 갑니다. 적중 피해가 {-support_chain_hit_damage_+%_final}% 줄어듭니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemChainSupport",
     "gameId": "Metadata/Items/Gems/SupportGemChain",
     "variantId": "ChainSupport",
@@ -670,6 +689,7 @@
   {
     "contentId": "sup.Fork",
     "nameKo": "갈래",
+    "helpKo": "투사체가 맞은 뒤 둘로 갈라집니다. 갈라진 투사체는 피해가 {-support_fork_forked_projectile_damage_+%_final}% 적습니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemForkSupport",
     "gameId": "Metadata/Items/Gems/SupportGemFork",
     "variantId": "ForkSupport",
@@ -690,6 +710,7 @@
   {
     "contentId": "sup.Pierce1",
     "nameKo": "관통 I",
+    "helpKo": "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 {-support_pierce_projectile_damage_+%_final_if_pierced_enemy}% 줄어듭니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemPierceSupport",
     "gameId": "Metadata/Items/Gems/SupportGemPierce",
     "variantId": "PierceSupport",
@@ -710,6 +731,7 @@
   {
     "contentId": "sup.SpellEcho",
     "nameKo": "주문 메아리",
+    "helpKo": "주문이 한 번 더 터지고, 그때 범위가 {echoed_spell_area_of_effect_+%}% 넓습니다. 시전 속도가 {-support_multicast_cast_speed_+%_final}% 느려집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemSpellEchoSupport",
     "gameId": "Metadata/Items/Gems/SupportGemSpellEcho",
     "variantId": "SpellEchoSupport",
@@ -730,6 +752,7 @@
   {
     "contentId": "sup.Unleash",
     "nameKo": "촉발",
+    "helpKo": "시간이 지나면 봉인이 최대 {base_maximum_seals_for_skill}개 쌓이고, 시전할 때 봉인마다 주문이 한 번씩 더 나갑니다. 반복된 주문은 피해가 {-support_spell_rapid_fire_repeat_use_damage_+%_final}% 적습니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemUnleashSupport",
     "gameId": "Metadata/Items/Gems/SupportGemUnleash",
     "variantId": "UnleashSupport",
@@ -750,6 +773,7 @@
   {
     "contentId": "sup.ControlledDestruction",
     "nameKo": "제어된 파괴",
+    "helpKo": "주문 피해가 {support_controlled_destruction_spell_damage_+%_final}% 커집니다. 대신 치명타가 나지 않습니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemControlledDestructionSupport",
     "gameId": "Metadata/Items/Gems/SupportGemControlledDestruction",
     "variantId": "ControlledDestructionSupport",
@@ -770,6 +794,7 @@
   {
     "contentId": "sup.MagnifiedArea1",
     "nameKo": "범위 확대 I",
+    "helpKo": "효과 범위가 {base_skill_area_of_effect_+%}% 넓어집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemMagnifiedAreaSupport",
     "gameId": "Metadata/Items/Gems/SupportGemMagnifiedEffect",
     "variantId": "MagnifiedAreaSupport",
@@ -790,6 +815,7 @@
   {
     "contentId": "sup.ConcentratedArea",
     "nameKo": "범위 집중",
+    "helpKo": "범위 피해가 {support_area_concentrate_area_damage_+%_final}% 커집니다. 대신 범위가 {-support_concentrated_effect_skill_area_of_effect_+%_final}% 좁아집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemConcentratedAreaSupport",
     "gameId": "Metadata/Items/Gems/SupportGemConcentratedEffect",
     "variantId": "ConcentratedAreaSupport",
@@ -810,6 +836,7 @@
   {
     "contentId": "sup.PinpointCritical",
     "nameKo": "핵심 조준 치명타",
+    "helpKo": "치명타 확률이 {support_pinpoint_critical_strike_chance_+%_final}% 커집니다. 대신 치명타의 추가 피해가 {-support_pinpoint_critical_strike_multiplier_+%_final}% 줄어듭니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemPinpointCritical",
     "gameId": "Metadata/Items/Gems/SupportGemPinpointCritical",
     "variantId": "PinpointCritical",
@@ -830,6 +857,7 @@
   {
     "contentId": "sup.Brutality1",
     "nameKo": "포악함 I",
+    "helpKo": "물리 피해가 {support_brutality_physical_damage_+%_final}% 커집니다. 대신 젬 스킬은 원소·카오스 피해를 주지 못합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemBrutalitySupport",
     "gameId": "Metadata/Items/Gems/SupportGemBrutality",
     "variantId": "BrutalitySupport",
@@ -850,6 +878,7 @@
   {
     "contentId": "sup.HeavySwing",
     "nameKo": "묵직한 휘두르기",
+    "helpKo": "근접 물리 피해가 {support_melee_physical_damage_+%_final}% 커지고 공격 속도가 {-support_melee_physical_damage_attack_speed_+%_final}% 느려집니다. 스카이림 원본 공격은 속도 대신 피해를 그만큼 줄입니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemMeleePhysicalDamageSupport",
     "gameId": "Metadata/Items/Gems/SupportGemHeavySwing",
     "variantId": "MeleePhysicalDamageSupport",
@@ -870,6 +899,7 @@
   {
     "contentId": "sup.FirePenetration1",
     "nameKo": "화염 관통 I",
+    "helpKo": "적의 화염 저항 {base_reduce_enemy_fire_resistance_%}%를 무시합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemFirePenetrationSupport",
     "gameId": "Metadata/Items/Gems/SupportGemFirePenetration",
     "variantId": "FirePenetrationSupport",
@@ -890,6 +920,7 @@
   {
     "contentId": "sup.ColdPenetration",
     "nameKo": "냉기 관통",
+    "helpKo": "적의 냉기 저항 {base_reduce_enemy_cold_resistance_%}%를 무시합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemColdPenetrationSupport",
     "gameId": "Metadata/Items/Gems/SupportGemColdPenetration",
     "variantId": "ColdPenetrationSupport",
@@ -910,6 +941,7 @@
   {
     "contentId": "sup.LightningPenetration",
     "nameKo": "번개 관통",
+    "helpKo": "적의 번개 저항 {base_reduce_enemy_lightning_resistance_%}%를 무시합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemLightningPenetrationSupport",
     "gameId": "Metadata/Items/Gems/SupportGemLightningPenetration",
     "variantId": "LightningPenetrationSupport",
@@ -930,6 +962,7 @@
   {
     "contentId": "sup.DeadlyHerald",
     "nameKo": "치명적인 전령",
+    "helpKo": "전령이 일으키는 피해가 {support_deadly_heralds_damage_+%_final}% 커집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemDeadlyHeraldsSupport",
     "gameId": "Metadata/Items/Gems/SupportGemDeadlyHeralds",
     "variantId": "DeadlyHeraldsSupport",
@@ -950,6 +983,7 @@
   {
     "contentId": "sup.Aftershock1",
     "nameKo": "여진 I",
+    "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemAftershockChanceSupport",
     "gameId": "Metadata/Items/Gems/SupportGemAftershock",
     "variantId": "AftershockChanceSupport",
@@ -970,6 +1004,7 @@
   {
     "contentId": "sup.FistOfWar1",
     "nameKo": "전쟁의 주먹 I",
+    "helpKo": "{ancestral_slam_interval_duration/1000}초마다 다음 강공격이 강화되어 피해가 30% 커지고 여진 범위가 25% 넓어집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemFistOfWarSupport",
     "gameId": "Metadata/Items/Gems/SupportGemFistOfWar",
     "variantId": "FistOfWarSupport",
@@ -990,6 +1025,7 @@
   {
     "contentId": "sup.RapidCasting1",
     "nameKo": "빠른 시전 I",
+    "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemRapidCastingSupport",
     "gameId": "Metadata/Items/Gems/SupportGemArcaneTempo",
     "variantId": "RapidCastingSupport",

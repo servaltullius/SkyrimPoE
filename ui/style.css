@@ -2125,6 +2125,10 @@ html, body {
 .sk2-pick-top { display: flex; align-items: baseline; gap: 6px; }
 .sk2-pick-name { font-size: 13px; }
 .sk2-pick-tags { font-size: 11px; color: var(--sk-faint); }
+.sk2-help { font-size: 12px; line-height: 1.5; color: var(--sk-muted); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.inv-item.has-help { flex-wrap: wrap; }
+.inv-item.has-help .sk2-help { flex-basis: 100%; }
+.sk2-help-main { margin: 0 0 12px; font-size: 13px; }
 .sk2-pick-reason { font-size: 11px; color: var(--sk-danger); }
 .sk2-pick-right { font-size: 11px; color: var(--sk-faint); flex: none; font-variant-numeric: tabular-nums; }
 .sk2-list-divider { padding: 12px 20px 4px; font-size: 11px; color: var(--sk-faint); letter-spacing: 0.08em; }

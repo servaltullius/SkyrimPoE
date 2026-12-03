@@ -125,6 +125,7 @@ namespace SkyrimPoE::Core
     {
         std::string id;
         std::string name;
+        std::string helpText;    // 세대 1 화면 설명 틀(GemHelp가 레벨 수치를 채움)
         std::uint8_t color = 0;  // 1=Str, 2=Dex, 3=Int
         bool isSupport = false;
         GemKind kind = GemKind::Unknown;

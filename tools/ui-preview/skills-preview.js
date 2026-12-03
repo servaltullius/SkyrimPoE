@@ -14,18 +14,19 @@
     let nextUnique = 100;
 
     const GEMS = {
-      iceNova: { gemId: "ice_nova", name: "얼음 노바", kind: "spell", socketCount: 2 },
-      spark: { gemId: "spark", name: "전기불꽃", kind: "spell", socketCount: 2 },
-      castOnCrit: { gemId: "cast_on_crit", name: "치명타 시 시전", kind: "trigger", socketCount: 3 },
+      iceNova: { gemId: "ice_nova", name: "얼음 노바", kind: "spell", help: "반경 3.2m에 냉기 파동을 터뜨립니다. 적을 잘 얼리고, 가까운 적일수록 멀리 밀칩니다.", socketCount: 2 },
+      spark: { gemId: "spark", name: "전기불꽃", kind: "spell", help: "땅을 따라 불규칙하게 퍼지는 전기 불꽃 6발을 뿌립니다.", socketCount: 2 },
+      castOnCrit: { gemId: "cast_on_crit", name: "치명타 시 시전", kind: "trigger", help: "켜 두면 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.", socketCount: 3 },
       arcticArmour: { gemId: "arctic_armour", name: "북극 갑옷", kind: "aura", socketCount: 1, spirit: 25 },
-      ironWard: { gemId: "iron_ward", name: "철의 수호", kind: "guard", socketCount: 1, spirit: 30, power: true },
+      ironWard: { gemId: "iron_ward", name: "철의 수호", kind: "guard", help: "켜 두면 막아 낸 물리 피해를 저장합니다. 포효 키를 누르면 저장한 피해를 주변에 터뜨립니다.", socketCount: 1, spirit: 30, power: true },
       timeOfNeed: { gemId: "time_of_need", name: "필요의 순간", kind: "aura", socketCount: 1, spirit: 30 },
-      heraldIce: { gemId: "herald_of_ice", name: "얼음의 전령", kind: "herald", socketCount: 1, spirit: 30 },
+      heraldIce: { gemId: "herald_of_ice", name: "얼음의 전령", kind: "herald", help: "켜 둔 동안 얼어붙은 적을 무기로 처치하면, 반경 1.6m에 그 타격 피해의 102%를 냉기로 줍니다. 냉기 마법이 부여된 무기로 계속 때리면 적이 얼어붙습니다.", socketCount: 1, spirit: 30 },
       bash: { gemId: "boneshatter", name: "뼈 부수기", kind: "attack_melee", socketCount: 2 },
-      echo: { gemId: "spell_echo", name: "주문 메아리", kind: "support" },
-      conc: { gemId: "concentrated_effect", name: "집중 효과", kind: "support" },
-      pierce: { gemId: "pierce", name: "관통", kind: "support" },
-      melee: { gemId: "brutality", name: "잔혹", kind: "support" },
+      echo: { gemId: "spell_echo", name: "주문 메아리", kind: "support", help: "주문이 한 번 더 터지고, 그때 범위가 40% 넓습니다. 시전 속도가 느려집니다. 비용 ×1.5." },
+      conc: { gemId: "concentrated_effect", name: "집중 효과", kind: "support", help: "범위 피해가 40% 커집니다. 대신 범위가 50% 좁아집니다. 비용 ×1.2." },
+      pierce: { gemId: "pierce", name: "관통", kind: "support", help: "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 20% 줄어듭니다." },
+      aftershock: { gemId: "aftershock", name: "여진 I", kind: "support", help: "강공격이 맞으면 25% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다. 비용 ×1.2." },
+      melee: { gemId: "brutality", name: "잔혹", kind: "support", help: "물리 피해가 25% 커집니다. 주문은 원소·카오스 피해를 주지 못하게 됩니다. 비용 ×1.2." },
     };
 
     const nativeSpells = [
@@ -53,19 +54,20 @@
       const assigned = inputAssignments[input];
       const resolvedSlot = candidates.includes(assigned) ? assigned : candidates[0];
       const mult = g.socketedGems.some((c) => c.gemId === "brutality") ? 1.25 : 1;
-      return { hitDamageMult: mult, costMult: mult > 1 ? 1.2 : 1, input, resolved: resolvedSlot === i, assigned: assigned === i,
+      const slam = input === "powerAttack" && g.socketedGems.some((c) => c.gemId === "aftershock") ? { aftershockChancePct: 25, aftershockCount: 2 } : {};
+      return { ...slam, hitDamageMult: mult, costMult: mult > 1 ? 1.2 : 1, input, resolved: resolvedSlot === i, assigned: assigned === i,
         weaponMismatch: weaponMismatch && resolvedSlot === i, resolvedSlot, candidates: candidates.length };
     }
 
     function gemNode(base, level, extra) {
       return {
-        gemId: base.gemId, name: base.name, kind: base.kind, level,
+        gemId: base.gemId, name: base.name, kind: base.kind, help: base.help, level,
         socketCount: base.socketCount || 0, socketedGems: [], ...extra,
       };
     }
 
     function supportChild(base, level) {
-      return { gemId: base.gemId, name: base.name, kind: "support", level, uniqueId: nextUnique++ };
+      return { gemId: base.gemId, name: base.name, kind: "support", help: base.help, level, uniqueId: nextUnique++ };
     }
 
     function nativeChild(sp) {
@@ -94,6 +96,7 @@
       { ...GEMS.pierce, level: 4, tracked: true, uniqueId: nextUnique++ },
       { ...GEMS.conc, level: 3, tracked: true, uniqueId: nextUnique++ },
       { ...GEMS.melee, level: 2, tracked: true, uniqueId: nextUnique++ },
+      { ...GEMS.aftershock, level: 1, tracked: true, uniqueId: nextUnique++ },
     ];
 
     const runtime = {
@@ -170,6 +173,7 @@
         delete view.computed;
         return view;
       }
+      if (g.kind === "herald") view.triggerCount = 3;
       if (g.kind === "spell") {
         Object.assign(view.computed, { avgDamage: g.gemId === "ice_nova" ? 184 : 96, critPct: 11.5, manaCost: 18, lifeCost: 0, areaMult: 1.2 });
       } else if (g.kind.startsWith("attack")) {
@@ -219,7 +223,7 @@
         panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
         slots: slots.map((s, i) => slotView(s, i, spirit)),
         inventory: bag.map((item) => ({
-          gemId: item.gemId, name: item.name, kind: item.kind, level: item.level, tracked: true,
+          gemId: item.gemId, name: item.name, kind: item.kind, help: item.help, level: item.level, tracked: true,
           uniqueId: item.uniqueId, ownerFormId: 0, count: 1,
           socketCount: item.socketCount || 0, socketedCount: 0,
           metaBlock: item.kind === "support" && item.gemId === "brutality" ? "메타 젬에는 공격 보조를 담을 수 없습니다." : undefined,
@@ -238,10 +242,10 @@
         })),
         uncutGems: [
           { contentId: "uncut_skill_8", name: "미가공 스킬 젬 (레벨 8)", kind: "skill", level: 8, count: 2,
-            engrave: [{ gemId: "spark", name: "전기불꽃", tier: 1, ok: true }, { gemId: "fireball", name: "화염구", tier: 3, ok: false, reason: "등급 3 젬은 레벨 9 이상 미가공 젬이 필요합니다." }],
+            engrave: [{ gemId: "spark", name: "전기불꽃", help: GEMS.spark.help, tier: 1, ok: true }, { gemId: "fireball", name: "화염구", help: "화염구를 쏩니다. 적이나 벽에 닿으면 반경 1.4m로 폭발합니다.", tier: 3, ok: false, reason: "등급 3 젬은 레벨 9 이상 미가공 젬이 필요합니다." }],
             levelUp: [{ where: "칸 1", name: "얼음 노바", level: 7, ok: false, reason: "이미 더 높은 레벨입니다.", target: { slot: 0 } }] },
           { contentId: "uncut_support", name: "미가공 보조 젬", kind: "support", level: 1, count: 1,
-            engrave: [{ gemId: "pierce", name: "관통", tier: 1, ok: true }] },
+            engrave: [{ gemId: "pierce", name: "관통", help: GEMS.pierce.help, tier: 1, ok: true }] },
         ],
         stats: {
           str: 22, dex: 31, intel: 88, poeMaxLife: 612, poeMaxMana: 340,

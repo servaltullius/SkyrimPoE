@@ -1,0 +1,14 @@
+#pragma once
+
+#include "core/DataPack.h"
+
+#include <cstdint>
+#include <string>
+
+namespace SkyrimPoE::Core
+{
+    // 젬 설명 틀의 {키}를 그 레벨의 실제 수치로 채운다.
+    // {키}는 스탯 값, {키/1000}은 나눈 값, {-키}는 부호를 뒤집은 값, {@attack}은 공격 피해 배율(%)이다.
+    // 보조 젬은 비용 배수와 추가 정신력을 뒤에 붙인다. 설명이 없으면 빈 문자열.
+    [[nodiscard]] std::string BuildGemHelpText(const SkillEffectDefinition& gem, std::uint8_t level);
+}

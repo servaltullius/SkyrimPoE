@@ -315,6 +315,46 @@ namespace SkyrimPoE::Runtime
             });
         }
 
+        // 결정 400: 냉기·번개 마법부여가 피해를 준 무기 적중은 무기와 마법부여가 깎은 생명 전체(elementShare만큼)로 동결·감전을 판정한다.
+        // 효과가 일어난 지금 같은 무기의 적중과 짝짓고(뒤에 온 다른 타격과 섞이지 않게), 상태 이상은 주 갱신에서 건다.
+        // 강한 기절은 무기 적중의 판정(QueueVanillaHitAilments)이 이미 쌓았으므로 다시 쌓지 않는다.
+        void QueueWeaponEnchantmentAilment(RE::Actor* target, const RE::TESBoundObject* source, Core::DamageType element,
+            double elementShare, const Core::StatSnapshot* snap, const Core::MonsterIncomingResult& result, std::uint64_t generation)
+        {
+            if (!g_queue || !snap || !(elementShare > 0.0) ||
+                (result.remainingHealthDamage <= 0.0 && result.absorbedByEs <= 0.0)) {
+                return;
+            }
+            if (const auto* player = RE::PlayerCharacter::GetSingleton(); !player || SkillExecution::IsAllyOfPlayer(player, target)) {
+                return;
+            }
+            const auto weaponDamage = NativeAttackRuntime::TakeWeaponHitForElement(
+                target->GetFormID(), element, source && source->IsWeapon() ? source->GetFormID() : 0);
+            if (!weaponDamage) {
+                return;
+            }
+            const auto targetHandle = target->GetHandle();
+            const auto exileLevel = snap->exileLevel;
+            const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
+            const double lifeDamage = (*weaponDamage +
+                std::max(0.0, result.remainingHealthDamage) * SkillExecution::GetDifficultyMultiplier(false)) * elementShare;
+            const double maxLife = target->GetActorValueMax(RE::ActorValue::kHealth);
+            g_queue->EnqueueForGeneration(generation, [targetHandle, element, lifeDamage, maxLife, exileLevel, runId]() {
+                const auto tgt = targetHandle.get();
+                if (!tgt || MapDeviceRuntime::IsUninstallCleanupActive() ||
+                    (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) {
+                    return;
+                }
+                // ApplyPlayerHitAilments가 문턱을 고르는 레벨과 같게 한다(지도에서는 지도 몬스터 레벨).
+                const auto mapLevel = MapDeviceRuntime::GetMapKillContext(tgt->GetFormID(), 0).rewardMonsterLevel;
+                const double poe = Core::WeaponElementHitPoe(element, lifeDamage, maxLife, mapLevel != 0 ? mapLevel : exileLevel);
+                Core::DamagePacket pkt{};
+                pkt.byType[static_cast<std::size_t>(element)] = { poe, poe };
+                (void)AilmentRuntime::ApplyPlayerHitAilments(tgt.get(), pkt, false, AilmentRuntime::HitKind::Attack, 0.0,
+                    false, 0.0, 0.0, 0.0, false, 0.0, Core::kWeaponElementModifiers, nullptr, true);
+            });
+        }
+
         // 결정 300·304: 연결된 원본 주문 직격 하나를 그 시전 묶음에 더한다. 묶음의 첫 직격이 주 갱신 큐에 처리 작업을 올리고,
         // 처리 작업은 그때까지 모인 피해로 원소 상태 이상(PoE2처럼 피해 비례라 확률 스탯이 없어도 판정)과 치명타 에너지를 한 번 낸다.
         // element: 이 효과의 원소(화염·냉기·번개만 상태 이상에 들어감). convertedHit: 패시브 전환을 거친 유형별 피해(스카이림 단위).
@@ -736,7 +776,8 @@ namespace SkyrimPoE::Runtime
                     } else {
                         // 엔진은 이 뒤에 난이도 배율을 곱해 생명을 깎는다(결정 53).
                         NativeAttackRuntime::NoteWeaponHit(target, heraldEngineDamage, heraldLifeBefore,
-                            monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false));
+                            monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false),
+                            !isCycloneHit && hit->weapon ? hit->weapon->GetFormID() : 0);
                     }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
@@ -1313,6 +1354,16 @@ namespace SkyrimPoE::Runtime
                             QueueBoundNativeHit(nativeHitGroup, actor, nativeAilmentRaw, monDmgType,
                                 convertedHit ? &*convertedHit : nullptr, nativeIsCrit, snap.get(), hitRes, generation, !metaFired);
                         } else {
+                            // 지속 시간이 있는 마법부여는 매 틱 여기로 오므로 적중 직후의 호출만 본다.
+                            constexpr float kEnchantmentHitWindowSec = 0.25f;
+                            if (spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kEnchantment &&
+                                self->elapsedSeconds <= kEnchantmentHitWindowSec &&
+                                (monDmgType == Core::DamageType::Cold || monDmgType == Core::DamageType::Lightning)) {
+                                // 패시브가 원소를 화염으로 바꾸면 남은 몫만 쓴다.
+                                const double share = convertedHit && nativeAilmentRaw > 0.0
+                                    ? convertedHit->byType[static_cast<std::size_t>(monDmgType)].Average() / nativeAilmentRaw : 1.0;
+                                QueueWeaponEnchantmentAilment(actor, self->source, monDmgType, share, snap.get(), hitRes, generation);
+                            }
                             QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
                                 magDmg, nativeIsCrit, snap.get(), hitRes, generation);
                         }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/SaveRecordState.h"
+#include "core/Types.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -48,7 +49,11 @@ namespace SkyrimPoE::Runtime
         // ---- 세대 1 전령(R4, 결정 323·324·396·397) ----
         // 플레이어 무기 적중(근접·활·사이클론, 주 스레드). engineDamage는 보조 배율을 곱한 엔진 피해(전령 효과 피해의 기반),
         // lifeBefore는 이 적중 전 대상 생명, healthDamage는 우리 처리 뒤 생명 피해. 천둥 대기가 있으면 그 대상에 번개를 낸다.
-        void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage);
+        // elementWeapon은 마법부여 원소 판정(결정 400)에 쓸 무기다. 사이클론은 자기 피해 유형으로 이미 판정하므로 0을 준다.
+        void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage, std::uint32_t elementWeapon);
+        // 결정 400: 마법부여 효과가 일어난 순간, 그 효과를 낸 무기(weaponId, 모르면 0)의 방금 적중이 준 생명 피해를 돌려준다.
+        // 적중마다 원소별로 한 번만 돌려준다(효과가 여러 개이거나 지속 시간이 있어도 한 번). 세대 0이면 없음.
+        [[nodiscard]] std::optional<double> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
         // 무기 적중이 아닌 플레이어 피해(DLL 직접·원본 주문·지속 피해). 전령 효과가 낸 피해는 전령 효과로 기록된다.
         void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
         // 사망 시작(TESDeathEvent dead=false, 결정타 시점). 죽는 동작이 끝나는 사망 확정(dead=true)은 몇 초 늦을 수 있어, 결정타 출처·
@@ -67,6 +72,17 @@ namespace SkyrimPoE::Runtime
             int candidates = 0;             // 그 입력을 맡을 수 있는 칸 수(2 이상이면 고를 수 있음)
         };
         [[nodiscard]] std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex);
+
+        // 스킬 탭 표시용: 세이브를 불러온 뒤 발동한 횟수(저장하지 않음).
+        struct TriggerCounts
+        {
+            std::uint32_t ice = 0;
+            std::uint32_t ash = 0;
+            std::uint32_t thunder = 0;     // 감전된 적을 처치해 번개 대기를 얻은 횟수
+            std::uint32_t aftershock = 0;
+            std::uint32_t ancestral = 0;
+        };
+        [[nodiscard]] TriggerCounts GetTriggerCounts();
 
         // 되돌리기·로드: 확정분·비용 대기·무기별 비용 기록을 비운다.
         void Reset();
@@ -98,6 +114,9 @@ namespace SkyrimPoE::Runtime
             std::uint64_t thunderBolts = 0;
             int thunderPending = 0;
             int lastKillSource = -1;            // Core::KillSource
+            std::uint64_t weaponElementHits = 0;  // 마법부여 원소 판정에 쓴 무기 적중 수
+            std::uint64_t weaponElementMatched = 0;  // 그중 효과를 낸 무기까지 알고 짝지은 수
+            double weaponElementDamage = 0.0;     // 마지막으로 쓴 생명 피해
         };
         [[nodiscard]] DiagnosticsForTest GetDiagnosticsForTest();
         void ResetDiagnosticsForTest();

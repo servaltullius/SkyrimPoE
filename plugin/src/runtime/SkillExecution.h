@@ -69,8 +69,6 @@ namespace SkyrimPoE::Runtime
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
             float lifetimeSec = 0.0f);
-        // 게임 원본의 무해 폭발(피해·힘·효과 0)을 연출로 띄우고, soundFormId가 있으면 그 자리에서 소리를 낸다.
-        static void SpawnVanillaHarmlessVfx(const RE::NiPoint3& origin, RE::FormID explosionFormId, RE::FormID soundFormId = 0);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
         static bool DealDirectSkillDamage(

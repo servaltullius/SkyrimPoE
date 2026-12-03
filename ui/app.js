@@ -1088,6 +1088,10 @@
     btn.type = "button";
     btn.appendChild(el("span", "gem-name", option.label));
     if (option.right) btn.appendChild(el("span", "inv-right", option.right));
+    if (option.help) {
+      btn.classList.add("has-help");
+      btn.appendChild(el("span", "sk2-help", option.help));
+    }
     if (!option.ok) {
       btn.disabled = true;
       btn.classList.add("uncut-disabled");
@@ -1135,7 +1139,7 @@
     for (const opt of engrave) {
       const levelText = stack.kind === "support" ? "" : ` (레벨 ${stack.level})`;
       uncutDetail.appendChild(uncutOptionButton(
-        { label: `${opt.name}${levelText}`, right: `등급 ${opt.tier}`, ok: opt.ok, reason: opt.reason },
+        { label: `${opt.name}${levelText}`, right: `등급 ${opt.tier}`, help: opt.help, ok: opt.ok, reason: opt.reason },
         () => {
           pendingUncutAction = {
             uncut: stack.contentId,
@@ -1707,6 +1711,7 @@
     if (opts.tags && opts.tags.length > 0) {
       body.appendChild(el("div", "sk2-pick-tags", opts.tags.join(" · ")));
     }
+    if (opts.help) body.appendChild(el("div", "sk2-help", opts.help));
     if (!opts.ok) {
       btn.classList.add("is-blocked");
       btn.disabled = true;
@@ -1770,7 +1775,7 @@
         entries.push({
           ok: true,
           node: pickerItemButton({
-            tone: "attack", name: at.name, tags: [at.description], ok: true, reason: "",
+            tone: "attack", name: at.name, tags: [], help: at.description, ok: true, reason: "",
             right: bound.length > 0 ? `연결: 칸 ${bound.map(b => b + 1).join("·")}` : "",
             onPick: () => pickAndClose(p, data, { op: "bindNativeAttack", reqId: window.poeNextReqId(), slot: p.slot, bindingId: at.bindingId })
           })
@@ -1831,7 +1836,7 @@
           node: pickerItemButton({
             tone: gemTone(item.kind), name: item.name,
             level: item.tracked ? `Lv.${item.level}` : "",
-            tags: [gemKindLabel(item.kind)], ok, reason, right: detail,
+            tags: [gemKindLabel(item.kind)], help: item.help, ok, reason, right: detail,
             onPick: () => {
               pickAndClose(p, data, p.kind === "equip"
                 ? { op: "equip", reqId: window.poeNextReqId(), slot: p.slot, gemId: item.gemId,
@@ -1881,6 +1886,7 @@
       add("마나 비용", `×${nc.manaCostMult}`);
       if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
       if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
+      if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨");
       return grid;
     }
     if (gem.kind === "nativeAttack" && slot.nativeAttack) {
@@ -1889,8 +1895,10 @@
       if (status) add("상태", status.text);
       add("적중 피해", `×${na.hitDamageMult}`);
       if (na.input === "powerAttack") add("기력 비용", `×${na.costMult}`);
-      if (na.aftershockChancePct > 0) add("여진", `${na.aftershockChancePct}%`);
-      if (na.ancestralIntervalSec > 0) add("조상 강화", `${na.ancestralIntervalSec}초마다 피해 ×${na.ancestralDamageMult}`);
+      // 횟수는 이 입력을 지금 맡은 칸에만 보인다(같은 공격을 연결해 둔 다른 칸이 터뜨린 것으로 읽히지 않게).
+      const since = (count) => (na.resolved ? ` · 불러온 뒤 ${count ?? 0}번` : "");
+      if (na.aftershockChancePct > 0) add("여진", `${na.aftershockChancePct}%${since(na.aftershockCount)}`);
+      if (na.ancestralIntervalSec > 0) add("조상 강화", `${na.ancestralIntervalSec}초마다 피해 ×${na.ancestralDamageMult}${since(na.ancestralCount)}`);
       return grid;
     }
     const c = slot.computed;
@@ -1898,6 +1906,7 @@
     if (slotReservable(slot)) {
       add("정신력 예약", String(c.spiritCost ?? 0));
       add("상태", slot.auraActive ? "켜짐" : slot.auraWeaponUnmet ? "무기를 들면 켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
+      if (slot.triggerCount !== undefined) add("발동", `불러온 뒤 ${slot.triggerCount}번`);
       return grid;
     }
     if (isMetaSlot(slot)) {
@@ -1929,6 +1938,11 @@
       side.appendChild(head);
 
       const scroll = el("div", "sk2-side-scroll");
+      if (gem.help) {
+        // 아래 수치는 보조·패시브까지 넣은 값이라, 설명의 숫자가 젬 기본값임을 알린다.
+        const base = gem.kind !== "nativeAttack" && /\d/.test(gem.help) ? " 설명의 숫자는 젬 기본값입니다." : "";
+        scroll.appendChild(el("p", "sk2-help sk2-help-main", gem.help + base));
+      }
       scroll.appendChild(sk2DetailStats(slot, data));
 
       // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
@@ -1975,6 +1989,7 @@
             } else if (child.reason) {
               body.appendChild(el("span", "sk2-socket-status runtime-error", child.reason));
             }
+            if (child.help) body.appendChild(el("span", "sk2-help", child.help));
             line.appendChild(body);
             const out = el("button", "sk2-text-btn", child.kind === "nativeSpell" ? "연결 해제" : "빼기");
             out.type = "button";
@@ -2055,7 +2070,7 @@
     for (const item of items) {
       const node = pickerItemButton({
         tone: gemTone(item.kind), name: item.name, level: item.tracked ? `Lv.${item.level}` : "",
-        tags: [gemKindLabel(item.kind)], ok: true,
+        tags: [gemKindLabel(item.kind)], help: item.help, ok: true,
         right: item.tracked ? "보관" : `×${item.count}`, onPick: () => {}
       });
       node.classList.add("is-static");

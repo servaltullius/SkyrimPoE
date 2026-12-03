@@ -23,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <unordered_map>
 #include <vector>
 
@@ -42,6 +43,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         const Core::Config* g_config = nullptr;
 
         // 전령: 대상별 마지막 플레이어 피해(결정타 출처), 천둥 대기, 전령 효과 실행 중 표시.
+        constexpr double kWeaponElementWindowSec = 1.0;  // 마법부여 효과는 그 적중 바로 뒤에 온다
         constexpr double kKillSourceWindowSec = 6.0;   // 마지막 피해가 이보다 오래면 출처를 모름(그 밖). 킬무브가 끝날 때까지 남긴다
         constexpr float kPoeUnitToSkyrim = static_cast<float>(Core::kPoe2ToSkyrimDistanceScale);  // 결정 284
         struct LastPlayerDamage
@@ -52,6 +54,16 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             double healthDamage = 0.0;
             double lifeBefore = 0.0;
         };
+        // 마법부여 원소 판정(결정 400)을 기다리는 무기 적중. 쌍수·연속 타격을 가르려고 적중마다 무기와 함께 남긴다.
+        struct ElementHit
+        {
+            double at = 0.0;
+            RE::FormID weapon = 0;
+            double healthDamage = 0.0;
+            bool coldTaken = false;
+            bool lightningTaken = false;
+        };
+        std::unordered_map<RE::FormID, std::vector<ElementHit>> g_elementHits;  // g_mutex로 지킨다
         std::unordered_map<RE::FormID, LastPlayerDamage> g_lastDamage;  // g_mutex로 지킨다
         Core::ThunderState g_thunder;                                   // g_mutex로 지킨다
         thread_local bool t_heraldEffect = false;
@@ -73,9 +85,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         // 여진(결정 394): 때린 자리에서 이 시간 뒤 터진다. 반경은 몰려오는 강타 첫 강타와 같은 14(1.4m).
         constexpr double kAftershockDelaySec = 0.3;
         constexpr double kAftershockRadiusPoe = 14.0;
-        // 게임 원본의 무해한 흙먼지 폭발(피해·힘·효과 0)과 거인 몽둥이가 땅을 치는 소리.
-        constexpr RE::FormID kAftershockVfxId = 0x0001A13B;    // FXdustDropMedExplosion
-        constexpr RE::FormID kAftershockSoundId = 0x000C4E30;  // WPNImpactCrGiantClubVsDirt
+        constexpr float kAftershockShake = 0.35f;  // 여진 카메라 흔들림(세기·초)
         struct Aftershock
         {
             double dueAt = 0.0;
@@ -121,6 +131,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         std::optional<PendingCost> g_pending;
         std::unordered_map<RE::FormID, float> g_engineCostByWeapon;  // 무기별로 마지막에 잰 엔진 강공격 기력
         DiagnosticsForTest g_diag;  // g_mutex로 지킨다
+        TriggerCounts g_counts;     // g_mutex로 지킨다
 
         double NowSec()
         {
@@ -269,6 +280,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (hand.ancestral) {
                 g_lastBoostAt = now;
                 ++g_diag.boostedSlams;
+                ++g_counts.ancestral;
             }
         } else {
             hand.latch.End(hand.attackId);
@@ -383,10 +395,14 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (a.place != place) {
                     continue;
                 }
-                SkillExecution::SpawnVanillaHarmlessVfx(a.origin, kAftershockVfxId, kAftershockSoundId);
+                // 연출 모델은 반경 140에 맞춰져 있다. 조상 강화로 넓어진 여진은 그만큼 크게 보인다.
+                SkillExecution::SpawnHarmlessVfx(a.origin, FormIds::kVfxSlamBurst, {},
+                    a.radius / (static_cast<float>(kAftershockRadiusPoe) * kPoeUnitToSkyrim));
+                RE::ShakeCamera(kAftershockShake, a.origin, kAftershockShake);
                 const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type);
                 std::scoped_lock lock(g_mutex);
                 ++g_diag.aftershocks;
+                ++g_counts.aftershock;
                 g_diag.aftershockTargets = hits;
                 g_diag.aftershockDamage = a.damage;
                 g_diag.aftershockRadius = a.radius;
@@ -447,7 +463,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         g_lastBoostAt.reset();
         g_engineCostByWeapon.clear();
         g_lastDamage.clear();
+        g_elementHits.clear();
         g_thunder.Reset();
+        g_counts = {};
+    }
+
+    TriggerCounts GetTriggerCounts()
+    {
+        std::scoped_lock lock(g_mutex);
+        return g_counts;
     }
 
     namespace
@@ -506,7 +530,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         }
     }
 
-    void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage)
+    void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage, std::uint32_t elementWeapon)
     {
         if (!Gen1Active() || !target) {
             return;
@@ -519,6 +543,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             std::scoped_lock lock(g_mutex);
             PruneLastDamageLocked(now);
             g_lastDamage[target->GetFormID()] = { now, Core::KillSource::WeaponHit, engineDamage, healthDamage, lifeBefore };
+            const auto expired = [now](const ElementHit& hit) { return now - hit.at > kWeaponElementWindowSec; };
+            if (g_elementHits.size() >= 256) {
+                std::erase_if(g_elementHits, [&](const auto& kv) { return std::ranges::all_of(kv.second, expired); });
+            }
+            if (elementWeapon != 0) {
+                auto& hits = g_elementHits[target->GetFormID()];
+                std::erase_if(hits, expired);
+                hits.push_back({ now, elementWeapon, healthDamage });
+            }
             if (const auto shock = std::exchange(t_aftershock, {}); shock.targetId == target->GetFormID() && engineDamage > 0.0) {
                 g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(engineDamage), shock.radius, place });
             }
@@ -540,6 +573,32 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             g_bolts.push_back({ target->GetHandle(), engineDamage * bolt->attackDamageMultiplier * bolt->damageMultiplier, bolt->radius });
         }
         g_diag.thunderPending = g_thunder.RemainingHits();
+    }
+
+    std::optional<double> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId)
+    {
+        if (!Gen1Active() || (element != Core::DamageType::Cold && element != Core::DamageType::Lightning)) {
+            return std::nullopt;
+        }
+        const double now = NowSec();
+        std::scoped_lock lock(g_mutex);
+        const auto it = g_elementHits.find(targetId);
+        if (it == g_elementHits.end()) {
+            return std::nullopt;
+        }
+        // 효과는 자기 적중 바로 뒤에 온다(ML10). 같은 무기 폼의 일반 검을 함께 들었을 때 그 적중을 쓰지 않게 최근 적중부터 짝짓는다.
+        for (auto& hit : it->second | std::views::reverse) {
+            bool& taken = element == Core::DamageType::Cold ? hit.coldTaken : hit.lightningTaken;
+            if (taken || now - hit.at > kWeaponElementWindowSec || (weaponId != 0 && hit.weapon != weaponId)) {
+                continue;
+            }
+            taken = true;
+            ++g_diag.weaponElementHits;
+            g_diag.weaponElementMatched += weaponId != 0;
+            g_diag.weaponElementDamage = hit.healthDamage;
+            return hit.healthDamage;
+        }
+        return std::nullopt;
     }
 
     void NoteOtherDamage(RE::FormID targetId, bool damageOverTime)
@@ -598,6 +657,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (damage > 0.0) {
                     std::scoped_lock lock(g_mutex);
                     ++g_diag.iceBursts;
+                    ++g_counts.ice;
                 }
             }
             if (result.ash && snap && g_config) {
@@ -608,10 +668,12 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (skyrimPerPoe > 0.0) {
                     const double poeDps = result.ash->baseIgniteDamagePerSec * result.ash->damageMultiplier / skyrimPerPoe;
                     HeraldEffectScope scope;
+                    SkillExecution::SpawnHarmlessVfx(origin, FormIds::kVfxFireBurst);
                     const auto ignited = AilmentRuntime::ApplyIgniteAround(origin,
                         static_cast<float>(result.ash->radius) * kPoeUnitToSkyrim, poeDps, result.ash->durationSec, victimId);
                     std::scoped_lock lock(g_mutex);
                     ++g_diag.ashIgnites;
+                    ++g_counts.ash;
                     g_diag.ashTargets = ignited;
                     g_diag.ashOriginX = origin.x;
                     g_diag.ashOriginY = origin.y;
@@ -619,6 +681,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
             std::scoped_lock lock(g_mutex);
             g_thunder.OnKill(result);
+            if (result.thunder) {
+                ++g_counts.thunder;
+            }
             g_diag.thunderPending = g_thunder.RemainingHits();
         };
     }

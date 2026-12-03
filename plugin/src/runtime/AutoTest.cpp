@@ -112,6 +112,8 @@ namespace SkyrimPoE::Runtime
         // houseCARL로 대조 검증한 바닐라 Skyrim.esm 폼 ID
         constexpr RE::FormID kIronGreatswordId = 0x0001359D; // IronGreatsword (gen1gate 양손 무기)
         constexpr RE::FormID kIronSwordId = 0x00012EB7;      // IronSword
+        constexpr RE::FormID kFrostSwordId = 0x0004602B;     // EnchIronSwordFrost03 (melee 마법부여 무기)
+        constexpr RE::FormID kShockSwordId = 0x00046050;     // EnchIronSwordShock03
         constexpr RE::FormID kIronDaggerId = 0x0001397E;     // IronDagger (E3 오브 왕복·gen1gate 쌍수용)
         constexpr RE::FormID kIronShieldId = 0x00012EB6;     // ArmorIronShield (gen1gate 방패, 슬롯 39)
         constexpr RE::FormID kRightHandSlotId = 0x00013F42;  // Skyrim.esm RightHand BGSEquipSlot
@@ -1087,12 +1089,12 @@ namespace SkyrimPoE::Runtime
         // 판정은 기록이 남았는지만 본다(어느 신호를 쓸지는 기록을 읽고 정함). 저장하지 않는다.
         enum class MeleeCheck : std::size_t {
             LoadAndScene, ProbeRecorded, StrikeSupports, SlamSupportsAndCost, IceHerald, ThunderHerald, AshHerald,
-            AftershockAndFist, Cyclone, HeraldWeapon
+            AftershockAndFist, Cyclone, HeraldWeapon, EnchantedWeapon
         };
         constexpr std::array kMeleeChecks{ "ML0_LoadAndScene", "ML1_ProbeRecorded", "ML2_StrikeSupports",
             "ML3_SlamSupportsAndCost", "ML4_IceHerald", "ML5_ThunderHerald", "ML6_AshHerald",
-            "ML7_AftershockAndFist", "ML8_Cyclone", "ML9_HeraldWeapon" };
-        static_assert(kMeleeChecks.size() == static_cast<std::size_t>(MeleeCheck::HeraldWeapon) + 1);
+            "ML7_AftershockAndFist", "ML8_Cyclone", "ML9_HeraldWeapon", "ML10_EnchantedWeapon" };
+        static_assert(kMeleeChecks.size() == static_cast<std::size_t>(MeleeCheck::EnchantedWeapon) + 1);
 
         enum class MeleeStep { Prepare, Menu, LoadInput, Scene, Probe };
         constexpr std::array kMeleeStepNames{ "Prepare", "Menu", "LoadInput", "Scene", "Probe" };
@@ -1137,6 +1139,10 @@ namespace SkyrimPoE::Runtime
             RE::ActorHandle heraldVictim;
             RE::ActorHandle heraldNeighbor;
             std::uint64_t thunderBoltsAtKill = 0;
+            std::string enchantDetail;
+            int enchantTries = 0;
+            NativeAttackRuntime::TriggerCounts enchantCounts{};  // 그 무기 시험을 시작할 때의 전령 발동 횟수
+            bool enchantOk = true;
             CycloneTelemetry cycloneBefore{};
             float cycloneMagickaBefore = 0.0f;
             bool cycloneTargetsHostile = false;  // 범위 공격은 적대인 대상만 맞힌다(결정 109)
@@ -11854,6 +11860,7 @@ namespace SkyrimPoE::Runtime
         void RestoreMeleeBindings()
         {
             NativeAttackRuntime::SetAftershockAlwaysForTest(false);
+            AilmentRuntime::SetAilmentRollTargetForTest(0, Core::AilmentKind::Count);
             if (g_melee.savedSlots.empty() && !g_melee.savedAssignments && !g_melee.savedAuraMask) {
                 return;
             }
@@ -12259,6 +12266,8 @@ namespace SkyrimPoE::Runtime
                 d.iceBursts, d.ashIgnites, d.thunderBolts, d.thunderPending, d.lastKillSource);
         }
 
+        constexpr float kEnchantTargetLife = 60.0f;  // ML10 표적 생명(시험 캐릭터가 서너 대에 잡는 값)
+
         std::vector<MeleeProbeAction> BuildMeleeHeraldActions()
         {
             using K = MeleeProbeAction::Kind;
@@ -12272,12 +12281,16 @@ namespace SkyrimPoE::Runtime
                 list.insert(list.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
             };
             // done이 참이 될 때까지 최대 세 번 휘두른다(MCO 공격 동작에 따라 빗맞을 수 있음). 이루면 나머지 시도는 건너뛴다.
-            const auto attackUntil = [&](const std::function<bool()>& done) {
-                for (int i = 0; i < 3; ++i) {
+            const auto attackUntil = [&](const std::function<bool()>& done, int tries = 3,
+                                         const std::function<void(RE::PlayerCharacter*)>& afterEach = {}) {
+                for (int i = 0; i < tries; ++i) {
                     std::vector<MeleeProbeAction> attempt{
                         custom([](RE::PlayerCharacter* p) { RefillMeleeStamina(p); AlignPlayerToMeleeTarget(p); }), wait(0.3f),
                         custom([](RE::PlayerCharacter* p) { MarkMeleeTargets(p, "전령 공격 직전"); }),
                         MeleeProbeAction{ .kind = K::Tap, .right = true }, wait(2.0f) };
+                    if (afterEach) {
+                        attempt.push_back(custom(afterEach));
+                    }
                     for (auto& action : attempt) {
                         action.skipIf = done;
                     }
@@ -12428,6 +12441,74 @@ namespace SkyrimPoE::Runtime
                     d.ashTargets, g_melee.ashNeighborDistance, g_melee.ashNeighborIgniteMax, DescribeHeraldDiag(d),
                     DescribeMeleeKillRecord(g_melee.heraldVictim)));
             }) });
+
+            // H5 마법부여 무기(결정 400): 강제 상태 이상 없이 실제로 때린다. 일반 철검은 얼리지도 감전시키지도 못하고, 냉기 검은 얼린 적을
+            // 처치해 얼음 전령을, 전격 검은 감전된 적을 처치해 천둥 전령을 부른다. 몇 대에 죽는 생명으로 맞추고, 감전만 난수를 0으로 둔다.
+            // 빗맞아 동결이 풀린 뒤 처치한 장면은 판정이 되지 않으므로 세 번까지 다시 세운다.
+            struct EnchantCase
+            {
+                RE::FormID weapon;
+                std::string_view name;
+                bool freeze;
+                bool shock;
+            };
+            for (const auto& c : { EnchantCase{ kIronSwordId, "일반 검", false, false }, EnchantCase{ kFrostSwordId, "냉기 검", true, false },
+                     EnchantCase{ kShockSwordId, "전격 검", false, true } }) {
+                // 앞 시험이 남긴 천둥 대기를 쓴 번개와 섞이지 않게, 처치로 새로 발동한 횟수만 본다.
+                const auto heraldFired = [c] {
+                    const auto n = NativeAttackRuntime::GetTriggerCounts();
+                    return c.freeze ? n.ice > g_melee.enchantCounts.ice : c.shock && n.thunder > g_melee.enchantCounts.thunder;
+                };
+                push({ mark(std::format("H5 {}", c.name)), MeleeProbeAction{ .kind = K::EquipRight, .form = c.weapon }, wait(1.0f),
+                    MeleeProbeAction{ .kind = K::Draw }, wait(2.0f),
+                    custom([](RE::PlayerCharacter*) {
+                        NativeAttackRuntime::ResetDiagnosticsForTest();
+                        g_melee.enchantTries = 0;
+                        g_melee.enchantCounts = NativeAttackRuntime::GetTriggerCounts();
+                    }) });
+                const auto begin = list.size();
+                for (int attempt = 0; attempt < (c.freeze || c.shock ? 3 : 1); ++attempt) {
+                    spawnPair(false, 0.0f);
+                    push({ custom([](RE::PlayerCharacter*) {
+                        ++g_melee.enchantTries;
+                        NativeAttackRuntime::ResetDiagnosticsForTest();
+                        if (const auto v = g_melee.heraldVictim.get()) {
+                            SetMeleeTargetLife(v.get(), kEnchantTargetLife, kEnchantTargetLife);
+                            AilmentRuntime::SetAilmentRollTargetForTest(v->GetFormID(), Core::AilmentKind::Shock);
+                        }
+                    }) });
+                    // 시험의 공격 간격(약 2.4초)은 실제보다 길어 동결(4초)이 풀릴 수 있으므로, 상태 이상이 걸리면 다음 한 대에 죽게 생명을 낮춘다.
+                    attackUntil(victimDead, 8, [](RE::PlayerCharacter*) {
+                        const auto v = g_melee.heraldVictim.get();
+                        if (v && !v->IsDead() && (AilmentRuntime::IsFrozen(v->GetFormID()) ||
+                                AilmentRuntime::ShockDamageMultiplier(v->GetFormID()) > 1.0 + 1e-9)) {
+                            SetMeleeTargetLife(v.get(), 4.0f);
+                        }
+                    });
+                    finishDeaths();
+                }
+                for (std::size_t i = begin; i < list.size(); ++i) {
+                    list[i].skipIf = [heraldFired, inner = std::move(list[i].skipIf)] { return heraldFired() || (inner && inner()); };
+                }
+                push({ custom([c, victimDead](RE::PlayerCharacter*) {
+                    const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
+                    const auto n = NativeAttackRuntime::GetTriggerCounts();
+                    const auto ice = n.ice - g_melee.enchantCounts.ice;
+                    const auto thunder = n.thunder - g_melee.enchantCounts.thunder;
+                    const auto hits = d.boostedHits + d.plainHits;
+                    const bool expected = c.freeze || c.shock;
+                    g_melee.enchantOk &= hits > 0 && (d.weaponElementHits > 0) == expected && (ice > 0) == c.freeze &&
+                        (thunder > 0) == c.shock && (!expected || victimDead());
+                    g_melee.enchantDetail += std::format("{}{}: 시도 {}, 적중 {}, 원소 판정 {}회(무기까지 짝지음 {}, 무기 생명 피해 {:.1f}/{:.0f}), "
+                        "표적 죽음 {}, 얼음 전령 {}(기대 {}), 천둥 전령 {}(기대 {})", g_melee.enchantDetail.empty() ? "" : " / ", c.name,
+                        g_melee.enchantTries, hits, d.weaponElementHits, d.weaponElementMatched, d.weaponElementDamage, kEnchantTargetLife,
+                        victimDead(), ice, c.freeze ? "1 이상" : "0", thunder, c.shock ? "1 이상" : "0");
+                }) });
+            }
+            push({ custom([](RE::PlayerCharacter*) {
+                AilmentRuntime::SetAilmentRollTargetForTest(0, Core::AilmentKind::Count);
+                CheckMelee(MeleeCheck::EnchantedWeapon, g_melee.enchantOk, g_melee.enchantDetail + ".");
+            }), MeleeProbeAction{ .kind = K::EquipRight, .form = kIronSwordId }, wait(1.0f), MeleeProbeAction{ .kind = K::Draw }, wait(2.0f) });
             return list;
         }
 
@@ -12514,7 +12595,9 @@ namespace SkyrimPoE::Runtime
                 }
                 for (auto& action : std::vector<MeleeProbeAction>{
                     custom([](RE::PlayerCharacter*) { NativeAttackRuntime::ResetDiagnosticsForTest(); }),
-                    MeleeProbeAction{ .kind = K::Hold, .value = 0.6f, .right = true }, wait(2.0f),
+                    // MCO 강공격은 세 번까지 이어져 3.7초쯤 걸린다. 끝나기 전에 다음 강공격을 누르면 콤보 종료(attackStop)가 그 공격을 취소한다.
+                    // 간격은 4.7초쯤이라 조상 강화 주기(6초) 안의 두 번째 강공격은 그대로 강화되지 않는다.
+                    MeleeProbeAction{ .kind = K::Hold, .value = 0.6f, .right = true }, wait(2.8f),
                     custom([i](RE::PlayerCharacter*) { g_melee.slams[i] = NativeAttackRuntime::GetDiagnosticsForTest(); }) }) {
                     list.push_back(std::move(action));
                 }

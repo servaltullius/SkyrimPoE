@@ -1,9 +1,12 @@
 #include "test_harness.h"
 
+#include "core/AilmentSystem.h"
 #include "core/DataPack.h"
+#include "core/GemHelp.h"
 #include "core/GemTransaction.h"
 #include "core/HeraldCore.h"
 #include "core/InputAssignment.h"
+#include "core/MapSystem.h"
 #include "core/NativeBinding.h"
 #include "core/Config.h"
 #include "core/SaveRecordFormat.h"
@@ -653,4 +656,53 @@ POE_TEST("P4b4 ready: Cyclone takes area damage increases and reserves nothing")
     const double base = average(0.0);
     POE_CHECK(base > 0.0);
     POE_CHECK(std::abs(average(50.0) / base - 1.5) < 1e-6);
+}
+
+POE_TEST("P4b4 elemental weapon enchantment keeps a normal enemy frozen at the killing blow, never a boss")
+{
+    POE_CHECK(WeaponElementHitPoe(DamageType::Cold, 0.0, 100.0, 10) == 0.0 && WeaponElementHitPoe(DamageType::Cold, 10.0, 0.0, 10) == 0.0);
+    POE_CHECK(WeaponElementHitPoe(DamageType::Lightning, 500.0, 100.0, 10) == MapSystem::AilmentThreshold(10));
+    constexpr double kSecondsPerHit = 0.9;
+    for (const std::uint32_t level : { 1u, 10u, 30u, 60u, 80u }) {
+        for (int hitsToKill = 2; hitsToKill <= 8; ++hitsToKill) {
+            for (const bool boss : { false, true }) {
+                HitAilmentInput in{};
+                in.skill = kWeaponElementModifiers;
+                in.heavyStunHitPoe = 0.0;
+                in.coldHitPoe = WeaponElementHitPoe(DamageType::Cold, 100.0 / hitsToKill, 100.0, level);
+                in.targetAilmentThresholdPoe = MapSystem::AilmentThreshold(level);
+                in.targetPoiseThresholdPoe = MapSystem::PoiseThreshold(level);
+                in.isBossOrDragon = boss;
+                AilmentSystem ailments;
+                for (int hit = 1; hit < hitsToKill; ++hit) {
+                    (void)ailments.ApplyHitAilmentsAt(1, in, hit * kSecondsPerHit, false);
+                }
+                ailments.AdvanceActorTo(1, hitsToKill * kSecondsPerHit, false);
+                POE_CHECK(ailments.IsFrozen(1) == !boss);  // 결정타 직전의 상태
+            }
+        }
+    }
+}
+
+POE_TEST("P4b4 gem help text fills every placeholder of every ready gem from pack data")
+{
+    std::size_t checked = 0;
+    for (const auto& [id, def] : Pack().AllGems()) {
+        if (def.helpText.empty()) {
+            continue;  // 아직 켜지 않은 젬. 켠 젬에 설명이 없으면 컴파일러가 거부하고 아래 개수도 틀린다.
+        }
+        for (int level = 1; level <= def.naturalMaxLevel; ++level) {
+            const auto text = BuildGemHelpText(def, static_cast<std::uint8_t>(level));
+            POE_CHECK(!text.empty() && text.find_first_of("{}?") == std::string::npos);
+        }
+        ++checked;
+    }
+    POE_CHECK(checked == 36);
+    const auto help = [](const char* id, std::uint8_t level) { return BuildGemHelpText(*Pack().FindGem(id, 1), level); };
+    POE_CHECK(help("gem.HeraldOfIce", 1).find("반경 1.6m에 그 타격 피해의 70%") != std::string::npos);
+    POE_CHECK(help("gem.HeraldOfThunder", 20).find("무기 적중 3번") != std::string::npos);
+    POE_CHECK(help("sup.Brutality1", 1).find("25%") != std::string::npos && help("sup.Brutality1", 1).ends_with(" 비용 ×1.2."));
+    POE_CHECK(help("sup.DeadlyHerald", 1).ends_with(" 정신력 예약 +20."));
+    POE_CHECK(help("sup.Chain1", 1).find("적중 피해가 30% 줄어듭니다") != std::string::npos);
+    POE_CHECK(BuildGemHelpText(SkillEffectDefinition{}, 1).empty());
 }

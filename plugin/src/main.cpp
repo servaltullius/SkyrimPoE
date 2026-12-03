@@ -334,6 +334,7 @@ namespace
                 }
             }
             check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_ArcBolt", kVfxArcBolt);
+            check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_SlamBurst", kVfxSlamBurst);
         }
 
         auto result = Core::CheckEspForms(observations);

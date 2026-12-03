@@ -95,6 +95,7 @@ add_library(skyrimpoe_core STATIC
     src/core/NativeBinding.cpp
     src/core/InputAssignment.cpp
     src/core/WeaponClass.cpp
+    src/core/GemHelp.cpp
     src/core/HeraldCore.cpp
     src/core/KillTracker.cpp
     src/core/GemTransaction.cpp
@@ -395,6 +396,7 @@ add_custom_target(package_mod
         "${POE_VFX_DIR}/ice_nova.nif"
         "${POE_VFX_DIR}/fire_burst.nif"
         "${POE_VFX_DIR}/shock_burst.nif"
+        "${POE_VFX_DIR}/slam_burst.nif"
         "${POE_VFX_DIR}/arc_bolt.nif"
         "${POE_VFX_DIR}/frost_dart.nif"
         "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"

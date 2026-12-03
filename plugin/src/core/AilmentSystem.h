@@ -93,13 +93,22 @@ namespace SkyrimPoE::Core
         double shockChanceMorePct = 0.0;    // active_skill_shock_chance_+%_final
         double shockEffectIncPct = 0.0;     // shock_effect_+%
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
+        bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
 
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
-                shockEffectIncPct == 0.0 && !neverFreezeOrChill;
+                shockEffectIncPct == 0.0 && !neverFreezeOrChill && !skipHeavyStun;
         }
     };
+
+    // 결정 400: 냉기·번개 마법부여 무기의 동결·감전 판정. 바닐라 무기 피해는 PoE 단위가 없으므로, 그 적중이 깎은 생명이 대상 최대
+    // 생명에서 차지하는 몫을 그 레벨의 상태 이상 문턱(번개)·포이즈 문턱 절반(냉기)에 곱해 PoE 피해로 본다. 낮은 레벨에서는 둘 다 몬스터
+    // 생명과 같지만 높은 레벨에서는 문턱만 훨씬 커지므로 생명을 쓰지 않는다(레벨과 관계없이 잡는 데 드는 타수로 정해짐).
+    [[nodiscard]] double WeaponElementHitPoe(DamageType element, double lifeDamage, double targetMaxLife, std::uint32_t monsterLevel) noexcept;
+    // 원소 공격 스킬의 값: 동결 누적 +100%(Ice Shard·Freezing Shards), 감전 확률 +200%(Lightning Bolt·Rail Shot). PoB2 0.23.1.
+    inline constexpr SkillAilmentModifiers kWeaponElementModifiers{
+        .freezeBuildupMorePct = 100.0, .shockChanceMorePct = 200.0, .skipHeavyStun = true };
 
     struct HitAilmentInput
     {

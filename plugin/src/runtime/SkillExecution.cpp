@@ -33,12 +33,13 @@ namespace SkyrimPoE::Runtime
         void SpawnHarmlessExplosionAt(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& origin,
-            RE::BGSExplosion* expl,
+            RE::FormID vfxLocalId,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
             float lifetimeSec = 0.0f)
         {
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
+            auto* expl = vfxLocalId != 0 ? FormIds::Lookup<RE::BGSExplosion>(vfxLocalId) : nullptr;
             if (!player || !expl || !dataHandler) {
                 return;
             }
@@ -67,19 +68,6 @@ namespace SkyrimPoE::Runtime
                         rt.lifetime = lifetimeSec;
                     }
                 }
-            }
-        }
-
-        void SpawnHarmlessExplosionAt(
-            RE::PlayerCharacter* player,
-            const RE::NiPoint3& origin,
-            RE::FormID vfxLocalId,
-            const RE::NiPoint3& rotation = {},
-            float scale = 1.0f,
-            float lifetimeSec = 0.0f)
-        {
-            if (vfxLocalId != 0) {
-                SpawnHarmlessExplosionAt(player, origin, FormIds::Lookup<RE::BGSExplosion>(vfxLocalId), rotation, scale, lifetimeSec);
             }
         }
     }
@@ -280,25 +268,6 @@ namespace SkyrimPoE::Runtime
             return;
         }
         SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
-    }
-
-    void SkillExecution::SpawnVanillaHarmlessVfx(const RE::NiPoint3& origin, RE::FormID explosionFormId, RE::FormID soundFormId)
-    {
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !player->Is3DLoaded() || player->IsDead()) {
-            return;
-        }
-        SpawnHarmlessExplosionAt(player, origin, RE::TESForm::LookupByID<RE::BGSExplosion>(explosionFormId));
-        auto* audio = soundFormId != 0 ? RE::BSAudioManager::GetSingleton() : nullptr;
-        auto* sound = audio ? RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(soundFormId) : nullptr;
-        if (!sound) {
-            return;
-        }
-        RE::BSSoundHandle handle;
-        if (audio->GetSoundHandle(handle, sound) && handle.IsValid()) {
-            handle.SetPosition(origin);
-            handle.Play();
-        }
     }
 
     bool SkillExecution::DealDirectSkillDamage(

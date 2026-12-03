@@ -21,6 +21,7 @@
 #include "runtime/UiHost.h"
 #include "runtime/UncutGemRuntime.h"
 
+#include "core/GemHelp.h"
 #include "core/InputAssignment.h"
 #include "core/ContentFeatures.h"
 #include "core/Gen1DropForms.h"
@@ -385,6 +386,21 @@ namespace SkyrimPoE::Runtime
                 }
             }
             return gemId;
+        }
+
+        // 젬 설명(세대 1). 없으면 빈 문자열.
+        std::string GemHelp(const std::string& gemId, std::uint8_t level)
+        {
+            const auto generation = SaveLoad::WorldGemGeneration();
+            const auto* def = g_dataPack && generation >= 1 ? g_dataPack->FindGem(gemId, generation) : nullptr;
+            return def ? Core::BuildGemHelpText(*def, std::max<std::uint8_t>(level, 1)) : std::string{};
+        }
+
+        std::string_view NativeAttackHelpKo(std::string_view bindingId)
+        {
+            return bindingId == "attack:MeleeSlam"
+                ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다."
+                : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다.";
         }
 
         std::string DisplayClassName(const std::string& className)
@@ -766,6 +782,7 @@ namespace SkyrimPoE::Runtime
             if (depth == 0 && gemGeneration >= 1 && Core::IsNativeAttackId(gem.gemId)) {
                 j["kind"] = "nativeAttack";
                 j["name"] = NativeAttackNameKo(gem.gemId);
+                j["help"] = NativeAttackHelpKo(gem.gemId);
                 j["reason"] = "";
                 const Core::SkillSlot view{ .slotIndex = slotIndex.value_or(0), .occupied = true, .gem = gem };
                 const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(view, *g_dataPack, gemGeneration)
@@ -785,6 +802,7 @@ namespace SkyrimPoE::Runtime
             }
 
             j["name"] = DisplayGemName(gem.gemId);
+            j["help"] = GemHelp(gem.gemId, gem.level);
             j["reason"] = Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(gemGeneration, gem.gemId).reason);
             Core::GemKind kind = Core::GemKind::Unknown;
             if (g_dataPack) {
@@ -1482,6 +1500,7 @@ namespace SkyrimPoE::Runtime
             json slotsArr = json::array();
             const auto metaViews = MetaRuntime::GetSlotViews();
             const auto buffViews = BuffRuntime::GetBuffViews();
+            const auto triggerCounts = NativeAttackRuntime::GetTriggerCounts();
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 const auto& s = state.slots[i];
                 const std::uint16_t bit = static_cast<std::uint16_t>(1u << i);
@@ -1491,6 +1510,13 @@ namespace SkyrimPoE::Runtime
                 sj["linkedAttackSlot"] = s.linkedAttackSlot;
                 sj["auraRequested"] = (state.activeAuraMask & bit) != 0;
                 sj["auraActive"] = snap && ((snap->effectiveActiveAuraMask & bit) != 0);
+                if (s.occupied) {
+                    const auto& id = s.gem.gemId;
+                    if (id == "gem.HeraldOfIce" || id == "gem.HeraldOfAsh" || id == "gem.HeraldOfThunder") {
+                        sj["triggerCount"] = id == "gem.HeraldOfIce" ? triggerCounts.ice
+                            : id == "gem.HeraldOfAsh" ? triggerCounts.ash : triggerCounts.thunder;
+                    }
+                }
                 sj["auraWeaponUnmet"] = snap && ((snap->weaponBlockedAuraMask & bit) != 0);
                 if (s.occupied) {
                     const auto worldGeneration = SaveLoad::WorldGemGeneration();
@@ -1538,6 +1564,8 @@ namespace SkyrimPoE::Runtime
                             { "hitDamageMult", round2(augment.physicalDamageMult * augment.attackSpeedMult) },
                             { "costMult", round2(augment.costMult) },
                             { "aftershockChancePct", round2(augment.aftershockChancePct) },
+                            { "aftershockCount", triggerCounts.aftershock },
+                            { "ancestralCount", triggerCounts.ancestral },
                             { "ancestralIntervalSec", round2(augment.ancestralBoostIntervalSec) },
                             { "ancestralDamageMult", round2(augment.ancestralBoostDamageMult) },
                         };
@@ -1582,9 +1610,7 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                     attacks.push_back(json{ { "bindingId", bindingId }, { "name", NativeAttackNameKo(bindingId) },
-                        { "description", bindingId == "attack:MeleeSlam"
-                            ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다."
-                            : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+                        { "description", NativeAttackHelpKo(bindingId) },
                         { "boundSlots", std::move(bound) } });
                 }
                 root["nativeAttacks"] = std::move(attacks);
@@ -1627,6 +1653,7 @@ namespace SkyrimPoE::Runtime
                 tj["uniqueId"] = t.key.uniqueId;
                 tj["gemId"] = t.gem.gemId;
                 tj["name"] = DisplayGemName(t.gem.gemId);
+                tj["help"] = GemHelp(t.gem.gemId, t.gem.level);
                 tj["reason"] = Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(gemGeneration, t.gem.gemId).reason);
                 tj["level"] = t.gem.level;
@@ -1661,6 +1688,7 @@ namespace SkyrimPoE::Runtime
                 pj["uniqueId"] = 0;
                 pj["gemId"] = p.gemId;
                 pj["name"] = DisplayGemName(p.gemId);
+                pj["help"] = GemHelp(p.gemId, 1);
                 pj["reason"] = Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(gemGeneration, p.gemId).reason);
                 pj["level"] = 1;
@@ -1755,6 +1783,7 @@ namespace SkyrimPoE::Runtime
                         engraveRows.push_back(json{
                             { "gemId", entry.contentId },
                             { "name", DisplayGemName(std::string(entry.contentId)) },
+                            { "help", Core::BuildGemHelpText(*def, def->isSupport ? std::uint8_t{ 1 } : stack.spec.level) },
                             { "tier", def->craftingTier },
                             { "ok", eligibility.ok },
                             { "reason", eligibility.message },

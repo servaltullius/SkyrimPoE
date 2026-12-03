@@ -252,6 +252,7 @@ namespace SkyrimPoE::Core
                 SkillEffectDefinition def;
                 def.id = id;
                 def.name = gem.at("nameKo").get<std::string>();
+                def.helpText = gem.value("helpKo", std::string{});
                 def.color = primaryEffect.value("color", std::uint8_t{});
                 def.castTime = primaryEffect.value("castTime", 0.0);
                 def.isSupport = key->execution == GemForms::GemExecution::S11;

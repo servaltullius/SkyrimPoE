@@ -107,6 +107,7 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kProjBallLightning = 0x00090F;
     inline constexpr RE::FormID kProjIceChunk = 0x000910;  // 포물선(Lobber): 냉각·동결 적중 피해원(얼음 덩이)의 연출
     inline constexpr RE::FormID kVfxArcBolt = 0x000911;    // 방향성 연쇄 번개(Arc) 줄기 연출 EXPL (AlwaysUsesWorldOrientation OFF)
+    inline constexpr RE::FormID kVfxSlamBurst = 0x000938;  // 여진의 땅 충격 연출 EXPL(반경 140 기준)
 
     struct EditorForm
     {
