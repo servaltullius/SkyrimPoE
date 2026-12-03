@@ -11,6 +11,14 @@
 
 namespace SkyrimPoE::Core
 {
+    namespace
+    {
+        // 원본 주문과 활에 공통인 재발사 예산 상한.
+        constexpr std::int32_t kMaxAdditionalProjectiles = 12;
+        constexpr std::int32_t kMaxChainCount = 12;
+        constexpr std::int32_t kMaxPierceCount = 100;
+    }
+
     bool IsNativeSpellId(std::string_view gemId) noexcept
     {
         return gemId.starts_with(kNativeSpellPrefix) && gemId.size() > kNativeSpellPrefix.size();
@@ -28,7 +36,7 @@ namespace SkyrimPoE::Core
 
     std::optional<NativeAttackKind> ParseAttackBindingId(std::string_view bindingId) noexcept
     {
-        for (const auto kind : { NativeAttackKind::MeleeStrike, NativeAttackKind::MeleeSlam }) {
+        for (const auto kind : { NativeAttackKind::MeleeStrike, NativeAttackKind::MeleeSlam, NativeAttackKind::BowShot }) {
             if (bindingId == FormatAttackBindingId(kind)) {
                 return kind;
             }
@@ -41,6 +49,7 @@ namespace SkyrimPoE::Core
         switch (kind) {
         case NativeAttackKind::MeleeStrike: return "attack:MeleeStrike";
         case NativeAttackKind::MeleeSlam: return "attack:MeleeSlam";
+        case NativeAttackKind::BowShot: return "attack:Bow";
         }
         return {};
     }
@@ -50,21 +59,34 @@ namespace SkyrimPoE::Core
         switch (kind) {
         case NativeAttackKind::MeleeStrike: return { "Attack", "Melee", "MeleeSingleTarget" };
         case NativeAttackKind::MeleeSlam: return { "Attack", "Melee", "Slam", "Area" };
+        case NativeAttackKind::BowShot: return { "Attack", "RangedAttack", "Projectile", "Bow" };
         }
         return {};
     }
 
     NativeAttackAugmentStats ComputeNativeAttackAugment(
-        const SkillSlot& slot, const DataPack& pack, std::uint32_t generation, const GemReadyCheck& readyOverride)
+        const SkillSlot& slot, const DataPack& pack, std::uint32_t generation,
+        const GemReadyCheck& readyOverride, const StatSnapshot* requirements)
     {
         NativeAttackAugmentStats out;
-        const auto kind = ParseAttackBindingId(slot.gem.gemId);
-        if (!slot.occupied || !kind || generation != 1) {
+        if (!slot.occupied || generation != 1) {
             return out;
         }
-        const auto baseTypes = InferNativeAttackSkillTypes(*kind);
+        const auto kind = ParseAttackBindingId(slot.gem.gemId);
+        const auto* content = GemForms::FindContent(slot.gem.gemId);
+        const bool bowGem = content && content->execution == GemForms::GemExecution::S7;
+        const auto* root = bowGem ? pack.FindGem(slot.gem.gemId, generation) : nullptr;
+        if (!kind && !root) {
+            return out;
+        }
+        const bool bow = bowGem || kind == NativeAttackKind::BowShot;
+        const auto baseTypes = root ? root->skillTypes : InferNativeAttackSkillTypes(*kind);
         std::unordered_set<std::string> extraTypes;
         std::unordered_set<std::string> seenFamilies;
+        double areaIncPct = 0.0;
+        double areaMore = 1.0;
+        double piercePct = 0.0;
+        std::int32_t flatPierce = 0;
 
         for (std::size_t i = 0; i < slot.gem.socketedGems.size(); ++i) {
             const auto& child = slot.gem.socketedGems[i];
@@ -86,6 +108,10 @@ namespace SkyrimPoE::Core
                 continue;
             }
             const auto* level = &levelIt->second;
+            if (bow && requirements && !MeetsGemRequirements(*level, *requirements)) {
+                row.reason = "요구치 미달";
+                continue;
+            }
             if (!pack.CanSupportApplyToTypes(def->id, baseTypes, &extraTypes, generation)) {
                 row.reason = "이 공격과 호환되지 않는 보조 젬";
                 continue;
@@ -96,6 +122,43 @@ namespace SkyrimPoE::Core
                 continue;
             }
 
+            if (bow) {
+                const auto effect = SummarizeGen1SupportEffect(*level);
+                if (!bowGem && (effect.critChanceMult != 1.0 || effect.critDamageBonusMult != 1.0)) {
+                    row.reason = "적용 안 됨 · 원본 활은 스카이림 무기의 치명 판정을 사용합니다.";
+                    continue;
+                }
+                bool applicablePenetration = false;
+                for (const auto& [element, type] : { std::pair{ "Fire", DamageType::Fire },
+                         std::pair{ "Cold", DamageType::Cold }, std::pair{ "Lightning", DamageType::Lightning } }) {
+                    const auto index = static_cast<std::size_t>(type);
+                    if (effect.penetrationPct[index] != 0.0 && baseTypes.contains(element)) {
+                        out.penetrationPct[index] += effect.penetrationPct[index];
+                        applicablePenetration = true;
+                    }
+                }
+                if (!applicablePenetration && std::ranges::any_of(effect.penetrationPct,
+                        [](double penetration) { return penetration != 0.0; })) {
+                    row.reason = "적용 안 됨 · 이 화살에 해당 원소의 효과 피해가 없습니다.";
+                    continue;
+                }
+                out.hitDamageMult *= effect.hitDamageMult * effect.damageMult;
+                out.attackSpeedMult *= effect.skillSpeedMult;
+                out.critChanceMult *= effect.critChanceMult;
+                out.critBonusMult *= effect.critDamageBonusMult;
+                out.areaDamageMult *= effect.areaDamageMult;
+                areaIncPct += effect.areaOfEffectIncPct;
+                areaMore *= effect.areaOfEffectMult;
+                out.additionalProjectiles = static_cast<std::uint8_t>(std::clamp(
+                    out.additionalProjectiles + effect.additionalProjectiles, 0, kMaxAdditionalProjectiles));
+                out.chainCount = static_cast<std::uint8_t>(std::clamp(
+                    out.chainCount + effect.additionalChains, 0, kMaxChainCount));
+                out.forkEnabled |= effect.projectilesFork;
+                out.forkedDamageMult *= effect.forkedProjectileDamageMult;
+                piercePct += effect.pierceChancePct;
+                flatPierce += static_cast<std::int32_t>(std::llround(level->GetStat("projectile_base_number_of_targets_to_pierce")));
+                out.piercedEnemyDamageMult *= effect.piercedEnemyDamageMult;
+            }
             row.applied = true;
             extraTypes.insert(def->addSkillTypes.begin(), def->addSkillTypes.end());
             out.physicalDamageMult *= 1.0 + level->GetStat("support_brutality_physical_damage_+%_final") / 100.0;
@@ -107,7 +170,7 @@ namespace SkyrimPoE::Core
             out.dealNoElemental |= level->GetStat("deal_no_elemental_damage") != 0.0;
             out.dealNoChaos |= level->GetStat("base_deal_no_chaos_damage") != 0.0;
 
-            if (*kind == NativeAttackKind::MeleeSlam) {
+            if (kind == NativeAttackKind::MeleeSlam) {
                 out.aftershockChancePct += level->GetStat("slam_aftershock_chance_%");
                 if (const double intervalMs = level->GetStat("ancestral_slam_interval_duration"); intervalMs > 0.0) {
                     out.ancestralBoostIntervalSec = intervalMs / 1000.0;
@@ -117,6 +180,10 @@ namespace SkyrimPoE::Core
                 }
             }
         }
+        out.areaMult = std::sqrt(std::max(0.0, (1.0 + areaIncPct / 100.0) * areaMore));
+        const auto wholePierces = static_cast<std::int32_t>(std::floor(piercePct / 100.0));
+        out.pierceCount = static_cast<std::uint8_t>(std::clamp(flatPierce + wholePierces, 0, kMaxPierceCount));
+        out.pierceChancePct = std::clamp(piercePct - wholePierces * 100.0, 0.0, 100.0);
         return out;
     }
 
@@ -368,13 +435,13 @@ namespace SkyrimPoE::Core
         out.critChancePct = out.cannotCrit ? 0.0 : std::clamp(kBaseNativeSpellCritPct * critChanceMore, 0.0, 100.0);
         out.critDamageBonusPct = std::max(0.0, baseCritBonusPct * critBonusMore);
 
-        out.additionalProjectiles = static_cast<std::uint8_t>(std::clamp(addProj, 0, 12));
+        out.additionalProjectiles = static_cast<std::uint8_t>(std::clamp(addProj, 0, kMaxAdditionalProjectiles));
         out.pierceCount = static_cast<std::uint8_t>(std::clamp<std::int32_t>(
-            flatPierce + static_cast<std::int32_t>(std::floor(pierceChanceSum / 100.0)), 0, 100));
+            flatPierce + static_cast<std::int32_t>(std::floor(pierceChanceSum / 100.0)), 0, kMaxPierceCount));
         out.pierceChancePct = std::clamp(pierceChanceSum - std::floor(pierceChanceSum / 100.0) * 100.0, 0.0, 100.0);
         out.piercedEnemyDamageMult = std::clamp(pierceDmgMult, 0.10, 5.0);
         out.forkedDamageMult = std::clamp(forkDmgMult, 0.10, 5.0);
-        out.chainCount = static_cast<std::uint8_t>(std::clamp(addChains, 0, 12));
+        out.chainCount = static_cast<std::uint8_t>(std::clamp(addChains, 0, kMaxChainCount));
 
         out.echoCascades = static_cast<std::uint8_t>(std::clamp(echoCascades, 0, 4));
         const double baseAreaFactor = std::max(0.10, (1.0 + incAreaPct / 100.0) * areaMore);

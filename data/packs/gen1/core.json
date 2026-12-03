@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "d4973c76c292376fd5739b57337beea3e701f1df0d218d83b14104e6f120249d",
+      "data/packs/gen1/gems.json": "71522672357adaf3793b7444f67ee5d5a836cb13fc5a7e81cad0deb2268389c1",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -22011,7 +22011,8 @@
       "displayGrade": null,
       "shape": "S7",
       "defaultInput": "bowRelease",
-      "ready": false
+      "ready": true,
+      "helpKo": "활의 발사 속도를 유지하며 화살이 무기 피해의 {@bowAttack}%를 줍니다. 적이나 벽에 맞으면 반경 {active_skill_base_area_of_effect_radius/10}m 안의 적 최대 {lightning_arrow_maximum_number_of_extra_targets}명에게 번개가 뻗습니다. 각 줄기는 {number_of_chains}번 더 연쇄합니다. 기본 PoE 마나 {@mana}."
     },
     "gem.IceShot": {
       "name": "Ice Shot",
@@ -23261,7 +23262,8 @@
       "displayGrade": null,
       "shape": "S7",
       "defaultInput": "bowRelease",
-      "ready": false
+      "ready": true,
+      "helpKo": "활의 발사 속도를 유지하며 화살이 무기 피해의 {@bowAttack}%를 줍니다. 직격의 냉각 효과는 {active_skill_chill_effect_+%_final}%, 동결 누적은 {active_skill_hit_damage_freeze_multiplier_+%_final}% 증가합니다. 적에게 맞으면 냉기 파편 {base_number_of_projectiles}개가 {projectile_spread_radius/10}m까지 퍼집니다. 기본 PoE 마나 {@mana}."
     },
     "gem.PoisonBurstArrow": {
       "name": "Poisonburst Arrow",
@@ -24485,7 +24487,8 @@
       "displayGrade": null,
       "shape": "S7",
       "defaultInput": "bowRelease",
-      "ready": false
+      "ready": true,
+      "helpKo": "화살이 무기 피해의 {@attack}%를 줍니다. 적에게 맞으면 반경 {active_skill_base_area_of_effect_radius/10}m 안의 적을 별도 적중 없이 {base_skill_effect_duration/1000}초 동안 중독시킵니다. 기본 PoE 마나 {@mana}."
     },
     "gem.Archmage": {
       "name": "Archmage",
@@ -36282,7 +36285,7 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 시전·공격 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다."
+      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다."
     },
     "sup.Chain1": {
       "name": "Chain I",
@@ -37431,7 +37434,7 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "물리 피해가 {support_brutality_physical_damage_+%_final}% 커집니다. 대신 젬 스킬은 원소·카오스 피해를 주지 못합니다."
+      "helpKo": "물리 피해가 {support_brutality_physical_damage_+%_final}% 커집니다. 젬 스킬의 원소·카오스 피해와 화살의 중독이 막힙니다. 무기의 마법부여는 그대로 발동합니다."
     },
     "sup.HeavySwing": {
       "name": "Heavy Swing",

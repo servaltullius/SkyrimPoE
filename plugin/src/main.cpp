@@ -19,6 +19,8 @@
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/AutoTest.h"
+#include "runtime/BowShotRuntime.h"
+#include "runtime/BowCombatRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
@@ -405,6 +407,10 @@ namespace
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         (void)Runtime::ProjectileRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
+        if (generation->contentGeneration == 1) {
+            Runtime::BowCombatRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
+            Runtime::BowShotRuntime::Install();
+        }
         (void)Runtime::ProxySpellRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         Runtime::NativeSpellRuntime::Initialize(
@@ -423,6 +429,7 @@ namespace
             Runtime::MonsterRuntime::ResetOnRevert();
             Runtime::AilmentRuntime::ResetOnRevert();
             Runtime::ProjectileRuntime::ResetOnRevert();
+            Runtime::BowShotRuntime::Reset();
             Runtime::ProxySpellRuntime::ResetOnRevert();
             Runtime::NativeSpellRuntime::ResetOnRevert();
             Runtime::MetaRuntime::ResetOnRevert();
@@ -449,6 +456,8 @@ namespace
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
             }
+            // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
+            Runtime::BowCombatRuntime::Tick(dt, paused);
             Runtime::UiBridge::Tick(main);
             Runtime::AutoTest::Tick(main, dt);
         });
@@ -473,6 +482,7 @@ namespace
                 OnDataLoaded();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame: {
+                Runtime::BowShotRuntime::Reset();
                 const bool notifyAutoTest = Runtime::ModState::AllowsGameplay() || Runtime::AutoTest::UsesTestSession();
                 Runtime::SaveLoad::OnGameLoadStarted();
                 Runtime::MapDeviceRuntime::DisarmUninstallCleanup();

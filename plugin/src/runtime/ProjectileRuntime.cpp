@@ -2,7 +2,10 @@
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/ProjectileGeometry.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BowCombatRuntime.h"
+#include "runtime/BowGemRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
@@ -35,6 +38,7 @@ namespace SkyrimPoE::Runtime
 
     namespace
     {
+        using namespace ProjectileGeometry;
         using Clock = std::chrono::steady_clock;
 
         constexpr std::size_t kMaxTrackedShots = 256;
@@ -43,7 +47,6 @@ namespace SkyrimPoE::Runtime
         constexpr float kRelaunchLift = 35.0f;
         constexpr float kBaseNovaRadius = 350.0f;
         constexpr float kFireballSplashRadius = 210.0f;
-        constexpr float kChainSearchRadius = 700.0f;
         constexpr float kArcInitialRange = 1600.0f;
         // 세대 1 조준형 노바(얼음 폭발) 최대 사거리(화염구 사거리 120×10과 같은 1200 단위, 약 17m)
         constexpr float kGen1AimedNovaMaxRange = 1200.0f;
@@ -116,6 +119,11 @@ namespace SkyrimPoE::Runtime
             double elapsedUnpausedSec = 0.0;
             bool impacted = false;
             Gen1ShotState gen1{};
+            std::uint64_t bowShardShotId = 0;
+            std::shared_ptr<Core::BowShardGroup> bowShardGroup;
+            Core::BowShardLimits bowShardLimits;
+            bool bowShardCritical = false;
+            bool sampleBowShardDirection = false;
         };
 
         struct PendingRepeatCast
@@ -242,38 +250,6 @@ namespace SkyrimPoE::Runtime
             return RollSpellHit(cast, u01(ProjRng()), u01(ProjRng()), damageMult, targetHit);
         }
 
-        float VecLen(const RE::NiPoint3& v) noexcept
-        {
-            return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-        }
-
-        RE::NiPoint3 NormalizeVec(const RE::NiPoint3& v) noexcept
-        {
-            const float len = VecLen(v);
-            return (len > 1e-4f) ? RE::NiPoint3{ v.x / len, v.y / len, v.z / len } : RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
-        }
-
-        RE::NiPoint3 RotateYaw(const RE::NiPoint3& dir, float yawRad) noexcept
-        {
-            const float c = std::cos(yawRad);
-            const float s = std::sin(yawRad);
-            return NormalizeVec(RE::NiPoint3{
-                dir.x * c + dir.y * s,
-                -dir.x * s + dir.y * c,
-                dir.z
-            });
-        }
-
-        RE::NiPoint3 ActorAimCenter(RE::Actor* actor) noexcept
-        {
-            if (!actor) return {};
-            auto pos = actor->GetPosition();
-            const auto lo = actor->GetBoundMin();
-            const auto hi = actor->GetBoundMax();
-            pos.z += std::max(28.0f, (lo.z + hi.z) * 0.5f);
-            return pos;
-        }
-
         float ActorHorizontalClearance(RE::Actor* actor) noexcept
         {
             if (!actor) return 60.0f;
@@ -281,17 +257,6 @@ namespace SkyrimPoE::Runtime
             const auto hi = actor->GetBoundMax();
             const float r = std::clamp(std::max(hi.x - lo.x, hi.y - lo.y) * 0.5f, 20.0f, 110.0f);
             return r * 2.0f + 30.0f;
-        }
-
-        // 세대 1 재발사 거리: 맞은 액터의 앞면에서 뒷면을 막 지난 곳. 반폭을 60으로 묶어, 일렬로 선 다음 적
-        // 안쪽(충돌이 잡히지 않는 곳)에서 다시 나가지 않게 한다. 더 큰 액터는 이미 맞힌 적 통과가 한 번 더 민다.
-        float Gen1PassClearance(RE::Actor* actor) noexcept
-        {
-            if (!actor) return 60.0f;
-            const auto lo = actor->GetBoundMin();
-            const auto hi = actor->GetBoundMax();
-            const float halfWidth = std::clamp(std::max(hi.x - lo.x, hi.y - lo.y) * 0.5f, 15.0f, 60.0f);
-            return halfWidth * 2.0f + 10.0f;
         }
 
         Gen1WorldStamp CurrentGen1WorldStamp() noexcept
@@ -414,7 +379,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        void LaunchSingleMissile(
+        bool LaunchSingleMissile(
             RE::FormID projLocalId,
             const RE::NiPoint3& origin,
             const RE::NiPoint3& dir,
@@ -428,17 +393,18 @@ namespace SkyrimPoE::Runtime
             std::uint8_t allyPassHops,
             bool isAimedPrimary,
             std::vector<RE::FormID> alreadyHit,
-            const Gen1ShotState* gen1State = nullptr)
+            const Gen1ShotState* gen1State = nullptr, const Core::BowArrowHit* bowParent = nullptr,
+            const std::shared_ptr<Core::BowShardGroup>& bowShardGroup = {})
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* baseProj = (projLocalId != 0) ? FormIds::Lookup<RE::BGSProjectile>(projLocalId) : nullptr;
             if (!player || !baseProj) {
-                return;
+                return false;
             }
             {
                 std::scoped_lock lk(g_shotMutex);
                 if (g_shots.size() >= kMaxTrackedShots) {
-                    return;
+                    return false;
                 }
             }
 
@@ -457,7 +423,7 @@ namespace SkyrimPoE::Runtime
             data.power *= static_cast<float>(cast.projectileSpeedMult);
             RE::Projectile::Launch(&handle, data);
             if (!handle) {
-                return;
+                return false;
             }
             if (effectiveShooter == player) {
                 SuppressTdmTargetLockOverride(handle, player);
@@ -476,6 +442,24 @@ namespace SkyrimPoE::Runtime
             shot.isAimedPrimary = isAimedPrimary;
             shot.alreadyHit = std::move(alreadyHit);
             shot.elapsedUnpausedSec = 0.0;
+            if (bowParent) {
+                shot.bowShardShotId = bowParent->shotId;
+                shot.bowShardGroup = bowShardGroup;
+                shot.bowShardCritical = bowParent->critical;
+                shot.sampleBowShardDirection = SaveLoad::IsTestSessionOpen();
+                shot.gen1.segmentOrigin = origin;
+                shot.gen1.lastPos = origin;
+                shot.gen1.world = CurrentGen1WorldStamp();
+                const auto projectile = handle.get();
+                if (!projectile) return false;
+                auto& runtime = projectile->GetProjectileRuntimeData();
+                runtime.range = static_cast<float>(bowParent->shot->gemStats->radiusSkyrim);
+                runtime.power = data.power;
+                const double speed = projectile->GetSpeed();
+                const double lifetime = speed > 0.0 ? runtime.range / speed : kShotTrackingTtlSec;
+                shot.bowShardLimits = { runtime.range, std::min(lifetime, kShotTrackingTtlSec) };
+                shot.gen1.rangeRemainingSkyrim = runtime.range;
+            }
             if (gen1State) {
                 shot.gen1 = *gen1State;
                 shot.gen1.active = true;
@@ -505,6 +489,7 @@ namespace SkyrimPoE::Runtime
             if (generation > 0) {
                 g_totalRelaunches.fetch_add(1, std::memory_order_relaxed);
             }
+            return true;
         }
 
         // ---- P4b-2: 세대 1 피해원 적중 ----
@@ -1460,7 +1445,6 @@ namespace SkyrimPoE::Runtime
                 relaunch(nextOrigin, travelDir, hitActor, shot.remainingChain, shot.canFork, nextGeneration,
                     shot.allyPassHops, false, std::move(nextHitList), next, false);
             } else if (shot.canFork) {
-                constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);  // ±60°
                 constexpr std::array yawOffsets { -kForkAngleRad, kForkAngleRad, 0.0f };
                 auto next = redirected;
                 next.forked = true;
@@ -1500,7 +1484,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t shotId,
             RE::ObjectRefHandle hitHandle,
             RE::NiPoint3 location,
-            RE::NiPoint3 backwardVel)
+            RE::NiPoint3 backwardVel, float impactDistance, float impactAge)
         {
             TrackedShot shot{};
             {
@@ -1519,6 +1503,32 @@ namespace SkyrimPoE::Runtime
             }
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || player->IsDead()) {
+                return;
+            }
+            if (shot.bowShardShotId) {
+                if (shot.sampleBowShardDirection) {
+                    // 나오자마자 부딪힌 파편은 충돌점이 시작점 뒤로 찍힐 수 있어, 충돌 순간의 진행 방향으로 잰다.
+                    constexpr float kSampleTravel = 100.0f;
+                    const float length = backwardVel.Length();
+                    BowGemRuntime::RecordShardDirection(shot.bowShardGroup,
+                        length > 0.0f ? backwardVel * (-kSampleTravel / length) : location - shot.gen1.segmentOrigin);
+                }
+                const double sampledDistance = shot.bowShardLimits.range - shot.gen1.rangeRemainingSkyrim +
+                    location.GetDistance(shot.gen1.lastPos);
+                const double distance = std::max<double>(sampledDistance, impactDistance);
+                const double age = std::isfinite(impactAge) && impactAge >= 0.0f ? impactAge : shot.elapsedUnpausedSec;
+                if (auto proj = shot.handle.get(); proj && !proj->IsDeleted() &&
+                    !proj->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed)) {
+                    proj->Kill();
+                }
+                const auto ref = hitHandle.get();
+                auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
+                const auto parent = BowCombatRuntime::Find(shot.bowShardShotId);
+                if (parent && parent->stats && hitActor && IsSameGen1World(shot.gen1.world) &&
+                    !shot.bowShardLimits.Exceeded(distance, age) && SkillExecution::CanDamageTarget(player, hitActor, false) &&
+                    shot.bowShardGroup->Claim(hitActor->GetFormID())) {
+                    BowGemRuntime::ApplyShardHit(*parent, hitActor, shot.cast.skyrimHitDamage, shot.bowShardCritical, *g_dataPack, *parent->stats);
+                }
                 return;
             }
             if (shot.gen1.active) {
@@ -1616,7 +1626,6 @@ namespace SkyrimPoE::Runtime
                     false,
                     std::move(nextHitList));
             } else if (shot.canFork) {
-                constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);  // ±60°
                 constexpr std::array yawOffsets { -kForkAngleRad, kForkAngleRad, 0.0f };
                 const auto forkCount = Core::RollForkedProjectileCount(shot.cast.additionalForkProjectileChancePct, roll);
                 for (std::uint8_t i = 0; i < forkCount; ++i) {
@@ -1849,7 +1858,7 @@ namespace SkyrimPoE::Runtime
             const auto travelDir = VecLen(shot.launchDir) > 0.5f ? NormalizeVec(shot.launchDir) : velocityDir;
             auto nextHitList = std::move(shot.alreadyHit);
             nextHitList.push_back(hitActor->GetFormID());
-            const float clearance = Gen1PassClearance(hitActor) + 14.0f;
+            const float clearance = Gen1PassClearance(hitActor) + kNativeRelaunchMargin;
             const auto nextGen = static_cast<std::uint8_t>(shot.generation + 1);
 
             std::uniform_real_distribution<double> u01(0.0, 1.0);
@@ -1879,7 +1888,6 @@ namespace SkyrimPoE::Runtime
                     nextPierce, nextPierceChance, shot.canFork, shot.remainingChain, nextGen, std::move(nextHitList),
                     NativeShotFlags{ shot.forked, true, shot.sealRepeat, shot.metaFired }, mults, hitActor);
             } else if (shot.canFork) {
-                constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);
                 constexpr std::array yawOffsets{ -kForkAngleRad, kForkAngleRad };
                 for (const float off : yawOffsets) {
                     const auto forkDir = RotateYaw(travelDir, off);
@@ -1996,9 +2004,12 @@ namespace SkyrimPoE::Runtime
                     const RE::ObjectRefHandle refHandle = hitRef ? hitRef->GetHandle() : RE::ObjectRefHandle{};
                     const RE::NiPoint3 locCopy = location;
                     const RE::NiPoint3 velCopy = velocity;
-                    g_queue->EnqueueForGeneration(generation, [matchedShotId, refHandle, locCopy, velCopy]() {
+                    const auto& runtime = self->GetProjectileRuntimeData();
+                    const float impactDistance = runtime.distanceMoved;
+                    const float impactAge = runtime.livingTime;
+                    g_queue->EnqueueForGeneration(generation, [matchedShotId, refHandle, locCopy, velCopy, impactDistance, impactAge]() {
                         if (!MapDeviceRuntime::IsUninstallCleanupActive()) {
-                            ResolveImpactOnMainThread(matchedShotId, refHandle, locCopy, velCopy);
+                            ResolveImpactOnMainThread(matchedShotId, refHandle, locCopy, velCopy, impactDistance, impactAge);
                         }
                     });
                 } else {
@@ -2082,6 +2093,23 @@ namespace SkyrimPoE::Runtime
         template <class Base, class Result, class... Args>
         auto MemberFnToThunk(Result (Base::*)(Args...)) -> Result (*)(Base*, Args...);
         static_assert(std::is_same_v<decltype(&MissileAddImpactHook::Thunk), decltype(MemberFnToThunk(&RE::MissileProjectile::AddImpact))>);
+    }
+
+    void ProjectileRuntime::DrawArcBolt(const RE::NiPoint3& from, const RE::NiPoint3& to)
+    {
+        SpawnArcBoltBetween(RE::PlayerCharacter::GetSingleton(), from, to);
+    }
+
+    bool ProjectileRuntime::LaunchBowIceShard(const Core::BowArrowHit& parent,
+        const std::shared_ptr<Core::BowShardGroup>& group, RE::Actor* hitActor, const RE::NiPoint3& origin,
+        const RE::NiPoint3& direction, double speedMult, double skyrimDamage)
+    {
+        if (!parent.shot || !parent.shot->gemStats || !group || !hitActor || !g_queue) return false;
+        Core::TriggeredSpellCast cast;
+        cast.projectileSpeedMult = speedMult;
+        cast.skyrimHitDamage = skyrimDamage;
+        return LaunchSingleMissile(FormIds::kProjFrostDarts, origin, direction, hitActor, cast, 0, 0, false, false,
+            0, 0, false, {}, nullptr, &parent, group);
     }
 
     bool ProjectileRuntime::Install(
@@ -2488,7 +2516,6 @@ namespace SkyrimPoE::Runtime
         if (!player || player->IsDead() || !spell || count == 0) {
             return;
         }
-        constexpr float kSpreadStepRad = 0.11f;
         const int startIdx = skipCenterShot ? 1 : 0;
         const int endIdx = startIdx + static_cast<int>(count);
         for (int i = startIdx; i < endIdx; ++i) {
@@ -2610,6 +2637,7 @@ namespace SkyrimPoE::Runtime
             std::vector<Pulse> pulses;
             std::vector<SparkSteer> sparkSteers;
             std::vector<Gen1Ending> endings;
+            std::vector<RE::NiPointer<RE::Projectile>> expiredShards;
             std::vector<std::string> traces;
             std::uniform_real_distribution<double> u01(0.0, 1.0);
             {
@@ -2621,6 +2649,22 @@ namespace SkyrimPoE::Runtime
                     }
                     auto& shot = it->second;
                     auto& st = shot.gen1;
+                    if (shot.bowShardShotId) {
+                        if (probe.projectile && shot.sampleBowShardDirection &&
+                            BowGemRuntime::RecordShardDirection(shot.bowShardGroup, probe.position - st.segmentOrigin)) {
+                            shot.sampleBowShardDirection = false;
+                        }
+                        st.rangeRemainingSkyrim -= probe.position.GetDistance(st.lastPos);
+                        st.lastPos = probe.position;
+                        const double distance = std::max(probe.distanceMoved, shot.bowShardLimits.range - st.rangeRemainingSkyrim);
+                        const double age = probe.livingSec >= 0.0 ? probe.livingSec : shot.elapsedUnpausedSec;
+                        if (!probe.projectile || shot.elapsedUnpausedSec > kShotTrackingTtlSec || shot.bowShardLimits.Exceeded(distance, age)) {
+                            if (probe.projectile) expiredShards.push_back(std::move(probe.projectile));
+                            g_handleToShotId.erase(shot.handle.native_handle());
+                            g_shots.erase(it);
+                        }
+                        continue;
+                    }
                     st.totalElapsedSec += deltaSec;
                     // 수명·주기 타이머는 투사체가 스스로 센 게임 시간(livingTime)으로 진행한다. 게임 시간이 실제 시간보다
                     // 느리게 흐를 때(프레임 시간 상한) 실제 시간으로 세면 투사체가 덜 날아간 채 수명이 끝난다.
@@ -2698,6 +2742,7 @@ namespace SkyrimPoE::Runtime
             for (const auto& line : traces) {
                 TraceGen1("{}", line);
             }
+            for (const auto& projectile : expiredShards) projectile->Kill();
             auto* playerForGround = sparkSteers.empty() ? nullptr : RE::PlayerCharacter::GetSingleton();
             for (auto& steer : sparkSteers) {
                 if (!steer.projectile) {
@@ -2804,7 +2849,7 @@ namespace SkyrimPoE::Runtime
             // 2) 비일시정지 8초 초과 미적중/만료 투사체 메모리 정리(C-26). 세대 1은 3)에서 끝 처리(소멸·폭발)를 한다.
             for (auto it = g_shots.begin(); it != g_shots.end();) {
                 it->second.elapsedUnpausedSec += deltaSec;
-                if (it->second.gen1.active && !it->second.impacted) {
+                if ((it->second.gen1.active || it->second.bowShardShotId) && !it->second.impacted) {
                     gen1Probes.push_back({ it->first, it->second.handle });
                     ++it;
                 } else if (it->second.elapsedUnpausedSec > kShotTrackingTtlSec) {
@@ -3004,6 +3049,17 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_shotMutex);
         return g_testHitResult;
+    }
+
+    void ProjectileRuntime::ForgetBowShards()
+    {
+        std::scoped_lock lock(g_shotMutex);
+        std::erase_if(g_shots, [](const auto& entry) {
+            const auto& shot = entry.second;
+            if (!shot.bowShardShotId) return false;
+            g_handleToShotId.erase(shot.handle.native_handle());
+            return true;
+        });
     }
 
     void ProjectileRuntime::ResetOnRevert()

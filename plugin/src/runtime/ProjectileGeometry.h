@@ -1,0 +1,56 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace SkyrimPoE::Runtime::ProjectileGeometry
+{
+    inline constexpr float kChainSearchRadius = 700.0f;
+    inline constexpr float kSpreadStepRad = 0.11f;
+    inline constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);
+    inline constexpr float kNativeRelaunchMargin = 14.0f;
+
+    inline float VecLen(const RE::NiPoint3& v) noexcept
+    {
+        return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    }
+
+    inline RE::NiPoint3 NormalizeVec(const RE::NiPoint3& v) noexcept
+    {
+        const float len = VecLen(v);
+        return (len > 1e-4f) ? RE::NiPoint3{ v.x / len, v.y / len, v.z / len } : RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
+    }
+
+    inline RE::NiPoint3 RotateYaw(const RE::NiPoint3& dir, float yawRad) noexcept
+    {
+        const float c = std::cos(yawRad);
+        const float s = std::sin(yawRad);
+        return NormalizeVec(RE::NiPoint3{
+            dir.x * c + dir.y * s,
+            -dir.x * s + dir.y * c,
+            dir.z
+        });
+    }
+
+    inline RE::NiPoint3 ActorAimCenter(RE::Actor* actor) noexcept
+    {
+        if (!actor) return {};
+        auto pos = actor->GetPosition();
+        const auto lo = actor->GetBoundMin();
+        const auto hi = actor->GetBoundMax();
+        pos.z += std::max(28.0f, (lo.z + hi.z) * 0.5f);
+        return pos;
+    }
+
+    // 세대 1 재발사 거리: 맞은 액터의 앞면에서 뒷면을 막 지난 곳. 반폭을 60으로 묶어, 일렬로 선 다음 적
+    // 안쪽(충돌이 잡히지 않는 곳)에서 다시 나가지 않게 한다. 더 큰 액터는 이미 맞힌 적 통과가 한 번 더 민다.
+    inline float Gen1PassClearance(RE::Actor* actor) noexcept
+    {
+        if (!actor) return 60.0f;
+        const auto lo = actor->GetBoundMin();
+        const auto hi = actor->GetBoundMax();
+        const float halfWidth = std::clamp(std::max(hi.x - lo.x, hi.y - lo.y) * 0.5f, 15.0f, 60.0f);
+        return halfWidth * 2.0f + 10.0f;
+    }
+}

@@ -118,6 +118,7 @@ namespace SkyrimPoE::Core
 
     // PoB Modules/Common.lua:648-654 round(val) / round(val, dec)
     [[nodiscard]] double PobRound(double value) noexcept;
+    [[nodiscard]] double PobFloorSupportManaMultiplier(double value) noexcept;
     [[nodiscard]] double PobRoundDec(double value, int decimals) noexcept;
     // PoB Modules/CalcOffence.lua:161-163 calcRadius(baseRadius, areaMod)
     [[nodiscard]] double PobCalcRadius(double baseRadius, double areaMod) noexcept;
@@ -443,6 +444,7 @@ namespace SkyrimPoE::Core
         double manaRecoveryMult = 1.0;
         double nativeManaRegenMult = 1.0;
         bool poe2Passives = false;
+        bool phylacteryWithoutEnergyShield = false;
         bool excessLifeRegenToEs = false;
         bool esCannotRecharge = false;
         bool chaosFireSpellIgniteMagnitude = false;
@@ -543,10 +545,15 @@ namespace SkyrimPoE::Core
 
         // 9칸 슬롯별 스탯 및 발동 젬 안 주문 젬(instanceId -> ComputedSkillStats)
         std::array<ComputedSkillStats, kSkillSlotCount> slotStats{};
+        double bowBaseCritChancePct = 0.0;
+        double bowCritBonusPct = 0.0;
+        double bowProjectileAilmentChanceIncPct = 0.0;
         std::unordered_map<std::uint64_t, ComputedSkillStats> triggeredSpellStats;
     };
 
     void ApplyGen1CharmBonuses(StatSnapshot& snapshot, const CharmActiveBonuses& bonuses);
+
+    [[nodiscard]] bool MeetsGemRequirements(const GemLevelData& lv, const StatSnapshot& snap) noexcept;
 
     struct SpiritTogglePreview
     {

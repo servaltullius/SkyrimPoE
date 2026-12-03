@@ -26,8 +26,10 @@
       conc: { gemId: "concentrated_effect", name: "집중 효과", kind: "support", help: "범위 피해가 40% 커집니다. 대신 범위가 50% 좁아집니다. 비용 ×1.2." },
       pierce: { gemId: "pierce", name: "관통", kind: "support", help: "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 20% 줄어듭니다." },
       aftershock: { gemId: "aftershock", name: "여진 I", kind: "support", help: "강공격이 맞으면 25% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다. 비용 ×1.2." },
-      melee: { gemId: "brutality", name: "잔혹", kind: "support", help: "물리 피해가 25% 커집니다. 주문은 원소·카오스 피해를 주지 못하게 됩니다. 비용 ×1.2." },
+      melee: { gemId: "brutality", name: "포악함 I", kind: "support", help: "물리 피해가 25% 커집니다. 젬 스킬의 원소·카오스 피해와 화살의 중독이 막힙니다. 무기의 마법부여는 그대로 발동합니다. 비용 ×1.2." },
     };
+    const bowGems = window.POE_BOW_GEMS;
+    for (const gem of bowGems) GEMS[gem.gemId] = gem;
 
     const nativeSpells = [
       { bindingId: "native:firebolt", name: "화염 화살", school: "파괴", tags: ["화염", "투사체"], isProjectile: true },
@@ -44,19 +46,39 @@
         description: "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
       { bindingId: "attack:MeleeSlam", name: "강공격", input: "powerAttack",
         description: "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+      { bindingId: "attack:Bow", name: "활 발사", input: "bowRelease",
+        description: "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다." },
     ];
-    const weaponMismatch = options.get("weapon") === "staff";
-    const inputAssignments = { normalAttack: -1, powerAttack: -1 };
+    const bowScene = GENERATION === 1 && options.get("bow") === "1";
+    const weapon = options.get("weapon") || (bowScene ? "bow" : "sword");
+    const magicka = Number(options.get("magicka") ?? 40);
+    const health = Number(options.get("health") ?? 100);
+    const bloodMagic = options.get("bloodMagic") === "1";
+    const inputAssignments = { normalAttack: -1, powerAttack: -1, bowRelease: -1 };
+
+    function inputFor(gem) {
+      return gem.kind === "attack_bow" ? "bowRelease" : nativeAttacks.find(a => a.bindingId === gem.gemId)?.input;
+    }
 
     function nativeAttackView(g, i) {
-      const input = nativeAttacks.find((a) => a.bindingId === g.gemId).input;
-      const candidates = slots.map((s, k) => (s && s.gem.gemId === g.gemId ? k : -1)).filter((k) => k >= 0);
+      const input = inputFor(g);
+      const candidates = slots.map((s, k) => (s && inputFor(s.gem) === input ? k : -1)).filter((k) => k >= 0);
       const assigned = inputAssignments[input];
       const resolvedSlot = candidates.includes(assigned) ? assigned : candidates[0];
       const mult = g.socketedGems.some((c) => c.gemId === "brutality") ? 1.25 : 1;
       const slam = input === "powerAttack" && g.socketedGems.some((c) => c.gemId === "aftershock") ? { aftershockChancePct: 25, aftershockCount: 2 } : {};
-      return { ...slam, hitDamageMult: mult, costMult: mult > 1 ? 1.2 : 1, input, resolved: resolvedSlot === i, assigned: assigned === i,
-        weaponMismatch: weaponMismatch && resolvedSlot === i, resolvedSlot, candidates: candidates.length };
+      const costMult = mult > 1 ? 1.2 : 1;
+      const hooksMissing = options.get("hooks") === "0";
+      const cost = hooksMissing ? 0 : Math.floor((GEMS[g.gemId]?.magickaCost || 0) * costMult);
+      const magickaCost = bloodMagic ? 0 : cost;
+      const healthCost = bloodMagic ? cost : 0;
+      const bow = input === "bowRelease";
+      return { ...slam, hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * 100) / 100,
+        costMult, input, resolved: resolvedSlot === i, assigned: assigned === i, resolvedSlot, candidates: candidates.length,
+        weaponMismatch: bow ? weapon !== "bow" : weapon !== "sword" && resolvedSlot === i,
+        resourceKnown: hooksMissing || options.get("loading") !== "1", hooksMissing,
+        magickaCost, healthCost, insufficientMagicka: magicka + 1e-6 < magickaCost, insufficientHealth: healthCost > 0 && health - healthCost < 1,
+        pierceCount: g.socketedGems.some(c => c.gemId === "pierce") ? 1 : 0 };
     }
 
     function gemNode(base, level, extra) {
@@ -88,6 +110,14 @@
     // &weapon=none이면 무기를 벗은 상태: 켜 둔 전령이 무기 미달로 꺼져 있다(P4b-4 R5).
     const unarmed = options.get("weapon") === "none";
     if (unarmed) slots[5] = { gem: gemNode(GEMS.heraldIce, 5), auraRequested: true };
+    if (bowScene) {
+      const bow = nativeAttacks.find(a => a.input === "bowRelease");
+      slots[0] = { gem: { gemId: bow.bindingId, kind: "nativeAttack", name: bow.name, help: bow.description,
+        socketCount: 2, socketedGems: [supportChild(GEMS.pierce, 1)] }, auraRequested: false };
+      bowGems.forEach((gem, idx) => { slots[idx + 1] = { gem: gemNode(gem, 1), auraRequested: false }; });
+      slots[4] = null;
+      inputAssignments.bowRelease = 1;
+    }
     const weaponUnmet = (gem) => unarmed && gem.kind === "herald";
 
     const bag = [
@@ -98,6 +128,9 @@
       { ...GEMS.melee, level: 2, tracked: true, uniqueId: nextUnique++ },
       { ...GEMS.aftershock, level: 1, tracked: true, uniqueId: nextUnique++ },
     ];
+    if (GENERATION === 1) {
+      for (const gem of bowGems) bag.push({ ...gem, level: 1, tracked: true, uniqueId: nextUnique++ });
+    }
 
     const runtime = {
       meta: { energy: 42, maxEnergy: 100, triggers: 3 },
@@ -137,6 +170,7 @@
       if (item.gemId === "brutality" && !g.kind.startsWith("attack") && g.kind !== "nativeAttack") return { ok: false, reason: "공격 스킬에만 붙습니다." };
       if (item.gemId === "spell_echo" && g.kind !== "spell" && g.kind !== "trigger") return { ok: false, reason: "주문에만 붙습니다." };
       if (item.gemId === "pierce" && g.gemId === "ice_nova") return { ok: false, reason: "투사체가 없는 스킬입니다." };
+      if (inputFor(g) === "bowRelease" && ["aftershock", "spell_echo"].includes(item.gemId)) return { ok: false, reason: "활 발사와 호환되지 않는 보조 젬입니다." };
       if (g.socketedGems.some((c) => c.gemId === item.gemId)) return { ok: false, reason: "같은 보조 젬이 이미 붙어 있습니다." };
       if (reservable(g) && g.kind !== "trigger") return { ok: false, reason: "예약 버프에는 이 보조가 효과가 없습니다." };
       return { ok: true };
@@ -168,7 +202,7 @@
         auraWeaponUnmet: s.auraRequested && weaponUnmet(g),
         computed: { spiritCost: spiritCostOf(g), requirementMet: true },
       };
-      if (g.kind === "nativeAttack") {
+      if (g.kind === "nativeAttack" || g.kind === "attack_bow") {
         view.nativeAttack = nativeAttackView(g, i);
         delete view.computed;
         return view;
@@ -248,7 +282,7 @@
             engrave: [{ gemId: "pierce", name: "관통", help: GEMS.pierce.help, tier: 1, ok: true }] },
         ],
         stats: {
-          str: 22, dex: 31, intel: 88, poeMaxLife: 612, poeMaxMana: 340,
+          str: 22, dex: 31, intel: 88, poeMaxLife: 612, poeMaxMana: bloodMagic ? 0 : 340, bloodMagic,
           spiritReserved: spirit.used, spiritMax: SPIRIT_MAX,
           esCurrent: 180, esMax: 180, armour: 120, evasion: 340, physDR: 4, elemDR: 0,
           fireResist: 30, coldResist: 42, lightningResist: 18, chaosResist: 0,
@@ -290,16 +324,16 @@
           if (s) return fail("이미 젬이 있는 칸입니다.");
           const at = nativeAttacks.find((x) => x.bindingId === cmd.bindingId);
           if (!at) return fail("올바르지 않은 스카이림 공격 바인딩 키입니다.");
-          slots[cmd.slot] = { gem: { gemId: at.bindingId, name: at.name, kind: "nativeAttack", socketCount: 2, socketedGems: [] }, auraRequested: false };
+          slots[cmd.slot] = { gem: { gemId: at.bindingId, name: at.name, help: at.description, kind: "nativeAttack", socketCount: 2, socketedGems: [] }, auraRequested: false };
           return done("스카이림 공격을 스킬 칸에 연결했습니다.");
         }
         case "assignInput":
-          if (!s || s.gem.kind !== "nativeAttack") return fail("일반 공격 배정 실패: 빈 칸");
+          if (!s || !cmd.input || inputFor(s.gem) !== cmd.input) return fail("이 칸에는 해당 입력을 배정할 수 없습니다.");
           inputAssignments[cmd.input] = cmd.slot;
-          return done(`${cmd.input === "powerAttack" ? "강공격" : "일반 공격"}을(를) 칸 ${cmd.slot + 1}에 배정했습니다.`);
+          return done(`${nativeAttacks.find(a => a.input === cmd.input).name} 입력을 칸 ${cmd.slot + 1}에 배정했습니다.`);
         case "clearInput":
           inputAssignments[cmd.input] = -1;
-          return done(`${cmd.input === "powerAttack" ? "강공격" : "일반 공격"} 배정을 자동으로 돌렸습니다.`);
+          return done(`${nativeAttacks.find(a => a.input === cmd.input).name} 배정을 자동으로 돌렸습니다.`);
         case "bindNativeSpellInMeta": {
           const sp = nativeSpells.find((x) => x.bindingId === cmd.bindingId);
           if (!s || !sp) return fail("대상을 찾지 못했습니다.");

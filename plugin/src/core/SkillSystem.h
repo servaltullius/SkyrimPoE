@@ -27,6 +27,8 @@ namespace SkyrimPoE::Core
     [[nodiscard]] SkillResourceCost ComputeSkillResourceCost(
         const ComputedSkillStats& stats, const StatSnapshot& snapshot, double baseSkyrimMaxMagicka,
         double skyrimMaxHealth, double magickaCostMultiplier = 1.0) noexcept;
+    [[nodiscard]] SkillResourceCost ConvertSkillResourceCost(PoeSkillCosts poe, const StatSnapshot& snapshot,
+        double baseSkyrimMaxMagicka, double skyrimMaxHealth, double magickaCostMultiplier = 1.0) noexcept;
 
     struct TriggeredSpellCast
     {

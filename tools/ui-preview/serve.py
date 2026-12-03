@@ -1,6 +1,8 @@
 """Serve the existing tree UI with a local pack and a simulated bridge."""
 
 import argparse
+import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -12,6 +14,33 @@ UI = ROOT / "ui"
 PACKS = {"poe1": "gen0/tree.json", "poe2": "gen1/tree.json"}
 JS_TYPE = "text/javascript; charset=utf-8"
 
+def bow_gems():
+    """Render the three preview gems at level one from the same pack as the plugin."""
+    gems = json.loads((ROOT / "data/packs/gen1/gems.json").read_bytes())["gems"]
+    result = []
+    for gem in gems.values():
+        if gem["shape"] != "S7":
+            continue
+        effect = gem["effects"][0]
+        level = effect["levels"]["1"]
+        values = {"@attack": level["baseMultiplier"] * 100, "@mana": level["cost"]["Mana"]}
+        values["@bowAttack"] = level["baseMultiplier"] * (100 + level.get("attackSpeedMultiplier", 0))
+        for stat_set in effect["statSets"]:
+            entries = dict(stat_set.get("constantStats", []))
+            for key, value in zip(stat_set["stats"], stat_set["levels"]["1"]["values"]):
+                entries[key] = entries.get(key, 0) + value
+            for key, value in entries.items():
+                values.setdefault(key, value)
+
+        def expand(match):
+            key, _, divisor = match[1].partition("/")
+            return f"{values[key] / float(divisor or 1):g}"
+
+        result.append({"gemId": gem["contentId"], "name": gem["nameKo"], "kind": "attack_bow",
+                       "help": re.sub(r"\{([^{}]+)\}", expand, gem.get("helpKo", "")),
+                       "hitDamageMult": values["@bowAttack"] / 100, "magickaCost": values["@mana"], "socketCount": 2})
+    return result
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,10 +49,11 @@ def main():
 
     html = (UI / "index.html").read_text(encoding="utf-8").replace(
         '<script src="app.js"></script>',
-        '<script src="preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
+        '<script src="preview.js"></script>\n  <script src="bow-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
         '  <script src="gear-preview.js"></script>\n  <script src="app.js"></script>',
     )
     assets = {
+        "/bow-preview.js": (JS_TYPE, ("window.POE_BOW_GEMS = " + json.dumps(bow_gems()) + ";").encode("utf-8")),
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
            for name in ("preview", "skills-preview", "gear-preview")},

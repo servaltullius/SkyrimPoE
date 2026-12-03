@@ -150,7 +150,7 @@ POE_TEST("P4b4 native attack keys, input rules and inferred PoE types")
     POE_CHECK(FormatAttackBindingId(MeleeSlam) == kSlam);
     POE_CHECK(IsNativeBindingId(kStrike) && IsNativeBindingId(kSlam) && IsNativeBindingId(kSpell));
     POE_CHECK(!IsNativeSpellId(kStrike) && !IsNativeAttackId(kSpell));
-    for (const auto invalid : { "attack:", "attack:Bow", "attack:meleestrike", "Attack:MeleeSlam", "attack:MeleeSlam " }) {
+    for (const auto invalid : { "attack:", "attack:Crossbow", "attack:meleestrike", "Attack:MeleeSlam", "attack:MeleeSlam " }) {
         POE_CHECK(!ParseAttackBindingId(invalid) && !IsNativeBindingId(invalid));
     }
     for (std::size_t i = 0; i < kSkillInputCount; ++i) {
@@ -265,7 +265,7 @@ POE_TEST("P4b4 native attack replacement, partial return, retry and caller-owned
     auto& next = state.nextGemInstanceId;
     Inventory inventory;
     POE_CHECK(!GemTransaction::BindNativeAttack(slots, next, 9, kStrike, 2, inventory, 1).ok);
-    POE_CHECK(!GemTransaction::BindNativeAttack(slots, next, 0, "attack:Bow", 2, inventory, 1).ok);
+    POE_CHECK(!GemTransaction::BindNativeAttack(slots, next, 0, "attack:Crossbow", 2, inventory, 1).ok);
     POE_CHECK(!GemTransaction::BindNativeAttack(slots, next, 0, kStrike, 6, inventory, 1).ok);
     POE_CHECK(!GemTransaction::BindNativeAttack(slots, next, 0, kStrike, 2, inventory, 0).ok);
     POE_CHECK(!slots[0].occupied);
@@ -359,7 +359,7 @@ POE_TEST("P4b4 CORE v4 round-trips native attacks and preserves malformed raw fi
         FindRecord(bad, kRecordCore).bytes.at(offset) = static_cast<std::uint8_t>(byte);
         CheckCorruptCore(bad, kGen1);
     }
-    for (const auto key : { "attack:Bow", "attack:meleestrike", "attack:" }) {
+    for (const auto key : { "attack:Crossbow", "attack:meleestrike", "attack:" }) {
         auto bad = valid;
         ReplaceStoredKey(FindRecord(bad, kRecordCore), kStrike, key);
         CheckCorruptCore(bad, kGen1);
@@ -697,7 +697,7 @@ POE_TEST("P4b4 gem help text fills every placeholder of every ready gem from pac
         }
         ++checked;
     }
-    POE_CHECK(checked == 36);
+    POE_CHECK(checked == 39);
     const auto help = [](const char* id, std::uint8_t level) { return BuildGemHelpText(*Pack().FindGem(id, 1), level); };
     POE_CHECK(help("gem.HeraldOfIce", 1).find("반경 1.6m에 그 타격 피해의 70%") != std::string::npos);
     POE_CHECK(help("gem.HeraldOfThunder", 20).find("무기 적중 3번") != std::string::npos);

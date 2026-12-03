@@ -4,7 +4,6 @@
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
-#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -80,6 +79,7 @@ namespace SkyrimPoE::Runtime
             bool isDamageOverTime = false,
             std::optional<double> physicalHitFraction = std::nullopt,
             const Core::DamagePacket* hitTypes = nullptr,
-            const Core::DamageTypeValues* skillPenetrationPct = nullptr);
+            const Core::DamageTypeValues* skillPenetrationPct = nullptr,
+            const Core::StatSnapshot* attackSnapshot = nullptr);
     };
 }

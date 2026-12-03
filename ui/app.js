@@ -1250,11 +1250,25 @@
     return kind === "nativeSpell" || kind === "nativeAttack";
   }
 
-  // 원본 공격 칸이 자기 입력을 지금 맡고 있는지 한 줄로. 경고면 warn이 참이다.
+  function attackInputLabel(input) {
+    return { normalAttack: "일반 공격", powerAttack: "강공격", bowRelease: "활 발사" }[input] || "";
+  }
+
+  // 원본 공격·활 젬 칸이 입력을 맡았는지와 발사 시 적용 상태.
   function nativeAttackStatus(slot) {
     const a = slot.nativeAttack;
     if (!a || !a.input) return null;
-    const label = a.input === "powerAttack" ? "강공격" : "일반 공격";
+    const label = attackInputLabel(a.input);
+    if (a.input === "bowRelease") {
+      if (a.hooksMissing) return { text: "활 기능 연결 실패 · 평범한 화살", warn: true };
+      if (!a.resolved && a.resolvedSlot >= 0) return { text: `활 발사는 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
+      if (a.weaponMismatch) return { text: "활 필요", warn: true };
+      if (a.notReady) return { text: "미준비 · 평범한 화살", warn: true };
+      if (a.requirementUnmet) return { text: "요구치 미달 · 평범한 화살", warn: true };
+      if (slot.gem.kind === "attack_bow" && !a.resourceKnown) return { text: "발사 비용 확인 중", warn: false };
+      if (a.insufficientMagicka) return { text: "매지카 부족 · 평범한 화살", warn: true };
+      if (a.insufficientHealth) return { text: "생명 부족 · 평범한 화살", warn: true };
+    }
     if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
     if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
     if (a.resolved) return { text: `${label}에 적용 중`, warn: false };
@@ -1472,8 +1486,14 @@
       box.appendChild(numText("치명", nc.cannotCrit ? "불가" : `${nc.critPct}%`));
       return box;
     }
-    if (gem.kind === "nativeAttack" && slot.nativeAttack) {
+    if (slot.nativeAttack) {
       box.appendChild(numText("피해", `×${slot.nativeAttack.hitDamageMult}`));
+      if (gem.kind === "attack_bow") {
+        const a = slot.nativeAttack;
+        box.dataset.bowMetrics = String(slot.slotIndex);
+        if (a.magickaCost > 0 || !a.healthCost) box.appendChild(numText("매지카", a.resourceKnown ? String(a.magickaCost) : "…"));
+        if (a.healthCost > 0) box.appendChild(numText("생명", String(a.healthCost)));
+      }
       if ((slot.nativeAttack.costMult ?? 1) > 1 && slot.nativeAttack.input === "powerAttack") {
         box.appendChild(numText("기력", `×${slot.nativeAttack.costMult}`));
       }
@@ -1592,7 +1612,11 @@
     names.appendChild(nameLine);
     const sub = el("div", "sk2-sub", gemKindLabel(gem.kind));
     const attackStatus = nativeAttackStatus(slot);
-    if (attackStatus) sub.appendChild(el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text));
+    if (attackStatus) {
+      const status = el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text);
+      if (slot.nativeAttack.input === "bowRelease") status.dataset.bowStatus = String(slot.slotIndex);
+      sub.appendChild(status);
+    }
     if (slot.powerSlot) sub.appendChild(el("span", "sk2-sub-tag", "파워 · 포효 키"));
     if (gem.reason) sub.appendChild(el("span", "sk2-sub-warn", gem.reason));
     if (slot.computed && slot.computed.requirementMet === false) {
@@ -1889,11 +1913,25 @@
       if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨");
       return grid;
     }
-    if (gem.kind === "nativeAttack" && slot.nativeAttack) {
+    if (slot.nativeAttack) {
       const na = slot.nativeAttack;
       const status = nativeAttackStatus(slot);
       if (status) add("상태", status.text);
       add("적중 피해", `×${na.hitDamageMult}`);
+      if (na.input === "bowRelease") {
+        grid.dataset.bowDetails = String(slot.slotIndex);
+        add("필요 무기", na.weaponMismatch ? "활 · 장착 필요" : "활 · 장착 중");
+        if (gem.kind === "attack_bow" && (na.magickaCost > 0 || !na.healthCost))
+          add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중");
+        if (na.healthCost > 0) add("발사당 생명", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`);
+        if (!na.resolved && (na.requirementUnmet || na.notReady)) add("사용 조건", na.notReady ? "미준비" : "요구치 미달");
+        if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
+        if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`);
+        if (na.forkEnabled) add("갈래", "적중 후 두 발");
+        if (na.chainCount > 0) add(na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄", `+${na.chainCount}`);
+        if (na.critChanceMult !== undefined && na.critChanceMult !== 1) add("치명타 확률", `×${na.critChanceMult}`);
+        if (na.critBonusMult !== undefined && na.critBonusMult !== 1) add("치명타 추가 피해", `×${na.critBonusMult}`);
+      }
       if (na.input === "powerAttack") add("기력 비용", `×${na.costMult}`);
       // 횟수는 이 입력을 지금 맡은 칸에만 보인다(같은 공격을 연결해 둔 다른 칸이 터뜨린 것으로 읽히지 않게).
       const since = (count) => (na.resolved ? ` · 불러온 뒤 ${count ?? 0}번` : "");
@@ -1948,11 +1986,11 @@
       // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
       if (slot.nativeAttack && slot.nativeAttack.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned)) {
         const na = slot.nativeAttack;
-        const label = na.input === "powerAttack" ? "강공격" : "일반 공격";
+        const label = attackInputLabel(na.input);
         const line = el("div", "sk2-assign");
         line.appendChild(el("span", "sk2-assign-text", na.assigned
           ? `이 칸을 ${label}에 직접 배정했습니다.`
-          : `${label}을 맡을 칸이 ${na.candidates}개입니다. 정하지 않으면 번호가 가장 낮은 칸이 맡습니다.`));
+          : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 번호가 가장 낮은 칸을 사용합니다.`));
         const btn = el("button", "sk2-text-btn", na.assigned ? "자동으로" : "이 칸에 배정");
         btn.type = "button";
         btn.onclick = () => sendSlotCommand(na.assigned
@@ -2366,6 +2404,20 @@
       for (const upd of data.slots) {
         const slot = lastPanelData.slots[upd.slotIndex];
         if (!slot || !slot.occupied || !slot.gem) continue;
+        if (skillsGen1 && upd.bow && slot.nativeAttack?.input === "bowRelease" &&
+            Object.entries(upd.bow).some(([key, value]) => slot.nativeAttack[key] !== value)) {
+          Object.assign(slot.nativeAttack, upd.bow);
+          const node = sk2Rows.querySelector(`[data-bow-status="${slot.slotIndex}"]`);
+          if (node) {
+            const status = nativeAttackStatus(slot);
+            node.textContent = status.text;
+            node.className = status.warn ? "sk2-sub-warn" : "sk2-sub-tag";
+          }
+          const details = sk2SideEl.querySelector(`[data-bow-details="${slot.slotIndex}"]`);
+          if (details) details.replaceWith(sk2DetailStats(slot, lastPanelData));
+          const metrics = sk2Rows.querySelector(`[data-bow-metrics="${slot.slotIndex}"]`);
+          if (metrics) metrics.replaceWith(sk2Metrics(slot, lastPanelData));
+        }
         if (upd.meta && slot.meta) slot.meta = upd.meta;
         if (upd.buff && slot.buff) slot.buff = upd.buff;
         // 세대 0 칸 카드, 세대 1 행(짧은 상태)과 오른쪽 상세(자세한 상태)를 각각 제자리에서 채운다.

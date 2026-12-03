@@ -819,6 +819,18 @@ namespace SkyrimPoE::Runtime
         return applied;
     }
 
+    bool AilmentRuntime::ApplyBowPoison(RE::Actor* target, double physicalAndChaosPoe, double durationSec,
+        const Core::StatSnapshot& snapshot)
+    {
+        if (!target || target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive()) return false;
+        const bool moving = IsMoving(target);
+        const auto& passive = snapshot.passiveAilments;
+        std::scoped_lock lock(g_mutex);
+        return g_ailments.ApplyPoisonWithoutHitAt(target->GetFormID(), physicalAndChaosPoe, durationSec,
+            passive.ailments[static_cast<std::size_t>(Core::AilmentKind::Poison)], passive.incAilmentMagnitudePct,
+            g_ailmentTimeSec, moving);
+    }
+
     void AilmentRuntime::OnActorReset(RE::FormID actorId)
     {
         RevertTrackedSpeedByFormId(actorId);

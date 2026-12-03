@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/ContentFeatures.h"
+#include "core/BowEnchantmentHits.h"
 #include "core/RulesPack.h"
 #include "core/SaveRecordFormat.h"
 #include "runtime/CombatHooks.h"
@@ -11,6 +12,8 @@
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/MeleeProbe.h"
 #include "runtime/NativeAttackRuntime.h"
+#include "runtime/BowCombatRuntime.h"
+#include "runtime/BowShotRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
@@ -48,6 +51,7 @@ namespace SkyrimPoE::Runtime
         const Core::Config* g_config = nullptr;
         bool g_installed = false;
         std::atomic_bool g_allHooksInstalled{ false };
+        std::atomic_bool g_physicalHitHooksInstalled{ false };
         std::atomic<double> g_testArmourInjection{ 0.0 };
         std::atomic<int> g_testCritOverride{ -1 };
         std::atomic<RE::FormID> g_testArrowAttacker{ 0 };
@@ -269,7 +273,9 @@ namespace SkyrimPoE::Runtime
         // 연결된 원본 주문 직격(결정 300)은 QueueBoundNativeHit이 맡는다. 여기는 무기 공격과 연결 안 된 바닐라 마법 효과다.
         void QueueVanillaHitAilments(Core::VanillaHitSource source, RE::Actor* target, double rawHitDmg,
             bool isHitCrit, const Core::StatSnapshot* snap, const Core::MonsterIncomingResult& result,
-            std::uint64_t generation, const Core::DamagePacket* convertedHit = nullptr, bool generatesMetaEnergy = false)
+            std::uint64_t generation, const Core::DamagePacket* convertedHit = nullptr, bool generatesMetaEnergy = false,
+            Core::SkillAilmentModifiers modifiers = {}, double projectileChance = 0.0,
+            Core::DamageTypeValues penetration = {})
         {
             const bool anyAilmentChance = snap && (snap->BleedChanceForHitPct(true) > 0.0 || snap->poisonChancePct > 0.0 ||
                 snap->attackPoisonChancePct > 0.0 || snap->attackIgniteChancePct > 0.0 ||
@@ -289,7 +295,7 @@ namespace SkyrimPoE::Runtime
             const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
             const auto hit = convertedHit ? std::optional{ *convertedHit } : std::nullopt;
             g_queue->EnqueueForGeneration(generation, [targetHandle, rawHitDmg, isHitCrit, exileLevel, runId, hit,
-                                                          generatesMetaEnergy]() {
+                                                          generatesMetaEnergy, modifiers, projectileChance, penetration]() {
                 if (MapDeviceRuntime::IsUninstallCleanupActive() ||
                     (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) {
                     return;
@@ -311,15 +317,17 @@ namespace SkyrimPoE::Runtime
                     pkt.byType[static_cast<std::size_t>(Core::DamageType::Physical)] = { estPoeDamage, estPoeDamage };
                 }
                 (void)AilmentRuntime::ApplyPlayerHitAilments(tgt, pkt, isHitCrit, AilmentRuntime::HitKind::Attack, 0.0,
-                    false, 0.0, 0.0, 0.0, false, 0.0, {}, nullptr, generatesMetaEnergy);
+                    false, 0.0, 0.0, 0.0, false, projectileChance, modifiers, &penetration, generatesMetaEnergy);
             });
         }
 
         // 결정 400: 냉기·번개 마법부여가 피해를 준 무기 적중은 무기와 마법부여가 깎은 생명 전체(elementShare만큼)로 동결·감전을 판정한다.
-        // 효과가 일어난 지금 같은 무기의 적중과 짝짓고(뒤에 온 다른 타격과 섞이지 않게), 상태 이상은 주 갱신에서 건다.
+        // 활은 C의 화살·무기·마법부여로 짝지어 원소 효과가 HitData보다 먼저 와도 기다린다.
+        // 근접은 ML10의 순서대로 이미 일어난 무기 적중과 짝짓는다. 상태 이상은 양쪽 모두 주 갱신에서 건다.
         // 강한 기절은 무기 적중의 판정(QueueVanillaHitAilments)이 이미 쌓았으므로 다시 쌓지 않는다.
-        void QueueWeaponEnchantmentAilment(RE::Actor* target, const RE::TESBoundObject* source, Core::DamageType element,
-            double elementShare, const Core::StatSnapshot* snap, const Core::MonsterIncomingResult& result, std::uint64_t generation)
+        void QueueWeaponEnchantmentAilment(RE::Actor* target, const RE::TESBoundObject* source, std::uint32_t enchantment,
+            Core::DamageType element, double elementShare, const Core::StatSnapshot* snap,
+            const Core::MonsterIncomingResult& result, std::uint64_t generation, std::uint64_t bowEpoch)
         {
             if (!g_queue || !snap || !(elementShare > 0.0) ||
                 (result.remainingHealthDamage <= 0.0 && result.absorbedByEs <= 0.0)) {
@@ -328,31 +336,31 @@ namespace SkyrimPoE::Runtime
             if (const auto* player = RE::PlayerCharacter::GetSingleton(); !player || SkillExecution::IsAllyOfPlayer(player, target)) {
                 return;
             }
-            const auto weaponDamage = NativeAttackRuntime::TakeWeaponHitForElement(
-                target->GetFormID(), element, source && source->IsWeapon() ? source->GetFormID() : 0);
-            if (!weaponDamage) {
-                return;
-            }
+            const auto weapon = source && source->IsWeapon() ? source->GetFormID() : 0;
+            const auto targetId = target->GetFormID();
             const auto targetHandle = target->GetHandle();
             const auto exileLevel = snap->exileLevel;
-            const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
-            const double lifeDamage = (*weaponDamage +
-                std::max(0.0, result.remainingHealthDamage) * SkillExecution::GetDifficultyMultiplier(false)) * elementShare;
+            const auto runId = MapDeviceRuntime::GetMapActorScaling(targetId).runId;
+            const double magicDamage = std::max(0.0, result.remainingHealthDamage) * SkillExecution::GetDifficultyMultiplier(false);
             const double maxLife = target->GetActorValueMax(RE::ActorValue::kHealth);
-            g_queue->EnqueueForGeneration(generation, [targetHandle, element, lifeDamage, maxLife, exileLevel, runId]() {
-                const auto tgt = targetHandle.get();
-                if (!tgt || MapDeviceRuntime::IsUninstallCleanupActive() ||
-                    (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) {
-                    return;
-                }
-                // ApplyPlayerHitAilments가 문턱을 고르는 레벨과 같게 한다(지도에서는 지도 몬스터 레벨).
-                const auto mapLevel = MapDeviceRuntime::GetMapKillContext(tgt->GetFormID(), 0).rewardMonsterLevel;
-                const double poe = Core::WeaponElementHitPoe(element, lifeDamage, maxLife, mapLevel != 0 ? mapLevel : exileLevel);
-                Core::DamagePacket pkt{};
-                pkt.byType[static_cast<std::size_t>(element)] = { poe, poe };
-                (void)AilmentRuntime::ApplyPlayerHitAilments(tgt.get(), pkt, false, AilmentRuntime::HitKind::Attack, 0.0,
-                    false, 0.0, 0.0, 0.0, false, 0.0, Core::kWeaponElementModifiers, nullptr, true);
-            });
+            const auto apply = [=](double weaponDamage, double projectileChance) {
+                const double lifeDamage = (weaponDamage + magicDamage) * elementShare;
+                g_queue->EnqueueForGeneration(generation, [targetHandle, element, lifeDamage, maxLife, exileLevel, runId, projectileChance]() {
+                    const auto tgt = targetHandle.get();
+                    if (!tgt || MapDeviceRuntime::IsUninstallCleanupActive() ||
+                        (runId != 0 && !MapDeviceRuntime::IsRunRewardable(runId))) return;
+                    // ApplyPlayerHitAilments가 문턱을 고르는 레벨과 같게 한다(지도에서는 지도 몬스터 레벨).
+                    const auto mapLevel = MapDeviceRuntime::GetMapKillContext(tgt->GetFormID(), 0).rewardMonsterLevel;
+                    const double poe = Core::WeaponElementHitPoe(element, lifeDamage, maxLife, mapLevel != 0 ? mapLevel : exileLevel);
+                    Core::DamagePacket pkt{};
+                    pkt.byType[static_cast<std::size_t>(element)] = { poe, poe };
+                    (void)AilmentRuntime::ApplyPlayerHitAilments(tgt.get(), pkt, false, AilmentRuntime::HitKind::Attack, 0.0,
+                        false, 0.0, 0.0, 0.0, false, projectileChance, Core::kWeaponElementModifiers, nullptr, true);
+                });
+            };
+            if (BowShotRuntime::HooksInstalled() &&
+                NativeAttackRuntime::MatchBowEnchantment(targetId, weapon, enchantment, element, bowEpoch, apply)) return;
+            if (const auto damage = NativeAttackRuntime::TakeWeaponHitForElement(targetId, element, weapon)) apply(*damage, 0.0);
         }
 
         // 결정 300·304: 연결된 원본 주문 직격 하나를 그 시전 묶음에 더한다. 묶음의 첫 직격이 주 갱신 큐에 처리 작업을 올리고,
@@ -661,6 +669,7 @@ namespace SkyrimPoE::Runtime
         // ---- 1. HitData 적용(AE 38586) 8개 호출 자리 ----
         void ProcessApplyHit(std::size_t siteIdx, RE::Actor* target, RE::HitData* hit)
         {
+            const auto bowEpoch = BowCombatRuntime::Epoch();
             // P4b-4 R0 탐침: 우리 수정 전의 엔진 값(무기·attackData·피해)을 남긴다.
             if (MeleeProbe::Active()) {
                 MeleeProbe::RecordHit(siteIdx, target, hit);
@@ -681,6 +690,23 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             const auto aggressor = hit->aggressor.get();
+            const auto sourceHandle = BowShotRuntime::HitSource(target, *hit, bowEpoch);
+            const bool explosion = hit->flags.any(RE::HitData::Flag::kExplosion);
+            std::optional<Core::BowArrowHit> bow;
+            if (sourceHandle && BowShotRuntime::HooksInstalled() && !explosion && hit->totalDamage > 0.0f) {
+                const bool self = target == player;
+                const bool hostile = !SkillExecution::IsAllyOfPlayer(player, target) && target->IsHostileToActor(player);
+                const bool speculative = hit->flags.any(RE::HitData::Flag::kPredictDamage, RE::HitData::Flag::kBash);
+                // 첫 물리 갱신에 임시 사수인 채 맞으면 플레이어의 유효 적중을 소비하지 않는다(결정 298).
+                bow = BowCombatRuntime::TakeHit(sourceHandle, target->GetFormID(), self, hostile, bowEpoch,
+                    speculative || aggressor.get() != player);
+            }
+            const bool blockedArrow = bow && bow->suppressed;
+            BowShotRuntime::RecordHitData(siteIdx, target, *hit, sourceHandle, blockedArrow);
+            if (blockedArrow) {
+                hit->totalDamage = 0.0f;
+                return;
+            }
 
             // 6단계(검수 C-5): 동료/NPC가 4차 전직 결투장 보스를 타격해도 3페이즈 하한을 건너뛰지 못하도록 동기 클램프
             if (!target->IsPlayerRef() && (!aggressor || aggressor.get() != player) &&
@@ -694,6 +720,15 @@ namespace SkyrimPoE::Runtime
 
             // (A) 플레이어가 적을 공격하는 경로
             if (aggressor && aggressor.get() == player && !target->IsPlayerRef()) {
+                const bool applyHere = siteIdx < 7 || bow.has_value();
+                bool bowCritical = hit->flags.any(RE::HitData::Flag::kCritical);
+                const RE::TESObjectWEAP* hitWeapon = hit->weapon;
+                if (!hitWeapon && sourceHandle && !bow && SaveLoad::WorldGemGeneration() == 1) {
+                    const auto source = hit->sourceRef.get();
+                    if (auto* arrow = source ? source->As<RE::ArrowProjectile>() : nullptr) {
+                        hitWeapon = arrow->GetProjectileRuntimeData().weaponSource;
+                    }
+                }
                 // M8: 모든 타격(사이클론·바닐라 근접·활·작업 큐 지연)에서 피해 전 첫 적대 스냅샷 선기록(결정 134, 140)
                 const bool isRealHit = !hit->flags.any(RE::HitData::Flag::kPredictDamage);
                 if (isRealHit && !SkillExecution::IsAllyOfPlayer(player, target)) {
@@ -721,12 +756,28 @@ namespace SkyrimPoE::Runtime
                 }
 
                 // P4b-4 R2(결정 320·321·393·395): 스킬 칸에 연결한 원본 일반·강공격의 보조 배율을 엔진 무기 피해에 곱한다.
-                if (!isCycloneHit && siteIdx < 7 && isRealHit && hit->totalDamage > 0.0f) {
-                    hit->totalDamage = static_cast<float>(hit->totalDamage * NativeAttackRuntime::PlayerWeaponHitMultiplier(target, *hit));
+                if (!explosion && !isCycloneHit && applyHere && isRealHit && hit->totalDamage > 0.0f) {
+                    const double raw = hit->totalDamage;
+                    if (bow) {
+                        hit->totalDamage = static_cast<float>(raw * BowCombatRuntime::DamageScale(*bow, bowCritical));
+                        const auto ref = RE::TESObjectREFR::LookupByHandle(sourceHandle);
+                        const auto* arrow = ref ? ref->As<RE::ArrowProjectile>() : nullptr;
+                        const auto velocity = arrow ? arrow->GetProjectileRuntimeData().linearVelocity : RE::NiPoint3{};
+                        const auto& d = hit->hitDirection;
+                        const auto dir = Core::BowImpactDirection({velocity.x, velocity.y, velocity.z}, {d.x, d.y, d.z},
+                            bow->flight.source.direction);
+                        BowCombatRuntime::Impact(*bow, target, hit->hitPosition, {dir[0], dir[1], dir[2]}, hit->totalDamage, bowEpoch);
+                    } else {
+                        hit->totalDamage = static_cast<float>(raw * NativeAttackRuntime::PlayerWeaponHitMultiplier(target, *hit));
+                    }
+                    if (bow || (sourceHandle && hitWeapon && hitWeapon->IsBow())) {
+                        BowShotRuntime::RecordDamage(sourceHandle, target->GetFormID(), bow ? &*bow : nullptr, raw,
+                            hit->totalDamage, bowCritical);
+                    }
                 }
 
                 // 5단계(결정 163, 164) + 검수 C2: task_queue(siteIdx==7) 2중 적용 차단(siteIdx < 7)
-                if (siteIdx < 7 && isRealHit && hit->totalDamage > 0.0f) {
+                if (applyHere && isRealHit && hit->totalDamage > 0.0f) {
                     // R4: 전령 효과 피해의 기반(결정 396)과 초과 피해 계산에 쓸, 우리 처리 전 엔진 피해와 적중 전 생명.
                     const double heraldEngineDamage = static_cast<double>(hit->totalDamage);
                     const auto* targetValues = target->AsActorValueOwner();
@@ -735,7 +786,8 @@ namespace SkyrimPoE::Runtime
                     // 상태이상 역산의 입력은 대상 쪽 증폭(감전·희귀 대상 추가 피해) 전 값이다.
                     // 지속 피해 틱이 DealDirectSkillDamage에서 같은 증폭을 다시 받으므로, 여기서 넣으면 두 번 곱해진다.
                     const auto current = g_statEngine->GetSnapshot();
-                    const auto* snap = isCycloneHit && t_cycloneCtx.snapshot ? t_cycloneCtx.snapshot : current.get();
+                    const auto* snap = bow ? bow->shot->stats.get() :
+                        isCycloneHit && t_cycloneCtx.snapshot ? t_cycloneCtx.snapshot : current.get();
                     double baseHitDmg = static_cast<double>(hit->totalDamage);
                     double physicalFraction = isCycloneHit ? t_cycloneCtx.physicalDamageFraction : 1.0;
                     const auto* hitTypes = isCycloneHit ? t_cycloneCtx.hitTypes : nullptr;
@@ -771,13 +823,28 @@ namespace SkyrimPoE::Runtime
                         target, SkillExecution::GetDifficultyMultiplier(false), generation,
                         hitTypes, false, true, snap);
                     hit->totalDamage = static_cast<float>(std::max(0.0, monRes.remainingHealthDamage));
-                    if (!isCycloneHit && (!hit->weapon || hit->flags.any(RE::HitData::Flag::kBash))) {
+                    std::optional<Core::DamagePacket> ailments = convertedVanillaHit;
+                    Core::WeaponAilmentElements skillElements;
+                    Core::SkillAilmentModifiers modifiers;
+                    if (bow) {
+                        if (bow->shot->gemStats) {
+                            const auto& gem = *bow->shot->gemStats;
+                            ailments = Core::BowPrimaryAilmentPacket(gem, heraldEngineDamage, bow->shot->supports);
+                            Core::ConvertGlobalHitDamage(*ailments, snap->passiveAilments, false);
+                            if (snap->passiveAilments.dealOnlyFire) Core::RestrictToFire(*ailments);
+                            if (monRes.remainingHealthDamage > 0.0 || monRes.absorbedByEs > 0.0)
+                                skillElements = Core::WeaponAilmentElements::FromHit(*ailments);
+                        }
+                        modifiers = Core::BowPrimaryAilmentModifiers(bow->shot->gemStats, bow->shot->supports);
+                    }
+                    if (explosion || (!bow && !isCycloneHit && (!hitWeapon || hit->flags.any(RE::HitData::Flag::kBash)))) {
                         NativeAttackRuntime::NoteOtherDamage(target->GetFormID(), false);  // 밀치기·폭발·함정은 무기 공격 적중이 아니다
                     } else {
                         // 엔진은 이 뒤에 난이도 배율을 곱해 생명을 깎는다(결정 53).
                         NativeAttackRuntime::NoteWeaponHit(target, heraldEngineDamage, heraldLifeBefore,
                             monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false),
-                            !isCycloneHit && hit->weapon ? hit->weapon->GetFormID() : 0);
+                            bow ? bow->shot->weaponId : !isCycloneHit && hitWeapon ? hitWeapon->GetFormID() : 0, skillElements,
+                            bow || (hitWeapon && hitWeapon->IsBow()) ? sourceHandle : 0, bowEpoch);
                     }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
@@ -792,10 +859,14 @@ namespace SkyrimPoE::Runtime
 
                     // N-1: 바닐라 근접·활 타격(사이클론 제외)의 상태 이상 경로.
                     if (!t_cycloneCtx.active) {
-                        QueueVanillaHitAilments(Core::VanillaHitSource::Attack, target, baseHitDmg,
-                            hit->flags.any(RE::HitData::Flag::kCritical), snap, monRes, generation,
-                            convertedVanillaHit ? &*convertedVanillaHit : nullptr,
-                            true);  // 무기 타격의 원소 상태 이상은 원소 상태 이상 시 시전 에너지를 만든다(치명타는 P4b-4)
+                        QueueVanillaHitAilments(Core::VanillaHitSource::Attack, target, baseHitDmg, bowCritical,
+                            snap, monRes, generation, ailments ? &*ailments : nullptr, true, modifiers,
+                            bow ? bow->shot->projectileAilmentChanceIncPct : 0.0,
+                            bow ? bow->shot->supports.penetrationPct : Core::DamageTypeValues{});
+                        if (bow && bowCritical && !SkillExecution::IsAllyOfPlayer(player, target) &&
+                            (monRes.remainingHealthDamage > 0.0 || monRes.absorbedByEs > 0.0)) {
+                            MetaRuntime::ReportCrit(target, heraldEngineDamage, true);
+                        }
                     }
                 }
                 return;
@@ -1168,6 +1239,7 @@ namespace SkyrimPoE::Runtime
             float value,
             RE::ActorValue av)
         {
+            const auto bowEpoch = BowCombatRuntime::Epoch();
             if (!self || !actor || !(value < 0.0f)) {
                 return value;
             }
@@ -1192,7 +1264,13 @@ namespace SkyrimPoE::Runtime
 
             // (A) 플레이어가 적에게 거는 바닐라 주문·마법부여·독: 사전 적대 선기록 + C-23 승격 적 ES/감전/희귀 증폭 반영
             if (!actor->IsPlayerRef()) {
-                if (const auto caster = self->GetCasterActor(); caster && caster.get() == player) {
+                const auto caster = self->GetCasterActor();
+                if (caster.get() != player && self->spell && self->spell->GetSpellType() == RE::MagicSystem::SpellType::kEnchantment &&
+                    self->elapsedSeconds <= Core::BowEnchantmentHits::kWindowSec && SaveLoad::IsTestSessionOpen()) {
+                    SKSE::log::info("BowEnchant 엔진 비플레이어 효과: 대상 {:08X} caster {:08X} 출처 {:08X} 마법부여 {:08X}",
+                        actor->GetFormID(), caster ? caster->GetFormID() : 0, self->source ? self->source->GetFormID() : 0, self->spell->GetFormID());
+                }
+                if (caster && caster.get() == player) {
                     const RE::FormID targetId = actor->GetFormID();
                     if (g_killTracker) {
                         g_killTracker->RecordFirstHitHostility(
@@ -1355,14 +1433,14 @@ namespace SkyrimPoE::Runtime
                                 convertedHit ? &*convertedHit : nullptr, nativeIsCrit, snap.get(), hitRes, generation, !metaFired);
                         } else {
                             // 지속 시간이 있는 마법부여는 매 틱 여기로 오므로 적중 직후의 호출만 본다.
-                            constexpr float kEnchantmentHitWindowSec = 0.25f;
                             if (spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kEnchantment &&
-                                self->elapsedSeconds <= kEnchantmentHitWindowSec &&
+                                self->elapsedSeconds <= Core::BowEnchantmentHits::kWindowSec &&
                                 (monDmgType == Core::DamageType::Cold || monDmgType == Core::DamageType::Lightning)) {
                                 // 패시브가 원소를 화염으로 바꾸면 남은 몫만 쓴다.
                                 const double share = convertedHit && nativeAilmentRaw > 0.0
                                     ? convertedHit->byType[static_cast<std::size_t>(monDmgType)].Average() / nativeAilmentRaw : 1.0;
-                                QueueWeaponEnchantmentAilment(actor, self->source, monDmgType, share, snap.get(), hitRes, generation);
+                                QueueWeaponEnchantmentAilment(actor, self->source, spell->GetFormID(),
+                                    monDmgType, share, snap.get(), hitRes, generation, bowEpoch);
                             }
                             QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
                                 magDmg, nativeIsCrit, snap.get(), hitRes, generation);
@@ -2046,6 +2124,7 @@ namespace SkyrimPoE::Runtime
         }
 
         const auto hitInstalled = InstallAllApplyHit(std::make_index_sequence<Addresses::kAeApplyHitSites.size()>{});
+        g_physicalHitHooksInstalled.store(hitInstalled == Addresses::kAeApplyHitSites.size());
 
         bool explInstalled = false;
         {
@@ -2152,6 +2231,8 @@ namespace SkyrimPoE::Runtime
     {
         return g_allHooksInstalled.load(std::memory_order_acquire);
     }
+
+    bool CombatHooks::ArePhysicalHitHooksInstalled() noexcept { return g_physicalHitHooksInstalled.load(); }
 
     void CombatHooks::ModifyPlayerRateValues(RE::ActorValueOwner& values, float speedDelta, float magickaRateDelta)
     {

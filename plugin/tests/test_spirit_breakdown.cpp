@@ -394,12 +394,12 @@ POE_TEST("StatEngine: generation-one Spirit reservation, support additions and m
         POE_CHECK(snap->reservedSpirit == 125);
     }
 
-    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬이 켜지지 않는다(P4b-4부터 예약 젬은 모두 ready라 견본은 Ice Shot).
+    // 기본값(enforceGemReadiness=true)에서는 미준비 세대 1 젬이 켜지지 않는다(P4b-4부터 예약 젬은 모두 ready라 견본은 뼈 박살).
     {
         Layer1Input l1;
         l1.gemGeneration = 1;
         l1.slots[0] = { .slotIndex = 0, .occupied = true,
-            .gem = { .instanceId = 1, .gemId = "gem.IceShot", .level = 1, .socketCount = 2 } };
+            .gem = { .instanceId = 1, .gemId = "gem.Boneshatter", .level = 1, .socketCount = 2 } };
         l1.activeAuraMask = 1u;
 
         StatEngine engine;

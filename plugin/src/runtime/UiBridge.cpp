@@ -1,5 +1,7 @@
 #include "PCH.h"
 #include "runtime/NativeAttackRuntime.h"
+#include "runtime/BowCombatRuntime.h"
+#include "runtime/BowShotRuntime.h"
 #include "runtime/UiBridge.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CraftingRuntime.h"
@@ -398,6 +400,7 @@ namespace SkyrimPoE::Runtime
 
         std::string_view NativeAttackHelpKo(std::string_view bindingId)
         {
+            if (bindingId == "attack:Bow") return "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다.";
             return bindingId == "attack:MeleeSlam"
                 ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다."
                 : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다.";
@@ -708,25 +711,52 @@ namespace SkyrimPoE::Runtime
             return std::string(Core::GemTransaction::Gen1MetaChildGemBlockReason(kind));
         }
 
-        // 스킬 탭이 열려 있는 동안 메타 에너지·버프 상태만 따로 보낸다(전체 패널을 다시 만들지 않음).
+        json BowCostStatus(const std::optional<Core::BowGemStats>& gem, const Core::NativeAttackAugmentStats& augment,
+            const Core::StatSnapshot* stats, Core::InputReadiness readiness)
+        {
+            const auto view = BowCombatRuntime::DescribeCost(gem, augment, stats);
+            const auto display = [](double value) { return std::round(value * 100.0) / 100.0; };
+            return { {"resourceKnown", view.known}, {"hooksMissing", !BowShotRuntime::HooksInstalled()},
+                {"requirementUnmet", stats && readiness == Core::InputReadiness::RequirementNotMet},
+                {"notReady", readiness == Core::InputReadiness::NotReady},
+                {"magickaCost", display(view.cost.magicka)}, {"healthCost", display(view.cost.health)},
+                {"insufficientMagicka", view.insufficientMagicka}, {"insufficientHealth", view.insufficientHealth} };
+        }
+
+        // 활은 표시 비용과 부족 여부가 달라질 때만 갱신한다.
         std::string BuildSkillRuntimePayload(const PersistentState& state)
         {
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
             const auto metaViews = MetaRuntime::GetSlotViews();
             const auto buffViews = BuffRuntime::GetBuffViews();
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             json slots = json::array();
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 json entry{ { "slotIndex", i } };
-                if (AttachSlotRuntime(entry, state.slots[i], gemGeneration, metaViews[i], buffViews[i])) {
+                const auto& slot = state.slots[i];
+                bool include = AttachSlotRuntime(entry, slot, gemGeneration, metaViews[i], buffViews[i]);
+                if (gemGeneration == 1 && slot.occupied && g_dataPack &&
+                    Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId)) {
+                    const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level);
+                    const auto augment = Core::ComputeNativeAttackAugment(slot, *g_dataPack, gemGeneration, {},
+                        g_config && g_config->enforceGemRequirements ? snap.get() : nullptr);
+                    entry["bow"] = BowCostStatus(gem, augment, snap.get(), BowCombatRuntime::Readiness(slot, snap.get()));
+                    entry["bow"]["weaponMismatch"] = EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false).kind !=
+                        Core::SkyrimWeaponKind::Bow;
+                    include = true;
+                }
+                if (include) {
                     slots.push_back(std::move(entry));
                 }
             }
-            return json{ { "slots", std::move(slots) } }.dump(-1, ' ', false, json::error_handler_t::replace);
+            json payload{ { "slots", std::move(slots) } };
+            return payload.dump(-1, ' ', false, json::error_handler_t::replace);
         }
 
         // 원본 공격 칸의 이름과 설명(선택 창·칸 표시가 같이 쓴다).
         constexpr std::string_view NativeAttackNameKo(std::string_view bindingId)
         {
+            if (bindingId == "attack:Bow") return "활 발사";
             return bindingId == "attack:MeleeSlam" ? "강공격" : "일반 공격";
         }
 
@@ -784,18 +814,9 @@ namespace SkyrimPoE::Runtime
                 j["name"] = NativeAttackNameKo(gem.gemId);
                 j["help"] = NativeAttackHelpKo(gem.gemId);
                 j["reason"] = "";
-                const Core::SkillSlot view{ .slotIndex = slotIndex.value_or(0), .occupied = true, .gem = gem };
-                const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(view, *g_dataPack, gemGeneration)
-                                                : Core::NativeAttackAugmentStats{};
                 json children = json::array();
-                for (std::size_t i = 0; i < gem.socketedGems.size(); ++i) {
-                    auto child = SerializeGemInstance(gem.socketedGems[i], snap, depth + 1);
-                    const auto row = std::ranges::find(augment.supportRows, i, &Core::NativeSupportEvalRow::socketIndex);
-                    if (row != augment.supportRows.end()) {
-                        child["hasTarget"] = row->applied;
-                        child["statusReason"] = row->reason;
-                    }
-                    children.push_back(std::move(child));
+                for (const auto& child : gem.socketedGems) {
+                    children.push_back(SerializeGemInstance(child, snap, depth + 1));
                 }
                 j["socketedGems"] = std::move(children);
                 return j;
@@ -1553,11 +1574,18 @@ namespace SkyrimPoE::Runtime
                                 { "areaSizeIgnored", Core::NativeAreaSizeSupportIgnored(a) }
                             };
                         }
-                    } else if (worldGeneration >= 1 && Core::IsNativeAttackId(s.gem.gemId)) {
+                    } else if (worldGeneration == 1 && (Core::IsNativeAttackId(s.gem.gemId) ||
+                        Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, s.gem.gemId))) {
                         sj["reservable"] = false;
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
-                        const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(s, *g_dataPack, worldGeneration)
+                        const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(s, *g_dataPack, worldGeneration,
+                            {}, g_config && g_config->enforceGemRequirements ? snap.get() : nullptr)
                                                         : Core::NativeAttackAugmentStats{};
+                        auto& children = sj["gem"]["socketedGems"];
+                        for (const auto& row : augment.supportRows) {
+                            children[row.socketIndex]["hasTarget"] = row.applied;
+                            children[row.socketIndex]["statusReason"] = row.reason;
+                        }
                         const auto round2 = [](double v) { return std::round(v * 100.0) / 100.0; };
                         json attack{
                             // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
@@ -1569,8 +1597,23 @@ namespace SkyrimPoE::Runtime
                             { "ancestralIntervalSec", round2(augment.ancestralBoostIntervalSec) },
                             { "ancestralDamageMult", round2(augment.ancestralBoostDamageMult) },
                         };
-                        if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i)) {
-                            attack["input"] = view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack";
+                        if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
+                            if (view->input == Core::SkillInputSlot::BowRelease) {
+                                const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level);
+                                attack["input"] = "bowRelease";
+                                attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness));
+                                attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) *
+                                    augment.physicalDamageMult * augment.hitDamageMult * augment.attackSpeedMult);
+                                attack["additionalProjectiles"] = augment.additionalProjectiles;
+                                attack["pierceCount"] = augment.pierceCount;
+                                attack["forkEnabled"] = augment.forkEnabled;
+                                attack["chainCount"] = augment.chainCount;
+                                attack["beamChain"] = gem && gem->arrowCannotChain;
+                                attack["critChanceMult"] = round2(augment.critChanceMult);
+                                attack["critBonusMult"] = round2(augment.critBonusMult);
+                            } else {
+                                attack["input"] = view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack";
+                            }
                             attack["resolved"] = view->resolved;
                             attack["assigned"] = view->assigned;
                             attack["weaponMismatch"] = view->weaponMismatch;
@@ -1602,7 +1645,7 @@ namespace SkyrimPoE::Runtime
             // P4b-4 R1: 선택 창의 '원본 공격'. 연결된 칸을 함께 보인다(같은 공격을 여러 칸에 연결할 수 있음).
             if (gemGeneration == 1) {
                 json attacks = json::array();
-                for (const std::string_view bindingId : { std::string_view("attack:MeleeStrike"), std::string_view("attack:MeleeSlam") }) {
+                for (const std::string_view bindingId : { "attack:MeleeStrike", "attack:MeleeSlam", "attack:Bow" }) {
                     json bound = json::array();
                     for (std::size_t i = 0; i < state.slots.size(); ++i) {
                         if (state.slots[i].occupied && state.slots[i].gem.gemId == bindingId) {
@@ -3313,6 +3356,7 @@ namespace SkyrimPoE::Runtime
                         const std::string inputName = cmd.contains("input") && cmd["input"].is_string()
                             ? cmd["input"].get<std::string>() : "";
                         const auto input = inputName == "normalAttack" ? std::optional(Core::SkillInputSlot::NormalAttack)
+                            : inputName == "bowRelease" ? std::optional(Core::SkillInputSlot::BowRelease)
                             : inputName == "powerAttack" ? std::optional(Core::SkillInputSlot::PowerAttack) : std::nullopt;
                         std::int64_t inputSlot = -1;
                         if (SaveLoad::WorldGemGeneration() != 1 || !input ||
@@ -3330,7 +3374,7 @@ namespace SkyrimPoE::Runtime
                                 (void)Core::UnassignInput(cur.inputAssignments, *input);
                             }
                         });
-                        const std::string label = inputName == "powerAttack" ? "강공격" : "일반 공격";
+                        const std::string label = inputName == "bowRelease" ? "활 발사" : inputName == "powerAttack" ? "강공격" : "일반 공격";
                         txRes = { assigned.ok, !assigned.ok
                             ? std::format("{} 배정 실패: {}", label, assigned.reason)
                             : op == "assignInput" ? std::format("{}을(를) 칸 {}에 배정했습니다.", label, inputSlot + 1)

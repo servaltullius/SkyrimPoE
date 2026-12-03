@@ -279,7 +279,8 @@ namespace SkyrimPoE::Runtime
         bool isDamageOverTime,
         std::optional<double> physicalHitFraction,
         const Core::DamagePacket* hitTypes,
-        const Core::DamageTypeValues* skillPenetrationPct)
+        const Core::DamageTypeValues* skillPenetrationPct,
+        const Core::StatSnapshot* attackSnapshot)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !CanDamageTarget(player, target, isDirectHit)) {
@@ -290,8 +291,9 @@ namespace SkyrimPoE::Runtime
         }
 
         const auto targetId = target->GetFormID();
-        NativeAttackRuntime::NoteOtherDamage(targetId, isDamageOverTime);  // R4 결정타 출처(전령 효과 실행 중이면 전령 효과)
-        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        NativeAttackRuntime::NoteOtherDamage(targetId, isDamageOverTime);
+        const auto current = !attackSnapshot && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const auto* snap = attackSnapshot ? attackSnapshot : current.get();
         if (!hitTypes && snap && snap->passiveAilments.dealOnlyFire && dominantType != Core::DamageType::Fire) {
             return false;
         }
@@ -317,7 +319,7 @@ namespace SkyrimPoE::Runtime
         const double engineDiffMult = GetDifficultyMultiplier(false);
         const auto hitRes = MonsterRuntime::ApplyPlayerHitToMonster(
             targetId, scaledDmg, dominantType, bypassesMonsterEs, target, engineDiffMult,
-            std::nullopt, hitTypes, isDamageOverTime, false, snap.get(), skillPenetrationPct);
+            std::nullopt, hitTypes, isDamageOverTime, attackSnapshot != nullptr, snap, skillPenetrationPct);
         if (!hitRes.hadAnyImpact) {
             return false;
         }

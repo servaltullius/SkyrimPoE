@@ -19,7 +19,7 @@ namespace SkyrimPoE::Core
     // 저장 키는 기존 SkillSlot::gem.gemId(CORE v4 문자열)에 "spell:<Plugin>|<6Hex>" 형식으로 기록한다.
     inline constexpr std::string_view kNativeSpellPrefix = "spell:";
     inline constexpr std::string_view kNativeAttackPrefix = "attack:";
-    enum class NativeAttackKind : std::uint8_t { MeleeStrike, MeleeSlam };
+    enum class NativeAttackKind : std::uint8_t { MeleeStrike, MeleeSlam, BowShot };
 
     // 기본값은 생성 표의 준비 상태를 사용한다.
     using GemReadyCheck = std::function<bool(std::string_view)>;
@@ -85,6 +85,19 @@ namespace SkyrimPoE::Core
         double ancestralBoostIntervalSec = 0.0;
         double ancestralBoostDamageMult = 1.0;
         double ancestralBoostAreaIncPct = 0.0;
+        double hitDamageMult = 1.0;
+        double critChanceMult = 1.0;
+        double critBonusMult = 1.0;
+        double areaMult = 1.0;       // 범위 반경 배율
+        double areaDamageMult = 1.0;
+        DamageTypeValues penetrationPct{};
+        std::uint8_t additionalProjectiles = 0;
+        std::uint8_t pierceCount = 0;
+        double pierceChancePct = 0.0;  // 확정 관통을 제외한 확률
+        double piercedEnemyDamageMult = 1.0;
+        bool forkEnabled = false;
+        double forkedDamageMult = 1.0;
+        std::uint8_t chainCount = 0;
         std::vector<NativeSupportEvalRow> supportRows;
     };
 
@@ -133,7 +146,7 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::unordered_set<std::string> InferNativeAttackSkillTypes(NativeAttackKind kind);
     [[nodiscard]] NativeAttackAugmentStats ComputeNativeAttackAugment(
         const SkillSlot& slot, const DataPack& pack, std::uint32_t generation = 1,
-        const GemReadyCheck& readyOverride = {});
+        const GemReadyCheck& readyOverride = {}, const StatSnapshot* requirements = nullptr);
     [[nodiscard]] std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId);
     [[nodiscard]] std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId);
 

@@ -1,0 +1,3996 @@
+{
+  "bowGem": [
+    {
+      "id": "gem.LightningArrow-lv1",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 1
+      },
+      "expected": {
+        "manaCost": 6,
+        "attackDamageMult": 0.8,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.72,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4170,
+            "endLine": 4170
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4244,
+            "endLine": 4244
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4319,
+            "endLine": 4319
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv2",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 2
+      },
+      "expected": {
+        "manaCost": 7,
+        "attackDamageMult": 0.88,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.792,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4171,
+            "endLine": 4171
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4245,
+            "endLine": 4245
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4320,
+            "endLine": 4320
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv3",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 3
+      },
+      "expected": {
+        "manaCost": 8,
+        "attackDamageMult": 0.97,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.873,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4172,
+            "endLine": 4172
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4246,
+            "endLine": 4246
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4321,
+            "endLine": 4321
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv4",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 4
+      },
+      "expected": {
+        "manaCost": 9,
+        "attackDamageMult": 1.06,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.954,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4173,
+            "endLine": 4173
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4247,
+            "endLine": 4247
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4322,
+            "endLine": 4322
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv5",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 5
+      },
+      "expected": {
+        "manaCost": 10,
+        "attackDamageMult": 1.14,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.026,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4174,
+            "endLine": 4174
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4248,
+            "endLine": 4248
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4323,
+            "endLine": 4323
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv6",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 6
+      },
+      "expected": {
+        "manaCost": 11,
+        "attackDamageMult": 1.22,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.098,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4175,
+            "endLine": 4175
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4249,
+            "endLine": 4249
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4324,
+            "endLine": 4324
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv7",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 7
+      },
+      "expected": {
+        "manaCost": 12,
+        "attackDamageMult": 1.31,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.179,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4176,
+            "endLine": 4176
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4250,
+            "endLine": 4250
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4325,
+            "endLine": 4325
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv8",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 8
+      },
+      "expected": {
+        "manaCost": 14,
+        "attackDamageMult": 1.39,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.251,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4177,
+            "endLine": 4177
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4251,
+            "endLine": 4251
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4326,
+            "endLine": 4326
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv9",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 9
+      },
+      "expected": {
+        "manaCost": 15,
+        "attackDamageMult": 1.46,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.314,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 2,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4178,
+            "endLine": 4178
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4252,
+            "endLine": 4252
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4327,
+            "endLine": 4327
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv10",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 10
+      },
+      "expected": {
+        "manaCost": 17,
+        "attackDamageMult": 1.53,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.377,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4179,
+            "endLine": 4179
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4253,
+            "endLine": 4253
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4328,
+            "endLine": 4328
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv11",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 11
+      },
+      "expected": {
+        "manaCost": 19,
+        "attackDamageMult": 1.61,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.449,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4180,
+            "endLine": 4180
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4254,
+            "endLine": 4254
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4329,
+            "endLine": 4329
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv12",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 12
+      },
+      "expected": {
+        "manaCost": 21,
+        "attackDamageMult": 1.69,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.521,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4181,
+            "endLine": 4181
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4255,
+            "endLine": 4255
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4330,
+            "endLine": 4330
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv13",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 13
+      },
+      "expected": {
+        "manaCost": 23,
+        "attackDamageMult": 1.77,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.593,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4182,
+            "endLine": 4182
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4256,
+            "endLine": 4256
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4331,
+            "endLine": 4331
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv14",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 14
+      },
+      "expected": {
+        "manaCost": 25,
+        "attackDamageMult": 1.86,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.674,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4183,
+            "endLine": 4183
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4257,
+            "endLine": 4257
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4332,
+            "endLine": 4332
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv15",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 15
+      },
+      "expected": {
+        "manaCost": 27,
+        "attackDamageMult": 1.96,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.764,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4184,
+            "endLine": 4184
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4258,
+            "endLine": 4258
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4333,
+            "endLine": 4333
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv16",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 16
+      },
+      "expected": {
+        "manaCost": 29,
+        "attackDamageMult": 2.05,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.845,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4185,
+            "endLine": 4185
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4259,
+            "endLine": 4259
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4334,
+            "endLine": 4334
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv17",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 17
+      },
+      "expected": {
+        "manaCost": 32,
+        "attackDamageMult": 2.16,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.944,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4186,
+            "endLine": 4186
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4260,
+            "endLine": 4260
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4335,
+            "endLine": 4335
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv18",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 18
+      },
+      "expected": {
+        "manaCost": 35,
+        "attackDamageMult": 2.26,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.034,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 3,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4187,
+            "endLine": 4187
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4261,
+            "endLine": 4261
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4336,
+            "endLine": 4336
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv19",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 19
+      },
+      "expected": {
+        "manaCost": 37,
+        "attackDamageMult": 2.38,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.142,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 4,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4188,
+            "endLine": 4188
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4262,
+            "endLine": 4262
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4337,
+            "endLine": 4337
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.LightningArrow-lv20",
+      "input": {
+        "gemId": "gem.LightningArrow",
+        "level": 20
+      },
+      "expected": {
+        "manaCost": 40,
+        "attackDamageMult": 2.5,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.25,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "additionalTargets": 4,
+        "effectAdditionalTargets": 0,
+        "radius": 32,
+        "effectRadius": 32,
+        "arrowCannotChain": true,
+        "beamChainCount": 2
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4189,
+            "endLine": 4189
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4263,
+            "endLine": 4263
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4221,
+            "endLine": 4228
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4230,
+            "endLine": 4241
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4338,
+            "endLine": 4338
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4295,
+            "endLine": 4304
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 4306,
+            "endLine": 4316
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv1",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 1
+      },
+      "expected": {
+        "manaCost": 6,
+        "attackDamageMult": 0.95,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.855,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 8,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3718,
+            "endLine": 3718
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3789,
+            "endLine": 3789
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3859,
+            "endLine": 3859
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv2",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 2
+      },
+      "expected": {
+        "manaCost": 6,
+        "attackDamageMult": 1.05,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 0.945,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 8,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3719,
+            "endLine": 3719
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3790,
+            "endLine": 3790
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3860,
+            "endLine": 3860
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv3",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 3
+      },
+      "expected": {
+        "manaCost": 7,
+        "attackDamageMult": 1.15,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.035,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 8,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3720,
+            "endLine": 3720
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3791,
+            "endLine": 3791
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3861,
+            "endLine": 3861
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv4",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 4
+      },
+      "expected": {
+        "manaCost": 9,
+        "attackDamageMult": 1.26,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.134,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 8,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3721,
+            "endLine": 3721
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3792,
+            "endLine": 3792
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3862,
+            "endLine": 3862
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv5",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 5
+      },
+      "expected": {
+        "manaCost": 10,
+        "attackDamageMult": 1.36,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.224,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 8,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3722,
+            "endLine": 3722
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3793,
+            "endLine": 3793
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3863,
+            "endLine": 3863
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv6",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 6
+      },
+      "expected": {
+        "manaCost": 11,
+        "attackDamageMult": 1.47,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.323,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 9,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3723,
+            "endLine": 3723
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3794,
+            "endLine": 3794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3864,
+            "endLine": 3864
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv7",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 7
+      },
+      "expected": {
+        "manaCost": 12,
+        "attackDamageMult": 1.58,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.422,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 9,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3724,
+            "endLine": 3724
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3795,
+            "endLine": 3795
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3865,
+            "endLine": 3865
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv8",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 8
+      },
+      "expected": {
+        "manaCost": 14,
+        "attackDamageMult": 1.68,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.512,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 9,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3725,
+            "endLine": 3725
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3796,
+            "endLine": 3796
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3866,
+            "endLine": 3866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv9",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 9
+      },
+      "expected": {
+        "manaCost": 15,
+        "attackDamageMult": 1.78,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.602,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 9,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3726,
+            "endLine": 3726
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3797,
+            "endLine": 3797
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3867,
+            "endLine": 3867
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv10",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 10
+      },
+      "expected": {
+        "manaCost": 17,
+        "attackDamageMult": 1.88,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.692,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 9,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3727,
+            "endLine": 3727
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3798,
+            "endLine": 3798
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3868,
+            "endLine": 3868
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv11",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 11
+      },
+      "expected": {
+        "manaCost": 19,
+        "attackDamageMult": 1.99,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.791,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 10,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3728,
+            "endLine": 3728
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3799,
+            "endLine": 3799
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3869,
+            "endLine": 3869
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv12",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 12
+      },
+      "expected": {
+        "manaCost": 20,
+        "attackDamageMult": 2.1,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 1.89,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 10,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3729,
+            "endLine": 3729
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3800,
+            "endLine": 3800
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3870,
+            "endLine": 3870
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv13",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 13
+      },
+      "expected": {
+        "manaCost": 22,
+        "attackDamageMult": 2.23,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.007,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 10,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3730,
+            "endLine": 3730
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3801,
+            "endLine": 3801
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3871,
+            "endLine": 3871
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv14",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 14
+      },
+      "expected": {
+        "manaCost": 24,
+        "attackDamageMult": 2.37,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.133,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 10,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3731,
+            "endLine": 3731
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3802,
+            "endLine": 3802
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3872,
+            "endLine": 3872
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv15",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 15
+      },
+      "expected": {
+        "manaCost": 27,
+        "attackDamageMult": 2.51,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.259,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 10,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3732,
+            "endLine": 3732
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3803,
+            "endLine": 3803
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3873,
+            "endLine": 3873
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv16",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 16
+      },
+      "expected": {
+        "manaCost": 29,
+        "attackDamageMult": 2.67,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.403,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 11,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3733,
+            "endLine": 3733
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3804,
+            "endLine": 3804
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3874,
+            "endLine": 3874
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv17",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 17
+      },
+      "expected": {
+        "manaCost": 31,
+        "attackDamageMult": 2.84,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.556,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 11,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3734,
+            "endLine": 3734
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3805,
+            "endLine": 3805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3875,
+            "endLine": 3875
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv18",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 18
+      },
+      "expected": {
+        "manaCost": 34,
+        "attackDamageMult": 3.03,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.727,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 11,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3735,
+            "endLine": 3735
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3806,
+            "endLine": 3806
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3876,
+            "endLine": 3876
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv19",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 19
+      },
+      "expected": {
+        "manaCost": 37,
+        "attackDamageMult": 3.23,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 2.907,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 11,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3736,
+            "endLine": 3736
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3807,
+            "endLine": 3807
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3877,
+            "endLine": 3877
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.IceShot-lv20",
+      "input": {
+        "gemId": "gem.IceShot",
+        "level": 20
+      },
+      "expected": {
+        "manaCost": 40,
+        "attackDamageMult": 3.44,
+        "attackSpeedMult": 0.9,
+        "engineHitDamageMult": 3.096,
+        "physicalConversionPct": 80,
+        "effectConversionPct": 100,
+        "chillEffectMult": 1.5,
+        "freezeBuildupMult": 1.25,
+        "shards": 11,
+        "spreadRadius": 45,
+        "spreadAngleRaw": 300,
+        "speedVariationPct": 50
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3737,
+            "endLine": 3737
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3808,
+            "endLine": 3808
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3768,
+            "endLine": 3775
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3777,
+            "endLine": 3786
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3878,
+            "endLine": 3878
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3839,
+            "endLine": 3848
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 3850,
+            "endLine": 3856
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv1",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 1
+      },
+      "expected": {
+        "manaCost": 5,
+        "attackDamageMult": 0.88,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 0.88,
+        "radius": 15,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5735,
+            "endLine": 5735
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5808,
+            "endLine": 5808
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5887,
+            "endLine": 5887
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv2",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 2
+      },
+      "expected": {
+        "manaCost": 6,
+        "attackDamageMult": 0.97,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 0.97,
+        "radius": 15,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5736,
+            "endLine": 5736
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5809,
+            "endLine": 5809
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5888,
+            "endLine": 5888
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv3",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 3
+      },
+      "expected": {
+        "manaCost": 7,
+        "attackDamageMult": 1.06,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.06,
+        "radius": 16,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5737,
+            "endLine": 5737
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5810,
+            "endLine": 5810
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5889,
+            "endLine": 5889
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv4",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 4
+      },
+      "expected": {
+        "manaCost": 8,
+        "attackDamageMult": 1.16,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.16,
+        "radius": 16,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5738,
+            "endLine": 5738
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5811,
+            "endLine": 5811
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5890,
+            "endLine": 5890
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv5",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 5
+      },
+      "expected": {
+        "manaCost": 9,
+        "attackDamageMult": 1.25,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.25,
+        "radius": 17,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5739,
+            "endLine": 5739
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5812,
+            "endLine": 5812
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5891,
+            "endLine": 5891
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv6",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 6
+      },
+      "expected": {
+        "manaCost": 10,
+        "attackDamageMult": 1.35,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.35,
+        "radius": 17,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5740,
+            "endLine": 5740
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5813,
+            "endLine": 5813
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5892,
+            "endLine": 5892
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv7",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 7
+      },
+      "expected": {
+        "manaCost": 12,
+        "attackDamageMult": 1.44,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.44,
+        "radius": 18,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5741,
+            "endLine": 5741
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5814,
+            "endLine": 5814
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5893,
+            "endLine": 5893
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv8",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 8
+      },
+      "expected": {
+        "manaCost": 13,
+        "attackDamageMult": 1.53,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.53,
+        "radius": 18,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5742,
+            "endLine": 5742
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5815,
+            "endLine": 5815
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5894,
+            "endLine": 5894
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv9",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 9
+      },
+      "expected": {
+        "manaCost": 14,
+        "attackDamageMult": 1.6,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.6,
+        "radius": 19,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5743,
+            "endLine": 5743
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5816,
+            "endLine": 5816
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5895,
+            "endLine": 5895
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv10",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 10
+      },
+      "expected": {
+        "manaCost": 16,
+        "attackDamageMult": 1.69,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.69,
+        "radius": 19,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5744,
+            "endLine": 5744
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5817,
+            "endLine": 5817
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5896,
+            "endLine": 5896
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv11",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 11
+      },
+      "expected": {
+        "manaCost": 18,
+        "attackDamageMult": 1.77,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.77,
+        "radius": 20,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5745,
+            "endLine": 5745
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5818,
+            "endLine": 5818
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5897,
+            "endLine": 5897
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv12",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 12
+      },
+      "expected": {
+        "manaCost": 19,
+        "attackDamageMult": 1.86,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.86,
+        "radius": 20,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5746,
+            "endLine": 5746
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5819,
+            "endLine": 5819
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5898,
+            "endLine": 5898
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv13",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 13
+      },
+      "expected": {
+        "manaCost": 21,
+        "attackDamageMult": 1.95,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 1.95,
+        "radius": 21,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5747,
+            "endLine": 5747
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5820,
+            "endLine": 5820
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5899,
+            "endLine": 5899
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv14",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 14
+      },
+      "expected": {
+        "manaCost": 23,
+        "attackDamageMult": 2.05,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.05,
+        "radius": 21,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5748,
+            "endLine": 5748
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5821,
+            "endLine": 5821
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5900,
+            "endLine": 5900
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv15",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 15
+      },
+      "expected": {
+        "manaCost": 25,
+        "attackDamageMult": 2.15,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.15,
+        "radius": 22,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5749,
+            "endLine": 5749
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5822,
+            "endLine": 5822
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5901,
+            "endLine": 5901
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv16",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 16
+      },
+      "expected": {
+        "manaCost": 28,
+        "attackDamageMult": 2.26,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.26,
+        "radius": 22,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5750,
+            "endLine": 5750
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5823,
+            "endLine": 5823
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5902,
+            "endLine": 5902
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv17",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 17
+      },
+      "expected": {
+        "manaCost": 30,
+        "attackDamageMult": 2.37,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.37,
+        "radius": 23,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5751,
+            "endLine": 5751
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5824,
+            "endLine": 5824
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5903,
+            "endLine": 5903
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv18",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 18
+      },
+      "expected": {
+        "manaCost": 33,
+        "attackDamageMult": 2.49,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.49,
+        "radius": 23,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5752,
+            "endLine": 5752
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5825,
+            "endLine": 5825
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5904,
+            "endLine": 5904
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv19",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 19
+      },
+      "expected": {
+        "manaCost": 35,
+        "attackDamageMult": 2.61,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.61,
+        "radius": 24,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5753,
+            "endLine": 5753
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5826,
+            "endLine": 5826
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5905,
+            "endLine": 5905
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    },
+    {
+      "id": "gem.PoisonBurstArrow-lv20",
+      "input": {
+        "gemId": "gem.PoisonBurstArrow",
+        "level": 20
+      },
+      "expected": {
+        "manaCost": 38,
+        "attackDamageMult": 2.74,
+        "attackSpeedMult": 1.0,
+        "engineHitDamageMult": 2.74,
+        "radius": 24,
+        "durationSec": 3.0,
+        "noHitDamage": true,
+        "poisonsWithoutHit": true,
+        "useSkillDuration": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5754,
+            "endLine": 5754
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5827,
+            "endLine": 5827
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5790,
+            "endLine": 5794
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5796,
+            "endLine": 5805
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5906,
+            "endLine": 5906
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5861,
+            "endLine": 5866
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5868,
+            "endLine": 5884
+          }
+        ]
+      }
+    }
+  ],
+  "bowSupport": [
+    {
+      "id": "bow-sup.Brutality1",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.Brutality1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.2,
+        "physicalDamageMult": 1.25,
+        "dealNoElemental": true,
+        "dealNoChaos": true
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1229,
+            "endLine": 1229
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 1232,
+            "endLine": 1253
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.PinpointCritical",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.PinpointCritical",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "critChanceMult": 1.6,
+        "critBonusMult": 0.7
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_int.lua",
+            "line": 7347,
+            "endLine": 7347
+          },
+          {
+            "file": "Data/Skills/sup_int.lua",
+            "line": 7350,
+            "endLine": 7373
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.Multishot1",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.Multishot1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "additionalProjectiles": 2,
+        "hitDamageMult": 0.65,
+        "attackSpeedMult": 0.8
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 3145,
+            "endLine": 3145
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 3148,
+            "endLine": 3176
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.Pierce1",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.Pierce1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "pierceChancePct": 100,
+        "piercedEnemyDamageMult": 0.8
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 3658,
+            "endLine": 3658
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 3661,
+            "endLine": 3677
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.Chain1",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.Chain1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.0,
+        "chainCount": 1,
+        "hitDamageMult": 0.7
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 818,
+            "endLine": 818
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 821,
+            "endLine": 841
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.Fork",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.Fork",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.1,
+        "forkEnabled": true,
+        "forkedDamageMult": 0.7
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2255,
+            "endLine": 2255
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2258,
+            "endLine": 2279
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.FirePenetration1",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.FirePenetration1",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.2,
+        "penetrationPct": 30
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3691,
+            "endLine": 3691
+          },
+          {
+            "file": "Data/Skills/sup_str.lua",
+            "line": 3694,
+            "endLine": 3708
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.ColdPenetration",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.ColdPenetration",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.2,
+        "penetrationPct": 30
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_int.lua",
+            "line": 2013,
+            "endLine": 2013
+          },
+          {
+            "file": "Data/Skills/sup_int.lua",
+            "line": 2016,
+            "endLine": 2030
+          }
+        ]
+      }
+    },
+    {
+      "id": "bow-sup.LightningPenetration",
+      "input": {
+        "bindingId": "attack:Bow",
+        "gemId": "sup.LightningPenetration",
+        "level": 1
+      },
+      "expected": {
+        "costMult": 1.2,
+        "penetrationPct": 30
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2856,
+            "endLine": 2856
+          },
+          {
+            "file": "Data/Skills/sup_dex.lua",
+            "line": 2859,
+            "endLine": 2873
+          }
+        ]
+      }
+    }
+  ],
+  "poison": [
+    {
+      "id": "poisonburst-base-dps",
+      "input": {
+        "physicalDamage": 80,
+        "chaosDamage": 20,
+        "elementalDamage": 40
+      },
+      "expected": {
+        "sourceTypes": [
+          "Physical",
+          "Chaos"
+        ],
+        "damagePerSecondRatio": 0.2,
+        "baseDps": 20.0,
+        "chancePct": 100
+      },
+      "tolerance": 1e-09,
+      "provenance": {
+        "grade": "pob",
+        "references": [
+          {
+            "file": "Data/Misc.lua",
+            "line": 88,
+            "endLine": 88
+          },
+          {
+            "file": "Modules/Data.lua",
+            "line": 267,
+            "endLine": 267
+          },
+          {
+            "file": "Modules/Data.lua",
+            "line": 448,
+            "endLine": 453
+          },
+          {
+            "file": "Data/SkillStatMap.lua",
+            "line": 1319,
+            "endLine": 1322
+          },
+          {
+            "file": "Data/SkillStatMap.lua",
+            "line": 149,
+            "endLine": 151
+          },
+          {
+            "file": "Modules/CalcOffence.lua",
+            "line": 5079,
+            "endLine": 5083
+          },
+          {
+            "file": "Modules/CalcOffence.lua",
+            "line": 5167,
+            "endLine": 5169
+          },
+          {
+            "file": "Modules/CalcOffence.lua",
+            "line": 5189,
+            "endLine": 5192
+          },
+          {
+            "file": "Data/Skills/act_dex.lua",
+            "line": 5850,
+            "endLine": 5928
+          }
+        ]
+      }
+    }
+  ]
+}

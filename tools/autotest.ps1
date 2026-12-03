@@ -20,9 +20,10 @@ param(
     # gen1gate이면 세대 1 게이트(C5)·세대 0 양성 대조를 돈다(-Save 필수, 세대 1 패키지는 -OutSave 필수·세대 0 패키지는 -OutSave 금지).
     # spells이면 세대 1 주문 6종 시전·주문 보조 14종·미가공 보조 젬 새기기(P4b-2, SP·SPS·SPR)와 저장 재로드를 돈다(-Save 필수, 세대 1 패키지).
     # melee이면 원본 무기 공격(MCO)의 시작·적중 신호 탐침(P4b-4 R0)을 돈다(-Save 필수, 세대 1 패키지, 저장 안 함).
+    # bow이면 발사·적중 탐침(BW0~BW7), 활 보조·젬·전령(BW8~BW20), 비용·방관자(BW21~BW23), 마법부여 석궁(BW24)을 돈다.
     # items이면 세대 1 처치 드롭·바닥 드롭 회수·토큰 감정·장비 수치와 요구치·근접 피해 관찰·장비 방어도 철의 수호·ITEM v3 저장 재로드(P5-2, IT0~IT7)를 돈다(-Save 필수, 세대 1 패키지, 출력은 -OutSave 또는 <TempSave>_final).
     # 기존 위치 인자 호출(다섯 번째가 TimeoutSec)이 깨지지 않게 맨 뒤에 둔다.
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee")]
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -47,7 +48,7 @@ function Normalize-SaveStem([string]$Name, [string]$ParamName) {
 function Assert-AutoTestSaveSlots([string]$Baseline, [string]$Temporary, [string]$Mode, [string]$Out = "") {
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     $checkpointPattern = '^' + [regex]::Escape($Temporary) + '_h_restore(?:_[0-9]+_[0-9]+)?$'
-    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee"
+    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee", "bow"
     $effectiveOut = if (-not [string]::IsNullOrWhiteSpace($Out)) { $Out } elseif ($usesFinalSlot) { $Temporary + '_final' } else { "" }
     if ($Temporary.Equals($Baseline, $comparison) -or
         (-not [string]::IsNullOrWhiteSpace($effectiveOut) -and $effectiveOut.Equals($Baseline, $comparison)) -or
@@ -84,7 +85,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

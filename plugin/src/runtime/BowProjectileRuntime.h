@@ -1,0 +1,18 @@
+#pragma once
+
+#include "core/BowShotState.h"
+
+namespace SkyrimPoE::Runtime::BowProjectileRuntime
+{
+    // B 복귀 시점. 이 발사에 속한 자료만 복사한다.
+    [[nodiscard]] Core::BowArrowFlight CaptureFirst(std::uint64_t shotId, const Core::BowShotSnapshot& shot,
+        const RE::Projectile::LaunchData& data, RE::Projectile& projectile);
+    // 주 갱신 전용. 파생 화살은 원래 발사의 예산과 소유권을 이어받는다.
+    void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary);
+    void Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,
+        const RE::NiPoint3& impactDirection);
+    void RetryPastActor(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,
+        const RE::NiPoint3& impactDirection);
+    void RestoreShooters();   // 주 갱신: 엔진 첫 비행 갱신을 지난 화살만 복원한다.
+    void Reset();
+}

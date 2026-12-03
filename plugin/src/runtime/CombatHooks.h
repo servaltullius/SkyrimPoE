@@ -68,6 +68,7 @@ namespace SkyrimPoE::Runtime
 
         // 치명 피해를 주는 자동 시험의 사전 조건. 부분 설치 상태에서는 false.
         [[nodiscard]] static bool AreAllHooksInstalled() noexcept;
+        [[nodiscard]] static bool ArePhysicalHitHooksInstalled() noexcept;
 
         // 세대 1 시험 세션 전용. 치명타 고정은 -1(끄기), 0(비치명타), 1(치명타)다.
         static void SetTestArmourInjection(double armour) noexcept;

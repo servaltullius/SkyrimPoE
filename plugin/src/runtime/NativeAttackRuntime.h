@@ -1,6 +1,7 @@
 #pragma once
 
-#include "core/SaveRecordState.h"
+#include "core/InputAssignment.h"
+#include "core/AilmentSystem.h"
 #include "core/Types.h"
 
 #include <cstddef>
@@ -19,6 +20,7 @@ namespace SkyrimPoE::Core
 {
     class DataPack;
     class StatEngine;
+    struct StatSnapshot;
     struct Config;
 }
 
@@ -50,7 +52,16 @@ namespace SkyrimPoE::Runtime
         // 플레이어 무기 적중(근접·활·사이클론, 주 스레드). engineDamage는 보조 배율을 곱한 엔진 피해(전령 효과 피해의 기반),
         // lifeBefore는 이 적중 전 대상 생명, healthDamage는 우리 처리 뒤 생명 피해. 천둥 대기가 있으면 그 대상에 번개를 낸다.
         // elementWeapon은 마법부여 원소 판정(결정 400)에 쓸 무기다. 사이클론은 자기 피해 유형으로 이미 판정하므로 0을 준다.
-        void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage, std::uint32_t elementWeapon);
+        void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
+            std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
+            std::uint32_t arrowHandle, std::uint64_t bowEpoch);
+        void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
+            std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
+        void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,
+            std::uint32_t enchantment, std::uint64_t epoch);
+        // 같은 표적에 방금 맞은 활 화살이 없으면 false. 호출자가 기존 근접·석궁 경로에서 짝짓는다.
+        bool MatchBowEnchantment(std::uint32_t target, std::uint32_t weapon, std::uint32_t enchantment,
+            Core::DamageType element, std::uint64_t epoch, const std::function<void(double, double)>& apply);
         // 결정 400: 마법부여 효과가 일어난 순간, 그 효과를 낸 무기(weaponId, 모르면 0)의 방금 적중이 준 생명 피해를 돌려준다.
         // 적중마다 원소별로 한 번만 돌려준다(효과가 여러 개이거나 지속 시간이 있어도 한 번). 세대 0이면 없음.
         [[nodiscard]] std::optional<double> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
@@ -70,8 +81,10 @@ namespace SkyrimPoE::Runtime
             bool cycloneFirst = false;      // 강공격 칸인데 사이클론 칸이 강공격 누르기를 맡아 대신 나감
             int resolvedSlot = -1;          // 그 입력을 맡은 칸(없으면 -1)
             int candidates = 0;             // 그 입력을 맡을 수 있는 칸 수(2 이상이면 고를 수 있음)
+            Core::InputReadiness readiness = Core::InputReadiness::Ready;
         };
-        [[nodiscard]] std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex);
+        [[nodiscard]] std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex,
+            const Core::StatSnapshot* stats = nullptr);
 
         // 스킬 탭 표시용: 세이브를 불러온 뒤 발동한 횟수(저장하지 않음).
         struct TriggerCounts

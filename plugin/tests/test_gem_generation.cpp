@@ -170,8 +170,9 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
         POE_CHECK(IsRecoveryForm(1, physical));
         POE_CHECK(RecoveryForm(1, InventoryId(1, physical)) == physical.localFormId);
     }
-    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종. P4b-4: 전령 3종·근접 보조 5종·사이클론. 생산 표와 따로 적은 ready 36종.
+    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종. P4b-4: 전령 3종·근접 보조 5종·사이클론. P4b-5: 활 3종. 생산 표와 따로 적은 ready 39종.
     const std::set<std::string> kReadyGen1{
+            "gem.LightningArrow", "gem.IceShot", "gem.PoisonBurstArrow",
             "gem.Spark", "gem.Archmage", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.BallLightning", "gem.Arc",
             "gem.IceNova", "sup.Fork", "sup.Chain1", "sup.Pierce1", "sup.Multishot1", "sup.SpellEcho", "sup.Unleash",
             "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
@@ -180,7 +181,7 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
             "gem.HeraldOfIce", "gem.HeraldOfAsh", "gem.HeraldOfThunder", "gem.Cyclone", "sup.Brutality1", "sup.HeavySwing",
             "sup.DeadlyHerald", "sup.Aftershock1", "sup.FistOfWar1"
     };
-    POE_CHECK(kReadyGen1.size() == 36);
+    POE_CHECK(kReadyGen1.size() == 39);
     for (const auto& entry : kContentKeys) {
         POE_CHECK(ActiveForm(0, entry.contentId) == 0 && RecoveryForm(0, entry.contentId) == 0);
         const bool ready = kReadyGen1.contains(std::string(entry.contentId));
@@ -199,7 +200,7 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
                 if (drop.kind == DropKind::SkillGem) observed.insert(drop.gemId);
             }
         }
-        // 세대 1 후보는 ready 젬(위 36종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
+        // 세대 1 후보는 ready 젬(위 39종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
         POE_CHECK(observed == (generation == 0 ? legacyDrops : kReadyGen1));
     }
 }
@@ -447,8 +448,8 @@ POE_TEST("Gem use distinguishes legacy, not-ready and available while recognizin
         POE_CHECK(use.recognized && use.reason == GemUseReason::Available && UseReasonText(use.reason).empty());
     }
     const auto legacy = ClassifyUse(1, "ShockNova");
-    // 미준비 견본: P4b-2부터 Ice Shot(계획 4.11, 활 묶음 P4b-5까지 미준비)
-    const auto pending = ClassifyUse(1, "gem.IceShot");
+    // 미준비 견본: P4b-5부터 뼈 박살(계획 4.11)
+    const auto pending = ClassifyUse(1, "gem.Boneshatter");
     const auto spark = ClassifyUse(1, "gem.Spark");
     POE_CHECK(legacy.recognized && legacy.reason == GemUseReason::Legacy && !legacy.equip && !legacy.socket && !legacy.execute);
     POE_CHECK(pending.recognized && pending.reason == GemUseReason::NotReady && !pending.equip && !pending.socket && !pending.execute);
@@ -464,8 +465,8 @@ POE_TEST("Generation-one equip and socket reject before touching the inventory o
     std::uint64_t nextId = 1;
     Inventory inventory;
     POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "gem.Spark", 0, pack1, inventory, 1).ok);
-    // 미준비 견본: Ice Shot·Boneshatter. P4b-4부터 묶음의 보조 젬은 모두 ready라 보조는 구판 젬으로만 본다.
-    for (const auto id : { "ShockNova", "gem.IceShot", "SupportChain", "gem.Boneshatter" }) {
+    // 미준비 견본: Earthquake·Boneshatter. P4b-4부터 묶음의 보조 젬은 모두 ready라 보조는 구판 젬으로만 본다.
+    for (const auto id : { "ShockNova", "gem.Earthquake", "SupportChain", "gem.Boneshatter" }) {
         const auto expected = UseReasonText(ClassifyUse(1, id).reason);
         const auto equip = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, id, 0, pack1, inventory, 1);
         const auto socket = GemTransaction::SocketSubGem(slots, nextId, 0, -1, {}, id, 0, pack1, inventory, 1);
@@ -498,7 +499,7 @@ POE_TEST("Generation-one execution rejects before cost and cooldown, including s
     const auto snap = stats.GetSnapshot();
     POE_CHECK(snap->slotStats[0].kind == GemKind::Spell);
     POE_CHECK(snap->slotStats[0].projectileCount == 4);
-    for (const auto id : { "Spark", "gem.IceShot" }) {
+    for (const auto id : { "Spark", "gem.Boneshatter" }) {
         slot.gem.gemId = id;
         auto stale = *snap;
         stale.slotStats[0].cooldownSec = 5;
@@ -937,7 +938,7 @@ POE_TEST("P4b-1 Archmage applies mana cost and extra lightning gain to non-chann
     }
 
     // 3. 런타임 기본 관문(enforceGemReadiness=true): P4b-1에서 ready로 켠 Archmage는 예약·효과를 내고,
-    //    Archmage 자리에 ready가 아닌 젬(Ice Shot)이 있으면 예약도 효과도 없다(P4b-4부터 예약 젬은 모두 ready).
+    //    Archmage 자리에 ready가 아닌 젬(뼈 박살)이 있으면 예약도 효과도 없다(P4b-4부터 예약 젬은 모두 ready).
     {
         auto input = makeInputWithMaxMana(250.0, 100);
         input.enforceGemReadiness = true;
@@ -956,7 +957,7 @@ POE_TEST("P4b-1 Archmage applies mana cost and extra lightning gain to non-chann
         POE_CHECK(snap->slotStats[0].poeManaCost > 5.0);
 
         auto notReady = input;
-        notReady.slots[1].gem.gemId = "gem.IceShot";
+        notReady.slots[1].gem.gemId = "gem.Boneshatter";
         StatEngine gated;
         gated.SetLayer1(notReady);
         POE_CHECK(gated.RebuildIfDirty(pack1, config));

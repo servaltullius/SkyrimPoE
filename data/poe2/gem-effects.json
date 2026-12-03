@@ -2367,6 +2367,517 @@
         "unit:plugin/tests/test_p4b4_melee_core.cpp::P4b4 ready: Cyclone takes area damage increases and reserves nothing",
         "autotest:ML8_Cyclone"
       ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "lightning_arrow_maximum_number_of_extra_targets",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "skill_can_fire_arrows",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "base_projectiles_cannot_chain",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "lightning_arrow_maximum_number_of_extra_targets",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "notApplicable",
+      "reason": "번개 줄기는 적중 지점에서 즉시 이어져 별도의 엔진 화살을 발사하지 않음"
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "skill_can_fire_arrows",
+      "status": "notApplicable",
+      "reason": "번개 줄기는 적중 지점에서 즉시 이어져 별도의 엔진 화살을 발사하지 않음"
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.LightningArrow",
+      "grantedEffectId": "LightningArrowPlayer",
+      "statSet": 2,
+      "key": "number_of_chains",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW13_LightningArrow"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "skill_can_fire_arrows",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "active_skill_chill_effect_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_cold",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 1,
+      "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "base_number_of_projectiles",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_cold",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "projectile_spread_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "autotest:BW14_IceShot"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "active_skill_projectile_speed_+%_variation_final",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers"
+      ]
+    },
+    {
+      "contentId": "gem.IceShot",
+      "grantedEffectId": "IceShotPlayer",
+      "statSet": 2,
+      "key": "total_projectile_spread_angle_override",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers"
+      ],
+      "gap": "PoB 값 300을 전체 펼침각의 도 단위로 해석했다. 원문의 각도 단위와 게임 화면 대조가 남음."
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 1,
+      "key": "skill_can_fire_arrows",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 1,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_binding.cpp::P4b5 bow release routes native and S7 roots with equipment and requirements",
+        "autotest:BW5_ActorImpact",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "notApplicable",
+      "reason": "독 폭발은 적중 지점의 범위에 중독만 부여해 별도의 엔진 화살을 발사하지 않음"
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "skill_can_fire_arrows",
+      "status": "notApplicable",
+      "reason": "독 폭발은 적중 지점의 범위에 중독만 부여해 별도의 엔진 화살을 발사하지 않음"
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 poison burst applies only poison and uses the source damage and skill duration",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "poison_duration_is_skill_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 poison burst applies only poison and uses the source damage and skill duration",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 poison burst applies only poison and uses the source damage and skill duration",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "area",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 bow impact uses level-specific primary and secondary damage sources",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 poison burst applies only poison and uses the source damage and skill duration",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
+    },
+    {
+      "contentId": "gem.PoisonBurstArrow",
+      "grantedEffectId": "PoisonBurstArrowPlayer",
+      "statSet": 2,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": [
+        "unit:plugin/tests/test_p4b5_bow_effects.cpp::P4b5 poison burst applies only poison and uses the source damage and skill duration",
+        "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
+        "autotest:BW15_PoisonBurst"
+      ]
     }
   ]
 }

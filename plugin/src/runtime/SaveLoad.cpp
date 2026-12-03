@@ -2,6 +2,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/AutoTest.h"
+#include "runtime/BowShotRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
@@ -425,6 +426,7 @@ namespace SkyrimPoE::Runtime
             NativeAttackRuntime::Reset();
             // The just-transferred WDRP/SPDM and map cleanup requests belong to the new state.
             if (afterCleanup) {
+                BowShotRuntime::Reset();
                 return;
             }
             WorldDropTracker::Clear();

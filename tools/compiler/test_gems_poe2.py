@@ -28,6 +28,10 @@ READY_GEM_BLOCKERS = {
     # P4b-2: 남아 있던 다섯 효과를 statSet 플래그 시험(주문·투사체 피해 증가가 피해원에 붙음)과
     # 지속 시험(데이터 지속 2초 → 수명, 지속 증가 +50% → 3초)에 연결해 0이 됨.
     "gem.Spark": [],
+    # P4b-5: 활 젬 3종은 모든 필수 효과에 시험을 연결했다.
+    "gem.LightningArrow": [],
+    "gem.IceShot": [],
+    "gem.PoisonBurstArrow": [],
     # P4b-1(결정 281): 필수 효과 3개가 모두 시험에 연결된 뒤 ready로 켬. 새 ready 젬은 차단 항목 0으로만 켠다.
     "gem.Archmage": [],
     # P4b-2: 주문 6종과 주문 보조 14종. 효과 선택 목록의 필수 효과를 모두 시험에 연결한 뒤 켬(결정 288·289 반영).
@@ -294,7 +298,7 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == [
         row["contentId"] for row in bundle if row["ready"]
     ]
-    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 36
+    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 39
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
@@ -340,11 +344,12 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     assert sum(report["effectCounts"].values()) == 673
     # P4b-3(P3-1): 긴요한 시기 duration을 해당 없음으로(195 → 196).
     # P4b-4(R9): 전령의 상태 이상·명중·근접 구분 플래그 6개를 해당 없음으로(196 → 202), 빌린 사이클론 두 키를 P7로(140 → 142).
-    assert report["effectCounts"]["notApplicable"] == 202
+    # P4b-5: 즉발 번개 줄기·무적중 독 폭발의 엔진 화살 플래그 4개는 해당 없음.
+    assert report["effectCounts"]["notApplicable"] == 206
     # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
     # P4b-3(P3-1): 철의 수호 기절 배율을 넘김(later.stun)으로(139 → 140). 긴요한 시기 duration과 함께 339 → 337.
     assert report["effectCounts"]["deferred"] == 142
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 329
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 325
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):

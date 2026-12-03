@@ -1,0 +1,303 @@
+#include "core/BowShotState.h"
+#include "core/Gen1SpellDelivery.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+namespace SkyrimPoE::Core
+{
+    bool SuppressBowActorHit(BowFlightKind kind, bool targetIsPlayer, bool hostileEnemy, bool alreadyHit) noexcept
+    {
+        return alreadyHit || (kind != BowFlightKind::Primary && (targetIsPlayer || !hostileEnemy));
+    }
+
+    std::array<float, 3> BowImpactDirection(const std::array<float, 3>& velocity,
+        const std::array<float, 3>& hitDirection, const std::array<float, 3>& launchDirection) noexcept
+    {
+        for (const auto& vector : { velocity, hitDirection, launchDirection }) {
+            const float length = std::hypot(vector[0], vector[1], vector[2]);
+            if (std::isfinite(length) && length > 0.0f) {
+                return { vector[0] / length, vector[1] / length, vector[2] / length };
+            }
+        }
+        return {};
+    }
+
+    float BowExitDistance(const std::array<float, 3>& localImpact, const std::array<float, 3>& localDirection,
+        const std::array<float, 3>& min, const std::array<float, 3>& max, float contactMargin) noexcept
+    {
+        float entry = 0.0f;
+        float exit = std::numeric_limits<float>::infinity();
+        for (std::size_t i = 0; i < localImpact.size(); ++i) {
+            const float direction = localDirection[i];
+            if (direction == 0.0f) {
+                if (localImpact[i] < min[i] || localImpact[i] > max[i]) return 0.0f;
+                continue;
+            }
+            const float first = (min[i] - localImpact[i]) / direction;
+            const float second = (max[i] - localImpact[i]) / direction;
+            entry = std::max(entry, std::min(first, second));
+            exit = std::min(exit, std::max(first, second));
+        }
+        // 적중 뒤 주 갱신까지 액터가 멀어졌으면 그 새 위치까지 건너뛰지 않는다.
+        return std::isfinite(exit) && entry <= contactMargin && entry <= exit ? exit : 0.0f;
+    }
+
+    BowCriticalHit ResolveBowCriticalHit(const BowShotSnapshot& shot, double rollPct) noexcept
+    {
+        if (!shot.gemStats || !shot.stats || shot.stats->resoluteTechnique) return {};
+        const double chance = std::clamp(shot.stats->bowBaseCritChancePct * shot.supports.critChanceMult, 0.0, 100.0);
+        if (!(rollPct >= 0.0 && rollPct < chance)) return {};
+        const double bonus = std::max(0.0, shot.stats->bowCritBonusPct * shot.supports.critBonusMult);
+        return { true, 1.0 + bonus / 100.0 };
+    }
+
+    BowCriticalHit BowImpactCritical(const BowShotSnapshot& shot, bool engineCritical) noexcept
+    {
+        // 엔진 치명 피해는 HitData에 들어 있다. 젬 치명 배율을 또 곱하지 않는다.
+        if (engineCritical || !shot.gemStats) return { engineCritical, 1.0 };
+        return shot.criticalHit;
+    }
+
+    double BowHitScale(const BowArrowHit& hit, double critMult) noexcept
+    {
+        const auto& aug = hit.shot->supports;
+        return critMult * hit.shot->attackDamageMult * aug.physicalDamageMult * aug.hitDamageMult * aug.attackSpeedMult *
+            ProjectileHitDamageMultiplier(aug.forkedDamageMult, aug.piercedEnemyDamageMult,
+                hit.flight.forked, hit.flight.piercedBefore);
+    }
+
+    std::optional<BowArrowFlight> NextBowFlight(const BowArrowFlight& parent, std::uint32_t targetId, double pierceRollPct)
+    {
+        if (!targetId || std::ranges::find(parent.alreadyHit, targetId) != parent.alreadyHit.end()) return std::nullopt;
+        auto child = parent;
+        child.retriedBody = false;
+        if (child.remainingPierce > 0) {
+            --child.remainingPierce;
+            child.kind = BowFlightKind::Pierce;
+            child.piercedBefore = true;
+        } else {
+            const bool pierce = child.pierceChancePct > 0.0 && pierceRollPct < child.pierceChancePct;
+            child.pierceChancePct = 0.0;
+            if (pierce) {
+                child.kind = BowFlightKind::Pierce;
+                child.piercedBefore = true;
+            } else if (child.canFork) {
+                child.kind = BowFlightKind::Fork;
+                child.canFork = false;
+                child.forked = true;
+                child.piercedBefore = false;
+            } else if (child.remainingChain > 0) {
+                child.kind = BowFlightKind::Chain;
+                --child.remainingChain;
+            } else {
+                return std::nullopt;
+            }
+        }
+        child.alreadyHit.push_back(targetId);
+        return child;
+    }
+
+    std::optional<BowArrowFlight> RetryBowFlightPastActor(const BowArrowFlight& flight, std::uint32_t targetId)
+    {
+        if (!IsBowRelaunch(flight.kind) || flight.retriedBody ||
+            std::ranges::find(flight.alreadyHit, targetId) == flight.alreadyHit.end()) return std::nullopt;
+        auto retry = flight;
+        retry.retriedBody = true;
+        return retry;
+    }
+
+    void BowShotState::PublishResources(double magicka, double health) noexcept
+    {
+        pools_.magicka = std::isfinite(magicka) ? std::max(0.0, magicka) : 0.0;
+        pools_.health = std::isfinite(health) ? std::max(0.0, health) : 0.0;
+    }
+
+    SkillResourceCost BowShotState::AvailableResources() const noexcept
+    {
+        auto available = pools_;
+        for (const auto& [id, shot] : shots_) {
+            if (shot.payment != Payment::Paid) {
+                available.magicka -= shot.snapshot->cost.magicka;
+                available.health -= shot.snapshot->cost.health;
+            }
+        }
+        return { std::max(0.0, available.magicka), std::max(0.0, available.health) };
+    }
+
+    std::uint64_t BowShotState::Begin(BowShotSnapshot snapshot, double now)
+    {
+        if (!std::isfinite(now) || !snapshot.input.slotIndex ||
+            *snapshot.input.slotIndex >= kSkillSlotCount || snapshot.input.disabledReason != InputDisabledReason::None ||
+            snapshot.input.gemId.empty() || snapshot.weaponId == 0 || snapshot.level == 0 ||
+            !std::isfinite(snapshot.cost.magicka) || snapshot.cost.magicka < 0.0 ||
+            !std::isfinite(snapshot.cost.health) || snapshot.cost.health < 0.0) {
+            return 0;
+        }
+        Expire(now);
+        const auto available = AvailableResources();
+        if (!snapshot.cost.CanPayMagicka(available.magicka) || !snapshot.cost.CanPayHealth(available.health)) return 0;
+
+        ++nextShot_;
+        if (!nextShot_) ++nextShot_;
+        shots_.emplace(nextShot_, Shot{ std::make_shared<const BowShotSnapshot>(std::move(snapshot)), now + kLifetimeSec });
+        return nextShot_;
+    }
+
+    std::shared_ptr<const BowShotSnapshot> BowShotState::FindShot(std::uint64_t shotId, double now) const noexcept
+    {
+        const auto it = shots_.find(shotId);
+        if (it == shots_.end() || !(now < it->second.expiresAt)) return {};
+        return it->second.snapshot;
+    }
+
+    bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now)
+    {
+        if (!handle || !shotId) return false;
+        const auto shot = shots_.find(shotId);
+        if (shot == shots_.end() || !(now < shot->second.expiresAt)) return false;
+        const auto previous = arrows_.find(handle);
+        if (previous != arrows_.end() && previous->second.shotId == shotId) return false;
+
+        arrows_.insert_or_assign(handle, Arrow{ shotId, std::move(flight) });
+        if (shot->second.payment == Payment::Reserved) shot->second.payment = Payment::Due;
+        return true;
+    }
+
+    void BowShotState::ForgetUnbound(std::uint32_t handle, std::uint64_t epoch) noexcept
+    {
+        if (epoch == epoch_) arrows_.erase(handle);
+    }
+
+    void BowShotState::FinishLaunch(std::uint64_t shotId) noexcept
+    {
+        const auto it = shots_.find(shotId);
+        if (it != shots_.end() && it->second.payment == Payment::Reserved) shots_.erase(it);
+    }
+
+    bool BowShotState::TracksArrow(std::uint32_t handle, double now) const noexcept
+    {
+        const auto arrow = arrows_.find(handle);
+        return arrow != arrows_.end() && FindShot(arrow->second.shotId, now) != nullptr;
+    }
+
+    bool BowShotState::OwnsChild(std::uint64_t shotId, std::uint32_t handle, double now) const noexcept
+    {
+        const auto it = arrows_.find(handle);
+        return it != arrows_.end() && it->second.shotId == shotId && IsBowRelaunch(it->second.flight.kind) &&
+            FindShot(shotId, now) != nullptr;
+    }
+
+    SkillResourceCost BowShotState::TakeCommittedCost() noexcept
+    {
+        auto remaining = pools_;
+        SkillResourceCost debit;
+        const auto allocate = [&](Shot& shot) {
+            SkillResourceCost cost{
+                std::min(shot.snapshot->cost.magicka, remaining.magicka),
+                std::min(shot.snapshot->cost.health, std::max(0.0, remaining.health - 1.0))
+            };
+            remaining.magicka -= cost.magicka;
+            remaining.health -= cost.health;
+            if (shot.payment == Payment::Due) {
+                shot.payment = Payment::Paid;
+                debit.magicka += cost.magicka;
+                debit.health += cost.health;
+            }
+        };
+        // 이미 낸 강화 피해의 비용을 먼저 받는다. A에서 예약만 한 채 실패하는 발사가 지급을 밀어내지 않는다.
+        for (auto& [id, shot] : shots_) {
+            if (shot.applied && shot.payment == Payment::Due) allocate(shot);
+        }
+        bool cancelled = false;
+        for (auto it = shots_.begin(); it != shots_.end();) {
+            auto& shot = it->second;
+            if (shot.payment != Payment::Paid) {
+                const auto& cost = shot.snapshot->cost;
+                if (!cost.CanPayMagicka(remaining.magicka) || !cost.CanPayHealth(remaining.health)) {
+                    it = shots_.erase(it);
+                    cancelled = true;
+                    continue;
+                }
+                allocate(shot);
+            }
+            ++it;
+        }
+        if (cancelled) {
+            std::erase_if(arrows_, [&](const auto& entry) { return !shots_.contains(entry.second.shotId); });
+        }
+        pools_.magicka = std::max(0.0, pools_.magicka - debit.magicka);
+        pools_.health = std::max(0.0, pools_.health - debit.health);
+        return debit;
+    }
+
+    std::optional<BowArrowHit> BowShotState::TakeImpact(std::uint32_t handle, double now, ImpactSource source,
+        std::uint32_t targetId, bool targetIsPlayer, bool isHostile)
+    {
+        const auto it = arrows_.find(handle);
+        if (it == arrows_.end()) return std::nullopt;
+        auto& arrow = it->second;
+        const auto shot = shots_.find(arrow.shotId);
+        if (shot == shots_.end() || !(now < shot->second.expiresAt)) return std::nullopt;
+        const auto& snapshot = shot->second.snapshot;
+        const bool actor = source != ImpactSource::Terrain;
+        const bool repeated = actor && std::ranges::find(arrow.flight.alreadyHit, targetId) != arrow.flight.alreadyHit.end();
+        const bool suppressed = arrow.stoppedOnActor ||
+            (actor && SuppressBowActorHit(arrow.flight.kind, targetIsPlayer, isHostile, repeated));
+        if (source == ImpactSource::Contact || suppressed) {
+            if (!actor) return std::nullopt;
+            BowArrowHit contact{ arrow.shotId, snapshot, arrow.flight, false, false, suppressed };
+            if (source == ImpactSource::Contact && suppressed && !arrow.stoppedOnActor) {
+                contact.retryPastActor = repeated && IsBowRelaunch(arrow.flight.kind) &&
+                    !arrow.flight.retriedBody && !arrow.hitTaken && !arrow.effectsTaken;
+                // 원래 AddImpact에서 비적대 표적이 적대화돼도 그 충돌에서 소진된 화살은 피해를 주지 않는다.
+                arrow.stoppedOnActor = true;
+            }
+            return contact;
+        }
+        if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
+        if (!actor && (!snapshot->gemStats || snapshot->gemStats->effect != BowGemEffect::LightningBeams)) return std::nullopt;
+        BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit.critical };
+        if (actor) arrow.hitTaken = true;
+        arrow.effectsTaken = true;
+        shot->second.applied = true;
+        return result;
+    }
+
+    std::optional<BowArrowHit> BowShotState::TakeActorHit(std::uint32_t handle, double now,
+        std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool predicted)
+    {
+        return TakeImpact(handle, now, predicted ? ImpactSource::Prediction : ImpactSource::HitData,
+            targetId, targetIsPlayer, isHostile);
+    }
+
+    std::optional<BowArrowHit> BowShotState::InspectContact(std::uint32_t handle, double now,
+        std::uint32_t targetId, bool targetIsPlayer, bool isHostile)
+    {
+        return TakeImpact(handle, now, ImpactSource::Contact, targetId, targetIsPlayer, isHostile);
+    }
+
+    std::optional<BowArrowHit> BowShotState::TakeTerrainImpact(std::uint32_t handle, double now)
+    {
+        return TakeImpact(handle, now, ImpactSource::Terrain, 0, false, false);
+    }
+
+    void BowShotState::Expire(double now)
+    {
+        // 날아간 화살의 적중 기한이 지나도 그 발사의 비용은 다음 주 틱에서 정산한다.
+        std::erase_if(shots_, [&](const auto& entry) {
+            return now >= entry.second.expiresAt && entry.second.payment != Payment::Due;
+        });
+        std::erase_if(arrows_, [&](const auto& entry) { return !FindShot(entry.second.shotId, now); });
+    }
+
+    void BowShotState::Reset() noexcept
+    {
+        shots_.clear();
+        arrows_.clear();
+        ++epoch_;
+        pools_ = {};
+    }
+}

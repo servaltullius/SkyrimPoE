@@ -21,6 +21,11 @@ namespace SkyrimPoE::Core
                     return set.GetEffectiveStat(level, key);
                 }
             }
+            if (const auto* row = gem.GetLevel(level)) {
+                if (key == "@attack") return row->baseMultiplier * 100.0;
+                if (key == "@bowAttack") return row->baseMultiplier * (100.0 + row->attackSpeedMultiplier);
+                if (key == "@mana") return row->manaCost;
+            }
             return std::nullopt;
         }
 

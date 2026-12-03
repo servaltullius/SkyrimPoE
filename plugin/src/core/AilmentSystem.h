@@ -94,11 +94,27 @@ namespace SkyrimPoE::Core
         double shockEffectIncPct = 0.0;     // shock_effect_+%
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
         bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
+        bool cannotPoison = false;         // 카오스 피해 금지는 물리 피해 기반의 중독도 금지한다.
 
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
-                shockEffectIncPct == 0.0 && !neverFreezeOrChill && !skipHeavyStun;
+                shockEffectIncPct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !cannotPoison;
+        }
+    };
+
+    struct WeaponAilmentElements
+    {
+        bool cold{}, lightning{};
+
+        static WeaponAilmentElements FromHit(const DamagePacket& hit) noexcept
+        {
+            return { hit.byType[static_cast<std::size_t>(DamageType::Cold)].Average() > 0.0,
+                     hit.byType[static_cast<std::size_t>(DamageType::Lightning)].Average() > 0.0 };
+        }
+        bool Includes(DamageType type) const noexcept
+        {
+            return (type == DamageType::Cold && cold) || (type == DamageType::Lightning && lightning);
         }
     };
 
@@ -195,6 +211,9 @@ namespace SkyrimPoE::Core
             double elapsedSinceTick = 0.0);
         AilmentApplyResult ApplyHitAilmentsAt(std::uint32_t targetActorId, const HitAilmentInput& in,
             double now, bool isMoving);
+        // 독 폭발은 적중 피해·기절·적중 시 발동 없이 같은 중독 인스턴스만 더한다.
+        bool ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
+            const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving);
 
         // Berek's Respite 등 처치 시 점화·감전 전파
         void ProliferateIgniteAndShock(

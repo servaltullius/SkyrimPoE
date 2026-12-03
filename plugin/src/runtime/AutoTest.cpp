@@ -2,6 +2,10 @@
 #include "runtime/AutoTest.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/BowShotRuntime.h"
+#include "runtime/BowGemRuntime.h"
+#include "runtime/ProjectileGeometry.h"
+#include "core/HeraldCore.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
@@ -63,6 +67,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <numeric>
 #include <numbers>
@@ -74,6 +79,9 @@
 #include <unordered_set>
 #include <thread>
 #include <utility>
+
+// Win32 GDI 매크로가 Papyrus Variable::GetObject를 치환하지 않게 한다.
+#undef GetObject
 
 // 걷기 탐침이 게임 창이 앞에 있는지 보려고 쓴다. CommonLib의 REX 선언 방식을 따른다(Windows 헤더를 넣지 않음).
 REX_W32_IMPORT(REX::W32::HWND, GetForegroundWindow);
@@ -122,8 +130,8 @@ namespace SkyrimPoE::Runtime
         constexpr RE::FormID kIronHelmetId = 0x00012E4D;     // IronHelmet (E4 장비 스탯 반영용)
         constexpr RE::FormID kEncSkeeverId = 0x00023AB7;     // EncSkeever (Skyrim.esm 순정, Aggressive, Lv1)
         constexpr RE::FormID kNeutralNpcId = 0x0010D13E;     // AADeleteWhenDoneTestJeremyRegular (순정, 무팩션·Unaggressive·NoCrime)
-        // 계획 4.11: gems GM3c·GM4와 save U2의 미준비 견본. P4b-1은 Frost Bolt, P4b-2부터 Ice Shot(활 묶음 P4b-5까지 미준비).
-        constexpr std::string_view kAutoTestNotReadyGen1Gem = "gem.IceShot";
+        // 계획 4.11: gems GM3c·GM4와 save U2의 미준비 견본. P4b-5부터 뼈 박살.
+        constexpr std::string_view kAutoTestNotReadyGen1Gem = "gem.Boneshatter";
         constexpr RE::FormID kGemsTargetNpcId = 0x00039D21;  // EncBandit06Melee1HNordM (Skyrim.esm, 결정 173 대조, Lv25, 사람 크기)
         constexpr RE::FormID kFireboltId = 0x00012FD0;       // Skyrim.esm Firebolt (프로토타입 6 대조 주문)
         // Skyrim.esm crSprigganPoisonClaw: 체력 값 변경(crSprigganClawFFContact, 독 저항) 2/초 10초, 조건 없음. 적 ES 진단용 지속 피해
@@ -254,6 +262,7 @@ namespace SkyrimPoE::Runtime
             Gen1GateOnly,
             ItemsOnly,
             MeleeOnly,
+            BowOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -389,6 +398,7 @@ namespace SkyrimPoE::Runtime
             case Phase::Gen1GateOnly: return "Gen1GateOnly";
             case Phase::ItemsOnly: return "ItemsOnly";
             case Phase::MeleeOnly: return "MeleeOnly";
+            case Phase::BowOnly: return "BowOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
             default: return "Unknown";
@@ -491,12 +501,13 @@ namespace SkyrimPoE::Runtime
         constexpr double kScenarioASaveTimeoutSec = 25.0;
         enum class SaveCheck : std::size_t {
             Content, Baseline, Write, Reload, State, Preserved, UncutGrowth, ArchmageToggle, GrowthPersisted,
-            PanelStarterTopUp
+            PanelStarterTopUp, BowBinding
         };
         // S6~S8(P4b-1, 계획 7장 gemgrowth·archmage를 save에 합침): 세대 1 미가공 젬 거래, Archmage 켜기, 재로드 뒤 유지.
         constexpr std::array kSaveCheckNames{ "S0_ContentCheckPassed", "S1_LoadBaselineNormal",
             "S2_SaveWroteGeneration", "S3_ReloadHasGeneration", "S4_StateRoundTrip", "S5_PreservedStoreEmpty",
-            "S6_UncutGemGrowth", "S7_ArchmageToggle", "S8_GemGrowthPersisted", "S9_PanelStarterTopUp" };
+            "S6_UncutGemGrowth", "S7_ArchmageToggle", "S8_GemGrowthPersisted", "S9_PanelStarterTopUp",
+            "S10_BowBindingRoundTrip" };
         std::array<bool, kSaveCheckNames.size()> g_saveChecksReported{};
 
         struct SaveOnlySnapshot
@@ -506,6 +517,7 @@ namespace SkyrimPoE::Runtime
             std::size_t trackedItems = 0;
             std::map<RE::FormID, std::int32_t> bagCounts;
             std::optional<std::uint8_t> equippedSparkSlot;
+            std::optional<std::uint8_t> boundBowSlot;
             bool preparedGen1Ui = false;
             // P4b-1: 미가공 젬 묶음 수량(콘텐츠 ID별). 저장 전후로 같아야 한다.
             std::map<std::string, std::int32_t> uncutCounts;
@@ -655,7 +667,7 @@ namespace SkyrimPoE::Runtime
         };
         constexpr std::array kGen1GemsChecks{
             "GM0_ContentReady", "GM1_LoadNormal", "GM2_SparkEquipped",
-            "GM3a_LegacyChainRejected", "GM3b_LegacyShockNovaRejected", "GM3c_NotReadyIceShotRejected",
+            "GM3a_LegacyChainRejected", "GM3b_LegacyShockNovaRejected", "GM3c_NotReadyBoneshatterRejected",
             "GM4_NotReadyUi", "GM5_EngineCostZero", "GM6_DllManaBilled",
             "GM7_FourProjectiles", "GM8_LightningHit", "GM9_FinalSaveWritten", "GM10_SparkReload"
         };
@@ -1096,9 +1108,26 @@ namespace SkyrimPoE::Runtime
             "ML7_AftershockAndFist", "ML8_Cyclone", "ML9_HeraldWeapon", "ML10_EnchantedWeapon" };
         static_assert(kMeleeChecks.size() == static_cast<std::size_t>(MeleeCheck::EnchantedWeapon) + 1);
 
-        enum class MeleeStep { Prepare, Menu, LoadInput, Scene, Probe };
-        constexpr std::array kMeleeStepNames{ "Prepare", "Menu", "LoadInput", "Scene", "Probe" };
-        static_assert(kMeleeStepNames.size() == static_cast<std::size_t>(MeleeStep::Probe) + 1);
+        enum class WeaponProbeStep { Prepare, Menu, LoadInput, Scene, Probe };
+        constexpr std::array kWeaponProbeStepNames{ "Prepare", "Menu", "LoadInput", "Scene", "Probe" };
+        static_assert(kWeaponProbeStepNames.size() == static_cast<std::size_t>(WeaponProbeStep::Probe) + 1);
+
+        struct WeaponProbeLoad
+        {
+            WeaponProbeStep step = WeaponProbeStep::Prepare;
+            Clock::time_point since{};
+            GemsRetry retry{ 3 };
+            std::uint64_t loadStartsAtStep = 0;
+        };
+        WeaponProbeLoad g_weaponProbeLoad;
+
+        constexpr std::array kBowChecks{ "BW0_LoadAndScene", "BW1_HooksInstalled", "BW2_FullDraw", "BW3_ShortPower",
+            "BW4_ContextIsolation", "BW5_ActorImpact", "BW6_TerrainImpact", "BW7_Crossbow",
+            "BW8_NativeDamageRatio", "BW9_Multishot", "BW10_Pierce", "BW11_Fork", "BW12_Chain", "BW13_LightningArrow",
+            "BW14_IceShot", "BW15_PoisonBurst", "BW16_NoMagicka", "BW17_DrawDamageRatio", "BW18_BowHerald",
+            "BW19_FrostEnchantment", "BW20_ShockEnchantment", "BW21_SupportedCost",
+            "BW22_VolleyBystander", "BW23_PierceBystander", "BW24_CrossbowEnchantment" };
+        std::vector<RE::ActorHandle> g_bowTargets;
 
         // 탐침 동작 하나. Hold는 누른 채로 duration초 동안 매 틱 누르는 중 이벤트를 보내고 끝에 뗀다.
         struct MeleeProbeAction
@@ -1115,10 +1144,6 @@ namespace SkyrimPoE::Runtime
 
         struct MeleeTestState
         {
-            MeleeStep step = MeleeStep::Prepare;
-            Clock::time_point since{};
-            GemsRetry retry{ 3 };
-            std::uint64_t loadStartsAtStep = 0;
             std::array<bool, kMeleeChecks.size()> checked{};
             std::vector<RE::ActorHandle> targets;
             std::vector<RE::FormID> tempWeapons;  // 시험이 가방에 넣은 무기(끝에 뺌)
@@ -1979,11 +2004,17 @@ namespace SkyrimPoE::Runtime
         {
             if (!isGen1) {
                 for (const auto check : { SaveCheck::UncutGrowth, SaveCheck::ArchmageToggle, SaveCheck::GrowthPersisted,
-                         SaveCheck::PanelStarterTopUp }) {
+                         SaveCheck::PanelStarterTopUp, SaveCheck::BowBinding }) {
                     CheckSave(check, true, "세대 0 패키지: 해당 없음(세대 1 미가공 젬·Archmage).");
                 }
                 return;
             }
+            const auto restored = SaveLoad::GetStateCopy();
+            const auto slotIndex = g_saveOnlyBefore.boundBowSlot;
+            const bool bowPersisted = slotIndex && restored.slots[*slotIndex].occupied &&
+                restored.slots[*slotIndex].gem.gemId == "attack:Bow" && restored.slots[*slotIndex].gem.instanceId ==
+                    g_saveOnlyBefore.state.slots[*slotIndex].gem.instanceId;
+            CheckSave(SaveCheck::BowBinding, bowPersisted, "UI에서 연결한 원본 활의 칸·키·인스턴스 번호를 재로드와 대조.");
             if (!g_p4bGems.ran) {
                 CheckSave(SaveCheck::GrowthPersisted, false, "저장 전 미가공 젬 확인(S6)이 돌지 않았습니다.");
                 return;
@@ -2541,8 +2572,9 @@ namespace SkyrimPoE::Runtime
         void ReleaseGen1GateState(bool removeTempGear);
         void ReleaseItemsState();
         void TickItemsOnly();
-        void TickMeleeOnly();
+        void TickWeaponProbe();
         void ReleaseMeleeState();
+        void FinishBowScenes(const std::string& reason);
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
         bool ObserveAndEnforceManualSaveGuard();
@@ -2568,6 +2600,7 @@ namespace SkyrimPoE::Runtime
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
+                g_cfg.bowOnly ? static_cast<int>(kBowChecks.size()) :
                 g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
@@ -2581,6 +2614,7 @@ namespace SkyrimPoE::Runtime
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
+                g_cfg.bowOnly ? " (활 발사 탐침)" :
                 g_cfg.meleeOnly ? " (melee probe run)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
@@ -2667,11 +2701,13 @@ namespace SkyrimPoE::Runtime
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
                 }
+            } else if (g_cfg.bowOnly) {
+                FinishBowScenes(reason);
             } else if (g_cfg.meleeOnly) {
                 ReleaseMeleeState();
                 for (std::size_t i = 0; i < kMeleeChecks.size(); ++i) {
                     CheckMelee(static_cast<MeleeCheck>(i), false,
-                        std::format("건너뜀 ({}). {}", kMeleeStepNames[static_cast<std::size_t>(g_melee.step)], reason));
+                        std::format("건너뜀 ({}). {}", kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)], reason));
                 }
             } else if (g_cfg.itemsOnly) {
                 ReleaseItemsState();
@@ -4684,7 +4720,7 @@ namespace SkyrimPoE::Runtime
                     startSpark.gem.level < Core::kMaxUncutSkillLevel;
                 const auto slotUncutId = std::format("uncut.Skill{}", slotTarget);
 
-                // U2의 미준비 견본(계획 4.11: P4b-2부터 Ice Shot)은 그 젬의 새기기 등급과 같은 미가공 스킬 젬으로 시도해
+                // U2의 미준비 견본(계획 4.11: P4b-5부터 뼈 박살)은 그 젬의 새기기 등급과 같은 미가공 스킬 젬으로 시도해
                 // 거절 사유가 등급 초과가 아니라 미준비가 되게 한다(등급은 데이터에서 읽음).
                 const auto* notReadyDef = g_dataPack ? g_dataPack->FindGem(std::string(kAutoTestNotReadyGen1Gem), 1) : nullptr;
                 const auto notReadyTier = static_cast<std::uint8_t>(std::clamp<std::uint32_t>(
@@ -4727,7 +4763,7 @@ namespace SkyrimPoE::Runtime
                         { "op", "uncutEngrave" }, { "uncut", "uncut.Spirit13" }, { "gemId", "gem.Archmage" } });
                     expect(!ok && uncutCount("uncut.Spirit13") == before, std::format("U1 등급 거절 ok={} '{}'", ok, msg));
                 }
-                // U2 미준비: Skill(등급) → 미준비 견본(Ice Shot) 거절, 미소모, 사유는 미준비.
+                // U2 미준비: Skill(등급) → 미준비 견본(뼈 박살) 거절, 미소모, 사유는 미준비.
                 {
                     const auto before = uncutCount(notReadyUncutId);
                     const auto [ok, msg] = sendGemCmd(json{ { "op", "uncutEngrave" }, { "uncut", notReadyUncutId },
@@ -5397,7 +5433,7 @@ namespace SkyrimPoE::Runtime
                     "구판 ShockNova(0x817 count={}) equip 거부={}, 실행 거부={}.",
                     shockCount, shockOk, noDelivery));
 
-                // 미준비 세대 1 젬 하나(계획 4.11: P4b-2부터 Ice Shot)는 시험이 가방에 넣어 거부·UI 표시를 확인한다.
+                // 미준비 세대 1 젬 하나(계획 4.11: P4b-5부터 뼈 박살)는 시험이 가방에 넣어 거부·UI 표시를 확인한다.
                 const auto notReadyBefore = player->GetItemCount(notReadyGem);
                 player->AddObjectToContainer(notReadyGem, nullptr, 1, nullptr);
                 g_gems.notReadyAdded = player->GetItemCount(notReadyGem) == notReadyBefore + 1;
@@ -5750,7 +5786,7 @@ namespace SkyrimPoE::Runtime
         std::vector<RE::FormID> SpellsSceneTargetIds()
         {
             std::vector<RE::FormID> ids;
-            for (const auto* targets : { &g_spells.targets, &g_melee.targets }) {
+            for (const auto* targets : { &g_spells.targets, &g_melee.targets, &g_bowTargets }) {
                 for (const auto& handle : *targets) {
                     if (const auto actor = handle.get()) {
                         ids.push_back(actor->GetFormID());
@@ -8714,6 +8750,28 @@ namespace SkyrimPoE::Runtime
         constexpr std::uint32_t kBuffArcherArrowCount = 60;
         constexpr double kBuffOutsiderSweepSec = 1.0;
 
+        bool EquipProbeArcher(RE::Actor* attacker)
+        {
+            auto* bow = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kBuffArcherBowId);
+            auto* arrow = RE::TESForm::LookupByID<RE::TESAmmo>(kBuffArcherArrowId);
+            auto* equipMgr = RE::ActorEquipManager::GetSingleton();
+            if (!bow || !arrow || !equipMgr) {
+                return false;
+            }
+            // 활만 주면 전투 AI가 도끼를 다시 들었다(같은 날: 화살은 장착됐지만 오른손은 도끼). 활이 아닌 무기를 모두 뺀다.
+            const auto counts = attacker->GetInventoryCounts([](RE::TESBoundObject& obj) { return obj.IsWeapon(); });
+            for (const auto& [obj, count] : counts) {
+                if (obj != bow && count > 0) {
+                    attacker->RemoveItem(obj, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                }
+            }
+            attacker->AddObjectToContainer(bow, nullptr, 1, nullptr);
+            attacker->AddObjectToContainer(arrow, nullptr, kBuffArcherArrowCount, nullptr);
+            equipMgr->EquipObject(attacker, bow, nullptr, 1, nullptr, false, true, false, true);
+            equipMgr->EquipObject(attacker, arrow, nullptr, kBuffArcherArrowCount, nullptr, false, true, false, true);
+            return true;
+        }
+
         // 소환한 공격자를 플레이어와 싸우게 붙잡는다(BUF1·BUF2·BUF4, items IT6). 공격성 2와 StartCombat 한 번으로는
         // 산적·드라우그가 끝까지 플레이어에게 적대가 아닌 회차가 있었다(2026-12-01 4·5·7차, 2026-12-02 spells·items, 원인 미확정).
         // 처치 루프(A5)처럼 싸우지 않으면 1초마다 StartCombat을 다시 부르고, 전투 시작 3초 뒤에도 적대가 아니면 새로 소환한다.
@@ -9159,23 +9217,9 @@ namespace SkyrimPoE::Runtime
                     // 오른손에 고대 노드 도끼(DraugrWarAxe)를 들고 화살이 없었다(이 로드 오더에서 궁수 무장이 바뀜, 원인 모드 미확인).
                     // 활이 아닌 무기를 빼고 고대 노드 활과 화살을 직접 쥐여 준다. 이동 속도 배율 0·짐 무게 갱신·이동 금지 플래그는 효과가 없었고,
                     // 소환 자리에서 벗어나면 매 틱 되돌리는 것은 동작했다(P5 계획 12.2). 궁수는 끝에 지우므로 되돌리지 않는다.
-                    auto* bow = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kBuffArcherBowId);
-                    auto* arrow = RE::TESForm::LookupByID<RE::TESAmmo>(kBuffArcherArrowId);
-                    auto* equipMgr = RE::ActorEquipManager::GetSingleton();
-                    if (!bow || !arrow || !equipMgr) {
-                        return finish(false, "고대 노드 활(0302CA)·화살(034182)이나 ActorEquipManager를 찾지 못함.");
+                    if (!EquipProbeArcher(attacker.get())) {
+                        return finish(false, "시험 궁수에게 고대 노드 활과 화살을 지급하지 못함.");
                     }
-                    // 활만 주면 전투 AI가 도끼를 다시 들었다(같은 날: 화살은 장착됐지만 오른손은 도끼). 활이 아닌 무기를 모두 뺀다.
-                    const auto counts = attacker->GetInventoryCounts([](RE::TESBoundObject& obj) { return obj.IsWeapon(); });
-                    for (const auto& [obj, count] : counts) {
-                        if (obj != bow && count > 0) {
-                            attacker->RemoveItem(obj, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-                        }
-                    }
-                    attacker->AddObjectToContainer(bow, nullptr, 1, nullptr);
-                    attacker->AddObjectToContainer(arrow, nullptr, kBuffArcherArrowCount, nullptr);
-                    equipMgr->EquipObject(attacker.get(), bow, nullptr, 1, nullptr, false, true, false, true);
-                    equipMgr->EquipObject(attacker.get(), arrow, nullptr, kBuffArcherArrowCount, nullptr, false, true, false, true);
                     probe.archerAnchor = attacker->GetPosition();
                     probe.archerClosest = attacker->GetPosition().GetDistance(player->GetPosition());
                 }
@@ -11839,18 +11883,18 @@ namespace SkyrimPoE::Runtime
         constexpr std::string_view kItemsWisdomShortageReason = "감정 주문서가 부족합니다.";
 
         // ---- melee(P4b-4 R0 탐침) ----
-        void NextMelee(MeleeStep step)
+        void NextWeaponProbe(WeaponProbeStep step)
         {
-            g_melee.step = step;
-            g_melee.since = Clock::now();
-            g_melee.retry = GemsRetry(3);
+            g_weaponProbeLoad.step = step;
+            g_weaponProbeLoad.since = Clock::now();
+            g_weaponProbeLoad.retry = GemsRetry(3);
         }
 
-        void BeginMeleeLoad(MeleeStep step)
+        void BeginWeaponProbeLoad(WeaponProbeStep step)
         {
-            NextMelee(step);
+            NextWeaponProbe(step);
             std::scoped_lock lock(g_msgMutex);
-            g_melee.loadStartsAtStep = g_sessionLoadStarts;
+            g_weaponProbeLoad.loadStartsAtStep = g_sessionLoadStarts;
             g_expectedLoadStem.clear();
             g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
         }
@@ -12105,9 +12149,9 @@ namespace SkyrimPoE::Runtime
 
         // 전투를 걸어도 공격성이 낮게 남아 적대가 되지 않는 표적이 있다(BUF 시험과 같은 현상). 범위 공격은 적대인 대상만 맞히므로
         // 공격성을 2로 맞추고 전투를 다시 건다.
-        void MakeMeleeTargetsHostile(RE::PlayerCharacter* player)
+        void MakeProbeTargetsHostile(RE::PlayerCharacter* player, const std::vector<RE::ActorHandle>& targets)
         {
-            for (const auto& handle : g_melee.targets) {
+            for (const auto& handle : targets) {
                 const auto actor = handle.get();
                 auto* values = actor ? actor->AsActorValueOwner() : nullptr;
                 if (!values || actor->IsDead() || actor->IsHostileToActor(player)) {
@@ -12180,7 +12224,7 @@ namespace SkyrimPoE::Runtime
             using K = MeleeProbeAction::Kind;
             std::vector<MeleeProbeAction> list{ MeleeProbeAction{ .kind = K::Wait, .value = 1.0f } };
             for (int i = 0; i < 3; ++i) {
-                list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MakeMeleeTargetsHostile(p); },
+                list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MakeProbeTargetsHostile(p, g_melee.targets); },
                     .skipIf = MeleeTargetsHostile });
                 list.push_back({ .kind = K::Wait, .value = 0.5f, .skipIf = MeleeTargetsHostile });
             }
@@ -12781,9 +12825,11 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        void TickMeleeOnly()
+#include "AutoTestBow.inl"
+
+        void TickWeaponProbe()
         {
-            using Step = MeleeStep;
+            using Step = WeaponProbeStep;
             using Action = GemsRetry::Action;
             bool loading = false, signaled = false, succeeded = false;
             bool unexpectedLoad = false, unexpectedSave = false;
@@ -12797,20 +12843,25 @@ namespace SkyrimPoE::Runtime
                 unexpectedSave = g_sessionUnexpectedSave;
                 currentLoadStarts = g_sessionLoadStarts;
             }
-            const bool loadStartedInStep = loading || (currentLoadStarts > g_melee.loadStartsAtStep);
+            const bool loadStartedInStep = loading || (currentLoadStarts > g_weaponProbeLoad.loadStartsAtStep);
             const auto now = Clock::now();
-            const auto elapsed = std::chrono::duration<double>(now - g_melee.since).count();
+            const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto stepName = kMeleeStepNames[static_cast<std::size_t>(g_melee.step)];
+            const auto* mode = g_cfg.bowOnly ? "bow" : "melee";
+            const auto stepName = kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)];
             const auto fail = [&](std::string_view detail) {
-                FinishAndScheduleQuit(std::format("[melee:{}] {}", stepName, detail));
+                FinishAndScheduleQuit(std::format("[{}:{}] {}", mode, stepName, detail));
             };
-            const double stepTimeoutSec = g_melee.step == Step::Probe ? 240.0 : 90.0;
+            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.bowOnly ? 600.0 : 240.0) : 90.0;
+            if (g_cfg.bowOnly && std::chrono::duration<double>(now - g_startedAt).count() >= kBowTotalBudgetSec) {
+                fail("장면 시간 초과. 활 시험의 로드와 재시도 시간 한도에 도달해 남은 판정을 종료합니다.");
+                return;
+            }
             if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || elapsed > stepTimeoutSec ||
                 std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
-                fail((unexpectedLoad || unexpectedSave) ? "melee 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
-                    signaled && !succeeded ? "melee 세이브 로드에 실패했습니다." : "melee 시험 대기 시간이 초과되었습니다.");
+                fail((unexpectedLoad || unexpectedSave) ? "무기 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
+                    signaled && !succeeded ? "무기 시험 세이브 로드에 실패했습니다." : "무기 시험 대기 시간이 초과되었습니다.");
                 return;
             }
             const bool ready = IsPlayerReadyInWorld() && ui && !ui->GameIsPaused() && player && !player->IsDead();
@@ -12820,44 +12871,49 @@ namespace SkyrimPoE::Runtime
                 (mainMenu ? !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) :
                     !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
 
-            if (!signaled && g_melee.step == Step::LoadInput) {
+            if (!signaled && g_weaponProbeLoad.step == Step::LoadInput) {
                 CloseGemsDialogue(ui);
                 const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                 if (loadStartedInStep || !engineIdle || dialogue || !(mainMenu || ready) ||
                     (manager && manager->GetRuntimeData().thread.isBusy)) {
                     return;
                 }
-                switch (g_melee.retry.Poll(elapsed, 4.0)) {
+                switch (g_weaponProbeLoad.retry.Poll(elapsed, 4.0)) {
                 case Action::Request: {
                     std::string loadReason;
                     const bool sent = RequestLoadSave(g_cfg.baselineSave, &loadReason);
-                    LogInfo(std::format("Melee load request {} for '{}', sent={} ({}).", g_melee.retry.Attempts(),
+                    LogInfo(std::format("{} 입력 세이브 불러오기 {}회 '{}', 요청={} ({}).", mode, g_weaponProbeLoad.retry.Attempts(),
                         g_cfg.baselineSave, sent, loadReason));
                     break;
                 }
-                case Action::Exhausted: fail(g_melee.retry.ExhaustionMessage("Melee load start")); break;
+                case Action::Exhausted: fail(g_weaponProbeLoad.retry.ExhaustionMessage(mode)); break;
                 case Action::Wait: break;
                 }
                 return;
             }
 
-            switch (g_melee.step) {
+            switch (g_weaponProbeLoad.step) {
             case Step::Prepare: {
                 const auto pack = SaveLoad::GetContentGeneration();
                 const bool gen1 = pack && pack->contentGeneration == 1 && ModState::AllowsGameplay();
                 const bool sessionOk = gen1 && BeginAutoTestSession(g_cfg.EffectiveOutSave());
                 if (!sessionOk) {
-                    CheckMelee(MeleeCheck::LoadAndScene, false, std::format("pack={}, gen={}, sessionOk={}. melee는 세대 1 전용.",
-                        pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk));
-                    fail("melee 시작 세션 보호 준비에 실패했습니다.");
+                    const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
+                        pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
+                    if (g_cfg.bowOnly) {
+                        CheckBow(0, false, detail);
+                    } else {
+                        CheckMelee(MeleeCheck::LoadAndScene, false, detail);
+                    }
+                    fail(detail);
                     break;
                 }
-                NextMelee(Step::Menu);
+                NextWeaponProbe(Step::Menu);
                 break;
             }
             case Step::Menu:
                 if (elapsed >= 2.0 && engineIdle && (mainMenu || ready)) {
-                    BeginMeleeLoad(Step::LoadInput);
+                    BeginWeaponProbeLoad(Step::LoadInput);
                 }
                 break;
             case Step::LoadInput: {
@@ -12865,11 +12921,17 @@ namespace SkyrimPoE::Runtime
                     break;
                 }
                 BlockSessionManualSaves(*player);
-                NextMelee(Step::Scene);
+                NextWeaponProbe(Step::Scene);
                 break;
             }
             case Step::Scene: {
                 if (!ready || elapsed < 2.0) {
+                    break;
+                }
+                if (g_cfg.bowOnly) {
+                    if (BeginBowScenes(player)) {
+                        NextWeaponProbe(Step::Probe);
+                    }
                     break;
                 }
                 g_melee.home = player->GetPosition();
@@ -12896,11 +12958,15 @@ namespace SkyrimPoE::Runtime
                 g_melee.actionStarted = false;
                 MeleeProbe::Begin(player);
                 g_melee.probing = true;
-                NextMelee(Step::Probe);
+                NextWeaponProbe(Step::Probe);
                 break;
             }
             case Step::Probe: {
                 if (!ready) {
+                    break;
+                }
+                if (g_cfg.bowOnly) {
+                    TickBowScenes(player, now);
                     break;
                 }
                 while (g_melee.actionIndex < g_melee.actions.size() && PumpMeleeProbeAction(player, now)) {
@@ -18444,7 +18510,7 @@ namespace SkyrimPoE::Runtime
         // 스타터 젬(Cyclone Lv28 등) 통합 시험이 가능하도록 전체/단축 조사 실행 중에만 임시 false 적용(종료 시 원복).
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
-            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly) {
+            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -18470,9 +18536,10 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly) {
-            g_melee.since = Clock::now();
-            EnterPhase(Phase::MeleeOnly);
+        if (g_cfg.meleeOnly || g_cfg.bowOnly) {
+            g_weaponProbeLoad = {};
+            g_weaponProbeLoad.since = Clock::now();
+            EnterPhase(g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -18576,7 +18643,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
         const auto frame = MainUpdateHook::EngineFrameCount();
-        bool itemsWorldChanged = false;
+        bool inputWorldChanged = false;
         {
             std::scoped_lock lock(g_msgMutex);
             ++g_newGameCount;
@@ -18584,11 +18651,14 @@ namespace SkyrimPoE::Runtime
             g_newGameFrame = frame;
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
-                itemsWorldChanged = true;
+                inputWorldChanged = true;
+            } else if (g_cfg.bowOnly) {
+                g_sessionUnexpectedLoad = true;
+                inputWorldChanged = true;
             }
         }
-        if (itemsWorldChanged) {
-            // items는 입력 세이브의 월드에서만 변이를 적용한다. 새 게임 월드로 바뀌면 다음 틱에 정리 없이 멈추고 저장을 막는다.
+        if (inputWorldChanged) {
+            // 입력 세이브의 월드에서만 시험한다. 새 게임 월드로 바뀌면 다음 틱에 정리 없이 멈추고 저장을 막는다.
             SaveLoad::LockTestSessionForQuit(true);
         }
     }
@@ -18709,13 +18779,13 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly) {
             try {
-                TickMeleeOnly();
+                TickWeaponProbe();
             } catch (const std::exception& e) {
-                FinishAndScheduleQuit(std::format("Melee AutoTest failed: {}", e.what()));
+                FinishAndScheduleQuit(std::format("무기 시험 예외: {}", e.what()));
             } catch (...) {
-                FinishAndScheduleQuit("Melee AutoTest failed with an unknown exception.");
+                FinishAndScheduleQuit("무기 시험에서 알 수 없는 예외가 발생했습니다.");
             }
             return;
         }
@@ -19243,7 +19313,22 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto beforeBow = SaveLoad::GetStateCopy();
+            const auto open = std::ranges::find(beforeBow.slots, false, &Core::SkillSlot::occupied);
+            std::optional<std::uint8_t> boundBowSlot;
+            if (open != beforeBow.slots.end()) {
+                const auto slotIndex = static_cast<std::uint8_t>(std::distance(beforeBow.slots.begin(), open));
+                const auto content = SaveLoad::GetContentGeneration();
+                const json cmd{ { "op", "bindNativeAttack" }, { "bindingId", "attack:Bow" },
+                    { "slot", slotIndex },
+                    { "buildId", content ? content->buildId : std::string{} },
+                    { "uiProtocol", Core::UiBuildCheck::kUiProtocolVersion } };
+                const auto [ok, message] = UiBridge::ExecuteGemCommandForTestOnMainThread(cmd.dump());
+                if (ok) boundBowSlot = slotIndex;
+                else LogInfo(std::format("S10 활 연결 실패: {}", message));
+            }
             g_saveOnlyBefore = CaptureSaveOnlySnapshot(player);
+            g_saveOnlyBefore.boundBowSlot = boundBowSlot;
             g_saveOnlyBefore.equippedSparkSlot = g_saveEarn.pendingSparkSlot;
             g_saveOnlyBefore.preparedGen1Ui = true;
             g_saveAttempts = 0;

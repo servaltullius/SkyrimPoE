@@ -23,11 +23,17 @@ namespace SkyrimPoE::Core
         // Legacy Blood Magic stores its life cost in the original mana field.
         const double poeLife = snapshot.bloodMagic && !snapshot.poe2Passives && stats.poeLifeCost == 0.0
             ? stats.poeManaCost : stats.poeLifeCost;
+        return ConvertSkillResourceCost({stats.poeManaCost, poeLife}, snapshot, baseSkyrimMaxMagicka, skyrimMaxHealth, magickaCostMultiplier);
+    }
+
+    SkillResourceCost ConvertSkillResourceCost(PoeSkillCosts poe, const StatSnapshot& snapshot,
+        double baseSkyrimMaxMagicka, double skyrimMaxHealth, double magickaCostMultiplier) noexcept
+    {
         SkillResourceCost costs;
-        costs.health = ComputeBloodMagicLifeCost(skyrimMaxHealth, snapshot.poeMaxLife, poeLife);
+        costs.health = ComputeBloodMagicLifeCost(skyrimMaxHealth, snapshot.poeMaxLife, poe.life);
         if (!snapshot.bloodMagic) {
             costs.magicka = ComputeMagickaScaling(baseSkyrimMaxMagicka, snapshot.poeMaxMana,
-                stats.poeManaCost, snapshot.expectedPoeMana).skyrimSkillCost;
+                poe.mana, snapshot.expectedPoeMana).skyrimSkillCost;
             if (std::isfinite(magickaCostMultiplier) && magickaCostMultiplier > 0.0) {
                 costs.magicka *= magickaCostMultiplier;
             }

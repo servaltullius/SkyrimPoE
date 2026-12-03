@@ -257,9 +257,9 @@ POE_TEST("Items marker parses as a session mode with a protected final slot and 
         std::istringstream in(bad);
         POE_CHECK(!ParseMarker(in));
     }
-    // 나머지 -Only 모드 11개 모두와 양방향(items 뒤에 다른 모드, 다른 모드 뒤에 items)으로 함께 켤 수 없음.
+    // 다른 -Only 모드와 양방향(items 뒤에 다른 모드, 다른 모드 뒤에 items)으로 함께 켤 수 없음.
     for (const std::string other : { "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve",
-             "gen1gate", "spells" }) {
+             "gen1gate", "spells", "melee", "bow" }) {
         std::istringstream itemsFirst("only=items\nonly=" + other + "\nsave=p4b_save\nquit=true\n");
         POE_CHECK(!ParseMarker(itemsFirst));
         std::istringstream otherFirst("only=" + other + "\nonly=items\nsave=p4b_save\nquit=true\n");
@@ -272,6 +272,33 @@ POE_TEST("Items marker parses as a session mode with a protected final slot and 
     std::istringstream repeated("only=items\nonly=Items\nsave=p4b_save\nquit=true\n");
     const auto repeatedParsed = ParseMarker(repeated);
     POE_CHECK(repeatedParsed && repeatedParsed->itemsOnly);
+}
+
+POE_TEST("Bow probe requires a protected exclusive test session")
+{
+    std::istringstream valid("only=bow\nonly=BOW\nsave=p4b_save.ess\ntemp_save=Probe\n");
+    const auto parsed = ParseMarker(valid);
+    POE_CHECK(parsed && parsed->bowOnly && parsed->UsesTestSession() && parsed->quitWhenDone);
+    POE_CHECK(parsed && parsed->baselineSave == "p4b_save" && parsed->EffectiveOutSave() == "Probe_final");
+
+    for (const auto* extra : { "", "save=p4b_save\nquit=false", "save=PROBE.ess", "save=probe_FINAL",
+             "save=probe_h_restore_2026_1", "save=p4b_save\nout_save=P4B_SAVE.ess", "save=p4b_save\npreserve_saves=Hero" }) {
+        std::istringstream conflict(std::string("only=bow\ntemp_save=Probe\n") + extra + "\n");
+        POE_CHECK(!ParseMarker(conflict));
+    }
+    for (const std::string other : { "h27", "es", "react", "save", "cleanup", "gems", "firstinstall",
+             "newgame", "preserve", "gen1gate", "spells", "items", "melee" }) {
+        // 각 모드가 단독으로 성립하는 입력에서 표지 순서를 바꿔도 충돌을 잡아야 한다.
+        const std::string arguments = other == "newgame" ? "out_save=Other\n" :
+                                      other == "preserve" ? "preserve_saves=Other\n" : "save=p4b_save\n";
+        std::istringstream alone("only=" + other + "\n" + arguments);
+        const auto otherParsed = ParseMarker(alone);
+        POE_CHECK(otherParsed && !otherParsed->bowOnly);
+        std::istringstream bowFirst("only=bow\nonly=" + other + "\n" + arguments);
+        std::istringstream bowLast("only=" + other + "\nonly=bow\nsave=p4b_save\n");
+        POE_CHECK(!ParseMarker(bowFirst));
+        POE_CHECK(!ParseMarker(bowLast));
+    }
 }
 
 namespace
@@ -535,11 +562,11 @@ POE_TEST("Ready starter content and pending diff select only ungranted ready gen
     POE_CHECK(ReadyStarterContent(2).empty());
     const auto ready = ReadyStarterContent(1);
     // P4b-1(결정 281): Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종,
-    // P4b-4: 전령 3종·근접 보조 5종·사이클론이 ready에 더해짐(FormID 순, 36종).
-    POE_CHECK(ready.size() == 36 && ready.front().contentId == "gem.Cyclone" && ready.front().localFormId == 0x000814u &&
+    // P4b-5: 활 젬 3종이 ready에 더해짐(FormID 순, 39종).
+    POE_CHECK(ready.size() == 39 && ready.front().contentId == "gem.Cyclone" && ready.front().localFormId == 0x000814u &&
         ready[1].contentId == "gem.IceNova" && ready[4].contentId == "gem.Spark" && ready[4].localFormId == 0x000880u &&
-        ready[12].contentId == "gem.Archmage" && ready[12].localFormId == 0x0008CAu &&
-        ready[16].contentId == "gem.HeraldOfThunder" && ready[16].localFormId == 0x0008CEu &&
+        ready[15].contentId == "gem.Archmage" && ready[15].localFormId == 0x0008CAu &&
+        ready[19].contentId == "gem.HeraldOfThunder" && ready[19].localFormId == 0x0008CEu &&
         ready.back().contentId == "sup.RapidCasting1" && ready.back().localFormId == 0x0008E1u);
     for (std::size_t i = 1; i < ready.size(); ++i) {
         POE_CHECK(ready[i - 1].localFormId < ready[i].localFormId);
@@ -872,8 +899,8 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
     const auto okRes = EvaluateCleanupItemExpectation(base);
     POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 1);
     const auto starterIds = ExpectedGen1StarterIdsForConfig(true);
-    POE_CHECK(starterIds.size() == 36 && starterIds.front() == "gem.Cyclone" && starterIds[4] == "gem.Spark" &&
-        starterIds[12] == "gem.Archmage" && starterIds.back() == "sup.RapidCasting1");
+    POE_CHECK(starterIds.size() == 39 && starterIds.front() == "gem.Cyclone" && starterIds[4] == "gem.Spark" &&
+        starterIds[15] == "gem.Archmage" && starterIds.back() == "sup.RapidCasting1");
 
     // 기대표 밖 항목, 기대표 젬의 빠짐·중복은 시작 지급 실패다.
     {

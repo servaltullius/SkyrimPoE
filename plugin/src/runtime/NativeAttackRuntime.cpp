@@ -1,6 +1,9 @@
 #include "PCH.h"
 #include "runtime/NativeAttackRuntime.h"
+#include "runtime/BowCombatRuntime.h"
+#include "runtime/BowShotRuntime.h"
 
+#include "core/BowEnchantmentHits.h"
 #include "core/DamageConversion.h"
 #include "core/DataPack.h"
 #include "core/GemForms.h"
@@ -62,8 +65,10 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             double healthDamage = 0.0;
             bool coldTaken = false;
             bool lightningTaken = false;
+            Core::WeaponAilmentElements skillElements{};
         };
         std::unordered_map<RE::FormID, std::vector<ElementHit>> g_elementHits;  // g_mutex로 지킨다
+        Core::BowEnchantmentHits g_bowEnchantmentHits;  // 같은 잠금. 근접의 순서 기반 기록과 분리한다.
         std::unordered_map<RE::FormID, LastPlayerDamage> g_lastDamage;  // g_mutex로 지킨다
         Core::ThunderState g_thunder;                                   // g_mutex로 지킨다
         thread_local bool t_heraldEffect = false;
@@ -373,6 +378,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         {
             std::scoped_lock lock(g_mutex);
             bolts.swap(g_bolts);
+            g_bowEnchantmentHits.Expire(now, BowCombatRuntime::Epoch());
             std::erase_if(g_aftershocks, [&](const Aftershock& a) {
                 if (a.dueAt > now) {
                     return false;
@@ -464,6 +470,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         g_engineCostByWeapon.clear();
         g_lastDamage.clear();
         g_elementHits.clear();
+        g_bowEnchantmentHits = {};
         g_thunder.Reset();
         g_counts = {};
     }
@@ -530,7 +537,60 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         }
     }
 
-    void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage, std::uint32_t elementWeapon)
+    void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
+        std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance)
+    {
+        if (!enchantment || !Gen1Active()) return;
+        if (!shotProjectileChance) {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            shotProjectileChance = stats ? stats->bowProjectileAilmentChanceIncPct : 0.0;
+        }
+        std::scoped_lock lock(g_mutex);
+        if (epoch != BowCombatRuntime::Epoch()) return;
+        g_bowEnchantmentHits.Launch(arrow, kind, weapon, enchantment, epoch, NowSec() + Core::BowShotState::kLifetimeSec,
+            *shotProjectileChance);
+    }
+
+    void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,
+        std::uint32_t enchantment, std::uint64_t epoch)
+    {
+        if (!enchantment || !Gen1Active()) return;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (epoch != BowCombatRuntime::Epoch() || !g_bowEnchantmentHits.Contact(arrow, target, weapon, enchantment, epoch, NowSec())) return;
+        }
+        if (SaveLoad::IsTestSessionOpen()) SKSE::log::info("BowEnchant C: 화살 {:08X} 대상 {:08X} 무기 {:08X} 마법부여 {:08X}", arrow, target, weapon, enchantment);
+    }
+
+    bool MatchBowEnchantment(std::uint32_t target, std::uint32_t weapon, std::uint32_t enchantment,
+        Core::DamageType element, std::uint64_t epoch, const std::function<void(double, double)>& apply)
+    {
+        if (!Gen1Active()) return false;
+        using Status = Core::BowEnchantmentHits::Status;
+        Core::BowEnchantmentHits::Result result;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (epoch != BowCombatRuntime::Epoch()) return true;
+            result = g_bowEnchantmentHits.Effect(target, weapon, enchantment, element, epoch, NowSec(), apply);
+            if (result.delivery.apply) {
+                ++g_diag.weaponElementHits;
+                ++g_diag.weaponElementMatched;
+                g_diag.weaponElementDamage = result.delivery.weaponDamage;
+            }
+        }
+        if (SaveLoad::IsTestSessionOpen()) {
+            SKSE::log::info("BowEnchant 효과: 화살 {:08X} 대상 {:08X} 효과측 무기 {:08X} 마법부여 {:08X} 원소 {} "
+                "적중선행 {} 효과선행 {} 중복 {} 젬처리 {} 후보없음 {}", result.arrow, target, weapon, enchantment,
+                static_cast<int>(element), result.status == Status::Matched, result.status == Status::WaitingForHit,
+                result.status == Status::Duplicate, result.status == Status::Covered, result.status == Status::Unrelated);
+        }
+        if (result.status == Status::Unrelated) return false;
+        if (result.delivery.apply) result.delivery.apply(result.delivery.weaponDamage, result.delivery.projectileChance);
+        return true;
+    }
+
+    void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
+        std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements, std::uint32_t arrowHandle, std::uint64_t bowEpoch)
     {
         if (!Gen1Active() || !target) {
             return;
@@ -539,6 +599,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         const auto position = target->GetPosition();
         const auto place = PlaceOf(target);
         bool thunderWaiting = false;
+        std::optional<Core::BowEnchantmentHits::Effects> bowEffects;
         {
             std::scoped_lock lock(g_mutex);
             PruneLastDamageLocked(now);
@@ -547,15 +608,30 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (g_elementHits.size() >= 256) {
                 std::erase_if(g_elementHits, [&](const auto& kv) { return std::ranges::all_of(kv.second, expired); });
             }
-            if (elementWeapon != 0) {
+            const bool current = bowEpoch == BowCombatRuntime::Epoch();
+            if (current && arrowHandle && BowShotRuntime::HooksInstalled())
+                bowEffects = g_bowEnchantmentHits.Hit(arrowHandle, target->GetFormID(), elementWeapon, bowEpoch, now, healthDamage, skillElements);
+            if (bowEffects) {
+                for (const auto& effect : *bowEffects) {
+                    if (!effect.apply) continue;
+                    ++g_diag.weaponElementHits;
+                    ++g_diag.weaponElementMatched;
+                    g_diag.weaponElementDamage = effect.weaponDamage;
+                }
+            } else if (elementWeapon && current) {
+                g_bowEnchantmentHits.OtherWeaponHit(target->GetFormID());
                 auto& hits = g_elementHits[target->GetFormID()];
                 std::erase_if(hits, expired);
-                hits.push_back({ now, elementWeapon, healthDamage });
+                hits.push_back({ now, elementWeapon, healthDamage, false, false, skillElements });
             }
             if (const auto shock = std::exchange(t_aftershock, {}); shock.targetId == target->GetFormID() && engineDamage > 0.0) {
                 g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(engineDamage), shock.radius, place });
             }
             thunderWaiting = g_thunder.RemainingHits() > 0;
+        }
+        if (bowEffects) {
+            for (const auto& effect : *bowEffects)
+                if (effect.apply) effect.apply(effect.weaponDamage, effect.projectileChance);
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!thunderWaiting || target->IsDead() || SkillExecution::IsAllyOfPlayer(player, target)) {
@@ -589,9 +665,12 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         // 효과는 자기 적중 바로 뒤에 온다(ML10). 같은 무기 폼의 일반 검을 함께 들었을 때 그 적중을 쓰지 않게 최근 적중부터 짝짓는다.
         for (auto& hit : it->second | std::views::reverse) {
             bool& taken = element == Core::DamageType::Cold ? hit.coldTaken : hit.lightningTaken;
-            if (taken || now - hit.at > kWeaponElementWindowSec || (weaponId != 0 && hit.weapon != weaponId)) {
+            if (now - hit.at > kWeaponElementWindowSec || (weaponId != 0 && hit.weapon != weaponId)) {
                 continue;
             }
+            // 같은 무기·표적의 최근 적중에 이미 이 원소가 있었다. 과거 적중에 다시 짝짓지 않는다.
+            if (hit.skillElements.Includes(element)) return std::nullopt;
+            if (taken) continue;
             taken = true;
             ++g_diag.weaponElementHits;
             g_diag.weaponElementMatched += weaponId != 0;
@@ -688,26 +767,35 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         };
     }
 
-    std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex)
+    std::optional<AttackSlotView> DescribeAttackSlot(const PersistentState& state, std::size_t slotIndex,
+        const Core::StatSnapshot* stats)
     {
         if (!Gen1Active() || slotIndex >= state.slots.size() || !state.slots[slotIndex].occupied) {
             return std::nullopt;
         }
-        const auto kind = Core::ParseAttackBindingId(state.slots[slotIndex].gem.gemId);
-        if (!kind) {
+        const auto& slot = state.slots[slotIndex];
+        const auto kind = Core::ParseAttackBindingId(slot.gem.gemId);
+        const bool bow = Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId);
+        if (!kind && !bow) {
             return std::nullopt;
         }
         AttackSlotView view;
-        view.input = *kind == Core::NativeAttackKind::MeleeSlam ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        view.input = bow ? Core::SkillInputSlot::BowRelease :
+            kind == Core::NativeAttackKind::MeleeSlam ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        const auto weapon = EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false);
         const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, view.input,
-            EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false), [](const Core::SkillSlot&) { return Core::InputReadiness::Ready; },
+            weapon, [&](const Core::SkillSlot& candidate) {
+                return bow ? BowCombatRuntime::Readiness(candidate, stats) : Core::InputReadiness::Ready;
+            },
             *g_pack);
         view.resolvedSlot = resolved.slotIndex ? static_cast<int>(*resolved.slotIndex) : -1;
         view.resolved = view.resolvedSlot == static_cast<int>(slotIndex);
         view.assigned = state.inputAssignments[static_cast<std::size_t>(view.input)] == slotIndex;
         view.cycloneFirst = view.resolved && view.input == Core::SkillInputSlot::PowerAttack &&
-            CycloneTakesPowerAttack(state, EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false));
-        view.weaponMismatch = view.resolved && resolved.disabledReason == Core::InputDisabledReason::WeaponMismatch;
+            CycloneTakesPowerAttack(state, weapon);
+        view.weaponMismatch = bow ? weapon.kind != Core::SkyrimWeaponKind::Bow :
+            view.resolved && resolved.disabledReason == Core::InputDisabledReason::WeaponMismatch;
+        if (bow) view.readiness = BowCombatRuntime::Readiness(slot, stats);
         view.candidates = static_cast<int>(std::ranges::count_if(state.slots, [&](const Core::SkillSlot& slot) {
             return slot.occupied && Core::SaveRecord::CanAssignGemToInput(view.input, slot.gem.gemId, g_pack);
         }));

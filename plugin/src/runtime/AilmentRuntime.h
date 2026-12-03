@@ -137,6 +137,8 @@ namespace SkyrimPoE::Runtime
         // 재의 전령(결정 397): origin 반경 안 적대 대상에게 점화(PoE 초당 피해, 지속 초)를 건다. 건 대상 수.
         static std::size_t ApplyIgniteAround(const RE::NiPoint3& origin, float radius, double poeIgniteDps, double durationSec,
             RE::FormID excludeId);
+        static bool ApplyBowPoison(RE::Actor* target, double physicalAndChaosPoe, double durationSec,
+            const Core::StatSnapshot& snapshot);
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;

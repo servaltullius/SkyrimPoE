@@ -1,0 +1,34 @@
+#pragma once
+
+#include "core/BowShotState.h"
+#include "core/Config.h"
+
+namespace SkyrimPoE::Runtime::BowCombatRuntime
+{
+    void Initialize(const Core::DataPack* pack, const Core::StatEngine* engine, const Core::Config* config);
+    void Reset();
+    void Tick(double deltaSec, bool paused);
+    std::uint64_t Epoch() noexcept;
+    std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch);
+    void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch);
+    void Finish(std::uint64_t shot);
+    std::shared_ptr<const Core::BowShotSnapshot> Find(std::uint64_t shot);
+    bool OwnsChild(std::uint64_t shot, std::uint32_t handle);
+    bool Attach(std::uint64_t shot, std::uint32_t handle, Core::BowArrowFlight flight, bool volley);
+    std::optional<Core::BowArrowHit> TakeHit(std::uint32_t handle, std::uint32_t targetId,
+        bool targetIsPlayer, bool isHostile, std::uint64_t epoch, bool predicted);
+    std::optional<Core::BowArrowHit> InspectContact(std::uint32_t handle, std::uint32_t targetId,
+        bool targetIsPlayer, bool isHostile, std::uint64_t epoch);
+    void Impact(const Core::BowArrowHit& hit, RE::Actor* target, const RE::NiPoint3& point,
+        const RE::NiPoint3& direction, double scaledDamage, std::uint64_t epoch);
+    void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch);
+    double DamageScale(Core::BowArrowHit& hit, bool& critical);
+    Core::InputReadiness Readiness(const Core::SkillSlot& slot, const Core::StatSnapshot* stats);
+    struct CostView
+    {
+        Core::SkillResourceCost cost;
+        bool known = false, insufficientMagicka = false, insufficientHealth = false;
+    };
+    CostView DescribeCost(const std::optional<Core::BowGemStats>& gem, const Core::NativeAttackAugmentStats& supports,
+        const Core::StatSnapshot* stats);
+}

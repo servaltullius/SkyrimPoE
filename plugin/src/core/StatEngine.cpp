@@ -13,6 +13,12 @@
 
 namespace SkyrimPoE::Core
 {
+    bool MeetsGemRequirements(const GemLevelData& lv, const StatSnapshot& snap) noexcept
+    {
+        return snap.exileLevel >= lv.levelRequirement && snap.str >= lv.reqStr &&
+               snap.dex >= lv.reqDex && snap.intel >= lv.reqInt;
+    }
+
     PoeSkillCosts ComputePoe2SkillCosts(double baseManaCost, double flatManaCostDelta,
         const PassiveStatTotals& passives, bool isAttack, bool isSpell, bool bloodMagic,
         bool phylacteryWithoutEnergyShield) noexcept
@@ -41,6 +47,11 @@ namespace SkyrimPoE::Core
             lifeShare > 0.0 ? std::floor(manaBeforeSplit * (1.0 - lifeShare)) : manaBeforeSplit,
             scaledLife / std::max(0.1, 1.0 + lifeEfficiency / 100.0)
         };
+    }
+
+    double PobFloorSupportManaMultiplier(double value) noexcept
+    {
+        return std::floor(value * 10000.0 + 0.0001) / 10000.0;
     }
 
     double PobRound(double value) noexcept
@@ -459,14 +470,6 @@ namespace SkyrimPoE::Core
             double archmageManaCostPermyriad = 0.0;
             double archmageGainAsLightningPer100Mana = 0.0;
         };
-
-        [[nodiscard]] bool MeetsGemRequirements(const GemLevelData& lv, const StatSnapshot& snap) noexcept
-        {
-            return snap.exileLevel >= lv.levelRequirement &&
-                   snap.str >= lv.reqStr &&
-                   snap.dex >= lv.reqDex &&
-                   snap.intel >= lv.reqInt;
-        }
 
         struct AppliedSupportEntry
         {
@@ -1104,16 +1107,14 @@ namespace SkyrimPoE::Core
             if (l1.gemGeneration != 0) {
                 // PoB Modules/CalcOffence.lua: floor(SupportManaMultiplier, 4)
                 // PoB Modules/Common.lua:660-667: floor(val * 10^dec + 0.0001) / 10^dec
-                manaMult = std::floor(manaMult * 10000.0 + 0.0001) / 10000.0;
+                manaMult = PobFloorSupportManaMultiplier(manaMult);
             }
             const double archmageManaCostNoMult = archmageApplied ? snap.archmageAdditionalManaCostNoMult : 0.0;
             const double baseManaCost = lv->manaCost * manaMult + archmageManaCostNoMult;
             if (p.poe2 || l1.gemGeneration != 0) {
                 const bool spellCost = isSpell || hasSpellType;
-                const bool phylacteryWithoutEnergyShield = l1.phylacteryEnergyShield &&
-                    (!l2.phylacteryHasEnergyShield || snap.poeMaxEnergyShield <= 0.0);
                 const auto costs = ComputePoe2SkillCosts(baseManaCost, snap.flatManaCostDelta, p,
-                    isAttack, spellCost, snap.bloodMagic, phylacteryWithoutEnergyShield);
+                    isAttack, spellCost, snap.bloodMagic, snap.phylacteryWithoutEnergyShield);
                 out.poeManaCost = costs.mana;
                 out.poeLifeCost = costs.life;
             } else {
@@ -2209,6 +2210,25 @@ namespace SkyrimPoE::Core
         snap.resoluteTechnique = p.resoluteTechnique;
         snap.unwaveringStance = p.unwaveringStance;
         snap.poe2Passives = p.poe2;
+        if (gen1) {
+            const bool weaponStats = gear.hasWeaponStats && features.equipmentStats;
+            const double base = weaponStats ? gear.weaponCritChancePct : l1.baseWeaponCritChancePct;
+            const auto hand = mainHand.isTwoHanded ? PassiveWeapon::TwoHand : PassiveWeapon::OneHand;
+            const auto weaponPassives = mainHand.isWeapon ? p.weapons[static_cast<std::size_t>(hand)] : PassiveWeaponStats{};
+            const auto charges = std::min(l2.powerCharges, snap.maxPowerCharges);
+            const double chanceInc = l1.incCritChancePct + p.incGlobalCritChancePct + gear.incGlobalCritChancePct +
+                aura.incGlobalCritChancePct + charges * kPowerCritInc + p.incAttackCritChancePct + weaponPassives.critChanceIncPct;
+            snap.bowBaseCritChancePct = snap.resoluteTechnique ? 0.0 :
+                (base + p.baseAttackCritPct + p.baseGlobalCritPct) * (1.0 + chanceInc / 100.0);
+            const double baseBonus = rules.critical.playerBonusPercent + p.globalCritMultiplierPct +
+                gear.globalCritMultiplierPct + aura.globalCritMultiplierPct + (weaponStats ? gear.weaponCritDamageBonusPct : 0.0);
+            const double bonusInc = p.globalCritBonusIncPct + p.attackCritBonusIncPct + weaponPassives.critBonusIncPct;
+            const double lifeFactor = l2.fullLife ? p.fullLifeCritBonusMult :
+                (!snap.chaosInoculation && l2.lowLife ? p.lowLifeCritBonusMult : 1.0);
+            snap.bowCritBonusPct = p.elementalOverload ? 0.0 :
+                std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonusInc / 100.0) * lifeFactor;
+            snap.bowProjectileAilmentChanceIncPct = p.projectileAilmentChanceIncPct;
+        }
         snap.unluckyEvade = p.unluckyEvade;
         snap.maximumEvadePct = std::clamp(p.maximumEvadePct, 0.0, 100.0);
         snap.luckyDeflect = p.luckyDeflect;
@@ -2265,6 +2285,8 @@ namespace SkyrimPoE::Core
 
         const double totalIncEs = l1.incEnergyShieldPct + p.incEnergyShieldPct + gear.incEnergyShieldPct + aura.incEsPct;
         snap.poeMaxEnergyShield = std::max(0.0, (totalFlatEs - baseEsToMana) * std::max(0.0, 1.0 + totalIncEs / 100.0));
+        snap.phylacteryWithoutEnergyShield = l1.phylacteryEnergyShield &&
+            (!l2.phylacteryHasEnergyShield || snap.poeMaxEnergyShield <= 0.0);
         const double mapEsRechargeFactor = std::max(0.1, 1.0 - mapLessEsRecharge / 100.0);
         snap.esRechargeRateMult = std::max(0.1,
             (1.0 + (p.incEsRechargeRatePct + gear.incEsRechargeRatePct + aura.incEsRechargeRatePct) / 100.0) * mapEsRechargeFactor);

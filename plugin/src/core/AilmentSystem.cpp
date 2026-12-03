@@ -10,6 +10,8 @@ namespace SkyrimPoE::Core
 {
     namespace
     {
+        constexpr double kPercentPerMinuteToRatioPerSecond = 1.0 / (100.0 * 60.0);
+
         double Positive(double value) noexcept
         {
             return std::isfinite(value) && value > 0.0 ? value : 0.0;
@@ -87,6 +89,18 @@ namespace SkyrimPoE::Core
                 start = end;
             }
             return damage;
+        }
+
+        bool AddPoison(std::vector<AilmentInstance>& poisons, double baseDamage, double duration,
+            const PassiveAilmentStats& mods, double magnitudeIncPct)
+        {
+            const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
+            const double magnitude = std::max(0.0, 1.0 + (magnitudeIncPct + mods.magnitudeIncPct) / 100.0);
+            const double baseDps = baseDamage * (ActiveRuleValues().poison.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
+            const double dps = baseDps * (magnitude * speed);
+            duration *= std::max(0.0, 1.0 + mods.durationIncPct / 100.0) / speed;
+            if (!(dps > 0.0) || !(duration > 0.0) || !std::isfinite(dps) || !std::isfinite(duration)) return false;
+            return AddInstance(poisons, { dps, duration });
         }
 
         bool AddPoiseBuildup(PoiseBuildup& state, double damage, double threshold,
@@ -275,8 +289,6 @@ namespace SkyrimPoE::Core
         const bool unique = in.isBossOrDragon || in.isMapBoss;
         const double poiseThreshold = Positive(in.targetPoiseThresholdPoe) *
             rules.poise.ThresholdMultiplier(in.targetRarity, unique, in.isMapBoss);
-        constexpr double kPercentPerMinuteToRatioPerSecond = 1.0 / (100.0 * 60.0);
-
         auto& st = states_[targetActorId];
         st.AdvanceTo(now, isMoving);
         const auto add = [&st, &in, &rules, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
@@ -356,9 +368,9 @@ namespace SkyrimPoE::Core
         }
 
         const double poisonChance = Positive(in.poisonChancePct) * std::max(0.0, 1.0 + chanceInc(AilmentKind::Poison) / 100.0);
-        if (poisonBase > 0.0 && RollsHit(poisonChance, in.poisonRoll01)) {
-            const double dps = poisonBase * (rules.poison.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
-            res.appliedPoison = add(AilmentKind::Poison, dps, rules.poison.durationSeconds);
+        if (!in.skill.cannotPoison && poisonBase > 0.0 && RollsHit(poisonChance, in.poisonRoll01)) {
+            res.appliedPoison = AddPoison(st.instances[Index(AilmentKind::Poison)], poisonBase, rules.poison.durationSeconds,
+                in.modifiers[Index(AilmentKind::Poison)], in.ailmentMagnitudeIncPct);
         }
 
         st.RefreshActive();
@@ -366,6 +378,19 @@ namespace SkyrimPoE::Core
             states_.erase(targetActorId);
         }
         return res;
+    }
+
+    bool AilmentSystem::ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
+        const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving)
+    {
+        if (!actorId || !(physicalAndChaosPoe > 0.0) || !(baseDuration > 0.0)) return false;
+        auto& state = states_[actorId];
+        state.AdvanceTo(now, isMoving);
+        const bool applied = AddPoison(state.instances[Index(AilmentKind::Poison)], physicalAndChaosPoe, baseDuration,
+            modifiers, magnitudeIncPct);
+        state.RefreshActive();
+        if (state.IsEmpty()) states_.erase(actorId);
+        return applied;
     }
 
     void AilmentSystem::ProliferateIgniteAndShock(

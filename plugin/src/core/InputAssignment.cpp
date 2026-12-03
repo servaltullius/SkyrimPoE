@@ -80,8 +80,10 @@ namespace SkyrimPoE::Core
 
         const auto& slot = slots[slotIndex];
         ResolvedInput out{ slotIndex, source, InputDisabledReason::None, slot.gem.gemId, slot.gem.instanceId };
-        if (IsNativeAttackId(slot.gem.gemId)) {
-            if (!IsMeleeWeapon(weapon.kind)) {
+        if (const auto attack = ParseAttackBindingId(slot.gem.gemId)) {
+            const bool matchesWeapon = *attack == NativeAttackKind::BowShot ?
+                weapon.kind == SkyrimWeaponKind::Bow : IsMeleeWeapon(weapon.kind);
+            if (!matchesWeapon) {
                 out.disabledReason = InputDisabledReason::WeaponMismatch;
                 return out;
             }

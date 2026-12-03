@@ -28,6 +28,14 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::size_t kHandleHealthDamageVtableSlot = 0x104;
     inline constexpr std::size_t kNotifyAnimationGraphVtableSlot = 0x1;
 
+    // 결정 340, 계획 8.1. 두 실행 파일에서 확인한 호출 자리와 가상 함수 슬롯.
+    inline constexpr REL::RelocationID kArrowReleaseHandle{ 41778, 42859 };
+    inline constexpr REL::VariantOffset kArrowReleaseFireCall{ 0x133, 0x138, 0 };
+    inline constexpr REL::RelocationID kWeaponFire{ 17693, 18102 };
+    inline constexpr REL::VariantOffset kWeaponFireLaunchCall{ 0xE82, 0xE60, 0 };
+    inline constexpr std::size_t kAnimationHandlerSlot = 1;
+    inline constexpr std::size_t kArrowAddImpactSlot = 0xBD;
+
     struct CallSiteSpec
     {
         std::string_view name;

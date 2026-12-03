@@ -94,6 +94,8 @@ add_library(skyrimpoe_core STATIC
     src/core/MetaBuffCore.cpp
     src/core/NativeBinding.cpp
     src/core/InputAssignment.cpp
+    src/core/BowShotState.cpp
+    src/core/BowGemStats.cpp
     src/core/WeaponClass.cpp
     src/core/GemHelp.cpp
     src/core/HeraldCore.cpp
@@ -175,6 +177,10 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
+        src/runtime/BowShotRuntime.cpp
+        src/runtime/BowCombatRuntime.cpp
+        src/runtime/BowProjectileRuntime.cpp
+        src/runtime/BowGemRuntime.cpp
         src/runtime/NativeAttackRuntime.cpp
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
@@ -183,6 +189,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/AutoTest.cpp
 )
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
+# 활 장면까지 포함하는 AutoTest 번역 단위는 MSVC 기본 COFF 섹션 수를 넘는다.
+set_property(SOURCE src/runtime/AutoTest.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
 target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX)
 target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /W4)
 target_include_directories(${PROJECT_NAME} PRIVATE src)
@@ -213,6 +221,11 @@ add_executable(skyrimpoe_tests
     tests/test_p4b2_spell_delivery.cpp
     tests/test_p4b3_meta_buff_core.cpp
     tests/test_p4b4_melee_core.cpp
+    tests/test_p4b5_binding.cpp
+    tests/test_p4b5_answers.cpp
+    tests/test_p4b5_bow_state.cpp
+    tests/test_p4b5_bow_effects.cpp
+    tests/test_p4b5_bow_help.cpp
     tests/test_p4b3_ready.cpp
     tests/test_native_binding.cpp
     tests/test_passive_tree.cpp

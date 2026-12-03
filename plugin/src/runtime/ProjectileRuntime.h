@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+namespace SkyrimPoE::Core { struct BowArrowHit; struct BowShardGroup; }
+
 namespace SkyrimPoE::Runtime
 {
     // 5단계(결정 55, 111, 163, 프로토타입 6 검증):
@@ -32,6 +34,10 @@ namespace SkyrimPoE::Runtime
             const Core::Config* config);
 
         [[nodiscard]] static bool HasSpellDelivery(std::uint32_t generation, std::string_view gemId) noexcept;
+        // 주 갱신에서 실제 냉기 투사체를 쏜다. 맞은 액터를 발사자로 써서 자신과 곧바로 충돌하지 않게 한다.
+        static bool LaunchBowIceShard(const Core::BowArrowHit& parent, const std::shared_ptr<Core::BowShardGroup>& group, RE::Actor* hitActor,
+            const RE::NiPoint3& origin, const RE::NiPoint3& direction, double speedMult, double skyrimDamage);
+        static void DrawArcBolt(const RE::NiPoint3& from, const RE::NiPoint3& to);
 
         // Main thread: launch the projectile, nova or chain delivery for a ready spell.
         static bool LaunchSpellDelivery(
@@ -58,7 +64,6 @@ namespace SkyrimPoE::Runtime
         // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
         // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.
         [[nodiscard]] static float FindRecentEngineSpellPower(const RE::SpellItem* spell, float fallback);
-
 
         // 주 갱신 스레드 전용: 플레이어 시선/손 기준 발사 원점·방향 산출 헬퍼
         static void ComputePlayerAim(
@@ -149,6 +154,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static TestHitResult GetHitForTest();
         // 자동 시험 전용(주 갱신 스레드): 스카이림 원본 주문 투사체를 원점·방향·power로 한 발 쏜다(결정 297 배율 전달 확인).
         static bool LaunchNativeSpellForTest(RE::SpellItem* spell, const RE::NiPoint3& origin, const RE::NiPoint3& dir, float power);
+        static void ForgetBowShards();
         static void ResetOnRevert();
     };
 }

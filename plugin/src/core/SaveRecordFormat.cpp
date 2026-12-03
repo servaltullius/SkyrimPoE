@@ -71,6 +71,21 @@ namespace SkyrimPoE::Core::SaveRecord
             return level >= 1 && level <= kMaxGemLevel && sockets <= kMaxGemSockets && children <= sockets;
         }
 
+        std::optional<GemForms::GemExecution> ExecutionForKey(std::string_view key) noexcept
+        {
+            if (const auto attack = ParseAttackBindingId(key)) {
+                switch (*attack) {
+                case NativeAttackKind::MeleeStrike: return GemForms::GemExecution::S4;
+                case NativeAttackKind::MeleeSlam: return GemForms::GemExecution::S5;
+                case NativeAttackKind::BowShot: return GemForms::GemExecution::S7;
+                }
+            }
+            if (const auto* content = GemForms::FindContent(key)) {
+                return content->execution;
+            }
+            return std::nullopt;
+        }
+
         [[nodiscard]] constexpr bool IsGen1SpellExecution(GemForms::GemExecution execution) noexcept
         {
             return execution == GemForms::GemExecution::S1 ||
@@ -276,28 +291,21 @@ namespace SkyrimPoE::Core::SaveRecord
 
     bool CanAssignGemToInput(SkillInputSlot input, std::string_view gemId, const DataPack* pack) noexcept
     {
-        if (const auto attack = ParseAttackBindingId(gemId)) {
-            return (*attack == NativeAttackKind::MeleeStrike && input == SkillInputSlot::NormalAttack) ||
-                   (*attack == NativeAttackKind::MeleeSlam && input == SkillInputSlot::PowerAttack);
-        }
-        const auto* content = GemForms::FindContent(gemId);
-        if (!content) {
-            return false;
-        }
+        const auto execution = ExecutionForKey(gemId);
         switch (input) {
         case SkillInputSlot::NormalAttack:
-            return content->execution == GemForms::GemExecution::S4;
+            return execution == GemForms::GemExecution::S4;
         case SkillInputSlot::PowerAttack:
-            return content->execution == GemForms::GemExecution::S5;
+            return execution == GemForms::GemExecution::S5;
         case SkillInputSlot::PowerAttackHold:
-            return content->execution == GemForms::GemExecution::S12;
+            return execution == GemForms::GemExecution::S12;
         case SkillInputSlot::BowRelease:
-            return content->execution == GemForms::GemExecution::S7;
+            return execution == GemForms::GemExecution::S7;
         case SkillInputSlot::SkillKey1:
         case SkillInputSlot::SkillKey2:
-            return content->execution == GemForms::GemExecution::S6;
+            return execution == GemForms::GemExecution::S6;
         case SkillInputSlot::ShoutKey:
-            if (content->execution != GemForms::GemExecution::S8) {
+            if (execution != GemForms::GemExecution::S8) {
                 return false;
             }
             if (pack && pack->Generation() == 1) {
@@ -412,8 +420,7 @@ namespace SkyrimPoE::Core::SaveRecord
                     const bool isNativeMetaChild = isNativeSpell && parentExecution == GemForms::GemExecution::S10;
                     if (isNativeRoot) {
                         // 원본 주문·공격 루트는 일반 스킬처럼 보조(S11) 자식만 허용한다.
-                        currentExecution = !nativeAttack ? GemForms::GemExecution::S1
-                            : (*nativeAttack == NativeAttackKind::MeleeStrike ? GemForms::GemExecution::S4 : GemForms::GemExecution::S5);
+                        currentExecution = isNativeSpell ? GemForms::GemExecution::S1 : ExecutionForKey(out.gemId);
                         if (!ValidNativeRootShape(rawLevel, rawSocketCount, childCount)) {
                             validation->valid = false;
                         }

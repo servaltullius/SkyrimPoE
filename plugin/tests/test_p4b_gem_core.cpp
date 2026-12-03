@@ -900,21 +900,21 @@ POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up acro
     inv.uncutCounts["uncut.Spirit14"] = 2;
     inv.uncutCounts["uncut.Support2"] = 1;
 
-    // 미준비 젬(P4b-2부터 견본은 gem.IceShot)은 그 등급의 미가공 스킬 젬으로도 미준비 사유로 거절(등급 초과 아님!)
-    const auto* iceShot = pack.FindGem("gem.IceShot", 1);
-    POE_CHECK(iceShot != nullptr && iceShot->craftingTier >= 1 && iceShot->craftingTier <= kMaxUncutSkillLevel);
-    const auto iceShotTier = static_cast<std::uint8_t>(iceShot ? iceShot->craftingTier : 1);
-    inv.uncutCounts[FormatUncutContentId({ UncutGemKind::Skill, iceShotTier })] += 1;
-    const auto iceShotBefore = inv.CountUncutGem({ UncutGemKind::Skill, iceShotTier });
-    const auto notReadyRes = UncutGems::Engrave(nextId, { UncutGemKind::Skill, iceShotTier }, "gem.IceShot", pack, inv);
+    // 미준비 젬(P4b-5부터 견본은 뼈 박살)은 그 등급의 미가공 스킬 젬으로도 미준비 사유로 거절(등급 초과 아님!)
+    const auto* boneshatter = pack.FindGem("gem.Boneshatter", 1);
+    POE_CHECK(boneshatter != nullptr && boneshatter->craftingTier >= 1 && boneshatter->craftingTier <= kMaxUncutSkillLevel);
+    const auto boneshatterTier = static_cast<std::uint8_t>(boneshatter ? boneshatter->craftingTier : 1);
+    inv.uncutCounts.try_emplace(FormatUncutContentId({ UncutGemKind::Skill, boneshatterTier }), 1);
+    const auto boneshatterBefore = inv.CountUncutGem({ UncutGemKind::Skill, boneshatterTier });
+    const auto notReadyRes = UncutGems::Engrave(nextId, { UncutGemKind::Skill, boneshatterTier }, "gem.Boneshatter", pack, inv);
     POE_CHECK(!notReadyRes.ok && notReadyRes.message == "아직 구현 안 된 젬은 새길 수 없습니다.");
-    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, iceShotTier }) == iceShotBefore);
+    POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, boneshatterTier }) == boneshatterBefore);
     POE_CHECK(inv.CountUncutGem({ UncutGemKind::Skill, 5 }) == 2);
 
-    // readyOnly=true 목록: 등급 5 이하의 ready 스킬 젬(Spark 1, Fireball·Frost Darts 3, Frost Bolt·Arc 5, Ice Nova·Cyclone 1).
+    // readyOnly=true 목록: 등급 5 이하의 ready 스킬 젬(Spark 1, Fireball·Frost Darts 3, Frost Bolt·Arc 5, Ice Nova·Cyclone·Lightning Arrow·Poisonburst Arrow 1).
     // Ball Lightning(등급 11)과 미준비 젬은 빠진다.
     POE_CHECK(UncutGems::ListEngravableGems({ UncutGemKind::Skill, 5 }, pack, true) ==
-              (std::vector<std::string>{ "gem.Arc", "gem.Cyclone", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.Spark" }));
+              (std::vector<std::string>{ "gem.Arc", "gem.Cyclone", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.LightningArrow", "gem.PoisonBurstArrow", "gem.Spark" }));
 
     // 레벨 1 스킬 새기기 -> 데이터 없는 실물
     const auto engLv1 = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 1 }, "gem.Spark", pack, inv);
@@ -1189,12 +1189,12 @@ POE_TEST("P4b-1 independent kGen1StarterExpectations matches production GemForms
         kGen1StarterExpectations, GemForms::ReadyStarterContent(1));
     POE_CHECK(actualCheck.ok);
 
-    // 음성 대조: 생산 표에 ready 젬이 하나 늘었는데(가상의 Ice Shot) 기대표는 그대로일 때 실패
+    // 음성 대조: 생산 표에 ready 젬이 하나 늘었는데(가상의 뼈 박살) 기대표는 그대로일 때 실패
     std::vector<GemForms::StarterContentItem> expandedReady;
     for (const auto& item : kGen1StarterExpectations) {
         expandedReady.push_back({ item.contentId, item.localFormId });
     }
-    expandedReady.push_back({ "gem.IceShot", 0x0008C8u });
+    expandedReady.push_back({ "gem.Boneshatter", 0x0008C3u });
     const auto mismatchCount = VerifyGen1StarterExpectationsMatch(kGen1StarterExpectations, expandedReady);
     POE_CHECK(!mismatchCount.ok && !mismatchCount.detail.empty());
 
