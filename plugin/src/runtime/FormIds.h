@@ -169,6 +169,7 @@ namespace SkyrimPoE::Runtime::FormIds
     };
     inline constexpr RE::FormID kAscendancy4Tribute = 0x0008BE;
     inline constexpr RE::FormID kLootBeamMap = 0x0008BF;
+    inline constexpr RE::FormID kMapDeathRulesFaction = 0x000939;  // 세대 1
 
     // houseCARL 대조 완료 Skyrim.esm 드랍 효과음 SoundDescriptor
     inline constexpr RE::FormID kSfxLootRare = 0x000C8C71;      // UIEnchantingItemCreate

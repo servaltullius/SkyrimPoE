@@ -152,6 +152,8 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 프레임 틱: 셀 소속 원자 갱신, 비동기 셀 로드 완료 후 스폰, 3페이즈 무적 타이머, 탈출 쿨다운
         static void Tick(double deltaSec, bool gamePaused);
+        // 주 갱신 스레드에서만 호출한다. 보존 모드에서도 저장된 세력 소속을 해제해야 한다.
+        static void SyncPlayerMapDeathFaction(RE::PlayerCharacter* player);
 
         // 주 갱신 스레드 전용: 지도·4차 투기장 입장/재입장/귀환/포기
         static MapActionResult OpenNormalMap(

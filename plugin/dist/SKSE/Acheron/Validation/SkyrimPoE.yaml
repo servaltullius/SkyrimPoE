@@ -1,0 +1,4 @@
+# 지도 회차에서 SkyrimPoE의 사망 규칙이 적용되는 플레이어를 Acheron 처리에서 제외합니다.
+Victim:
+  Faction:
+    - 0x939|SkyrimPoE.esp

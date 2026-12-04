@@ -91,20 +91,12 @@ void MapResult(MapCheck id, bool pass, std::string detail) {
     if (!std::exchange(g_mapScene.checked[index], true))
         Check(kMapChecks[index], pass, detail);
 }
-// 사망 대체 모드 Acheron은 치명적인 마법을 효과가 걸리기 전에 없앤다. 우리 가로채기를 재는 동안 그 처리만 멈춘다.
-void PauseAcheronProcessing(bool paused) {
-    auto *vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-    const bool sent = vm && vm->DispatchStaticCall("Acheron", "DisableProcessing", RE::MakeFunctionArguments(std::move(paused)), callback);
-    LogInfo(std::format("Acheron.DisableProcessing({}) 요청={}.", paused, sent));
-}
 int MapExpectedChecks() {
     return static_cast<int>(kMapChecks.size());
 }
 void FinishMapScenes(const std::string &reason) {
     auto &scene = g_mapScene;
     scene.step = MapStep::Closed;
-    PauseAcheronProcessing(false);
     if (scene.godBefore)
         SetPlayerGodModeFlag(*scene.godBefore);
     if (scene.interceptBefore)
@@ -157,7 +149,6 @@ bool BeginMapScenes(RE::PlayerCharacter *player) {
     SetPlayerGodModeFlag(true);
     scene.interceptBefore = std::atomic_ref(g_config->mapDeathInterceptEnabled).exchange(true);
     scene.dropsBefore = std::exchange(g_config->enableLootDrops, true);
-    PauseAcheronProcessing(true);
     MapNext(MapStep::Open);
     return true;
 }
@@ -341,10 +332,12 @@ void TickMapScenes(RE::PlayerCharacter *player) {
                                player->GetPosition().z > dungeon->navmeshMinZ - MapDeviceRuntime::GetFallMargin();
         if (!recovered || elapsed < kFallSettleSec)
             break;
+        const auto *faction = FormIds::Lookup<RE::TESFaction>(FormIds::kMapDeathRulesFaction);
+        const bool inDeathRulesFaction = faction && player->IsInFaction(faction);
         MapResult(MapCheck::Fall,
-                  run.active && run.runId == scene.id && run.revivesRemaining == 5 && !run.bossRecoveryPending,
-                  std::format("입구 복귀 뒤 회차={}, R={}, 보스 회복 대기={}.", run.runId, run.revivesRemaining,
-                              run.bossRecoveryPending));
+                  run.active && run.runId == scene.id && run.revivesRemaining == 5 && !run.bossRecoveryPending && inDeathRulesFaction,
+                  std::format("입구 복귀 뒤 회차={}, R={}, 보스 회복 대기={}, 사망 규칙 세력 소속={}.", run.runId,
+                              run.revivesRemaining, run.bossRecoveryPending, inDeathRulesFaction));
         MapNext(Step::Exit);
         break;
     }
@@ -785,8 +778,12 @@ void TickMapScenes(RE::PlayerCharacter *player) {
             const auto after = MapDeviceRuntime::CountPlayerTributes(player);
             const auto reason = MapDeviceRuntime::GetLastEndReason();
             const bool rejected = !MapDeviceRuntime::ReenterActiveMap(player).ok;
-            MapResult(MapCheck::ArenaLeave, rejected && after + 1 == scene.beforeLeaveTributes && reason.find("실패") != std::string::npos,
-                      std::format("결투장 강제 이탈 후 재입장 거절={}, 공물={}->{}, 종료 사유='{}'.", rejected, scene.beforeLeaveTributes, after, reason));
+            const auto *faction = FormIds::Lookup<RE::TESFaction>(FormIds::kMapDeathRulesFaction);
+            const bool leftDeathRulesFaction = faction && !player->IsInFaction(faction);
+            MapResult(MapCheck::ArenaLeave,
+                      rejected && after + 1 == scene.beforeLeaveTributes && reason.find("실패") != std::string::npos && leftDeathRulesFaction,
+                      std::format("결투장 강제 이탈 후 재입장 거절={}, 공물={}->{}, 종료 사유='{}', 사망 규칙 세력에서 빠짐={}.",
+                                  rejected, scene.beforeLeaveTributes, after, reason, leftDeathRulesFaction));
         }
         g_session.completedNormally = true;
         FinishAndScheduleQuit("세대 1 지도 시험 종료.");

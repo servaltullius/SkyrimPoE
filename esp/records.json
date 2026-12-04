@@ -7878,5 +7878,20 @@
         "value": "NoControllerVibration"
       }
     ]
+  },
+  {
+    "record_type": "Faction",
+    "editorid": "SPOE_MapDeathRules",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "PoE 지도 사망 규칙"
+      },
+      {
+        "field_path": "Flags",
+        "op": "Add",
+        "value": "HiddenFromPC"
+      }
+    ]
   }
 ]

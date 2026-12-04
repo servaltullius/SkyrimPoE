@@ -53,6 +53,7 @@ namespace SkyrimPoE::Runtime
                 g_hudSuspended = false;
                 return false;
             }
+            MapDeviceRuntime::SyncPlayerMapDeathFaction(RE::PlayerCharacter::GetSingleton());
             g_hasLastTick = false;
             if (!g_hudSuspended) {
                 try {

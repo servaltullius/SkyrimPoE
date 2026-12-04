@@ -81,6 +81,7 @@ RECORD_TYPE_SIGNATURES = {
     "Projectile": "PROJ",
     "Global": "GLOB",
     "GlobalShort": "GLOB",
+    "Faction": "FACT",
 }
 # records.json의 GLOB 하위 타입 → ESP FNAM 문자
 GLOBAL_RECORD_TYPES = {"GlobalShort": "s"}

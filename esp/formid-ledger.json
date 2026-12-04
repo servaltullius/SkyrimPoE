@@ -4087,6 +4087,19 @@
       "retiredGeneration": null,
       "firstPlan": "keep-candidate",
       "decidedIn": "결정 399"
+    },
+    {
+      "formId": "0x000939",
+      "editorId": "SPOE_MapDeathRules",
+      "type": "FACT",
+      "category": "marker",
+      "contentId": null,
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep-candidate",
+      "decidedIn": "결정 405"
     }
   ]
 }

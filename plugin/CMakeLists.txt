@@ -331,6 +331,15 @@ if(NOT actual STREQUAL expected)
 endif()
 ]=])
 set(POE_PACKAGE_STAMP "${CMAKE_CURRENT_SOURCE_DIR}/../tools/package/stamp.py")
+if(POE_CONTENT_GENERATION STREQUAL "1")
+    set(acheron_validation_path "SKSE/Acheron/Validation")
+    set(acheron_package_commands
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/${acheron_validation_path}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/dist/${acheron_validation_path}/SkyrimPoE.yaml"
+            "${POE_PACKAGE_DIR}/${acheron_validation_path}/SkyrimPoE.yaml"
+    )
+endif()
 add_custom_target(package_mod
     # 이전 빌드의 팩이 섞이지 않도록 packs를 포함한 패키지 전체를 새로 만든다.
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${POE_PACKAGE_DIR}"
@@ -349,6 +358,7 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_SOURCE_DIR}/dist/SKSE/Plugins/SkyrimPoE.ini"
         "${POE_PACKAGE_DIR}/SKSE/Plugins/SkyrimPoE.ini"
+    ${acheron_package_commands}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_ESP_FILE}"
         "${POE_PACKAGE_DIR}/SkyrimPoE.esp"

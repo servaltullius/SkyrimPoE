@@ -317,6 +317,7 @@ namespace
 
         // 세대 1 추가 폼: 화폐, 미가공 젬, P4b-2 투사체
         if (contentGeneration >= 1) {
+            check(RE::TESFaction::FORMTYPE, "SPOE_MapDeathRules", kMapDeathRulesFaction);
             for (const auto& entry : Core::CurrencyForms::kForms) {
                 check(RE::TESObjectMISC::FORMTYPE, entry.contentId, entry.localFormId);
             }
@@ -442,8 +443,8 @@ namespace
             const bool paused = ui && ui->GameIsPaused();
             // 재검수 R-9: 맡겨 둔 SpeedMult 원복은 안전 제거 뒤에도 계속 다시 시도한다(우리가 건 수정치만 되돌리므로 재오염이 아님).
             Runtime::SaveLoad::RetryPendingSpeedReverts(dt, paused);
+            Runtime::MapDeviceRuntime::Tick(dt, paused);
             if (!Runtime::MapDeviceRuntime::IsUninstallCleanupArmed()) {
-                Runtime::MapDeviceRuntime::Tick(dt, paused);
                 Runtime::EquipmentSync::FlushIfDirty();
                 Runtime::WorldDropTracker::Tick(dt, paused);
                 Runtime::MonsterRuntime::Tick(dt, paused);

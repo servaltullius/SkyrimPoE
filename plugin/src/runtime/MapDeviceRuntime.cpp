@@ -2596,12 +2596,35 @@ namespace SkyrimPoE::Runtime
         });
     }
 
-    void MapDeviceRuntime::Tick(double deltaSec, bool gamePaused)
+    void MapDeviceRuntime::SyncPlayerMapDeathFaction(RE::PlayerCharacter* player)
     {
-        if (IsUninstallCleanupArmed()) {
+        if (!player) {
             return;
         }
+        static auto* const faction = FormIds::Lookup<RE::TESFaction>(FormIds::kMapDeathRulesFaction);
+        if (!faction) {
+            return;
+        }
+
+        const bool shouldBeMember = IsPlayerInActiveMapCell() && !IsUninstallCleanupActive() && g_config &&
+            std::atomic_ref(g_config->mapDeathInterceptEnabled).load(std::memory_order_relaxed);
+        if (player->IsInFaction(faction) == shouldBeMember) {
+            return;
+        }
+        if (shouldBeMember) {
+            player->AddToFaction(faction, 0);
+        } else {
+            player->RemoveFromFaction(faction);
+        }
+    }
+
+    void MapDeviceRuntime::Tick(double deltaSec, bool gamePaused)
+    {
         auto* player = RE::PlayerCharacter::GetSingleton();
+        if (IsUninstallCleanupArmed()) {
+            SyncPlayerMapDeathFaction(player);
+            return;
+        }
         if (!player) {
             {
                 std::scoped_lock lk(g_mutex);
@@ -2825,6 +2848,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        SyncPlayerMapDeathFaction(player);
         if (accessChanged) {
             SyncMapLayer2ToStatEngine();
         }
@@ -3339,6 +3363,7 @@ namespace SkyrimPoE::Runtime
             }
         } clearInProgressOnExit;
 
+        SyncPlayerMapDeathFaction(player);
         // 회차 드랍은 액터 정리 전에 버리고, 나머지는 안전 제거 절차대로 각 시체에 돌려준다.
         CycloneRuntime::StopNowOnMainThread(player);
         if (g_activeMapRun.load(std::memory_order_acquire)) {
