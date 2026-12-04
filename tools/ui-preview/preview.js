@@ -4,7 +4,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     const options = new URLSearchParams(location.search);
     // ?panel=skills는 skills-preview.js, ?panel=gear는 gear-preview.js가 맡는다.
-    if (options.get("panel") === "skills" || options.get("panel") === "gear") return;
+    if (["skills", "gear", "maps"].includes(options.get("panel"))) return;
     const rules = window.poeTreeModule.rules;
     const jewel = {
       isJewel: true, baseFormId: 1, uniqueId: 1, jewelColor: "crimson", rarity: "magic",

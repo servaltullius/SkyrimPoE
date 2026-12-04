@@ -107,6 +107,7 @@ namespace SkyrimPoE::Runtime
             std::uint16_t modMask,
             double customMaxEs = -1.0);
 
+        static void RefillEnergyShield(RE::FormID actorId);
         // 결정 114: TESResetEvent / 세이브 전환 시 액터·전체 초기화
         static void OnActorReset(RE::FormID actorId);
         // 6단계 안전 제거 정리용: 적용 중인 모든 Hasted SpeedMult 즉시 원복

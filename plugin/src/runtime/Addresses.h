@@ -13,6 +13,12 @@ namespace SkyrimPoE::Runtime::Addresses
     // 결정 141: 2단계 첫 조각은 AE 1.6.1170 우선, SE 1.5.97 주소는 추후 일괄 대조(미확인 시 안전 가드).
     inline constexpr REL::Version kSupportedAeVersion = SKSE::RUNTIME_SSE_1_6_1170;
 
+    // AE 1.6.1170 Cell.Reset(VM, stack ID, cell). 실행 파일 RVA A26310의 함수 진입부.
+    inline constexpr std::uint64_t kAeCellResetId = 56038;
+    inline constexpr std::array<std::uint8_t, 18> kCellResetEntry{
+        0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x49, 0x8B, 0xD8
+    };
+
     // 결정 124: AE 1.6.1170 ID 36544 + 0x160 -> Main::Update (ID 36564), 시그니처 void(RE::Main*)
     inline constexpr std::uint64_t kAeMainUpdateCallerId = 36544;
     inline constexpr std::ptrdiff_t kAeMainUpdateCallOffset = 0x160;

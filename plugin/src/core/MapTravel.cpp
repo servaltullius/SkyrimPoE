@@ -96,6 +96,13 @@ namespace SkyrimPoE::Core
         return true;
     }
 
+    void MapTravel::MergeDeathReturn() noexcept
+    {
+        if (current_ && current_->kind == MapTravelKind::Return) {
+            current_->kind = MapTravelKind::DeathEscape;
+        }
+    }
+
     MapTravelOutcome MapTravel::Tick(const MapTravelObservation& player, double deltaSec, bool paused) noexcept
     {
         if (!current_ || player.loading) {

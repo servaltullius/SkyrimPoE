@@ -178,10 +178,19 @@ namespace SkyrimPoE::Core
             const std::array<float, 3>& returnPos,
             const std::array<float, 3>& returnAngle);
 
-        // 재입장 시 포털 1 소모 (포털 0, 실패 또는 종료 요청 상태면 false)
+        // 재입장 도착을 확정한다. 세대 0은 포털 1개를 쓰고, 세대 1은 비용이 없다.
         [[nodiscard]] static bool TryConsumePortalForReenter(ActiveMapState& state) noexcept;
+        [[nodiscard]] static std::uint8_t Gen1RevivesForAffixes(std::size_t explicitAffixCount) noexcept;
+        // 치명타 훅이 지도 잠금을 쥔 채 부른다(주 스레드가 아닐 수 있음). 중복되거나 가로채기를 끈 접수는 false.
+        [[nodiscard]] static bool AcceptGen1Death(ActiveMapState& state, bool interceptEnabled, bool bossDeathPending) noexcept;
+        // 다음 재입장에서 살아 있는 보스를 회복해야 하는 회차인지(스폰한 보스가 있고 회차가 이어짐).
+        [[nodiscard]] static bool NeedsBossRecovery(const ActiveMapState& state) noexcept;
+        // 귀환 도착이 확정된 뒤. 낙하 입구 복귀와 이동 실패는 여기에 도달하지 않는다.
+        static void ConfirmGen1Departure(ActiveMapState& state, bool abandon) noexcept;
+        [[nodiscard]] static bool CanRecoverGen1Boss(const ActiveMapState& state, bool authorizedInRunCell,
+            bool bossAlive, bool lossPending, bool deathPending) noexcept;
         [[nodiscard]] static bool ShouldEndOnReturn(const ActiveMapState& state) noexcept;
-        // 결정 182: 출구 구역 귀환이 보스 처치 전에 회차를 끝내게 되는 경우(포털 0, 보스 생존)는 거절한다.
+        // 결정 182: 세대 1은 결투장, 세대 0은 포털 0에서 살아 있는 보스를 두고 출구 구역으로 떠나는 것을 막는다.
         // 종료 요청·실패한 회차, 끝낼 귀환으로 스폰을 이미 끈 회차, 이미 쓰러진 보스(처치 반영 대기 포함)는 귀환 쪽 규칙에 맡긴다.
         // 런타임은 bossDeadNow=false로 불러 "구역 안에서만 귀환을 시도할 상태"(래치 해제)를 정하는 데도 쓴다.
         [[nodiscard]] static bool ShouldRefuseExitZoneReturn(const ActiveMapState& state, bool bossDeadNow) noexcept;

@@ -234,6 +234,7 @@
     // 안전 제거 정리 확인 창을 보려고 지도 자료 일부만 흉내 낸다(&uninstall=remaining·travel로 상태를 바꿔 본다).
     const uninstallMode = options.get("uninstall") || "";
     const mapsState = {
+      usesRevives: GENERATION === 1,
       active: { active: false }, travelInProgress: uninstallMode === "travel", inPackCell: false,
       unauthorizedInPackCell: false, uninstallCleanupArmed: false,
       uninstallCleanupRemaining: uninstallMode === "remaining" ? { gems: 2, jewels: 0, charms: 1 } : undefined,
@@ -249,7 +250,7 @@
         // 감정이 켜진 장비 탭은 ?panel=gear(gear-preview.js)에서 본다.
         maps: mapsState,
         contentFeatures: {
-          crafting: GENERATION === 0, mapEntry: GENERATION === 0, jewelSocketing: GENERATION === 0,
+          crafting: GENERATION === 0, mapEntry: true, jewelSocketing: GENERATION === 0,
           charms: GENERATION === 0, itemDrops: GENERATION === 0,
           identification: GENERATION === 0, equipmentStats: GENERATION === 0,
         },

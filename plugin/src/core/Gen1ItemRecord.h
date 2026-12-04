@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -98,6 +99,13 @@ namespace SkyrimPoE::Core
 
         bool operator==(const Gen1ItemsRecord&) const = default;
     };
+
+    // P6b 1단계는 채택된 웨이스톤 어픽스가 없다. 같은 티어의 실물 폼은 .ess에 있다.
+    template <class IsWaystoneForm>
+    std::size_t RemoveLegacyWaystoneTracking(Gen1ItemsRecord& record, IsWaystoneForm isWaystone)
+    {
+        return std::erase_if(record.items, [&](const auto& entry) { return isWaystone(entry.baseForm); });
+    }
 
     struct Gen1GearRecord
     {

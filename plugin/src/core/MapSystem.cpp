@@ -1,5 +1,6 @@
 #include "core/MapSystem.h"
 
+#include "core/ContentFeatures.h"
 #include "core/DataPack.h"
 #include "core/ItemData.h"
 #include "core/RulesPack.h"
@@ -138,7 +139,8 @@ namespace SkyrimPoE::Core
     std::uint32_t MapSystem::MonsterLevelForTier(std::uint8_t tier) noexcept
     {
         const auto clamped = std::clamp<std::uint8_t>(tier, kMinMapTier, kMaxMapTier);
-        return kMapBaseMonsterLevel + static_cast<std::uint32_t>(clamped - 1);
+        const auto base = ActiveContentGeneration() == 1 ? kGen1MapBaseMonsterLevel : kMapBaseMonsterLevel;
+        return base + static_cast<std::uint32_t>(clamped - 1);
     }
 
     std::uint32_t MapSystem::RewardMonsterLevel(const ActiveMapState& state) noexcept
@@ -153,8 +155,9 @@ namespace SkyrimPoE::Core
     MapMonsterMultipliers MapSystem::GetMapMonsterMultipliers(std::uint32_t mapLevel, const DataPack& pack) noexcept
     {
         // 결정 170 U-3: 일반 몬스터 생명과 지도 생명 배율을 곱하고, 생명·피해 모두 T1을 기준으로 삼는다.
-        const double baseLife = pack.MonsterLife(kMapBaseMonsterLevel) * pack.MapLevelLifeMult(kMapBaseMonsterLevel);
-        const double baseDamage = pack.MonsterDamage(kMapBaseMonsterLevel);
+        const auto baseLevel = MonsterLevelForTier(kMinMapTier);
+        const double baseLife = pack.MonsterLife(baseLevel) * pack.MapLevelLifeMult(baseLevel);
+        const double baseDamage = pack.MonsterDamage(baseLevel);
         return {
             pack.MonsterLife(mapLevel) * pack.MapLevelLifeMult(mapLevel) / baseLife,
             pack.MonsterDamage(mapLevel) / baseDamage
@@ -361,11 +364,17 @@ namespace SkyrimPoE::Core
 
     double MapSystem::AtlasBonusIiqPct(std::uint16_t completedTierMask) noexcept
     {
+        if (ActiveContentGeneration() == 1) {
+            return 0.0;
+        }
         return static_cast<double>(CountAtlasTierPoints(completedTierMask)) * 2.0;
     }
 
     double MapSystem::AtlasBonusIirPct(std::uint16_t completedTierMask) noexcept
     {
+        if (ActiveContentGeneration() == 1) {
+            return 0.0;
+        }
         return static_cast<double>(CountAtlasTierPoints(completedTierMask)) * 3.0;
     }
 
@@ -403,8 +412,11 @@ namespace SkyrimPoE::Core
         st.failed = false;
         st.runId = runId;
         st.tier = clampedTier;
-        // 개방 즉시 최초 입장 포털 1개 소모: 6 -> 5
-        st.portalsRemaining = kNormalMapMaxPortals - 1;
+        if (ActiveContentGeneration() == 1) {
+            st.revivesRemaining = Gen1RevivesForAffixes(mods.size());
+        } else {
+            st.portalsRemaining = kNormalMapMaxPortals - 1;
+        }
         st.arenaPhase = 1;
         st.mods = mods;
         st.summary = AggregateMapMods(mods);
@@ -441,7 +453,13 @@ namespace SkyrimPoE::Core
 
     bool MapSystem::TryConsumePortalForReenter(ActiveMapState& state) noexcept
     {
-        if (!state.active || state.failed || state.isArena4 || state.endRequested || state.portalsRemaining == 0) {
+        if (!state.active || state.failed || state.isArena4 || state.endRequested) {
+            return false;
+        }
+        if (ActiveContentGeneration() == 1) {
+            return true;
+        }
+        if (state.portalsRemaining == 0) {
             return false;
         }
         --state.portalsRemaining;
@@ -450,19 +468,73 @@ namespace SkyrimPoE::Core
 
     bool MapSystem::ShouldEndOnReturn(const ActiveMapState& state) noexcept
     {
+        if (ActiveContentGeneration() == 1) {
+            return state.failed || state.endRequested || state.isArena4 || state.bossKilled;
+        }
         return state.bossKilled || state.portalsRemaining == 0 || state.endRequested;
     }
 
     bool MapSystem::ShouldRefuseExitZoneReturn(const ActiveMapState& state, bool bossDeadNow) noexcept
     {
         return state.active && !state.failed && !state.endRequested && !state.spawnsDisabled && !state.bossKilled && !bossDeadNow &&
-            state.portalsRemaining == 0;
+            (ActiveContentGeneration() == 1 ? state.isArena4 : state.portalsRemaining == 0);
+    }
+
+    std::uint8_t MapSystem::Gen1RevivesForAffixes(std::size_t explicitAffixCount) noexcept
+    {
+        constexpr std::array<std::uint8_t, 7> revives{ kMaxMapRevives, 5, 4, 3, 2, 1, 0 };
+        return revives[std::min(explicitAffixCount, revives.size() - 1)];
+    }
+
+    bool MapSystem::AcceptGen1Death(ActiveMapState& state, bool interceptEnabled, bool bossDeathPending) noexcept
+    {
+        if (!interceptEnabled || !state.active || state.deathReturnInProgress) {
+            return false;
+        }
+        state.deathReturnInProgress = true;
+        if (state.failed || state.bossKilled || bossDeathPending) {
+            return true;
+        }
+        if (state.isArena4 || state.revivesRemaining == 0) {
+            state.failed = true;
+        } else {
+            --state.revivesRemaining;
+        }
+        return true;
+    }
+
+    bool MapSystem::NeedsBossRecovery(const ActiveMapState& state) noexcept
+    {
+        return state.active && !state.spawnsDisabled && !ShouldEndOnReturn(state) && (state.bossRefFormId || state.unresolvedBossRefFormId);
+    }
+
+    void MapSystem::ConfirmGen1Departure(ActiveMapState& state, bool abandon) noexcept
+    {
+        if (!state.active) {
+            return;
+        }
+        state.deathReturnInProgress = false;
+        if (abandon) {
+            state.endRequested = true;
+        }
+        if (state.isArena4 && !state.bossKilled) {
+            state.failed = true;
+        }
+        state.bossRecoveryPending = NeedsBossRecovery(state);
+    }
+
+    bool MapSystem::CanRecoverGen1Boss(const ActiveMapState& state, bool authorizedInRunCell,
+        bool bossAlive, bool lossPending, bool deathPending) noexcept
+    {
+        return state.active && !state.failed && !state.isArena4 && !state.bossKilled && !state.endRequested &&
+            !state.deathReturnInProgress && !state.spawnsDisabled && state.bossRecoveryPending && authorizedInRunCell &&
+            bossAlive && !lossPending && !deathPending;
     }
 
     bool MapSystem::ShouldDeferReturnForBossDeath(
         bool bossKilled, bool bossDeadNow, bool deathConfirmed, bool killPending, double waitedSec) noexcept
     {
-        if (bossKilled || waitedSec >= kBossDeathProcessWaitSec) {
+        if (bossKilled || !std::isfinite(waitedSec) || waitedSec >= kBossDeathProcessWaitSec) {
             return false;
         }
         return killPending || (bossDeadNow && !deathConfirmed);
@@ -479,8 +551,7 @@ namespace SkyrimPoE::Core
 
     bool MapSystem::ShouldHoldEndingDisableForBossDeath(bool killPending, bool bossKilled, double waitedSec) noexcept
     {
-        const double waited = std::isfinite(waitedSec) ? waitedSec : kBossDeathProcessWaitSec;
-        return killPending && !bossKilled && waited < kBossDeathProcessWaitSec;
+        return ShouldDeferReturnForBossDeath(bossKilled, false, false, killPending, waitedSec);
     }
 
     std::size_t MapSystem::MapPackActorCount(std::uint32_t basePacks, double packSizePct) noexcept

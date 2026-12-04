@@ -86,6 +86,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool TryStart(MapTravelRequest request) noexcept;
         [[nodiscard]] const std::optional<MapTravelRequest>& Current() const noexcept { return current_; }
         [[nodiscard]] MapTravelOutcome Tick(const MapTravelObservation& player, double deltaSec, bool paused) noexcept;
+        // 이미 발행한 이동의 목표·재시도 횟수·타이머를 보존한다.
+        void MergeDeathReturn() noexcept;
         void Clear() noexcept { current_.reset(); }
 
     private:

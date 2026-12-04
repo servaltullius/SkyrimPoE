@@ -151,6 +151,6 @@ namespace SkyrimPoE::Runtime
 
     private:
         static void ScheduleLoadInit(bool isNewGame, std::optional<std::uint64_t> expectedWorld);
-        static void ScheduleEngineInit(bool isNewGame, bool afterCleanup, std::uint64_t queueGeneration);
+        static void ScheduleEngineInit(bool isNewGame, bool afterCleanup, std::uint64_t queueGeneration, bool afterMapCleanup = false);
     };
 }

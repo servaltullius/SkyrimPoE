@@ -58,11 +58,16 @@
     activeBody.textContent = "";
 
     if (!act.active) {
+      if (maps.usesRevives && maps.lastEndReason) {
+        activeBody.appendChild(el("div", "", maps.lastEndReason));
+      }
       activeBadge.textContent = "대기 중";
       activeBadge.className = "badge";
       // 팩을 쓸 수 없으면 개방 안내 대신 위의 사용 불가 사유를 보라고 한다(버튼도 막혀 있음).
       const hint = maps && maps.packAvailable === false
         ? "현재 열려 있는 지도가 없습니다. 지도 팩을 쓸 수 없어 지금은 지도를 개방할 수 없습니다."
+        : maps.usesRevives && !maps.bagMaps?.length
+          ? "현재 열려 있는 지도가 없습니다. 웨이스톤을 획득하면 여기서 개방할 수 있습니다."
         : "현재 열려 있는 지도가 없습니다. 오른쪽 목록에서 지도를 선택해 개방하세요.";
       activeBody.appendChild(el("div", "empty-hint", hint));
       if (btnReenter) btnReenter.classList.add("hidden");
@@ -92,10 +97,18 @@
           : (bossDone ? `T${Number(act.tier || 1)} 보스 처치` : `T${Number(act.tier || 1)} 진행 중`);
     activeBadge.className = (act.failed || abandoning) ? "badge badge-guard" : "badge badge-aura";
 
-    activeBody.appendChild(el("div", "", `${act.dungeonName || "지도"} (몬스터 Lv.${areaLv})`));
+    activeBody.appendChild(el("div", "", `${act.dungeonName || "지도"} (${maps.usesRevives ? "지역" : "몬스터"} Lv.${areaLv})`));
     const location = inCell ? "지도 내부" : (maps.unauthorizedInPackCell ? "허가 없는 지도 팩 셀" : "지도 팩 밖");
-    activeBody.appendChild(el("div", "", `위치: ${location} · 남은 포털: ${portalsRem} / ${portalsTotal}`));
-    if (!act.isArena4) {
+    const attempts = maps.usesRevives
+      ? (maps.deathInterceptEnabled === false ? "사망 처리: 다른 모드" : `부활 ${Number(act.revivesRemaining || 0)}회 남음`)
+      : `남은 포털: ${portalsRem} / ${portalsTotal}`;
+    activeBody.appendChild(el("div", "", `위치: ${location} · ${attempts}`));
+    if (maps.usesRevives && (act.failed || abandoning)) {
+      activeBody.appendChild(el("div", "", act.failed
+        ? (maps.lastEndReason || "회차 실패로 귀환을 기다리고 있습니다.")
+        : "회차 포기를 요청했습니다."));
+    }
+    if (!act.isArena4 && !maps.usesRevives) {
       const iiq = Math.round(Number(act.iiqPct || 0));
       const iir = Math.round(Number(act.iirPct || 0));
       const pack = Math.round(Number(act.packSizePct || 0));
@@ -112,13 +125,15 @@
     }
 
     if (btnReenter) {
-      const canReenter = !maps.inPackCell && !act.isArena4 && !act.failed && !act.endRequested && portalsRem > 0;
+      const canReenter = !maps.inPackCell && !act.isArena4 && !act.failed && !act.endRequested && (maps.usesRevives || portalsRem > 0);
       btnReenter.classList.toggle("hidden", !canReenter);
+      btnReenter.textContent = maps.usesRevives ? "무료 재입장" : "포털 재입장";
       btnReenter.disabled = !canReenter || !maps.packAvailable || maps.entryDisabled || maps.travelInProgress;
     }
     if (btnReturn) {
       const canReturn = inCell || (maps.canRetryReturn && !maps.inPackCell);
       btnReturn.classList.toggle("hidden", !canReturn);
+      btnReturn.textContent = maps.usesRevives ? "귀환" : "포털 귀환 (0소모)";
       btnReturn.disabled = !canReturn || maps.travelInProgress;
     }
     if (btnAbandon) {
@@ -138,6 +153,8 @@
     const baseSpirit = maps && maps.arena4BaseMaxSpirit;
     const spiritText = Number.isInteger(baseSpirit) ? `기본 최대 정신력 ${baseSpirit}` : "";
 
+    const rule = document.getElementById("maps-arena-rule");
+    if (rule) rule.textContent = maps.usesRevives ? "부활 0회 · 떠나면 종료" : "1포털 단판";
     if (tributeBadge) {
       tributeBadge.textContent = `공물 ${trib}개`;
     }
@@ -151,7 +168,10 @@
       arena4Status.textContent = unlocked
         ? `정복 완료 · 전직 8/8${spiritText ? ` · ${spiritText} 해금` : ""}`
         : canEnter
-          ? "미정복 · T6+ 지도 보스에서 공물 획득 가능 (첫 보상 자격 충족 시 확정)"
+          ? (maps.usesRevives
+            ? (maps.atlas?.firstTributeGiven ? "첫 공물을 획득했습니다. 이후 T11 이상 지도 보스의 공물 지급 확률은 50%입니다."
+              : "T11 이상 지도 보스를 처치해 첫 공물을 획득하세요. 첫 지급은 확정이며 이후 확률은 50%입니다.")
+            : "미정복 · T6+ 지도 보스에서 공물 획득 가능 (첫 보상 자격 충족 시 확정)")
           : `1~3차 전직 이정표 ${milestones}/3 · 모두 달성하면 입장 가능`;
       if (act.active) arena4Status.appendChild(el("div", "", activeRunReason));
       arena4Status.classList.toggle("done", unlocked);
@@ -175,7 +195,8 @@
 
     atlasPtsBadge.textContent = `보너스 패시브 +${totalPts} / 24`;
     atlasSummary.textContent =
-      `아틀라스 첫 클리어 ${atlasPts}/16 · 보스/결투장 이정표 ${msPts}/8 · 누적 클리어 ${cleared}회 (최고 T${hiTier}) · 아틀라스 수량 +${iiq}% / 희귀도 +${iir}%`;
+      `아틀라스 첫 클리어 ${atlasPts}/16 · 보스/결투장 이정표 ${msPts}/8 · 누적 클리어 ${cleared}회 (최고 T${hiTier})` +
+      (maps.usesRevives ? "" : ` · 아틀라스 수량 +${iiq}% / 희귀도 +${iir}%`);
 
     atlasGrid.textContent = "";
     const tiers = Array.isArray(atlas.tiers) ? atlas.tiers : [];
@@ -197,6 +218,8 @@
     const act = (maps && maps.active) || {};
     const armed = Boolean(maps && maps.uninstallCleanupArmed);
 
+    const help = document.getElementById("maps-bag-help");
+    if (help) help.hidden = Boolean(maps.usesRevives);
     let totalMaps = 0;
     for (const m of list) totalMaps += Number(m.count || 1);
     bagCount.textContent = `${totalMaps}장`;
@@ -207,7 +230,9 @@
     }
 
     if (list.length === 0) {
-      bagList.appendChild(el("div", "empty-hint", "보유 중인 지도가 없습니다. Lv.50+ 보스/레어 처치 또는 지도 보스 처치로 지도를 획득하세요."));
+      bagList.appendChild(el("div", "empty-hint", maps.usesRevives
+        ? "보유 중인 웨이스톤이 없습니다. 유효 레벨 58 이상인 오픈월드 보스·드래곤·희귀 몬스터에게서 T1을 획득할 수 있습니다."
+        : "보유 중인 지도가 없습니다. Lv.50+ 보스/레어 처치 또는 지도 보스 처치로 지도를 획득하세요."));
       return;
     }
 

@@ -169,15 +169,22 @@
       }
       if (hudMapChip) {
         if (h.mapActive) {
+          const parts = [];
           if (h.mapIsArena4) {
-            const st = h.mapBossKilled
+            const st = h.mapFailed ? "결투장 실패" : h.mapBossKilled
               ? (h.mapArena4Unlocked ? "결투장 정복" : "결투장 보스 처치 · 4차 미획득")
               : `4차 결투장 P${Number(h.mapArenaPhase || 1)}`;
-            hudMapChip.textContent = `${st} · Lv.${Number(h.mapAreaLevel || 75)}`;
+            parts.push(st, `Lv.${Number(h.mapAreaLevel || 75)}`);
           } else {
-            const st = h.mapBossKilled ? "보스 처치" : `포털 ${Number(h.mapPortalsRemaining || 0)}/${Number(h.mapPortalsTotal || 6)}`;
-            hudMapChip.textContent = `지도 T${Number(h.mapTier || 1)} Lv.${Number(h.mapAreaLevel || 68)} · ${st}`;
+            parts.push(`지도 T${Number(h.mapTier || 1)} Lv.${Number(h.mapAreaLevel || 68)}`);
+            if (h.mapFailed) parts.push("지도 실패");
+            else if (h.mapBossKilled) parts.push("보스 처치");
+            else if (!h.mapExternalDeath) parts.push(h.mapUsesRevives
+              ? `부활 ${Number(h.mapRevivesRemaining || 0)}회 남음`
+              : `포털 ${Number(h.mapPortalsRemaining || 0)}/${Number(h.mapPortalsTotal || 6)}`);
           }
+          if (h.mapExternalDeath) parts.push("사망 처리: 다른 모드");
+          hudMapChip.textContent = parts.join(" · ");
           hudMapChip.classList.remove("hidden");
         } else {
           hudMapChip.classList.add("hidden");

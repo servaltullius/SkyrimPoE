@@ -1135,3 +1135,19 @@ POE_TEST("ParseMarker validates newgame and preserve modes and still rejects gen
         POE_CHECK(!ParseMarker(in));
     }
 }
+
+POE_TEST("Map marker protects its input save through the R0 checkpoint round trip")
+{
+    std::istringstream marker("only=map\nsave=p4b_save\ntemp_save=p6b_probe\nquit=true\n");
+    const auto config = ParseMarker(marker);
+    POE_CHECK(config && config->mapOnly && config->UsesTestSession() && config->EffectiveOutSave() == "p6b_probe_final");
+    for (const auto* invalid : {
+            "only=map\nquit=true\n",
+            "only=map\nsave=p4b_save\nquit=false\n",
+            "only=map\nsave=p4b_save\nout_save=P4B_SAVE.ess\n",
+            "only=map\nsave=probe_final\ntemp_save=probe\n",
+            "only=map\nonly=bow\nsave=p4b_save\n"}) {
+        std::istringstream rejected(invalid);
+        POE_CHECK(!ParseMarker(rejected));
+    }
+}

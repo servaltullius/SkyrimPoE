@@ -3,7 +3,7 @@
 #include "core/SaveRecordState.h"
 
 #include "core/ItemData.h"
-#include "core/Types.h"
+#include "core/Gen1MapDrops.h"
 
 #include <cstdint>
 #include <span>
@@ -32,15 +32,12 @@ namespace SkyrimPoE::Runtime
         // deliverToPlayer: 플레이어가 시체에 닿을 수 없는 처치(결정 179 ⑦, 치명타 뒤 사망 귀환)는 드랍을 모두 가방에 넣는다.
         [[nodiscard]] static bool OnKillAwarded(
             RE::ActorHandle corpseHandle,
-            std::uint32_t effectiveMonsterLevel,
-            bool isBoss,
-            bool isDragon,
-            Core::MonsterRarity monsterRarity = Core::MonsterRarity::Normal,
-            std::uint8_t activeMapTier = 0,
-            double bonusIiqPct = 0.0,
-            double bonusIirPct = 0.0,
-            bool guaranteeFirstTribute = false,
-            bool deliverToPlayer = false);
+            const Core::Gen1MapDropContext& source,
+            bool lootBoss,
+            double bonusIiqPct,
+            double bonusIirPct,
+            double tributeChance,
+            bool deliverToPlayer);
 
         // 명시적 바닥 드랍 + 빛기둥 생성 헬퍼(AutoTest E7 및 내부 공용)
         static bool SpawnPhysicalDropFromContainer(
@@ -69,6 +66,7 @@ namespace SkyrimPoE::Runtime
 
         // 회차 스폰의 시체에서 나왔거나 회차 셀에 있는 추적 바닥 전리품과 빛기둥을 정리한다(주 갱신 스레드).
         // 삭제는 회차 셀 안의 참조에만 한다(FormID 재사용으로 다른 곳의 물건을 지우지 않게).
+        static void ForgetDetachedRunDrops(std::span<const RE::FormID> corpseIds, RE::FormID cellId);
         static void DiscardDropsFromCorpses(std::span<const RE::FormID> corpseIds, RE::FormID runCellId);
 
         // AutoTest 전용: corpseRefFormId가 corpseIds에 있는 추적 드롭만 정리한다(셀 조건만으로 다른 드롭을 고르지 않음).

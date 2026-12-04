@@ -58,6 +58,9 @@ namespace SkyrimPoE::Runtime
         // owner 인벤토리에 (바닥 참조, 스탬프) 묶음으로 남아 있는 추적 아이템을 owner의 새 인벤토리 번호로 다시 잇는다.
         static std::size_t RelinkPickedUpItems(RE::TESObjectREFR* owner, bool postLoadOwnerNormalized = false);
 
+        // 세대 1의 일반 웨이스톤에 남은 모드의 예전 추적 번호만 제거한다.
+        static void NormalizeWaystoneStamps(RE::TESObjectREFR* owner);
+
         // 키 조회·갱신·삭제 (스레드 안전)
         [[nodiscard]] static std::optional<Core::PoEItemRecord> FindByKey(const Core::InventoryItemKey& key);
         [[nodiscard]] static std::optional<Core::Gen1ItemRecord> FindGen1ByKey(const Core::InventoryItemKey& key,

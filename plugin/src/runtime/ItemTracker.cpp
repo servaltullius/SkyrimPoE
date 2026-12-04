@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "runtime/ItemTracker.h"
+#include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
+#include "runtime/FormIds.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
 #include "core/WorldStampLink.h"
@@ -491,6 +493,15 @@ namespace SkyrimPoE::Runtime
                     return RE::BSEventNotifyControl::kContinue;
                 }
 
+                if (SaveLoad::WorldGemGeneration() != 0 && event->newContainer != 0 && event->itemCount > 0 &&
+                    FormIds::IsMapItemLocalFormId(FormIds::ResolveLocalFormIdIfOurs(event->baseObj))) {
+                    const auto owner = event->newContainer;
+                    g_queue->EnqueueForGeneration(generation, Core::CommandQueue::Kind::Tracking, [owner] {
+                        ItemTracker::NormalizeWaystoneStamps(RE::TESForm::LookupByID<RE::TESObjectREFR>(owner));
+                    });
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+
                 // 결정 123: 바닥에서 주움(oldContainer==0, newContainer!=0, itemCount>0, 우리 바닥 스탬프 대역)
                 if (WorldStampLink::IsStampedWorldPickup(
                         event->oldContainer, event->newContainer, event->uniqueID, event->itemCount, kItemStampBand)) {
@@ -934,6 +945,31 @@ namespace SkyrimPoE::Runtime
     std::size_t ItemTracker::RelinkPickedUpItems(RE::TESObjectREFR* owner, bool postLoadOwnerNormalized)
     {
         return RelinkPickedUpItemsIn(owner, 0, 0, postLoadOwnerNormalized);
+    }
+
+    void ItemTracker::NormalizeWaystoneStamps(RE::TESObjectREFR* owner)
+    {
+        if (!owner || owner->IsDeleted() || MapDeviceRuntime::IsUninstallCleanupActive() ||
+            SaveLoad::WorldGemGeneration() == 0) {
+            return;
+        }
+        auto* changes = owner->GetInventoryChanges(true);
+        if (!changes || !changes->entryList) {
+            return;
+        }
+        for (auto* entry : *changes->entryList) {
+            if (!entry || !entry->object || entry->object->IsDeleted() || !entry->extraLists ||
+                !FormIds::IsMapItemLocalFormId(FormIds::ResolveLocalFormIdIfOurs(entry->object->GetFormID()))) {
+                continue;
+            }
+            for (auto* extra : *entry->extraLists) {
+                const auto* uid = extra ? extra->GetByType<RE::ExtraUniqueID>() : nullptr;
+                if (uid && ((uid->uniqueID >= kInventoryUidMin && uid->uniqueID <= kInventoryUidMax) ||
+                    kItemStampBand.Contains(uid->uniqueID))) {
+                    extra->RemoveByType(RE::ExtraDataType::kUniqueID);
+                }
+            }
+        }
     }
 
     std::optional<Core::PoEItemRecord> ItemTracker::FindByKey(const Core::InventoryItemKey& key)

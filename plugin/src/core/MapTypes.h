@@ -15,6 +15,8 @@ namespace SkyrimPoE::Core
     inline constexpr std::uint8_t kMinMapTier = 1;
     inline constexpr std::uint8_t kMaxMapTier = 16;
     inline constexpr std::uint32_t kMapBaseMonsterLevel = 68;   // T1 = Lv68 .. T16 = Lv83
+    inline constexpr std::uint32_t kGen1MapBaseMonsterLevel = 65;
+    inline constexpr std::uint8_t kMaxMapRevives = 5;
     inline constexpr std::uint32_t kArena4MonsterLevel = 75;    // 4차 전직 결투장 고정 레벨
     inline constexpr std::uint8_t kNormalMapMaxPortals = 6;
     inline constexpr std::uint8_t kArena4MaxPortals = 1;
@@ -68,6 +70,7 @@ namespace SkyrimPoE::Core
         std::uint32_t totalMapsCleared = 0;
         std::uint8_t highestTierCleared = 0;
         bool firstTributeGiven = false;       // 첫 T6+ 보스 처치 시 4차 공물 확정 1회 지급 여부
+        bool firstT11TributeGiven = false;    // 세대 1: 첫 T11+ 확정 공물 실물 지급 완료
     };
 
     // 활성 지도/결투장 실행 상태 ('MAPS' v3 코세이브 저장 + 런타임 상태머신)
@@ -85,7 +88,11 @@ namespace SkyrimPoE::Core
         std::uint8_t tier = 1;                // 1..16 (결투장은 8 표시, 레벨 75)
         std::string dungeonKey;
         std::uint32_t packVersion = 0;
+        std::string mapPackHash;             // MAPS v4. ESP 해시가 든 지도 팩 목록의 SHA-256
         std::uint8_t portalsRemaining = 0;
+        std::uint8_t revivesRemaining = 0;    // 세대 1: 도착 확정 때 정하고 사망 접수 때만 차감
+        bool bossRecoveryPending = false;
+        bool deathReturnInProgress = false;   // 비영속. 불러오기 또는 사망 귀환 종료 시 해제
         std::uint8_t arenaPhase = 1;          // 1..3 (4차 결투장 보스 페이즈)
         float arenaPhaseInvulnSec = 0.0f;
         std::vector<RolledAffix> mods;

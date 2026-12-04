@@ -1285,15 +1285,17 @@ namespace SkyrimPoE::Core::SaveRecord
         }
 
         // ATLS and MAPS are independent records. An inactive MAPS payload contains only active=0.
-        encode(kRecordAtlas, kAtlasVersion, [&](RecordBuffer* intfc) {
+        const auto atlasVersion = AtlasVersionForGeneration(generation.contentGeneration);
+        const auto mapsVersion = MapVersionForGeneration(generation.contentGeneration);
+        encode(kRecordAtlas, atlasVersion, [&](RecordBuffer* intfc) {
             return WriteAtlasSave([&](const void* data, std::uint32_t size) {
                 return intfc->WriteRecordData(data, size);
-            }, state.atlas);
+            }, state.atlas, atlasVersion);
         });
-        encode(kRecordMaps, kMapsVersion, [&](RecordBuffer* intfc) {
+        encode(kRecordMaps, mapsVersion, [&](RecordBuffer* intfc) {
             return WriteMapRunSave([&](const void* data, std::uint32_t size) {
                 return intfc->WriteRecordData(data, size);
-            }, savedMapState);
+            }, savedMapState, mapsVersion);
         });
 
         // 7단계 G1(결정 247): 세대 1 이상 세이브에는 STRT v1을 정확히 하나 쓴다(비어 있어도 개수 0). 세대 0에는 쓰지 않는다.

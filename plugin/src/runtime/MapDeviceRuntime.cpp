@@ -1,4 +1,7 @@
 #include "PCH.h"
+#include "runtime/Addresses.h"
+#include <cstring>
+#include <unordered_set>
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
@@ -72,6 +75,7 @@ namespace SkyrimPoE::Runtime
         Core::CharmSystem* g_charmSystem = nullptr;
 
         std::mutex g_mutex;
+        std::string g_lastEndReason;
         struct PendingActorDelete
         {
             RE::FormID actorId = 0;
@@ -112,41 +116,13 @@ namespace SkyrimPoE::Runtime
             // 결정 179 개정: 사망이 시작된 보스의 확정·처치 반영이 남았으면 비활성화 요청 자체를 미룬다.
             // 비활성화된 보스는 사망 확정이 오지 않을 수 있다.
             bool awaitingBossDeath = false;
-            double bossWaitSec = 0.0;
-            // 보스 대기를 한 번 마쳤으면 이동 직전 재확인에서 다시 기다리지 않는다(큐가 멈춘 경우의 무한 대기 방지).
-            bool bossHoldDone = false;
         };
         std::optional<PendingTravelDisable> g_pendingTravelDisable;
         RE::FormID g_permittedCell = 0;
         RE::FormID g_warnedUnauthorizedCell = 0;
         std::uint64_t g_retryReturnRunId = 0;
-        struct CellResetRejection
-        {
-            RE::TESObjectCELL::CellState cellState;
-            bool attached;
-            RE::VMHandle handle;
-            bool handleAvailable;
-            bool handleIsCell;
-            bool operator==(const CellResetRejection&) const = default;
-        };
-        // 결정 177 ①: Reset은 VM이 호출을 마쳤다는 콜백이 와야 대기에서 뺀다. 접수만으로는 새 회차를 열지 않는다.
-        struct PendingCellReset
-        {
-            std::uint64_t seq = 0;       // 불러오기 뒤 늦게 온 옛 콜백이 새 대기를 지우지 않게 구분한다
-            bool warned = false;         // 전송 실패 경고를 한 번만 남긴다
-            bool inFlight = false;       // VM이 접수했고 콜백을 기다리는 중
-            double waitedSec = 0.0;      // 대기에 들어온 뒤 지난 시간(일시정지·로딩 제외)
-            double inFlightSec = 0.0;    // 접수 뒤 지난 시간(일시정지·로딩 제외)
-            std::optional<CellResetRejection> lastRejection;
-        };
-        // 콜백이 이 시간 안에 오지 않으면 다시 보낸다.
-        constexpr double kCellResetCallbackTimeoutSec = 10.0;
-        // 초기화가 이 시간보다 오래 끝나지 않으면 새 회차 입장을 더 막지 않고 경고만 남긴다(영구 차단 방지).
-        constexpr double kCellResetMaxEntryWaitSec = 20.0;
-        std::unordered_map<RE::FormID, PendingCellReset> g_pendingCellResets;
-        std::unordered_map<RE::FormID, std::size_t> g_sentCellResets;
+        std::unordered_set<RE::FormID> g_pendingCellResets;
         std::unordered_map<RE::FormID, std::size_t> g_completedCellResets;
-        std::uint64_t g_nextCellResetSeq = 1;
         // 불러온 뒤 셀을 아직 못 읽어 결정 175 종료 판단을 미룬 경우
         bool g_endCheckAfterLoad = false;
         bool g_atlasDamagedAfterLoad = false;
@@ -220,7 +196,8 @@ namespace SkyrimPoE::Runtime
         // g_mutex로 보호한다. 큐에 있는 보스 처치 처리보다 귀환 확정이 먼저 오지 않게 한다.
         std::uint64_t g_bossDeathPendingRunId = 0;
         std::uint64_t g_bossDeathConfirmedRunId = 0;
-        std::optional<std::chrono::steady_clock::time_point> g_firstBossDeathReturnDeferral;
+        // 귀환이 보스 사망 처리를 기다린 시간. Tick이 일시정지와 로딩을 빼고 센다.
+        std::optional<double> g_bossDeathWaitSec;
         struct PendingReturnConfirmation
         {
             std::uint64_t runId;
@@ -244,6 +221,25 @@ namespace SkyrimPoE::Runtime
                 return g_pendingReturnConfirmation->kind;
             }
             return std::nullopt;
+        }
+
+        bool IsReturningLocked(std::uint64_t runId)
+        {
+            if (!runId || runId != g_activeMap.runId) {
+                return false;
+            }
+            const auto kind = PendingTravelKindLocked();
+            // 도착한 뒤 남는 무적 유예(g_deathEscapeRunId)는 귀환이 아니다.
+            return g_activeMap.deathReturnInProgress ||
+                (kind && (*kind == Core::MapTravelKind::Return || *kind == Core::MapTravelKind::Abandon ||
+                          *kind == Core::MapTravelKind::DeathEscape) &&
+                 (g_travelContext.runId == runId || (g_pendingReturnConfirmation && g_pendingReturnConfirmation->runId == runId)));
+        }
+
+        bool ShouldCloseOutsideLocked()
+        {
+            return Core::ActiveContentGeneration() == 0 ? Core::MapSystem::ShouldEndOnReturn(g_activeMap) :
+                g_activeMap.isArena4 || g_activeMap.failed || g_activeMap.endRequested || g_activeMap.spawnsDisabled;
         }
 
         bool IsArena4PhaseInvulnerableLocked()
@@ -285,6 +281,7 @@ namespace SkyrimPoE::Runtime
             MapKillContext context;
             context.runId = g_activeMap.runId;
             context.rewardMonsterLevel = Core::MapSystem::RewardMonsterLevel(g_activeMap);
+            context.isArena4 = g_activeMap.isArena4;
             context.dropMapTier = g_activeMap.isArena4 ? std::uint8_t{ 0 } : g_activeMap.tier;
             context.bonusIiqPct = g_activeMap.summary.bonusIiqPct;
             context.bonusIirPct = g_activeMap.summary.bonusIirPct;
@@ -338,11 +335,14 @@ namespace SkyrimPoE::Runtime
                 g_runSpawnDisableRequests.clear();
                 g_bossDeathPendingRunId = 0;
                 g_bossDeathConfirmedRunId = 0;
-                g_firstBossDeathReturnDeferral.reset();
+                g_bossDeathWaitSec.reset();
                 g_pendingReturnConfirmation.reset();
                 g_completedArenaPhase = Core::kArena4FirstPhase;
                 g_bossDeathStart.reset();
                 g_bossMissingSec = 0.0;
+            }
+            if (state.active) {
+                g_lastEndReason.clear();
             }
             g_activeMap = std::move(state);
             g_consumedMapRecord = std::move(consumedMap);
@@ -543,36 +543,8 @@ namespace SkyrimPoE::Runtime
                 { pos.x, pos.y, pos.z }, player->Is3DLoaded(), loading, MapPackRuntime::OwnsCell(cell) };
         }
 
-        class CellResetCallback final : public RE::BSScript::IStackCallbackFunctor
-        {
-        public:
-            CellResetCallback(RE::FormID cellId, std::uint64_t seq) : cellId_(cellId), seq_(seq) {}
-
-            // VM 스레드에서 불린다. 게임 상태는 건드리지 않고 대기 목록만 지도 잠금 아래에서 갱신한다.
-            void operator()(RE::BSScript::Variable result) override
-            {
-                // Reset은 반환값이 없어 성공·실패를 구별할 수 없다. VM이 호출을 마쳤다는 것만 기록한다.
-                if (result.GetType().GetRawType() != RE::BSScript::TypeInfo::RawType::kNone) {
-                    SKSE::log::warn("MapDeviceRuntime: Cell.Reset callback returned an unexpected type for 0x{:08X}.", cellId_);
-                }
-                std::scoped_lock lk(g_mutex);
-                const auto pending = g_pendingCellResets.find(cellId_);
-                if (pending == g_pendingCellResets.end() || pending->second.seq != seq_ || !pending->second.inFlight) {
-                    return;
-                }
-                g_pendingCellResets.erase(pending);
-                ++g_completedCellResets[cellId_];
-                SKSE::log::info("MapDeviceRuntime: Cell.Reset call returned for 0x{:08X} (no result value).", cellId_);
-            }
-
-            void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
-
-        private:
-            RE::FormID cellId_;
-            std::uint64_t seq_;
-        };
-
-        // 셀이 붙어 있거나 붙고·떨어지는 중이 아닐 때만 Reset을 보낸다(실험 E: 셀이 떨어진 뒤 요청).
+        // 메모리에 남은 셀(kUnattached 포함)에 부르면 엔진이 초기화를 다음 불러오기로 미룬다. 그 사이 새 회차를 열면 회차 도중에
+        // 초기화될 수 있으므로, 셀이 완전히 내려간 뒤에만 부른다.
         [[nodiscard]] bool IsCellDetachedForReset(const RE::TESObjectCELL* cell) noexcept
         {
             using State = RE::TESObjectCELL::CellState;
@@ -580,38 +552,33 @@ namespace SkyrimPoE::Runtime
                 return true;
             }
             const auto state = cell->cellState.get();
-            return state == State::kUnloaded || state == State::kDataLoaded || state == State::kUnattached;
+            return state == State::kUnloaded || state == State::kDataLoaded;
         }
 
         void QueueCellResetLocked(RE::FormID cellId)
         {
-            if (cellId != 0 && !g_pendingCellResets.contains(cellId)) {
-                g_pendingCellResets.emplace(cellId, PendingCellReset{ .seq = g_nextCellResetSeq++ });
+            if (cellId != 0) {
+                g_pendingCellResets.insert(cellId);
             }
         }
 
-        std::string_view DispatchCellReset(RE::TESObjectCELL* cell, std::uint64_t seq,
-            std::optional<CellResetRejection>& rejection)
+        using NativeCellReset = void (*)(RE::BSScript::IVirtualMachine*, RE::VMStackID, RE::TESObjectCELL*);
+
+        NativeCellReset ResolveNativeCellReset()
         {
-            if (!cell) {
-                return "cell lookup failed";
+            const auto& module = REL::Module::get();
+            if (Addresses::IsVerifiedRuntime(module.version())) {
+                const auto address = REL::ID(Addresses::kAeCellResetId).address();
+                const auto code = module.segment(REL::Segment::textx);
+                if (code.size() >= Addresses::kCellResetEntry.size() && address >= code.address() &&
+                    address - code.address() <= code.size() - Addresses::kCellResetEntry.size() &&
+                    std::memcmp(reinterpret_cast<const void*>(address), Addresses::kCellResetEntry.data(),
+                                Addresses::kCellResetEntry.size()) == 0) {
+                    return reinterpret_cast<NativeCellReset>(address);
+                }
             }
-            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-            auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
-            if (!policy) {
-                return "VM or handle policy unavailable";
-            }
-            const auto handle = policy->GetHandleForObject(RE::FormType::Cell, cell);
-            if (handle == policy->EmptyHandle()) {
-                return "empty cell handle";
-            }
-            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback{ new CellResetCallback(cell->GetFormID(), seq) };
-            if (!vm->DispatchMethodCall2(handle, "Cell", "Reset", RE::MakeFunctionArguments(), callback)) {
-                rejection = CellResetRejection{ cell->cellState.get(), cell->IsAttached(), handle,
-                    policy->IsHandleObjectAvailable(handle), policy->HandleIsType(RE::FormType::Cell, handle) };
-                return "VM rejected the request";
-            }
-            return {};
+            SKSE::log::warn("MapDeviceRuntime: skipping Cell.Reset on runtime {} with unverified native entry.", module.version().string("."));
+            return nullptr;
         }
 
         // 잠금 안: 상태만 보고 보낼 후보를 고른다(엔진 호출 없음).
@@ -623,67 +590,35 @@ namespace SkyrimPoE::Runtime
                 g_activeCellFormId.load(std::memory_order_relaxed) != cellId && !(travel && travel->target.cell == cellId);
         }
 
-        std::vector<std::pair<RE::FormID, std::uint64_t>> CollectCellResetCandidatesLocked(
-            const Core::MapTravelObservation& observation)
+        // 대기 목록은 잠금 안에서 고르고, 엔진의 초기화는 잠금 밖(주 갱신 스레드)에서 부른다.
+        void ResetDetachedCells(const Core::MapTravelObservation& observation)
         {
-            std::vector<std::pair<RE::FormID, std::uint64_t>> candidates;
-            for (const auto& [cellId, pending] : g_pendingCellResets) {
-                if (!pending.inFlight && IsCellResetCandidateLocked(cellId, observation)) {
-                    candidates.emplace_back(cellId, pending.seq);
-                }
-            }
-            return candidates;
-        }
-
-        // 잠금 밖: 셀이 떨어져 있으면 Reset을 보내고, 결과를 잠금 안에서 대기 목록에 반영한다.
-        // 접수되면 콜백을 기다리는 상태로 두고, 콜백이 와야 대기에서 뺀다.
-        void SendCellResets(const std::vector<std::pair<RE::FormID, std::uint64_t>>& candidates)
-        {
-            for (const auto& [cellId, seq] : candidates) {
-                auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(cellId);
-                if (!IsCellDetachedForReset(cell)) {
-                    continue;
-                }
-                std::optional<CellResetRejection> rejection;
-                const auto failure = DispatchCellReset(cell, seq, rejection);
+            std::vector<RE::FormID> candidates;
+            {
                 std::scoped_lock lk(g_mutex);
-                const auto pending = g_pendingCellResets.find(cellId);
-                if (pending == g_pendingCellResets.end() || pending->second.seq != seq) {
-                    continue;
-                }
-                if (!failure.empty()) {
-                    if (!std::exchange(pending->second.warned, true)) {
-                        SKSE::log::warn("MapDeviceRuntime: Cell.Reset dispatch failed for 0x{:08X} ({}); will retry.", cellId, failure);
-                    }
-                    if (rejection && pending->second.lastRejection != rejection) {
-                        SKSE::log::info("MapDeviceRuntime: Cell.Reset VM rejected cell=0x{:08X}, cellState={}, IsAttached={}, handle=0x{:016X}, IsHandleObjectAvailable={}, HandleIsType(Cell)={}.",
-                            cellId, static_cast<unsigned>(rejection->cellState), rejection->attached, rejection->handle,
-                            rejection->handleAvailable, rejection->handleIsCell);
-                    }
-                    pending->second.lastRejection = rejection;
-                    continue;
-                }
-                pending->second.lastRejection.reset();
-                pending->second.inFlight = true;
-                pending->second.inFlightSec = 0.0;
-                ++g_sentCellResets[cellId];
-                SKSE::log::info("MapDeviceRuntime: Cell.Reset dispatched for 0x{:08X}.", cellId);
+                std::ranges::copy_if(g_pendingCellResets, std::back_inserter(candidates),
+                    [&](RE::FormID cellId) { return IsCellResetCandidateLocked(cellId, observation); });
             }
-        }
-
-        // 잠금 안: 대기 시간을 늘리고, 콜백이 오지 않는 접수는 다시 보낼 수 있게 되돌린다.
-        void AdvanceCellResetTimersLocked(double deltaSec)
-        {
-            for (auto& [cellId, pending] : g_pendingCellResets) {
-                pending.waitedSec += deltaSec;
-                if (!pending.inFlight) {
+            if (candidates.empty()) {
+                return;
+            }
+            static const auto reset = ResolveNativeCellReset();
+            for (const auto cellId : candidates) {
+                auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(cellId);
+                if (reset && !IsCellDetachedForReset(cell)) {
                     continue;
                 }
-                pending.inFlightSec += deltaSec;
-                if (pending.inFlightSec >= kCellResetCallbackTimeoutSec) {
-                    pending.inFlight = false;
-                    SKSE::log::warn("MapDeviceRuntime: Cell.Reset callback for 0x{:08X} did not arrive; sending again.", cellId);
+                auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+                const bool ready = reset && cell && vm;
+                if (ready) {
+                    reset(vm, 0, cell);
+                    SKSE::log::info("MapDeviceRuntime: native Cell.Reset completed for 0x{:08X}.", cellId);
+                } else if (reset) {
+                    SKSE::log::warn("MapDeviceRuntime: skipped Cell.Reset for 0x{:08X}: missing cell or VM.", cellId);
                 }
+                std::scoped_lock lk(g_mutex);
+                g_pendingCellResets.erase(cellId);
+                g_completedCellResets[cellId] += ready ? 1 : 0;
             }
         }
 
@@ -722,6 +657,9 @@ namespace SkyrimPoE::Runtime
             if (!boss || boss->IsDead() || boss->IsDisabled()) {
                 return;
             }
+            if (!Core::ActiveContentFeatures().monsterPromotion) {
+                return;
+            }
             const auto modBit = [](Core::MonsterModKind kind) {
                 return static_cast<std::uint16_t>(1u << static_cast<std::uint8_t>(kind));
             };
@@ -742,21 +680,42 @@ namespace SkyrimPoE::Runtime
             MonsterRuntime::ForcePromoteForTest(boss, Core::MonsterRarity::Rare, mask, -1.0);
         }
 
-        bool ShouldDeferBossDeathLocked(bool bossDeadNow)
+        // 모든 귀환과 치명타 접수가 같은 사망 관측과 한 개의 10초 시계를 사용한다.
+        // 보스 조회는 폼을 찾으므로 호출하는 쪽이 잠금 밖에서 먼저 한다.
+        bool ShouldDeferBossDeathLocked(std::uint64_t runId, bool bossDeadNow)
         {
-            const auto now = std::chrono::steady_clock::now();
-            const double waitedSec = std::chrono::duration<double>(
-                now - g_firstBossDeathReturnDeferral.value_or(now)).count();
-            const bool deathConfirmed = g_bossDeathConfirmedRunId == g_activeMap.runId;
-            const bool killPending = g_bossDeathPendingRunId == g_activeMap.runId;
-            if (!Core::MapSystem::ShouldDeferReturnForBossDeath(g_activeMap.bossKilled,
-                    bossDeadNow, deathConfirmed, killPending, waitedSec)) {
+            if (!g_activeMap.active || runId == 0 || g_activeMap.runId != runId) {
                 return false;
             }
-            if (!g_firstBossDeathReturnDeferral) {
-                g_firstBossDeathReturnDeferral = now;
+            // 실패한 회차는 이미 죽은 보스의 사망 통지를 새로 기다릴 이유가 없다.
+            const bool dead = bossDeadNow && !g_activeMap.failed;
+            const bool confirmed = g_bossDeathConfirmedRunId == runId;
+            const bool pending = BossKillProcessingPendingLocked(runId);
+            if (!Core::MapSystem::ShouldDeferReturnForBossDeath(g_activeMap.bossKilled, dead, confirmed, pending, 0.0)) {
+                g_bossDeathWaitSec.reset();
+                return false;
             }
-            return true;
+            if (!g_bossDeathWaitSec) {
+                g_bossDeathWaitSec = 0.0;
+            }
+            if (Core::MapSystem::ShouldDeferReturnForBossDeath(g_activeMap.bossKilled, dead, confirmed, pending, *g_bossDeathWaitSec)) {
+                return true;
+            }
+            if (!confirmed) {
+                g_bossDeathStart.reset();
+            }
+            // 같은 사망 관측이 남아 있으면 만료된 시계를 유지해 다음 호출에서 10초를 다시 시작하지 않는다.
+            if (!dead && !BossKillProcessingPendingLocked(runId)) {
+                g_bossDeathWaitSec.reset();
+            }
+            return false;
+        }
+
+        // 세대 0의 포기와 사망 귀환은 통지 없는 사망을 기다리지 않는다(결정 178 ①).
+        bool ObserveBossDeathForReturn(Core::MapTravelKind kind)
+        {
+            return (kind == Core::MapTravelKind::Return || (Core::ActiveContentGeneration() != 0 && !Core::IsMapEntry(kind))) &&
+                IsBossDeadNow(g_activeBossFormId.load(std::memory_order_acquire));
         }
 
         // 남은 스폰 청소가 Disable을 요청한 액터 가운데 아직 꺼지지 않은 것. 꺼졌거나 사라진 것은 목록에서 뺀다.
@@ -820,17 +779,15 @@ namespace SkyrimPoE::Runtime
             std::uint64_t endingRunId = 0;
             bool awaitBossDeath = false;
             bool awaitCleanupDisable = false;
-            const auto bossId = kind == MapTravelKind::Return
-                ? g_activeBossFormId.load(std::memory_order_acquire) : 0u;
-            const bool bossDeadNow = IsBossDeadNow(bossId);
+            const bool bossDeadNow = ObserveBossDeathForReturn(kind);
             {
                 std::scoped_lock lk(g_mutex);
                 const bool currentRun = context.runId != 0 && g_activeMap.active && g_activeMap.runId == context.runId;
                 if (PendingTravelKindLocked()) {
                     return { false, "이동 중입니다. 도착 후 다시 시도하세요." };
                 }
-                if (kind == MapTravelKind::Return && currentRun &&
-                    ShouldDeferBossDeathLocked(bossDeadNow && bossId == g_activeMap.bossRefFormId)) {
+                const bool bossPending = currentRun && !entry && ShouldDeferBossDeathLocked(context.runId, bossDeadNow);
+                if (Core::ActiveContentGeneration() == 0 && kind == MapTravelKind::Return && bossPending) {
                     return { false, "보스 처치를 처리하는 중입니다. 잠시 후 다시 귀환하세요." };
                 }
                 if (!g_travel.TryStart(request)) {
@@ -847,20 +804,18 @@ namespace SkyrimPoE::Runtime
                         // 이동 실패 뒤에도 종료 요청을 유지한다. 회차 스폰은 이미 비활성화됐을 수 있다.
                         g_activeMap.endRequested = true;
                     }
+                    if (Core::ActiveContentGeneration() != 0 && g_activeMap.isArena4 && !g_activeMap.failed &&
+                        !g_activeMap.bossKilled && !bossPending) {
+                        g_activeMap.failed = true;
+                        g_lastEndReason = "보스를 처치하기 전에 결투장을 떠났습니다.";
+                    }
                     const bool ending = Core::MapSystem::ShouldEndOnReturn(g_activeMap);
                     // 결정 179 ⑦: 사망이 시작된 보스의 처치 반영 전에는 회차를 끝내는 귀환과 사망 귀환이 떠나지 않는다.
                     // 처치가 반영되면 결정 175대로 이 귀환이 회차를 끝내고, 비활성화된 보스는 사망 확정이 오지 않을 수 있다.
-                    awaitBossDeath = (ending || kind == MapTravelKind::DeathEscape) &&
-                        Core::MapSystem::ShouldHoldEndingDisableForBossDeath(
-                            BossKillProcessingPendingLocked(context.runId), g_activeMap.bossKilled, 0.0);
+                    awaitBossDeath = bossPending;
                     if (ending || awaitBossDeath) {
                         g_pendingTravelDisable = PendingTravelDisable{ MainUpdateHook::TickCount(), waitForDisabled };
                         g_pendingTravelDisable->awaitingBossDeath = awaitBossDeath;
-                        // 일반 귀환이 이미 보스 처리를 기다리며 거절됐던 시간은 이 대기의 상한에 넣는다(10초를 두 번 기다리지 않게).
-                        if (awaitBossDeath && g_firstBossDeathReturnDeferral) {
-                            g_pendingTravelDisable->bossWaitSec = std::chrono::duration<double>(
-                                std::chrono::steady_clock::now() - *g_firstBossDeathReturnDeferral).count();
-                        }
                     }
                     if (ending) {
                         endingRunId = context.runId;
@@ -937,7 +892,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             // 입구로 옮길 수 없거나 옮긴 뒤에도 문턱 아래면 계속 떨어지지 않게 포털 귀환(포털 차감 없음)으로 내보낸다.
-            // 결정 175에 따라 보스 처치 뒤나 포털 0(결투장)이면 이 귀환으로 회차가 끝난다.
+            // 출구 구역과 같은 정상 귀환이다. 세대 1의 일반 지도는 부활 0에서도 계속된다.
             SKSE::log::warn("MapDeviceRuntime: could not recover at the entry after a fall in {}; returning instead.", dungeon.key);
             ShowMapMessage(MapDeviceRuntime::ReturnPortal(player));
         }
@@ -1365,6 +1320,10 @@ namespace SkyrimPoE::Runtime
                 : (*refunded ? (snap.isArena4 ? "공물을 돌려받았습니다." : "지도를 돌려받았습니다.")
                              : "소모품을 돌려주지 못했습니다.");
             const auto msg = std::format("{} {}", reason, refundText);
+            {
+                std::scoped_lock lk(g_mutex);
+                g_lastEndReason = msg;
+            }
             SKSE::log::warn("MapDeviceRuntime: cancelled run {}. {}", snap.runId, msg);
             RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
             if (returnPlayer) {
@@ -1667,7 +1626,8 @@ namespace SkyrimPoE::Runtime
             Core::ActiveMapState snap;
             {
                 std::scoped_lock lk(g_mutex);
-                if (!g_activeMap.active || g_activeMap.endRequested || g_spawnedForCurrentRun ||
+                const bool failedGen1Run = Core::ActiveContentGeneration() != 0 && g_activeMap.failed;
+                if (!g_activeMap.active || g_activeMap.endRequested || failedGen1Run || g_spawnedForCurrentRun ||
                     !g_playerInActiveMapCell.load(std::memory_order_relaxed)) {
                     return;
                 }
@@ -1679,9 +1639,7 @@ namespace SkyrimPoE::Runtime
             auto boss = dungeon ? SpawnMapNpcAtAnchor(player, dungeon->bossAnchor, dungeon->bossNpc, {}, snap.runId, true)
                                 : RE::NiPointer<RE::Actor>{};
             if (boss && snap.isArena4) {
-                const std::uint16_t p1Mask =
-                    static_cast<std::uint16_t>(1u << static_cast<std::uint8_t>(Core::MonsterModKind::Armoured));
-                MonsterRuntime::ForcePromoteForTest(boss.get(), Core::MonsterRarity::Rare, p1Mask, -1.0);
+                PromoteMapBoss(boss.get(), true, Core::kArena4FirstPhase, {});
                 for (std::size_t i = 0; i < 2 && i < dungeon->packAnchors.size(); ++i) {
                     auto* npc = dungeon->addNpcs[i % dungeon->addNpcs.size()];
                     if (SpawnMapNpcAtAnchor(player, dungeon->packAnchors[i], npc, {}, snap.runId)) {
@@ -1689,15 +1647,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             } else if (boss) {
-                std::uint16_t bossMods =
-                    static_cast<std::uint16_t>(1u << static_cast<std::uint8_t>(Core::MonsterModKind::Armoured));
-                if (snap.summary.forceHasted) {
-                    bossMods |= static_cast<std::uint16_t>(1u << static_cast<std::uint8_t>(Core::MonsterModKind::Hasted));
-                }
-                if (snap.summary.forceDeadly) {
-                    bossMods |= static_cast<std::uint16_t>(1u << static_cast<std::uint8_t>(Core::MonsterModKind::Deadly));
-                }
-                MonsterRuntime::ForcePromoteForTest(boss.get(), Core::MonsterRarity::Rare, bossMods, -1.0);
+                PromoteMapBoss(boss.get(), false, Core::kArena4FirstPhase, snap.summary);
 
                 const auto basePacks = g_config ? g_config->mapBasePackCount : 3u;
                 const auto actorCount = Core::MapSystem::MapPackActorCount(basePacks, snap.summary.packSizePct);
@@ -1771,16 +1721,34 @@ namespace SkyrimPoE::Runtime
             (void)SweepLeftoverSpawnsInCell(dungeon ? dungeon->cellId : 0, "spawn");
         }
 
-        void EndRunOnMainThread()
+        enum class EndLocation { ConfirmedReturn, ForcedDeparture, LoadedOutside };
+
+        void EndRunOnMainThread(EndLocation location = EndLocation::ConfirmedReturn)
         {
             std::vector<std::uint32_t> toClean;
             std::vector<RE::FormID> disableRequested;
             RE::FormID cellId = 0;
             std::uint64_t runId = 0;
+            bool resetCellOnly = location == EndLocation::ForcedDeparture;
             {
                 std::scoped_lock lk(g_mutex);
                 cellId = g_activeCellFormId.load(std::memory_order_relaxed);
                 runId = g_activeMap.runId;
+                if (location == EndLocation::LoadedOutside && Core::ActiveContentGeneration() != 0 && g_activeMap.isArena4) {
+                    resetCellOnly = true;
+                }
+                if (resetCellOnly && g_activeMap.isArena4 && !g_activeMap.bossKilled && !g_activeMap.failed && !g_activeMap.endRequested) {
+                    // 다른 모드가 옮긴 직후, 지도 틱이 허가를 풀기 전에 저장한 결투장이다.
+                    g_activeMap.failed = true;
+                    g_lastEndReason = "결투장 밖으로 이동하여 도전에 실패했습니다.";
+                }
+                if (g_activeMap.bossKilled) {
+                    g_lastEndReason = "보스를 처치하고 회차를 종료했습니다.";
+                } else if (!g_activeMap.failed) {
+                    g_lastEndReason = "회차를 포기했습니다.";
+                } else if (g_lastEndReason.empty()) {
+                    g_lastEndReason = g_activeMap.isArena4 ? "결투장 도전에 실패했습니다." : "남은 부활 없이 사망했습니다.";
+                }
                 toClean = Core::MapSystem::MapSpawnCleanupIds(g_activeMap);
                 disableRequested = std::move(g_runSpawnDisableRequests);
                 SetActiveMapLocked({});
@@ -1789,9 +1757,18 @@ namespace SkyrimPoE::Runtime
                 g_arenaPhaseInvulnSec = 0.0;
                 g_permittedCell = 0;
                 g_retryReturnRunId = 0;
+                if (resetCellOnly && cellId) {
+                    QueueCellResetLocked(cellId);
+                }
                 RefreshAtomicsLocked();
             }
-            CleanupClosedRunOnMainThread(toClean, runId, cellId, disableRequested);
+            if (resetCellOnly) {
+                // 다른 모드가 이미 셀을 떠나게 했다. 이전 셀의 액터에 Disable을 예약하지 않는다.
+                WorldDropTracker::ForgetDetachedRunDrops(toClean, cellId);
+                DeathListener::ForgetKillRecords(toClean);
+            } else {
+                CleanupClosedRunOnMainThread(toClean, runId, cellId, disableRequested);
+            }
             MapDeviceRuntime::SyncMapLayer2ToStatEngine();
             RE::SendHUDMessage::ShowHUDMessage("지도 회차를 종료했습니다.");
         }
@@ -1918,8 +1895,47 @@ namespace SkyrimPoE::Runtime
                 g_permittedCell, observation);
         }
 
+        void RecoverBossOnReentry(std::uint64_t runId, RE::FormID cellId)
+        {
+            RE::FormID bossId;
+            {
+                std::scoped_lock lk(g_mutex);
+                if (!g_activeMap.bossRecoveryPending || g_activeMap.runId != runId || g_permittedCell != cellId) {
+                    return;
+                }
+                bossId = g_activeMap.bossRefFormId;
+            }
+            const auto boss = LookupMapBoss(bossId, cellId);
+            if (!boss || boss->IsDisabled() || boss->IsDead()) {
+                return;
+            }
+            auto* av = boss->AsActorValueOwner();
+            if (!av) return;
+            SaveLoad::RunSerializedTransaction([&] {
+                {
+                    std::scoped_lock lk(g_mutex);
+                    if (g_activeMap.runId != runId || g_activeMap.bossRefFormId != bossId ||
+                        !Core::MapSystem::CanRecoverGen1Boss(g_activeMap, g_permittedCell == cellId,
+                            !boss->IsDead() && !boss->IsDisabled(), g_bossMissingSec > 0.0,
+                            BossKillProcessingPendingLocked(runId) || g_bossDeathConfirmedRunId == runId)) {
+                        return;
+                    }
+                    g_activeMap.bossRecoveryPending = false;
+                }
+                const auto health = RE::ActorValue::kHealth;
+                const float damage = boss->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, health);
+                if (damage < 0.0f) {
+                    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, health, -damage);
+                }
+                MonsterRuntime::RefillEnergyShield(bossId);
+                AilmentRuntime::OnActorReset(bossId);
+                SKSE::log::info("MapDeviceRuntime: recovered boss {:08X} for a new attempt in run {}.", bossId, runId);
+            });
+        }
+
         void PermitEntryLocked(RE::FormID cell)
         {
+            g_activeMap.deathReturnInProgress = false;
             g_permittedCell = cell;
             g_retryReturnRunId = 0;
             if (!g_spawnedForCurrentRun) {
@@ -1951,15 +1967,22 @@ namespace SkyrimPoE::Runtime
             if (kind == MapTravelKind::Reenter) {
                 std::scoped_lock lk(g_mutex);
                 if (g_activeMap.runId != context.runId || !Core::MapSystem::TryConsumePortalForReenter(g_activeMap)) {
-                    return { false, "재입장 포털을 소비하지 못했습니다." };
+                    return { false, "이 회차에는 재입장할 수 없습니다." };
+                }
+                if (Core::ActiveContentGeneration() != 0 && !BossKillProcessingPendingLocked(context.runId) &&
+                    g_bossDeathConfirmedRunId != context.runId) {
+                    // 죽어 가는 보스는 새 시도가 아니므로 기여를 지우지 않는다.
+                    const std::array ids{ g_activeMap.bossRefFormId, g_activeMap.unresolvedBossRefFormId };
+                    DeathListener::ForgetKillRecords(ids);
                 }
                 g_activeMap.returnCellFormId = origin.cell;
                 g_activeMap.returnWorldspaceFormId = origin.worldspace;
                 g_activeMap.returnPos = origin.position;
                 g_activeMap.returnAngle = origin.angle;
                 PermitEntryLocked(request.target.cell);
-                message = std::format("지도 재입장 완료 (남은 포털: {}/{})",
-                    g_activeMap.portalsRemaining, Core::kNormalMapMaxPortals);
+                message = Core::ActiveContentGeneration() != 0
+                    ? std::format("지도 재입장 완료 · 부활 {}회 남음", g_activeMap.revivesRemaining)
+                    : std::format("지도 재입장 완료 (남은 포털: {}/{})", g_activeMap.portalsRemaining, Core::kNormalMapMaxPortals);
             } else {
                 const bool arena = kind == MapTravelKind::OpenArena;
                 const auto& pack = MapPackRuntime::Manifest();
@@ -2016,10 +2039,18 @@ namespace SkyrimPoE::Runtime
                             origin.cell, origin.worldspace, origin.position, origin.angle);
                     next.dungeonKey = dungeon->key;
                     next.packVersion = pack.version;
-                    message = arena
-                        ? std::format("4차 전직 결투장 {} 입장 완료", dungeon->name)
-                        : std::format("T{} {} 입장 완료 (Lv.{}, 남은 포털 {}/{})", next.tier, dungeon->name,
+                    if (SaveLoad::WorldGemGeneration() != 0) {
+                        next.mapPackHash = pack.manifestSha256;
+                    }
+                    if (arena) {
+                        message = std::format("4차 전직 결투장 {} 입장 완료", dungeon->name);
+                    } else if (Core::ActiveContentGeneration() != 0) {
+                        message = std::format("T{} {} 입장 완료 (Lv.{}) · 부활 {}회 남음", next.tier, dungeon->name,
+                            Core::MapSystem::RewardMonsterLevel(next), next.revivesRemaining);
+                    } else {
+                        message = std::format("T{} {} 입장 완료 (Lv.{}, 남은 포털 {}/{})", next.tier, dungeon->name,
                             Core::MapSystem::RewardMonsterLevel(next), next.portalsRemaining, Core::kNormalMapMaxPortals);
+                    }
                     SetActiveMapLocked(std::move(next), std::move(tracked));
                     g_spawnedForCurrentRun = false;
                     g_arenaPhaseInvulnSec = 0.0;
@@ -2032,10 +2063,13 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
+            if (kind == MapTravelKind::Reenter && Core::ActiveContentGeneration() != 0) {
+                RecoverBossOnReentry(context.runId, request.target.cell);
+            }
             return { true, std::move(message) };
         }
 
-        void CompleteReturn(MapTravelKind kind, std::uint64_t runId)
+        void CompleteReturn(MapTravelKind kind, std::uint64_t runId, bool forcedDeparture = false)
         {
             if (kind == MapTravelKind::SafeEscape || kind == MapTravelKind::CancelledRun) {
                 RE::SendHUDMessage::ShowHUDMessage(kind == MapTravelKind::SafeEscape ? "안전 탈출을 완료했습니다." : "귀환을 완료했습니다.");
@@ -2043,10 +2077,10 @@ namespace SkyrimPoE::Runtime
             }
             bool endRun = false;
             std::uint8_t portals = 0;
+            std::uint8_t revives = 0;
             bool arena = false;
             bool defer = false;
-            const auto bossId = kind == MapTravelKind::Return ? g_activeBossFormId.load(std::memory_order_acquire) : 0u;
-            const bool bossDeadNow = IsBossDeadNow(bossId);
+            const bool bossDeadNow = ObserveBossDeathForReturn(kind);
             {
                 std::scoped_lock lk(g_mutex);
                 if (!g_activeMap.active || g_activeMap.runId != runId) {
@@ -2056,11 +2090,16 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
                 defer = g_queue && !MapDeviceRuntime::IsUninstallCleanupArmed() &&
-                    ShouldDeferBossDeathLocked(bossDeadNow && bossId == g_activeMap.bossRefFormId);
+                    ShouldDeferBossDeathLocked(runId, bossDeadNow);
                 if (defer) {
                     g_pendingReturnConfirmation = PendingReturnConfirmation{ runId, kind };
                 } else {
                     g_retryReturnRunId = 0;
+                    if (Core::ActiveContentGeneration() != 0) {
+                        g_permittedCell = 0;
+                        Core::MapSystem::ConfirmGen1Departure(g_activeMap, kind == MapTravelKind::Abandon);
+                        revives = g_activeMap.revivesRemaining;
+                    }
                     endRun = kind == MapTravelKind::Abandon || Core::MapSystem::ShouldEndOnReturn(g_activeMap);
                     portals = g_activeMap.portalsRemaining;
                     arena = g_activeMap.isArena4;
@@ -2071,11 +2110,13 @@ namespace SkyrimPoE::Runtime
             }
             if (defer) {
                 // 귀환 요청 뒤에 확인된 보스 사망도 다음 프레임의 회차 처리까지 기다린다.
-                g_queue->Enqueue([kind, runId]() { CompleteReturn(kind, runId); });
+                g_queue->Enqueue([kind, runId, forcedDeparture]() { CompleteReturn(kind, runId, forcedDeparture); });
             } else if (endRun) {
-                EndRunOnMainThread();
-            } else {
-                const auto message = std::format("귀환 완료 (남은 포털: {}/{})",
+                EndRunOnMainThread(forcedDeparture ? EndLocation::ForcedDeparture : EndLocation::ConfirmedReturn);
+            } else if (!forcedDeparture) {
+                const auto message = Core::ActiveContentGeneration() != 0
+                    ? std::format("귀환 완료 · 부활 {}회 남음", revives)
+                    : std::format("귀환 완료 (남은 포털: {}/{})",
                     portals, arena ? Core::kArena4MaxPortals : Core::kNormalMapMaxPortals);
                 RE::SendHUDMessage::ShowHUDMessage(message.c_str());
             }
@@ -2087,6 +2128,9 @@ namespace SkyrimPoE::Runtime
                 // 귀환이 끝내 실패하면 지도 안에서 무적으로 남지 않게 푼다(사망 귀환이 합류한 일반 귀환·포기 포함).
                 // 다음 치명타는 다시 귀환을 요청한다.
                 std::scoped_lock lk(g_mutex);
+                if (g_activeMap.runId == runId) {
+                    g_activeMap.deathReturnInProgress = false;
+                }
                 if (Core::MapSystem::ReleaseDeathEscape(g_deathEscapeRunId, runId)) {
                     g_deathEscapeExitElapsedSec = 0.0;
                 }
@@ -2112,7 +2156,7 @@ namespace SkyrimPoE::Runtime
             std::vector<RE::FormID> actorIds;
             bool releaseBossWait = false;
             bool disableOnRelease = false;
-            double bossWaitSec = 0.0;
+            const bool bossDeadNow = IsBossDeadNow(g_activeBossFormId.load(std::memory_order_acquire));
             {
                 std::scoped_lock lk(g_mutex);
                 if (!g_pendingTravelDisable) {
@@ -2126,32 +2170,16 @@ namespace SkyrimPoE::Runtime
                 runId = g_travelContext.runId;
                 if (g_pendingTravelDisable->awaitingBossDeath) {
                     // 결정 179 ⑦: 사망이 시작된 보스의 확정과 처치 반영(큐)이 끝나거나 상한이 지나야 떠난다.
-                    g_pendingTravelDisable->bossWaitSec += deltaSec;
-                    const bool currentRun = g_activeMap.active && g_activeMap.runId == runId;
-                    const bool pending = currentRun && BossKillProcessingPendingLocked(runId);
-                    if (pending && Core::MapSystem::ShouldHoldEndingDisableForBossDeath(
-                            true, g_activeMap.bossKilled, g_pendingTravelDisable->bossWaitSec)) {
+                    if (ShouldDeferBossDeathLocked(runId, bossDeadNow)) {
                         return true;
                     }
-                    bossWaitSec = g_pendingTravelDisable->bossWaitSec;
-                    if (pending && !g_activeMap.bossKilled && g_bossDeathStart && g_bossDeathStart->runId == runId &&
-                        g_bossDeathConfirmedRunId != runId) {
-                        // 상한까지 확정이 오지 않았다. 기록을 지워 다음 귀환이 다시 기다리지 않게 하고,
-                        // 늦게 온 사망 확정은 그때의 상태로 판정한다. 이미 확정됐으면 큐의 처치 반영이 이 기록을 쓰므로 둔다.
-                        g_bossDeathStart.reset();
-                    }
-                    // 처치가 반영됐으면 결정 175대로 이 귀환이 회차를 끝내므로 그때 비활성화 여부를 다시 정한다.
-                    disableOnRelease = currentRun && Core::MapSystem::ShouldEndOnReturn(g_activeMap);
+                    disableOnRelease = g_activeMap.runId == runId && Core::MapSystem::ShouldEndOnReturn(g_activeMap);
                     releaseBossWait = true;
                 } else {
                     actorIds = g_pendingTravelDisable->actorIds;
                 }
             }
             if (releaseBossWait) {
-                if (bossWaitSec >= Core::kBossDeathProcessWaitSec) {
-                    SKSE::log::warn("MapDeviceRuntime: return run {} stopped waiting for the dying boss after {:.3f}s.",
-                        runId, bossWaitSec);
-                }
                 // 비활성화하지 않는 귀환은 빈 목록으로 다음 프레임에 바로 이동한다.
                 auto disabledIds = disableOnRelease ? DisableRunSpawnsOnMainThread(runId) : std::vector<RE::FormID>{};
                 std::scoped_lock lk(g_mutex);
@@ -2160,7 +2188,6 @@ namespace SkyrimPoE::Runtime
                     return true;
                 }
                 g_pendingTravelDisable->awaitingBossDeath = false;
-                g_pendingTravelDisable->bossHoldDone = true;
                 // 이동 직전 재확인으로 다시 기다린 경우 앞서 요청한 액터도 계속 확인한다.
                 auto& waitIds = g_pendingTravelDisable->actorIds;
                 for (const auto id : disabledIds) {
@@ -2170,8 +2197,8 @@ namespace SkyrimPoE::Runtime
                 }
                 g_pendingTravelDisable->requestFrame = MainUpdateHook::TickCount();
                 g_pendingTravelDisable->elapsedSec = 0.0;
-                SKSE::log::info("MapDeviceRuntime: return run {} resumed after waiting {:.3f}s for the dying boss (disable={}, bossKilled={}).",
-                    runId, bossWaitSec, disableOnRelease, g_activeMap.bossKilled);
+                SKSE::log::info("MapDeviceRuntime: return run {} resumed (disable={}, bossKilled={}).",
+                    runId, disableOnRelease, g_activeMap.bossKilled);
                 return true;
             }
 
@@ -2206,11 +2233,8 @@ namespace SkyrimPoE::Runtime
                     return true;
                 }
                 // 결정 179 ⑦: 귀환을 접수한 뒤 이동하기 전에 보스의 사망이 시작됐으면, 처치 반영을 기다린 뒤 다시 확인한다.
-                if (!g_pendingTravelDisable->bossHoldDone && g_activeMap.active && g_activeMap.runId == runId &&
-                    Core::MapSystem::ShouldHoldEndingDisableForBossDeath(
-                        BossKillProcessingPendingLocked(runId), g_activeMap.bossKilled, 0.0)) {
+                if (ShouldDeferBossDeathLocked(runId, bossDeadNow)) {
                     g_pendingTravelDisable->awaitingBossDeath = true;
-                    g_pendingTravelDisable->bossWaitSec = 0.0;
                     SKSE::log::info("MapDeviceRuntime: return run {} found a boss death started before moving; waiting for it.", runId);
                     return true;
                 }
@@ -2310,21 +2334,32 @@ namespace SkyrimPoE::Runtime
                     MapDeviceRuntime::IsUninstallCleanupArmed() || (pending && Core::IsMapEntry(*pending))) {
                     if (Core::MapSystem::ReleaseDeathEscape(g_deathEscapeRunId, runId)) {
                         g_deathEscapeExitElapsedSec = 0.0;
+                        if (g_activeMap.runId == runId) g_activeMap.deathReturnInProgress = false;
                     }
                     return;
                 }
-                // 훅에서 실패를 먼저 표시한다. 여기서는 이미 실패한 회차도 스폰을 정리하고 귀환시킨다.
-                auto death = g_activeMap;
-                if (!Core::MapSystem::ConsumePortalOnDeathEscape(death)) {
-                    failedRun = true;
-                    arenaRun = g_activeMap.isArena4;
-                    if (!std::exchange(g_activeMap.failed, true)) {
+                arenaRun = g_activeMap.isArena4;
+                if (Core::ActiveContentGeneration() != 0) {
+                    failedRun = g_activeMap.failed;
+                    // 이동이 먼저 끝났으면 회복만 한다. 해제된 회차 허가로 새 귀환을 걸지 않는다.
+                    const auto* cell = player->GetParentCell();
+                    alreadyReturning = !g_permittedCell || (cell && cell->GetFormID() != g_permittedCell);
+                } else {
+                    auto death = g_activeMap;
+                    failedRun = !Core::MapSystem::ConsumePortalOnDeathEscape(death);
+                    if (failedRun && !std::exchange(g_activeMap.failed, true)) {
                         RefreshMapActorsLocked();
                     }
+                    g_activeMap.portalsRemaining = death.portalsRemaining;
                 }
-                g_activeMap.portalsRemaining = death.portalsRemaining;
                 saved = SavedReturn(g_activeMap);
-                alreadyReturning = pending.has_value();
+                alreadyReturning |= pending.has_value();
+                if (Core::ActiveContentGeneration() != 0 && pending == MapTravelKind::Return) {
+                    g_travel.MergeDeathReturn();
+                    if (g_pendingReturnConfirmation) {
+                        g_pendingReturnConfirmation->kind = MapTravelKind::DeathEscape;
+                    }
+                }
                 g_deathEscapeExitElapsedSec = 0.0;
             }
 
@@ -2343,7 +2378,8 @@ namespace SkyrimPoE::Runtime
                 // 이미 이동을 낸 귀환에 합류하면 도착 후 회차를 닫을 때 스폰을 정리한다.
                 RE::SendHUDMessage::ShowHUDMessage(arenaRun
                     ? "[4차 전직 결투장] 치명타로 도전에 실패했습니다. 귀환합니다."
-                    : "[지도 장치] 남은 포털이 없어 지도에 실패했습니다. 귀환합니다.");
+                    : Core::ActiveContentGeneration() != 0 ? "[지도 장치] 부활을 모두 써서 실패했습니다. 귀환합니다."
+                                                          : "[지도 장치] 남은 포털이 없어 지도에 실패했습니다. 귀환합니다.");
             }
             // UI나 문에서 이미 요청한 귀환도 도착할 때 같은 회차 종료 규칙을 적용한다.
             if (!alreadyReturning) {
@@ -2352,6 +2388,9 @@ namespace SkyrimPoE::Runtime
                 if (!result.ok) {
                     // 요청이 서지 않으면 실패 처리기가 오지 않으므로 여기서 무적을 푼다.
                     std::scoped_lock lk(g_mutex);
+                    if (g_activeMap.runId == runId) {
+                        g_activeMap.deathReturnInProgress = false;
+                    }
                     if (Core::MapSystem::ReleaseDeathEscape(g_deathEscapeRunId, runId)) {
                         g_deathEscapeExitElapsedSec = 0.0;
                     }
@@ -2423,10 +2462,10 @@ namespace SkyrimPoE::Runtime
 
         std::string EntryUnavailable(RE::PlayerCharacter* player, MapTravelKind kind)
         {
-            // 결정 239·248: 세대 1 패키지는 P6b까지 새 지도 입장·결투장·재입장을 막는다(귀환·포기·탈출·안전 제거는 이 함수를 거치지 않음).
+            // 새 입장과 재입장만 이 게이트를 거친다. 안전 탈출은 팩 오류 때도 이용할 수 있다.
             if (!Core::ActiveContentFeatures().mapEntry) {
                 g_entryGateRejections.fetch_add(1, std::memory_order_relaxed);
-                return "세대 1(PoE2)에서는 아직 지도에 들어갈 수 없습니다. 지도 기능은 P6b에서 다시 엽니다.";
+                return "현재 콘텐츠 팩에서 지도 입장이 비활성화되어 있습니다.";
             }
             if (const auto& reason = MapPackRuntime::UnavailableReason(); !reason.empty()) {
                 return reason;
@@ -2465,18 +2504,6 @@ namespace SkyrimPoE::Runtime
             const auto target = EntryTarget(forms);
             if (!target) {
                 return { false, "지도 입구 마커를 찾을 수 없습니다." };
-            }
-            if (kind != MapTravelKind::Reenter) {
-                // 입장 직전에 같은 셀로 Reset을 보내면 VM 실행 시점에 따라 이번 회차의 재입장에 초기화가 걸릴 수 있다(U-5).
-                // 그래서 여기서 보내지 않고, Tick이 먼저 보내도록 이번 요청을 거절한다. 전송이 계속 실패하는 셀만 그대로 연다.
-                std::scoped_lock lk(g_mutex);
-                if (const auto pending = g_pendingCellResets.find(forms.cellId); pending != g_pendingCellResets.end()) {
-                    if (pending->second.waitedSec < kCellResetMaxEntryWaitSec) {
-                        return { false, "던전 초기화를 기다리는 중입니다. 잠시 뒤 다시 시도하세요." };
-                    }
-                    SKSE::log::warn("MapDeviceRuntime: opening a run while Cell.Reset has not finished for 0x{:08X} after {:.0f}s.",
-                        forms.cellId, pending->second.waitedSec);
-                }
             }
             context.entryOrigin = CaptureLocation(*player);
             return StartTravel(player, kind, *target, context, std::move(message));
@@ -2612,6 +2639,8 @@ namespace SkyrimPoE::Runtime
         bool fallAuthorized = false;
         bool fallUsePortal = false;
         bool endRunNow = false;
+        std::optional<std::pair<Core::MapTravelTarget, std::uint64_t>> failedReturn;
+        std::uint64_t forcedDeparture = 0;
         bool atlasDamaged = false;
         bool escapeDamagedRun = false;
         std::uint64_t bossCheckRunId = 0;
@@ -2621,21 +2650,29 @@ namespace SkyrimPoE::Runtime
         bool exitZoneRequest = false;
         RE::FormID exitDoorCheckCell = 0;
         const Core::MapDungeonDef* fallDungeon = nullptr;
-        std::vector<std::pair<RE::FormID, std::uint64_t>> resetCandidates;
         {
             std::scoped_lock lk(g_mutex);
             const auto access = GetEntryAccessLocked(observation);
             if (!observation.loading) {
                 atlasDamaged = std::exchange(g_atlasDamagedAfterLoad, false);
             }
+            const bool departed = g_permittedCell != 0 && access.permittedCell == 0 && !observation.loading && observation.cell != 0;
+            if (Core::ActiveContentGeneration() != 0 && g_activeMap.active && departed) {
+                g_activeMap.bossRecoveryPending = Core::MapSystem::NeedsBossRecovery(g_activeMap);
+                if (!PendingTravelKindLocked() && ShouldCloseOutsideLocked()) {
+                    forcedDeparture = g_activeMap.runId;
+                    if (g_activeMap.isArena4 && !g_activeMap.bossKilled && !BossKillProcessingPendingLocked(forcedDeparture)) {
+                        g_lastEndReason = "결투장 밖으로 이동하여 도전에 실패했습니다.";
+                    }
+                }
+            }
             g_permittedCell = access.permittedCell;
             accessChanged = g_playerInActiveMapCell.exchange(access.inActiveMap, std::memory_order_acq_rel) != access.inActiveMap;
             const auto pending = PendingTravelKindLocked();
-            // 결정 182: 허가된 회차가 포털 0이고 보스를 아직 처치하지 못했으면(처치 반영 대기 포함) 출구 구역은 그 안에서만 귀환을 시도한다.
+            // 결정 182: 세대 1의 결투장 또는 세대 0의 포털 소진 회차는 보스 생존 중 출구 구역 안에서만 귀환을 시도한다.
             // 거절된 뒤 구역을 벗어나면 래치를 풀어 결투 내내 다시 시도하거나 처치 순간 멀리서 귀환하지 않게 하고,
             // 출구 쪽으로 나가지 않으므로 구역 안에서도 첫 스폰을 막지 않는다.
             const bool exitZoneInsideOnly = access.inActiveMap && Core::MapSystem::ShouldRefuseExitZoneReturn(g_activeMap, false);
-            resetCandidates = CollectCellResetCandidatesLocked(observation);
             if (!observation.loading) {
                 if (!access.unauthorized) {
                     g_warnedUnauthorizedCell = 0;
@@ -2654,10 +2691,20 @@ namespace SkyrimPoE::Runtime
                     g_exitZoneLatchCell = 0;
                 }
             }
-            if (g_endCheckAfterLoad && !observation.loading && observation.cell != 0) {
+            if (g_endCheckAfterLoad && !observation.loading && observation.cell != 0 &&
+                (!gamePaused || Core::ActiveContentGeneration() == 0)) {
                 // 결정 175: 불러온 직후 셀을 못 읽었던 회차의 종료 판단을 셀이 확인된 뒤에 한다.
                 g_endCheckAfterLoad = false;
-                endRunNow = g_activeMap.active && !observation.inPackCell && Core::MapSystem::ShouldEndOnReturn(g_activeMap);
+                const bool gen1 = Core::ActiveContentGeneration() != 0;
+                const bool outside = gen1 ? observation.cell != g_activeCellFormId.load(std::memory_order_relaxed) : !observation.inPackCell;
+                endRunNow = g_activeMap.active && outside && ShouldCloseOutsideLocked();
+                if (outside && !endRunNow && gen1) {
+                    g_activeMap.bossRecoveryPending = Core::MapSystem::NeedsBossRecovery(g_activeMap);
+                }
+                if (gen1 && g_activeMap.active && g_activeMap.failed && !outside) {
+                    g_endCheckAfterLoad = true;
+                    if (!pending) failedReturn.emplace(SavedReturn(g_activeMap), g_activeMap.runId);
+                }
             }
             if (g_runDamageEscapeReady && g_runDamagedAfterLoad && !observation.loading && observation.cell != 0) {
                 g_runDamagedAfterLoad = false;
@@ -2683,7 +2730,9 @@ namespace SkyrimPoE::Runtime
                     g_fallRecoveryCooldownSec = std::max(0.0, g_fallRecoveryCooldownSec - deltaSec);
                     g_exitZoneRetryCooldownSec = std::max(0.0, g_exitZoneRetryCooldownSec - deltaSec);
                     g_exitZoneMessageCooldownSec = std::max(0.0, g_exitZoneMessageCooldownSec - deltaSec);
-                    AdvanceCellResetTimersLocked(deltaSec);
+                    if (g_bossDeathWaitSec) {
+                        *g_bossDeathWaitSec += deltaSec;
+                    }
                 }
                 if (cellStable && !observation.inPackCell) {
                     // 지도 팩 밖에서 관측되면 앞선 낙하 복귀의 이동(안전 탈출·포털 귀환)은 끝났다. 대기 시간은 로딩 중
@@ -2744,13 +2793,19 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 if (const auto escapeRunId = g_deathEscapeRunId.load(std::memory_order_acquire); escapeRunId != 0) {
-                    if (observation.inPackCell || !observation.loaded3D || observation.cell == 0) {
+                    // 세대 1은 허가된 회차 셀을 떠났으면 다른 지도 셀에 있어도 무적을 푼다.
+                    const bool inRun = Core::ActiveContentGeneration() != 0
+                        ? pending || (g_permittedCell != 0 && observation.cell == g_permittedCell) : observation.inPackCell;
+                    if (inRun || !observation.loaded3D || observation.cell == 0) {
                         g_deathEscapeExitElapsedSec = 0.0;
                     } else if (validDelta) {
                         g_deathEscapeExitElapsedSec += deltaSec;
                         if (g_deathEscapeExitElapsedSec >= kDeathEscapeReleaseCooldownSec) {
                             g_deathEscapeExitElapsedSec = 0.0;
-                            (void)Core::MapSystem::ReleaseDeathEscape(g_deathEscapeRunId, escapeRunId);
+                            if (Core::MapSystem::ReleaseDeathEscape(g_deathEscapeRunId, escapeRunId) &&
+                                g_activeMap.runId == escapeRunId) {
+                                g_activeMap.deathReturnInProgress = false;
+                            }
                         }
                     }
                 }
@@ -2784,11 +2839,28 @@ namespace SkyrimPoE::Runtime
             EscapeDamagedRunOnMainThread(player);
             return;
         }
-        if (!resetCandidates.empty()) {
-            SendCellResets(resetCandidates);
+        if (!gamePaused && !observation.loading) {
+            ResetDetachedCells(observation);
+        }
+        if (failedReturn) {
+            // 실패 비트와 차감은 저장에 이미 있다. 이동만 다시 요청한다.
+            const auto result = RequestReturn(player, MapTravelKind::Return, failedReturn->first, failedReturn->second,
+                "저장된 실패 회차에서 귀환합니다.");
+            if (result.ok) {
+                {
+                    std::scoped_lock lk(g_mutex);
+                    if (g_activeMap.runId == failedReturn->second) g_endCheckAfterLoad = false;
+                }
+                ShowMapMessage(result);
+            }
+            return;
+        }
+        if (forcedDeparture != 0) {
+            CompleteReturn(MapTravelKind::Return, forcedDeparture, true);
+            return;
         }
         if (endRunNow) {
-            EndRunOnMainThread();
+            EndRunOnMainThread(EndLocation::LoadedOutside);
             SKSE::log::info("MapDeviceRuntime: ended a run loaded outside the pack once the player cell was known.");
             return;
         }
@@ -2837,7 +2909,7 @@ namespace SkyrimPoE::Runtime
         }
         if (bossCheckRunId != 0) {
             const auto boss = LookupMapBoss(bossCheckFormId, observation.cell);
-            const bool missing = !boss;
+            const bool missing = !boss || (Core::ActiveContentGeneration() != 0 && boss->IsDisabled());
             bool suspected = false;
             {
                 std::scoped_lock lk(g_mutex);
@@ -2851,6 +2923,10 @@ namespace SkyrimPoE::Runtime
             }
             if (suspected) {
                 RecoverMissingBossOnMainThread(player, observation.cell, bossCheckFormId, bossCheckRunId);
+            }
+            if (!gamePaused && Core::ActiveContentGeneration() != 0 && (boss || suspected)) {
+                // 입구 도착 때 조회되지 않았다면 유실 판정·재결합 뒤에만 회복한다.
+                RecoverBossOnReentry(bossCheckRunId, observation.cell);
             }
         }
     }
@@ -2902,7 +2978,8 @@ namespace SkyrimPoE::Runtime
         }
         auto* tribute = FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute);
         if (!tribute || CountPlayerTributes(player) <= 0) {
-            return { false, "4차 전직의 공물이 필요합니다 (T6+ 지도 보스 처치로 획득)." };
+            return { false, Core::ActiveContentGeneration() != 0 ? "4차 전직의 공물이 필요합니다 (T11+ 지도 보스 처치로 획득)." :
+                "4차 전직의 공물이 필요합니다 (T6+ 지도 보스 처치로 획득)." };
         }
         return RequestEntry(player, MapTravelKind::OpenArena, *forms, { .item = tribute->GetFormID() },
             std::format("4차 전직 결투장 {} 입장을 요청했습니다.", dungeon.name));
@@ -2920,7 +2997,7 @@ namespace SkyrimPoE::Runtime
             if (!g_activeMap.active || g_activeMap.failed || g_activeMap.isArena4 || g_activeMap.endRequested) {
                 return { false, "재입장 가능한 활성 지도가 없습니다.", MapEntryDenial::NoReenterableRun };
             }
-            if (g_activeMap.portalsRemaining == 0) {
+            if (Core::ActiveContentGeneration() == 0 && g_activeMap.portalsRemaining == 0) {
                 return { false, "남은 포털이 없습니다.", MapEntryDenial::NoPortals };
             }
             forms = MapPackRuntime::FindForms(MapPackRuntime::Manifest().ForRun(g_activeMap));
@@ -2955,7 +3032,8 @@ namespace SkyrimPoE::Runtime
             saved = SavedReturn(g_activeMap);
             runId = g_activeMap.runId;
         }
-        return RequestReturn(player, MapTravelKind::Return, saved, runId, "포털 귀환을 요청했습니다.");
+        return RequestReturn(player, MapTravelKind::Return, saved, runId,
+            Core::ActiveContentGeneration() != 0 ? "지도 귀환을 요청했습니다." : "포털 귀환을 요청했습니다.");
     }
 
     MapActionResult MapDeviceRuntime::AbandonActiveMap(RE::PlayerCharacter* player)
@@ -3006,7 +3084,7 @@ namespace SkyrimPoE::Runtime
         }
         // G1 계획 4.1 W4: 지도 팩 검증이 실패하면 목록·EditorID로 셀을 찾지 않는다(위치 기반 정리를 하지 않음).
         // 저장된 스폰 ID 처리와 자격 있는 환불은 셀 없이 계속한다(CloseLegacyRun).
-        if (!MapPackRuntime::UnavailableReason().empty()) {
+        if (!MapPackRuntime::UnavailableReason().empty() || run.packVersion != MapPackRuntime::Manifest().version) {
             return 0;
         }
         const auto* dungeon = MapPackRuntime::Manifest().Find(run.dungeonKey);
@@ -3174,10 +3252,8 @@ namespace SkyrimPoE::Runtime
     MapCellResetStatus MapDeviceRuntime::GetCellResetStatus(RE::FormID cellId)
     {
         std::scoped_lock lk(g_mutex);
-        const auto sent = g_sentCellResets.find(cellId);
         const auto completed = g_completedCellResets.find(cellId);
-        return { g_pendingCellResets.contains(cellId), sent == g_sentCellResets.end() ? 0 : sent->second,
-            completed == g_completedCellResets.end() ? 0 : completed->second };
+        return { g_pendingCellResets.contains(cellId), completed == g_completedCellResets.end() ? 0 : completed->second };
     }
 
     namespace
@@ -3693,10 +3769,22 @@ namespace SkyrimPoE::Runtime
             if (g_deathEscapeRunId.load(std::memory_order_relaxed) == runId) {
                 return true;
             }
+            if (Core::ActiveContentGeneration() != 0) {
+                // 이 훅은 주 스레드 밖에서도 불린다. 액터를 찾지 않고 이미 기록된 보스 사망과 귀환의 대기만 본다.
+                const bool bossPending = BossKillProcessingPendingLocked(runId) ||
+                    (g_bossDeathWaitSec && *g_bossDeathWaitSec < Core::kBossDeathProcessWaitSec);
+                if (!Core::MapSystem::AcceptGen1Death(g_activeMap, true, bossPending)) {
+                    return g_activeMap.deathReturnInProgress;
+                }
+                if (g_activeMap.failed) {
+                    g_lastEndReason = g_activeMap.isArena4 ? "결투 중 사망했습니다." : "남은 부활 없이 사망했습니다.";
+                }
+            }
             g_deathEscapeRunId.store(runId, std::memory_order_release);
             const auto requestCount = g_deathEscapeRequestCount.fetch_add(1, std::memory_order_relaxed) + 1;
             g_lastDeathEscapeRequest = { requestCount, attackerId, std::chrono::steady_clock::now() };
-            if (!g_activeMap.failed && (g_activeMap.isArena4 || g_activeMap.portalsRemaining == 0)) {
+            if (Core::ActiveContentGeneration() == 0 && !g_activeMap.failed &&
+                (g_activeMap.isArena4 || g_activeMap.portalsRemaining == 0)) {
                 g_activeMap.failed = true;
                 RefreshMapActorsLocked();
             }
@@ -3797,6 +3885,12 @@ namespace SkyrimPoE::Runtime
         g_uninstallCleanupStatus.store(CleanupStatus::Idle, std::memory_order_release);
     }
 
+    std::string MapDeviceRuntime::GetLastEndReason()
+    {
+        std::scoped_lock lk(g_mutex);
+        return g_lastEndReason;
+    }
+
     Core::ActiveMapState MapDeviceRuntime::GetActiveMapStateCopy()
     {
         std::scoped_lock lk(g_mutex);
@@ -3819,6 +3913,12 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lk(g_mutex);
         return runId != 0 && g_activeMap.active && !g_activeMap.failed && g_activeMap.runId == runId;
+    }
+
+    bool MapDeviceRuntime::IsReturningFromRun(std::uint64_t runId)
+    {
+        std::scoped_lock lk(g_mutex);
+        return IsReturningLocked(runId);
     }
 
     bool MapDeviceRuntime::IsActiveRunMapActor(RE::FormID actorFormId)
@@ -3879,7 +3979,7 @@ namespace SkyrimPoE::Runtime
         // 확정 전 리셋으로 사망이 취소됐다. 귀환 대기(BossKillProcessingPendingLocked)도 이 기록이 사라지면 풀린다.
         // 이 사망 때문에 시작한 귀환 지연 시계도 다음 사망에 이어지지 않게 지운다.
         g_bossDeathStart.reset();
-        g_firstBossDeathReturnDeferral.reset();
+        g_bossDeathWaitSec.reset();
     }
 
     MapKillContext MapDeviceRuntime::GetMapKillContext(RE::FormID actorId, RE::FormID playerCellId)
@@ -4022,6 +4122,11 @@ namespace SkyrimPoE::Runtime
         snapshot.arenaPhaseInvulnSec = static_cast<float>(g_arenaPhaseInvulnSec);
         // 결정 176 ④: 도착 확인을 거친 허가만 저장한다. 허가 없이 셀에 있던 세이브는 불러와도 허가가 생기지 않는다.
         const auto activeCell = g_activeCellFormId.load(std::memory_order_acquire);
+        // 귀환 이동으로 이미 셀을 떠났지만 도착을 확인하기 전이면, 불러왔을 때 회차를 닫게 한다.
+        if (Core::ActiveContentGeneration() != 0 && snapshot.bossKilled && IsReturningLocked(snapshot.runId) &&
+            !g_playerInActiveMapCell.load(std::memory_order_acquire)) {
+            snapshot.endRequested = true;
+        }
         snapshot.playerAuthorized = g_activeMap.active && activeCell != 0 && g_permittedCell == activeCell;
         return snapshot;
     }
@@ -4031,6 +4136,7 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lk(g_mutex);
         ClearTravelLocked();
         g_runSpawnDisableRequests.clear();
+        g_lastEndReason.clear();
         g_atlasDamagedAfterLoad = atlasDamaged;
         g_runDamagedAfterLoad = runDamaged;
         g_runDamageEscapeReady = false;
@@ -4082,7 +4188,7 @@ namespace SkyrimPoE::Runtime
             g_pendingReturnConfirmation.reset();
             g_bossDeathPendingRunId = 0;
             g_bossDeathConfirmedRunId = 0;
-            g_firstBossDeathReturnDeferral.reset();
+            g_bossDeathWaitSec.reset();
             g_bossDeathStart.reset();
             g_permittedCell = 0;
             g_warnedUnauthorizedCell = 0;
@@ -4092,7 +4198,6 @@ namespace SkyrimPoE::Runtime
                 ++g_pendingActorDeleteGeneration;
                 g_pendingCellResets.clear();
             }
-            g_sentCellResets.clear();
             g_completedCellResets.clear();
             g_fallRecoveryCooldownSec = 0.0;
             g_fallRecoveryStreak = 0;
@@ -4175,8 +4280,9 @@ namespace SkyrimPoE::Runtime
                 }
                 // 끝나야 할 회차인데 플레이어가 이미 지도 팩 밖이면, 귀환 확정 전에 저장된 것이다.
                 // 셀을 아직 못 읽었으면 Tick이 셀을 확인한 뒤 같은 판단을 한다.
-                endRunAfterLoad = cell && !inPackCell && Core::MapSystem::ShouldEndOnReturn(g_activeMap);
-                g_endCheckAfterLoad = !cell;
+                const bool gen1 = Core::ActiveContentGeneration() != 0;
+                endRunAfterLoad = !gen1 && !loading && cell && !inPackCell && ShouldCloseOutsideLocked();
+                g_endCheckAfterLoad = gen1 || loading || !cell;
                 isArena4 = g_activeMap.isArena4;
                 runId = g_activeMap.runId;
                 bossId = g_activeMap.bossRefFormId;
@@ -4202,7 +4308,7 @@ namespace SkyrimPoE::Runtime
             RE::SendHUDMessage::ShowHUDMessage("[지도 장치] 저장된 보스 처치를 반영했습니다. 보상 없음.");
         }
         if (endRunAfterLoad) {
-            EndRunOnMainThread();
+            EndRunOnMainThread(EndLocation::LoadedOutside);
             SKSE::log::info("MapDeviceRuntime: ended a run saved outside the pack with a pending end condition.");
         } else {
             if (bossId == observedBossId) {
@@ -4229,7 +4335,6 @@ namespace SkyrimPoE::Runtime
             ++g_pendingActorDeleteGeneration;
             g_pendingCellResets.clear();
         }
-        g_sentCellResets.clear();
         g_completedCellResets.clear();
         g_fallRecoveryCooldownSec = 0.0;
         g_fallRecoveryStreak = 0;
@@ -4245,6 +4350,7 @@ namespace SkyrimPoE::Runtime
         g_atlasDamagedAfterLoad = false;
         g_runDamagedAfterLoad = false;
         g_runDamageEscapeReady = false;
+        g_lastEndReason.clear();
         g_incompatibleSavedRun.reset();
         SetActiveMapLocked({});
         g_spawnedForCurrentRun = false;

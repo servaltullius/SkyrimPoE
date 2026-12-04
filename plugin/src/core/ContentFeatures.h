@@ -15,6 +15,7 @@ namespace SkyrimPoE::Core
         bool virtualSlots = true;      // 가상 반지2·벨트 장착(crafting과 함께 봄, 결정 385)
         bool equipmentStats = true;    // 장비의 PoE 수치
         bool mapDrops = true;          // 지도 아이템과 공물 지급
+        bool mapItemCrafting = true;   // 웨이스톤 어픽스와 제작이 준비된 세대
         bool poe1DualWieldBonus = true; // PoE1 쌍수 공격 속도와 막기
         bool mapEntry = true;          // 새 지도 입장·결투장·재입장(탈출·포기·귀환·안전 제거는 허용)
         bool charms = true;            // 참의 발동·충전·효과
@@ -34,9 +35,10 @@ namespace SkyrimPoE::Core
             .crafting = true,  // P5-3(결정 362): 세대 1 화폐·쥬얼러
             .virtualSlots = true,  // P5-4(결정 385): 세대 1 벨트·반지2
             .equipmentStats = true,
-            .mapDrops = false,
+            .mapDrops = true,
+            .mapItemCrafting = false,
             .poe1DualWieldBonus = false,
-            .mapEntry = false,
+            .mapEntry = true,
             .charms = true,  // P5-4(결정 362): 세대 1 호신부
             .monsterPromotion = false,
             .jewelSocketing = false,
@@ -67,7 +69,7 @@ namespace SkyrimPoE::Core
     // 제작 실행(CraftingRuntime)과 UI의 적용 가능 표시(UiBridge)가 같은 판정을 쓴다.
     [[nodiscard]] constexpr bool AllowsMapItemCrafting(ContentFeatures features) noexcept
     {
-        return features.crafting && (features.mapDrops || features.mapEntry);
+        return features.crafting && features.mapItemCrafting && (features.mapDrops || features.mapEntry);
     }
 
     // 콘텐츠 검사가 통과한 뒤 main이 한 번 정한다. 정하기 전(단위 시험 포함)은 세대 0이다.

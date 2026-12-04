@@ -90,6 +90,31 @@ POE_TEST("Map pack format 4: resolved local IDs, ordered tiers, arena selection 
     POE_CHECK(pack.ForRun(run) == &mine);
 }
 
+POE_TEST("An active v4 run requires the same map manifest and ESP")
+{
+    const auto fixture = ManifestFixture();
+    const auto pack = Parse(fixture.dump());
+    auto run = MapSystem::CreateArena4Run(1, 0, 0, {}, {});
+    run.dungeonKey = pack.arena.key;
+    run.packVersion = pack.version;
+    run.mapPackHash = pack.manifestSha256;
+    POE_CHECK(pack.ForRun(run) == &pack.arena);
+    POE_CHECK(pack.CanRestoreReviveRun(run));
+    POE_CHECK(Parse(fixture.dump(4)).manifestSha256 == run.mapPackHash);
+
+    auto otherEsp = fixture;
+    otherEsp["espSha256"] = std::string(64, 'b');
+    POE_CHECK(!Parse(otherEsp.dump()).ForRun(run));
+    auto otherList = fixture;
+    otherList["exitZoneRadius"] = 450.0;
+    auto sameEsp = Parse(otherList.dump());
+    POE_CHECK(sameEsp.espSha256 == pack.espSha256);
+    POE_CHECK(!sameEsp.CanRestoreReviveRun(run));
+    run.mapPackHash.clear();
+    POE_CHECK(!pack.CanRestoreReviveRun(run));
+    POE_CHECK(sameEsp.ForRun(run) == &sameEsp.arena);
+}
+
 POE_TEST("Map pack format 4 rejects invalid headers, exit zone radii and missing dungeon fields")
 {
     const auto fixture = ManifestFixture();

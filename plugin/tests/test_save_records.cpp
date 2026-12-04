@@ -142,6 +142,40 @@ namespace
     }
 }
 
+POE_TEST("Snapshot selects map and atlas record layouts for the content generation")
+{
+    for (const auto* pack : { &kPack, &kGen1Pack }) {
+        const bool gen1 = pack->contentGeneration != 0;
+        auto save = MakeSnapshot(27, pack->contentGeneration);
+        save.state.atlas = { 1, 1, 1, false, true };
+        auto& run = save.savedMapState;
+        run.active = true;
+        run.runId = 1;
+        run.packVersion = 1;
+        run.dungeonKey = "embershard";
+        run.portalsRemaining = 3;
+        run.revivesRemaining = 2;
+        run.bossRecoveryPending = true;
+        run.mapPackHash = std::string(64, 'a');
+        auto batch = EncodeToMemory(save, *pack);
+        POE_CHECK(batch.complete);
+        const auto& atlas = FindRecord(batch, kRecordAtlas);
+        POE_CHECK(atlas.version == (gen1 ? 2u : 1u));
+        POE_CHECK(atlas.bytes.size() == (gen1 ? 9u : 8u));
+        POE_CHECK(atlas.bytes.back() == (gen1 ? 1u : 0u));
+        const auto& maps = FindRecord(batch, kRecordMaps);
+        POE_CHECK(maps.version == (gen1 ? 4u : 3u));
+        const auto decoded = ReadMapSave(maps.version, maps.bytes, [](auto raw, auto& resolved) {
+            resolved = raw;
+            return true;
+        });
+        POE_CHECK(decoded.run && decoded.run->active);
+        POE_CHECK(decoded.run->revivesRemaining == (gen1 ? 2u : 0u));
+        POE_CHECK(decoded.run->portalsRemaining == (gen1 ? 0u : 3u));
+        POE_CHECK(decoded.run->bossRecoveryPending == gen1);
+    }
+}
+
 POE_TEST("Generation-zero legacy records collect, restore CORE and write the same bytes")
 {
     const auto original = MakeSnapshot(27);

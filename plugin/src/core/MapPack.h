@@ -46,6 +46,7 @@ namespace SkyrimPoE::Core
     {
         std::uint32_t version = 0;
         std::string espSha256;
+        std::string manifestSha256;
         // 출구 구역 반경(유닛, 3차원). 복제 도구가 원본 GMST fAutoDoorActivateDistance를 옮긴 값이다.
         double exitZoneRadius = 0.0;
         std::vector<MapDungeonDef> maps;
@@ -53,6 +54,8 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] const MapDungeonDef* ForTier(std::uint8_t tier) const noexcept;
         [[nodiscard]] const MapDungeonDef* Find(std::string_view key) const noexcept;
+        // v4는 현재 팩을 확인할 수 있는 지문이 있어야만 실행을 재개한다.
+        [[nodiscard]] bool CanRestoreReviveRun(const ActiveMapState& run) const noexcept;
         [[nodiscard]] const MapDungeonDef* ForRun(const ActiveMapState& run) const noexcept;
     };
 

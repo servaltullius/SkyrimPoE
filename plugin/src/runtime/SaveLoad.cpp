@@ -10,6 +10,7 @@
 #include "runtime/MainUpdateHook.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/MapPackRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
@@ -707,6 +708,13 @@ namespace SkyrimPoE::Runtime
             if (!ReadGen1EquipmentRecords(g_cosave.current, treeGeneration, pending.source, &error)) {
                 throw std::runtime_error(std::string(error));
             }
+            const auto untracked = Core::RemoveLegacyWaystoneTracking(pending.source.items, [](const auto& form) {
+                return _stricmp(form.pluginName.c_str(), FormIds::kPluginName.data()) == 0 &&
+                    FormIds::IsMapItemLocalFormId(form.localFormId);
+            });
+            if (untracked != 0) {
+                SKSE::log::info("SaveLoad: restored {} legacy waystone record(s) as plain tier forms.", untracked);
+            }
             // SKSE's saved load-order mapping belongs to the serialization callback.
             const auto mapForm = [serialization](RE::FormID raw) -> RE::FormID {
                 RE::FormID mapped = 0;
@@ -851,7 +859,7 @@ namespace SkyrimPoE::Runtime
         }
 
         // 세대 판정을 통과한 뒤 기존 판별 순서대로 메모리를 복원한다.
-        void RestoreLoadedRecords(SKSE::SerializationInterface* serialization, std::uint32_t contentGeneration,
+        std::string_view RestoreLoadedRecords(SKSE::SerializationInterface* serialization, std::uint32_t contentGeneration,
             std::uint32_t treeGeneration)
         {
             const auto playerRates = ReadPlayerRates(g_cosave.current).value();
@@ -1160,7 +1168,7 @@ namespace SkyrimPoE::Runtime
                     }
                 } else if (type == kRecordAtlas) {
                     sawAtlasRecord = true;
-                    const auto candidate = Core::ReadAtlasSave(version, length,
+                    const auto candidate = version > Core::AtlasVersionForGeneration(contentGeneration) ? std::nullopt : Core::ReadAtlasSave(version, length,
                         [intfc](void* data, std::uint32_t size) { return ReadExact(intfc, data, size); });
                     if (candidate) {
                         atlasRecord = candidate;
@@ -1169,12 +1177,12 @@ namespace SkyrimPoE::Runtime
                         SKSE::log::error("SaveLoad: failed to parse ATLS v{} ({} bytes).", version, length);
                     }
                 } else if (type == kRecordMaps) {
-                    auto candidate = Core::ReadMapSave(version, length,
+                    auto candidate = version > Core::MapVersionForGeneration(contentGeneration) ? Core::MapSaveRecord{} : Core::ReadMapSave(version, length,
                         [intfc](void* data, std::size_t size) { return ReadExact(intfc, data, static_cast<std::uint32_t>(size)); },
                         [intfc](std::uint32_t raw, std::uint32_t& resolved) {
                             return intfc->ResolveFormID(raw, resolved);
                         });
-                    if (version == Core::kMapSaveVersion && candidate.run && candidate.run->active) {
+                    if (!gen1 && version == Core::kMapSaveVersion && candidate.run && candidate.run->active) {
                         if (!g_itemData || !g_itemData->IsLoaded()) {
                             SKSE::log::warn("SaveLoad: item data unavailable; skipped validation of saved map affix rolls.");
                         } else if (!Core::MapSystem::AreSavedMapRollsValid(*g_itemData, candidate.run->mods)) {
@@ -1202,6 +1210,19 @@ namespace SkyrimPoE::Runtime
             }
 
             if (gen1) {
+                if (mapVersions.maps == Core::kReviveMapSaveVersion && mapsRecord && mapsRecord->run && mapsRecord->run->active) {
+                    const auto& run = *mapsRecord->run;
+                    if (!MapPackRuntime::UnavailableReason().empty() || !MapPackRuntime::Manifest().CanRestoreReviveRun(run)) {
+                        SKSE::log::warn("SaveLoad: preserved active map run {}: saved pack v{}, dungeon {}, manifest SHA-256 {}; current pack v{}, SHA-256 {}.",
+                            run.runId, run.packVersion, run.dungeonKey, run.mapPackHash,
+                            MapPackRuntime::Manifest().version, MapPackRuntime::Manifest().manifestSha256);
+                        return "회차를 연 지도 팩을 찾을 수 없습니다. 원래 지도 팩으로 복구한 뒤 다시 불러오세요.";
+                    }
+                    if (!run.mods.empty()) {
+                        SKSE::log::warn("SaveLoad: preserving MAPS v4 run {} with unsupported waystone affixes.", run.runId);
+                        return "현재 지원하지 않는 웨이스톤 어픽스가 있는 회차입니다. 세이브 원본을 보존합니다.";
+                    }
+                }
                 g_pendingGen1Equipment = ReadPendingGen1Equipment(serialization, treeGeneration);
             }
             loadedState.appliedSpeedMultDelta = playerRates.speedMult;
@@ -1321,6 +1342,11 @@ namespace SkyrimPoE::Runtime
                     legacyCell = loadedRun.isArena4 ? kLegacyMapsV1ArenaCell :
                         kLegacyMapsV1Cells[mapsRecord->legacyDungeonIndex % kLegacyMapsV1Cells.size()];
                 }
+                if (Core::MustClosePreReviveRun(contentGeneration, mapVersions.maps, loadedRun.active)) {
+                    g_migration.PrepareMapOnly(std::move(loadedRun), legacyCell, g_loadWorld);
+                    loadedRun = {};
+                    legacyCell = 0;
+                }
                 MapDeviceRuntime::RestoreFromSave(std::move(loadedRun), legacyCell, atlasDamaged, runDamaged);
             } else {
                 MapDeviceRuntime::ResetOnRevert();
@@ -1342,6 +1368,7 @@ namespace SkyrimPoE::Runtime
                 hasSpirit, loadedState.socketedJewels.size(),
                 loadedState.atlas.completedTierMask,
                 mapVersions.atlas, mapVersions.maps, loadedState.starterGrantedIds.size());
+            return {};
         }
 
         bool IsPlayable(Core::SaveDisposition disposition)
@@ -1452,13 +1479,23 @@ namespace SkyrimPoE::Runtime
                 const bool playable = IsPlayable(decision.disposition);
                 if (playable) {
                     g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
-                    RestoreLoadedRecords(intfc, target->contentGeneration,
+                    const auto error = RestoreLoadedRecords(intfc, target->contentGeneration,
                         treeGeneration.value_or(target->contentGeneration));
+                    if (!error.empty()) {
+                        SetSaveDecision({ Core::SaveDisposition::Preserve, std::string(error) });
+                        return;
+                    }
                     g_worldGeneration = *target;
                 }
-                SetSaveDecision(decision);
-                if (playable) {
-                    g_cosave.current = {};
+                if (g_migration.IsMapOnly()) {
+                    RecordLoadDiagnostics(decision);
+                    g_notifyOnLoad = false;
+                    ModState::Set(ModMode::CleanupPending, "이전 판 지도 회차를 종료할 준비 중입니다.");
+                } else {
+                    SetSaveDecision(decision);
+                    if (playable) {
+                        g_cosave.current = {};
+                    }
                 }
             } catch (...) {
                 g_migration.Reset();
@@ -1579,6 +1616,7 @@ namespace SkyrimPoE::Runtime
         using enum MigrationRuntime::Phase;
         std::string_view reason;
         std::shared_ptr<const MigrationDiagnostics> completed;
+        std::optional<LegacyRunCloseResult> closedMap;
         std::optional<std::uint64_t> initGeneration;
         {
             std::scoped_lock cosaveLock(g_cosaveMutex);
@@ -1600,42 +1638,48 @@ namespace SkyrimPoE::Runtime
                     std::scoped_lock txLock(g_txMutex);
                     std::optional<Core::SaveRecordBatch> original;
                     try {
-                        const auto cleanupTickId = g_cleanupTickSequence.fetch_add(1, std::memory_order_relaxed) + 1;
-                        auto result = std::make_shared<MigrationDiagnostics>();
-                        *result = g_migration.Execute(
-                            player, *values, RevertLegacySpeed,
-                            [&] {
-                                ResetMemoryState(true);
-                                original = std::exchange(g_cosave.current, {});
-                            },
-                            [player](std::uint32_t targetGeneration) {
-                                // 잠금 순서: g_cosaveMutex(외부) -> g_txMutex(외부) -> g_stateMutex(짧게 취득 후 해제).
-                                // AddObjectToContainer 호출 동안 g_stateMutex는 잡지 않는다.
-                                const bool giveStarter = g_config && g_config->giveStarterGems;
-                                std::vector<std::string> grantedIds;
-                                {
-                                    std::scoped_lock lock(g_stateMutex);
-                                    grantedIds = g_state.starterGrantedIds;
-                                }
-                                auto report = GemInventory::GrantGenerationOneStarter(
-                                    player, targetGeneration, giveStarter, grantedIds);
-                                {
-                                    std::scoped_lock lock(g_stateMutex);
-                                    g_state.starterGrantedIds = grantedIds;
-                                }
-                                return MigrationRuntime::StarterGrantOutcome{ std::move(report), std::move(grantedIds) };
-                            },
-                            cleanupTickId);
-                        g_worldGeneration = std::move(g_pendingLoadGeneration);
-                        {
-                            // 같은 틱 증거: 지급 결과가 실제로 새 상태에 들어갔는지 커밋 뒤에 다시 읽는다.
-                            std::scoped_lock stateLock(g_stateMutex);
-                            result->starterGrant.committedIds = g_state.starterGrantedIds;
+                        if (g_migration.IsMapOnly()) {
+                            closedMap = g_migration.CloseMapOnly(player);
+                            ModState::Set(ModMode::Normal, "이전 판 지도 회차를 종료했습니다.");
+                            g_cosave.current = {};
+                        } else {
+                            const auto cleanupTickId = g_cleanupTickSequence.fetch_add(1, std::memory_order_relaxed) + 1;
+                            auto result = std::make_shared<MigrationDiagnostics>();
+                            *result = g_migration.Execute(
+                                player, *values, RevertLegacySpeed,
+                                [&] {
+                                    ResetMemoryState(true);
+                                    original = std::exchange(g_cosave.current, {});
+                                },
+                                [player](std::uint32_t targetGeneration) {
+                                    // 잠금 순서: g_cosaveMutex(외부) -> g_txMutex(외부) -> g_stateMutex(짧게 취득 후 해제).
+                                    // AddObjectToContainer 호출 동안 g_stateMutex는 잡지 않는다.
+                                    const bool giveStarter = g_config && g_config->giveStarterGems;
+                                    std::vector<std::string> grantedIds;
+                                    {
+                                        std::scoped_lock lock(g_stateMutex);
+                                        grantedIds = g_state.starterGrantedIds;
+                                    }
+                                    auto report = GemInventory::GrantGenerationOneStarter(
+                                        player, targetGeneration, giveStarter, grantedIds);
+                                    {
+                                        std::scoped_lock lock(g_stateMutex);
+                                        g_state.starterGrantedIds = grantedIds;
+                                    }
+                                    return MigrationRuntime::StarterGrantOutcome{ std::move(report), std::move(grantedIds) };
+                                },
+                                cleanupTickId);
+                            g_worldGeneration = std::move(g_pendingLoadGeneration);
+                            {
+                                // 같은 틱 증거: 지급 결과가 실제로 새 상태에 들어갔는지 커밋 뒤에 다시 읽는다.
+                                std::scoped_lock stateLock(g_stateMutex);
+                                result->starterGrant.committedIds = g_state.starterGrantedIds;
+                            }
+                            result->starterGrant.grantCallsAtCommit = GemInventory::StarterGrantCallCount();
+                            UpdateStatLayerFromState();
+                            ModState::Set(ModMode::Normal, "PoE1 세이브 정리를 마쳤습니다.");
+                            completed = g_lastMigration = std::move(result);
                         }
-                        result->starterGrant.grantCallsAtCommit = GemInventory::StarterGrantCallCount();
-                        UpdateStatLayerFromState();
-                        ModState::Set(ModMode::Normal, "PoE1 세이브 정리를 마쳤습니다.");
-                        completed = g_lastMigration = std::move(result);
                         initGeneration = g_queue ? g_queue->CurrentGeneration() : 0;
                     } catch (...) {
                         if (original) {
@@ -1654,7 +1698,18 @@ namespace SkyrimPoE::Runtime
             }
         }
         if (initGeneration) {
-            ScheduleEngineInit(false, true, *initGeneration);
+            ScheduleEngineInit(false, !closedMap.has_value(), *initGeneration, closedMap.has_value());
+            if (closedMap) {
+                using Refund = LegacyRunCloseResult::Refund;
+                const auto notice = closedMap->refund == Refund::Returned ? "이전 판 지도 회차를 종료하고 입장 비용을 돌려줬습니다." :
+                    closedMap->refund == Refund::Lost ? "이전 판 지도 회차를 종료했으나 입장 비용을 돌려주지 못했습니다." :
+                    "이전 판 지도 회차를 종료했습니다. 처치·실패 기록에 따라 환불은 없습니다.";
+                RE::SendHUDMessage::ShowHUDMessage(notice);
+                SKSE::log::info("SaveLoad: closed pre-revive run. refund={}, bossEvidence={}, failedSpawns={}, failedDrops={}.",
+                    static_cast<int>(closedMap->refund), closedMap->bossDecisionSource ? static_cast<int>(*closedMap->bossDecisionSource) : -1,
+                    closedMap->spawnsFailed, closedMap->dropsFailed);
+                return;
+            }
         }
         if (!completed) {
             try {
@@ -1888,14 +1943,14 @@ namespace SkyrimPoE::Runtime
         }
     }
 
-    void SaveLoad::ScheduleEngineInit(bool isNewGame, bool afterCleanup, std::uint64_t queueGeneration)
+    void SaveLoad::ScheduleEngineInit(bool isNewGame, bool afterCleanup, std::uint64_t queueGeneration, bool afterMapCleanup)
     {
         if (!g_queue) {
             return;
         }
 
         // 결정 119, 150 ④: 세이브 로드·새 게임 직후 엔진 반영은 반드시 주 갱신 스레드에서만 실행한다.
-        g_queue->EnqueueForGeneration(queueGeneration, [isNewGame, afterCleanup]() {
+        g_queue->EnqueueForGeneration(queueGeneration, [isNewGame, afterCleanup, afterMapCleanup]() {
             if (!ModState::AllowsGameplay()) {
                 return;
             }
@@ -2002,6 +2057,7 @@ namespace SkyrimPoE::Runtime
             if (!isNewGame) {
                 (void)GemInventory::RelinkPickedUpGems(player, true);
                 (void)ItemTracker::RelinkPickedUpItems(player, true);
+                ItemTracker::NormalizeWaystoneStamps(player);
                 // 결정 235: 다시 잇기 뒤, 세대 1 이상이면 장부에 없는 번호 붙은 젬(정리 뒤 남은 PoE1 번호)을 일반 젬으로 바꾼다.
                 // 정리 직후의 초기화(afterCleanup)도 이 자리를 지난다.
                 if (const auto plain = GemInventory::NormalizeOrphanGems(player); plain > 0) {
@@ -2079,7 +2135,7 @@ namespace SkyrimPoE::Runtime
             // 검수 M3 & C4 & 6단계 C-3: 로드 직후 착용 장비 스캔, 고아 빛기둥 스윕, 활성 지도/결투장 보스 재바인딩
             EquipmentSync::RefreshFromPlayerNow();
             (void)WorldDropTracker::SweepOrphanBeamsNearPlayer();
-            MapDeviceRuntime::OnPostLoadRebind(afterCleanup);
+            MapDeviceRuntime::OnPostLoadRebind(afterCleanup || afterMapCleanup);
 
             SaveLoad::SyncStateToStatEngine();
             if (g_statEngine && g_dataPack && g_config && g_dataPack->IsLoaded()) {

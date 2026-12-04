@@ -63,6 +63,7 @@ namespace SkyrimPoE::Runtime
         std::uint64_t runId = 0;
         std::uint32_t rewardMonsterLevel = 0;
         std::uint8_t dropMapTier = 0;
+        bool isArena4 = false;
         double bonusIiqPct = 0.0;
         double bonusIirPct = 0.0;
         bool isBoss = false;
@@ -110,8 +111,7 @@ namespace SkyrimPoE::Runtime
     struct MapCellResetStatus
     {
         bool pending = false;
-        std::size_t dispatched = 0;   // VM이 접수한 횟수
-        std::size_t completed = 0;    // 호출 완료 콜백이 온 횟수
+        std::size_t completed = 0;    // 네이티브 Cell.Reset을 마친 횟수
     };
 
     struct Arena4BossPhaseStatus
@@ -161,6 +161,7 @@ namespace SkyrimPoE::Runtime
         static MapActionResult OpenArena4(RE::PlayerCharacter* player);
         static MapActionResult ReenterActiveMap(RE::PlayerCharacter* player);
         static MapActionResult ReturnPortal(RE::PlayerCharacter* player);
+        [[nodiscard]] static std::string GetLastEndReason();
         static MapActionResult AbandonActiveMap(RE::PlayerCharacter* player);
         static MapActionResult SafeEscape(RE::PlayerCharacter* player);
         [[nodiscard]] static RE::FormID LegacyDungeonCell(const Core::ActiveMapState& run, RE::FormID legacyCell);
@@ -234,6 +235,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static Arena4BossPhaseStatus GetArena4BossPhaseStatusForAutoTest(RE::FormID actorId);
         [[nodiscard]] static Core::ActiveMapState GetActiveMapStateCopy();
         [[nodiscard]] static std::uint64_t GetActiveRunId();
+        [[nodiscard]] static bool IsReturningFromRun(std::uint64_t runId);
         [[nodiscard]] static bool IsRunActive(std::uint64_t runId);
         // 활성이고 실패하지 않은 회차(첫 공물 같은 보상 판정용)
         [[nodiscard]] static bool IsRunRewardable(std::uint64_t runId);

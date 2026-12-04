@@ -86,6 +86,9 @@ namespace SkyrimPoE::Runtime
 
         [[nodiscard]] std::string Prepare(const Core::SaveRecordBatch& batch, const Core::SaveGeneration& target,
             const Core::FormIdResolver& resolve, std::uint64_t world);
+        void PrepareMapOnly(Core::ActiveMapState run, RE::FormID legacyCell, std::uint64_t world);
+        [[nodiscard]] bool IsMapOnly() const noexcept { return mapOnly_; }
+        [[nodiscard]] LegacyRunCloseResult CloseMapOnly(RE::PlayerCharacter* player);
         void Confirm(std::uint64_t world, RE::PlayerCharacter* player);
         void Reset();
         [[nodiscard]] Phase GetPhase() const noexcept { return phase_; }
@@ -110,6 +113,7 @@ namespace SkyrimPoE::Runtime
         std::optional<Core::ActiveMapState> run_;
         RE::FormID legacyCell_ = 0;
         Core::LegacyBossObservation bossAtConfirmation_ = Core::LegacyBossObservation::Unknown;
+        bool mapOnly_ = false;
         Phase phase_ = Phase::None;
         std::uint64_t world_ = 0;
         std::uint32_t unresolvedMapForms_ = 0;

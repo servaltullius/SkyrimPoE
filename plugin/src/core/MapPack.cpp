@@ -1,4 +1,5 @@
 #include "core/MapPack.h"
+#include "core/ContentCheck.h"
 
 #include <algorithm>
 #include <charconv>
@@ -124,7 +125,7 @@ namespace SkyrimPoE::Core
 
     MapPack ParseMapManifest(std::istream& input)
     {
-        const auto root = json::parse(input);
+        auto root = json::parse(input);
         const auto& format = root.at("manifestFormat");
         if (!format.is_number_integer() || format != kMapsManifestFormat) {
             throw std::runtime_error(std::format("지도 목록의 형식 번호가 {}여야 합니다.", kMapsManifestFormat));
@@ -189,6 +190,9 @@ namespace SkyrimPoE::Core
         if (pack.maps.empty() || pack.arena.key.empty()) {
             throw std::runtime_error("지도 역할은 하나 이상, 결투장 역할은 정확히 하나 필요합니다.");
         }
+        // 키 순서와 공백을 정규화한 목록에는 실제 ESP와 대조할 해시도 들어 있다.
+        root["espSha256"] = pack.espSha256;
+        pack.manifestSha256 = ContentSha256(root.dump());
         return pack;
     }
 
@@ -210,9 +214,15 @@ namespace SkyrimPoE::Core
         return found == maps.end() ? nullptr : &*found;
     }
 
+    bool MapPack::CanRestoreReviveRun(const ActiveMapState& run) const noexcept
+    {
+        return !run.mapPackHash.empty() && ForRun(run) != nullptr;
+    }
+
     const MapDungeonDef* MapPack::ForRun(const ActiveMapState& run) const noexcept
     {
-        if (!run.active || run.packVersion != version) {
+        if (!run.active || run.packVersion != version ||
+            (!run.mapPackHash.empty() && run.mapPackHash != manifestSha256)) {
             return nullptr;
         }
         const auto* dungeon = Find(run.dungeonKey);

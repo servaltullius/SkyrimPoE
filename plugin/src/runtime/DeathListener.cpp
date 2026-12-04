@@ -5,6 +5,7 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/MapPackRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileRuntime.h"
@@ -125,6 +126,7 @@ namespace SkyrimPoE::Runtime
                 }
                 const auto& mapKill = *confirmed;
                 const bool isBoss = IsBossActor(actor) || mapKill.isBoss;
+                const bool victimInMap = mapKill.runId != 0 || MapPackRuntime::OwnsCell(actor->GetParentCell());
                 // 검수 M5 + 6단계: 이정표 보스 카운트는 오픈월드 바닐라 LocTypeBoss만 인정(동적 지도/결투장 보스는 아틀라스·4차 전용)
                 const bool isMilestoneBoss = !isDragon && mapKill.runId == 0 && HasLocationBossRefType(actor);
 
@@ -199,7 +201,7 @@ namespace SkyrimPoE::Runtime
                 const bool hasXp = (reward.exileXpGained > 0 || reward.gemXpGained > 0);
 
                 // 상태 갱신·드랍 판정·참 충전·전령 폭발·헤드헌터·스탯 재빌드·HUD 알림은 주 갱신 스레드 예약 큐로 넘긴다(결정 119).
-                g_queue->EnqueueForGeneration(generation, [actorId, reward, hasXp, isBoss, isDragon, isMilestoneBoss, corpseHandle, mapKill]() {
+                g_queue->EnqueueForGeneration(generation, [actorId, reward, hasXp, isBoss, isDragon, isMilestoneBoss, corpseHandle, mapKill, victimInMap]() {
                     if (!g_config || MapDeviceRuntime::IsUninstallCleanupActive()) {
                         return;
                     }
@@ -326,7 +328,7 @@ namespace SkyrimPoE::Runtime
 
                     // 4~6단계(결정 16, 157~159, 164, 166): 지도·아틀라스 IIQ/IIR 반영 시체/바닥 드랍 + 지도/결투장 보스 처치 처리
                     if (runRewardableNow()) {
-                        const auto curSt = SaveLoad::GetStateCopy();
+                        const bool gen1Maps = Core::ActiveContentGeneration() == 1;
                         double mapIiq = mapKill.bonusIiqPct;
                         double mapIir = mapKill.bonusIirPct + (snap ? snap->itemRarityPct : 0.0);
                         if (Gen1CharmRuntime::System()) {
@@ -338,25 +340,48 @@ namespace SkyrimPoE::Runtime
                             mapIir += Gen1CharmRuntime::ActiveBonuses().itemRarityPct -
                                 (snap ? snap->gen1CharmItemRarityPct : 0.0);
                         }
-                        if (mapKill.dropMapTier != 0) {
-                            const auto tierMask = mapKill.isBoss ? atlasTierMaskBeforeBoss : curSt.atlas.completedTierMask;
-                            mapIiq += Core::MapSystem::AtlasBonusIiqPct(tierMask);
-                            mapIir += Core::MapSystem::AtlasBonusIirPct(tierMask);
-                        }
-                        const bool guarantee = Core::MapSystem::ShouldGuaranteeFirstTribute(
-                            activeRun, mapKill.isBoss, mapKill.rewardBlocked, mapKill.dropMapTier, curSt.atlas.firstTributeGiven);
-                        // 결정 179 ⑦: 치명타 뒤 사망 귀환 중이면 보스 처치로 이번 귀환이 회차를 끝내(결정 175) 시체·바닥 드랍이
-                        // 회차 종료 정리로 사라진다. 플레이어가 주울 수 없으므로 가방에 바로 넣는다.
-                        // 치명타 기록이 상한으로 지워졌거나 사망 시작 통지 없이 확정만 온 보스도 같은 이유로 가방에 넣는다.
-                        const bool deliverToPlayer = mapKill.isBoss && MapDeviceRuntime::IsDeathEscapeInFlight();
-                        const bool tributeCreated = WorldDropTracker::OnKillAwarded(
-                            corpseHandle, reward.effectiveMonsterLevel, isBoss, isDragon, killedProf.rarity,
-                            mapKill.dropMapTier, mapIiq, mapIir, guarantee, deliverToPlayer);
-                        if (guarantee && tributeCreated) {
-                            SaveLoad::UpdateState([](PersistentState& st) {
-                                st.atlas.firstTributeGiven = true;
-                            });
-                            RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 4차 전직의 공물을 획득했습니다!");
+                        const Core::Gen1MapDropContext dropSource{
+                            .inMap = victimInMap,
+                            .isArena = mapKill.isArena4,
+                            .tier = mapKill.dropMapTier,
+                            .effectiveMonsterLevel = reward.effectiveMonsterLevel,
+                            .isBoss = victimInMap ? mapKill.isBoss : isBoss,
+                            .isDragon = isDragon,
+                            .rarity = killedProf.rarity,
+                            .rewardEligible = true,  // 기여·사망 순서 판정과 주 스레드 회차 재검사를 통과
+                        };
+                        // 귀환이 이미 접수됐다면 종료 청소 전에 보스 전리품을 가방으로 보낸다.
+                        const bool deliverToPlayer = mapKill.isBoss && (gen1Maps ? MapDeviceRuntime::IsReturningFromRun(mapKill.runId) :
+                            MapDeviceRuntime::IsDeathEscapeInFlight());
+                        const auto awardDrops = [&]() {
+                            const auto curSt = SaveLoad::GetStateCopy();
+                            if (!gen1Maps && dropSource.tier != 0) {
+                                const auto mask = mapKill.isBoss ? atlasTierMaskBeforeBoss : curSt.atlas.completedTierMask;
+                                mapIiq += Core::MapSystem::AtlasBonusIiqPct(mask);
+                                mapIir += Core::MapSystem::AtlasBonusIirPct(mask);
+                            }
+                            const double tributeChance = gen1Maps
+                                ? Core::Gen1TributeChance(dropSource, curSt.atlas.firstT11TributeGiven, curSt.tree.ascendancyMilestonesBitmask)
+                                : static_cast<double>(Core::MapSystem::ShouldGuaranteeFirstTribute(
+                                    activeRun, mapKill.isBoss, mapKill.rewardBlocked, mapKill.dropMapTier, curSt.atlas.firstTributeGiven));
+                            const bool tributeCreated = WorldDropTracker::OnKillAwarded(
+                                corpseHandle, dropSource, isBoss, mapIiq, mapIir, tributeChance, deliverToPlayer);
+                            if (tributeChance == 1.0 && tributeCreated) {
+                                SaveLoad::UpdateState([gen1Maps](PersistentState& st) {
+                                    if (gen1Maps) {
+                                        st.atlas.firstT11TributeGiven = true;
+                                    } else {
+                                        st.atlas.firstTributeGiven = true;
+                                    }
+                                });
+                                RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 4차 전직의 공물을 획득했습니다!");
+                            }
+                        };
+                        if (gen1Maps && mapKill.isBoss) {
+                            // 세이브 스냅샷은 실물과 ATLS 비트가 모두 반영된 뒤에만 캡처한다.
+                            SaveLoad::RunSerializedTransaction(awardDrops);
+                        } else {
+                            awardDrops();
                         }
                     }
                     // 세대 1 황금 호신부는 이번 처치의 충전을 받기 전에 발동하고 드롭을 판정한다.

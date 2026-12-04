@@ -347,7 +347,13 @@ namespace SkyrimPoE::Runtime
                     if (it->dropRefFormId == newDrop.dropRefFormId || attempted.contains(it->dropRefFormId)) {
                         continue;
                     }
-                    if (!MapDeviceRuntime::IsActiveMapCell(it->spawnCellId)) {
+                    // 불러온 기록에는 생성 셀이 없어 시체가 지금 회차의 스폰인지도 본다. 회차 셀 밖에서는 회차 드랍을 회수하지 않는다.
+                    const bool runDrop = MapDeviceRuntime::IsActiveMapCell(it->spawnCellId) ||
+                        MapDeviceRuntime::IsActiveRunMapActor(it->corpseRefFormId);
+                    if (runDrop && !MapDeviceRuntime::IsPlayerInActiveMapCell()) {
+                        continue;
+                    }
+                    if (!runDrop) {
                         oldest = it;
                         break;
                     }
@@ -377,14 +383,11 @@ namespace SkyrimPoE::Runtime
 
     bool WorldDropTracker::OnKillAwarded(
         RE::ActorHandle corpseHandle,
-        std::uint32_t effectiveMonsterLevel,
-        bool isBoss,
-        bool isDragon,
-        Core::MonsterRarity monsterRarity,
-        std::uint8_t activeMapTier,
+        const Core::Gen1MapDropContext& source,
+        bool lootBoss,
         double bonusIiqPct,
         double bonusIirPct,
-        bool guaranteeFirstTribute,
+        double tributeChance,
         bool deliverToPlayer)
     {
         g_onKillAwardedCalls.fetch_add(1, std::memory_order_relaxed);
@@ -398,29 +401,28 @@ namespace SkyrimPoE::Runtime
         auto* corpse = corpsePtr.get();
         auto* bagOwner = deliverToPlayer ? RE::PlayerCharacter::GetSingleton() : nullptr;
         // 회차를 끝낼 귀환으로 비활성화된 시체에 넣으면 회차 종료 정리로 사라지므로 닿을 수 없는 것으로 본다.
-        if (!g_config || !g_config->enableLootDrops || (!gen1 && (!g_itemData || !g_itemData->IsLoaded())) ||
-            (deliverToPlayer ? !bagOwner : (!corpse || corpse->IsDeleted() || corpse->IsDisabled()))) {
-            if (!features.mapDrops || !guaranteeFirstTribute) {
+        const bool ordinaryDrops = g_config && g_config->enableLootDrops && (gen1 || (g_itemData && g_itemData->IsLoaded())) &&
+            (deliverToPlayer ? bagOwner != nullptr : (corpse && !corpse->IsDeleted() && !corpse->IsDisabled()));
+        const bool guaranteeFirstTribute = tributeChance == 1.0;
+        const bool guaranteeWaystone = gen1 && source.inMap && source.isBoss && !source.isArena && source.rewardEligible;
+        if (!ordinaryDrops) {
+            if (!features.mapDrops || (!guaranteeFirstTribute && !guaranteeWaystone)) {
                 return false;
             }
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            auto* tribute = FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute);
-            if (!player || !tribute) {
+            bagOwner = RE::PlayerCharacter::GetSingleton();
+            if (!bagOwner) {
                 return false;
             }
-            const auto countBefore = CountItemInContainer(player, tribute);
-            g_physicalCreations.fetch_add(1, std::memory_order_relaxed);
-            player->AddObjectToContainer(tribute, nullptr, 1, nullptr);
-            return CountItemInContainer(player, tribute) > countBefore;
         }
 
         RE::TESObjectREFR* container = bagOwner ? static_cast<RE::TESObjectREFR*>(bagOwner) : corpse;
         const auto deliver = [&](RE::TESObjectMISC* misc, std::uint8_t worldDropTier,
                                  bool isCurrency, bool isUnique, bool isMap, bool isTribute) {
-            if (!misc) {
+            if (!misc || (gen1 && misc->IsDeleted())) {
                 return false;
             }
-            const auto countBefore = isTribute ? CountItemInContainer(container, misc) : 0;
+            const bool verifyDelivery = isTribute || (gen1 && isMap);
+            const auto countBefore = verifyDelivery ? CountItemInContainer(container, misc) : 0;
             bool onGround = false;
             g_physicalCreations.fetch_add(1, std::memory_order_relaxed);
             if (!bagOwner && g_config->worldDropEnabled && worldDropTier >= g_config->worldDropMinTier) {
@@ -429,24 +431,33 @@ namespace SkyrimPoE::Runtime
             } else {
                 container->AddObjectToContainer(misc, nullptr, 1, nullptr);
             }
-            return isTribute && (onGround || CountItemInContainer(container, misc) > countBefore);
+            return verifyDelivery && (onGround || CountItemInContainer(container, misc) > countBefore);
         };
 
+        if (!gen1 && !ordinaryDrops) {
+            return deliver(FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute), 2, false, true, false, true);
+        }
         g_rollEntries.fetch_add(1, std::memory_order_relaxed);
         if (gen1) {
             std::vector<Core::Gen1LootDrop> drops;
+            Core::Gen1MapRewards mapRewards;
             {
                 std::scoped_lock lock(g_dropMutex);
-                drops = Core::RollGen1KillDrops(*g_gen1ItemPack, *g_config, {
-                    .effectiveMonsterLevel = effectiveMonsterLevel,
-                    .isBoss = isBoss,
-                    .isDragon = isDragon,
-                    .monsterRarity = monsterRarity,
-                    .bonusIiqPct = bonusIiqPct,
-                    .bonusIirPct = bonusIirPct,
-                    .allowBeltTokens = features.virtualSlots && features.charms,
-                    .allowCharms = features.charms,
-                }, g_gen1AvailableCurrencies, g_rng);
+                if (ordinaryDrops) {
+                    drops = Core::RollGen1KillDrops(*g_gen1ItemPack, *g_config, {
+                        .effectiveMonsterLevel = source.effectiveMonsterLevel,
+                        .isBoss = lootBoss,
+                        .isDragon = source.isDragon,
+                        .monsterRarity = source.rarity,
+                        .bonusIiqPct = bonusIiqPct,
+                        .bonusIirPct = bonusIirPct,
+                        .allowBeltTokens = features.virtualSlots && features.charms,
+                        .allowCharms = features.charms,
+                    }, g_gen1AvailableCurrencies, g_rng);
+                }
+                if (features.mapDrops) {
+                    mapRewards = Core::RollGen1MapRewards(source, tributeChance, ordinaryDrops, g_rng);
+                }
             }
             for (const auto& drop : drops) {
                 if (const auto form = Core::ResolveGen1DropForm(
@@ -458,7 +469,19 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             }
-            return false;
+            constexpr std::uint8_t kMapWorldDropTier = 2;
+            if (mapRewards.waystoneTier != 0) {
+                auto* stone = FormIds::Lookup<RE::TESObjectMISC>(FormIds::MapItemLocalFormId(mapRewards.waystoneTier));
+                if (!deliver(stone, kMapWorldDropTier, false, false, true, false) && guaranteeWaystone && !bagOwner &&
+                    stone && !stone->IsDeleted()) {
+                    // 시체 배출과 시체 인벤토리 양쪽에 실물이 없을 때만 가방으로 재시도한다.
+                    if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                        player->AddObjectToContainer(stone, nullptr, 1, nullptr);
+                    }
+                }
+            }
+            return mapRewards.tribute && deliver(FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute),
+                kMapWorldDropTier, false, true, false, true);
         }
 
         const auto gemGeneration = SaveLoad::WorldGemGeneration();
@@ -466,8 +489,8 @@ namespace SkyrimPoE::Runtime
         {
             std::scoped_lock lock(g_dropMutex);
             drops = Core::LootTable::RollKillDrops(
-                effectiveMonsterLevel, isBoss, isDragon, *g_config, *g_itemData, g_rng, monsterRarity,
-                activeMapTier, bonusIiqPct, bonusIirPct, guaranteeFirstTribute, gemGeneration);
+                source.effectiveMonsterLevel, lootBoss, source.isDragon, *g_config, *g_itemData, g_rng, source.rarity,
+                source.tier, bonusIiqPct, bonusIirPct, guaranteeFirstTribute, gemGeneration);
         }
         bool tributeCreated = false;
         for (const auto& d : drops) {
@@ -518,7 +541,7 @@ namespace SkyrimPoE::Runtime
                     break;
             }
             const bool isTribute = d.kind == Core::DropKind::AscendancyTribute;
-            if (deliver(misc, d.worldDropTier, isCurr, isUniq, isMap, isTribute)) {
+            if (deliver(misc, d.worldDropTier, isCurr, isUniq, isMap, isTribute) && isTribute) {
                 tributeCreated = true;
             }
         }
@@ -648,7 +671,8 @@ namespace SkyrimPoE::Runtime
             const auto* dropCell = dropRef ? dropRef->GetParentCell() : nullptr;
 
             // 포털로 나간 동안 내려간 회차 셀의 드랍은 조회되지 않아도 종료 정리까지 추적한다.
-            if (!dropCell && currentCellId != d.spawnCellId && MapDeviceRuntime::IsActiveMapCell(d.spawnCellId)) {
+            if (!dropCell && !MapDeviceRuntime::IsActiveMapCell(currentCellId) &&
+                (MapDeviceRuntime::IsActiveMapCell(d.spawnCellId) || MapDeviceRuntime::IsActiveRunMapActor(d.corpseRefFormId))) {
                 continue;
             }
 
@@ -792,6 +816,14 @@ namespace SkyrimPoE::Runtime
             .beamRefFormId = entry.beamRefFormId }, corpseIds, runCellId, packOwnsCell);
     }
 
+    void WorldDropTracker::ForgetDetachedRunDrops(std::span<const RE::FormID> corpseIds, RE::FormID cellId)
+    {
+        std::scoped_lock lock(g_dropMutex);
+        std::erase_if(g_active, [&](const ActiveWorldDrop& drop) {
+            return (cellId && drop.spawnCellId == cellId) || Core::MapSystem::IsRunDrop(drop.corpseRefFormId, corpseIds);
+        });
+    }
+
     void WorldDropTracker::DiscardDropsFromCorpses(std::span<const RE::FormID> corpseIds, RE::FormID runCellId)
     {
         if (corpseIds.empty() && runCellId == 0) {
@@ -893,7 +925,7 @@ namespace SkyrimPoE::Runtime
                 e.dropRefFormId,
                 e.corpseRefFormId,
                 e.beamRefFormId,
-                0,  // WDRP에는 생성 셀이 없으므로 상한 회수 때 셀 밖으로 취급한다.
+                0,  // WDRP에는 생성 셀이 없다. 회차 소속은 저장된 시체 ID로도 판정한다.
                 RE::ObjectRefHandle{},
                 RE::ActorHandle{},
                 e.worldDropTier,

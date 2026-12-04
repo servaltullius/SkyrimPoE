@@ -46,7 +46,7 @@ namespace
     }
 }
 
-POE_TEST("ContentFeatures: generation 1 opens virtual slots and charms (P5-4)")
+POE_TEST("ContentFeatures: generation 1 enables maps and drops without monster promotion or map crafting")
 {
     const auto legacy = ContentFeaturesFor(0);
     POE_CHECK(legacy.itemDrops && legacy.identification && legacy.crafting && legacy.equipmentStats &&
@@ -54,7 +54,7 @@ POE_TEST("ContentFeatures: generation 1 opens virtual slots and charms (P5-4)")
               legacy.monsterPromotion && legacy.jewelSocketing && legacy.starterCurrency && legacy.virtualSlots);
     const auto poe2 = ContentFeaturesFor(1);
     POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats && poe2.crafting);
-    POE_CHECK(poe2.virtualSlots && poe2.charms && !poe2.mapDrops && !poe2.poe1DualWieldBonus && !poe2.mapEntry &&
+    POE_CHECK(poe2.virtualSlots && poe2.charms && poe2.mapDrops && !poe2.poe1DualWieldBonus && poe2.mapEntry &&
               !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
     // 세대 1 화폐·쥬얼러 명령은 제작을 따른다(P5-3). PoE1 오브·쥬얼러 명령은 런타임이 세대 1에서 따로 거절한다.
     for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique", "gearApplyGen1Currency", "gearApplyGen1Jeweller" }) {

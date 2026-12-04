@@ -133,7 +133,6 @@ namespace SkyrimPoE::Runtime
         // 계획 4.11: gems GM3c·GM4와 save U2의 미준비 견본. P4b-5부터 뼈 박살.
         constexpr std::string_view kAutoTestNotReadyGen1Gem = "gem.Boneshatter";
         constexpr RE::FormID kGemsTargetNpcId = 0x00039D21;  // EncBandit06Melee1HNordM (Skyrim.esm, 결정 173 대조, Lv25, 사람 크기)
-        constexpr RE::FormID kFireboltId = 0x00012FD0;       // Skyrim.esm Firebolt (프로토타입 6 대조 주문)
         // Skyrim.esm crSprigganPoisonClaw: 체력 값 변경(crSprigganClawFFContact, 독 저항) 2/초 10초, 조건 없음. 적 ES 진단용 지속 피해
         constexpr RE::FormID kSprigganPoisonClawId = 0x000F23D2;
         constexpr float kTestIsolationRadius = 1200.0f;
@@ -263,6 +262,7 @@ namespace SkyrimPoE::Runtime
             ItemsOnly,
             MeleeOnly,
             BowOnly,
+            MapOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -399,6 +399,7 @@ namespace SkyrimPoE::Runtime
             case Phase::ItemsOnly: return "ItemsOnly";
             case Phase::MeleeOnly: return "MeleeOnly";
             case Phase::BowOnly: return "BowOnly";
+            case Phase::MapOnly: return "MapOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
             default: return "Unknown";
@@ -1659,7 +1660,6 @@ namespace SkyrimPoE::Runtime
         constexpr int kExpectedAutoTestChecks = 82;  // A~F 45건, G 5건, H 32건
         static_assert(kExpectedAutoTestChecks == 50 + kHChecks.size());
         RE::FormID g_hMapCellId = 0;
-        std::size_t g_hResetCountBeforeMap = 0;
         std::size_t g_hResetCompletedBeforeMap = 0;
         bool g_hExpectMapReset = false;
         std::uint64_t g_hFallRunId = 0;
@@ -2574,6 +2574,10 @@ namespace SkyrimPoE::Runtime
         void TickItemsOnly();
         void TickWeaponProbe();
         void ReleaseMeleeState();
+        int MapExpectedChecks();
+        void FinishMapScenes(const std::string& reason);
+        bool BeginMapScenes(RE::PlayerCharacter* player);
+        void TickMapScenes(RE::PlayerCharacter* player);
         void FinishBowScenes(const std::string& reason);
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
@@ -2600,6 +2604,7 @@ namespace SkyrimPoE::Runtime
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
+                g_cfg.mapOnly ? MapExpectedChecks() :
                 g_cfg.bowOnly ? static_cast<int>(kBowChecks.size()) :
                 g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
@@ -2614,6 +2619,7 @@ namespace SkyrimPoE::Runtime
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
+                g_cfg.mapOnly ? " (세대 1 지도)" :
                 g_cfg.bowOnly ? " (활 발사 탐침)" :
                 g_cfg.meleeOnly ? " (melee probe run)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
@@ -2701,6 +2707,8 @@ namespace SkyrimPoE::Runtime
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
                 }
+            } else if (g_cfg.mapOnly) {
+                FinishMapScenes(reason);
             } else if (g_cfg.bowOnly) {
                 FinishBowScenes(reason);
             } else if (g_cfg.meleeOnly) {
@@ -11106,7 +11114,7 @@ namespace SkyrimPoE::Runtime
                 }
             }
             add(sets.forbidden, FormIds::kAscendancy4Tribute);
-            for (const auto localId : FormIds::kMapItemForms) add(sets.forbidden, localId);
+            for (const auto localId : FormIds::kMapItemForms) add(sets.allowed, localId);
             // P5-4(결정 354·387): 세대 1은 호신부 12종(유지한 원소 4종 포함)과 벨트 토큰을 떨어뜨린다. 폐기한 세대 0 호신부
             // (정화·수호)와 벨트 베이스(세대 0 5종, 세대 1 15종은 토큰 감정으로만 생김)는 처치 드롭에 나오면 안 된다.
             for (const auto& entry : Core::ItemForms::kCharmForms) add(sets.allowed, entry.localFormId);
@@ -11307,7 +11315,7 @@ namespace SkyrimPoE::Runtime
                 g_gen1Gate.dropBefore = WorldDropTracker::GetGateStatsForTest();
                 g_gen1Gate.activeDropsBefore = WorldDropTracker::ActiveCount();
                 g_gen1Gate.bagBeforeKills = CaptureAllGemAndCurrencyCounts(player);
-                g_gen1Gate.firstTributeBeforeKills = stBefore.atlas.firstTributeGiven;
+                g_gen1Gate.firstTributeBeforeKills = stBefore.atlas.firstT11TributeGiven;
                 g_gen1Gate.killCorpses.clear();
                 NextGen1Gate(Step::KillDropGate);
                 break;
@@ -11359,7 +11367,7 @@ namespace SkyrimPoE::Runtime
                 const auto phys = dropAfter.physicalCreations - g_gen1Gate.dropBefore.physicalCreations;
 
                 if (g_gen1Gate.packageGeneration == 1) {
-                    // P5-2(결정 360·370·373): 세대 1은 처치 드롭이 열려 세대 1 표로 굴린다. 공물·지도·완성 젬·호신부·주얼·벨트와
+                    // P5-2(결정 360·370·373): 세대 1은 처치 드롭이 열려 세대 1 표로 굴린다. 오픈월드 공물·완성 젬·주얼·벨트 실물과
                     // 폐기 화폐는 여전히 나오지 않는다. 드롭 개수는 확률이라 처치 3회에서는 세지 않고 G2의 가방 직접 지급으로 본다.
                     const auto formSets = BuildGen1DropFormSets();
                     std::int32_t corpseAllowed = 0;
@@ -11378,7 +11386,7 @@ namespace SkyrimPoE::Runtime
                         calls == g_gen1Gate.kills && gateRej == 0 && rolls == g_gen1Gate.kills &&
                         corpseForbidden == 0 &&
                         bagNow == g_gen1Gate.bagBeforeKills &&
-                        stNow.atlas.firstTributeGiven == g_gen1Gate.firstTributeBeforeKills;
+                        stNow.atlas.firstT11TributeGiven == g_gen1Gate.firstTributeBeforeKills;
                     CheckGen1Gate(static_cast<std::size_t>(Gen1GateCheck::KillDropGate), g1Ok, std::format(
                         "kills={}, xpIncreasedKills={}, totalXp=+{}, calls={}, gateRej={}(기대 0), rolls={}(기대 처치 수), "
                         "phys={}, corpseAllowed={}, corpseForbidden={}(기대 0), activeDrops={}->{}, bagSame={}, "
@@ -11386,7 +11394,7 @@ namespace SkyrimPoE::Runtime
                         g_gen1Gate.kills, g_gen1Gate.xpIncreasedKills, g_gen1Gate.totalXpGained,
                         calls, gateRej, rolls, phys, corpseAllowed, corpseForbidden,
                         g_gen1Gate.activeDropsBefore, activeNow, bagNow == g_gen1Gate.bagBeforeKills,
-                        g_gen1Gate.firstTributeBeforeKills, stNow.atlas.firstTributeGiven));
+                        g_gen1Gate.firstTributeBeforeKills, stNow.atlas.firstT11TributeGiven));
 
                     // 판정 뒤 시체 정리(끄고 공용 지연 삭제 대기열로, 4.6).
                     QueueTestActorDeletes(g_gen1Gate.killCorpses);
@@ -11399,12 +11407,13 @@ namespace SkyrimPoE::Runtime
                     const auto allowedBefore = CountFormsIn(player, formSets.allowed);
                     const auto forbiddenBefore = CountFormsIn(player, formSets.forbidden);
                     const auto tribute2Before = MapDeviceRuntime::CountPlayerTributes(player);
-                    const bool firstTribute2Before = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
+                    const bool firstTribute2Before = SaveLoad::GetStateCopy().atlas.firstT11TributeGiven;
                     std::uint32_t trueReturns = 0;
                     for (std::uint32_t i = 0; i < kDirectCalls; ++i) {
                         if (WorldDropTracker::OnKillAwarded(
-                                RE::ActorHandle{}, 50, true, false, Core::MonsterRarity::Rare,
-                                6, 0.0, 0.0, /*guaranteeFirstTribute=*/true, /*deliverToPlayer=*/true)) {
+                                RE::ActorHandle{}, { .effectiveMonsterLevel = 50, .isBoss = true,
+                                    .rarity = Core::MonsterRarity::Rare, .rewardEligible = true },
+                                true, 0.0, 0.0, 0.0, /*deliverToPlayer=*/true)) {
                             ++trueReturns;
                         }
                     }
@@ -11412,7 +11421,7 @@ namespace SkyrimPoE::Runtime
                     const auto allowedAfter = CountFormsIn(player, formSets.allowed);
                     const auto forbiddenAfter = CountFormsIn(player, formSets.forbidden);
                     const auto tribute2After = MapDeviceRuntime::CountPlayerTributes(player);
-                    const bool firstTribute2After = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
+                    const bool firstTribute2After = SaveLoad::GetStateCopy().atlas.firstT11TributeGiven;
                     std::int32_t addedAllowed = 0;
                     bool anyAllowedDecreased = false;
                     std::map<RE::FormID, std::int32_t> added;
@@ -12848,12 +12857,17 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.bowOnly ? "bow" : "melee";
+            const auto* mode = g_cfg.mapOnly ? "map" : g_cfg.bowOnly ? "bow" : "melee";
             const auto stepName = kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)];
             const auto fail = [&](std::string_view detail) {
                 FinishAndScheduleQuit(std::format("[{}:{}] {}", mode, stepName, detail));
             };
-            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.bowOnly ? 600.0 : 240.0) : 90.0;
+            constexpr double kMapBudgetSec = 25.0 * 60.0;
+            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.mapOnly ? kMapBudgetSec : g_cfg.bowOnly ? 600.0 : 240.0) : 90.0;
+            if (g_cfg.mapOnly && std::chrono::duration<double>(now - g_startedAt).count() >= kMapBudgetSec) {
+                fail("지도 시험 25분 경과. 마지막 지도 단계와 이동 로그를 확인하세요.");
+                return;
+            }
             if (g_cfg.bowOnly && std::chrono::duration<double>(now - g_startedAt).count() >= kBowTotalBudgetSec) {
                 fail("장면 시간 초과. 활 시험의 로드와 재시도 시간 한도에 도달해 남은 판정을 종료합니다.");
                 return;
@@ -12900,6 +12914,10 @@ namespace SkyrimPoE::Runtime
                 if (!sessionOk) {
                     const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
                         pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
+                    if (g_cfg.mapOnly) {
+                        fail(detail);
+                        break;
+                    }
                     if (g_cfg.bowOnly) {
                         CheckBow(0, false, detail);
                     } else {
@@ -12926,6 +12944,10 @@ namespace SkyrimPoE::Runtime
             }
             case Step::Scene: {
                 if (!ready || elapsed < 2.0) {
+                    break;
+                }
+                if (g_cfg.mapOnly) {
+                    if (BeginMapScenes(player)) NextWeaponProbe(Step::Probe);
                     break;
                 }
                 if (g_cfg.bowOnly) {
@@ -12963,6 +12985,10 @@ namespace SkyrimPoE::Runtime
             }
             case Step::Probe: {
                 if (!ready) {
+                    break;
+                }
+                if (g_cfg.mapOnly) {
+                    TickMapScenes(player);
                     break;
                 }
                 if (g_cfg.bowOnly) {
@@ -14003,7 +14029,7 @@ namespace SkyrimPoE::Runtime
                 g_items.kills = 0;
                 g_items.dropBefore = WorldDropTracker::GetGateStatsForTest();
                 g_items.bagBeforeKills = CountItemsDropForms(player);
-                g_items.firstTributeBeforeKills = SaveLoad::GetStateCopy().atlas.firstTributeGiven;
+                g_items.firstTributeBeforeKills = SaveLoad::GetStateCopy().atlas.firstT11TributeGiven;
                 g_items.killCorpses.clear();
                 NextItems(Step::KillDrops);
                 break;
@@ -14050,7 +14076,7 @@ namespace SkyrimPoE::Runtime
                 }
                 const bool bagSameAfterKills = CountItemsDropForms(player) == g_items.bagBeforeKills;
                 const bool firstTributeSame =
-                    SaveLoad::GetStateCopy().atlas.firstTributeGiven == g_items.firstTributeBeforeKills;
+                    SaveLoad::GetStateCopy().atlas.firstT11TributeGiven == g_items.firstTributeBeforeKills;
                 const bool killOk = calls == g_items.kills && gateRej == 0 && rolls == g_items.kills &&
                     corpseForbidden == 0 && bagSameAfterKills && firstTributeSame;
 
@@ -14062,8 +14088,9 @@ namespace SkyrimPoE::Runtime
                 std::uint32_t trueReturns = 0;
                 for (std::uint32_t i = 0; i < kItemsDirectRolls; ++i) {
                     if (WorldDropTracker::OnKillAwarded(
-                            RE::ActorHandle{}, 50, true, false, Core::MonsterRarity::Rare,
-                            6, 0.0, 0.0, /*guaranteeFirstTribute=*/true, /*deliverToPlayer=*/true)) {
+                            RE::ActorHandle{}, { .effectiveMonsterLevel = 50, .isBoss = true,
+                                .rarity = Core::MonsterRarity::Rare, .rewardEligible = true },
+                            true, 0.0, 0.0, 0.0, /*deliverToPlayer=*/true)) {
                         ++trueReturns;
                     }
                 }
@@ -15758,7 +15785,7 @@ namespace SkyrimPoE::Runtime
             const auto trackedGems = GemInventory::CountTracked();
             const auto trackedItems = ItemTracker::CountTracked();
             const bool atlasReset = state.atlas.completedTierMask == 0 && state.atlas.totalMapsCleared == 0 &&
-                state.atlas.highestTierCleared == 0 && !state.atlas.firstTributeGiven;
+                state.atlas.highestTierCleared == 0 && !state.atlas.firstTributeGiven && !state.atlas.firstT11TributeGiven;
             const auto expectedStarterIds = ExpectedGen1StarterIds();
             const bool strtOk = state.starterGrantedIds == expectedStarterIds;
             const bool ok = state.exileLevel == 1 && state.exileXp == 0 && state.tree.allocatedNodes.empty() &&
@@ -16639,9 +16666,10 @@ namespace SkyrimPoE::Runtime
                 (player->GetPosition() - position).Length() <= MapDeviceRuntime::GetTravelArrivalRadius();
         }
 
-        bool ApplyHFirebolt(RE::Actor* caster, RE::PlayerCharacter* player)
+        // 투사체가 없는 접촉 독이라 사선과 비행에 기대지 않는다(다른 주문에는 소리 모드가 투사체를 붙이기도 한다).
+        bool ApplyHMagicHit(RE::Actor* caster, RE::PlayerCharacter* player)
         {
-            auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(kFireboltId);
+            auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(kSprigganPoisonClawId);
             auto* magicCaster = caster->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
             if (!spell || !magicCaster) {
                 return false;
@@ -17339,8 +17367,8 @@ namespace SkyrimPoE::Runtime
                         const auto clamps = test.damageRequests == 0 ? 0 :
                             CombatHooks::GetMapDeathDamageClampCount(true) - test.deathClampsBefore;
                         const auto reason = HObservedMagicDamage(test, clamps)
-                            ? "Firebolt damage observed without a death escape"
-                            : "시험 주입 실패 (no Firebolt damage observed)";
+                            ? "Magic damage observed without a death escape"
+                            : "시험 주입 실패 (no magic damage observed)";
                         Check(kHMagicBurstCheck, false, std::format("{}; {}", reason, DescribeHMagicDelivery(test, clamps)));
                         if (player && !player->IsDead()) {
                             RestorePlayerVitals(player, true, true);
@@ -17356,7 +17384,7 @@ namespace SkyrimPoE::Runtime
                 if (MapDeviceRuntime::IsDeathEscapeInFlight()) {
                     (void)RestoreHGodMode(player);
                     if (magic) {
-                        Check(kHMagicBurstCheck, false, "시험 주입 실패 (death escape was in flight before the first Firebolt cast).");
+                        Check(kHMagicBurstCheck, false, "시험 주입 실패 (death escape was in flight before the first magic cast).");
                         EnterHContract(Stage::Close);
                     } else {
                         AbortHContract("H death escape was already in flight before the test's first hit.");
@@ -17437,12 +17465,12 @@ namespace SkyrimPoE::Runtime
                 if (magic) {
                     test.magicHealthBeforeBurst = av->GetActorValue(RE::ActorValue::kHealth);
                 }
-                // Submit the burst in one tick. Firebolt projectiles can apply damage on later ticks.
+                // Submit the burst in one tick. Magic effects can apply damage on later ticks.
                 const unsigned hits = failedTrial ? 1u : kHDeathBurstHits;
                 for (unsigned i = 0; i < hits && !player->IsDead(); ++i) {
                     ++test.damageRequests;
                     if (magic) {
-                        test.magicCastsSent += ApplyHFirebolt(boss, player) ? 1u : 0u;
+                        test.magicCastsSent += ApplyHMagicHit(boss, player) ? 1u : 0u;
                     } else {
                         CallDealDamage(boss, player, nullptr, false);
                     }
@@ -17493,7 +17521,7 @@ namespace SkyrimPoE::Runtime
                 if (magic) {
                     detail += std::format("; {}, initial magic clamp={}", DescribeHMagicDelivery(test, clamped), magicRequestedEscape);
                     if (!HObservedMagicDamage(test, clamped)) {
-                        detail = "시험 주입 실패 (no Firebolt damage observed); " + detail;
+                        detail = "시험 주입 실패 (no magic damage observed); " + detail;
                     }
                 }
                 if (test.trial == Trial::Portals) {
@@ -18424,6 +18452,7 @@ namespace SkyrimPoE::Runtime
             }
             EnterPhase(Phase::ScenarioD_BaselineWait);
         }
+#include "AutoTestMap.inl"
     }
 
     void AutoTest::Install(
@@ -18510,7 +18539,7 @@ namespace SkyrimPoE::Runtime
         // 스타터 젬(Cyclone Lv28 등) 통합 시험이 가능하도록 전체/단축 조사 실행 중에만 임시 false 적용(종료 시 원복).
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
-            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly) {
+            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly && !g_cfg.mapOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -18536,10 +18565,10 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly || g_cfg.bowOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly) {
             g_weaponProbeLoad = {};
             g_weaponProbeLoad.since = Clock::now();
-            EnterPhase(g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
+            EnterPhase(g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -18652,7 +18681,7 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
-            } else if (g_cfg.bowOnly) {
+            } else if (g_cfg.bowOnly || g_cfg.mapOnly) {
                 g_sessionUnexpectedLoad = true;
                 inputWorldChanged = true;
             }
@@ -18779,13 +18808,13 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly || g_cfg.bowOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly) {
             try {
                 TickWeaponProbe();
             } catch (const std::exception& e) {
-                FinishAndScheduleQuit(std::format("무기 시험 예외: {}", e.what()));
+                FinishAndScheduleQuit(std::format("{} 시험 예외: {}", g_cfg.mapOnly ? "지도" : "무기", e.what()));
             } catch (...) {
-                FinishAndScheduleQuit("무기 시험에서 알 수 없는 예외가 발생했습니다.");
+                FinishAndScheduleQuit(g_cfg.mapOnly ? "지도 시험에서 예상 밖의 예외가 발생했습니다." : "무기 시험에서 예상 밖의 예외가 발생했습니다.");
             }
             return;
         }
@@ -22696,7 +22725,6 @@ namespace SkyrimPoE::Runtime
             const auto* forms = MapPackRuntime::FindForms(MapPackRuntime::Manifest().ForTier(kHMapTier));
             g_hMapCellId = forms ? forms->cellId : 0;
             const auto reset = MapDeviceRuntime::GetCellResetStatus(g_hMapCellId);
-            g_hResetCountBeforeMap = reset.dispatched;
             g_hResetCompletedBeforeMap = reset.completed;
             g_hExpectMapReset = false;
             const auto opened = atOrigin ? OpenHMap(player, kHMapTier, false)
@@ -23118,7 +23146,7 @@ namespace SkyrimPoE::Runtime
                     g_hEarnedTributeAvailable, returnRes.message));
 
             g_hExpectMapReset = act.bossKilled && returnRes.ok && !resetBeforeReturn.pending &&
-                resetBeforeReturn.dispatched == g_hResetCountBeforeMap;
+                resetBeforeReturn.completed == g_hResetCompletedBeforeMap;
             if (!returnRes.ok) {
                 CloseHRun(player);
             }
@@ -23146,15 +23174,13 @@ namespace SkyrimPoE::Runtime
 
         case Phase::ScenarioH_CellResetWait: {
             const auto reset = MapDeviceRuntime::GetCellResetStatus(g_hMapCellId);
-            // 접수(dispatched)와 VM 호출 완료 콜백(completed)이 모두 한 번 이상 늘고 대기에서 빠져야 한다.
-            const bool dispatched = !reset.pending && reset.dispatched > g_hResetCountBeforeMap &&
-                reset.completed > g_hResetCompletedBeforeMap;
-            if (g_hExpectMapReset && !dispatched && PhaseElapsedSec() < kMapResetWaitSec) {
+            const bool completed = !reset.pending && reset.completed > g_hResetCompletedBeforeMap;
+            if (g_hExpectMapReset && !completed && PhaseElapsedSec() < kMapResetWaitSec) {
                 break;
             }
-            Check("H11_ClosedMapCellResetDispatch", g_hExpectMapReset && dispatched,
-                std::format("cell=0x{:08X}, pending={}, dispatched={}->{}, completed={}->{}, expectedAfterBossReturn={}",
-                    g_hMapCellId, reset.pending, g_hResetCountBeforeMap, reset.dispatched,
+            Check("H11_ClosedMapCellResetDispatch", g_hExpectMapReset && completed,
+                std::format("cell=0x{:08X}, pending={}, completed={}->{}, expectedAfterBossReturn={}",
+                    g_hMapCellId, reset.pending,
                     g_hResetCompletedBeforeMap, reset.completed, g_hExpectMapReset));
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player) {

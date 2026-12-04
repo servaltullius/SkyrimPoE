@@ -1,6 +1,8 @@
 #include "test_harness.h"
 
 #include "core/MapSave.h"
+#include "core/LegacyRunRefund.h"
+#include "core/Gen1ItemRecord.h"
 #include "core/ItemData.h"
 
 #include <cstring>
@@ -189,7 +191,7 @@ POE_TEST("ATLS rejects every truncation, unsupported versions and out-of-range t
     for (std::size_t size = 0; size < valid.size(); ++size) {
         POE_CHECK(!ParseAtlasSave(kAtlasSaveVersion, std::span(valid).first(size)));
     }
-    POE_CHECK(!ParseAtlasSave(kAtlasSaveVersion + 1, valid));
+    POE_CHECK(!ParseAtlasSave(kT11AtlasSaveVersion + 1, valid));
     auto bytes = valid;
     bytes[6] = kMaxMapTier + 1;
     POE_CHECK(!ParseAtlasSave(kAtlasSaveVersion, bytes));
@@ -229,6 +231,148 @@ POE_TEST("ATLS only accepts atlas progress reachable by recording map clears")
     POE_CHECK(roundTrip());
 }
 
+POE_TEST("Waystone cleanup discards old and empty tracking in inventory, containers and world once")
+{
+    Gen1ItemsRecord records;
+    const Gen1ItemsRecord::BaseForm waystone{ "ways", 1 };
+    const Gen1ItemsRecord::BaseForm equipment{ "equip", 1 };
+    for (const auto owner : { 0x14u, 0x1200u, 0xFF001200u }) {
+        auto& old = records.items.emplace_back();
+        old.key = { owner, 1 };
+        old.isWorld = owner == 0xFF001200u;
+        old.baseForm = waystone;
+        auto empty = old;
+        empty.key.uniqueId = 2;
+        old.item.affixes.push_back({ "affix.MapMod_Legacy", Gen1AffixType::Prefix, { 20.0 } });
+        records.items.push_back(std::move(empty));
+    }
+    records.items.emplace_back().baseForm = equipment;
+    const auto isWaystone = [&](const auto& form) { return form == waystone; };
+    POE_CHECK(RemoveLegacyWaystoneTracking(records, isWaystone) == 6);
+    POE_CHECK(records.items.size() == 1 && records.items.front().baseForm == equipment);
+    POE_CHECK(RemoveLegacyWaystoneTracking(records, isWaystone) == 0);
+}
+
+POE_TEST("ATLS v2 stores T11 separately and corrupt atlas suppresses both guarantees")
+{
+    AtlasState atlas{ 0x0244, 11, 10, true };
+    auto bytes = AtlasFixture();
+    const auto oldAtlas = ParseAtlasSave(1, bytes);
+    POE_CHECK(oldAtlas && oldAtlas->firstTributeGiven && !oldAtlas->firstT11TributeGiven);
+    atlas.firstT11TributeGiven = true;
+    Bytes encoded;
+    POE_CHECK(WriteAtlasSave(Writer(encoded), atlas, 2));
+    bytes.push_back(1);
+    POE_CHECK(bytes == encoded);
+    const auto upgraded = ParseAtlasSave(2, encoded);
+    POE_CHECK(upgraded && upgraded->firstT11TributeGiven);
+    for (std::size_t size = 0; size < encoded.size(); ++size) {
+        POE_CHECK(!ParseAtlasSave(2, std::span(encoded).first(size)));
+    }
+    encoded.back() = 2;
+    POE_CHECK(!ParseAtlasSave(2, encoded));
+    const auto damaged = GetMapSaveStatus(true, std::nullopt, std::nullopt);
+    POE_CHECK(damaged.atlasDamaged && damaged.atlas.firstTributeGiven && damaged.atlas.firstT11TributeGiven);
+    POE_CHECK(GetMapSaveStatus(true, upgraded, std::nullopt).atlas.firstT11TributeGiven);
+}
+
+POE_TEST("MAPS v4 persists spent revives and pending boss recovery without replaying death")
+{
+    auto run = TestRun();
+    run.isArena4 = false;
+    run.mods.clear();
+    run.mapPackHash = std::string(64, 'b');
+    run.deathReturnInProgress = true;
+    for (std::uint8_t revives = 0; revives <= 5; ++revives) {
+        for (const bool recover : { false, true }) {
+            run.revivesRemaining = revives;
+            run.bossRecoveryPending = recover;
+            Bytes bytes;
+            POE_CHECK(WriteMapRunSave(Writer(bytes), run, 4));
+            const auto parsed = ParseMapSave(4, bytes, PassThrough);
+            POE_CHECK(parsed.run && parsed.run->revivesRemaining == revives);
+            POE_CHECK(parsed.run->bossRecoveryPending == recover);
+            POE_CHECK(parsed.run->mapPackHash == run.mapPackHash);
+            POE_CHECK(!parsed.run->deathReturnInProgress && parsed.run->portalsRemaining == 0);
+            for (std::size_t size = 0; size < bytes.size(); ++size) {
+                POE_CHECK(!ParseMapSave(4, std::span(bytes).first(size), PassThrough).run);
+            }
+            bytes.back() = 2;
+            POE_CHECK(!ParseMapSave(4, bytes, PassThrough).run);
+            bytes.back() = 0;
+            bytes[23 + run.dungeonKey.size()] = 6;
+            POE_CHECK(!ParseMapSave(4, bytes, PassThrough).run);
+        }
+    }
+    run.isArena4 = true;
+    Bytes arena;
+    POE_CHECK(!WriteMapRunSave(Writer(arena), run, 4));
+    run.revivesRemaining = 0;
+    run.bossRecoveryPending = false;
+    POE_CHECK(WriteMapRunSave(Writer(arena), run, 4));
+    POE_CHECK(ParseMapSave(4, arena, PassThrough).run);
+    arena[arena.size() - 2] = 'z';
+    POE_CHECK(!ParseMapSave(4, arena, PassThrough).run);
+    arena[arena.size() - 2] = 'b';
+    arena.back() = 1;
+    POE_CHECK(!ParseMapSave(4, arena, PassThrough).run);
+    POE_CHECK(ParseMapSave(4, Bytes{0}, PassThrough).run);
+    run.mapPackHash.clear();
+    Bytes withoutHash;
+    POE_CHECK(WriteMapRunSave(Writer(withoutHash), run, 4));
+    const auto unobserved = ParseMapSave(4, withoutHash, PassThrough);
+    POE_CHECK(unobserved.run && unobserved.run->mapPackHash.empty());
+    withoutHash[withoutHash.size() - 2] = 1;
+    POE_CHECK(!ParseMapSave(4, withoutHash, PassThrough).run);
+    run.mapPackHash = "invalid";
+    Bytes invalid;
+    POE_CHECK(!WriteMapRunSave(Writer(invalid), run, 4));
+}
+
+POE_TEST("Every active pre-revive record supplies travel and boss evidence before content lookup")
+{
+    const auto run = TestRun();
+    for (const auto version : { 1u, 2u, 3u }) {
+        auto bytes = version == 3 ? Bytes{} : LegacyFixture(version, run);
+        if (version == 3) {
+            POE_CHECK(WriteMapRunSave(Writer(bytes), run, version));
+        }
+        const auto parsed = ParseMapSave(version, bytes, PassThrough);
+        POE_CHECK(parsed.run && MustClosePreReviveRun(1, version, parsed.run->active));
+        POE_CHECK(parsed.run->returnPos == run.returnPos && parsed.run->returnCellFormId == run.returnCellFormId);
+        POE_CHECK(parsed.run->bossRefFormId == run.bossRefFormId && parsed.run->mods == run.mods);
+        POE_CHECK(!MustClosePreReviveRun(0, version, true));
+        POE_CHECK(!MustClosePreReviveRun(1, version, false));
+    }
+    POE_CHECK(!MustClosePreReviveRun(1, 4, true));
+    POE_CHECK(MapVersionForGeneration(0) == 3 && AtlasVersionForGeneration(0) == 1);
+    POE_CHECK(MapVersionForGeneration(1) == 4 && AtlasVersionForGeneration(1) == 2);
+}
+
+POE_TEST("Same-generation v1-v3 cleanup respects the saved kill and failure when the old cell cannot be observed")
+{
+    for (const auto version : { 1u, 2u, 3u }) {
+        for (const bool killed : { false, true }) {
+            for (const bool failed : { false, true }) {
+                auto run = TestRun();
+                run.bossKilled = killed;
+                run.failed = failed;
+                Bytes bytes;
+                if (version == 3) {
+                    POE_CHECK(WriteMapRunSave(Writer(bytes), run, version));
+                } else {
+                    bytes = LegacyFixture(version, run);
+                }
+                const auto parsed = ParseMapSave(version, bytes, PassThrough);
+                POE_CHECK(parsed.run && MustClosePreReviveRun(1, version, parsed.run->active));
+                const auto refund = DecideLegacyRunRefund(LegacyBossObservation::Unknown, LegacyBossObservation::Unknown,
+                    parsed.run->bossKilled, parsed.run->failed);
+                POE_CHECK(refund.refund == (!killed && !failed));
+            }
+        }
+    }
+}
+
 POE_TEST("Active MAPS v3 appends the arena invulnerability and spawn-disable flag to v2 run bytes")
 {
     auto saved = TestRun();
@@ -265,7 +409,7 @@ POE_TEST("Active MAPS rejects truncation at every byte and unsupported versions"
         const auto record = ParseMapSave(kMapSaveVersion, std::span(bytes).first(size), PassThrough);
         POE_CHECK(!record.run && !record.legacyAtlas);
     }
-    POE_CHECK(!ParseMapSave(kMapSaveVersion + 1, bytes, PassThrough).run);
+    POE_CHECK(!ParseMapSave(kReviveMapSaveVersion + 1, bytes, PassThrough).run);
 }
 
 POE_TEST("ATLS and MAPS v3 require the exact declared record length")
@@ -454,7 +598,7 @@ POE_TEST("ATLS takes precedence and first tribute falls back only for unreadable
     POE_CHECK(!atlas.atlasDamaged && atlas.runDamaged);
     CheckAtlas(atlas.atlas, standalone);
 
-    const auto unsupported = ParseMapSave(kMapSaveVersion + 1, inactive, PassThrough);
+    const auto unsupported = ParseMapSave(kReviveMapSaveVersion + 1, inactive, PassThrough);
     atlas = GetMapSaveStatus(false, std::nullopt, unsupported);
     POE_CHECK(atlas.atlasDamaged && atlas.runDamaged);
     CheckAtlas(atlas.atlas, { 0, 0, 0, true });

@@ -224,6 +224,7 @@
     }
 
     const mapsState = {
+      usesRevives: true,
       active: { active: false }, travelInProgress: false, inPackCell: false, unauthorizedInPackCell: false,
       uninstallCleanupArmed: false, atlas: {}, bagMaps: [],
     };
@@ -234,7 +235,7 @@
         activeTab: currentTab, gemGeneration: 1, contentGeneration: 1, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
         maps: mapsState,
         contentFeatures: {
-          crafting: craftOn, mapEntry: false, jewelSocketing: false, charms: slotsMode,
+          crafting: craftOn, mapEntry: true, jewelSocketing: false, charms: slotsMode,
           itemDrops: true, identification: true, equipmentStats: true, virtualSlots: slotsMode, contentGeneration: 1,
         },
         className: "전사", unallocatedPoints: 0, enforceGemRequirements: true,

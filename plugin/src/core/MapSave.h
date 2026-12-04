@@ -13,6 +13,24 @@ namespace SkyrimPoE::Core
     inline constexpr std::uint32_t kLegacyIndexMapSaveVersion = 1;
     inline constexpr std::uint32_t kLegacyKeyMapSaveVersion = 2;
 
+    inline constexpr std::uint32_t kReviveMapSaveVersion = 4;
+    inline constexpr std::uint32_t kT11AtlasSaveVersion = 2;
+
+    constexpr std::uint32_t MapVersionForGeneration(std::uint32_t generation)
+    {
+        return generation == 0 ? kMapSaveVersion : kReviveMapSaveVersion;
+    }
+
+    constexpr std::uint32_t AtlasVersionForGeneration(std::uint32_t generation)
+    {
+        return generation == 0 ? kAtlasSaveVersion : kT11AtlasSaveVersion;
+    }
+
+    constexpr bool MustClosePreReviveRun(std::uint32_t generation, std::uint32_t version, bool active)
+    {
+        return generation != 0 && active && version >= kLegacyIndexMapSaveVersion && version < kReviveMapSaveVersion;
+    }
+
     struct MapSaveRecord
     {
         std::optional<AtlasState> legacyAtlas;
@@ -49,17 +67,21 @@ namespace SkyrimPoE::Core
         }
         AtlasState fallback;
         fallback.firstTributeGiven = seen;
+        fallback.firstT11TributeGiven = seen;
         return { fallback, seen, runDamaged };
     }
 
     template <class Write>
-    bool WriteAtlasSave(Write&& write, const AtlasState& atlas)
+    bool WriteAtlasSave(Write&& write, const AtlasState& atlas, std::uint32_t version = kAtlasSaveVersion)
     {
         const std::uint8_t tribute = atlas.firstTributeGiven ? 1 : 0;
-        return write(&atlas.completedTierMask, sizeof(atlas.completedTierMask)) &&
+        const std::uint8_t t11Tribute = atlas.firstT11TributeGiven ? 1 : 0;
+        return (version == kAtlasSaveVersion || version == kT11AtlasSaveVersion) &&
+               write(&atlas.completedTierMask, sizeof(atlas.completedTierMask)) &&
                write(&atlas.totalMapsCleared, sizeof(atlas.totalMapsCleared)) &&
                write(&atlas.highestTierCleared, sizeof(atlas.highestTierCleared)) &&
-               write(&tribute, sizeof(tribute));
+               write(&tribute, sizeof(tribute)) &&
+               (version == kAtlasSaveVersion || write(&t11Tribute, sizeof(t11Tribute)));
     }
 
     namespace Detail
@@ -92,18 +114,31 @@ namespace SkyrimPoE::Core
     {
         constexpr auto atlasBytes = sizeof(AtlasState::completedTierMask) + sizeof(AtlasState::totalMapsCleared) +
             sizeof(AtlasState::highestTierCleared) + sizeof(std::uint8_t);
-        if (version != kAtlasSaveVersion || length != atlasBytes) {
+        const bool t11 = version == kT11AtlasSaveVersion;
+        if ((!t11 && version != kAtlasSaveVersion) || length != atlasBytes + (t11 ? 1 : 0)) {
             return std::nullopt;
         }
-        return Detail::ReadMapAtlasFields(read, false);
+        auto atlas = Detail::ReadMapAtlasFields(read, false);
+        if (atlas && t11) {
+            std::uint8_t tribute = 0;
+            if (!read(&tribute, sizeof(tribute)) || tribute > 1) {
+                return std::nullopt;
+            }
+            atlas->firstT11TributeGiven = tribute != 0;
+        }
+        return atlas;
     }
 
     template <class Write>
-    bool WriteMapRunSave(Write&& write, const ActiveMapState& run)
+    bool WriteMapRunSave(Write&& write, const ActiveMapState& run, std::uint32_t version = kMapSaveVersion)
     {
         const auto pod = [&write](const auto& value) { return write(&value, sizeof(value)); };
         const auto flag = [&pod](bool value) { return pod(static_cast<std::uint8_t>(value)); };
-        if (!flag(run.active)) {
+        const bool reviveFormat = version == kReviveMapSaveVersion;
+        if ((!reviveFormat && version != kMapSaveVersion) ||
+            (reviveFormat && run.active && (run.revivesRemaining > kMaxMapRevives ||
+                (run.isArena4 && (run.revivesRemaining != 0 || run.bossRecoveryPending)))) ||
+            !flag(run.active)) {
             return false;
         }
         if (!run.active) {
@@ -115,7 +150,7 @@ namespace SkyrimPoE::Core
         if (!flag(run.isArena4) || !flag(run.bossKilled) || !flag(run.failed) ||
             !flag(run.playerAuthorized) || !flag(run.endRequested) ||
             !pod(run.runId) || !pod(run.tier) || !WriteMapSaveIdentity(write, run) ||
-            !pod(run.portalsRemaining) || !pod(run.arenaPhase) || !WriteSaveAffixList(write, run.mods) ||
+            !pod(reviveFormat ? run.revivesRemaining : run.portalsRemaining) || !pod(run.arenaPhase) || !WriteSaveAffixList(write, run.mods) ||
             !pod(run.returnCellFormId) || !pod(run.returnWorldspaceFormId) ||
             !write(run.returnPos.data(), sizeof(run.returnPos)) ||
             !write(run.returnAngle.data(), sizeof(run.returnAngle)) ||
@@ -127,7 +162,8 @@ namespace SkyrimPoE::Core
                 return false;
             }
         }
-        return pod(run.arenaPhaseInvulnSec) && flag(run.spawnsDisabled);
+        return pod(run.arenaPhaseInvulnSec) && flag(run.spawnsDisabled) &&
+               (!reviveFormat || (WriteMapPackHash(write, run.mapPackHash) && flag(run.bossRecoveryPending)));
     }
 
     template <class Read, class Resolve>
@@ -136,7 +172,8 @@ namespace SkyrimPoE::Core
         MapSaveRecord record;
         const bool legacyIndex = version == kLegacyIndexMapSaveVersion;
         const bool legacy = legacyIndex || version == kLegacyKeyMapSaveVersion;
-        if (!legacy && version != kMapSaveVersion) {
+        const bool reviveFormat = version == kReviveMapSaveVersion;
+        if (!legacy && !reviveFormat && version != kMapSaveVersion) {
             return record;
         }
         auto read = [&length, &readBytes](void* data, std::size_t size) {
@@ -176,7 +213,7 @@ namespace SkyrimPoE::Core
             (!legacyIndex && (!flag(run.playerAuthorized) || !flag(run.endRequested))) ||
             !pod(run.runId) || !pod(run.tier) ||
             (legacyIndex ? !pod(record.legacyDungeonIndex) : !ReadMapSaveIdentity(read, run)) ||
-            !pod(run.portalsRemaining) || !pod(run.arenaPhase) || !ReadSaveAffixList(read, run.mods, !legacy) ||
+            !pod(reviveFormat ? run.revivesRemaining : run.portalsRemaining) || !pod(run.arenaPhase) || !ReadSaveAffixList(read, run.mods, !legacy) ||
             !pod(rawCell) || !pod(rawWorldspace) ||
             !read(run.returnPos.data(), sizeof(run.returnPos)) ||
             !read(run.returnAngle.data(), sizeof(run.returnAngle)) ||
@@ -189,7 +226,7 @@ namespace SkyrimPoE::Core
             run.portalsRemaining = std::min(run.portalsRemaining, maxPortals);
             run.arenaPhase = std::clamp(run.arenaPhase, kArena4FirstPhase, kArena4FinalPhase);
         } else if (run.tier < kMinMapTier || run.tier > kMaxMapTier ||
-            run.portalsRemaining > maxPortals ||
+            (reviveFormat ? run.revivesRemaining > (run.isArena4 ? 0 : kMaxMapRevives) : run.portalsRemaining > maxPortals) ||
             run.arenaPhase < kArena4FirstPhase || run.arenaPhase > kArena4FinalPhase ||
             !IsValidMapRunId(run.runId)) {
             return record;
@@ -217,7 +254,9 @@ namespace SkyrimPoE::Core
             }
         }
         if (!legacy) {
-            if (!pod(run.arenaPhaseInvulnSec) || !flag(run.spawnsDisabled) || length != 0) {
+            if (!pod(run.arenaPhaseInvulnSec) || !flag(run.spawnsDisabled) ||
+                (reviveFormat && (!ReadMapPackHash(read, run.mapPackHash) || !flag(run.bossRecoveryPending) ||
+                    (run.isArena4 && run.bossRecoveryPending))) || length != 0) {
                 return record;
             }
             run.arenaPhaseInvulnSec = std::isfinite(run.arenaPhaseInvulnSec)

@@ -225,6 +225,8 @@ namespace SkyrimPoE::Runtime
             bool mapIsArena4 = false;
             bool mapInCell = false;
             bool mapBossKilled = false;
+            bool mapFailed = false;
+            bool mapExternalDeath = false;
             bool mapArena4Unlocked = false;
             std::uint8_t mapTier = 0;
             std::uint8_t mapPortalsRem = 0;
@@ -325,7 +327,7 @@ namespace SkyrimPoE::Runtime
             case MapTravelKind::OpenMap: return "지도 입장";
             case MapTravelKind::OpenArena: return "결투장 입장";
             case MapTravelKind::Reenter: return "지도 재입장";
-            case MapTravelKind::Return: return "포털 귀환";
+            case MapTravelKind::Return: return Core::ActiveContentGeneration() == 1 ? "지도 귀환" : "포털 귀환";
             case MapTravelKind::Abandon: return "회차 포기";
             case MapTravelKind::DeathEscape: return "사망 귀환";
             case MapTravelKind::CancelledRun: return "취소 후 귀환";
@@ -2165,11 +2167,13 @@ namespace SkyrimPoE::Runtime
                 const auto& packError = MapPackRuntime::UnavailableReason();
                 mapsJ["packAvailable"] = packError.empty();
                 mapsJ["packUnavailableReason"] = packError;
-                // 결정 239·248: 세대 1은 새 입장·결투장·재입장만 막고 귀환·포기·탈출·안전 제거 버튼은 남긴다.
+                mapsJ["usesRevives"] = gemGeneration == 1;
+                mapsJ["deathInterceptEnabled"] = std::atomic_ref(g_config->mapDeathInterceptEnabled).load(std::memory_order_relaxed);
+                mapsJ["lastEndReason"] = MapDeviceRuntime::GetLastEndReason();
                 const bool entryDisabled = !Core::ActiveContentFeatures().mapEntry;
                 mapsJ["entryDisabled"] = entryDisabled;
                 mapsJ["entryDisabledReason"] = entryDisabled
-                    ? "세대 1(PoE2)에서는 아직 지도에 들어갈 수 없습니다. 지도 기능은 P6b에서 다시 엽니다. 진행 중이던 회차의 귀환과 안전 제거는 쓸 수 있습니다."
+                    ? "현재 콘텐츠 팩에서 지도 입장이 비활성화되어 있습니다."
                     : "";
                 mapsJ["arenaDungeonName"] = mapPack.arena.name;
                 const auto travel = MapDeviceRuntime::GetTravelStatus(player);
@@ -2202,7 +2206,7 @@ namespace SkyrimPoE::Runtime
                     { "highestTierCleared", state.atlas.highestTierCleared },
                     { "bonusIiqPct", Core::MapSystem::AtlasBonusIiqPct(state.atlas.completedTierMask) },
                     { "bonusIirPct", Core::MapSystem::AtlasBonusIirPct(state.atlas.completedTierMask) },
-                    { "firstTributeGiven", state.atlas.firstTributeGiven },
+                    { "firstTributeGiven", gemGeneration == 1 ? state.atlas.firstT11TributeGiven : state.atlas.firstTributeGiven },
                     { "tiers", std::move(tierDefs) }
                 };
 
@@ -2223,6 +2227,7 @@ namespace SkyrimPoE::Runtime
                     { "areaLevel", activeMap.active ? (activeMap.isArena4 ? Core::kArena4MonsterLevel : Core::MapSystem::MonsterLevelForTier(activeMap.tier)) : 0u },
                     { "dungeonName", activeDungeon ? activeDungeon->name : "" },
                     { "portalsRemaining", activeMap.portalsRemaining },
+                    { "revivesRemaining", activeMap.revivesRemaining },
                     { "portalsTotal", activeMap.isArena4 ? Core::kArena4MaxPortals : Core::kNormalMapMaxPortals },
                     { "arenaPhase", activeMap.arenaPhase },
                     { "modLines", std::move(activeModLines) },
@@ -3957,7 +3962,10 @@ namespace SkyrimPoE::Runtime
         const bool mapArena4Unlocked = mapIsArena4 &&
             (state.tree.ascendancyMilestonesBitmask & Core::kArena4MilestoneBit) != 0u;
         const std::uint8_t mapTier = activeMapHud.active ? activeMapHud.tier : 0u;
-        const std::uint8_t mapPortalsRem = activeMapHud.active ? activeMapHud.portalsRemaining : 0u;
+        const bool usesRevives = Core::ActiveContentGeneration() == 1;
+        const bool mapFailed = usesRevives && mapActive && activeMapHud.failed;
+        const bool mapExternalDeath = usesRevives && mapActive && g_config && !std::atomic_ref(g_config->mapDeathInterceptEnabled).load();
+        const std::uint8_t mapRemaining = usesRevives ? activeMapHud.revivesRemaining : activeMapHud.portalsRemaining;
         const std::uint8_t mapArenaPhase = activeMapHud.active ? activeMapHud.arenaPhase : 1u;
         const std::uint32_t mapAreaLevel = activeMapHud.active
             ? (activeMapHud.isArena4 ? Core::kArena4MonsterLevel : Core::MapSystem::MonsterLevelForTier(activeMapHud.tier))
@@ -3983,10 +3991,11 @@ namespace SkyrimPoE::Runtime
             g_lastHud.mapActive != mapActive ||
             g_lastHud.mapIsArena4 != mapIsArena4 ||
             g_lastHud.mapInCell != mapInCell ||
-            g_lastHud.mapBossKilled != mapBossKilled ||
+            g_lastHud.mapBossKilled != mapBossKilled || g_lastHud.mapFailed != mapFailed ||
+            g_lastHud.mapExternalDeath != mapExternalDeath ||
             g_lastHud.mapArena4Unlocked != mapArena4Unlocked ||
             g_lastHud.mapTier != mapTier ||
-            g_lastHud.mapPortalsRem != mapPortalsRem ||
+            g_lastHud.mapPortalsRem != mapRemaining ||
             g_lastHud.mapArenaPhase != mapArenaPhase ||
             g_lastHud.mapAreaLevel != mapAreaLevel) {
             g_lastHud.valid = true;
@@ -4010,9 +4019,11 @@ namespace SkyrimPoE::Runtime
             g_lastHud.mapIsArena4 = mapIsArena4;
             g_lastHud.mapInCell = mapInCell;
             g_lastHud.mapBossKilled = mapBossKilled;
+            g_lastHud.mapFailed = mapFailed;
+            g_lastHud.mapExternalDeath = mapExternalDeath;
             g_lastHud.mapArena4Unlocked = mapArena4Unlocked;
             g_lastHud.mapTier = mapTier;
-            g_lastHud.mapPortalsRem = mapPortalsRem;
+            g_lastHud.mapPortalsRem = mapRemaining;
             g_lastHud.mapArenaPhase = mapArenaPhase;
             g_lastHud.mapAreaLevel = mapAreaLevel;
 
@@ -4064,9 +4075,13 @@ namespace SkyrimPoE::Runtime
                 { "mapIsArena4", mapIsArena4 },
                 { "mapInCell", mapInCell },
                 { "mapBossKilled", mapBossKilled },
+                { "mapFailed", mapFailed },
+                { "mapExternalDeath", mapExternalDeath },
                 { "mapArena4Unlocked", mapArena4Unlocked },
                 { "mapTier", mapTier },
-                { "mapPortalsRemaining", mapPortalsRem },
+                { "mapPortalsRemaining", activeMapHud.portalsRemaining },
+                { "mapUsesRevives", usesRevives },
+                { "mapRevivesRemaining", activeMapHud.revivesRemaining },
                 { "mapPortalsTotal", mapIsArena4 ? Core::kArena4MaxPortals : Core::kNormalMapMaxPortals },
                 { "mapArenaPhase", mapArenaPhase },
                 { "mapAreaLevel", mapAreaLevel },

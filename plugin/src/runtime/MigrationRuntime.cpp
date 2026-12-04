@@ -391,6 +391,36 @@ namespace SkyrimPoE::Runtime
         return {};
     }
 
+    void MigrationRuntime::PrepareMapOnly(Core::ActiveMapState run, RE::FormID legacyCell, std::uint64_t world)
+    {
+        Reset();
+        run_ = std::move(run);
+        legacyCell_ = legacyCell;
+        world_ = world;
+        mapOnly_ = true;
+        phase_ = Phase::AwaitingLoad;
+    }
+
+    LegacyRunCloseResult MigrationRuntime::CloseMapOnly(RE::PlayerCharacter* player)
+    {
+        // 회차 밖의 WDRP는 같은 세대에서 계속 추적한다.
+        auto saved = WorldDropTracker::TakeSnapshotForSave();
+        std::vector<Core::MigrationWorldDrop> drops;
+        drops.reserve(saved.size());
+        for (const auto& entry : saved) {
+            drops.push_back({ entry.dropRefFormId, entry.corpseRefFormId, entry.beamRefFormId, entry.worldDropTier });
+        }
+        const auto closed = MapDeviceRuntime::CloseLegacyRun(player, *run_, legacyCell_, bossAtConfirmation_, drops);
+        saved.clear();
+        for (const auto& entry : drops) {
+            if (entry.status != Core::WorldDropStatus::Done) {
+                saved.push_back({ entry.dropRefFormId, entry.corpseRefFormId, entry.beamRefFormId, entry.worldDropTier });
+            }
+        }
+        WorldDropTracker::RestoreFromSave(std::move(saved));
+        return closed;
+    }
+
     void MigrationRuntime::Confirm(std::uint64_t world, RE::PlayerCharacter* player)
     {
         if (phase_ != Phase::AwaitingLoad || !IsForWorld(world)) {
@@ -416,7 +446,7 @@ namespace SkyrimPoE::Runtime
     MigrationCandidateSnapshot MigrationRuntime::Snapshot(RE::PlayerCharacter* player) const
     {
         return { DescribeCandidate(candidate_, unresolvedMapForms_), candidate_.state.returns,
-            candidate_.state.healthDelta, candidate_.state.magickaDelta, candidate_.state.mapRun.active,
+            candidate_.state.healthDelta, candidate_.state.magickaDelta, (run_ && run_->active) || candidate_.state.mapRun.active,
             MapDeviceRuntime::ObserveLegacyEscape(player, legacyCell_).inPackCell };
     }
 
@@ -462,6 +492,9 @@ namespace SkyrimPoE::Runtime
         }
         if (MapDeviceRuntime::ObserveLegacyEscape(player, legacyCell_).inPackCell) {
             return kEscapeFailed;
+        }
+        if (mapOnly_) {
+            return {};
         }
         const auto& state = candidate_.state;
         constexpr auto temporary = RE::ACTOR_VALUE_MODIFIER::kTemporary;

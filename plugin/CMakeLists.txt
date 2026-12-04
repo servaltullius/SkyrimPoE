@@ -112,6 +112,7 @@ add_library(skyrimpoe_core STATIC
     src/core/Gen1ItemRecord.cpp
     src/core/Gen1ItemStats.cpp
     src/core/Gen1LootTable.cpp
+    src/core/Gen1MapDrops.cpp
     src/core/Gen1DropForms.cpp
     src/core/ItemAffixParser.cpp
     src/core/ItemCrafting.cpp
@@ -252,6 +253,7 @@ add_executable(skyrimpoe_tests
     tests/test_content_features.cpp
     tests/test_stage6.cpp
     tests/test_map_difficulty.cpp
+    tests/test_gen1_map_rules.cpp
     tests/test_map_pack.cpp
     tests/test_map_auto_exits.cpp
     tests/test_map_save.cpp

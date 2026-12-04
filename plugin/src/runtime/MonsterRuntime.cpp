@@ -672,6 +672,15 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    void MonsterRuntime::RefillEnergyShield(RE::FormID actorId)
+    {
+        std::scoped_lock lk(g_mutex);
+        if (const auto found = g_profiles.find(actorId); found != g_profiles.end()) {
+            found->second.currentEsSkyrim = found->second.maxEsSkyrim;
+            found->second.esRechargeCooldown = 0.0;
+        }
+    }
+
     void MonsterRuntime::OnActorReset(RE::FormID actorId)
     {
         RevertHasteSpeedByFormId(actorId);
