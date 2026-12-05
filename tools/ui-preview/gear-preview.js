@@ -14,7 +14,8 @@
     const craftMode = options.get("craft") === "1";
     // &slots=1: 반지 2·허리띠·호신부 칸이 켜진 화면(P5-4, 화폐 제작도 함께 켠다). 호신부 수치는 예시다.
     const slotsMode = options.get("slots") === "1";
-    const craftOn = craftMode || slotsMode;
+    const jewelMode = options.get("jewels") === "1";
+    const craftOn = craftMode || slotsMode || jewelMode;
     let nextUnique = 300;
     let currentTab = "gear";
     let rollCount = 0;
@@ -93,6 +94,51 @@
         item: { ...rareMace, name: "좁은 철퇴", baseId: "base.Slim_Mace", rarity: "normal", affixes: [], implicit: [],
           requirements: req(0, 0, 0, 0), local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55 }) } });
     }
+    const sockets = new Map();
+    const unidentified = new Map();
+    const incompatible = "이 팩과 맞지 않는 주얼(효과 없음)";
+    let tree;
+    let className = "전사";
+    if (jewelMode) {
+      const rules = window.poeTreeModule.rules;
+      const cls = rules.classById.values().next().value;
+      className = cls.nameKo || cls.name;
+      tree = { loaded: true, generation: rules.generation, classSelected: true, classId: cls.id,
+        classContentId: cls.contentId, allocatedNodes: [], attributeSelections: {}, masterySelections: {},
+        ascendancyId: "", earnedAscendancyPoints: 0, ascendancyMilestonesBitmask: 0, socketedJewels: {} };
+      const paths = [...rules.nodeById.values()].filter((node) => rules.isJewelSocket(node) && !node.asc)
+        .map((node) => rules.computeShortestPath(tree, node.id)).filter((path) => path.length);
+      paths.sort((a, b) => a.length - b.length);
+      tree.allocatedNodes = paths[0] || [];
+      if (options.get("incompatible") === "1") {
+        tree.socketedJewels[tree.allocatedNodes.at(-1)] = { title: incompatible, incompatible: true };
+      }
+      for (const [index, base] of window.POE_PREVIEW_JEWELS.entries()) {
+        const rarity = index === 1 ? "rare" : "magic";
+        unidentified.set(base.formId, 2);
+        bag.push(makeJewel(base, index, rarity));
+        if (craftMode && index === 0) bag.push(makeJewel(base, index, "normal"));
+      }
+    }
+
+    function makeJewel(base, index, rarity) {
+      const affixes = [];
+      const count = { rare: 3, magic: 1, normal: 0 }[rarity];
+      for (let i = 0; i < count; ++i) affixes.push(nextJewelAffix(base, affixes, rarity));
+      return { isJewel: true, jewelColor: index, baseFormId: base.formId, uniqueId: ++nextUnique,
+        displayName: base.name, equipped: false, item: { baseId: base.baseId, name: base.name, rarity,
+          itemLevel: base.level, implicit: [], requirements: req(0, 0, 0, 0), local: local({}), affixes } };
+    }
+
+    function nextJewelAffix(base, previous, rarity) {
+      const limit = rarity === "magic" ? 1 : 2;
+      const mod = base.pool.find((candidate) =>
+        previous.filter((a) => a.type === candidate.type).length < limit &&
+        !previous.some((a) => a.group === candidate.group));
+      if (!mod) return null;
+      return { ...mod, scope: "global", rollable: true, textKo: mod.templateKo.replace("{0}", mod.low) };
+    }
+
     const currencies = [
       { id: "currency.Transmutation", name: "진화의 오브", action: "transmute", dropLevel: 1, count: 4 },
       { id: "currency.Augmentation", name: "확장의 오브", action: "augment", dropLevel: 1, count: 2 },
@@ -102,7 +148,7 @@
       { id: "currency.Chaos", name: "카오스 오브", action: "chaos", dropLevel: 12, count: 2 },
       { id: "currency.Chance", name: "기회의 오브", action: "chance", dropLevel: 12, count: 1 },
       { id: "currency.Annulment", name: "소멸의 오브", action: "annul", dropLevel: 35, count: 1 },
-      { id: "currency.Divine", name: "신성한 오브", action: "divine", dropLevel: 35, count: 0 },
+      { id: "currency.Divine", name: "신성한 오브", action: "divine", dropLevel: 35, count: jewelMode && craftMode ? 1 : 0 },
     ];
     const jewellers = [
       { id: "currency.LesserJeweller", name: "하위 쥬얼러 오브", targetSockets: 3, dropLevel: 25, count: 2 },
@@ -213,7 +259,12 @@
       return {
         equippedSlots: equipped,
         bagItems: bag,
-        tokens: tokens.filter((t) => t.count > 0).map(tokenView),
+        tokens: (window.POE_PREVIEW_JEWELS || [])
+          .filter((base) => unidentified.get(base.formId) > 0)
+          .map((base) => ({ jewelFormId: base.formId, displayName: `미감정 ${base.name} 주얼`,
+            count: unidentified.get(base.formId), canIdentify: wisdomCount > 0,
+            disabledReason: wisdomCount > 0 ? "" : "감정 주문서가 부족합니다." }))
+          .concat(tokens.filter((token) => token.count > 0).map(tokenView)),
         wisdomCount,
         crafting: craftOn,
         currencies: craftOn ? currencies : [],
@@ -234,12 +285,12 @@
       // 스킬 탭 렌더러가 장비 탭보다 먼저 돌므로, 스킬 탭이 읽는 최상위 자료도 함께 보낸다.
       return {
         activeTab: currentTab, gemGeneration: 1, contentGeneration: 1, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
-        maps: mapsState,
+        maps: mapsState, tree,
         contentFeatures: {
-          crafting: craftOn, mapEntry: true, jewelSocketing: false, charms: slotsMode,
+          crafting: craftOn, mapEntry: true, jewelSocketing: jewelMode, charms: slotsMode,
           itemDrops: true, identification: true, equipmentStats: true, virtualSlots: slotsMode, contentGeneration: 1,
         },
-        className: "전사", unallocatedPoints: 0, enforceGemRequirements: true,
+        className, unallocatedPoints: 0, enforceGemRequirements: true,
         panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
         slots: Array.from({ length: 9 }, (_, i) => ({ slotIndex: i, occupied: false })),
         inventory: [], nativeSpells: [], uncutGems: [],
@@ -292,6 +343,38 @@
 
     function apply(cmd) {
       switch (cmd.op) {
+        case "treeSocketJewel":
+        case "treeUnsocketJewel": {
+          if (!tree || !window.poeTreeModule.rules.isAllocatedJewelSocket(tree, cmd.nodeId)) return fail("할당된 소켓이 필요합니다.");
+          if (tree.socketedJewels[cmd.nodeId]?.incompatible) return fail(incompatible);
+          const old = sockets.get(cmd.nodeId);
+          if (cmd.op === "treeSocketJewel") {
+            const i = bag.findIndex((b) => b.isJewel && b.baseFormId === cmd.baseFormId && b.uniqueId === cmd.uniqueId);
+            if (i < 0) return fail("가방에서 주얼을 찾지 못했습니다.");
+            const [row] = bag.splice(i, 1);
+            sockets.set(cmd.nodeId, row);
+            tree.socketedJewels[cmd.nodeId] = { title: row.item.name, rarity: row.item.rarity,
+              jewelColor: row.jewelColor, card: { affixLines: row.item.affixes } };
+          } else {
+            if (!old) return fail("빈 소켓입니다.");
+            sockets.delete(cmd.nodeId);
+            delete tree.socketedJewels[cmd.nodeId];
+          }
+          if (old) bag.push({ ...old, uniqueId: ++nextUnique });
+          return done(cmd.op === "treeSocketJewel" ? "주얼을 장착했습니다." : "주얼을 회수했습니다.");
+        }
+        case "gearIdentifyJewel": {
+          const count = unidentified.get(cmd.baseFormId);
+          if (!count) return fail("해당 미감정 주얼이 없습니다.");
+          if (!wisdomCount) return fail("감정 주문서가 부족합니다.");
+          const bases = window.POE_PREVIEW_JEWELS;
+          const index = bases.findIndex((base) => base.formId === cmd.baseFormId);
+          const row = makeJewel(bases[index], index, count % 2 ? "rare" : "magic");
+          --wisdomCount;
+          unidentified.set(cmd.baseFormId, count - 1);
+          bag.unshift(row);
+          return { ...done("주얼을 감정했습니다."), createdBaseFormId: row.baseFormId, createdUniqueId: row.uniqueId };
+        }
         case "gearIdentifyToken": {
           const tk = tokens.find((t) => t.tier === cmd.tier && t.rarityCode === cmd.rarityCode &&
             t.slotGroup === cmd.slotGroup && !t.isUniqueToken);
@@ -314,12 +397,42 @@
           const entry = cmd.preferEquipped
             ? equipped.find((s) => s.baseFormId === cmd.baseFormId)
             : bag.find((b) => b.baseFormId === cmd.baseFormId && b.uniqueId === cmd.uniqueId);
+          if (!entry && unidentified.has(cmd.baseFormId)) return fail(!cmd.uniqueId && unidentified.get(cmd.baseFormId)
+            ? "먼저 감정하세요." : "가방에서 해당 주얼을 찾지 못했습니다. 트리에 장착했다면 먼저 빼야 합니다.");
           if (!entry || !entry.item) return fail("대상 장비를 찾을 수 없습니다.");
           const rarity = entry.tracked === false ? "normal" : entry.item.rarity;
           const allowed = { transmute: ["normal"], augment: ["magic"], regal: ["magic"], alchemy: ["normal", "magic"],
             exalt: ["rare"], chaos: ["rare"], chance: ["normal"], annul: ["magic", "rare"], divine: ["magic", "rare", "unique"] };
           if (!(allowed[cur.action] || []).includes(rarity)) return fail("이 희귀도의 장비에는 쓸 수 없습니다.");
           if (cur.action === "chance") return fail("이 부위·유형의 고유 장비가 없습니다.");
+          if (entry.isJewel) {
+            const base = window.POE_PREVIEW_JEWELS.find((b) => b.formId === entry.baseFormId);
+            const next = { transmute: "magic", regal: "rare", alchemy: "rare" }[cur.action] || rarity;
+            const affixes = cur.action === "alchemy" ? [] : [...entry.item.affixes];
+            if (cur.action === "annul" || cur.action === "chaos") {
+              if (!affixes.length) return fail("제거할 어픽스가 없습니다.");
+              affixes.shift();
+            }
+            if (cur.action === "divine") {
+              if (!affixes.some((mod) => mod.low < mod.high)) return fail("다시 굴릴 수 있는 수치가 없습니다.");
+              for (let i = 0; i < affixes.length; ++i) {
+                const mod = affixes[i];
+                affixes[i] = { ...mod, textKo: mod.templateKo.replace("{0}", mod.high) };
+              }
+            } else if (cur.action !== "annul") {
+              const draws = cur.action === "alchemy" ? 4 : 1;
+              for (let i = 0; i < draws; ++i) {
+                const added = nextJewelAffix(base, affixes, next);
+                if (!added) return fail("추가할 수 있는 어픽스 자리가 없습니다.");
+                affixes.push(added);
+              }
+            }
+            if (!cmd.preview) {
+              --cur.count;
+              entry.item = { ...entry.item, rarity: next, affixes };
+            }
+            return done(cmd.preview ? `${cur.name}을(를) 쓸 수 있습니다.` : `${cur.name} 사용: ${entry.item.name}`);
+          }
           if (cmd.preview) return done(`${cur.name}을(를) 쓸 수 있습니다.`);
           cur.count -= 1;
           const next = { transmute: "magic", augment: "magic", regal: "rare", alchemy: "rare" }[cur.action] || rarity;
@@ -409,7 +522,7 @@
         window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
         push();
       };
-      if (cmd.op === "gearIdentifyToken" || cmd.op.startsWith("gearApplyGen1") || cmd.op.startsWith("gearEquip") ||
+      if (cmd.op.startsWith("gearIdentify") || cmd.op.startsWith("gearApplyGen1") || cmd.op.startsWith("gearEquip") ||
         cmd.op.startsWith("gearUnequip")) setTimeout(reply, RESPONSE_DELAY_MS);
       else reply();
     };

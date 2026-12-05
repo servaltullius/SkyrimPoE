@@ -41,7 +41,7 @@ namespace SkyrimPoE::Core
             .mapEntry = true,
             .charms = true,  // P5-4(결정 362): 세대 1 호신부
             .monsterPromotion = false,
-            .jewelSocketing = false,
+            .jewelSocketing = true,
             .starterCurrency = false,
         };
     }
@@ -51,7 +51,7 @@ namespace SkyrimPoE::Core
         if (command.starts_with("gearUnequip")) {
             return true;
         }
-        if (command == "gearIdentifyToken" || command == "gearIdentifyUnique") {
+        if (command == "gearIdentifyJewel" || command == "gearIdentifyToken" || command == "gearIdentifyUnique") {
             return features.identification;
         }
         // 참 장착은 제작이 아니라 참 기능을 따른다(결정 362·370). 회수(gearUnequipCharm)는 위에서 늘 허용.

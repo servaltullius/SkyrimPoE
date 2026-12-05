@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/UniqueIdUtil.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowShotRuntime.h"
@@ -1128,6 +1129,7 @@ namespace SkyrimPoE::Runtime
                             { "baseFormId", entry.baseFormId },
                             { "uniqueId", entry.uniqueId },
                             { "displayName", entry.displayName },
+                            { "isJewel", record->itemClass == Core::Gen1ItemClass::Jewel },
                             { "equipped", entry.equipped },
                             { "item", std::move(*card) }
                         };
@@ -1257,6 +1259,15 @@ namespace SkyrimPoE::Runtime
             }
 
             json tokens = json::array();
+            for (const auto& form : Core::ItemForms::kJewelForms) {
+                auto* misc = FormIds::Lookup<RE::TESObjectMISC>(form.localFormId);
+                if (!misc) continue;
+                const auto count = UniqueIdUtil::CountRemovablePlainItems(player, misc);
+                if (count <= 0) continue;
+                tokens.push_back({ { "jewelFormId", misc->GetFormID() }, { "count", count },
+                    { "displayName", std::format("미감정 {}", misc->GetName()) }, { "canIdentify", wisdomCount > 0 },
+                    { "disabledReason", wisdomCount > 0 ? "" : "감정 주문서가 부족합니다." } });
+            }
             for (const auto& token : CraftingRuntime::ListPlayerTokens(player)) {
                 const auto reason = CraftingRuntime::IdentifyTokenDisabledReason(player, token);
                 tokens.push_back({
@@ -1456,6 +1467,23 @@ namespace SkyrimPoE::Runtime
                         { "rarity", RarityStr(jRec.rarity) },
                         { "title", card.title },
                         { "card", SerializeFormattedCard(card) }
+                    };
+                }
+            }
+            if (g_gen1Items) {
+                for (const auto& [nodeId, item] : state.gen1SocketedJewels) {
+                    const auto* base = g_gen1Items->FindBase(item.baseId);
+                    auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, item);
+                    if (!base || !card) {
+                        sockJewelsJ[std::to_string(nodeId)] = { { "nodeId", nodeId }, { "incompatible", true },
+                            { "title", kIncompatibleJewel }, { "baseId", item.baseId } };
+                        continue;
+                    }
+                    const auto hasTag = [&](std::string_view tag) { return std::ranges::find(base->tags, tag) != base->tags.end(); };
+                    sockJewelsJ[std::to_string(nodeId)] = {
+                        { "nodeId", nodeId }, { "title", (*card)["name"] }, { "rarity", (*card)["rarity"] },
+                        { "jewelColor", hasTag("strjewel") ? 0 : hasTag("dexjewel") ? 1 : 2 },
+                        { "card", { { "affixLines", (*card)["affixes"] } } }
                     };
                 }
             }
@@ -2907,6 +2935,15 @@ namespace SkyrimPoE::Runtime
                         return;
                     }
                     // 5단계 주얼 소켓 장착·탈착 및 주얼 반환 포함 노드/전체 회수는 CraftingRuntime으로 위임(결정 105·164)
+                    const auto rebuildTreeStats = []() {
+                        auto* charms = ModState::AllowsGameplay() ? Gen1CharmRuntime::System() : nullptr;
+                        const auto unlocked = charms ? charms->UnlockedSlots() : 0;
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        if (const auto snapshot = g_statEngine->GetSnapshot(); charms && snapshot) {
+                            charms->SetPassives(snapshot->passiveAilments);
+                            if (charms->UnlockedSlots() != unlocked) EquipmentSync::RefreshFromPlayerNow();
+                        }
+                    };
                     if (op == "treeSocketJewel") {
                         std::int64_t nidVal = 0, baseFormVal = 0, uidVal = 0;
                         CraftActionResult jRes;
@@ -2919,9 +2956,7 @@ namespace SkyrimPoE::Runtime
                                 static_cast<std::uint32_t>(nidVal),
                                 static_cast<RE::FormID>(baseFormVal),
                                 static_cast<std::uint16_t>(uidVal));
-                            if (jRes.ok) {
-                                (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
-                            }
+                            rebuildTreeStats();
                         }
                         PushToastToJs(jRes.ok, jRes.message);
                         PushPanelStateToJs();
@@ -2934,23 +2969,12 @@ namespace SkyrimPoE::Runtime
                             jRes = { false, "잘못된 주얼 회수 요청입니다." };
                         } else {
                             jRes = CraftingRuntime::UnsocketPassiveJewel(static_cast<std::uint32_t>(nidVal));
-                            if (jRes.ok) {
-                                (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
-                            }
+                            rebuildTreeStats();
                         }
                         PushToastToJs(jRes.ok, jRes.message);
                         PushPanelStateToJs();
                         return;
                     }
-                    const auto rebuildTreeStats = []() {
-                        auto* charms = ModState::AllowsGameplay() ? Gen1CharmRuntime::System() : nullptr;
-                        const auto unlocked = charms ? charms->UnlockedSlots() : 0;
-                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
-                        if (const auto snapshot = g_statEngine->GetSnapshot(); charms && snapshot) {
-                            charms->SetPassives(snapshot->passiveAilments);
-                            if (charms->UnlockedSlots() != unlocked) EquipmentSync::RefreshFromPlayerNow();
-                        }
-                    };
                     if (op == "treeRefundNode") {
                         std::int64_t nidVal = 0, expectedCost = 0;
                         Core::PassiveTreeOpResult treeRes;
@@ -3150,7 +3174,12 @@ namespace SkyrimPoE::Runtime
                         return;
                     }
                     CraftActionResult craftRes;
-                    if (op == "gearIdentifyToken") {
+                    if (op == "gearIdentifyJewel") {
+                        std::int64_t id = 0;
+                        craftRes = ReadBoundedInt(cmd, "baseFormId", 1, 0xFFFFFFFFLL, id)
+                            ? CraftingRuntime::IdentifyJewel(static_cast<RE::FormID>(id))
+                            : CraftActionResult{ false, "잘못된 주얼 폼입니다." };
+                    } else if (op == "gearIdentifyToken") {
                         std::int64_t tierVal = 0;
                         std::int64_t slotGroupVal = 0;
                         std::int64_t rarityVal = 0;
@@ -3324,7 +3353,7 @@ namespace SkyrimPoE::Runtime
                     }
 
                     // 감정·첫 화폐로 생기거나 고유 번호를 받은 아이템을 UI가 정확히 고를 수 있게 식별자를 함께 보낸다.
-                    if (craftRes.ok && (op == "gearIdentifyToken" || op == "gearIdentifyUnique" || op == "gearApplyGen1Currency") &&
+                    if (craftRes.ok && (op == "gearIdentifyJewel" || op == "gearIdentifyToken" || op == "gearIdentifyUnique" || op == "gearApplyGen1Currency") &&
                         craftRes.resultBaseFormId != 0 &&
                         craftRes.resultKey.uniqueId != 0) {
                         toastContext.extra["createdBaseFormId"] = craftRes.resultBaseFormId;

@@ -6,9 +6,10 @@
     // ?panel=skills는 skills-preview.js, ?panel=gear는 gear-preview.js가 맡는다.
     if (["skills", "gear", "maps"].includes(options.get("panel"))) return;
     const rules = window.poeTreeModule.rules;
+    const jewelName = rules.generation >= 1 ? "루비 주얼" : "진홍색 주얼";
     const jewel = {
       isJewel: true, baseFormId: 1, uniqueId: 1, jewelColor: "crimson", rarity: "magic",
-      title: "진홍색 주얼", card: { title: "진홍색 주얼", rarityBadge: "[마법]", affixLines: [{ textKo: "힘 +5" }] },
+      title: jewelName, card: { title: jewelName, rarityBadge: "[마법]", affixLines: [{ textKo: "힘 +5" }] },
     };
     const settings = {
       freeRefund: options.get("freeRefund") === "1", ascendancyRefundCost: 5, regretOrbCount: 100,
@@ -43,6 +44,9 @@
         activeTab, exileLevel, exileXp: 0, exileReqXp: 0,
         className: cls ? cls.nameKo || cls.name : "미선택",
         unallocatedPoints: tree.availableNormalPoints, freePassiveRefund: settings.freeRefund, tree,
+        ...(rules.generation === 1 ? { gen1Gear: { equippedSlots: [], tokens: [], bagItems:
+          Object.keys(tree.socketedJewels).length ? [] : [{ ...jewel,
+            item: { name: jewelName, rarity: jewel.rarity, affixes: jewel.card.affixLines } }] } } : {}),
         gear: { loaded: true, bagItems: Object.keys(tree.socketedJewels).length ? [] : [jewel] },
         stats: {
           str: (cls?.baseStr ?? 0) + Object.keys(tree.socketedJewels).reduce(
@@ -142,7 +146,7 @@
         }
       }
       window.poeToast(JSON.stringify({
-        ok: Boolean(result),
+        ok: Boolean(result), op: cmd.op, reqId: cmd.reqId,
         message: result ? "패시브 트리를 갱신했습니다." : "할당 조건·연결·가용 포인트 또는 후회의 오브를 확인하세요.",
       }));
       updatePanel();

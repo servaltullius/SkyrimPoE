@@ -45,6 +45,42 @@ namespace SkyrimPoE::Runtime
         std::mt19937_64 g_rng{ std::random_device{}() };
         std::atomic<std::uint64_t> g_jewelSocketGateRejections{ 0 };
 
+        namespace JewelText
+        {
+            constexpr char unidentified[] = "미감정 주얼입니다. 먼저 감정하세요.";
+            constexpr char plainOnly[] = "주얼 실물이 가방에 남았지만 추적에 실패해 어픽스가 사라졌습니다.";
+            constexpr char unavailable[] = "주얼의 실물과 기록을 함께 반환할 수 없습니다.";
+            constexpr char createFailed[] = "주얼 개체를 만들 수 없습니다.";
+            constexpr char returned[] = "패시브 주얼을 가방으로 회수했습니다.";
+            constexpr char missingTree[] = "세대 1 주얼과 트리가 필요합니다.";
+            constexpr char allocateFirst[] = "장착할 수 있는 주얼 소켓을 먼저 할당해야 합니다.";
+            constexpr char missingInstance[] = "가방에서 해당 주얼 개체를 찾지 못했습니다.";
+            constexpr char phylactery[] = "성물함에는 고유 등급이 아닌 기본 주얼만 장착할 수 있습니다.";
+            constexpr char full[] = "주얼 소켓 기록이 가득 찼습니다.";
+            constexpr char uncertainRemoval[] = "주얼 수량과 추적 번호로 차감 결과를 확인할 수 없습니다.";
+            constexpr char removeFailed[] = "가방에서 주얼을 차감하지 못했습니다.";
+            constexpr char equipped[] = "패시브 주얼을 소켓에 장착했습니다.";
+        }
+
+        Core::JewelRemoval RemoveBagJewel(RE::PlayerCharacter* player, RE::TESBoundObject* form, Core::InventoryItemKey key)
+        {
+            auto* extra = ItemTracker::FindExtraListByKey(player, form, key);
+            if (!extra || extra->GetCount() != 1) return Core::JewelRemoval::Uncertain;
+            const auto before = player->GetItemCount(form);
+            player->RemoveItem(form, 1, RE::ITEM_REMOVE_REASON::kRemove, extra, nullptr);
+            const auto after = player->GetItemCount(form);
+            const auto* remaining = ItemTracker::FindExtraListByKey(player, form, key);
+            const auto removal = Core::CheckJewelRemoval(before, after,
+                remaining ? std::optional(remaining->GetCount()) : std::nullopt);
+            if (removal == Core::JewelRemoval::Removed) {
+                ItemTracker::RemoveByKey(key);
+            } else if (before != after || removal == Core::JewelRemoval::Uncertain) {
+                SKSE::log::warn("CraftingRuntime: unconfirmed removal of jewel {:08X}:{:04X}, count {} -> {}, key present {}.",
+                    form->GetFormID(), key.uniqueId, before, after, remaining != nullptr);
+            }
+            return removal;
+        }
+
         // houseCARL 대조 완료 Skyrim.esm 안전 플레이 가능 베이스 장비 풀 (5티어 × 8부위군)
         // 모든 FormID는 Skyrim.esm에서 직접 검증된 비퀘스트 일반 장비임.
         struct TierBasePool
@@ -430,13 +466,13 @@ namespace SkyrimPoE::Runtime
         std::int64_t ChangeGen1IdentificationCost(
             RE::PlayerCharacter* player, RE::TESObjectMISC* form, std::int32_t amount)
         {
-            const auto before = CountBoundObjectInInventory(player, form);
+            const auto before = player->GetItemCount(form);
             if (amount > 0) {
                 player->AddObjectToContainer(form, nullptr, amount, nullptr);
             } else {
                 player->RemoveItem(form, -amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
             }
-            const auto delta = static_cast<std::int64_t>(CountBoundObjectInInventory(player, form)) - before;
+            const auto delta = static_cast<std::int64_t>(player->GetItemCount(form)) - before;
             if (delta != 0 && delta != amount) {
                 SKSE::log::error("CraftingRuntime: unexpected identification cost delta {} for {:08X} (expected {}).",
                     delta, form->GetFormID(), amount);
@@ -736,6 +772,100 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
+    JewelGrantResult CraftingRuntime::GiveGen1Jewel(RE::PlayerCharacter* owner, const Core::Gen1ItemRecord& item)
+    {
+        using Delivery = Core::JewelDelivery;
+        const auto id = Core::Gen1JewelLocalFormId(item.baseId);
+        auto* form = id ? FormIds::Lookup<RE::TESObjectMISC>(*id) : nullptr;
+        if (!owner || !form || form->IsDeleted()) return { Delivery::Unchanged, { false, JewelText::unavailable } };
+        const auto formId = form->GetFormID();
+        const auto before = owner->GetItemCount(form);
+        JewelGrantResult failed{ Delivery::Unchanged, { false, JewelText::createFailed } };
+        JewelGrantResult plain{ Delivery::Untracked, { false, JewelText::plainOnly, formId } };
+        try {
+            if (!g_gen1ItemPack ||
+                item.itemClass != Core::Gen1ItemClass::Jewel || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, item) ||
+                !ItemTracker::HasGen1TrackingSpace()) {
+                return { Delivery::Unchanged, { false, JewelText::unavailable } };
+            }
+            auto entry = ItemTracker::PrepareNewGen1(formId, item);
+            if (!entry) return { Delivery::Unchanged, { false, JewelText::unavailable } };
+            JewelGrantResult success{ Delivery::Tracked, { true, JewelText::returned, formId } };
+            success.action.resultGen1Record = item;
+            RE::ExtraDataList* added = nullptr;
+            const auto key = ItemTracker::AddObjectWithTrackedUniqueId(owner, form, UniqueIdUtil::CreateGameExtraDataList(),
+                &added, ItemTracker::UntrackedAddPolicy::RemoveAgain, nullptr, true);
+            if (key.IsValid()) {
+                if (ItemTracker::InsertPreparedGen1(key, std::move(*entry))) {
+                    success.action.resultKey = key;
+                    return success;
+                }
+                if (auto* uid = added->GetByType<RE::ExtraUniqueID>()) uid->uniqueID = 0;
+                owner->RemoveItem(form, 1, RE::ITEM_REMOVE_REASON::kRemove, added, nullptr);
+            }
+        } catch (const std::bad_alloc&) {
+            // The inventory delta below also covers failure during engine-side stamp assignment.
+        }
+        if (Core::FailedJewelDelivery(before, owner->GetItemCount(form)) == Delivery::Untracked) {
+            SKSE::log::warn("CraftingRuntime: returned {} without its rolled record; suppressing repeat delivery.", item.baseId);
+            RE::SendHUDMessage::ShowHUDMessage(JewelText::plainOnly);
+            return plain;
+        }
+        return failed;
+    }
+
+    CraftActionResult CraftingRuntime::IdentifyJewel(RE::FormID formId)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* form = RE::TESForm::LookupByID<RE::TESObjectMISC>(formId);
+        auto* wisdom = LookupGen1WisdomForm();
+        const auto base = Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(formId));
+        if (!player || !form || !wisdom || !base || !g_gen1ItemPack || !g_config ||
+            !Core::ActiveContentFeatures().identification) return { false, JewelText::unavailable };
+        CraftActionResult result;
+        if (!SaveLoad::RunSerializedTransaction([&] {
+            const auto level = SaveLoad::GetStateCopy().exileLevel;
+            const auto identify = [&]() -> Core::JewelDelivery {
+                const auto before = player->GetItemCount(form);
+                try {
+                    std::optional<Core::Gen1ItemRecord> item;
+                    {
+                        std::scoped_lock lock(g_rngMutex);
+                        item = Core::IdentifyGen1Jewel(*g_gen1ItemPack, *base, level, g_config->rareTokenRatio, g_rng);
+                    }
+                    if (!item) return Core::JewelDelivery::Unchanged;
+                    auto grant = GiveGen1Jewel(player, *item);
+                    result = std::move(grant.action);
+                    return grant.delivery;
+                } catch (const std::bad_alloc&) {
+                    return Core::FailedJewelDelivery(before, player->GetItemCount(form));
+                }
+            };
+            const auto status = Core::IdentifyJewelWithCosts(player->GetItemCount(wisdom),
+                UniqueIdUtil::CountRemovablePlainItems(player, form),
+                [&](int count) { return ChangeGen1IdentificationCost(player, wisdom, count); },
+                [&](int count) -> std::int64_t {
+                    if (count > 0) return ChangeGen1IdentificationCost(player, form, count);
+                    const auto before = player->GetItemCount(form);
+                    try {
+                        UniqueIdUtil::RemovePlainItem(player, form, -count);
+                    } catch (const std::bad_alloc&) {
+                        // The debit is its observed delta, including a failed inventory allocation.
+                    }
+                    return player->GetItemCount(form) - before;
+                }, identify);
+            using Status = Core::JewelIdentification;
+            switch (status) {
+            case Status::Identified: result.message = "주얼을 감정했습니다."; break;
+            case Status::NoWisdom: result.message = "감정 주문서가 부족합니다."; break;
+            case Status::NoJewel: result.message = "가방에 해당 미감정 주얼이 없습니다."; break;
+            case Status::Failed: result.message = "주얼 감정에 실패해 감정 비용을 되돌렸습니다."; break;
+            case Status::RefundIncomplete: result.message = "주얼 감정에 실패했고 비용을 모두 돌려주지 못했습니다."; break;
+            }
+        }, true)) result.message = SaveLoad::kGearPending;
+        return result;
+    }
+
     bool CraftingRuntime::GrantJewel(RE::TESObjectREFR* owner, std::uint8_t jewelColor, std::int32_t count)
     {
         if (!owner || count <= 0) return false;
@@ -814,6 +944,7 @@ namespace SkyrimPoE::Runtime
                 const auto localId = FormIds::ResolveLocalFormIdIfOurs(obj.GetFormID());
                 return localId != 0 && (FormIds::IsBeltBaseLocalFormId(localId) ||
                     (g_gen1ItemPack && Core::Gen1BeltBaseIdFromLocalFormId(localId).has_value()) ||
+                    (g_gen1ItemPack && Core::Gen1JewelBaseIdFromLocalFormId(localId)) ||
                     FormIds::JewelColorFromLocalFormId(localId).has_value() ||
                     FormIds::IsMapItemLocalFormId(localId));
             }
@@ -862,6 +993,9 @@ namespace SkyrimPoE::Runtime
                     (g_gen1ItemPack && Core::Gen1BeltBaseIdFromLocalFormId(localId).has_value())) {
                     eqSlot = Core::EquipSlot::Belt;
                     slotGroup = Core::TokenSlotGroup::Belt;
+                } else if (g_gen1ItemPack && Core::Gen1JewelBaseIdFromLocalFormId(localId)) {
+                    eqSlot = Core::EquipSlot::Belt;
+                    slotGroup = Core::TokenSlotGroup::Jewel;
                 } else if (const auto jColor = FormIds::JewelColorFromLocalFormId(localId); jColor.has_value()) {
                     eqSlot = Core::EquipSlot::Belt;  // 주얼은 장비 슬롯 비귀속(slotGroup=Jewel로 판별)
                     slotGroup = Core::TokenSlotGroup::Jewel;
@@ -1283,7 +1417,15 @@ namespace SkyrimPoE::Runtime
             return res;
         }
 
-        SaveLoad::RunSerializedTransaction([&]() {
+        const bool jewel = category->family == Core::Gen1ItemFamily::Jewel;
+        if (!SaveLoad::RunSerializedTransaction([&]() {
+            if (jewel && !ItemTracker::FindGen1ByKey({ player->GetFormID(), uniqueId }, baseFormId)) {
+                const bool unidentified = uniqueId
+                    ? ItemTracker::FindExtraListByKey(player, baseObj, { player->GetFormID(), uniqueId }) != nullptr
+                    : UniqueIdUtil::CountRemovablePlainItems(player, baseObj) > 0;
+                res.message = unidentified ? JewelText::unidentified : kMissingBagJewel;
+                return;
+            }
             if (CountBoundObjectInInventory(player, currencyForm) < 1) {
                 res.message = currencyName + "이(가) 부족합니다.";
                 return;
@@ -1296,7 +1438,7 @@ namespace SkyrimPoE::Runtime
                 existingKey = Core::InventoryItemKey{ player->GetFormID(), uniqueId };
                 targetExtra = ItemTracker::FindExtraListByKey(player, baseObj, existingKey);
                 if (!targetExtra) {
-                    res.message = "가방에서 대상 장비를 찾지 못했습니다.";
+                    res.message = jewel ? kMissingBagJewel : "가방에서 대상 장비를 찾지 못했습니다.";
                     return;
                 }
             } else {
@@ -1405,7 +1547,7 @@ namespace SkyrimPoE::Runtime
             res.resultKey = finalKey;
             res.resultGen1Record = *working;
             res.message = currencyName + " 사용: " + (base ? base->nameKo.value_or(base->nameEn) : working->baseId);
-        });
+        }, jewel)) res.message = SaveLoad::kGearPending;
 
         if (res.ok && !dryRun) {
             EquipmentSync::RefreshFromPlayerNow();
@@ -1856,7 +1998,8 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
-    Core::PassiveTreeOpResult CraftingRuntime::RefundPassiveNodeWithRegret(std::uint32_t nodeId)
+    Core::PassiveTreeOpResult CraftingRuntime::RefundPassiveNodeWithRegret(std::uint32_t nodeId,
+        Core::InventoryItemKey* returnedKey)
     {
         Core::PassiveTreeOpResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1866,7 +2009,7 @@ namespace SkyrimPoE::Runtime
         }
 
         // 검수 C2: 사본 검증 → 오브 차감 성공 확인 → 성공 시에만 g_state 커밋 + unallocatedPassivePoints 동기화
-        SaveLoad::RunSerializedTransaction([&]() {
+        if (!SaveLoad::RunSerializedTransaction([&]() {
             const auto availOrbs = static_cast<std::uint32_t>(std::max<std::int32_t>(
                 0, CountCurrency(player, Core::CurrencyKind::Regret)));
             PersistentState working = SaveLoad::GetStateCopy();
@@ -1888,16 +2031,24 @@ namespace SkyrimPoE::Runtime
                     SKSE::log::warn("CraftingRuntime: failed to return jewel from refunded socket node {}; kept in map for retry.", nodeId);
                 }
             }
+            Core::ReturnGen1SocketedJewels(working.gen1SocketedJewels,
+                [&](auto id) { return !Core::PassiveTree::IsAllocatedJewelSocket(*g_treeData, working.tree, id); },
+                [&](const auto& socket) {
+                    const auto grant = GiveGen1Jewel(player, socket.item);
+                    if (returnedKey && socket.nodeId == nodeId) *returnedKey = grant.action.resultKey;
+                    return grant.delivery;
+                });
             const auto avail = Core::PassiveTree::ComputeAvailableNormalPoints(
                 *g_treeData, working.tree, working.exileLevel, *g_config, working.atlas.completedTierMask);
             const auto newUnalloc = static_cast<std::uint32_t>(std::max<std::int32_t>(0, avail));
             // C-30: 트리·주얼·미배분 포인트만 필드 단위로 병합
             SaveLoad::UpdateState([&](PersistentState& st) {
-                st.tree = working.tree;
-                st.socketedJewels = working.socketedJewels;
+                st.tree = std::move(working.tree);
+                st.socketedJewels = std::move(working.socketedJewels);
+                st.gen1SocketedJewels = std::move(working.gen1SocketedJewels);
                 st.unallocatedPassivePoints = newUnalloc;
             });
-        });
+        }, true)) return { false, SaveLoad::kGearPending, 0, 0 };
 
         if (res.ok) {
             SaveLoad::SyncStateToStatEngine();
@@ -1914,7 +2065,7 @@ namespace SkyrimPoE::Runtime
             return res;
         }
 
-        SaveLoad::RunSerializedTransaction([&]() {
+        if (!SaveLoad::RunSerializedTransaction([&]() {
             const auto availOrbs = static_cast<std::uint32_t>(std::max<std::int32_t>(
                 0, CountCurrency(player, Core::CurrencyKind::Regret)));
             PersistentState working = SaveLoad::GetStateCopy();
@@ -1941,16 +2092,20 @@ namespace SkyrimPoE::Runtime
                     ++it;
                 }
             }
+            Core::ReturnGen1SocketedJewels(working.gen1SocketedJewels,
+                [&](auto id) { return !Core::PassiveTree::IsAllocatedJewelSocket(*g_treeData, working.tree, id); },
+                [&](const auto& socket) { return GiveGen1Jewel(player, socket.item).delivery; });
             const auto avail = Core::PassiveTree::ComputeAvailableNormalPoints(
                 *g_treeData, working.tree, working.exileLevel, *g_config, working.atlas.completedTierMask);
             const auto newUnalloc = static_cast<std::uint32_t>(std::max<std::int32_t>(0, avail));
             // C-30: 트리·주얼·미배분 포인트만 필드 단위로 병합
             SaveLoad::UpdateState([&](PersistentState& st) {
-                st.tree = working.tree;
-                st.socketedJewels = working.socketedJewels;
+                st.tree = std::move(working.tree);
+                st.socketedJewels = std::move(working.socketedJewels);
+                st.gen1SocketedJewels = std::move(working.gen1SocketedJewels);
                 st.unallocatedPassivePoints = newUnalloc;
             });
-        });
+        }, true)) return { false, SaveLoad::kGearPending, 0, 0 };
 
         if (res.ok) {
             SaveLoad::SyncStateToStatEngine();
@@ -2412,15 +2567,98 @@ namespace SkyrimPoE::Runtime
         RE::FormID baseFormId,
         std::uint16_t uniqueId)
     {
-        // 결정 249: 세대 1은 P5까지 주얼을 새로 꽂지 않는다(회수는 허용).
+        // 장착 게이트와 무관하게 이미 박힌 주얼은 회수할 수 있다.
         if (!Core::ActiveContentFeatures().jewelSocketing) {
             g_jewelSocketGateRejections.fetch_add(1, std::memory_order_relaxed);
-            return { false, "세대 1(PoE2)에서는 아직 주얼을 장착할 수 없습니다. 회수만 할 수 있습니다." };
+            return { false, "이 팩에서는 장착된 주얼의 회수만 할 수 있습니다." };
         }
         CraftActionResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* jewelMisc = RE::TESForm::LookupByID<RE::TESObjectMISC>(baseFormId);
         const auto localId = jewelMisc ? FormIds::ResolveLocalFormIdIfOurs(jewelMisc->GetFormID()) : 0;
+        if (g_gen1ItemPack) {
+            const auto base = Core::Gen1JewelBaseIdFromLocalFormId(localId);
+            if (!player || !base || !g_treeData || !g_treeData->IsLoaded()) {
+                return { false, JewelText::missingTree };
+            }
+            if (!SaveLoad::RunSerializedTransaction([&] {
+                auto working = SaveLoad::GetStateCopy();
+                if (!Core::PassiveTree::IsAllocatedJewelSocket(*g_treeData, working.tree, nodeId)) {
+                    res.message = JewelText::allocateFirst;
+                    return;
+                }
+                const Core::InventoryItemKey key{ player->GetFormID(), uniqueId };
+                const auto item = ItemTracker::FindGen1ByKey(key, baseFormId);
+                auto* extra = ItemTracker::FindExtraListByKey(player, jewelMisc, key);
+                if (!item || item->baseId != *base || item->itemClass != Core::Gen1ItemClass::Jewel ||
+                    !extra || extra->GetCount() != 1 || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *item)) {
+                    res.message = JewelText::missingInstance;
+                    return;
+                }
+                if (Core::PassiveTree::IsPhylactery(working.tree.generation, nodeId) &&
+                    item->rarity == Core::Gen1Rarity::Unique) {
+                    res.message = JewelText::phylactery;
+                    return;
+                }
+                auto& jewels = working.gen1SocketedJewels;
+                const auto old = std::ranges::find(jewels, nodeId, &Core::Gen1GearRecord::SocketedJewel::nodeId);
+                if (old == jewels.end() && jewels.size() >= Core::SaveRecord::kMaxSocketedJewels) {
+                    res.message = JewelText::full;
+                    return;
+                }
+                auto equippedSockets = jewels;
+                const auto oldIndex = old - jewels.begin();
+                if (old != jewels.end()) {
+                    if (!Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, old->item)) {
+                        res.message = kIncompatibleJewel;
+                        return;
+                    }
+                    equippedSockets[oldIndex].item = *item;
+                } else {
+                    equippedSockets.push_back({ nodeId, *item });
+                }
+                CraftActionResult success{ true, JewelText::equipped, baseFormId };
+                success.resultGen1Record = item;
+                CraftActionResult failed{ false, JewelText::removeFailed };
+                CraftActionResult uncertain{ false, JewelText::uncertainRemoval };
+                CraftActionResult oldReturned{ false, "새 주얼 장착에 실패했습니다. 기존 주얼은 가방으로 돌아왔습니다." };
+                JewelGrantResult previous;
+                if (old != jewels.end()) {
+                    previous = GiveGen1Jewel(player, old->item);
+                    success.returnedJewelKey = oldReturned.returnedJewelKey = previous.action.resultKey;
+                    if (previous.delivery != Core::JewelDelivery::Tracked) {
+                        if (previous.delivery == Core::JewelDelivery::Untracked) {
+                            jewels.erase(old);
+                            SaveLoad::SetGen1SocketedJewels(jewels);
+                        }
+                        res = std::move(previous.action);
+                        return;
+                    }
+                }
+                const auto removed = RemoveBagJewel(player, jewelMisc, key);
+                if (removed != Core::JewelRemoval::Removed) {
+                    bool ambiguous = removed == Core::JewelRemoval::Uncertain;
+                    if (previous.delivery == Core::JewelDelivery::Tracked) {
+                        const auto& returned = previous.action;
+                        auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(returned.resultBaseFormId);
+                        const auto rollback = RemoveBagJewel(player, form, returned.resultKey);
+                        if (rollback == Core::JewelRemoval::InBag) {
+                            jewels.erase(old);
+                            SaveLoad::SetGen1SocketedJewels(jewels);
+                            res = std::move(oldReturned);
+                            return;
+                        }
+                        if (rollback == Core::JewelRemoval::Uncertain) ambiguous = true;
+                    }
+                    res = ambiguous ? std::move(uncertain) : std::move(failed);
+                    return;
+                }
+                SaveLoad::SetGen1SocketedJewels(equippedSockets);
+                res = std::move(success);
+            }, true)) res.message = SaveLoad::kGearPending;
+            SaveLoad::SyncStateToStatEngine();
+            return res;
+        }
         const auto colorOpt = FormIds::JewelColorFromLocalFormId(localId);
         if (!player || !jewelMisc || !colorOpt.has_value() || !g_treeData || !g_treeData->IsLoaded()) {
             res.message = "유효한 패시브 주얼 또는 트리 데이터가 아닙니다.";
@@ -2429,7 +2667,7 @@ namespace SkyrimPoE::Runtime
         SaveLoad::RunSerializedTransaction([&]() {
             PersistentState working = SaveLoad::GetStateCopy();
             if (!Core::PassiveTree::IsAllocatedJewelSocket(*g_treeData, working.tree, nodeId)) {
-                res.message = "장착할 수 있는 주얼 소켓을 먼저 할당해야 합니다.";
+                res.message = JewelText::allocateFirst;
                 return;
             }
 
@@ -2442,7 +2680,7 @@ namespace SkyrimPoE::Runtime
                 trackedKey = Core::InventoryItemKey{ playerId, uniqueId };
                 removeExtra = ItemTracker::FindExtraListByKey(player, jewelMisc, trackedKey);
                 if (!removeExtra) {
-                    res.message = "가방에서 해당 주얼 개체를 찾지 못했습니다.";
+                    res.message = JewelText::missingInstance;
                     return;
                 }
                 if (const auto found = ItemTracker::FindByKey(trackedKey)) {
@@ -2470,7 +2708,7 @@ namespace SkyrimPoE::Runtime
 
             if (Core::PassiveTree::IsPhylactery(g_treeData->Generation(), nodeId) &&
                 (jewelRec.slotGroup != Core::TokenSlotGroup::Jewel || jewelRec.rarity == Core::ItemRarity::Unique)) {
-                res.message = "성물함에는 고유 등급이 아닌 기본 주얼만 장착할 수 있습니다.";
+                res.message = JewelText::phylactery;
                 return;
             }
 
@@ -2510,7 +2748,7 @@ namespace SkyrimPoE::Runtime
             res.ok = true;
             res.resultBaseFormId = baseFormId;
             res.resultRecord = jewelRec;
-            res.message = "패시브 주얼을 소켓에 장착했습니다.";
+            res.message = JewelText::equipped;
         });
 
         if (res.ok) {
@@ -2528,8 +2766,25 @@ namespace SkyrimPoE::Runtime
             return res;
         }
 
-        SaveLoad::RunSerializedTransaction([&]() {
+        if (!SaveLoad::RunSerializedTransaction([&]() {
             PersistentState working = SaveLoad::GetStateCopy();
+            if (g_gen1ItemPack) {
+                auto& jewels = working.gen1SocketedJewels;
+                auto it = std::ranges::find(jewels, nodeId, &Core::Gen1GearRecord::SocketedJewel::nodeId);
+                if (it != jewels.end()) {
+                    if (!Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, it->item)) {
+                        res.message = kIncompatibleJewel;
+                        return;
+                    }
+                    auto grant = GiveGen1Jewel(player, it->item);
+                    if (grant.delivery != Core::JewelDelivery::Unchanged) {
+                        jewels.erase(it);
+                        SaveLoad::SetGen1SocketedJewels(jewels);
+                    }
+                    res = std::move(grant.action);
+                    return;
+                }
+            }
             auto it = working.socketedJewels.find(nodeId);
             if (it == working.socketedJewels.end()) {
                 res.message = "해당 소켓에 장착된 주얼이 없습니다.";
@@ -2553,11 +2808,11 @@ namespace SkyrimPoE::Runtime
             res.resultRecord = rec;
             // 재검수 R-15: 실물은 돌아왔지만 추적에 실패해 어픽스를 묶지 못한 경우를 그대로 알린다.
             res.message = newKey.IsValid()
-                ? "패시브 주얼을 가방으로 회수했습니다."
+                ? JewelText::returned
                 : "패시브 주얼을 가방으로 회수했지만 추적에 실패해 어픽스가 사라졌습니다.";
-        });
+        }, g_gen1ItemPack != nullptr)) res.message = SaveLoad::kGearPending;
 
-        if (res.ok) {
+        if (res.ok || g_gen1ItemPack) {
             SaveLoad::SyncStateToStatEngine();
         }
         return res;

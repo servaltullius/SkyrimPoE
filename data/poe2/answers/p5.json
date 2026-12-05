@@ -46742,7 +46742,7 @@
       "game/rarity.datc64.json": "860834dfded25713ae6a7ac8c0db764d9fc860cb0fad5b31767f757fb2d9e6f9",
       "game/tieredcurrency.datc64.json": "dca5a8ac5958df5b971e68ef41e74a0b721e5be011e51d1da09ef3eab7cf9717",
       "manifest.xml": "850a36ad315ca510fa7a6cdc64a6b50a3d17eef0789c1e0f5c2ce3c95282f184",
-      "project/item-rules.json": "1d760e9947334b44343e64023f5cae4b2bb91b99600e911ea83a4699ad9f0403"
+      "project/item-rules.json": "181983ebae821eacd8ea8021d900d28b468df1d5146fab0d6b10c6a806c58497"
     }
   },
   "probabilityCases": [
@@ -47053,6 +47053,8 @@
       "dragonPasses": 3,
       "dragonUniqueMultiplier": 6.0,
       "extraPassMultiplier": 0.75,
+      "jewelChance": 0.06,
+      "jewelChanceCap": 0.45,
       "magicMonsterMultiplier": 1.6,
       "maxQuantityBonusPct": 300,
       "maxRarityBonusPct": 300,

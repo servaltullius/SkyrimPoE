@@ -4337,7 +4337,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "진홍색 주얼"
+        "value": "(구판) 진홍색 주얼"
       },
       {
         "field_path": "Model.File",
@@ -4359,7 +4359,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "청록색 주얼"
+        "value": "(구판) 청록색 주얼"
       },
       {
         "field_path": "Model.File",
@@ -4381,7 +4381,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "코발트색 주얼"
+        "value": "(구판) 코발트색 주얼"
       },
       {
         "field_path": "Model.File",
@@ -8129,6 +8129,72 @@
       {
         "field_path": "Value",
         "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_JewelG1_Ruby",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "루비 주얼"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "200"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_JewelG1_Emerald",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "에메랄드 주얼"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "200"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_JewelG1_Sapphire",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "사파이어 주얼"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Sapphire.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "200"
       },
       {
         "field_path": "Weight",

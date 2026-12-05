@@ -1,5 +1,7 @@
 #include "core/Gen1LootTable.h"
 
+#include "core/Gen1ItemRoll.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -104,6 +106,15 @@ namespace SkyrimPoE::Core
         if ((boss || context.monsterRarity != MonsterRarity::Normal) &&
             unit(rng) < ScaledChance(rules.uncutChance, multiplier, rules.uncutChanceCap)) {
             drops.emplace_back(RollUncutGem(rules, level, rng));
+        }
+        if (context.allowJewels && (boss || context.monsterRarity != MonsterRarity::Normal) &&
+            unit(rng) < ScaledChance(rules.jewelChance, multiplier, rules.jewelChanceCap)) {
+            auto bases = pack.FindBases(Gen1ItemFamily::Jewel, std::nullopt);
+            std::erase_if(bases, [level](const auto* base) { return base->dropLevel > level; });
+            if (!bases.empty()) {
+                const auto index = std::uniform_int_distribution<std::size_t>(0, bases.size() - 1)(rng);
+                drops.emplace_back(Gen1JewelDrop{ bases[index]->id });
+            }
         }
         // 세대 0과 같은 호신부 드롭 확률과 상한. 종류는 세대 1 팩의 드롭 레벨과 가중치를 따른다.
         constexpr double charmChance = 0.05;

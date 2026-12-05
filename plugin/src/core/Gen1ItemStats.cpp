@@ -1,6 +1,7 @@
 #include "core/Gen1ItemStats.h"
 
 #include "core/Gen1ItemRoll.h"
+#include "core/PassiveTree.h"
 #include "core/StatEngine.h"
 
 #include <nlohmann/json.hpp>
@@ -403,6 +404,25 @@ namespace SkyrimPoE::Core
         return EvaluateItem(pack, *base, exileLevel, nullptr);
     }
 
+    void MergeGen1SocketedJewelStats(const Gen1ItemPack& pack, const PassiveTreeData& tree,
+        const PassiveTreeState& state, std::span<const Gen1GearRecord::SocketedJewel> jewels,
+        PassiveStatTotals& passives)
+    {
+        for (const auto& [nodeId, item] : jewels) {
+            const auto copies = PassiveTree::JewelEffectCopies(tree, state, nodeId);
+            if (!copies || item.itemClass != Gen1ItemClass::Jewel ||
+                (copies > 1 && item.rarity == Gen1Rarity::Unique)) {
+                continue;
+            }
+            const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Jewel, std::nullopt }, item.itemLevel, &item);
+            if (stats && stats->isTracked) {
+                for (unsigned i = 0; i < copies; ++i) {
+                    passives.Merge(stats->global);
+                }
+            }
+        }
+    }
+
     std::optional<std::string> Gen1MeleeWeaponTag(const Gen1ItemPack& pack, std::string_view baseId)
     {
         const auto* base = pack.FindBase(baseId);
@@ -500,7 +520,7 @@ namespace SkyrimPoE::Core
 
     std::optional<Json> BuildGen1EquipmentPayload(const Gen1ItemPack& pack, const Gen1ItemRecord& item)
     {
-        if (item.itemClass != Gen1ItemClass::Equipment || !ValidateGen1ItemRecord(item) ||
+        if (!ValidateGen1ItemRecord(item) ||
             !ValidateGen1ItemAgainstPack(pack, item)) {
             return std::nullopt;
         }

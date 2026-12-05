@@ -2231,6 +2231,9 @@
     }
     panelToast.textContent = message || "";
     panelToast.className = `panel-toast ${ok ? "ok" : "err"}`;
+    if (fromServer && activeTab === "tree" && window.poeTreeModule?.onJewelReply?.(ok, message, detail)) {
+      panelToast.classList.add("hidden");
+    }
     if (!message) {
       panelToast.classList.add("hidden");
       return;

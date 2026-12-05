@@ -297,8 +297,9 @@ class TestFormIdLedger(unittest.TestCase):
         self.assertEqual(len(json.loads(created)["entries"]), 192)
         # 226폼 + G1의 세대 GLOB(0x8E2) + P4b 미가공 젬 42폼(0x8E3~0x90C) + P4b-2 투사체 4폼(0x90D~0x910) + Arc 줄기 VFX 1폼(0x911)
         # + P5-2 화폐 15폼(0x912~0x920) + P5-4 호신부 8·벨트 15폼(0x921~0x937) + 여진 VFX 1폼(0x938)
-        # + 지도 사망 규칙 세력 1폼(0x939) + 결정 408 젬 7폼(0x93A~0x940) + 결정 411 젬 4폼(0x941~0x944). create는 세대 0 기준선 폼만 다시 만든다.
-        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 325)
+        # + 지도 사망 규칙 세력 1폼(0x939) + 결정 408 젬 7폼(0x93A~0x940) + 결정 411 젬 4폼(0x941~0x944)
+        # + P5-5 주얼 3폼(0x945~0x947). create는 세대 0 기준선 폼만 다시 만든다.
+        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 328)
 
     def test_swapping_two_form_ids_in_esp_and_ledger_breaks_published_baseline(self) -> None:
         first, second = 0x802, 0x803

@@ -11,7 +11,7 @@
 
 namespace SkyrimPoE::Core
 {
-    enum class Gen1DropFormKind { SealedToken, Currency, UncutGem, UniqueToken, Charm };
+    enum class Gen1DropFormKind { SealedToken, Currency, UncutGem, UniqueToken, Charm, Jewel };
 
     struct Gen1DropForm
     {
@@ -57,6 +57,18 @@ namespace SkyrimPoE::Core
     {
         const auto it = std::ranges::find(ItemForms::kBeltForms, localFormId, &ItemForms::ItemForm::localFormId);
         return it == ItemForms::kBeltForms.end() ? std::nullopt : std::optional{ it->contentId };
+    }
+
+    [[nodiscard]] constexpr std::optional<std::uint32_t> Gen1JewelLocalFormId(std::string_view baseId) noexcept
+    {
+        const auto it = std::ranges::find(ItemForms::kJewelForms, baseId, &ItemForms::ItemForm::contentId);
+        return it == ItemForms::kJewelForms.end() ? std::nullopt : std::optional{ it->localFormId };
+    }
+
+    [[nodiscard]] constexpr std::optional<std::string_view> Gen1JewelBaseIdFromLocalFormId(std::uint32_t localFormId) noexcept
+    {
+        const auto it = std::ranges::find(ItemForms::kJewelForms, localFormId, &ItemForms::ItemForm::localFormId);
+        return it == ItemForms::kJewelForms.end() ? std::nullopt : std::optional{ it->contentId };
     }
 
     [[nodiscard]] std::uint8_t Gen1CurrencyWorldDropTier(const Gen1CurrencyDefinition& currency) noexcept;

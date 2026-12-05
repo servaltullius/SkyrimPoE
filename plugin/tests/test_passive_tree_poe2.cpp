@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/EnergyShield.h"
+#include "core/Gen1ItemStats.h"
 #include "core/PassiveTree.h"
 #include "core/SaveAffixList.h"
 #include "core/SaveRecordFormat.h"
@@ -352,6 +353,44 @@ POE_TEST("Mismatched TREE generation preserves raw records and leaves allocation
     SaveRecordBatch oldTree{ { LegacyRangerTree(), { kRecordGeneration, kGenerationRecordVersion,
         WriteGenerationRecord(kGen1) } } };
     POE_CHECK(DecideSave(oldTree, false, kGen1, tree.Generation()).disposition == SaveDisposition::Preserve);
+}
+
+POE_TEST("P5 jewel global rolls reach StatEngine once in a normal socket and twice in Phylactery")
+{
+    const auto& tree = PoE2Tree();
+    const auto ordinary = std::ranges::find_if(tree.AllNodes(), [](const auto& pair) {
+        const auto& node = pair.second;
+        return node.kind == PassiveNodeKind::Socket && node.alias.empty() && !node.adjacency.empty();
+    });
+    POE_CHECK(ordinary != tree.AllNodes().end());
+    auto state = StartAs("cls.Witch");
+    POE_CHECK(PassiveTree::SelectAscendancy(tree, state, "asc.Lich", {}).ok);
+    AllocateTo(state, PassiveTree::kPhylacteryNodeId);
+    Gen1ItemPack items;
+    DataPack pack;
+    POE_CHECK(items.LoadFromFile(kPackDir / "gen1/items.json"));
+    POE_CHECK(pack.LoadFromFile(kPackDir / "gen1/core.json"));
+    const Gen1ItemRecord sapphire{ "base.Sapphire", Gen1ItemClass::Jewel, Gen1Rarity::Magic, 20, {}, {},
+        { { "affix.JewelSpellDamage", Gen1AffixType::Prefix, { 9 } } } };
+    const std::array sockets{ Gen1GearRecord::SocketedJewel{ ordinary->first, sapphire },
+        Gen1GearRecord::SocketedJewel{ PassiveTree::kPhylacteryNodeId, sapphire } };
+    const auto spellDamage = [&] {
+        Layer1Input input;
+        input.passives.poe2 = true;
+        MergeGen1SocketedJewelStats(items, tree, state, sockets, input.passives);
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(pack, {}));
+        return engine.GetSnapshot()->passiveAilments.incSpellDamagePct;
+    };
+    POE_CHECK(spellDamage() == 18);
+    state.allocatedNodes = { ordinary->first };
+    POE_CHECK(spellDamage() == 9);
+    state.generation = 0;
+    POE_CHECK(spellDamage() == 0);
+    state.generation = tree.Generation();
+    state.allocatedNodes.clear();
+    POE_CHECK(spellDamage() == 0);
 }
 
 POE_TEST("PoE2 Phylactery doubles socketed strength and updates mana cost when energy shield runs out")

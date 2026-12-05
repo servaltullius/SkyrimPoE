@@ -179,6 +179,8 @@ namespace SkyrimPoE::Core
         double bossOrRareUniqueMultiplier = 0;
         double dragonUniqueMultiplier = 0;
         double uniqueChanceCap = 0;
+        double jewelChance = 0;
+        double jewelChanceCap = 0;
         double uncutChance = 0;
         double uncutChanceCap = 0;
         std::uint32_t uncutMonsterLevelAtMax = 0;

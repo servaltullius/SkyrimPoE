@@ -33,7 +33,17 @@ namespace SkyrimPoE::Runtime
         Core::InventoryItemKey resultKey{};
         Core::PoEItemRecord resultRecord{};
         std::optional<Core::Gen1ItemRecord> resultGen1Record;  // 세대 1 화폐 결과(미리 보기면 적용했을 때의 결과 종류만 뜻함)
+        Core::InventoryItemKey returnedJewelKey{};  // 교체로 가방에 돌아간 기존 주얼
     };
+
+    struct JewelGrantResult
+    {
+        Core::JewelDelivery delivery = Core::JewelDelivery::Unchanged;
+        CraftActionResult action;
+    };
+
+    inline constexpr char kIncompatibleJewel[] = "이 팩과 맞지 않는 주얼(효과 없음)";
+    inline constexpr char kMissingBagJewel[] = "가방에서 해당 주얼을 찾지 못했습니다. 트리에 장착했다면 먼저 빼야 합니다.";
 
     struct PlayerBagItemEntry
     {
@@ -84,6 +94,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::array<std::int32_t, Core::kCurrencyKindCount> CountAllCurrencies(RE::TESObjectREFR* owner);
         [[nodiscard]] static std::int32_t CountUniqueTokens(RE::TESObjectREFR* owner);
         [[nodiscard]] static std::array<std::int32_t, Core::kCharmKindCount> CountAllCharms(RE::TESObjectREFR* owner);
+        // Main thread, inside the caller's serialized transaction. A valid key owns one ITEM v3 record.
+        [[nodiscard]] static JewelGrantResult GiveGen1Jewel(RE::PlayerCharacter* owner,
+            const Core::Gen1ItemRecord& item);
+        static CraftActionResult IdentifyJewel(RE::FormID formId);
         static bool GrantCurrency(RE::TESObjectREFR* owner, Core::CurrencyKind kind, std::int32_t count);
 
         // 시작 화폐 지급 목록(GiveStarterCurrency와 AutoTest가 같은 표를 쓴다)
@@ -173,7 +187,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static CraftActionResult ToggleAuraSlot(std::uint8_t slotIndex);
 
         // 후회의 오브 연동 패시브 트리 회수/마스터리 교체(FreePassiveRefund=true면 비용 0, 소켓 주얼 자동 반환)
-        [[nodiscard]] static Core::PassiveTreeOpResult RefundPassiveNodeWithRegret(std::uint32_t nodeId);
+        [[nodiscard]] static Core::PassiveTreeOpResult RefundPassiveNodeWithRegret(std::uint32_t nodeId,
+        Core::InventoryItemKey* returnedKey = nullptr);
         [[nodiscard]] static Core::PassiveTreeOpResult RefundAllPassivesWithRegret(bool ascendancyOnly);
         [[nodiscard]] static Core::PassiveTreeOpResult SelectMasteryWithRegret(
             std::uint32_t masteryNodeId,

@@ -132,7 +132,10 @@ namespace SkyrimPoE::Runtime
         static void SetState(const PersistentState& state);
         static void UpdateState(const std::function<void(PersistentState&)>& mutator);
         // 결정 137(ㅁ): 젬·장비·주얼 거래를 코세이브 저장(OnSave)과 직렬화해 절반만 반영된 상태가 저장되지 않도록 보장한다.
-        static void RunSerializedTransaction(const std::function<void()>& txFn);
+        static constexpr char kGearPending[] = "세이브의 장비 기록을 아직 적용하는 중입니다.";
+        [[nodiscard]] static bool HasPendingGen1Equipment();
+        static bool RunSerializedTransaction(const std::function<void()>& txFn, bool requireAppliedGear = false);
+        static void SetGen1SocketedJewels(std::vector<Core::Gen1GearRecord::SocketedJewel>& sockets);
         static void AddRevertCallback(std::function<void()> cb);
         static void SyncStateToStatEngine();
         [[nodiscard]] static std::shared_ptr<const Core::StatSnapshot> RebuildStatSnapshot();

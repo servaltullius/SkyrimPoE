@@ -66,6 +66,31 @@ def skill_gems():
     return result
 
 
+def preview_jewels():
+    pack = json.loads((ROOT / "data/packs/gen1/items.json").read_bytes())
+    forms = json.loads((ROOT / "esp/formid-ledger.json").read_bytes())["entries"]
+    form_ids = {r["contentId"]: int(r["formId"], 16) for r in forms
+                if r["category"] == "jewel" and r["status"] == "active" and r["introducedGeneration"] == 1}
+    result = []
+    for base in pack["bases"]:
+        if base["family"] != "Jewel":
+            continue
+        pool = []
+        for mod in pack["affixes"]:
+            if mod["domain"] != "jewel" or not mod["rollable"] or len(mod["lines"]) != 1:
+                continue
+            weight = next((w for tag, w in zip(mod["weightKey"], mod["weightVal"]) if tag in base["tags"]), 0)
+            line = mod["lines"][0]
+            if not weight or not line.get("templateKo") or len(line["ranges"]) != 1:
+                continue
+            low, high = line["ranges"][0]
+            pool.append({"type": mod["type"], "affixId": mod["id"], "group": mod["group"],
+                         "templateKo": line["templateKo"], "low": low, "high": high})
+        result.append({"baseId": base["id"], "name": base["nameKo"], "formId": form_ids[base["id"]],
+                       "level": base["dropLevel"], "pool": pool})
+    return sorted(result, key=lambda base: base["formId"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
@@ -80,7 +105,9 @@ def main():
         "/skill-gems-preview.js": (JS_TYPE, ("window.POE_SKILL_GEMS = " + json.dumps(skill_gems()) + ";").encode("utf-8")),
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
-           for name in ("preview", "skills-preview", "gear-preview", "maps-preview")},
+           for name in ("preview", "skills-preview", "maps-preview")},
+        "/gear-preview.js": (JS_TYPE, ("window.POE_PREVIEW_JEWELS = " + json.dumps(preview_jewels()) + ";\n").encode()
+                             + (HERE / "gear-preview.js").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
            for name in ("app", "tree", "gear", "maps", "hud")},
         # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html, 값은 비어 있음).

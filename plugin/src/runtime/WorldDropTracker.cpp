@@ -66,7 +66,7 @@ namespace SkyrimPoE::Runtime
             const auto generation = SaveLoad::WorldGemGeneration();
             const bool gen1Loot = generation != 0 &&
                 (Core::IsGen1CurrencyLocalFormId(localId) || Core::UncutGemSpecFromLocalFormId(localId).has_value() ||
-                    Core::Gen1CharmIdFromLocalFormId(localId).has_value());
+                    Core::Gen1CharmIdFromLocalFormId(localId).has_value() || Core::Gen1JewelBaseIdFromLocalFormId(localId));
             return FormIds::CurrencyKindFromLocalFormId(localId).has_value() ||
                    FormIds::DecodeSealedTokenLocalFormId(localId).has_value() ||
                    localId == FormIds::kUniqueSealedToken ||
@@ -453,6 +453,7 @@ namespace SkyrimPoE::Runtime
                         .bonusIirPct = bonusIirPct,
                         .allowBeltTokens = features.virtualSlots && features.charms,
                         .allowCharms = features.charms,
+                        .allowJewels = features.jewelSocketing,
                     }, g_gen1AvailableCurrencies, g_rng);
                 }
                 if (features.mapDrops) {

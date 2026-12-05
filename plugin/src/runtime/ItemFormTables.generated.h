@@ -45,4 +45,10 @@ namespace SkyrimPoE::Core::ItemForms
         { "base.Utility_Belt", 0x000936 },
         { "base.Wide_Belt", 0x000937 },
     }};
+
+    inline constexpr std::array<ItemForm, 3> kJewelForms = {{
+        { "base.Emerald", 0x000946 },
+        { "base.Ruby", 0x000945 },
+        { "base.Sapphire", 0x000947 },
+    }};
 }

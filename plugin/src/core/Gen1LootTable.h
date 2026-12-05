@@ -34,7 +34,12 @@ namespace SkyrimPoE::Core
         std::string charmId;
     };
 
-    using Gen1LootDrop = std::variant<Gen1TokenDrop, Gen1CurrencyDrop, UncutGemSpec, Gen1UniqueTokenDrop, Gen1CharmDrop>;
+    struct Gen1JewelDrop
+    {
+        std::string baseId;
+    };
+
+    using Gen1LootDrop = std::variant<Gen1TokenDrop, Gen1CurrencyDrop, UncutGemSpec, Gen1UniqueTokenDrop, Gen1CharmDrop, Gen1JewelDrop>;
 
     struct Gen1LootContext
     {
@@ -46,6 +51,7 @@ namespace SkyrimPoE::Core
         double bonusIirPct = 0;
         bool allowBeltTokens = false;
         bool allowCharms = false;
+        bool allowJewels = false;
         std::span<const Gen1ItemRecord> uniqueItems{};
     };
 

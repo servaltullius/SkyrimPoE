@@ -24,6 +24,14 @@ def test_tables_cover_the_gen1_pack_charms_and_belts():
     assert render() == OUTPUT.read_bytes()
 
 
+def test_jewel_table_matches_pack_and_excludes_all_legacy_forms():
+    pack = read_json(ROOT / "data/packs/gen1/items.json")
+    jewels = collect()["jewel"]
+    assert jewels == {"base.Ruby": 0x945, "base.Emerald": 0x946, "base.Sapphire": 0x947}
+    assert jewels.keys() == {base["id"] for base in pack["bases"] if base["family"] == "Jewel"}
+    assert not set(range(0x89F, 0x8A2)).intersection(jewels.values())
+
+
 def test_retired_gen0_charm_and_belt_forms_stay_out_of_the_tables():
     entries = {entry["editorId"]: entry for entry in read_json(DEFAULT_LEDGER)["entries"]}
     generated = render().decode()

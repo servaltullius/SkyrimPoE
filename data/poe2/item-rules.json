@@ -73,7 +73,9 @@
     "rareTokenChanceCap": 0.95,
     "bossOrRareUniqueMultiplier": 3.0,
     "dragonUniqueMultiplier": 6.0,
-    "uniqueChanceCap": 0.95
+    "uniqueChanceCap": 0.95,
+    "jewelChance": 0.06,
+    "jewelChanceCap": 0.45
   },
   "magicModCountWeights": {
     "1": 50,

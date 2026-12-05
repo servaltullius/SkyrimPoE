@@ -1,4 +1,4 @@
-"""Generate the C++ generation-1 charm and belt form tables from the form ledger (P5-4)."""
+"""Generate the C++ generation-1 charm, belt and jewel form tables from the form ledger (P5-4)."""
 
 import argparse
 from pathlib import Path
@@ -13,6 +13,7 @@ OUTPUT = ROOT / "plugin/src/runtime/ItemFormTables.generated.h"
 TABLES = {
     "charm": ("charm.", "kCharmForms"),
     "belt": ("base.", "kBeltForms"),
+    "jewel": ("base.", "kJewelForms"),
 }
 
 
@@ -28,7 +29,7 @@ def collect(ledger_path: Path = DEFAULT_LEDGER) -> dict[str, dict[str, int]]:
             if isinstance(content_id, str) and content_id.startswith("charm."):
                 problems.append(f"Charm contentId on a different category: {entry['editorId']}")
             continue
-        if content_id is None or entry["status"] != "active":
+        if content_id is None or entry["status"] != "active" or (category == "jewel" and entry["introducedGeneration"] != 1):
             continue
         prefix = TABLES[category][0]
         valid = (isinstance(content_id, str) and content_id.startswith(prefix) and len(content_id) <= 64
@@ -83,7 +84,7 @@ def main() -> int:
         generated = render()
         if args.check:
             if not OUTPUT.is_file() or OUTPUT.read_bytes() != generated:
-                raise ValueError("호신부·벨트 폼 헤더가 장부와 다릅니다. gen_item_form_tables.py로 다시 생성하세요.")
+                raise ValueError("호신부·벨트·주얼 폼 헤더가 장부와 다릅니다. gen_item_form_tables.py로 다시 생성하세요.")
         else:
             OUTPUT.write_bytes(generated)
     except (OSError, ValueError, KeyError, TypeError) as error:

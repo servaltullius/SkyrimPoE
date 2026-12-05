@@ -2368,6 +2368,8 @@ html, body {
 .class-card-ascs { color: #8f8573; }
 .mastery-opt-btn { background: transparent; border: 1px solid rgba(232, 214, 180, 0.1); border-radius: 0; color: #d8ccb3; }
 .mastery-opt-btn:hover:not(:disabled) { background: rgba(184, 149, 90, 0.06); border-color: rgba(184, 149, 90, 0.5); }
+#tree-jewel-bag-list .gear-item-name { white-space: normal; overflow-wrap: anywhere; }
+#tree-jewel-modal .tree-jewel-error { margin: 4px 0; color: #d5776b; }
 .mastery-opt-btn.selected { background: rgba(184, 149, 90, 0.1); border-color: #b8955a; color: #f1e3c4; }
 .tree-attribute-choice { border-color: rgba(232, 214, 180, 0.1); border-radius: 0; }
 

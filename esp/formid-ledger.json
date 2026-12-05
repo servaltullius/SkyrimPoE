@@ -2093,11 +2093,11 @@
       "category": "jewel",
       "contentId": null,
       "legacyKey": "jewel:Crimson",
-      "status": "active",
+      "status": "retired",
       "introducedGeneration": 0,
-      "retiredGeneration": null,
+      "retiredGeneration": 1,
       "firstPlan": "undecided",
-      "decidedIn": "P5"
+      "decidedIn": "P5 계획 4.12·4.14·결정 367"
     },
     {
       "formId": "0x0008A0",
@@ -2106,11 +2106,11 @@
       "category": "jewel",
       "contentId": null,
       "legacyKey": "jewel:Viridian",
-      "status": "active",
+      "status": "retired",
       "introducedGeneration": 0,
-      "retiredGeneration": null,
+      "retiredGeneration": 1,
       "firstPlan": "undecided",
-      "decidedIn": "P5"
+      "decidedIn": "P5 계획 4.12·4.14·결정 367"
     },
     {
       "formId": "0x0008A1",
@@ -2119,11 +2119,11 @@
       "category": "jewel",
       "contentId": null,
       "legacyKey": "jewel:Cobalt",
-      "status": "active",
+      "status": "retired",
       "introducedGeneration": 0,
-      "retiredGeneration": null,
+      "retiredGeneration": 1,
       "firstPlan": "undecided",
-      "decidedIn": "P5"
+      "decidedIn": "P5 계획 4.12·4.14·결정 367"
     },
     {
       "formId": "0x0008A2",
@@ -4243,6 +4243,45 @@
       "retiredGeneration": null,
       "firstPlan": "keep",
       "decidedIn": "결정 411"
+    },
+    {
+      "formId": "0x000945",
+      "editorId": "SPOE_JewelG1_Ruby",
+      "type": "MISC",
+      "category": "jewel",
+      "contentId": "base.Ruby",
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep",
+      "decidedIn": "P5 계획 4.12·4.14·결정 366·367"
+    },
+    {
+      "formId": "0x000946",
+      "editorId": "SPOE_JewelG1_Emerald",
+      "type": "MISC",
+      "category": "jewel",
+      "contentId": "base.Emerald",
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep",
+      "decidedIn": "P5 계획 4.12·4.14·결정 366·367"
+    },
+    {
+      "formId": "0x000947",
+      "editorId": "SPOE_JewelG1_Sapphire",
+      "type": "MISC",
+      "category": "jewel",
+      "contentId": "base.Sapphire",
+      "legacyKey": null,
+      "status": "active",
+      "introducedGeneration": 1,
+      "retiredGeneration": null,
+      "firstPlan": "keep",
+      "decidedIn": "P5 계획 4.12·4.14·결정 366·367"
     }
   ]
 }

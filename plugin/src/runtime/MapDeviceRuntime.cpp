@@ -12,6 +12,7 @@
 #include "runtime/CycloneRuntime.h"
 #include "runtime/DeathListener.h"
 #include "runtime/EquipmentSync.h"
+#include "core/Gen1DropForms.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
@@ -3301,7 +3302,7 @@ namespace SkyrimPoE::Runtime
                     remaining.gems += CountGemAndSockets(slot.gem);
                 }
             }
-            remaining.jewels = state.socketedJewels.size();
+            remaining.jewels = state.socketedJewels.size() + state.gen1SocketedJewels.size();
             remaining.charms = static_cast<std::size_t>(std::ranges::count_if(state.charmSlots,
                 [](const auto& slot) { return slot.occupied; })) + state.gen1CharmSlots.size();
             return remaining;
@@ -3352,6 +3353,7 @@ namespace SkyrimPoE::Runtime
         if (!av) {
             return { false, "플레이어의 체력과 매지카를 확인할 수 없습니다." };
         }
+        if (SaveLoad::HasPendingGen1Equipment()) return { false, SaveLoad::kGearPending };
         auto idle = CleanupStatus::Idle;
         if (!g_uninstallCleanupStatus.compare_exchange_strong(idle, CleanupStatus::InProgress, std::memory_order_acq_rel)) {
             return { false, "안전 제거 정리가 진행 중이거나 이미 완료되었습니다." };
@@ -3376,6 +3378,7 @@ namespace SkyrimPoE::Runtime
 
         std::size_t returnedGems = 0;
         std::size_t returnedJewels = 0;
+        std::size_t plainJewels = 0;
         std::size_t returnedCharms = 0;
         std::size_t lostGems = 0;
         std::size_t lostJewels = 0;
@@ -3383,7 +3386,7 @@ namespace SkyrimPoE::Runtime
         double appliedHpDelta = 0.0;
         double appliedMpDelta = 0.0;
         UninstallCleanupRemaining remaining;
-        SaveLoad::RunSerializedTransaction([&]() {
+        if (!SaveLoad::RunSerializedTransaction([&]() {
             auto st = SaveLoad::GetStateCopy();
             appliedHpDelta = st.appliedHealthDelta;
             appliedMpDelta = st.appliedMagickaDelta;
@@ -3392,6 +3395,25 @@ namespace SkyrimPoE::Runtime
                 return ReturnUninstallGem(player, gem, returnedGems, lostGems);
             });
 
+            std::erase_if(st.gen1SocketedJewels, [&](const auto& socket) {
+                const auto& item = socket.item;
+                const auto* pack = EquipmentSync::Gen1Items();
+                if (pack && Core::ValidateGen1ItemAgainstPack(*pack, item)) {
+                    const auto delivery = CraftingRuntime::GiveGen1Jewel(player, item).delivery;
+                    if (delivery == Core::JewelDelivery::Unchanged) return false;
+                    if (delivery == Core::JewelDelivery::Untracked) ++plainJewels;
+                    else ++returnedJewels;
+                    return true;
+                }
+                const auto local = Core::Gen1JewelLocalFormId(item.baseId);
+                auto* form = local ? FormIds::Lookup<RE::TESObjectMISC>(*local) : nullptr;
+                return Core::ReturnIncompatibleJewelForUninstall(form && !form->IsDeleted(), [&] {
+                    const auto before = player->GetItemCount(form);
+                    player->AddObjectToContainer(form, nullptr, 1, nullptr);
+                    return static_cast<std::int64_t>(player->GetItemCount(form)) - before;
+                }, plainJewels, lostJewels);
+            });
+            returnedJewels += plainJewels;
             // 주얼은 원래 폼과 색상 기본 폼을 모두 확인한다. 찾은 경우 재검수 R-15의 반환 규칙을 쓴다.
             for (auto it = st.socketedJewels.begin(); it != st.socketedJewels.end();) {
                 const auto& jewel = it->second;
@@ -3500,6 +3522,7 @@ namespace SkyrimPoE::Runtime
             SaveLoad::UpdateState([&](PersistentState& state) {
                 state.slots = std::move(st.slots);
                 state.socketedJewels = std::move(st.socketedJewels);
+                state.gen1SocketedJewels = std::move(st.gen1SocketedJewels);
                 state.charmSlots = st.charmSlots;
                 state.gen1CharmSlots = std::move(st.gen1CharmSlots);
                 if (remaining.Empty()) {
@@ -3526,16 +3549,21 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             });
-        });
+        }, true)) {
+            // 거래 전에 장비 기록 적용이 대기로 바뀌었으면 아무것도 옮기지 않았으므로 다시 시도할 수 있게 둔다.
+            g_uninstallCleanupStatus.store(CleanupStatus::Idle, std::memory_order_release);
+            return { false, SaveLoad::kGearPending };
+        }
 
         std::string lostNotice;
         if (lostGems != 0 || lostJewels != 0 || lostCharms != 0) {
-            lostNotice = std::format(" 돌려줄 수 없음(폼 유실) · 젬 {}개, 주얼 {}개, 참 {}개.",
+            lostNotice = std::format(" 돌려주지 못한 수량 · 젬 {}개, 주얼 {}개, 참 {}개.",
                 lostGems, lostJewels, lostCharms);
             SKSE::log::warn("MapDeviceRuntime: uninstall cleared missing item forms (gems={}, jewels={}, charms={}).",
                 lostGems, lostJewels, lostCharms);
         }
 
+        if (plainJewels) lostNotice += std::format(" 기록 없이 반환한 주얼 {}개.", plainJewels);
         g_uninstallCleanupIncomplete.store(!remaining.Empty(), std::memory_order_release);
         if (!remaining.Empty()) {
             g_uninstallCleanupStatus.store(CleanupStatus::Idle, std::memory_order_release);

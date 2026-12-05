@@ -45,6 +45,7 @@
 #include "core/GemTransaction.h"
 #include "core/Gen1DropForms.h"
 #include "core/Gen1ItemRoll.h"
+#include "core/Gen1Currency.h"
 #include "core/Gen1ItemStats.h"
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
@@ -975,14 +976,14 @@ namespace SkyrimPoE::Runtime
         enum class ItemsCheck : std::size_t {
             LoadAndConfig, KillAndDirectDrops, WorldDropRecovery, TokenIdentifyAndPayload,
             EquipmentStatsAndReqs, ObserveMeleeWeaponStats, IronWardGearArmour, SaveReloadRoundTrip,
-            Gen1CurrencyRuntime, JewellerAndSpirit, CharmsBeltRing2
+            Gen1CurrencyRuntime, JewellerAndSpirit, CharmsBeltRing2, Jewels
         };
         constexpr std::array kItemsChecks{
             "IT0_LoadAndConfig", "IT1_KillAndDirectDrops", "IT2_WorldDropRecovery", "IT3_TokenIdentifyAndPayload",
             "IT4_EquipmentStatsAndReqs", "IT5_ObserveMeleeWeaponStats", "IT6_IronWardGearArmour",
-            "IT7_SaveReloadRoundTrip", "IT8_Gen1CurrencyRuntime", "IT9_JewellerAndSpirit", "IT10_CharmsBeltRing2"
+            "IT7_SaveReloadRoundTrip", "IT8_Gen1CurrencyRuntime", "IT9_JewellerAndSpirit", "IT10_CharmsBeltRing2", "IT11_JewelLifecycle"
         };
-        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::CharmsBeltRing2) + 1);
+        static_assert(kItemsChecks.size() == static_cast<std::size_t>(ItemsCheck::Jewels) + 1);
 
         enum class ItemsStep {
             Prepare, Menu, LoadInput, KillDrops, WorldDropCorpse, WorldDropSettle, Identify, Equipment,
@@ -1092,6 +1093,12 @@ namespace SkyrimPoE::Runtime
             // IT7
             std::array<ItemsSavedSlot, 2> savedSlots{};  // 0 = 주무기, 1 = 몸통
             std::vector<ItemsTrackedItem> bagBeforeSave;
+            std::vector<ItemsTrackedItem> ownedJewels;
+            std::optional<Core::Gen1GearRecord::SocketedJewel> jewelCheckpoint;
+            Core::PassiveTreeState preJewelTree;
+            std::uint32_t preJewelLevel = 0, preJewelPoints = 0;
+            double jewelSpellDamage = 0.0;
+            std::string jewelSaveSlot;
             std::map<RE::FormID, std::int32_t> dropFormsBeforeSave;
             std::vector<std::string> gearPanelCardsBeforeSave;
             std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> gearBeforeSave{};
@@ -2575,6 +2582,8 @@ namespace SkyrimPoE::Runtime
         void ReleaseGemsCastState();
         void ReleaseSpellsState();
         void ReleaseGen1GateState(bool removeTempGear);
+        bool CleanItemsJewels(RE::PlayerCharacter* player);
+
         void ReleaseItemsState();
         void TickItemsOnly();
         void TickWeaponProbe();
@@ -11165,6 +11174,7 @@ namespace SkyrimPoE::Runtime
                     add(sets.forbidden, localId);
                 }
             }
+            for (const auto& entry : Core::ItemForms::kJewelForms) add(sets.allowed, entry.localFormId);
             for (const auto localId : FormIds::kJewelBaseForms) add(sets.forbidden, localId);
             for (const auto localId : FormIds::kBeltBaseForms) add(sets.forbidden, localId);
             for (const auto& entry : Core::ItemForms::kBeltForms) add(sets.forbidden, entry.localFormId);
@@ -11445,6 +11455,7 @@ namespace SkyrimPoE::Runtime
                     // G2: 희귀 몬스터 처치를 가방 직접 지급으로 여러 번 불러, 세대 1 표의 물건만 생기고 공물은 생기지 않는지 본다.
                     // 희귀 배수에서 한 번 부를 때 아무것도 안 나올 확률은 약 2.5%라 5회면 사실상 0이다.
                     constexpr std::uint32_t kDirectCalls = 5;
+
                     const auto d2Before = WorldDropTracker::GetGateStatsForTest();
                     const auto allowedBefore = CountFormsIn(player, formSets.allowed);
                     const auto forbiddenBefore = CountFormsIn(player, formSets.forbidden);
@@ -11501,8 +11512,13 @@ namespace SkyrimPoE::Runtime
                         addedAllowed, anyAllowedDecreased, forbiddenAfter == forbiddenBefore,
                         tribute2Before, tribute2After, firstTribute2Before, firstTribute2After));
                     // 시험이 가방에 넣은 물건을 되돌려 뒤 단계(G6 저장 비교)와 출력 세이브에 남기지 않는다.
+
                     for (const auto& [formId, count] : added) {
                         if (auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(formId)) {
+                            if (Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(formId))) {
+                                UniqueIdUtil::RemovePlainItem(player, item, count);
+                                continue;
+                            }
                             player->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
                         }
                     }
@@ -13101,6 +13117,18 @@ namespace SkyrimPoE::Runtime
             g_items.retry = GemsRetry(3);
         }
 
+        void ArmItemsSave()
+        {
+            {
+                std::scoped_lock lock(g_msgMutex);
+                g_expectedSaveStem = g_items.jewelSaveSlot.empty() ? g_items.outSlot : g_items.jewelSaveSlot;
+                g_saveMatched = false;
+                g_saveAtNextMessage.reset();
+                g_sessionSaveRequested = false;
+            }
+            NextItems(ItemsStep::SaveOut);
+        }
+
         void BeginItemsLoad(ItemsStep step)
         {
             NextItems(step);
@@ -13568,6 +13596,7 @@ namespace SkyrimPoE::Runtime
             const bool owner = ItemsInOwnerWorld();
             ReleaseItemsWard(player);
             if (owner) {
+                if (g_items.preJewelLevel) (void)CleanItemsJewels(player);
                 if (g_items.ownsDropCleanup && g_items.step < ItemsStep::SaveOut) {
                     // 시험 시체에서 나온 추적 드롭만 소유 시체 한정 API로 정리한 뒤 시체를 지운다(외부 드롭·회수 함수는 쓰지 않음).
                     const auto cleanup = DiscardItemsOwnedDrops();
@@ -13919,7 +13948,223 @@ namespace SkyrimPoE::Runtime
             return cards;
         }
 
-        // IT6를 끝낸다: 판정, 철의 수호 장면 정리, 대체 몸통 제거와 추적 몸통 재착용, 저장 준비로 넘어감.
+        // IT11은 빈 소켓 하나와 시험에서 만든 개체만 쓴다. IT7 출력은 검증 후 원복한다.
+        void RememberTestJewel(const CraftActionResult& result)
+        {
+            if (!result.resultKey.IsValid() || !result.resultGen1Record) return;
+            std::erase_if(g_items.ownedJewels, [&](const auto& entry) { return entry.key == result.resultKey; });
+            g_items.ownedJewels.push_back({ result.resultBaseFormId, result.resultKey, *result.resultGen1Record });
+        }
+
+        bool CleanItemsJewels(RE::PlayerCharacter* player)
+        {
+            bool ok = true;
+            if (g_items.jewelCheckpoint) {
+                const auto sockets = SaveLoad::GetStateCopy().gen1SocketedJewels;
+                if (std::ranges::find(sockets, *g_items.jewelCheckpoint) != sockets.end()) {
+                    const auto back = CraftingRuntime::UnsocketPassiveJewel(g_items.jewelCheckpoint->nodeId);
+                    RememberTestJewel(back);
+                    ok = back.ok;
+                }
+            }
+            for (const auto& owned : g_items.ownedJewels) {
+                if (ItemTracker::FindGen1ByKey(owned.key, owned.baseFormId) != owned.record) {
+                    ok = false;
+                    continue;
+                }
+                auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(owned.baseFormId);
+                auto* extra = ItemTracker::FindExtraListByKey(player, form, owned.key);
+                if (!extra) { ok = false; continue; }
+                const auto before = player->GetItemCount(form);
+                player->RemoveItem(form, 1, RE::ITEM_REMOVE_REASON::kRemove, extra, nullptr);
+                if (player->GetItemCount(form) == before - 1) ItemTracker::RemoveByKey(owned.key);
+                else ok = false;
+            }
+            g_items.ownedJewels.clear();
+            g_items.jewelCheckpoint.reset();
+            SaveLoad::UpdateState([](PersistentState& st) {
+                st.tree = g_items.preJewelTree;
+                st.exileLevel = g_items.preJewelLevel;
+                st.unallocatedPassivePoints = g_items.preJewelPoints;
+            });
+            g_items.preJewelLevel = 0;
+            (void)EvaluateItemsGear();
+            return ok;
+        }
+
+        void RunItemsJewels(RE::PlayerCharacter* player)
+        {
+            using namespace Core;
+            const auto* pack = EquipmentSync::Gen1Items();
+            const auto original = SaveLoad::GetStateCopy();
+            auto tree = original.tree;
+            if (!pack || !g_treeData || !g_config || !g_statEngine ||
+                (!tree.classSelected && (g_treeData->Classes().empty() ||
+                    !PassiveTree::SelectClass(*g_treeData, tree, g_treeData->Classes().front().contentId).ok))) {
+                CheckItems(ItemsCheck::Jewels, false, "주얼 스탯 시험에 필요한 팩과 트리를 준비할 수 없습니다.");
+                return;
+            }
+            std::uint32_t node = 0;
+            for (const auto& [id, def] : g_treeData->AllNodes()) {
+                if (def.kind != PassiveNodeKind::Socket || !def.alias.empty() || original.socketedJewels.contains(id) ||
+                    std::ranges::find(original.gen1SocketedJewels, id, &Gen1GearRecord::SocketedJewel::nodeId) !=
+                        original.gen1SocketedJewels.end()) continue;
+                auto candidate = tree;
+                if (!candidate.IsAllocated(id)) {
+                    const auto path = PassiveTree::ComputeShortestPath(*g_treeData, candidate, id);
+                    std::unordered_map<std::uint32_t, std::uint32_t> choices;
+                    for (const auto nid : path) {
+                        const auto* step = g_treeData->FindNode(nid);
+                        if (step && !step->attrOptions.empty()) choices[nid] = step->attrOptions.front().id;
+                    }
+                    if (!PassiveTree::AllocatePath(*g_treeData, candidate, path, kMaxExileLevel, *g_config,
+                            original.atlas.completedTierMask, choices).ok) continue;
+                }
+                auto refunded = candidate;
+                if (!PassiveTree::RefundNode(*g_treeData, refunded, id, kMaxExileLevel, *g_config, 1,
+                        original.atlas.completedTierMask).ok) continue;
+                tree = std::move(candidate);
+                node = id;
+                break;
+            }
+            if (!node) {
+                CheckItems(ItemsCheck::Jewels, false, "게임 미확인: 할당하고 회수할 수 있는 일반 주얼 소켓이 없습니다.");
+                return;
+            }
+            auto* regal = FormIds::Lookup<RE::TESObjectMISC>(Gen1CurrencyLocalFormId("currency.Regal").value_or(0));
+            auto* regret = FormIds::Lookup<RE::TESObjectMISC>(Gen1CurrencyLocalFormId("currency.Regret").value_or(0));
+            if (!regal || !regret) { CheckItems(ItemsCheck::Jewels, false, "시험 화폐 폼 없음."); return; }
+            const auto regalBefore = player->GetItemCount(regal);
+            const auto regretBefore = player->GetItemCount(regret);
+            auto* wisdom = LookupItemsWisdomForm();
+            auto* ruby = FormIds::Lookup<RE::TESObjectMISC>(Gen1JewelLocalFormId("base.Ruby").value_or(0));
+            const auto checkpoint = g_items.outSlot + "_it11";
+            if (!wisdom || !ruby || SameSaveStem(checkpoint, g_cfg.baselineSave) ||
+                !SaveLoad::SetTestSessionAllowedSlot(checkpoint)) {
+                CheckItems(ItemsCheck::Jewels, false, "주얼 감정 폼 또는 중간 저장 슬롯을 준비할 수 없습니다.");
+                return;
+            }
+            g_items.preJewelTree = original.tree;
+            g_items.preJewelLevel = original.exileLevel;
+            g_items.preJewelPoints = original.unallocatedPassivePoints;
+            const auto wisdomBefore = player->GetItemCount(wisdom);
+            const auto plainBefore = UniqueIdUtil::CountRemovablePlainItems(player, ruby);
+            const auto inputBag = ListItemsTrackedBag(player);
+            std::mt19937_64 rng(416);
+            const auto giveSpellDamageJewel = [&] {
+                for (unsigned draw = 0; draw < 512; ++draw) {
+                    const auto roll = IdentifyGen1Item(*pack, Gen1ItemFamily::Jewel, {}, kMaxExileLevel, Gen1Rarity::Rare, rng);
+                    if (!roll) break;
+                    auto* form = FormIds::Lookup<RE::TESObjectMISC>(Gen1JewelLocalFormId(roll->baseId).value_or(0));
+                    if (!form || std::ranges::find(inputBag, *roll, &ItemsTrackedItem::record) != inputBag.end()) continue;
+                    const auto stats = ComputeGen1ItemStats(*pack, { Gen1ItemFamily::Jewel, {} }, kMaxExileLevel, &*roll);
+                    if (!stats || stats->global.incSpellDamagePct <= 0) continue;
+                    CraftActionResult added;
+                    SaveLoad::RunSerializedTransaction([&] {
+                        auto grant = CraftingRuntime::GiveGen1Jewel(player, *roll);
+                        if (grant.delivery == JewelDelivery::Untracked) UniqueIdUtil::RemovePlainItem(player, form);
+                        added = std::move(grant.action);
+                    });
+                    return added;
+                }
+                return CraftActionResult{};
+            };
+            const auto rare = giveSpellDamageJewel();
+            RememberTestJewel(rare);
+            SetItemsCount(player, wisdom, wisdomBefore + 1);
+            player->AddObjectToContainer(ruby, nullptr, 1, nullptr);
+            SaveLoad::UpdateState([&](PersistentState& st) { st.tree = tree; st.exileLevel = kMaxExileLevel; });
+            SetItemsCount(player, regal, regalBefore + 2);
+            SetItemsCount(player, regret, regretBefore + 1);
+            const auto exercise = [&]() -> bool {
+                if (!rare.ok || UniqueIdUtil::CountRemovablePlainItems(player, ruby) != plainBefore + 1) return false;
+                const auto plainCurrency = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal",
+                    ruby->GetFormID(), 0, false, false);
+                if (plainCurrency.ok || plainCurrency.message.find("먼저 감정") == std::string::npos ||
+                    player->GetItemCount(regal) != regalBefore + 2 || CraftingRuntime::SocketPassiveJewel(node, ruby->GetFormID(), 0).ok)
+                    return false;
+                // 감정 성공과 제왕 제작을 한 세션에서 확정적으로 검사한다. 확률 분포는 고정 시드 단위 시험에서 검사한다.
+                const auto magic = [&] {
+                    const auto ratio = std::exchange(g_config->rareTokenRatio, 0.0);
+                    const auto restore = SKSE::stl::scope_exit([&] { g_config->rareTokenRatio = ratio; });
+                    return CraftingRuntime::IdentifyJewel(ruby->GetFormID());
+                }();
+                RememberTestJewel(magic);
+                if (!magic.ok || !magic.resultGen1Record || magic.resultGen1Record->rarity != Gen1Rarity::Magic ||
+                    player->GetItemCount(wisdom) != wisdomBefore ||
+                    UniqueIdUtil::CountRemovablePlainItems(player, ruby) != plainBefore) return false;
+                const auto crafted = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal",
+                    magic.resultBaseFormId, magic.resultKey.uniqueId, false, false);
+                RememberTestJewel(crafted);
+                if (!crafted.ok || !crafted.resultGen1Record || player->GetItemCount(regal) != regalBefore + 1) return false;
+                const auto base = rare.resultBaseFormId;
+                auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(base);
+                const auto bagCount = player->GetItemCount(form);
+                const auto spellDamage = [&] {
+                    const auto snap = EvaluateItemsGear()->snap;
+                    return snap ? std::optional(snap->passiveAilments.incSpellDamagePct) : std::nullopt;
+                };
+                const auto before = spellDamage();
+                const auto equip = [&](const ItemsTrackedItem& incoming) {
+                    const auto action = CraftingRuntime::SocketPassiveJewel(node, incoming.baseFormId, incoming.key.uniqueId);
+                    if (action.returnedJewelKey.IsValid() && g_items.jewelCheckpoint) {
+                        const auto& record = g_items.jewelCheckpoint->item;
+                        auto* returned = FormIds::Lookup<RE::TESObjectMISC>(Gen1JewelLocalFormId(record.baseId).value());
+                        g_items.ownedJewels.push_back({ returned->GetFormID(), action.returnedJewelKey, record });
+                        g_items.jewelCheckpoint.reset();
+                    }
+                    if (!action.ok) return false;
+                    std::erase_if(g_items.ownedJewels, [&](const auto& entry) { return entry.key == incoming.key; });
+                    g_items.jewelCheckpoint = Gen1GearRecord::SocketedJewel{ node, incoming.record };
+                    return true;
+                };
+                if (!before || !equip({ base, rare.resultKey, *rare.resultGen1Record }) || spellDamage() <= before ||
+                    CraftingRuntime::SocketPassiveJewel(node, base, rare.resultKey.uniqueId).ok ||
+                    player->GetItemCount(form) != bagCount - 1) return false;
+                for (const bool preview : { true, false }) {
+                    const auto rejected = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal", base,
+                        rare.resultKey.uniqueId, false, preview);
+                    if (rejected.ok || rejected.message != kMissingBagJewel || player->GetItemCount(regal) != regalBefore + 1)
+                        return false;
+                }
+                const auto back = CraftingRuntime::UnsocketPassiveJewel(node);
+                RememberTestJewel(back);
+                if (!back.ok || back.resultGen1Record != rare.resultGen1Record || spellDamage() != before) return false;
+                g_items.jewelCheckpoint.reset();
+                if (!equip({ base, back.resultKey, *back.resultGen1Record })) return false;
+                InventoryItemKey refundKey;
+                const auto refund = CraftingRuntime::RefundPassiveNodeWithRegret(node, &refundKey);
+                if (refundKey.IsValid()) g_items.ownedJewels.push_back({ base, refundKey, *rare.resultGen1Record });
+                if (!refund.ok || !refundKey.IsValid() || player->GetItemCount(form) != bagCount ||
+                    ItemTracker::FindGen1ByKey(refundKey, base) != rare.resultGen1Record) return false;
+                const auto afterRefund = SaveLoad::GetStateCopy();
+                if (std::ranges::find(afterRefund.gen1SocketedJewels, node, &Gen1GearRecord::SocketedJewel::nodeId) !=
+                    afterRefund.gen1SocketedJewels.end()) return false;
+                g_items.jewelCheckpoint.reset();
+                SaveLoad::UpdateState([&](PersistentState& st) { st.tree = tree; });
+                if (!equip({ crafted.resultBaseFormId, crafted.resultKey, *crafted.resultGen1Record }) ||
+                    !equip({ base, refundKey, *rare.resultGen1Record })) return false;
+                const auto active = spellDamage();
+                if (!active || *active <= *before || g_items.ownedJewels.size() != 1) return false;
+                g_items.jewelSpellDamage = *active;
+                return true;
+            };
+            const bool passed = exercise();
+            SetItemsCount(player, wisdom, wisdomBefore);
+            if (UniqueIdUtil::CountRemovablePlainItems(player, ruby) > plainBefore)
+                UniqueIdUtil::RemovePlainItem(player, ruby);
+            SetItemsCount(player, regal, regalBefore);
+            SetItemsCount(player, regret, regretBefore);
+            if (!passed) {
+                (void)CleanItemsJewels(player);
+                CheckItems(ItemsCheck::Jewels, false, "시험 주얼 감정·제작·교체·스탯·환불 거래 실패.");
+                FinishAndScheduleQuit("[items:IT11] 시험 주얼 거래 실패.");
+                return;
+            }
+            g_items.jewelSaveSlot = checkpoint;
+            ArmItemsSave();
+        }
+
         void FinishItemsWard(RE::PlayerCharacter* player, bool ok, const std::string& detail);
         void PrepareItemsSave(RE::PlayerCharacter* player);
 
@@ -13984,7 +14229,8 @@ namespace SkyrimPoE::Runtime
                 }
                 switch (g_items.retry.Poll(elapsed, 4.0)) {
                 case Action::Request: {
-                    const auto& stem = g_items.step == Step::ReloadOut ? g_items.outSlot : g_cfg.baselineSave;
+                    const auto& stem = g_items.step == Step::ReloadOut ?
+                        (g_items.jewelSaveSlot.empty() ? g_items.outSlot : g_items.jewelSaveSlot) : g_cfg.baselineSave;
                     std::string loadReason;
                     const bool sent = RequestLoadSave(stem, &loadReason);
                     LogInfo(std::format("Items {} load request {} for '{}', sent={} ({}).",
@@ -14048,6 +14294,9 @@ namespace SkyrimPoE::Runtime
                 g_items.dropForms = formSets.allowed;
                 g_items.dropForms.insert(formSets.forbidden.begin(), formSets.forbidden.end());
                 g_items.restoreForms = formSets.allowed;
+                std::erase_if(g_items.restoreForms, [](auto id) {
+                    return Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(id)).has_value();
+                });
                 g_items.dropFormsAtLoad = CountItemsDropForms(player);
                 g_items.inventoryBaselineSet = true;
                 g_items.wisdomAtLoad = ItemsCount(player, wisdom);
@@ -14150,6 +14399,7 @@ namespace SkyrimPoE::Runtime
                     corpseForbidden == 0 && bagSameAfterKills && firstTributeSame;
 
                 // IT1 ② 희귀 몬스터 가방 직접 지급 표본: 허용 폼만 늘고(합계 > 0) 금지 폼·공물은 그대로.
+
                 const auto directBefore = WorldDropTracker::GetGateStatsForTest();
                 const auto allowedBefore = CountFormsIn(player, formSets.allowed);
                 const auto forbiddenBefore = CountFormsIn(player, formSets.forbidden);
@@ -14226,8 +14476,13 @@ namespace SkyrimPoE::Runtime
                     addedAllowed > 0 && !anyAllowedDecreased && physDelta == static_cast<std::uint64_t>(addedAllowed) &&
                     forbiddenAfter == forbiddenBefore && tributeAfter == tributeBefore;
                 // 시험이 가방에 넣은 물건을 되돌려 출력 세이브에 남기지 않는다.
+
                 for (const auto& [formId, count] : added) {
                     if (auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(formId)) {
+                        if (Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(formId))) {
+                            UniqueIdUtil::RemovePlainItem(player, item, count);
+                            continue;
+                        }
                         player->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
                     }
                 }
@@ -14870,7 +15125,7 @@ namespace SkyrimPoE::Runtime
                         if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_items.retry.Poll(elapsed)) {
                         case Action::Request:
-                            if (!RequestSessionSave(g_items.outSlot)) fail("items 출력 슬롯 저장 요청에 실패했습니다.");
+                            if (!RequestSessionSave(g_items.jewelSaveSlot.empty() ? g_items.outSlot : g_items.jewelSaveSlot)) fail("items 출력 슬롯 저장 요청에 실패했습니다.");
                             break;
                         case Action::Exhausted: fail(g_items.retry.ExhaustionMessage("Items out save")); break;
                         case Action::Wait: break;
@@ -14892,7 +15147,8 @@ namespace SkyrimPoE::Runtime
                 if (!callback || !ess || !skse) {
                     CheckItems(ItemsCheck::SaveReloadRoundTrip, false, std::format(
                         "save='{}' 쓰기 실패: callback={}, ITEM 기록 {}, essUpdated={}, skseUpdated={}, replayed={}.",
-                        g_items.outSlot, callback, hasItemRec, ess, skse, write.replayed));
+                        g_items.jewelSaveSlot.empty() ? g_items.outSlot : g_items.jewelSaveSlot,
+                        callback, hasItemRec, ess, skse, write.replayed));
                     fail("items 출력 슬롯 저장 검증에 실패했습니다.");
                     break;
                 }
@@ -14914,6 +15170,24 @@ namespace SkyrimPoE::Runtime
                     load.receivedLoad && load.collectionComplete && ModState::AllowsGameplay() && generation == 1;
                 const bool genr = load.generation && load.generation->status == Core::GenerationRecordStatus::Valid &&
                     IsGen1Target(load.generation->value);
+                if (g_items.jewelCheckpoint) {
+                    if (!normal || !genr || !postInitDone) { fail("IT11 중간 세이브를 적용하지 못했습니다."); break; }
+                    const auto sockets = SaveLoad::GetStateCopy().gen1SocketedJewels;
+                    const auto eval = EvaluateItemsGear();
+                    const bool same = std::ranges::find(sockets, *g_items.jewelCheckpoint) != sockets.end() &&
+                        eval->snap && std::abs(eval->snap->passiveAilments.incSpellDamagePct - g_items.jewelSpellDamage) < 1e-6;
+                    const bool clean = CleanItemsJewels(player) && CountItemsDropForms(player) == g_items.dropFormsBeforeSave;
+                    CheckItems(ItemsCheck::Jewels, same && clean, same && clean ?
+                        "미감정 주얼 감정·제작·교체·환불 및 소켓 장착 상태의 저장·재로드 스탯 확인, 시험 물품 정리 완료." :
+                        "재로드한 소켓·스탯 또는 시험 정리 후 가방 수량 불일치.");
+                    if (!same || !clean || !SaveLoad::SetTestSessionAllowedSlot(g_items.outSlot)) {
+                        fail("IT11 주얼 왕복 검증 실패.");
+                        break;
+                    }
+                    g_items.jewelSaveSlot.clear();
+                    ArmItemsSave();
+                    break;
+                }
                 const auto eval = EvaluateItemsGear();
                 std::vector<std::string> rows;
                 bool slotsOk = true;
@@ -15580,6 +15854,7 @@ namespace SkyrimPoE::Runtime
             RunItemsCrafting(player);
             RunItemsSlots(player);
             PrepareItemsSave(player);
+            if (g_items.step == ItemsStep::SaveOut) RunItemsJewels(player);
         }
 
         // 저장 직전: 추적 무기(오른손)·추적 몸통을 입고 왼손을 비운 채, 시험이 넣은 물건이 남지 않았는지 보고 비교 기준을 남긴다.
@@ -15634,14 +15909,7 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit("[items:SaveOut] 저장 전 정리 전제가 맞지 않아 출력 세이브를 쓰지 않고 끝냅니다.");
                 return;
             }
-            {
-                std::scoped_lock lock(g_msgMutex);
-                g_expectedSaveStem = g_items.outSlot;
-                g_saveMatched = false;
-                g_saveAtNextMessage.reset();
-                g_sessionSaveRequested = false;
-            }
-            NextItems(ItemsStep::SaveOut);
+            ArmItemsSave();
         }
 
         bool ObserveCleanupCandidate(RE::PlayerCharacter* player, bool succeeded)

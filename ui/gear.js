@@ -658,6 +658,7 @@
   }
 
   function tokenKey(tk) {
+    if (tk.jewelFormId) return `jewel:${tk.jewelFormId}`;
     return `${tk.tier}:${tk.rarityCode}:${tk.slotGroup}:${tk.isUniqueToken ? 1 : 0}`;
   }
 
@@ -959,7 +960,7 @@
     g2Wisdom.classList.toggle("is-empty", wisdom <= 0);
     const tokens = g.tokens || [];
     if (tokens.length === 0) {
-      g2Tokens.appendChild(el("div", "g2-empty", "가진 봉인 토큰이 없습니다. 몬스터를 처치하면 떨어집니다."));
+      g2Tokens.appendChild(el("div", "g2-empty", "감정할 토큰이나 주얼이 없습니다. 몬스터를 처치하면 떨어집니다."));
       return;
     }
     for (const tk of tokens) {
@@ -968,7 +969,7 @@
       const main = el("div", "g2-token-main");
       const body = el("span", "g2-row-body");
       body.appendChild(el("span", `g2-row-name ${rarityClass(tk.rarity)}`, tk.displayName || "봉인 토큰"));
-      const subParts = [tk.slotLabel, tk.isUniqueToken ? "" : `T${tk.tier}`].filter(Boolean);
+      const subParts = [tk.slotLabel, tk.jewelFormId || tk.isUniqueToken ? "" : `T${tk.tier}`].filter(Boolean);
       body.appendChild(el("span", "g2-row-sub", subParts.join(" · ")));
       main.appendChild(body);
       main.appendChild(el("span", "g2-token-count", `×${fmt(tk.count)}`));
@@ -981,10 +982,11 @@
         if (!tk.canIdentify || g2InFlight) return;
         const reqId = window.poeNextReqId();
         // 고유 토큰은 따로 감정한다(예전 제작 화면과 같은 명령).
-        const op = tk.isUniqueToken ? "gearIdentifyUnique" : "gearIdentifyToken";
+        const op = tk.jewelFormId ? "gearIdentifyJewel" : tk.isUniqueToken ? "gearIdentifyUnique" : "gearIdentifyToken";
         g2TokenError = null;
         g2AwaitCreated = null;
         g2InFlight = {
+          selectedAtRequest: g2Selected,
           reqId,
           op,
           key,
@@ -996,7 +998,7 @@
           }, G2_REQUEST_TIMEOUT_MS),
         };
         renderG2(true);
-        window.poeSendCommand(tk.isUniqueToken ? { op, reqId } : {
+        window.poeSendCommand(tk.jewelFormId ? { op, reqId, baseFormId: tk.jewelFormId } : tk.isUniqueToken ? { op, reqId } : {
           op,
           reqId,
           tier: tk.tier,
@@ -1525,7 +1527,9 @@
         g2TokenError = null;
         const baseFormId = Number(d.createdBaseFormId);
         const uniqueId = Number(d.createdUniqueId);
-        g2AwaitCreated = baseFormId > 0 && uniqueId > 0 ? { baseFormId, uniqueId } : null;
+        // 감정 응답을 기다리는 동안 플레이어가 고른 화폐 대상은 그대로 유지한다.
+        const maySelect = request.selectedAtRequest === g2Selected && !g2CraftState;
+        g2AwaitCreated = maySelect && baseFormId > 0 && uniqueId > 0 ? { baseFormId, uniqueId } : null;
         renderG2(true);
         return false;
       }

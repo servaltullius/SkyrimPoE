@@ -40,6 +40,8 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::optional<Gen1ItemRecord> IdentifyGen1Item(
         const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
         std::uint32_t itemLevel, Gen1Rarity rarity, std::mt19937_64& rng);
+    [[nodiscard]] std::optional<Gen1ItemRecord> IdentifyGen1Jewel(const Gen1ItemPack& pack, std::string_view baseId,
+        std::uint32_t exileLevel, double rareRatio, std::mt19937_64& rng);
     [[nodiscard]] std::optional<TokenSlotGroup> Gen1TokenGroupForFamily(Gen1ItemFamily family) noexcept;
     [[nodiscard]] bool IsGen1TokenCrossbow(std::string_view sourcePlugin, SkyrimWeaponKind kind,
         bool playable, bool enchanted, std::int32_t goldValue, std::string_view name) noexcept;

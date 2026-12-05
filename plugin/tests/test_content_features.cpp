@@ -55,9 +55,9 @@ POE_TEST("ContentFeatures: generation 1 enables maps and drops without monster p
     const auto poe2 = ContentFeaturesFor(1);
     POE_CHECK(poe2.itemDrops && poe2.identification && poe2.equipmentStats && poe2.crafting);
     POE_CHECK(poe2.virtualSlots && poe2.charms && poe2.mapDrops && !poe2.poe1DualWieldBonus && poe2.mapEntry &&
-              !poe2.monsterPromotion && !poe2.jewelSocketing && !poe2.starterCurrency);
+              !poe2.monsterPromotion && poe2.jewelSocketing && !poe2.starterCurrency);
     // 세대 1 화폐·쥬얼러 명령은 제작을 따른다(P5-3). PoE1 오브·쥬얼러 명령은 런타임이 세대 1에서 따로 거절한다.
-    for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique", "gearApplyGen1Currency", "gearApplyGen1Jeweller" }) {
+    for (const auto* command : { "gearIdentifyToken", "gearIdentifyUnique", "gearIdentifyJewel", "gearApplyGen1Currency", "gearApplyGen1Jeweller" }) {
         POE_CHECK(AllowsGearCommand(legacy, command) && AllowsGearCommand(poe2, command));
     }
     // 결정 385: P5-4에서 세대 1 가상 반지2·벨트 장착을 연다.
@@ -86,7 +86,7 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
     POE_CHECK(AllowsGearCommand(craftingOnly, "gearUnequipCharm"));
     POE_CHECK(AllowsGearCommand(craftingOnly, "gearUnequipGen1Charm"));
     for (const auto* command : { "gearApplyOrb", "gearApplyJeweller", "gearEquipRing2", "gearEquipBelt",
-             "gearIdentifyToken", "gearIdentifyUnique" }) {
+             "gearIdentifyToken", "gearIdentifyUnique", "gearIdentifyJewel" }) {
         POE_CHECK(AllowsGearCommand(craftingOnly, command));
     }
 

@@ -182,6 +182,10 @@ namespace SkyrimPoE::Runtime
             Core::Gen1BeltBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(baseObj->GetFormID()))) {
             return Core::Gen1EquipmentCategory{ Core::Gen1ItemFamily::Belt, std::nullopt };
         }
+        if (baseObj->As<RE::TESObjectMISC>() &&
+            Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(baseObj->GetFormID()))) {
+            return Core::Gen1EquipmentCategory{ Core::Gen1ItemFamily::Jewel, std::nullopt };
+        }
         return std::nullopt;
     }
 

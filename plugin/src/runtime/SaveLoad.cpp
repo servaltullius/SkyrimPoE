@@ -20,6 +20,7 @@
 
 #include "core/ContentFeatures.h"
 #include "core/Gen1ItemPack.h"
+#include "core/Gen1ItemStats.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "core/ItemAffixParser.h"
@@ -374,6 +375,10 @@ namespace SkyrimPoE::Runtime
             if (l1.passives.poe2 && Core::PassiveTree::IsAllocatedJewelSocket(
                 *g_treeData, state.tree, Core::PassiveTree::kPhylacteryNodeId)) {
                 l1.phylacteryEnergyShield = &Core::GetPlayerEnergyShield();
+            }
+            if (g_gen1ItemPack && l1.passives.poe2) {
+                Core::MergeGen1SocketedJewelStats(*g_gen1ItemPack, *g_treeData,
+                    state.tree, state.gen1SocketedJewels, l1.passives);
             }
             if (g_itemData && g_itemData->IsLoaded() && !state.socketedJewels.empty()) {
                 l1.socketedJewelStats.reserve(state.socketedJewels.size());
@@ -817,15 +822,14 @@ namespace SkyrimPoE::Runtime
                 preserved.belt);
             state.gen1CharmSlots = gear.charms;
             preserved.treeGeneration = gear.treeGeneration;
-            for (const auto& jewel : gear.jewels) {
-                if (g_gen1ItemPack && Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, jewel.item)) {
-                    state.gen1SocketedJewels.push_back(jewel);
-                } else {
-                    preserved.jewels.push_back(jewel);
-                    SKSE::log::warn("SaveLoad: retained GEAR v3 jewel at node {} with incompatible pack record '{}'.",
-                        jewel.nodeId, jewel.item.baseId);
+            // Keep unresolved items in their sockets too. They occupy the slot and count
+            // against the save limit until a compatible pack can return them with their rolls.
+            for (const auto& [node, jewel] : gear.jewels) {
+                if (!g_gen1ItemPack || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, jewel)) {
+                    SKSE::log::warn("SaveLoad: retained incompatible socketed jewel at node {}, base {}.", node, jewel.baseId);
                 }
             }
+            state.gen1SocketedJewels = gear.jewels;
         }
 
         // PostLoadInit on the main thread owns engine form lookup. The co-save lock keeps a save from
@@ -2086,9 +2090,11 @@ namespace SkyrimPoE::Runtime
 
             // 5단계(결정 164) + 검수 C4: 트리 정규화로 해제된 소켓 주얼을 RunSerializedTransaction 안에서 원자 반환
             if (g_treeData && g_treeData->IsLoaded()) {
-                SaveLoad::RunSerializedTransaction([&]() {
+                if (!SaveLoad::RunSerializedTransaction([&]() {
                     PersistentState working = SaveLoad::GetStateCopy();
-                    bool changed = false;
+                    bool changed = Core::ReturnGen1SocketedJewels(working.gen1SocketedJewels,
+                        [&](auto id) { return !Core::PassiveTree::IsAllocatedJewelSocket(*g_treeData, working.tree, id); },
+                        [&](const auto& socket) { return CraftingRuntime::GiveGen1Jewel(player, socket.item).delivery; }) != 0;
                     for (auto it = working.socketedJewels.begin(); it != working.socketedJewels.end(); ) {
                         const bool validSocket = Core::PassiveTree::IsAllocatedJewelSocket(
                             *g_treeData, working.tree, it->first);
@@ -2129,9 +2135,12 @@ namespace SkyrimPoE::Runtime
                     if (changed) {
                         SaveLoad::UpdateState([&](PersistentState& st) {
                             st.socketedJewels = working.socketedJewels;
+                            st.gen1SocketedJewels = std::move(working.gen1SocketedJewels);
                         });
                     }
-                });
+                }, true)) {
+                    SKSE::log::warn("SaveLoad: deferred orphan jewel returns while GEAR v3 is pending.");
+                }
             }
 
             // 검수 M3 & C4 & 6단계 C-3: 로드 직후 착용 장비 스캔, 고아 빛기둥 스윕, 활성 지도/결투장 보스 재바인딩
@@ -2277,13 +2286,30 @@ namespace SkyrimPoE::Runtime
         mutator(g_state);
     }
 
-    void SaveLoad::RunSerializedTransaction(const std::function<void()>& txFn)
+    bool SaveLoad::HasPendingGen1Equipment()
     {
-        if (!txFn) {
-            return;
+        std::scoped_lock lock(g_cosaveMutex);
+        return g_pendingGen1Equipment.has_value();
+    }
+
+    bool SaveLoad::RunSerializedTransaction(const std::function<void()>& txFn, bool requireAppliedGear)
+    {
+        if (!txFn) return false;
+        std::unique_lock cosave(g_cosaveMutex, std::defer_lock);
+        if (requireAppliedGear) {
+            cosave.lock();
+            if (g_pendingGen1Equipment) return false;
         }
         std::scoped_lock txLock(g_txMutex);
+        if (cosave.owns_lock()) cosave.unlock();
         txFn();
+        return true;
+    }
+
+    void SaveLoad::SetGen1SocketedJewels(std::vector<Core::Gen1GearRecord::SocketedJewel>& sockets)
+    {
+        std::scoped_lock lock(g_stateMutex);
+        g_state.gen1SocketedJewels.swap(sockets);
     }
 
     void SaveLoad::AddRevertCallback(std::function<void()> cb)

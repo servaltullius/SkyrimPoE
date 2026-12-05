@@ -402,6 +402,8 @@ namespace SkyrimPoE::Core
                     "bossOrRareUniqueMultiplier"),
                 .dragonUniqueMultiplier = ReadNumber(row.at("dragonUniqueMultiplier"), "dragonUniqueMultiplier"),
                 .uniqueChanceCap = ReadChance(row, "uniqueChanceCap"),
+                .jewelChance = ReadChance(row, "jewelChance"),
+                .jewelChanceCap = ReadChance(row, "jewelChanceCap"),
                 .uncutChance = ReadChance(uncut, "chance"),
                 .uncutChanceCap = ReadChance(uncut, "chanceCap"),
                 .uncutMonsterLevelAtMax = ReadUInt(uncut.at("monsterLevelAtMax"), "monsterLevelAtMax", 1),
@@ -659,7 +661,7 @@ namespace SkyrimPoE::Core
         std::unordered_set<std::string_view> groups;
         for (const auto& rolled : item.affixes) {
             const auto* affix = pack.FindAffix(rolled.affixId);
-            if (affix && (affix->type != rolled.type || !groups.insert(affix->group).second)) {
+            if (affix && (affix->domain != item.itemClass || affix->type != rolled.type || !groups.insert(affix->group).second)) {
                 return false;
             }
         }

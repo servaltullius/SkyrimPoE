@@ -143,6 +143,65 @@ namespace SkyrimPoE::Core
         bool operator==(const Gen1GearRecord&) const = default;
     };
 
+    enum class JewelDelivery { Unchanged, Tracked, Untracked };
+    constexpr JewelDelivery FailedJewelDelivery(std::int32_t before, std::int32_t after) noexcept
+    {
+        return after > before ? JewelDelivery::Untracked : JewelDelivery::Unchanged;
+    }
+
+    enum class JewelRemoval { Removed, InBag, Uncertain };
+
+    constexpr JewelRemoval CheckJewelRemoval(std::int32_t before, std::int32_t after,
+        std::optional<std::int32_t> remainingKeyCount) noexcept
+    {
+        if (!remainingKeyCount && static_cast<std::int64_t>(before) - after == 1) return JewelRemoval::Removed;
+        return remainingKeyCount == 1 ? JewelRemoval::InBag : JewelRemoval::Uncertain;
+    }
+
+    enum class JewelIdentification { Identified, NoWisdom, NoJewel, Failed, RefundIncomplete };
+
+    // Both debits report actual inventory deltas. A plain output already replaces the input jewel.
+    template<class Wisdom, class Plain, class Deliver>
+    JewelIdentification IdentifyJewelWithCosts(int wisdom, int plain, Wisdom changeWisdom, Plain changePlain, Deliver deliver)
+    {
+        if (plain <= 0) return JewelIdentification::NoJewel;
+        if (wisdom <= 0) return JewelIdentification::NoWisdom;
+        if (changeWisdom(-1) != -1) return JewelIdentification::RefundIncomplete;
+
+        const auto jewelDelta = changePlain(-1);
+        bool jewelRestored = jewelDelta == 0;
+        if (jewelDelta == -1) {
+            const auto output = deliver();
+            if (output == JewelDelivery::Tracked) return JewelIdentification::Identified;
+            jewelRestored = output == JewelDelivery::Untracked || changePlain(1) == 1;
+        }
+        // Only the verified one-scroll debit is refundable when the jewel delta is unexpected.
+        const bool scrollRestored = changeWisdom(1) == 1;
+        return jewelRestored && scrollRestored ? JewelIdentification::Failed : JewelIdentification::RefundIncomplete;
+    }
+
+    template<class GivePlain>
+    bool ReturnIncompatibleJewelForUninstall(bool formAvailable, GivePlain giveAndMeasure,
+        std::size_t& plainJewels, std::size_t& lostJewels)
+    {
+        if (!formAvailable) {
+            ++lostJewels;
+            return true;
+        }
+        if (giveAndMeasure() <= 0) return false;
+        ++plainJewels;
+        return true;
+    }
+
+    template <class ShouldReturn, class GiveItem>
+    std::size_t ReturnGen1SocketedJewels(std::vector<Gen1GearRecord::SocketedJewel>& sockets,
+        ShouldReturn shouldReturn, GiveItem giveItem)
+    {
+        return std::erase_if(sockets, [&](const auto& socket) {
+            return shouldReturn(socket.nodeId) && giveItem(socket) != JewelDelivery::Unchanged;
+        });
+    }
+
     [[nodiscard]] bool IsGen1ItemContentId(std::string_view id) noexcept;
     // Light plugins use their light index; full plugins use their regular load-order index.
     [[nodiscard]] std::optional<Gen1ItemsRecord::BaseForm> CaptureGen1BaseForm(std::uint32_t runtimeFormId,

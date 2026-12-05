@@ -72,6 +72,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool UpsertGen1(const Core::InventoryItemKey& key, RE::FormID baseFormId,
             const Core::Gen1ItemRecord& record, bool isWorld = false, bool requireNewEntry = false);
         [[nodiscard]] static RE::FormID ResolveGen1BaseForm(const Core::Gen1ItemsRecord::BaseForm& form);
+        static std::optional<TrackedItemEntry> PrepareNewGen1(RE::FormID baseFormId, const Core::Gen1ItemRecord& record);
+        static bool InsertPreparedGen1(Core::InventoryItemKey key, TrackedItemEntry&& entry);
         static void RemoveByKey(const Core::InventoryItemKey& key);
 
         // 코세이브 직렬화/복원/초기화 (순수 메모리 작업)

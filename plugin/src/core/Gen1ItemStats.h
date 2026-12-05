@@ -9,6 +9,9 @@
 
 namespace SkyrimPoE::Core
 {
+    class PassiveTreeData;
+    struct PassiveTreeState;
+
     struct Gen1EquipmentCategory
     {
         Gen1ItemFamily family;
@@ -60,6 +63,10 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::optional<Gen1ItemStats> ComputeGen1ItemStats(
         const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel,
         const Gen1ItemRecord* tracked = nullptr);
+
+    void MergeGen1SocketedJewelStats(const Gen1ItemPack& pack, const PassiveTreeData& tree,
+        const PassiveTreeState& state, std::span<const Gen1GearRecord::SocketedJewel> jewels,
+        PassiveStatTotals& passives);
 
     // 결정 384: 세대 1 근접 무기의 패시브 무기 종류("…으로 피해 증가" 등)는 스카이림 폼이 아니라 PoE 베이스를 따른다.
     // 근접 베이스의 태그(mace·sword·axe·dagger)를 StatEngine의 주무기 태그("OneHandMace", "TwoHandMace", "Dagger" 등)로 바꾼다.

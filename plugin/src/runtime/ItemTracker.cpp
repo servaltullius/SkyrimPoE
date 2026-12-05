@@ -772,13 +772,22 @@ namespace SkyrimPoE::Runtime
                 }
             }
         }
-        const auto countOfBase = [owner, baseObj]() -> std::int32_t {
+        auto* strictPlayer = requireNewIdentity && owner == RE::PlayerCharacter::GetSingleton()
+            ? RE::PlayerCharacter::GetSingleton() : nullptr;
+        const auto countOfBase = [owner, baseObj, strictPlayer]() -> std::int32_t {
+            if (strictPlayer) return strictPlayer->GetItemCount(baseObj);
             // a_noInit=true: 위에서 GetInventoryChanges(true)로 이미 만든 인벤토리를 다시 초기화하지 않는다(사전 스냅숏이 어긋나지 않게).
             const auto counts = owner->GetInventoryCounts([baseObj](RE::TESBoundObject& a_obj) { return &a_obj == baseObj; }, true);
             const auto it = counts.find(baseObj);
             return it != counts.end() ? it->second : 0;
         };
         const std::int32_t preCount = countOfBase();
+        // For a merge into a mixed stack, designate the new plain unit without allocating during rollback.
+        decltype(pendingExtra) plainRollback(nullptr, &UniqueIdUtil::DestroyGameExtraDataList);
+        if (strictPlayer && policy == UntrackedAddPolicy::RemoveAgain && !preExistingExtras.empty()) {
+            plainRollback.reset(UniqueIdUtil::CreateGameExtraDataList());
+            if (!plainRollback) return {};
+        }
 
         const std::uint16_t seedUid = UniqueIdUtil::AllocateInventoryUniqueId(owner);
         if (seedUid == 0) {
@@ -811,6 +820,7 @@ namespace SkyrimPoE::Runtime
 
         struct AddedExtras
         {
+            RE::InventoryEntryData* entry = nullptr;
             RE::ExtraDataList* list = nullptr;
             std::size_t count = 0;
             std::int64_t totalUnits = 0;
@@ -822,6 +832,7 @@ namespace SkyrimPoE::Runtime
                     if (!entry || entry->object != baseObj || !entry->extraLists) {
                         continue;
                     }
+                    added.entry = entry;
                     for (auto* ex : *entry->extraLists) {
                         if (!ex) {
                             continue;
@@ -921,6 +932,13 @@ namespace SkyrimPoE::Runtime
                             }
                         }
                         owner->RemoveItem(baseObj, 1, RE::ITEM_REMOVE_REASON::kRemove, added.list, nullptr);
+                    } else if (strictPlayer) {
+                        RE::ExtraDataList* plain = nullptr;
+                        if (added.entry && plainRollback) {
+                            plain = plainRollback.release();
+                            added.entry->AddExtraList(plain);
+                        }
+                        owner->RemoveItem(baseObj, 1, RE::ITEM_REMOVE_REASON::kRemove, plain, nullptr);
                     } else {
                         // 새 묶음이 없다 = 엔진이 일반 스택에 합쳤다. 일반품 1개를 빼는 것이 방금 넣은 것을 빼는 것과 같다.
                         (void)UniqueIdUtil::RemovePlainItem(owner, baseObj, 1);
@@ -1030,6 +1048,29 @@ namespace SkyrimPoE::Runtime
         const auto trackedCount = std::ranges::count_if(g_entries,
             [](const auto& entry) { return entry.gen1Record.has_value(); });
         return g_preservedGen1Keys.size() + static_cast<std::size_t>(trackedCount) < Core::SaveRecord::kMaxItemRecords;
+    }
+
+    std::optional<TrackedItemEntry> ItemTracker::PrepareNewGen1(RE::FormID baseFormId, const Core::Gen1ItemRecord& record)
+    {
+        auto base = CaptureBaseForm(baseFormId);
+        if (!base || !Core::ValidateGen1ItemRecord(record)) return std::nullopt;
+        TrackedItemEntry entry{ {}, false, {}, record, std::move(*base) };
+        entry.record.baseFormId = baseFormId;
+        std::scoped_lock lock(g_mutex);
+        g_entries.reserve(g_entries.size() + 1);
+        return entry;
+    }
+
+    bool ItemTracker::InsertPreparedGen1(Core::InventoryItemKey key, TrackedItemEntry&& entry)
+    {
+        std::scoped_lock lock(g_mutex);
+        if (!key.IsValid() || g_entries.size() == g_entries.capacity() || IsPreservedGen1KeyLocked(key) ||
+            std::ranges::find(g_entries, key, &TrackedItemEntry::key) != g_entries.end()) return false;
+        const auto used = std::ranges::count_if(g_entries, [](const auto& row) { return row.gen1Record.has_value(); });
+        if (g_preservedGen1Keys.size() + used >= Core::SaveRecord::kMaxItemRecords) return false;
+        entry.key = key;
+        g_entries.push_back(std::move(entry));
+        return true;
     }
 
     bool ItemTracker::UpsertGen1(const Core::InventoryItemKey& key, RE::FormID baseFormId,

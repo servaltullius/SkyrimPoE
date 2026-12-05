@@ -297,6 +297,9 @@ namespace
             for (const auto& form : Core::ItemForms::kCharmForms) {
                 check(RE::TESObjectMISC::FORMTYPE, form.contentId, form.localFormId);
             }
+            for (const auto& form : Core::ItemForms::kJewelForms) {
+                check(RE::TESObjectMISC::FORMTYPE, form.contentId, form.localFormId);
+            }
             for (const auto& form : Core::ItemForms::kBeltForms) {
                 check(RE::TESObjectMISC::FORMTYPE, form.contentId, form.localFormId);
             }

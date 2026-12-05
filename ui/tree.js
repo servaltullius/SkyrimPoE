@@ -436,6 +436,61 @@
   const jewelBagList = document.getElementById("tree-jewel-bag-list");
   const btnJewelClose = document.getElementById("btn-jewel-modal-close");
   let openJewelNodeId = 0;
+  let jewelRequest = null;
+  let jewelView = "";
+  const JEWEL_REQUEST_TIMEOUT_MS = 8000;
+  const jewelText = {
+    timeout: "응답 시간이 지났습니다. 다시 시도하세요.",
+    failed: "주얼 요청을 처리하지 못했습니다.",
+    loading: "가방 주얼을 불러오는 중입니다.",
+    empty: "가방에 장착할 수 있는 주얼이 없습니다.",
+    vacant: "현재 장착된 주얼이 없습니다.",
+    socketed: "장착된 주얼",
+    remove: "가방으로 회수",
+    disabled: "이 팩에서는 장착된 주얼의 회수만 할 수 있습니다.",
+    magic: "마법", rare: "희귀", normal: "일반", unique: "고유",
+  };
+
+  function clearJewelRequest() {
+    clearTimeout(jewelRequest?.timer);
+    jewelRequest = null;
+  }
+
+  function closeJewelModal() {
+    clearJewelRequest();
+    openJewelNodeId = 0;
+    jewelModal?.classList.add("hidden");
+  }
+
+  function jewelRows(nodeId) {
+    const gear = treeState.generation >= 1 ? panelData?.gen1Gear : panelData?.gear;
+    return gear?.bagItems?.filter((b) => b.isJewel &&
+      (!rules.isPhylactery(nodeId) || (b.item?.rarity || b.rarity) !== "unique"));
+  }
+
+  function jewelSnapshot(nodeId) {
+    return JSON.stringify([treeState.socketedJewels?.[nodeId], jewelRows(nodeId),
+      panelData?.contentFeatures?.jewelSocketing === false]);
+  }
+
+  function targetSnapshot(op, nodeId, item) {
+    return JSON.stringify(op === "treeUnsocketJewel" ? treeState.socketedJewels?.[nodeId] :
+      jewelRows(nodeId)?.find((b) => b.baseFormId === item.baseFormId && b.uniqueId === item.uniqueId));
+  }
+
+  function sendJewelCommand(op, nodeId, item) {
+    if (jewelRequest && !jewelRequest.error) return;
+    const reqId = window.poeNextReqId();
+    if (treeState.generation >= 1) {
+      clearJewelRequest();
+      jewelRequest = { op, reqId, nodeId, item, target: targetSnapshot(op, nodeId, item),
+        timer: setTimeout(() => window.poeTreeModule.onJewelReply(false, jewelText.timeout, { op, reqId }), JEWEL_REQUEST_TIMEOUT_MS) };
+      openJewelModal(nodeById.get(nodeId));
+    } else {
+      closeJewelModal();
+    }
+    window.poeSendCommand({ op, reqId, nodeId, ...item });
+  }
 
   const treeStatsGrid = document.getElementById("tree-stats-grid");
   const treeKeystonesBox = document.getElementById("tree-keystones-box");
@@ -1292,7 +1347,7 @@
             for (const af of sockJ.card.affixLines) {
               const ln = document.createElement("div");
               ln.className = "tt-stat";
-              ln.textContent = `  ${af.textKo || ""}`;
+              ln.textContent = `  ${af.textKo || af.text || ""}`;
               tooltipEl.appendChild(ln);
             }
           }
@@ -1882,14 +1937,12 @@
   };
   btnMasteryClose.onclick = () => masteryModal.classList.add("hidden");
   if (btnJewelClose && jewelModal) {
-    btnJewelClose.onclick = () => {
-      openJewelNodeId = 0;
-      jewelModal.classList.add("hidden");
-    };
+    btnJewelClose.onclick = closeJewelModal;
   }
 
   function openJewelModal(node) {
     if (!jewelModal || !jewelTitle || !jewelCurrent || !jewelBagList) return;
+    if (openJewelNodeId !== node.id) clearJewelRequest();
     openJewelNodeId = node.id;
     jewelTitle.textContent = `패시브 주얼 소켓 (#${node.id})`;
     jewelCurrent.textContent = "";
@@ -1901,19 +1954,14 @@
       head.className = "slot-top";
       const nm = document.createElement("span");
       nm.className = `gear-item-name rarity-${curJ.rarity || "normal"}`;
-      nm.textContent = curJ.title || "장착된 주얼";
+      nm.textContent = curJ.title || jewelText.socketed;
       const btnUnsock = document.createElement("button");
       btnUnsock.type = "button";
       btnUnsock.className = "btn btn-danger";
-      btnUnsock.textContent = "가방으로 회수";
+      btnUnsock.textContent = jewelText.remove;
+      btnUnsock.disabled = curJ.incompatible || Boolean(jewelRequest && !jewelRequest.error);
       btnUnsock.onclick = () => {
-        window.poeSendCommand({
-          op: "treeUnsocketJewel",
-          reqId: window.poeNextReqId(),
-          nodeId: node.id,
-        });
-        openJewelNodeId = 0;
-        jewelModal.classList.add("hidden");
+        sendJewelCommand("treeUnsocketJewel", node.id, {});
       };
       head.appendChild(nm);
       head.appendChild(btnUnsock);
@@ -1922,57 +1970,69 @@
         for (const af of curJ.card.affixLines) {
           const ln = document.createElement("div");
           ln.className = "gear-affix-line";
-          ln.textContent = `${af.tierBadge || ""} ${af.textKo || ""}`;
+          ln.textContent = `${af.tierBadge || ""} ${af.textKo || af.text || ""}`;
           jewelCurrent.appendChild(ln);
         }
       }
     } else {
-      jewelCurrent.textContent = "현재 장착된 주얼이 없습니다.";
+      jewelCurrent.textContent = jewelText.vacant;
     }
 
     jewelBagList.textContent = "";
-    // 결정 249: 세대 1은 P5까지 주얼을 새로 꽂지 않는다(위의 회수 버튼은 그대로).
+    // 장착 기능이 닫힌 팩에서도 기존 주얼은 회수할 수 있다.
     if (panelData && panelData.contentFeatures && panelData.contentFeatures.jewelSocketing === false) {
       const off = document.createElement("div");
       off.className = "section-sub";
-      off.textContent = "세대 1(PoE2)에서는 아직 주얼을 장착할 수 없습니다. 장착된 주얼의 회수만 할 수 있습니다.";
+      off.textContent = jewelText.disabled;
       jewelBagList.appendChild(off);
     }
     const socketingOff = Boolean(panelData && panelData.contentFeatures && panelData.contentFeatures.jewelSocketing === false);
-    const bagItems = (panelData && panelData.gear && panelData.gear.bagItems) || [];
-    const jewels = bagItems.filter((b) => b.isJewel && (!rules.isPhylactery(node.id) || b.rarity !== "unique"));
+    jewelView = jewelSnapshot(node.id);
+    const jewels = jewelRows(node.id);
     if (socketingOff) {
       // 장착 목록은 보이지 않고, 창은 회수 버튼을 위해 그대로 연다.
+    } else if (!jewels) {
+      jewelBagList.textContent = jewelText.loading;
     } else if (jewels.length === 0) {
       const empty = document.createElement("div");
       empty.className = "section-sub";
-      empty.textContent = "가방에 장착할 수 있는 주얼이 없습니다.";
+      empty.textContent = jewelText.empty;
       jewelBagList.appendChild(empty);
     } else {
       for (const jw of jewels) {
         const btn = document.createElement("button");
         btn.type = "button";
+        const rarity = jw.item?.rarity || jw.rarity || "normal";
         btn.className = "mastery-opt-btn";
+        const label = document.createElement("span");
+        label.className = `gear-item-name rarity-${rarity}`;
         const affSummary = (jw.card && Array.isArray(jw.card.affixLines) && jw.card.affixLines.length > 0)
-          ? jw.card.affixLines.map((a) => a.textKo).join(" / ")
+          ? jw.card.affixLines.map((a) => a.textKo || a.text).join(" / ")
           : "어픽스 없음(장비·제작 탭에서 오브 제작 가능)";
         const rarityTag = (jw.card && jw.card.rarityBadge) ? jw.card.rarityBadge : "[일반]";
-        btn.textContent = `${rarityTag} ${jw.card ? jw.card.title : jw.displayName} — ${affSummary}`;
+        const lines = jw.item?.affixes?.map((line) => line.textKo || line.text).filter(Boolean);
+        label.textContent = jw.item ? [jewelText[rarity], jw.item.name, ...(lines || [])].join(" · ")
+          : `${rarityTag} ${jw.card ? jw.card.title : jw.displayName} — ${affSummary}`;
+        btn.appendChild(label);
+        btn.disabled = curJ?.incompatible || Boolean(jewelRequest && !jewelRequest.error);
+        btn.dataset.baseFormId = String(jw.baseFormId);
+        btn.dataset.uid = String(jw.uniqueId || 0);
         btn.onclick = () => {
-          window.poeSendCommand({
-            op: "treeSocketJewel",
-            reqId: window.poeNextReqId(),
-            nodeId: node.id,
-            baseFormId: jw.baseFormId,
-            uniqueId: jw.uniqueId || 0,
-          });
-          openJewelNodeId = 0;
-          jewelModal.classList.add("hidden");
+          sendJewelCommand("treeSocketJewel", node.id, { baseFormId: jw.baseFormId, uniqueId: jw.uniqueId || 0 });
         };
         jewelBagList.appendChild(btn);
       }
     }
 
+    if (jewelRequest?.error && jewelRequest.nodeId === node.id) {
+      const line = document.createElement("div");
+      line.className = "tree-jewel-error";
+      line.textContent = jewelRequest.error;
+      const button = jewelBagList.querySelector(`[data-base-form-id="${jewelRequest.item.baseFormId}"][data-uid="${jewelRequest.item.uniqueId}"]`);
+      if (button) button.after(line);
+      else if (jewelRequest.op === "treeSocketJewel") jewelBagList.appendChild(line);
+      else jewelCurrent.appendChild(line);
+    }
     jewelModal.classList.remove("hidden");
     tooltipEl.classList.add("hidden");
   }
@@ -2150,10 +2210,7 @@
         classModal.classList.add("hidden");
         masteryModal.classList.add("hidden");
         closeAttributeModal();
-        if (jewelModal) {
-          openJewelNodeId = 0;
-          jewelModal.classList.add("hidden");
-        }
+        closeJewelModal();
         if (document.activeElement === searchInput) {
           searchInput.blur();
         }
@@ -2180,6 +2237,24 @@
       classModalDismissed = false;
     },
 
+    onJewelReply(ok, message, detail) {
+      if (!jewelRequest || jewelRequest.error || detail?.reqId !== jewelRequest.reqId || detail.op !== jewelRequest.op ||
+          openJewelNodeId !== jewelRequest.nodeId) return false;
+      if (ok) {
+        closeJewelModal();
+        return false;
+      }
+      if (jewelRequest.target !== targetSnapshot(jewelRequest.op, openJewelNodeId, jewelRequest.item)) {
+        clearJewelRequest();
+        openJewelModal(nodeById.get(openJewelNodeId));
+        return false;
+      }
+      clearTimeout(jewelRequest.timer);
+      jewelRequest.error = message || jewelText.failed;
+      openJewelModal(nodeById.get(openJewelNodeId));
+      return true;
+    },
+
     updateState(data) {
       panelData = data;
       if (data && data.tree) {
@@ -2187,6 +2262,15 @@
         const prevClassId = treeState.classId;
         const prevAscendancyId = treeState.ascendancyId;
         treeState = data.tree;
+        if (openJewelNodeId) {
+          if (!treeState.allocatedNodes?.includes(openJewelNodeId)) {
+            closeJewelModal();
+          } else if (jewelSnapshot(openJewelNodeId) !== jewelView) {
+            if (jewelRequest?.error && jewelRequest.target !==
+                targetSnapshot(jewelRequest.op, openJewelNodeId, jewelRequest.item)) clearJewelRequest();
+            openJewelModal(nodeById.get(openJewelNodeId));
+          }
+        }
         allocatedSet = new Set(treeState.allocatedNodes || []);
         lockedNodes.clear();
         for (const node of conditionalNodes) {

@@ -60,7 +60,8 @@ namespace SkyrimPoE::Core
             std::uint32_t itemLevel)
         {
             auto bases = pack.FindBases(family, defence);
-            std::erase_if(bases, [itemLevel](const auto* base) { return base->req.level > itemLevel; });
+            std::erase_if(bases, [itemLevel](const auto* base) { return base->req.level > itemLevel ||
+                (base->family == Gen1ItemFamily::Jewel && base->dropLevel > itemLevel); });
             return bases;
         }
 
@@ -221,6 +222,25 @@ namespace SkyrimPoE::Core
         return std::discrete_distribution<std::size_t>(weights->begin(), weights->end())(rng);
     }
 
+    static std::optional<Gen1ItemRecord> RollIdentifiedBase(const Gen1ItemPack& pack, const Gen1ItemBase& base,
+        std::uint32_t itemLevel, Gen1Rarity rarity, std::mt19937_64& rng)
+    {
+        auto item = MakeGen1BaseRecord(base, base.family, itemLevel, rng);
+        item.rarity = rarity;
+        const auto target = RollGen1ModCount(pack.Rules(), item.itemClass, rarity, rng);
+        for (std::size_t i = 0; i < target; ++i) {
+            auto affix = RollGen1Affix(pack, item, rng);
+            if (!affix) {
+                break;
+            }
+            item.affixes.push_back(std::move(*affix));
+        }
+        if (item.affixes.empty()) {
+            return std::nullopt;
+        }
+        return item;
+    }
+
     bool CanIdentifyGen1Item(
         const Gen1ItemPack& pack, Gen1ItemFamily family, std::optional<Gen1Defence> defence,
         std::uint32_t itemLevel, Gen1Rarity rarity)
@@ -246,20 +266,16 @@ namespace SkyrimPoE::Core
             return std::nullopt;
         }
         const auto& base = *bases[std::uniform_int_distribution<std::size_t>(0, bases.size() - 1)(rng)];
-        auto item = MakeGen1BaseRecord(base, family, itemLevel, rng);
-        item.rarity = rarity;
-        const auto target = RollGen1ModCount(pack.Rules(), item.itemClass, rarity, rng);
-        for (std::size_t i = 0; i < target; ++i) {
-            auto affix = RollGen1Affix(pack, item, rng);
-            if (!affix) {
-                break;
-            }
-            item.affixes.push_back(std::move(*affix));
-        }
-        if (item.affixes.empty()) {
-            return std::nullopt;
-        }
-        return item;
+        return RollIdentifiedBase(pack, base, itemLevel, rarity, rng);
+    }
+
+    std::optional<Gen1ItemRecord> IdentifyGen1Jewel(const Gen1ItemPack& pack, std::string_view baseId,
+        std::uint32_t exileLevel, double rareRatio, std::mt19937_64& rng)
+    {
+        const auto* base = pack.FindBase(baseId);
+        if (!base || base->family != Gen1ItemFamily::Jewel) return std::nullopt;
+        const auto rarity = std::bernoulli_distribution(rareRatio)(rng) ? Gen1Rarity::Rare : Gen1Rarity::Magic;
+        return RollIdentifiedBase(pack, *base, std::max(exileLevel, base->dropLevel), rarity, rng);
     }
 
     std::optional<TokenSlotGroup> Gen1TokenGroupForFamily(Gen1ItemFamily family) noexcept
