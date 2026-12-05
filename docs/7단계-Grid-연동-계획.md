@@ -68,7 +68,7 @@ POErim 제작자는 GitHub `nannernick`("Nick", 2026-11 활동)으로, ARPG POV�
 
 ## 4. 정한 것 (2026-12-06, 결정 419, 넷 다 추천안)
 
-1. 시험 설치: AutoTest 프로필을 복사한 Grid 시험 프로필에만 Grid를 켬. 1.6.7 본 파일은 저장된 넥서스 키로 API v1을 통해 받음(`G:\TAKEALOOK\downloads`, 파일 ID 851007, MD5 일치).
+1. 시험 설치: AutoTest 프로필을 복사한 Grid 시험 프로필에만 Grid를 켬. 1.6.7 본 파일은 저장된 넥서스 키로 API v1을 통해 받음(`G:\TAKEALOOK\downloads`, 파일 ID 851007, MD5 일치). **2026-12-06 결정 422로 바뀜: 지금 쓰는 프로필(`TKL - MUNG ADDON - SPS Test`, AutoTest도 씀)에도 Grid 1.6.7과 패치 빌드를 켬.**
 2. 끌어다 놓기: 게임에서 한 건이 증명되면 넣음(GR5).
 3. 반지 2: Grid가 있으면 Grid의 둘째 반지를 우리 반지 2로 쓰고 패널의 가상 칸을 숨김(GR6).
 4. 가방 젬 배지에 보조 젬을 놓으면 그 가방 젬에 바로 꽂음(GR5).
