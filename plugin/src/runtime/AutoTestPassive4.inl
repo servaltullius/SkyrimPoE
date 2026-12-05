@@ -48,6 +48,15 @@ constexpr Passive4Case kPassive4Cases[]{
     {"P3b4SilverAbilitySlow", "20% reduced Slowing Potency of Debuffs on You", Passive4Trial::SilverSlow},
 };
 
+struct Passive4RuneShot
+{
+    RE::ProjectileHandle handle;
+    RE::NiPointer<RE::Projectile> projectile;
+    RE::NiPoint3 lastPosition{};
+    float lastLivingTime = 0.0f;
+    bool landed = false, finished = false, targetPlaced = false;
+};
+
 struct Passive4Scene
 {
     std::optional<PersistentState> original;
@@ -73,9 +82,11 @@ struct Passive4Scene
     bool restoreHealth = false;  // 시험이 생명을 깎았으면 정리할 때 채운다
     std::uint64_t carriedAtStart = 0;     // 권능을 시전 때 바로 실은 누적 횟수(장면 시작 때)
     std::optional<std::int32_t> maxRunes;  // 룬 장면이 올린 iMaxPlayerRunes의 원래 값
-    RE::NiPoint3 runeAt{};                 // 권능을 실은 첫 룬이 놓인 자리
     RE::NiPoint3 targetAt{};               // 권능 장면: 첫 단계의 표적 자리(룬 폭발에 밀려난 표적을 단계마다 되돌린다)
     RE::ProjectileHandle rune{};           // 권능을 실은 첫 룬
+    std::vector<Passive4RuneShot> runeShots;  // 현재 단계에서 만든 원래 룬과 메아리 룬
+    std::vector<RE::ProjectileHandle> previousRunes;  // 메아리를 기다리기 전부터 있던 플레이어 룬
+    RE::NiPoint3 echoAimAt{};
     std::array<std::vector<double>, 2> echoHits;  // 메아리 장면: 단계마다 표적이 받은 직격(원래 룬, 메아리 룬)
     Clock::time_point since{};
     double expected = 0.0, measured = 0.0;
@@ -114,12 +125,26 @@ RE::Setting* Passive4MaxRunesSetting()
     return setting && setting->GetType() == RE::Setting::Type::kInteger ? setting : nullptr;
 }
 
+void KillPassive4Rune(RE::Projectile* rune)
+{
+    if (rune && !rune->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed)) rune->Kill();
+}
+
+void ClearPassive4RuneShots()
+{
+    for (const auto& shot : g_passive4.runeShots)
+        if (!shot.finished) KillPassive4Rune(shot.projectile.get());
+    g_passive4.runeShots.clear();
+    g_passive4.previousRunes.clear();
+}
+
 void ClearPassive4Scene()
 {
     auto& scene = g_passive4;
+    ClearPassive4RuneShots();
+    if (const auto rune = std::exchange(scene.rune, {}).get()) KillPassive4Rune(rune.get());
     if (const auto runes = std::exchange(scene.maxRunes, std::nullopt))
         if (auto* setting = Passive4MaxRunesSetting()) setting->data.i = *runes;
-    if (const auto rune = std::exchange(scene.rune, {}).get()) rune->Kill();  // 실패한 장면이 남긴 룬이 다음 장면 표적에 터지지 않게
     for (const auto& handle : { scene.target, scene.other }) {
         if (const auto actor = handle.get()) {
             AilmentRuntime::OnActorReset(actor->GetFormID());
@@ -212,7 +237,6 @@ void CompletePassive4Case(bool passed, std::string detail)
     scene.nativePhase = 0;
     scene.nativePhaseAt = 0.0;
     scene.nativeDamage = {};
-    scene.runeAt = {};
     scene.targetAt = {};
     scene.rune = {};
     scene.echoHits = {};
@@ -245,18 +269,22 @@ std::string EquipPassive4LeechWeapon(RE::PlayerCharacter* player)
     return EquipItemsTracked(player, equip, { weapon->GetFormID(), key, record }, nullptr) ? "" : "장착하지 못함.";
 }
 
-// 맞지 않은 주문의 상태: 남은 발, 표적의 생명, 모드가 본 적중. 룬이 깔렸는지·터졌는지·기록만 빠졌는지 가른다.
-std::string DescribePassive4Miss(RE::PlayerCharacter* player, RE::Actor* target, const RE::SpellItem* spell)
+std::vector<RE::ProjectileHandle> Passive4ProjectileHandles()
 {
-    std::string shots;
-    auto* mgr = RE::Projectile::Manager::GetSingleton();
     std::vector<RE::ProjectileHandle> handles;
-    if (mgr) {
+    if (auto* mgr = RE::Projectile::Manager::GetSingleton()) {
         RE::BSSpinLockGuard guard(mgr->projectileLock);
         for (const auto* list : { &mgr->unlimited, &mgr->limited, &mgr->pending })
             for (const auto& h : *list) handles.push_back(h);
     }
-    for (const auto& h : handles) {
+    return handles;
+}
+
+// 맞지 않은 주문의 상태: 남은 발, 표적의 생명, 모드가 본 적중. 룬이 깔렸는지·터졌는지·기록만 빠졌는지 가른다.
+std::string DescribePassive4Miss(RE::PlayerCharacter* player, RE::Actor* target, const RE::SpellItem* spell)
+{
+    std::string shots;
+    for (const auto& h : Passive4ProjectileHandles()) {
         const auto proj = h.get();
         if (!proj) continue;
         const auto& rt = proj->GetProjectileRuntimeData();
@@ -274,37 +302,127 @@ std::string DescribePassive4Miss(RE::PlayerCharacter* player, RE::Actor* target,
         target->IsHostileToActor(player), probe.hits, probe.directHits.size(), probe.samples.empty() ? -1.0f : probe.samples.front().elapsedSeconds);
 }
 
-// 엔진 주문 투사체를 플레이어 가슴 높이에서 그 지점으로 쏜다. 즉시 시전자(kInstant)에 표적을 준 즉시 시전은 지면 대상
-// 주문인 룬을 깔지 않았다(2026-12-05 passive4: 2초 뒤 투사체 없음, 표적 생명 그대로). 오른손 시전자에 표적 없이 하는
-// 반복의 즉시 시전은 룬을 깐다(같은 날 P3cPowerRuneEcho).
-RE::ProjectileHandle LaunchPassive4Spell(RE::PlayerCharacter* player, RE::SpellItem* spell, const RE::NiPoint3& origin, const RE::NiPoint3& to)
+std::string DescribePassive4Point(const RE::NiPoint3& point)
 {
-    const float dx = to.x - origin.x, dy = to.y - origin.y;
-    const RE::Projectile::ProjectileRot angles{ -std::atan2(to.z - origin.z, std::hypot(dx, dy)), std::atan2(dx, dy) };
-    RE::ProjectileHandle handle{};
-    RE::Projectile::LaunchSpell(&handle, player, spell, origin, angles);
-    return handle;
+    return std::format("({:.1f}, {:.1f}, {:.1f})", point.x, point.y, point.z);
 }
 
-bool LaunchPassive4SpellAt(RE::PlayerCharacter* player, RE::SpellItem* spell, const RE::NiPoint3& to)
+std::string DescribePassive4RunePose(RE::PlayerCharacter* player, RE::Actor* target)
 {
-    const auto feet = player->GetPosition();
-    const float dx = to.x - feet.x, dy = to.y - feet.y;
-    const float flat = std::hypot(dx, dy);
-    if (flat < 1.0f) return false;
-    return static_cast<bool>(LaunchPassive4Spell(player, spell, { feet.x + dx / flat * 60.0f, feet.y + dy / flat * 60.0f, feet.z + 110.0f }, to));
+    return std::format("플레이어 {}, 회전 pitch/yaw ({:.3f}, {:.3f}) rad, 조준 pitch/yaw ({:.3f}, {:.3f}) rad, 표적 {}",
+        DescribePassive4Point(player->GetPosition()), player->GetAngleX(), player->GetAngleZ(), player->GetAimAngle(),
+        player->GetAimHeading(), DescribePassive4Point(target->GetPosition()));
 }
 
-// 첫 룬을 깔 옆자리: 표적·플레이어에서 근접 발동(150)과 다음 룬의 폭발 반경(320) 밖. 플레이어 가슴에서 막히지 않은 쪽을 고른다.
-std::optional<RE::NiPoint3> Passive4RuneSpot(RE::PlayerCharacter* player)
+// 표적 옆의 바닥을 찾아 같은 XY에서 떨어뜨린다. 권능 룬은 근접 발동(150)과 다음 룬의 폭발(320)이 닿지 않는 곳에 둔다.
+struct Passive4RuneDrop { RE::NiPoint3 origin, floor; };
+constexpr float kPassive4RuneNearDistance = 120.0f;  // 근접 발동 반경 안쪽 여유
+constexpr float kPassive4RuneDropHeight = 30.0f;     // 룬을 떨어뜨리는 바닥 위 높이
+
+std::optional<Passive4RuneDrop> FindPassive4RuneDrop(RE::PlayerCharacter* player, RE::Actor* target, bool parked)
 {
-    const auto feet = player->GetPosition();
-    const RE::NiPoint3 chest{ feet.x, feet.y, feet.z + 110.0f };
-    for (const float side : { -450.0f, 450.0f, -350.0f, 350.0f }) {
-        const auto spot = SpellsPointAtYaw(feet, player->GetAngleZ(), -100.0f, side, 110.0f);
-        if (!CastSpellsRay(player, chest, spot).blocked) return spot;
+    const auto feet = target->GetPosition();
+    const auto playerFeet = player->GetPosition();
+    const auto offset = feet - playerFeet;
+    const float yaw = std::atan2(offset.x, offset.y);
+    // 권능 룬은 한 자리라도 막히면 장면이 실패했으므로(2026-12-06 passive4) 대각선과 더 먼 거리도 본다.
+    constexpr float kDiagonal = 0.70710678f;
+    constexpr std::pair<float, float> directions[]{{0.0f, -1.0f}, {0.0f, 1.0f}, {1.0f, 0.0f}, {-1.0f, 0.0f},
+        {kDiagonal, -kDiagonal}, {kDiagonal, kDiagonal}, {-kDiagonal, -kDiagonal}, {-kDiagonal, kDiagonal}};
+    constexpr float kParkedDistances[]{450.0f, 520.0f, 600.0f};
+    constexpr float kNearDistances[]{90.0f};
+    const std::span<const float> distances = parked ? std::span<const float>(kParkedDistances) : std::span<const float>(kNearDistances);
+    for (const float distance : distances)
+    for (const auto& [forward, side] : directions) {
+        const auto origin = SpellsPointAtYaw(feet, yaw, forward * distance, side * distance, 110.0f);
+        const auto hit = CastSpellsRay(player, origin, {origin.x, origin.y, origin.z - 300.0f});
+        if (!hit.blocked || hit.actor || hit.hitDistance < 30.0f) continue;
+        const RE::NiPoint3 floor{origin.x, origin.y, origin.z - hit.hitDistance};
+        if (parked) {
+            if (floor.GetDistance(playerFeet) < 350.0f ||
+                CastSpellsRay(player, {playerFeet.x, playerFeet.y, playerFeet.z + 110.0f}, origin).blocked) continue;
+        } else {
+            if (floor.GetDistance(feet) > kPassive4RuneNearDistance) continue;
+            const auto blastPath = CastSpellsRay(player, {floor.x, floor.y, floor.z + 24.0f}, SpellsActorCenter(target));
+            if (blastPath.blocked && blastPath.refId != target->GetFormID()) continue;
+        }
+        // 바닥을 찾은 높이(110)에서 쏘면 룬이 그 높이에 떠서 표적까지 약 142가 됐다(2026-12-06 passive4).
+        // 바닥 바로 위에서 떨어뜨려 표적 거리 ≈ 수평 거리가 되게 한다.
+        return Passive4RuneDrop{{floor.x, floor.y, floor.z + kPassive4RuneDropHeight}, floor};
     }
     return std::nullopt;
+}
+
+bool LaunchPassive4Rune(RE::PlayerCharacter* player, RE::Actor* target, RE::SpellItem* spell, double elapsed, bool parked)
+{
+    auto& scene = g_passive4;
+    const auto drop = FindPassive4RuneDrop(player, target, parked);
+    const auto* check = kPassive4Cases[scene.index].check;
+    if (!drop) {
+        LogInfo(std::format("{}: 룬을 깔 바닥을 찾지 못함(단계 {}). {}.", check, scene.nativePhase, DescribePassive4RunePose(player, target)));
+        return false;
+    }
+    if (!parked) AimPlayerAtPoint(player, SpellsActorCenter(target));
+    LogInfo(std::format("{}: 룬 발사(단계 {}). 원점 {}, 목표 {}, {}.", check, scene.nativePhase,
+        DescribePassive4Point(drop->origin), DescribePassive4Point(drop->floor), DescribePassive4RunePose(player, target)));
+    // 즉시 시전자(kInstant)에 표적을 준 즉시 시전으로는 룬이 깔리지 않았다(2026-12-05 passive4).
+    RE::ProjectileHandle handle{};
+    const RE::Projectile::ProjectileRot down{std::atan2(drop->origin.z - drop->floor.z, 0.0f), 0.0f};
+    RE::Projectile::LaunchSpell(&handle, player, spell, drop->origin, down);
+    const auto shot = handle.get();
+    if (!shot) return false;
+    scene.runeShots.push_back({handle, shot, shot->GetPosition()});
+    scene.nativeCastAt = elapsed;
+    return true;
+}
+
+std::vector<RE::ProjectileHandle> Passive4PlayerRunes(RE::PlayerCharacter* player, RE::SpellItem* spell)
+{
+    auto handles = Passive4ProjectileHandles();
+    std::erase_if(handles, [&](const auto& handle) {
+        const auto shot = handle.get();
+        return !shot || shot->GetProjectileRuntimeData().spell != spell || shot->GetProjectileRuntimeData().shooter.get().get() != player;
+    });
+    return handles;
+}
+
+void ObservePassive4RuneShots(RE::PlayerCharacter* player, RE::Actor* target)
+{
+    auto& scene = g_passive4;
+    for (auto& shot : scene.runeShots) {
+        if (shot.finished) continue;
+        using Flags = RE::Projectile::Flags;
+        const auto& rt = shot.projectile->GetProjectileRuntimeData();
+        const auto pos = shot.projectile->GetPosition();
+        const bool landed = rt.flags.any(Flags::kAddedVisualEffectOnGround) ||
+            (rt.livingTime > shot.lastLivingTime && shot.lastLivingTime > 0.0f && shot.lastPosition.GetDistance(pos) < 0.5f);
+        shot.finished = rt.flags.any(Flags::kDestroyed) || !shot.handle.get();
+        if ((!shot.landed && landed) || shot.finished) {
+            LogInfo(std::format("{}: 룬 {}(단계 {}, {:08X}). 실제 위치 {}, 표적까지 {:.1f}, 플레이어까지 {:.1f}, 세기 {:.2f}.",
+                kPassive4Cases[scene.index].check, shot.finished ? "종료" : "착지 관측", scene.nativePhase, shot.projectile->GetFormID(),
+                DescribePassive4Point(pos), pos.GetDistance(target->GetPosition()), pos.GetDistance(player->GetPosition()), rt.power));
+        }
+        shot.landed = shot.landed || landed;
+        shot.lastPosition = pos;
+        shot.lastLivingTime = rt.livingTime;
+    }
+}
+
+void ObservePassive4EchoRunes(RE::PlayerCharacter* player, RE::Actor* target, RE::SpellItem* spell)
+{
+    auto& scene = g_passive4;
+    for (const auto& handle : Passive4PlayerRunes(player, spell)) {
+        if (std::ranges::find(scene.previousRunes, handle) != scene.previousRunes.end() ||
+            std::ranges::find(scene.runeShots, handle, &Passive4RuneShot::handle) != scene.runeShots.end()) continue;
+        if (const auto shot = handle.get()) {
+            const auto pos = shot->GetPosition();
+            scene.runeShots.push_back({handle, shot, pos});
+            LogInfo(std::format("{}: 메아리 룬 첫 관측(단계 {}, {:08X}). 첫 좌표 {}, 시험 조준점 {}, {}.", kPassive4Cases[scene.index].check,
+                scene.nativePhase, shot->GetFormID(), DescribePassive4Point(pos), DescribePassive4Point(scene.echoAimAt),
+                DescribePassive4RunePose(player, target)));
+        }
+    }
+    ObservePassive4RuneShots(player, target);
 }
 
 // 권능 장면의 표적을 첫 단계의 자리로 되돌린다. 룬 폭발(밀어내는 힘 240)에 표적이 750 넘게 밀려나
@@ -334,10 +452,7 @@ std::optional<double> AwaitNativeSpellHit(RE::PlayerCharacter* player, RE::Actor
     scene.nativeCastAt = elapsed;
     auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(spellId);
     auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
-    if (spell && spellId == kPassive4FireRune) {
-        if (!LaunchPassive4SpellAt(player, spell, SpellsActorCenter(target)))
-            LogInfo(std::format("{}: 룬을 쏘지 못함(단계 {}).", kPassive4Cases[scene.index].check, scene.nativePhase));
-    } else if (spell && caster) caster->CastSpellImmediate(spell, false, target, 1.0f, false, 0.0f, player);
+    if (spell && caster) caster->CastSpellImmediate(spell, false, target, 1.0f, false, 0.0f, player);
     return {};
 }
 
@@ -503,8 +618,8 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
             MetaRuntime::SetTestAllowUnready(true);
         }
         scene.carriedAtStart = NativeSpellRuntime::PowerCarriedAtCastCountForTest();
-        if (test.trial == PowerRune) {
-            // 룬은 기본 하나만 깔린다(iMaxPlayerRunes 1). 두 룬을 겹쳐 깔 수 있게 장면 동안만 올린다(룬 수를 늘리는 모드와 같은 상태).
+        if (test.trial == PowerRune || test.trial == PowerRuneEcho) {
+            // 원래 룬과 다음 룬(또는 메아리 룬)이 함께 깔릴 수 있게 장면 동안만 올린다.
             auto* setting = Passive4MaxRunesSetting();
             if (!setting) { CompletePassive4Case(false, "iMaxPlayerRunes 설정이 없습니다."); return; }
             scene.maxRunes = setting->data.i;
@@ -668,17 +783,38 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
                 ReturnPassive4Target(target.get());
                 scene.applied = true;
                 scene.nativePhaseAt = elapsed;
-                AimPlayerAtPoint(player, SpellsActorCenter(target.get()));
-                if (!LaunchPassive4SpellAt(player, spell, SpellsActorCenter(target.get()))) {
+                scene.echoAimAt = SpellsActorCenter(target.get());
+                scene.previousRunes = Passive4PlayerRunes(player, spell);
+                if (!LaunchPassive4Rune(player, target.get(), spell, elapsed, false)) {
                     CompletePassive4Case(false, "룬을 쏘지 못했습니다.");
                     return;
                 }
                 NativeSpellRuntime::OnNativeSpellCast(caster, spell, false);
                 return;
             }
-            if (elapsed - scene.nativePhaseAt < 1.5) return;
-            for (const auto& hit : CombatHooks::GetMagicProbeForTest(target->GetFormID()).directHits)
+            ObservePassive4EchoRunes(player, target.get(), spell);
+            const auto probe = CombatHooks::GetMagicProbeForTest(target->GetFormID());
+            if (elapsed - scene.nativePhaseAt < 1.5) {
+                if (scene.runeShots.size() == 1) AimPlayerAtPoint(player, scene.echoAimAt);
+                if (probe.directHits.size() < 2) {
+                    // 먼저 터진 룬이 표적을 밀거나 엔진의 메아리 룬이 멀리 깔렸으면, 실제로 깔린 룬으로 표적을 옮긴다.
+                    for (auto& shot : scene.runeShots) {
+                        if (!shot.landed || shot.finished) continue;
+                        const float distance = shot.lastPosition.GetDistance(target->GetPosition());
+                        if (!shot.targetPlaced && (distance > kPassive4RuneNearDistance || probe.directHits.size() == 1)) {
+                            LogInfo(std::format("{}: 남은 룬으로 표적 이동(단계 {}, {:08X}). {} → {}.", test.check, scene.nativePhase,
+                                shot.projectile->GetFormID(), DescribePassive4Point(target->GetPosition()), DescribePassive4Point(shot.lastPosition)));
+                            target->SetPosition(shot.lastPosition, true);
+                            shot.targetPlaced = true;
+                        }
+                        break;
+                    }
+                }
+                return;
+            }
+            for (const auto& hit : probe.directHits)
                 scene.echoHits[scene.nativePhase].push_back(hit.healthDamage);
+            ClearPassive4RuneShots();
             scene.applied = false;
             if (++scene.nativePhase < 2) return;
             const auto& h = scene.echoHits;
@@ -713,18 +849,24 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
             scene.applied = true;
             scene.nativePhaseAt = elapsed;
             if (runeReturn) {
-                if (!scene.rune.get()) { CompletePassive4Case(false, "둘째 룬 뒤에 첫 룬이 남아 있지 않습니다."); return; }
-                target->SetPosition(scene.runeAt, true);
+                const auto shot = scene.rune.get();
+                if (!shot || shot->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed)) {
+                    CompletePassive4Case(false, "둘째 룬 뒤에 첫 룬이 남아 있지 않습니다.");
+                    return;
+                }
+                const auto pos = shot->GetPosition();
+                LogInfo(std::format("{}: 첫 룬 발동(단계 {}, {:08X}). 실제 위치 {}, {}.", test.check, scene.nativePhase,
+                    shot->GetFormID(), DescribePassive4Point(pos), DescribePassive4RunePose(player, target.get())));
+                target->SetPosition(pos, true);
             } else if (test.trial == PowerCharge) {
                 NativeSpellRuntime::OnNativeSpellCast(caster, spell, false);
                 (void)AwaitNativeSpellHit(player, target.get(), elapsed, true, spellId);
             } else {
-                if (rune && powerPhase) {
-                    scene.nativeCastAt = elapsed;
-                    const auto spot = Passive4RuneSpot(player);
-                    if (!spot) { CompletePassive4Case(false, "첫 룬을 깔 열린 옆자리가 없습니다."); return; }
-                    scene.rune = LaunchPassive4Spell(player, spell, *spot, { spot->x, spot->y, spot->z - 300.0f });
-                    if (!scene.rune) { CompletePassive4Case(false, "첫 룬을 쏘지 못했습니다."); return; }
+                if (rune) {
+                    if (!LaunchPassive4Rune(player, target.get(), spell, elapsed, powerPhase)) {
+                        CompletePassive4Case(false, "룬을 쏘지 못했습니다.");
+                        return;
+                    }
                 } else {
                     (void)AwaitNativeSpellHit(player, target.get(), elapsed, true, spellId);
                 }
@@ -732,32 +874,46 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
             }
             return;
         }
+        if (rune) ObservePassive4RuneShots(player, target.get());
         if (rune && powerPhase) {
             // 첫 룬이 떨어져 자리 잡을 때까지 기다린다. 표적은 건드리지 않아야 한다.
             if (elapsed - scene.nativePhaseAt < 1.5) return;
-            const auto shot = scene.rune.get();
-            if (!shot || !CombatHooks::GetMagicProbeForTest(target->GetFormID()).directHits.empty()) {
-                CompletePassive4Case(false, std::string(shot ? "첫 룬이 표적을 맞혔습니다. " : "첫 룬이 깔리지 않았습니다. ") +
+            const auto& tracked = scene.runeShots.front();
+            const auto probe = CombatHooks::GetMagicProbeForTest(target->GetFormID());
+            if (tracked.finished || !probe.directHits.empty()) {
+                CompletePassive4Case(false, std::string(!probe.directHits.empty() ? "첫 룬이 표적을 맞혔습니다. " : "첫 룬이 깔리지 않았습니다. ") +
                     DescribePassive4Miss(player, target.get(), spell));
                 return;
             }
-            scene.runeAt = shot->GetPosition();
-            scene.measured = shot->GetProjectileRuntimeData().power;
-            scene.expected = scene.runeAt.GetDistance(target->GetPosition());
+            scene.rune = tracked.handle;
+            scene.measured = tracked.projectile->GetProjectileRuntimeData().power;
+            scene.expected = tracked.lastPosition.GetDistance(target->GetPosition());
+            LogInfo(std::format("{}: 첫 룬 대기 위치(단계 {}, {:08X}). 실제 위치 {}, 표적까지 {:.1f}, 세기 {:.2f}.", test.check,
+                scene.nativePhase, tracked.projectile->GetFormID(), DescribePassive4Point(tracked.lastPosition), scene.expected, scene.measured));
+            scene.runeShots.clear();  // 권능을 실은 이 룬은 단계 3에서 터뜨린다.
             scene.applied = false;
             ++scene.nativePhase;
             return;
         }
         std::optional<double> damage;
-        if (runeReturn) {
+        if (rune) {
             if (const auto probe = CombatHooks::GetMagicProbeForTest(target->GetFormID()); !probe.directHits.empty())
                 damage = probe.directHits.front().healthDamage;
+            if (!damage && !runeReturn && elapsed - scene.nativeCastAt >= 2.0) {
+                LogInfo(std::format("{}: 룬이 맞지 않아 정리하고 다시 쏨(단계 {}). {}", test.check, scene.nativePhase,
+                    DescribePassive4Miss(player, target.get(), spell)));
+                ClearPassive4RuneShots();
+                if (!LaunchPassive4Rune(player, target.get(), spell, elapsed, false))
+                    CompletePassive4Case(false, "룬을 다시 쏘지 못했습니다.");
+                return;
+            }
         } else {
             damage = AwaitNativeSpellHit(player, target.get(), elapsed, false, spellId);
         }
         if (!damage) return;
         scene.nativeDamage[scene.nativePhase] = *damage;
         if (elapsed - scene.nativePhaseAt < 1.0) return;
+        if (rune) ClearPassive4RuneShots();
         scene.applied = false;
         if (++scene.nativePhase < (rune ? 4u : 3u)) return;
         const auto& d = scene.nativeDamage;
