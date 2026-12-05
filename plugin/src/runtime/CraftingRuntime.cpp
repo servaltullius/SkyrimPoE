@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/CraftingRuntime.h"
+#include "runtime/GridProvider.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
@@ -814,16 +815,52 @@ namespace SkyrimPoE::Runtime
         return failed;
     }
 
+    namespace
+    {
+        struct JewelIdentificationPlan
+        {
+            RE::TESObjectMISC* form;
+            RE::TESObjectMISC* wisdom;
+            std::string_view baseId;
+        };
+
+        std::variant<JewelIdentificationPlan, std::string_view> PrepareJewelIdentification(
+            RE::PlayerCharacter* player, RE::FormID formId)
+        {
+            auto* form = RE::TESForm::LookupByID<RE::TESObjectMISC>(formId);
+            auto* wisdom = LookupGen1WisdomForm();
+            const auto baseId = Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(formId));
+            if (!player || !form || !wisdom || !baseId || !g_gen1ItemPack || !g_config ||
+                !Core::ActiveContentFeatures().identification || form->IsDeleted()) return JewelText::unavailable;
+            const auto* base = g_gen1ItemPack->FindBase(*baseId);
+            if (!base || base->family != Core::Gen1ItemFamily::Jewel || !ItemTracker::HasGen1TrackingSpace())
+                return JewelText::unavailable;
+            if (player->GetItemCount(wisdom) < 1) return "감정 주문서가 부족합니다.";
+            if (UniqueIdUtil::CountRemovablePlainItems(player, form) < 1)
+                return "가방에 해당 미감정 주얼이 없습니다.";
+            return JewelIdentificationPlan{form, wisdom, *baseId};
+        }
+    }
+
+    std::string_view GridProvider::IdentifyJewelDisabledReason(RE::PlayerCharacter* player, RE::FormID formId)
+    {
+        if (SaveLoad::HasPendingGen1Equipment()) return SaveLoad::kGearPending;
+        const auto plan = PrepareJewelIdentification(player, formId);
+        const auto* reason = std::get_if<std::string_view>(&plan);
+        return reason ? *reason : std::string_view{};
+    }
+
     CraftActionResult CraftingRuntime::IdentifyJewel(RE::FormID formId)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
-        auto* form = RE::TESForm::LookupByID<RE::TESObjectMISC>(formId);
-        auto* wisdom = LookupGen1WisdomForm();
-        const auto base = Core::Gen1JewelBaseIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(formId));
-        if (!player || !form || !wisdom || !base || !g_gen1ItemPack || !g_config ||
-            !Core::ActiveContentFeatures().identification) return { false, JewelText::unavailable };
         CraftActionResult result;
         if (!SaveLoad::RunSerializedTransaction([&] {
+            const auto plan = PrepareJewelIdentification(player, formId);
+            if (const auto* reason = std::get_if<std::string_view>(&plan)) {
+                result.message = *reason;
+                return;
+            }
+            const auto [form, wisdom, baseId] = std::get<JewelIdentificationPlan>(plan);
             const auto level = SaveLoad::GetStateCopy().exileLevel;
             const auto identify = [&]() -> Core::JewelDelivery {
                 const auto before = player->GetItemCount(form);
@@ -831,7 +868,7 @@ namespace SkyrimPoE::Runtime
                     std::optional<Core::Gen1ItemRecord> item;
                     {
                         std::scoped_lock lock(g_rngMutex);
-                        item = Core::IdentifyGen1Jewel(*g_gen1ItemPack, *base, level, g_config->rareTokenRatio, g_rng);
+                        item = Core::IdentifyGen1Jewel(*g_gen1ItemPack, baseId, level, g_config->rareTokenRatio, g_rng);
                     }
                     if (!item) return Core::JewelDelivery::Unchanged;
                     auto grant = GiveGen1Jewel(player, *item);
@@ -1367,6 +1404,141 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
+    namespace
+    {
+        struct Gen1CurrencyTarget
+        {
+            RE::ExtraDataList* extra;
+            Core::InventoryItemKey key;
+            Core::Gen1ItemRecord record;
+            Core::Gen1CurrencyOptions options;
+            bool newRecord;
+        };
+
+        std::optional<Gen1CurrencyTarget> PrepareGen1CurrencyTarget(RE::PlayerCharacter* player,
+            RE::TESBoundObject* baseObj, Core::Gen1EquipmentCategory category, std::uint16_t uniqueId,
+            bool preferEquipped, bool dryRun, std::string& reason)
+        {
+            const auto baseFormId = baseObj->GetFormID();
+            const bool jewel = category.family == Core::Gen1ItemFamily::Jewel;
+            // 대상 개체: 추적 장비는 키로, 미추적 장비는 세대 0과 같은 순서(가방 일반 스택 → 가방 개체 → 착용 개체)로 고른다.
+            RE::ExtraDataList* targetExtra = nullptr;
+            Core::InventoryItemKey existingKey{};
+            if (uniqueId != 0) {
+                existingKey = Core::InventoryItemKey{ player->GetFormID(), uniqueId };
+                targetExtra = ItemTracker::FindExtraListByKey(player, baseObj, existingKey);
+                if (!targetExtra) {
+                    reason = jewel ? kMissingBagJewel : "가방에서 대상 장비를 찾지 못했습니다.";
+                    return std::nullopt;
+                }
+            } else {
+                // 검수 C1(세대 0): 미추적 수량만 보고 골라 추적 장비를 잘못 고르지 않는다.
+                const auto untracked = InspectUntrackedItems(player, baseObj);
+                if (untracked.untrackedTotal < 1) {
+                    reason = "가방에서 기록 없는 대상 장비를 찾지 못했습니다.";
+                    return std::nullopt;
+                }
+                if (preferEquipped && untracked.wornUntracked) {
+                    targetExtra = untracked.wornUntracked;
+                } else if (untracked.hasPlainStack) {
+                    targetExtra = nullptr;
+                } else if (untracked.bagUntracked) {
+                    targetExtra = untracked.bagUntracked;
+                } else {
+                    targetExtra = untracked.wornUntracked;
+                }
+            }
+
+            std::optional<Core::Gen1ItemRecord> working;
+            bool newRecord = false;
+            if (existingKey.IsValid()) {
+                working = ItemTracker::FindGen1ByKey(existingKey, baseFormId);
+            }
+            if (!working) {
+                // 결정 358: 기록이 없으면 처음 화폐를 쓰는 미추적 장비로 본다(유배자 레벨, 곡선 베이스).
+                if (!ItemTracker::HasGen1TrackingSpace()) {
+                    reason = "장비 기록 공간이 가득 차 새 장비에 화폐를 쓸 수 없습니다.";
+                    return std::nullopt;
+                }
+                const auto exileLevel = std::clamp<std::uint32_t>(SaveLoad::GetStateCopy().exileLevel, 1, Core::kMaxExileLevel);
+                std::scoped_lock lock(g_rngMutex);
+                if (dryRun) {
+                    auto previewRng = g_rng;
+                    working = Core::MakeGen1UntrackedRecord(*g_gen1ItemPack, category.family, category.defence, exileLevel, previewRng);
+                } else {
+                    working = Core::MakeGen1UntrackedRecord(*g_gen1ItemPack, category.family, category.defence, exileLevel, g_rng);
+                }
+                newRecord = true;
+            }
+            if (!working) {
+                const auto family = category.family;
+                const bool jewellery = family == Core::Gen1ItemFamily::Amulet || family == Core::Gen1ItemFamily::Ring ||
+                    family == Core::Gen1ItemFamily::Belt || family == Core::Gen1ItemFamily::Jewel;
+                reason = jewellery ? "감정하지 않은 장신구에는 화폐를 쓸 수 없습니다. 봉인 토큰으로 감정한 장신구만 됩니다."
+                                        : "이 장비에 맞는 PoE2 베이스가 없습니다.";
+                return std::nullopt;
+            }
+
+            Core::Gen1CurrencyOptions options;
+            options.equipped = IsWornExtra(targetExtra);
+            options.questItem = IsQuestObjectInInventory(player, baseObj);
+            return Gen1CurrencyTarget{targetExtra, existingKey, std::move(*working), options, newRecord};
+        }
+    }
+
+    std::vector<std::vector<std::string_view>> GridProvider::PreviewGearCurrencies(RE::PlayerCharacter* player,
+        std::span<const GridInvAPI::ItemKey> targets, std::span<const std::string_view> sourceIds)
+    {
+        std::vector<std::vector<std::string_view>> allowed(targets.size());
+        if (targets.empty() || sourceIds.empty() || !Core::ActiveContentFeatures().crafting || !g_gen1ItemPack) return allowed;
+        std::vector<const Core::Gen1CurrencyDefinition*> currencies;
+        for (const auto id : sourceIds) {
+            if (const auto* currency = g_gen1ItemPack->FindCurrency(id); currency && LookupGen1CurrencyForm(id))
+                currencies.push_back(currency);
+        }
+        std::mt19937_64 previewRng;
+        {
+            std::scoped_lock lock(g_rngMutex);
+            previewRng = g_rng;
+        }
+        struct CachedPreview
+        {
+            Core::Gen1ItemRecord record;
+            bool equipped;
+            bool questItem;
+            std::size_t index;
+        };
+        std::vector<CachedPreview> cache;
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            const auto& key = targets[i];
+            auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(key.base);
+            const auto category = EquipmentSync::ClassifyGen1Equipment(base);
+            if (!category || !ItemTracker::CanTrackGen1BaseForm(key.base)) continue;
+            if (category->family == Core::Gen1ItemFamily::Jewel &&
+                !ItemTracker::FindGen1ByKey({player->GetFormID(), key.uid}, key.base)) continue;
+
+            std::string reason;
+            auto target = PrepareGen1CurrencyTarget(player, base, *category, key.uid, false, true, reason);
+            if (!target) continue;
+            // The source currencies and RNG are fixed for this scan. Compare the
+            // full record and the same options passed to the panel's core preview.
+            const auto same = std::ranges::find_if(cache, [&](const CachedPreview& preview) {
+                return preview.equipped == target->options.equipped && preview.questItem == target->options.questItem &&
+                    preview.record == target->record;
+            });
+            if (same != cache.end()) {
+                allowed[i] = allowed[same->index];
+                continue;
+            }
+            for (const auto* currency : currencies) {
+                if (Core::ApplyGen1Currency(*g_gen1ItemPack, *currency, target->record, previewRng, target->options, true) ==
+                    Core::Gen1CurrencyResult::Applied) allowed[i].push_back(currency->id);
+            }
+            cache.push_back({std::move(target->record), target->options.equipped, target->options.questItem, i});
+        }
+        return allowed;
+    }
+
     CraftActionResult CraftingRuntime::ApplyGen1CurrencyToItem(
         std::string_view currencyId,
         RE::FormID baseFormId,
@@ -1431,63 +1603,14 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
-            // 대상 개체: 추적 장비는 키로, 미추적 장비는 세대 0과 같은 순서(가방 일반 스택 → 가방 개체 → 착용 개체)로 고른다.
-            RE::ExtraDataList* targetExtra = nullptr;
-            Core::InventoryItemKey existingKey{};
-            if (uniqueId != 0) {
-                existingKey = Core::InventoryItemKey{ player->GetFormID(), uniqueId };
-                targetExtra = ItemTracker::FindExtraListByKey(player, baseObj, existingKey);
-                if (!targetExtra) {
-                    res.message = jewel ? kMissingBagJewel : "가방에서 대상 장비를 찾지 못했습니다.";
-                    return;
-                }
-            } else {
-                // 검수 C1(세대 0): 미추적 수량만 보고 골라 추적 장비를 잘못 고르지 않는다.
-                const auto untracked = InspectUntrackedItems(player, baseObj);
-                if (untracked.untrackedTotal < 1) {
-                    res.message = "가방에서 기록 없는 대상 장비를 찾지 못했습니다.";
-                    return;
-                }
-                if (preferEquipped && untracked.wornUntracked) {
-                    targetExtra = untracked.wornUntracked;
-                } else if (untracked.hasPlainStack) {
-                    targetExtra = nullptr;
-                } else if (untracked.bagUntracked) {
-                    targetExtra = untracked.bagUntracked;
-                } else {
-                    targetExtra = untracked.wornUntracked;
-                }
-            }
-
-            const auto st = SaveLoad::GetStateCopy();
-            const auto exileLevel = std::clamp<std::uint32_t>(st.exileLevel, 1, Core::kMaxExileLevel);
-            std::optional<Core::Gen1ItemRecord> working;
-            bool newRecord = false;
-            if (existingKey.IsValid()) {
-                working = ItemTracker::FindGen1ByKey(existingKey, baseFormId);
-            }
-            if (!working) {
-                // 결정 358: 기록이 없으면 처음 화폐를 쓰는 미추적 장비로 본다(유배자 레벨, 곡선 베이스).
-                if (!ItemTracker::HasGen1TrackingSpace()) {
-                    res.message = "장비 기록 공간이 가득 차 새 장비에 화폐를 쓸 수 없습니다.";
-                    return;
-                }
-                std::scoped_lock lock(g_rngMutex);
-                working = Core::MakeGen1UntrackedRecord(*g_gen1ItemPack, category->family, category->defence, exileLevel, g_rng);
-                newRecord = true;
-            }
-            if (!working) {
-                const auto family = category->family;
-                const bool jewellery = family == Core::Gen1ItemFamily::Amulet || family == Core::Gen1ItemFamily::Ring ||
-                    family == Core::Gen1ItemFamily::Belt || family == Core::Gen1ItemFamily::Jewel;
-                res.message = jewellery ? "감정하지 않은 장신구에는 화폐를 쓸 수 없습니다. 봉인 토큰으로 감정한 장신구만 됩니다."
-                                        : "이 장비에 맞는 PoE2 베이스가 없습니다.";
-                return;
-            }
-
-            Core::Gen1CurrencyOptions options;
-            options.equipped = IsWornExtra(targetExtra);
-            options.questItem = IsQuestObjectInInventory(player, baseObj);
+            auto target = PrepareGen1CurrencyTarget(player, baseObj, *category, uniqueId,
+                preferEquipped, dryRun, res.message);
+            if (!target) return;
+            const auto existingKey = target->key;
+            auto* targetExtra = target->extra;
+            auto* working = &target->record;
+            const auto& options = target->options;
+            const bool newRecord = target->newRecord;
             // 고유는 P5-5에서 들어온다. 그 전에는 후보가 없어 기회의 오브는 "고유 없음"으로 거절된다(P5 계획 4.7).
             Result result;
             {
@@ -2157,6 +2280,7 @@ namespace SkyrimPoE::Runtime
 
     CraftActionResult CraftingRuntime::EquipVirtualRing2(RE::FormID baseFormId, std::uint16_t uniqueId)
     {
+        if (GridProvider::UsesEngineRings()) return {false, "Grid 인벤토리에서 두 번째 반지를 장착하세요."};
         CraftActionResult res;
         if (!Core::ActiveContentFeatures().crafting || !Core::ActiveContentFeatures().virtualSlots) {
             res.message = "두 번째 반지 칸은 아직 열리지 않았습니다.";
@@ -2257,6 +2381,7 @@ namespace SkyrimPoE::Runtime
 
     CraftActionResult CraftingRuntime::UnequipVirtualRing2()
     {
+        if (GridProvider::UsesEngineRings()) return {false, "Grid 인벤토리에서 두 번째 반지를 해제하세요."};
         CraftActionResult res;
         SaveLoad::RunSerializedTransaction([&]() {
             SaveLoad::UpdateState([&](PersistentState& st) {

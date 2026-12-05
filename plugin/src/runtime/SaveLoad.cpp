@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/GridProvider.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/AutoTest.h"
 #include "runtime/BowShotRuntime.h"
@@ -465,6 +466,7 @@ namespace SkyrimPoE::Runtime
         // SKSE 코세이브 콜백: 되돌리기(순수 메모리 정리만 수행, 엔진 호출 금지)
         void OnRevert(SKSE::SerializationInterface*)
         {
+            GridProvider::ResetWorld();
             g_starterGrantOnPanelPending.store(false, std::memory_order_release);
             std::scoped_lock lock(g_cosaveMutex);
             g_migration.Reset();
@@ -2157,6 +2159,7 @@ namespace SkyrimPoE::Runtime
             NativeSpellRuntime::SyncBoundSpells();
             {
                 std::scoped_lock lock(g_cosaveMutex);
+                GridProvider::WorldReady();
                 ++g_lastPostLoadInit.sequence;
                 g_lastPostLoadInit.frame = MainUpdateHook::EngineFrameCount();
                 g_lastPostLoadInit.isNewGame = isNewGame;

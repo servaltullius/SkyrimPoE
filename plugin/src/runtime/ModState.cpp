@@ -1,4 +1,5 @@
 #include "runtime/ModState.h"
+#include "runtime/GridProvider.h"
 
 #include <atomic>
 #include <utility>
@@ -24,6 +25,7 @@ namespace SkyrimPoE::Runtime::ModState
 
     void Set(ModMode mode, std::string reason)
     {
+        if (mode != ModMode::Normal) GridProvider::ResetWorld();
         g_status.store(std::make_shared<const ModStatus>(mode, std::move(reason)), std::memory_order_release);
     }
 }

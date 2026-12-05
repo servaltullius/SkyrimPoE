@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/ItemTracker.h"
+#include "runtime/GridProvider.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/FormIds.h"
@@ -387,6 +388,7 @@ namespace SkyrimPoE::Runtime
                 const RE::TESUniqueIDChangeEvent* event,
                 RE::BSTEventSource<RE::TESUniqueIDChangeEvent>*) override
             {
+                if (event) GridProvider::InventoryChanged(event->oldBaseID, event->newBaseID);
                 const auto generation = g_queue ? g_queue->CurrentGeneration(Core::CommandQueue::Kind::Tracking) : 0;
                 if (!ModState::AllowsGameplay() || !event || event->oldBaseID == 0 || event->oldUniqueID == 0) {
                     return RE::BSEventNotifyControl::kContinue;
@@ -488,6 +490,7 @@ namespace SkyrimPoE::Runtime
                 const RE::TESContainerChangedEvent* event,
                 RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
             {
+                if (event) GridProvider::InventoryChanged(event->oldContainer, event->newContainer);
                 const auto generation = g_queue ? g_queue->CurrentGeneration(Core::CommandQueue::Kind::Tracking) : 0;
                 if (!ModState::AllowsGameplay() || !event || !g_queue) {
                     return RE::BSEventNotifyControl::kContinue;

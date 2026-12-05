@@ -26,7 +26,8 @@ param(
     # map이면 세대 1 지도·부활·결투장을 시험한다(-Save p4b_save, R0 회차는 -OutSave 또는 <TempSave>_final에만 저장).
     # items이면 세대 1 처치 드롭·바닥 드롭 회수·토큰 감정·장비 수치와 요구치·근접 피해 관찰·장비 방어도 철의 수호·ITEM v3 저장 재로드(P5-2, IT0~IT7)를 돈다(-Save 필수, 세대 1 패키지, 출력은 -OutSave 또는 <TempSave>_final).
     # 기존 위치 인자 호출(다섯 번째가 TimeoutSec)이 깨지지 않게 맨 뒤에 둔다.
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2")]
+    # grid는 세대 1 입력에서 가짜 Grid 호스트로 툴팁·배지·놓기 거래와 원복을 확인한다.
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -51,7 +52,7 @@ function Normalize-SaveStem([string]$Name, [string]$ParamName) {
 function Assert-AutoTestSaveSlots([string]$Baseline, [string]$Temporary, [string]$Mode, [string]$Out = "") {
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     $checkpointPattern = '^' + [regex]::Escape($Temporary) + '_h_restore(?:_[0-9]+_[0-9]+)?$'
-    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2"
+    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid"
     $effectiveOut = if (-not [string]::IsNullOrWhiteSpace($Out)) { $Out } elseif ($usesFinalSlot) { $Temporary + '_final' } else { "" }
     if ($Temporary.Equals($Baseline, $comparison) -or
         (-not [string]::IsNullOrWhiteSpace($effectiveOut) -and $effectiveOut.Equals($Baseline, $comparison)) -or
@@ -71,7 +72,7 @@ function Get-AutoTestPaths {
 
 switch ($Action) {
     "arm" {
-        if ($Only -in "passive", "passive2", "passive3", "passive4", "gems2" -and -not $Save) { $Save = "p4b_save" }
+        if ($Only -in "passive", "passive2", "passive3", "passive4", "gems2", "grid" -and -not $Save) { $Save = "p4b_save" }
         $cleanSave = Normalize-SaveStem $Save "Save"
         if ($Only -eq "gems2" -and $cleanSave -ine "p4b_save") {
             throw "Refusing to arm AutoTest: -Only gems2 requires -Save p4b_save."
@@ -92,7 +93,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

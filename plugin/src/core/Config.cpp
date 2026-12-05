@@ -167,7 +167,13 @@ namespace SkyrimPoE::Core
                 result.warnings.emplace_back("Invalid INI value for [" + section + "] " + std::string(key) + " = " + std::string(val));
             };
 
-            if (section == "General") {
+            if (section == "Grid") {
+                if (key == "Enable") {
+                    if (!ParseBool(val, c.gridEnabled)) warnInvalid();
+                } else if (key == "EnableDrops") {
+                    if (!ParseBool(val, c.gridDrops)) warnInvalid();
+                } else warnInvalid();
+            } else if (section == "General") {
                 if (key == "PanelKey") {
                     std::uint32_t u = 0;
                     if (ParseUint(val, u) && u <= 0xFF) c.panelKey = u; else warnInvalid();

@@ -27,6 +27,9 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
     // owner 인벤토리의 엔진 ExtraUniqueID + 등록된 모든 추적기의 인벤토리 UID를 피해 미사용 번호 할당
     [[nodiscard]] std::uint16_t AllocateInventoryUniqueId(RE::TESObjectREFR* owner);
 
+    // 추적품과 강화·마법부여·명명·즐겨찾기 아이템의 ExtraDataList를 보호한다.
+    [[nodiscard]] bool IsProtectedExtraList(const RE::ExtraDataList* extra);
+
     // Q-6(실게임 확인): 동일 베이스에 일반 스택과 추적품(ExtraDataList)이 공존할 때
     // RemoveItem(..., nullptr, ...)은 첫 ExtraDataList(추적품)를 먼저 소비한다.
     // 이 함수는 일반 스택(plain)만 정확히 count개 제거해 추적품·강화품을 건드리지 않는다.

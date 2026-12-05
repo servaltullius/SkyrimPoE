@@ -32,6 +32,7 @@
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MainUpdateHook.h"
+#include "runtime/GridProvider.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/ModState.h"
@@ -387,8 +388,10 @@ namespace
 
         Runtime::SkillExecution::Initialize(&g_killTracker, &g_statEngine);
         Runtime::HitReaction::Initialize(&g_commandQueue, &g_config);
-        const auto* gen1Items = generation->contentGeneration != 0 ? &g_gen1Items : nullptr;
+        const auto* gen1Items = generation->contentGeneration == 1 ? &g_gen1Items : nullptr;
         auto* legacyCharms = gen1Items ? nullptr : &g_charmSystem;
+        Runtime::GridProvider::Initialize(gen1Items, &g_dataPack, &g_statEngine,
+            g_config.gridEnabled, g_config.gridDrops, g_config.gearPanelKey);
         Runtime::Gen1CharmRuntime::Initialize(gen1Items);
         Runtime::EquipmentSync::Initialize(&g_itemData, legacyCharms, gen1Items);
         Runtime::CraftingRuntime::Initialize(&g_itemData, &g_dataPack, &g_treeData, &g_config,
@@ -462,6 +465,7 @@ namespace
             }
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
+            Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);
             Runtime::AutoTest::Tick(main, dt);
         });
@@ -486,6 +490,7 @@ namespace
                 OnDataLoaded();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame: {
+                Runtime::GridProvider::ResetWorld();
                 Runtime::BowShotRuntime::Reset();
                 const bool notifyAutoTest = Runtime::ModState::AllowsGameplay() || Runtime::AutoTest::UsesTestSession();
                 Runtime::SaveLoad::OnGameLoadStarted();
@@ -499,6 +504,7 @@ namespace
                 break;
             }
             case SKSE::MessagingInterface::kNewGame:
+                Runtime::GridProvider::ResetWorld();
                 Runtime::SaveLoad::SchedulePostLoadOrNewGameInit(true);
                 if (Runtime::ModState::AllowsGameplay() || Runtime::AutoTest::UsesTestSession()) {
                     Runtime::AutoTest::OnNewGame();
@@ -568,6 +574,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
             SKSE::log::error("SKSE MessagingInterface registration failed.");
             return true;
         }
+
+        Runtime::GridProvider::Listen(messaging);
 
         // SKSE 직렬화 콜백은 SKSEPluginLoad 단계에서 등록한다.
         g_serializationInstalled = Runtime::SaveLoad::Install(

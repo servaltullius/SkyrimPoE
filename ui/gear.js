@@ -177,7 +177,7 @@
       if (slot.requirementMet === false) {
         btn.appendChild(el("span", "badge badge-req-fail", "요구 미달"));
       }
-      if (slot.isVirtual) {
+      if (slot.isVirtual && (!gear.engineRing2 || slot.slotIndex === 9)) {
         const unBtn = el("span", "badge badge-req-fail", "해제");
         unBtn.title = "가상 장착 해제";
         unBtn.onclick = (e) => {
@@ -235,7 +235,7 @@
       btn.appendChild(el("span", `gear-item-name ${rb.textCls}`, itemNameText));
       if (item.equipped) {
         btn.appendChild(el("span", "badge badge-tracked", item.isVirtualEquipped ? "가상장착" : "장착"));
-      } else if (item.isRing) {
+      } else if (item.isRing && !gear.engineRing2) {
         const eqR2 = el("span", "badge badge-aura", "반지2");
         eqR2.title = "가상 반지2 칸에 장착";
         eqR2.onclick = (e) => {
@@ -1250,6 +1250,7 @@
         unequipOp: "gearUnequipBelt", empty: "감정한 허리띠가 가방에 없습니다. 봉인된 벨트 토큰(토큰 목록의 '벨트')을 감정하세요." },
     ];
     for (const d of defs) {
+      if (d.key === "ring2" && v.engineRing2) continue;
       const occupied = Boolean(d.slot && d.slot.occupied);
       const item = occupied ? d.slot.item : null;
       const row = el("div", "g2-slot-row");

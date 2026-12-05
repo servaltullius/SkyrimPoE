@@ -83,6 +83,8 @@ namespace SkyrimPoE::Runtime
         // 바닥·상자에 있는 추적 젬과 장부에만 남은 항목은 없는 것으로 본다.
         [[nodiscard]] static std::optional<Core::GemInstance> PeekPlayerTrackedGem(
             RE::PlayerCharacter* player, const Core::InventoryItemKey& key);
+        // The caller has already matched the inventory row to this owner's live ExtraUniqueID.
+        [[nodiscard]] static std::optional<Core::GemInstance> PeekTrackedBagGem(const Core::InventoryItemKey& key);
         [[nodiscard]] static std::optional<Core::InventoryItemKey> FindPlayerTrackedKeyByInstanceId(
             RE::PlayerCharacter* player, std::uint64_t instanceId);
         // 장부 항목의 레벨만 바꾼다. 바꿨으면 true.
@@ -95,7 +97,42 @@ namespace SkyrimPoE::Runtime
         // 코세이브 직렬화/복원 (메모리 전용, 엔진 호출 없음)
         [[nodiscard]] static std::vector<TrackedGemEntry> TakeSnapshotForSave();
         static void RestoreFromSave(std::vector<TrackedGemEntry> entries, std::uint32_t generation);
+        static bool SocketIntoBagGem(const Core::InventoryItemKey& key, std::uint64_t instanceId,
+            const Core::GemInstance& child, std::uint8_t maxSockets);
         static void Clear();
         [[nodiscard]] static std::size_t CountTracked();
+    };
+
+    class PlayerGemAdapter final : public Core::IGemInventoryAdapter
+    {
+    public:
+        explicit PlayerGemAdapter(RE::PlayerCharacter* player) noexcept
+            : player_(player)
+        {
+        }
+
+        std::optional<Core::GemInstance> TakeGem(
+            const Core::InventoryItemKey& key,
+            std::string_view fallbackGemId,
+            std::uint8_t defaultSockets,
+            std::uint64_t& nextInstanceId) override
+        {
+            return GemInventory::TakeGemFromPlayerInventory(
+                player_, key, fallbackGemId, defaultSockets, nextInstanceId);
+        }
+
+        std::optional<Core::InventoryItemKey> ReturnGem(Core::GemInstance gem) override
+        {
+            return GemInventory::ReturnGemToPlayerInventory(player_, std::move(gem));
+        }
+
+        // 결정 269: 메타 젬에 넣기 전에 보조를 품은 추적 주문 젬을 실물을 건드리지 않고 거절하도록 장부를 보여 준다.
+        std::optional<Core::GemInstance> PeekTrackedGem(const Core::InventoryItemKey& key) const override
+        {
+            return GemInventory::PeekPlayerTrackedGem(player_, key);
+        }
+
+    private:
+        RE::PlayerCharacter* player_ = nullptr;
     };
 }

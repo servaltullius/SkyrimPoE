@@ -208,6 +208,10 @@ namespace SkyrimPoE::Core
         // 결정 184 ④·186: TrueHUD 특수 바에 적 ES를 넘김(기본 끔)
         bool trueHudSpecialBar = false;
 
+        // [Grid]
+        bool gridEnabled = true;
+        bool gridDrops = true;
+
         // [Conversion]
         double offenseK = 75.0;
         double offenseBaseHits = 3.0;

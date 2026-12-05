@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/GemInventory.h"
+#include "runtime/GridProvider.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
@@ -166,6 +167,38 @@ namespace SkyrimPoE::Runtime
                 return entry->countDelta - markedCount;
             }
             return 0;
+        }
+
+        void RemoveUnnumberedGem(RE::PlayerCharacter* player, RE::TESObjectMISC* misc, std::int32_t unnumberedCount)
+        {
+            const auto total = player->GetItemCount(misc);
+            if (total == unnumberedCount) {
+                UniqueIdUtil::RemovePlainItem(player, misc, 1);
+                return;
+            }
+
+            // In a mixed stack the shared helper can fall back to an untracked UID.
+            auto* changes = player->GetInventoryChanges(true);
+            if (!changes || !changes->entryList) return;
+            for (auto* entry : *changes->entryList) {
+                if (!entry || entry->object != misc || !entry->extraLists) continue;
+                std::int32_t listed = 0;
+                RE::ExtraDataList* unnumbered = nullptr;
+                for (auto* extra : *entry->extraLists) {
+                    if (!extra) continue;
+                    listed += std::max<std::int32_t>(1, extra->GetCount());
+                    if (!unnumbered && !extra->HasType<RE::ExtraUniqueID>() &&
+                        !UniqueIdUtil::IsProtectedExtraList(extra)) {
+                        unnumbered = extra;
+                    }
+                }
+                if (listed < total) {
+                    UniqueIdUtil::RemovePlainItem(player, misc, 1);
+                } else if (unnumbered) {
+                    player->RemoveItem(misc, 1, RE::ITEM_REMOVE_REASON::kRemove, unnumbered, nullptr);
+                }
+                return;
+            }
         }
 
         // 결정 123 + C-1 보완 스탬프 재검증(뮤텍스 밖에서 호출):
@@ -975,7 +1008,11 @@ namespace SkyrimPoE::Runtime
             g_entries.push_back(TrackedGemEntry{ key, false, std::move(gem), baseFormId });
         }
 
-        player->AddObjectToContainer(misc, extra, 1, nullptr);
+        try {
+            player->AddObjectToContainer(misc, extra, 1, nullptr);
+        } catch (...) {
+            SKSE::log::error("GemInventory: return callback failed for instance {}. Checking the inventory.", instanceId);
+        }
 
         // AddObjectToContainer 도중 동기 이벤트로 키가 갱신됐을 수 있으므로 최신 키를 조회하고
         // 인벤토리 실물 ExtraDataList 존재 여부를 확인한다(M-5, C-5 일관성).
@@ -1032,13 +1069,23 @@ namespace SkyrimPoE::Runtime
                 auto* extra = FindExtraListByUniqueId(player, misc, key);
                 if (misc && extra) {
                     const std::uint64_t targetInstanceId = found->gem.instanceId;
-                    player->RemoveItem(misc, 1, RE::ITEM_REMOVE_REASON::kRemove, extra, nullptr);
+                    const auto before = player->GetItemCount(misc);
+                    const auto removed = [&] {
+                        return player->GetItemCount(misc) == before - 1 && !FindExtraListByUniqueId(player, misc, key);
+                    };
+                    try {
+                        player->RemoveItem(misc, 1, RE::ITEM_REMOVE_REASON::kRemove, extra, nullptr);
+                    } catch (...) {
+                        if (!removed()) throw;
+                        SKSE::log::error("GemInventory: removal callback failed after debiting instance {}.", targetInstanceId);
+                    }
+                    if (!removed()) return std::nullopt;
                     // RemoveItem 중 동기 이벤트로 키가 바뀌었더라도 불변 instanceId로 확실히 제거한다.
                     std::scoped_lock lock(g_mutex);
                     std::erase_if(g_entries, [&](const TrackedGemEntry& e) {
                         return e.gem.instanceId == targetInstanceId;
                     });
-                    return found->gem;
+                    return std::move(found->gem);
                 }
             }
             // 결정 137(마): 추적 데이터 젬 키가 명시된 요청이 실패했을 때 순정 젬 스택으로 폴백하지 않는다.
@@ -1049,18 +1096,20 @@ namespace SkyrimPoE::Runtime
         if (!fallbackGemId.empty()) {
             const auto localId = Core::GemForms::ActiveForm(gemGeneration, fallbackGemId);
             auto* misc = localId ? FormIds::Lookup<RE::TESObjectMISC>(localId) : nullptr;
-            if (misc && CountPlainItems(player, misc) > 0) {
-                // Q-6: 동일 베이스 추적 젬과 순정 젬이 공존할 때 RemoveItem(nullptr)이 추적 젬을 먹는 엔진 동작 차단
-                if (!UniqueIdUtil::RemovePlainItem(player, misc, 1)) {
-                    return std::nullopt;
-                }
+            const auto before = CountPlainItems(player, misc);
+            if (before > 0 && UniqueIdUtil::CountRemovablePlainItems(player, misc) > 0) {
                 Core::GemInstance fresh;
-                fresh.instanceId = nextInstanceId++;
                 fresh.gemId = std::string(fallbackGemId);
-                fresh.level = 1;
-                fresh.quality = 0;
-                fresh.xp = 0;
                 fresh.socketCount = defaultSockets;
+                try {
+                    RemoveUnnumberedGem(player, misc, before);
+                } catch (...) {
+                    // An engine callback can fail after the debit. Check the unnumbered count.
+                    if (CountPlainItems(player, misc) != before - 1) throw;
+                    SKSE::log::error("GemInventory: removal callback failed after debiting {}.", fallbackGemId);
+                }
+                if (CountPlainItems(player, misc) != before - 1) return std::nullopt;
+                fresh.instanceId = nextInstanceId++;
                 return fresh;
             }
         }
@@ -1109,6 +1158,16 @@ namespace SkyrimPoE::Runtime
         return std::move(entry->gem);
     }
 
+    std::optional<Core::GemInstance> GemInventory::PeekTrackedBagGem(const Core::InventoryItemKey& key)
+    {
+        if (!key.IsValid()) return std::nullopt;
+        std::scoped_lock lock(g_mutex);
+        for (const auto& entry : g_entries) {
+            if (!entry.isWorld && entry.key == key) return entry.gem;
+        }
+        return std::nullopt;
+    }
+
     std::optional<Core::InventoryItemKey> GemInventory::FindPlayerTrackedKeyByInstanceId(
         RE::PlayerCharacter* player, std::uint64_t instanceId)
     {
@@ -1143,6 +1202,7 @@ namespace SkyrimPoE::Runtime
         for (auto& current : g_entries) {
             if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
                 current.gem.level = level;
+                GridProvider::Invalidate();
                 current.gem.xp = 0;  // 칸·메타 소켓 대상과 같게(세대 1 젬 경험치 없음, 결정 268)
                 return true;
             }
@@ -1162,6 +1222,29 @@ namespace SkyrimPoE::Runtime
         for (auto& current : g_entries) {
             if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
                 current.gem.socketCount = sockets;
+                GridProvider::Invalidate();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool GemInventory::SocketIntoBagGem(const Core::InventoryItemKey& key, std::uint64_t instanceId,
+        const Core::GemInstance& child, std::uint8_t maxSockets)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || key.ownerFormId != player->GetFormID()) return false;
+        std::scoped_lock lock(g_mutex);
+        for (auto& current : g_entries) {
+            if (!current.isWorld && current.key.ownerFormId == key.ownerFormId && current.gem.instanceId == instanceId) {
+                auto& gem = current.gem;
+                if (gem.socketedGems.size() >= std::min(gem.socketCount, maxSockets)) return false;
+                gem.socketedGems.push_back(child);
+                auto& added = gem.socketedGems.back();
+                added.level = 1;
+                added.xp = 0;
+                added.socketCount = 0;
+                GridProvider::Invalidate();
                 return true;
             }
         }

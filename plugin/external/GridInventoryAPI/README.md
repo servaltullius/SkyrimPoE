@@ -1,0 +1,3 @@
+# Grid Inventory 확장 API
+
+원 저장소는 `skypia0147-dev/grid-inventory`이고 반입 커밋은 `0700608761d924cbc70a738b4fb229b10c4334e1`입니다. Grid Inventory 1.6.7의 `plugin/src/api/GridInventoryAPI.h`를 원문 그대로 반입했습니다. 라이선스는 GPL-3.0과 원 프로젝트의 모딩·링크 예외를 따릅니다. [원본 헤더](https://github.com/skypia0147-dev/grid-inventory/blob/0700608761d924cbc70a738b4fb229b10c4334e1/plugin/src/api/GridInventoryAPI.h) · [라이선스](https://github.com/skypia0147-dev/grid-inventory/blob/0700608761d924cbc70a738b4fb229b10c4334e1/LICENSE-GPL) · [예외](https://github.com/skypia0147-dev/grid-inventory/blob/0700608761d924cbc70a738b4fb229b10c4334e1/EXCEPTIONS.txt)

@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/GridProvider.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
@@ -27,6 +28,12 @@ namespace SkyrimPoE::Runtime
         std::mutex g_gearMutex;
         EquippedStatsSnapshot g_equipment;
         std::array<EquippedSlotMeta, Core::kEquipSlotCount> g_meta{};
+
+        bool IsGridCostumeAnchor(const RE::TESObjectARMO* armor)
+        {
+            const auto* file = armor->GetFile(0);
+            return file && Core::Grid::IsCostumeAnchor(file->GetFilename(), armor->GetLocalFormID());
+        }
     }
 
     void EquipmentSync::Initialize(const Core::ItemData* itemData, Core::CharmSystem* charmSystem,
@@ -45,7 +52,7 @@ namespace SkyrimPoE::Runtime
 
     std::optional<Core::EquipSlot> EquipmentSync::ClassifyArmorEquipSlot(const RE::TESObjectARMO* armor) noexcept
     {
-        if (!armor) {
+        if (!armor || IsGridCostumeAnchor(armor)) {
             return std::nullopt;
         }
         using Slot = RE::BGSBipedObjectForm::BipedObjectSlot;
@@ -62,7 +69,8 @@ namespace SkyrimPoE::Runtime
         if (has(Slot::kFeet)) return Core::EquipSlot::Boots;
         if (has(Slot::kShield)) return Core::EquipSlot::OffHand;
         if (has(Slot::kAmulet)) return Core::EquipSlot::Amulet;
-        if (has(Slot::kRing)) return Core::EquipSlot::Ring1;
+        if (has(Slot::kRing) || (GridProvider::UsesEngineRings() && armor->HasKeywordID(0x0010CD09)))
+            return Core::EquipSlot::Ring1;
         return std::nullopt;
     }
 
@@ -280,6 +288,7 @@ namespace SkyrimPoE::Runtime
 
     void EquipmentSync::MarkDirty() noexcept
     {
+        GridProvider::Invalidate();
         g_dirty.store(true, std::memory_order_release);
     }
 
@@ -395,6 +404,8 @@ namespace SkyrimPoE::Runtime
             }
         };
 
+        const bool engineRings = GridProvider::UsesEngineRings();
+        Core::Grid::RingSlots<std::pair<RE::TESObjectARMO*, RE::ExtraDataList*>> rings;
         // 검수 M3: GetInventoryChanges(true)에서 ExtraWorn / ExtraWornLeft를 직접 스캔해
         // 동일 베이스 폼 2개 보유 시에도 정확한 장착 개체(ExtraUniqueID)를 식별한다.
         if (auto* changes = player->GetInventoryChanges(true); changes && changes->entryList) {
@@ -405,7 +416,8 @@ namespace SkyrimPoE::Runtime
                 }
                 auto* weap = entry->object->As<RE::TESObjectWEAP>();
                 auto* armor = entry->object->As<RE::TESObjectARMO>();
-                if (!weap && !armor) {
+                const auto armorSlot = ClassifyArmorEquipSlot(armor);
+                if (!weap && !armorSlot) {
                     continue;
                 }
                 for (auto* extra : *entry->extraLists) {
@@ -421,13 +433,17 @@ namespace SkyrimPoE::Runtime
                             fillSlot(Core::EquipSlot::MainHand, weap, extra, true);
                         }
                     } else if (armor) {
+                        if (engineRings && armorSlot == Core::EquipSlot::Ring1 &&
+                            (extra->HasType<RE::ExtraWorn>() || extra->HasType<RE::ExtraWornLeft>())) {
+                            const auto* uid = extra->GetByType<RE::ExtraUniqueID>();
+                            rings.Add({armor->GetSlotMask().any(RE::BGSBipedObjectForm::BipedObjectSlot::kRing),
+                                armor->GetFormID(), static_cast<std::uint16_t>(uid ? uid->uniqueID : 0)}, {armor, extra});
+                            continue;
+                        }
                         if (extra->HasType<RE::ExtraWorn>()) {
-                            const auto slotOpt = ClassifyArmorEquipSlot(armor);
-                            if (slotOpt.has_value()) {
-                                fillSlot(*slotOpt, armor, extra, false);
-                                if (*slotOpt == Core::EquipSlot::OffHand) {
-                                    hasShieldInOffHand = true;
-                                }
+                            fillSlot(*armorSlot, armor, extra, false);
+                            if (*armorSlot == Core::EquipSlot::OffHand) {
+                                hasShieldInOffHand = true;
                             }
                         }
                     }
@@ -485,9 +501,17 @@ namespace SkyrimPoE::Runtime
         }
 
         // 5단계(결정 162): 가상 반지2(Ring2) — 플레이어 가방에 존재하고 Ring1과 동일 개체가 아닐 때만 귀속
+        if (engineRings) {
+            rings.Settle();
+            for (std::size_t i = 0; i < rings.worn.size(); ++i) {
+                if (!rings.worn[i]) continue;
+                const auto [armor, extra] = rings.worn[i]->unit;
+                fillSlot(i == 0 ? Core::EquipSlot::Ring1 : Core::EquipSlot::Ring2, armor, extra, false);
+            }
+        }
         bool clearVirtualRing2 = false;
         const auto features = Core::ActiveContentFeatures();
-        if ((!gen1 || features.virtualSlots) && st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
+        if (!engineRings && (!gen1 || features.virtualSlots) && st.virtualRing2BaseFormId != 0 && st.virtualRing2Key.IsValid()) {
             auto* ringForm = RE::TESForm::LookupByID<RE::TESObjectARMO>(st.virtualRing2BaseFormId);
             const auto ring1Key = nextMeta[static_cast<std::size_t>(Core::EquipSlot::Ring1)].key;
             auto* extra = ringForm

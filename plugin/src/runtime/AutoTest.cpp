@@ -19,6 +19,7 @@
 #include "runtime/MeleeProbe.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/GemInventory.h"
+#include "runtime/GridProvider.h"
 #include "runtime/HitReaction.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MainUpdateHook.h"
@@ -2594,6 +2595,13 @@ namespace SkyrimPoE::Runtime
         void FinishPassive4Scenes(const std::string& reason);
         int Passive3ExpectedChecks();
         void FinishPassive3Scenes(const std::string& reason);
+        void RunGridScenes(RE::PlayerCharacter* player);
+        constexpr std::array<std::string_view, 11> gridChecks{
+            "GR 장비·일반 스택 툴팁", "GR 소켓 배지", "GR 둘째 commit 차단", "GR 인벤토리 변경 시 취소",
+            "GR 개체 식별값 변경 시 취소", "GR 화폐 거래", "GR 봉인 토큰 감정", "GR 미감정 주얼 감정",
+            "GR 일반 장비 화폐 거래", "GR 보조 젬 거래", "GR 상인 차단과 원복"
+        };
+        std::size_t gridChecked{};
         int Gems2ExpectedChecks();
         void FinishGems2Scenes(const std::string& reason);
         int PassiveExpectedChecks();
@@ -2628,6 +2636,7 @@ namespace SkyrimPoE::Runtime
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
+                g_cfg.gridOnly ? static_cast<int>(gridChecks.size()) :
                 g_cfg.gems2Only ? Gems2ExpectedChecks() :
                 g_cfg.passive4Only ? Passive4ExpectedChecks() :
                 g_cfg.passive3Only ? Passive3ExpectedChecks() :
@@ -2647,6 +2656,7 @@ namespace SkyrimPoE::Runtime
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
+                g_cfg.gridOnly ? " (Grid 제공자)" :
                 g_cfg.gems2Only ? " (세대 1 새 젬)" :
                 g_cfg.passiveOnly ? " (세대 1 패시브)" :
                 g_cfg.mapOnly ? " (세대 1 지도)" :
@@ -2737,6 +2747,8 @@ namespace SkyrimPoE::Runtime
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
                 }
+            } else if (g_cfg.gridOnly) {
+                while (gridChecked < gridChecks.size()) Check(gridChecks[gridChecked++], false, reason);
             } else if (g_cfg.gems2Only) {
                 FinishGems2Scenes(reason);
             } else if (g_cfg.passive4Only) {
@@ -12920,7 +12932,7 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
+            const auto* mode = g_cfg.gridOnly ? "grid" : g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
                 g_cfg.passive3Only ? "passive3" : g_cfg.passive2Only ? "passive2" :
                 g_cfg.passiveOnly ? "passive" : g_cfg.mapOnly ? "map" : g_cfg.bowOnly ? "bow" : "melee";
             const auto stepName = kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)];
@@ -13015,6 +13027,11 @@ namespace SkyrimPoE::Runtime
             }
             case Step::Scene: {
                 if (!ready || elapsed < 2.0) {
+                    break;
+                }
+                if (g_cfg.gridOnly) {
+                    RunGridScenes(player);
+                    FinishAndScheduleQuit("Grid 제공자 시험 종료");
                     break;
                 }
                 if (g_cfg.passiveOnly) {
@@ -15632,6 +15649,8 @@ namespace SkyrimPoE::Runtime
             CheckItems(ItemsCheck::JewellerAndSpirit, jewellerOk, JoinStrings(jsteps, " / ") + ".");
         }
 
+#include "AutoTestGrid.inl"
+
         // P5-4(계획 12.4 E5~E7): 가상 허리띠·반지 2와 세대 1 호신부를 게임 안에서 본다. IT9 뒤, 저장 전에 한 틱에 끝낸다.
         // 허리띠·반지는 감정과 같은 방식(IdentifyGen1Item, 매직)으로 기록을 만들어 가방에 넣고, 요구 레벨을 채우도록 판정 동안만 유배자
         // 레벨을 올린다. 끝에 가상 칸·호신부 칸·호신부 수·임시 장비·유배자 레벨을 모두 되돌려 출력 세이브(IT7)에 남기지 않는다.
@@ -15795,18 +15814,32 @@ namespace SkyrimPoE::Runtime
                     expect(false, ringForm ? "반지 기록을 만들지 못함" : "가방에 없는 바닐라 은반지·금반지 0개");
                 } else {
                     const auto& [rForm, rKey, rRecord] = *ring;
+                    const bool engineRings = GridProvider::UsesEngineRings();
+                    const auto beforeRing = engineRings ? EvaluateItemsGear() : nullptr;
                     const auto equipRing = CraftingRuntime::EquipVirtualRing2(rForm->GetFormID(), rKey.uniqueId);
-                    const auto ringWorn = EvaluateItemsGear();
-                    const auto& meta = ringWorn->meta[ring2Idx];
-                    const bool ringActive = ringWorn->snap && ringWorn->snap->gearSlotActive[ring2Idx];
-                    expect(equipRing.ok && meta.occupied && meta.key == rKey && meta.gen1Record && meta.gen1Record->baseId == rRecord.baseId &&
-                            ringActive,
-                        std::format("반지 2 {} 장착 {} '{}', 칸 기록 {}, 활성 {}", rRecord.baseId, equipRing.ok, equipRing.message,
-                            meta.gen1Record ? meta.gen1Record->baseId : std::string("없음"), ringActive));
-                    const auto unRing = CraftingRuntime::UnequipVirtualRing2();
-                    const auto ringOff = EvaluateItemsGear();
-                    expect(unRing.ok && !ringOff->meta[ring2Idx].occupied, std::format("반지 2 해제 {}, 칸 비움 {}",
-                        unRing.ok, !ringOff->meta[ring2Idx].occupied));
+                    if (engineRings) {
+                        // 결정 419 ③: Grid가 있으면 둘째 반지는 Grid가 엔진으로 착용시키고 가상 칸은 쓰지 않는다.
+                        const auto afterRing = EvaluateItemsGear();
+                        const auto& before = beforeRing->meta[ring2Idx];
+                        const auto& after = afterRing->meta[ring2Idx];
+                        const bool unchanged = before.occupied == after.occupied && before.baseFormId == after.baseFormId &&
+                            before.key == after.key && before.displayName == after.displayName && before.gen1Record == after.gen1Record;
+                        expect(!equipRing.ok && unchanged,
+                            std::format("Grid 있음: 가상 반지 2 장착 거절 {} '{}', 칸 메타 유지 {}",
+                                !equipRing.ok, equipRing.message, unchanged));
+                    } else {
+                        const auto ringWorn = EvaluateItemsGear();
+                        const auto& meta = ringWorn->meta[ring2Idx];
+                        const bool ringActive = ringWorn->snap && ringWorn->snap->gearSlotActive[ring2Idx];
+                        expect(equipRing.ok && meta.occupied && meta.key == rKey && meta.gen1Record && meta.gen1Record->baseId == rRecord.baseId &&
+                                ringActive,
+                            std::format("반지 2 {} 장착 {} '{}', 칸 기록 {}, 활성 {}", rRecord.baseId, equipRing.ok, equipRing.message,
+                                meta.gen1Record ? meta.gen1Record->baseId : std::string("없음"), ringActive));
+                        const auto unRing = CraftingRuntime::UnequipVirtualRing2();
+                        const auto ringOff = EvaluateItemsGear();
+                        expect(unRing.ok && !ringOff->meta[ring2Idx].occupied, std::format("반지 2 해제 {}, 칸 비움 {}",
+                            unRing.ok, !ringOff->meta[ring2Idx].occupied));
+                    }
                 }
 
                 // ---- 허리띠 해제: 칸 닫힘, 호신부는 가방으로 ----
@@ -21613,6 +21646,13 @@ namespace SkyrimPoE::Runtime
             if (ringForm) {
                 player->AddObjectToContainer(ringForm, nullptr, 2, nullptr);
             }
+            constexpr auto ring2IdxF2 = static_cast<std::size_t>(Core::EquipSlot::Ring2);
+            const bool engineRingsF2 = GridProvider::UsesEngineRings();
+            EquippedSlotMeta beforeRingF2;
+            if (engineRingsF2) {
+                EquipmentSync::RefreshFromPlayerNow();
+                beforeRingF2 = EquipmentSync::GetCurrentGearMeta()[ring2IdxF2];
+            }
             const auto eqR2 = CraftingRuntime::EquipVirtualRing2(kSilverRingId, 0);
 
             (void)CraftingRuntime::GrantBeltBase(player, FormIds::kBeltBaseForms[4], 1);  // Stygian Vise
@@ -21638,7 +21678,11 @@ namespace SkyrimPoE::Runtime
                     break;
                 }
             }
-            const bool r2Ok = eqR2.ok && ringInBagF2 && gearMetaF2[static_cast<std::size_t>(Core::EquipSlot::Ring2)].occupied;
+            const auto& ringMetaF2 = gearMetaF2[ring2IdxF2];
+            const bool ringUnchangedF2 = beforeRingF2.occupied == ringMetaF2.occupied &&
+                beforeRingF2.baseFormId == ringMetaF2.baseFormId && beforeRingF2.key == ringMetaF2.key &&
+                beforeRingF2.displayName == ringMetaF2.displayName;
+            const bool r2Ok = ringInBagF2 && (engineRingsF2 ? (!eqR2.ok && ringUnchangedF2) : (eqR2.ok && ringMetaF2.occupied));
             const bool beltOk = eqBelt.ok && gearMetaF2[static_cast<std::size_t>(Core::EquipSlot::Belt)].occupied;
             const std::uint8_t unlockedCharmsF2 = g_charmSystem ? g_charmSystem->UnlockedSlots() : 0;
 
@@ -22196,7 +22240,9 @@ namespace SkyrimPoE::Runtime
 
             const bool sprtOk = (st.activeAuraMask == g_fExpectedAuraMask) && (st.activeAuraMask != 0) &&
                 snap && (snap->maxSpirit >= 200) && (snap->reservedSpirit == 175);
-            const bool gearOk = (st.virtualRing2BaseFormId != 0) && (st.virtualBeltBaseFormId != 0) &&
+            const bool ring2Ok = GridProvider::UsesEngineRings() ? (st.virtualRing2BaseFormId == 0) :
+                (st.virtualRing2BaseFormId != 0);
+            const bool gearOk = ring2Ok && (st.virtualBeltBaseFormId != 0) &&
                 st.charmSlots[0].occupied && (st.charmSlots[0].kind == Core::CharmKind::Ruby) &&
                 (g_fExpectedCharmCharges >= 27.5) &&
                 (std::abs(st.charmSlots[0].charges - g_fExpectedCharmCharges) < 0.5) &&

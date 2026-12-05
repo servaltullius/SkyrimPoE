@@ -9,6 +9,8 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
+#include "runtime/GridProvider.h"
+#include "core/ItemTooltipLines.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
@@ -131,23 +133,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        const char* TokenSlotGroupLabelKo(Core::TokenSlotGroup g) noexcept
-        {
-            switch (g) {
-                case Core::TokenSlotGroup::OneHandWeapon:         return "한손 무기";
-                case Core::TokenSlotGroup::TwoHandOrRangedWeapon: return "양손·원거리";
-                case Core::TokenSlotGroup::Shield:                return "방패";
-                case Core::TokenSlotGroup::Helmet:                return "투구";
-                case Core::TokenSlotGroup::Body:                  return "갑옷";
-                case Core::TokenSlotGroup::Gloves:                return "장갑";
-                case Core::TokenSlotGroup::Boots:                 return "신발";
-                case Core::TokenSlotGroup::Jewelry:               return "장신구";
-                case Core::TokenSlotGroup::Belt:                  return "벨트";
-                case Core::TokenSlotGroup::Jewel:                 return "주얼";
-                case Core::TokenSlotGroup::Map:                   return "지도";
-                default:                                          return "장비";
-            }
-        }
+        using Core::TokenSlotGroupLabelKo;
 
         const char* RarityStr(Core::ItemRarity r) noexcept
         {
@@ -532,39 +518,6 @@ namespace SkyrimPoE::Runtime
                 menuName == "SimpleImeMenu" ||
                 UiHost::IsHostMenuName(menuName);
         }
-
-        class PlayerGemAdapter final : public Core::IGemInventoryAdapter
-        {
-        public:
-            explicit PlayerGemAdapter(RE::PlayerCharacter* player) noexcept
-                : player_(player)
-            {
-            }
-
-            std::optional<Core::GemInstance> TakeGem(
-                const Core::InventoryItemKey& key,
-                std::string_view fallbackGemId,
-                std::uint8_t defaultSockets,
-                std::uint64_t& nextInstanceId) override
-            {
-                return GemInventory::TakeGemFromPlayerInventory(
-                    player_, key, fallbackGemId, defaultSockets, nextInstanceId);
-            }
-
-            std::optional<Core::InventoryItemKey> ReturnGem(Core::GemInstance gem) override
-            {
-                return GemInventory::ReturnGemToPlayerInventory(player_, std::move(gem));
-            }
-
-            // 결정 269: 메타 젬에 넣기 전에 보조를 품은 추적 주문 젬을 실물을 건드리지 않고 거절하도록 장부를 보여 준다.
-            std::optional<Core::GemInstance> PeekTrackedGem(const Core::InventoryItemKey& key) const override
-            {
-                return GemInventory::PeekPlayerTrackedGem(player_, key);
-            }
-
-        private:
-            RE::PlayerCharacter* player_ = nullptr;
-        };
 
         json SerializeComputedStats(const Core::ComputedSkillStats& cs, const Core::StatSnapshot& snap,
             bool triggered = false)
@@ -972,25 +925,7 @@ namespace SkyrimPoE::Runtime
             return "unknown";
         }
 
-        std::string_view Gen1CharmTriggerText(Core::Gen1CharmTrigger trigger)
-        {
-            using Trigger = Core::Gen1CharmTrigger;
-            switch (trigger) {
-                case Trigger::Freeze: return "빙결될 때";
-                case Trigger::Bleed: return "출혈에 걸릴 때";
-                case Trigger::Poison: return "중독될 때";
-                case Trigger::Ignite: return "점화될 때";
-                case Trigger::Shock: return "감전될 때";
-                case Trigger::Stun: return "비틀거릴 때";
-                case Trigger::Slow: return "감속될 때";
-                case Trigger::FireHit: return "화염 피해에 피격될 때";
-                case Trigger::ColdHit: return "냉기 피해에 피격될 때";
-                case Trigger::LightningHit: return "번개 피해에 피격될 때";
-                case Trigger::ChaosHit: return "카오스 피해에 피격될 때";
-                case Trigger::RareOrUniqueKill: return "희귀·고유 몬스터를 처치할 때";
-            }
-            return {};
-        }
+        using Core::Gen1CharmTriggerText;
 
         // 팩의 효과 원문(영어)을 화면용 한국어 문장으로. 수치는 팩 값을 쓴다.
         std::string Gen1CharmEffectText(const Core::Gen1CharmDefinition& charm)
@@ -1297,6 +1232,7 @@ namespace SkyrimPoE::Runtime
                 { "virtual", {
                     { "ring2", virtualSlot(Core::EquipSlot::Ring2) },
                     { "belt", virtualSlot(Core::EquipSlot::Belt) },
+                    { "engineRing2", GridProvider::UsesEngineRings() },
                     { "ring2Candidates", std::move(ring2Candidates) },
                     { "beltCandidates", std::move(beltCandidates) },
                 } }
@@ -1977,6 +1913,7 @@ namespace SkyrimPoE::Runtime
             const bool itemsLoaded = g_itemData && g_itemData->HasItemContent() && Core::ActiveContentFeatures().crafting;
             json gearJ;
             gearJ["loaded"] = itemsLoaded;
+            gearJ["engineRing2"] = GridProvider::UsesEngineRings();
             if (itemsLoaded) {
                 json curArr = json::array();
                 for (std::size_t i = 0; i < Core::kCurrencyKindCount; ++i) {

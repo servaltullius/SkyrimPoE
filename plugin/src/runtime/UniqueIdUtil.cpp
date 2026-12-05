@@ -38,21 +38,20 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
             }
             return false;
         }
+    }
 
-        // 추적품 + 강화/마법부여/명명/즐겨찾기 등 플레이어가 보호해야 할 특수 ExtraDataList 판별(M-1)
-        [[nodiscard]] bool IsProtectedExtraList(const RE::ExtraDataList* extra)
-        {
-            if (!extra) {
-                return false;
-            }
-            if (IsTrackedExtraList(extra)) {
-                return true;
-            }
-            return extra->HasType<RE::ExtraHealth>() ||
-                extra->HasType<RE::ExtraEnchantment>() ||
-                extra->HasType<RE::ExtraTextDisplayData>() ||
-                extra->HasType<RE::ExtraHotkey>();
+    bool IsProtectedExtraList(const RE::ExtraDataList* extra)
+    {
+        if (!extra) {
+            return false;
         }
+        if (IsTrackedExtraList(extra)) {
+            return true;
+        }
+        return extra->HasType<RE::ExtraHealth>() ||
+            extra->HasType<RE::ExtraEnchantment>() ||
+            extra->HasType<RE::ExtraTextDisplayData>() ||
+            extra->HasType<RE::ExtraHotkey>();
     }
 
     RE::ExtraDataList* CreateGameExtraDataList()

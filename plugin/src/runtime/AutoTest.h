@@ -85,6 +85,7 @@ namespace SkyrimPoE::Runtime
             bool passive3Only = false;
             bool passive4Only = false;
             bool gems2Only = false;
+            bool gridOnly = false;
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
@@ -368,7 +369,7 @@ namespace SkyrimPoE::Runtime
                     if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
-                        mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" && mode != "gems2") {
+                        mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" && mode != "gems2" && mode != "grid") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -387,7 +388,7 @@ namespace SkyrimPoE::Runtime
                         (out.meleeOnly && mode != "melee") ||
                         (out.bowOnly && mode != "bow") ||
                         (out.mapOnly && mode != "map") ||
-                        (out.passiveOnly && mode != (out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
+                        (out.passiveOnly && mode != (out.gridOnly ? "grid" : out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
                             out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
                     if (anyOther) {
                         return std::nullopt;
@@ -411,7 +412,8 @@ namespace SkyrimPoE::Runtime
                     out.passive3Only = mode == "passive3";
                     out.passive4Only = mode == "passive4";
                     out.gems2Only = mode == "gems2";
-                    out.passiveOnly = out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
+                    out.gridOnly = mode == "grid";
+                    out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
                         const double sec = std::stod(val);
@@ -427,7 +429,7 @@ namespace SkyrimPoE::Runtime
                 return std::nullopt;
             }
             const bool needsP4bSave = out.passive3Only || out.passive4Only || out.gems2Only;
-            if (needsP4bSave && out.baselineSave.empty()) out.baselineSave = "p4b_save";
+            if ((needsP4bSave || out.gridOnly) && out.baselineSave.empty()) out.baselineSave = "p4b_save";
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {
                 return std::nullopt;
             }

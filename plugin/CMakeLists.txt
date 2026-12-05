@@ -110,6 +110,8 @@ add_library(skyrimpoe_core STATIC
     src/core/Gen1ItemRoll.cpp
     src/core/Gen1Currency.cpp
     src/core/Gen1ItemRecord.cpp
+    src/core/GridInventory.cpp
+    src/core/ItemTooltipLines.cpp
     src/core/Gen1ItemStats.cpp
     src/core/Gen1LootTable.cpp
     src/core/Gen1MapDrops.cpp
@@ -155,6 +157,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/main.cpp
         src/runtime/MainUpdateHook.cpp
         src/runtime/UniqueIdUtil.cpp
+        src/runtime/GridProvider.cpp
         src/runtime/GemInventory.cpp
         src/runtime/UncutGemRuntime.cpp
         src/runtime/ItemTracker.cpp
@@ -249,6 +252,7 @@ add_executable(skyrimpoe_tests
     tests/test_p5_crafting.cpp
     tests/test_p5_item_record.cpp
     tests/test_p5_affix_vocab.cpp
+    tests/test_grid.cpp
     tests/test_p5_item_stats.cpp
     tests/test_p5_loot_table.cpp
     tests/test_p5_drop_forms.cpp
