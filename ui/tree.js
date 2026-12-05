@@ -1275,7 +1275,7 @@
           lineEl.classList.add("tt-stat-inactive");
           const reason = document.createElement("div");
           reason.className = "tt-stat-reason";
-          const label = { partial: "일부 적용", mappingOnly: "매핑만", unsupported: "미적용" }[support.status];
+          const label = { partial: "일부 적용", unsupported: "미적용" }[support.status];
           reason.textContent = support.reason ? `${label} · ${support.reason}` : label;
           lineEl.appendChild(reason);
         }
@@ -1756,6 +1756,7 @@
         ["힘 / 민첩 / 지능", `${s.str} / ${s.dex} / ${s.intel}`],
         ["PoE 생명력", s.poeMaxLife],
         ["PoE 마나", s.poeMaxMana],
+        ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
         ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
         ["방어도 / 회피", `${s.armour} / ${s.evasion}`],
         ["화염 저항", `${s.fireResist}% (상한 ${s.maxFireResist ?? 75}%)`],

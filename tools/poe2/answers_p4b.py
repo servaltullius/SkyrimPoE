@@ -322,7 +322,7 @@ def evaluate_support_group(active: dict, supports: list[dict]) -> list[bool]:
 
 
 def validate_common_active_curve(
-    curves: dict[tuple[int, ...], list[str]], expected_count: int = 23
+    curves: dict[tuple[int, ...], list[str]], expected_count: int = 27
 ) -> tuple[int, ...]:
     if len(curves) != 1:
         summary = {ids[0]: curve for curve, ids in curves.items()}
@@ -1220,8 +1220,8 @@ def load_sources(
     base_crit_damage_bonus = int(misc_char_match.group(1))
 
     bundle = json.loads(bundle_path.read_bytes())
-    if len(bundle) != 43:
-        raise ValueError(f"gem-bundle.json은 43종이어야 합니다 (확인: {len(bundle)}종)")
+    if len(bundle) != 54:
+        raise ValueError(f"gem-bundle.json은 54종이어야 합니다 (확인: {len(bundle)}종)")
 
     gen0_text = gen0_core_path.read_text(encoding="utf-8-sig")
     gen0_core = json.loads(gen0_text)
@@ -1476,7 +1476,7 @@ def load_sources(
             "skillgemRef": ref(skillgems_rel, *skillgems_spans[game_id], id=game_id),
         }
 
-    common_curve = validate_common_active_curve(poe2_active_curves, expected_count=23)
+    common_curve = validate_common_active_curve(poe2_active_curves, expected_count=27)
 
     # Assign PoE2 common curve to borrowed Cyclone per Decision 271.
     parsed_gems["gem.Cyclone"]["levelRequirementByLevel"] = {
@@ -1758,8 +1758,8 @@ def build_spirit_cases(src: dict) -> list[dict]:
         and "HasReservation" in src["gems"][cid]["skillTypes"]
         and src["gems"][cid]["spiritReservationFlatByLevel"][1] > 0
     ]
-    if len(reservation_gems) != 9:
-        raise ValueError(f"Spirit 예약 젬 수가 9종이 아닙니다: {[g['contentId'] for g in reservation_gems]}")
+    if len(reservation_gems) != 12:
+        raise ValueError(f"Spirit 예약 젬 수가 12종이 아닙니다: {[g['contentId'] for g in reservation_gems]}")
 
     for gem in reservation_gems:
         for lv in SPIRIT_SAMPLE_LEVELS:
@@ -2170,8 +2170,8 @@ def build_uncut_gem_cases(src: dict) -> list[dict]:
         else:
             raise ValueError(f"{cid}: 미가공 젬 분류 규칙에 맞지 않습니다")
 
-    if sum(len(group) for group in categories.values()) != 43:
-        raise ValueError("미가공 젬 분류 합계가 43종이 아닙니다")
+    if sum(len(group) for group in categories.values()) != 54:
+        raise ValueError("미가공 젬 분류 합계가 54종이 아닙니다")
 
     cases = []
     for entry in src["uncutEntries"]:

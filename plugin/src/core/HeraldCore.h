@@ -16,6 +16,8 @@ namespace SkyrimPoE::Core
         double killingBlowDamage = 0.0;
         double lifeBeforeBlow = 0.0;
         double victimMaxLife = 0.0;
+        bool victimPoisoned = false;
+        bool playerFinalBlow = false;  // Also covers a player kill with no tracked damage source.
     };
 
     struct ActiveHeralds
@@ -26,6 +28,7 @@ namespace SkyrimPoE::Core
         bool iceDeadly = false;
         bool ashDeadly = false;
         bool thunderDeadly = false;
+        std::optional<int> plagueLevel;
     };
 
     struct HeraldHit
@@ -51,11 +54,18 @@ namespace SkyrimPoE::Core
         HeraldHit hit;
     };
 
+    struct HeraldPoisonSpread
+    {
+        double radius = 0.0;
+        double hinderChancePct = 0.0;
+    };
+
     struct HeraldKillResult
     {
         std::optional<HeraldHit> ice;
         std::optional<HeraldIgnite> ash;
         std::optional<ThunderSetup> thunder;
+        std::optional<HeraldPoisonSpread> plague;
     };
 
     [[nodiscard]] HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack);

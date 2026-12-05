@@ -49,6 +49,16 @@ namespace SkyrimPoE::Core
     HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack)
     {
         HeraldKillResult out;
+        if (event.victimPoisoned && (event.source != KillSource::Other || event.playerFinalBlow)) {
+            if (const auto* plague = FindActiveHerald(pack, "gem.HeraldOfPlague", active.plagueLevel)) {
+                const auto level = static_cast<std::uint8_t>(*active.plagueLevel);
+                if (const auto* activation = plague->FindStatSet(kActivationStatSet)) {
+                    const double radius = activation->GetEffectiveStat(level, "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant");
+                    const double hinderChance = activation->GetEffectiveStat(level, "hinder_chance_%_on_spreading_poioson");
+                    if (radius > 0.0) out.plague = HeraldPoisonSpread{ radius, hinderChance };
+                }
+            }
+        }
         if (event.source != KillSource::WeaponHit) {
             return out;
         }

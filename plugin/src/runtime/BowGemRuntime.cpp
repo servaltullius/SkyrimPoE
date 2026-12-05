@@ -4,8 +4,12 @@
 #include "core/DamageConversion.h"
 #include "core/MapSystem.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BowCombatRuntime.h"
+#include "runtime/BowProjectileRuntime.h"
 #include "runtime/FormIds.h"
+#include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
@@ -25,31 +29,62 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         RE::NiPoint3 g_probeForward{};
         double g_minYaw{}, g_maxYaw{};
 
-        void ConvertPassives(Core::DamagePacket& damage, const Core::StatSnapshot& snapshot)
+        struct PendingStormcallerBolt
         {
-            if (snapshot.poe2Passives) {
-                Core::ConvertGlobalHitDamage(damage, snapshot.passiveAilments, false);
-                if (snapshot.passiveAilments.dealOnlyFire) Core::RestrictToFire(damage);
-            }
+            std::shared_ptr<const Core::BowShotSnapshot> shot;
+            RE::ActorHandle attachment;
+            RE::NiPoint3 origin, attachmentOffset;
+            Core::BowLaunchSource source;
+            std::uint64_t mapRun;
+            double dueAt;
+            double damage;
+            bool critical;
+        };
+        std::mutex g_stormcallerMutex;
+        std::vector<PendingStormcallerBolt> g_stormcallerBolts;
+        std::uint64_t g_stormcallerEpoch = 0;
+        double g_stormcallerTime = 0.0;
+
+        // 활 젬은 늘 스킬 칸에 연결돼 있어 2차 효과도 패시브의 증가를 받는다(결정 410). target이 없으면 대상 조건은 뺀다.
+        NativeHitDamage NativeDamage(const Core::BowShotSnapshot& shot, RE::Actor* target, const Core::DamagePacket& base,
+            const Core::StatSnapshot& snapshot)
+        {
+            if (!snapshot.poe2Passives) return { base, base, base.TotalAverage() };
+            const bool area = shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
+                              shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt;
+            return ResolveNativeHit(target, base, snapshot, { .attack = true, .projectile = true, .area = area }, false, false,
+                shot.supports.dealNoElemental, shot.supports.dealNoChaos);
         }
 
         bool ElementalHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, bool critical,
-            const Core::DataPack& pack, const Core::StatSnapshot& snapshot)
+            const Core::DataPack& pack, const Core::StatSnapshot& snapshot, Core::AilmentInstance* shock = nullptr)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!SkillExecution::CanDamageTarget(player, target, false)) return false;
-            auto damage = Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports);
-            ConvertPassives(damage, snapshot);
+            const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports), snapshot);
+            const auto& damage = native.hit;
             const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
             const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
+            const auto life = PassiveRuntime::TargetLife(target);
+            double dealt = 0.0;
             if (!SkillExecution::DealDirectSkillDamage(target, damage.TotalAverage(), dominant, false, false, false,
-                    Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot)) return false;
+                    Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot, true, &dealt)) return false;
+            PassiveRuntime::RecordHit(critical, &snapshot);
             // 실제 추가 공격은 전령의 무기 결정타에서 제외되며 원소 상태 이상 에너지는 만든다.
-            const double poeDamage = Core::MapSystem::EstimateVanillaHitPoe(skyrimDamage, snapshot.exileLevel, pack);
-            auto ailmentDamage = Core::BowSecondaryHitPacket(*shot.gemStats, poeDamage, shot.supports);
-            ConvertPassives(ailmentDamage, snapshot);
-            AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
-                0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, {}, &shot.supports.penetrationPct, true);
+            auto ailmentDamage = native.ailments;
+            const double poePerPoint = Core::MapSystem::EstimateVanillaHitPoe(1.0, snapshot.exileLevel, pack);
+            for (auto& range : ailmentDamage.byType) { range.min *= poePerPoint; range.max *= poePerPoint; }
+            auto modifiers = shot.gemStats->stormcallerBolt ?
+                shot.gemStats->stormcallerBolt->ailments : Core::SkillAilmentModifiers{};
+            modifiers.poisonChancePct = shot.supports.poisonChancePct;
+            modifiers.heavyStunCharges = shot.supports.heavyStunCharges;
+            modifiers.cannotPoison = shot.supports.dealNoChaos;
+            modifiers.projectile = true;
+            modifiers.damageDealtPoe = dealt * poePerPoint;
+            PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * Core::PhysicalDamageFraction(damage));
+            const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
+                0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life);
+            if (shock && ailments.appliedShock) *shock = ailments.shock;
             if (critical) MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
             return true;
         }
@@ -106,6 +141,43 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 }
             }
         }
+
+        void ResolveStormcallerBolt(RE::PlayerCharacter* player, const PendingStormcallerBolt& pending, const Core::DataPack& pack)
+        {
+            const auto& shot = *pending.shot;
+            const auto& stats = *shot.gemStats;
+            const auto& bolt = *stats.stormcallerBolt;
+            auto origin = pending.origin;
+            if (const auto actor = pending.attachment.get(); actor && BowCombatRuntime::SamePlace(actor.get(), pending.source)) {
+                origin = actor->GetPosition() + pending.attachmentOffset;
+            }
+            constexpr float kBoltVisualHeight = 200.0f;
+            ProjectileRuntime::DrawArcBolt(origin + RE::NiPoint3{0.0f, 0.0f, kBoltVisualHeight}, origin);
+
+            const bool testing = SaveLoad::IsTestSessionOpen();
+            if (testing) ++g_counts.stormcallerBolts;
+            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
+            const auto targets = NearestUnvisited(player, origin, radius, {});
+            std::unordered_set<RE::FormID> shocked;
+            Core::AilmentInstance strongest;
+            for (const auto& target : targets) {
+                Core::AilmentInstance applied;
+                if (ElementalHit(shot, target.get(), pending.damage, pending.critical, pack, *shot.stats, &applied) && testing) {
+                    ++g_counts.stormcallerHits;
+                }
+                if (applied.remaining > 0.0) {
+                    shocked.insert(target->GetFormID());
+                    if (std::pair{applied.magnitude, applied.remaining} > std::pair{strongest.magnitude, strongest.remaining}) {
+                        strongest = applied;
+                    }
+                }
+            }
+            if (shocked.empty()) return;
+            const float spreadRadius = static_cast<float>(bolt.shockRadiusSkyrim * shot.supports.areaMult);
+            for (const auto& target : NearestUnvisited(player, origin, spreadRadius, shocked)) {
+                if (AilmentRuntime::ApplySpreadShock(target.get(), strongest) && testing) ++g_counts.stormcallerShocksSpread;
+            }
+        }
     }
 
     void ApplyImpact(const Core::BowArrowHit& hit, RE::Actor* directTarget, const RE::NiPoint3& point,
@@ -135,7 +207,9 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             }
             for (unsigned i = 0; i < count; ++i) {
                 const auto dir = ProjectileGeometry::RotateYaw(direction, static_cast<float>(Core::IceShardYaw(stats, i, count)));
-                if (ProjectileRuntime::LaunchBowIceShard(hit, group, directTarget, point, dir, 1.0 + speed(engine), scaledSkyrimDamage) &&
+                // 맞은 지점에는 박힌 화살이 아직 남아 있을 수 있어 파편이 거기에 막힌다. 적의 몸 밖에서 내보낸다.
+                const auto origin = BowProjectileRuntime::ExitPoint(directTarget, point, dir);
+                if (ProjectileRuntime::LaunchBowIceShard(hit, group, directTarget, origin, dir, 1.0 + speed(engine), scaledSkyrimDamage) &&
                     SaveLoad::IsTestSessionOpen()) ++g_counts.shardsLaunched;
             }
             break;
@@ -148,8 +222,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             SkillExecution::SpawnHarmlessVfx(point, FormIds::kVfxSlamBurst, {}, radius / kBurstModelRadius);
             const double poe = Core::MapSystem::EstimateVanillaHitPoe(scaledSkyrimDamage * shot.supports.areaDamageMult,
                 snapshot.exileLevel, pack);
-            auto packet = Core::BowPrimaryAilmentPacket(stats, poe, shot.supports);
-            ConvertPassives(packet, snapshot);
+            const auto packet = NativeDamage(shot, nullptr, Core::BowPrimaryAilmentPacket(stats, poe, shot.supports), snapshot).ailments;
             const double base = packet.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average() +
                                 packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average();
             auto applyPoison = [&](RE::Actor* actor) {
@@ -163,7 +236,53 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             }
             break;
         }
+        case Core::BowGemEffect::StormcallerBolt: {
+            if (!stats.stormcallerBolt || !shot.stats) break;
+            const auto& bolt = *stats.stormcallerBolt;
+            const auto run = directTarget ? MapDeviceRuntime::GetMapActorScaling(directTarget->GetFormID()).runId : 0;
+            const double duration = bolt.delaySec * std::max(0.0, 1.0 + snapshot.passiveAilments.skillDurationIncPct / 100.0);
+            const double damage = scaledSkyrimDamage * bolt.attackDamageMult / stats.attackDamageMult * shot.supports.areaDamageMult;
+            std::scoped_lock lock(g_stormcallerMutex);
+            g_stormcallerBolts.push_back({ hit.shot, directTarget ? directTarget->GetHandle() : RE::ActorHandle{},
+                point, directTarget ? point - directTarget->GetPosition() : RE::NiPoint3{},
+                hit.flight.source, run, g_stormcallerTime + duration, damage, hit.critical });
+            break;
         }
+        }
+    }
+
+    void TickStormcallerBolts(RE::PlayerCharacter* player, double deltaSec, const Core::DataPack& pack)
+    {
+        std::vector<PendingStormcallerBolt> due;
+        std::uint64_t epoch;
+        {
+            std::scoped_lock lock(g_stormcallerMutex);
+            epoch = g_stormcallerEpoch;
+            g_stormcallerTime += deltaSec;
+            std::erase_if(g_stormcallerBolts, [&](const auto& bolt) {
+                if (player->IsDead() || !BowCombatRuntime::SamePlace(player, bolt.source)) return true;
+                if (bolt.dueAt > g_stormcallerTime) return false;
+                due.push_back(bolt);
+                return true;
+            });
+        }
+        for (const auto& bolt : due) {
+            {
+                std::scoped_lock lock(g_stormcallerMutex);
+                if (epoch != g_stormcallerEpoch) return;
+            }
+            if (MapDeviceRuntime::IsUninstallCleanupActive()) return;
+            if (bolt.mapRun && !MapDeviceRuntime::IsRunRewardable(bolt.mapRun)) continue;
+            ResolveStormcallerBolt(player, bolt, pack);
+        }
+    }
+
+    void ResetStormcallerBolts()
+    {
+        std::scoped_lock lock(g_stormcallerMutex);
+        ++g_stormcallerEpoch;
+        g_stormcallerTime = 0.0;
+        g_stormcallerBolts.clear();
     }
 
     void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, bool critical,

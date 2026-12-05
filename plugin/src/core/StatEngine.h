@@ -6,7 +6,9 @@
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
 #include "core/PassiveStatParser.h"
+#include "core/Rage.h"
 #include "core/Types.h"
+#include "core/WeaponClass.h"
 
 #include <algorithm>
 #include <array>
@@ -67,8 +69,9 @@ namespace SkyrimPoE::Core
         // 4~5단계(결정 156, 162): 논리 10칸 장착 장비 입력(8 물리 + 가상 반지2·벨트)
         std::array<EquippedSlotInput, kEquipSlotCount> equippedGear{};
         std::array<PassiveStatTotals, kEquipSlotCount> gen1GearPassives{};
-        std::array<double, kEquipSlotCount> gen1WeaponCritDamageBonusPct{};
+        std::array<WeaponLocalStats, kEquipSlotCount> gen1WeaponLocal{};
         std::string mainWeaponTag;
+        std::string offWeaponTag;  // 쌍수일 때 왼손 무기의 같은 태그
 
         // 5단계(결정 161, 164): 패시브 주얼 소켓(고정점 루프 진입 전 선합산), 오라 토글, 보스 이정표 달성 수
         std::vector<ItemStatTotals> socketedJewelStats;
@@ -76,6 +79,7 @@ namespace SkyrimPoE::Core
         const EnergyShieldPool* phylacteryEnergyShield = nullptr;
         // 주무기의 PoE2 무기 이름(WeaponClass). 있으면 무기를 요구하는 예약 젬(전령)은 이 무기로 쓸 수 있을 때만 켜진다. 없으면 보지 않는다.
         std::optional<std::unordered_set<std::string>> mainHandPoeTypes;
+        bool wieldingAxe = false;
         std::uint16_t activeAuraMask = 0;         // bit i = 스킬 칸 i의 오라/전령 ON 요청
         std::uint32_t achievementMask = 0;
         std::uint32_t gemGeneration = 0;
@@ -85,6 +89,7 @@ namespace SkyrimPoE::Core
     // 층 ②: 충전·버프·이동·생명력 비율·참·헤드헌터·가드·활성 지도 상태 입력(결정 117, 166)
     struct Layer2Input
     {
+        PassiveObservations passiveConditions;
         bool moving = false;
         bool lowLife = false;
         bool fullLife = false;
@@ -92,9 +97,8 @@ namespace SkyrimPoE::Core
         bool offHandOccupied = false;
         bool elementalOverloadActive = false;  // 최근 8초 이내 치명타 적중 시 활성(원소 피해 40% 증폭)
         bool phylacteryHasEnergyShield = false;
-        std::uint8_t enduranceCharges = 0;
-        std::uint8_t frenzyCharges = 0;
-        std::uint8_t powerCharges = 0;
+        PerCharge<std::uint8_t> charges{};
+        std::uint16_t rage = 0;
 
         // 5단계 동적 버프
         CharmActiveBonuses charmBonuses{};
@@ -129,6 +133,8 @@ namespace SkyrimPoE::Core
     // 세대 1(PoE2) 보조 젬 1건의 해석된 효과(StatEngine 계산과 단위 시험 공용)
     struct Gen1SupportEffectSummary
     {
+        double poisonChancePct = 0.0;
+        HeavyStunCharges heavyStunCharges;
         bool projectilesFork = false;
         double forkedProjectileDamageMorePct = 0.0;
         double forkedProjectileDamageMult = 1.0;
@@ -190,11 +196,16 @@ namespace SkyrimPoE::Core
         double againstIgnitedPct = 0.0;
         double againstBurningPct = 0.0;
         double againstFrozenPct = 0.0;
+        std::shared_ptr<const ConditionalPassives> conditional;
+        bool isAttack = false;
+        bool isProjectile = false;
+        bool isMace = false;
+        bool isMelee = false;
 
         [[nodiscard]] bool HasModifiers() const noexcept
         {
             return againstElementalAilmentsPct != 0.0 || againstAnyAilmentsPct != 0.0 ||
-                againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0;
+                againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0 || conditional;
         }
     };
 
@@ -264,6 +275,8 @@ namespace SkyrimPoE::Core
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
     struct ComputedSkillStats
     {
+        double supportPoisonChancePct = 0.0;
+        HeavyStunCharges supportHeavyStunCharges;
         std::uint64_t gemInstanceId = 0;
         std::string gemId;
         GemKind kind = GemKind::Unknown;
@@ -399,6 +412,47 @@ namespace SkyrimPoE::Core
         }
     };
 
+    // 결정 410: 스킬 칸에 연결한 원본 공격·주문 한 적중의 성격.
+    struct NativeHitKind
+    {
+        bool attack = false;
+        bool melee = false;
+        bool projectile = false;
+        bool area = false;
+        bool channelling = false;
+        bool triggered = false;
+        bool offHand = false;  // 쌍수의 왼손 적중
+    };
+
+    // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
+    struct NativeHitBonuses
+    {
+        DamageTypeValues attackIncPct{};
+        DamageTypeValues spellIncPct{};
+        double meleeIncPct = 0.0;
+        double meleePhysicalIncPct = 0.0;
+        double projectileIncPct = 0.0;
+        double attackAreaIncPct = 0.0;
+        double spellAreaIncPct = 0.0;
+        double channellingIncPct = 0.0;
+        double triggeredSpellIncPct = 0.0;
+        double attackSpeedIncPct = 0.0;
+        double meleeSpeedIncPct = 0.0;
+        double castSpeedIncPct = 0.0;
+        double elementalSpeedIncPct = 0.0;
+        double lightningSpeedIncPct = 0.0;
+        double coldCastSpeedIncPct = 0.0;
+        double spellCritChanceIncPct = 0.0;
+        double spellCritChanceMoreMult = 1.0;
+        double spellCritBonusPct = 0.0;        // 기본 추가 피해에 더하는 값
+        double spellCritBonusFactor = 1.0;
+
+        [[nodiscard]] DamageTypeValues IncreasedPct(const NativeHitKind& kind) const noexcept;
+        // 원본 공격은 애니메이션 대신 초당 피해로 공격 속도를 받는다(결정 393).
+        [[nodiscard]] double AttackSpeedFactor(bool melee) const noexcept;
+        [[nodiscard]] double CastSpeedIncPct(DamageType type) const noexcept;
+    };
+
     // 결정 118, 137(다): 엔진 포인터를 일절 담지 않는 완전 불변 읽기 전용 스탯 사본.
     struct StatSnapshot
     {
@@ -409,6 +463,16 @@ namespace SkyrimPoE::Core
         std::uint32_t dex = 20;
         std::uint32_t intel = 20;
 
+        bool mainHandMace = false;
+        bool mainHandAxe = false;
+        std::uint16_t rage = 0;
+        RageParameters rageParameters;
+        double physicalThorns = 0.0;
+        double stunThreshold = 0.0;
+        [[nodiscard]] double StaggerAvoidance() const noexcept
+        {
+            return poeMaxLife > 0.0 && stunThreshold > poeMaxLife ? 1.0 - poeMaxLife / stunThreshold : 0.0;
+        }
         double poeMaxLife = 0.0;
         double poeMaxMana = 0.0;
         double expectedPoeLife = 0.0;
@@ -450,6 +514,15 @@ namespace SkyrimPoE::Core
         bool chaosFireSpellIgniteMagnitude = false;
         bool fireSpellIgniteDealsChaos = false;
         PassiveStatTotals passiveAilments{};
+        std::array<WeaponLocalStats, static_cast<std::size_t>(AttackHand::Count)> weaponLocal{};
+        NativeHitBonuses nativeHits{};
+        NativeHitBonuses offHandHits{};  // 쌍수의 왼손 적중. 무기 종류 노드만 다르다
+        [[nodiscard]] const NativeHitBonuses& NativeHits(bool offHand) const noexcept { return offHand ? offHandHits : nativeHits; }
+        // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도와 격노.
+        [[nodiscard]] double NativeAttackFactor(bool melee, bool offHand = false) const noexcept
+        {
+            return NativeHits(offHand).AttackSpeedFactor(melee) * (1.0 + rage / 100.0);
+        }
         double lifeRegenPerSec = 0.0;      // 4단계 검수 C2: 장비 생명력 재생
         double incManaRegenPct = 0.0;      // 4단계 검수 C2: 장비 마나 재생 속도 증가(%)
         double incMovementSpeedPct = 0.0;  // 4단계 검수 C2: 장비 이동 속도 증가(%)
@@ -464,17 +537,8 @@ namespace SkyrimPoE::Core
         bool resoluteTechnique = false;
         bool unwaveringStance = false;
 
-        std::uint8_t maxEnduranceCharges = 3;
-        std::uint8_t maxFrenzyCharges = 3;
-        std::uint8_t maxPowerCharges = 3;
-        std::array<ChargeKind, static_cast<std::size_t>(ChargeKind::Count)> chargeGain{
-            ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power
-        };
-
-        [[nodiscard]] ChargeKind MapChargeGain(ChargeKind source) const noexcept
-        {
-            return source == ChargeKind::Count ? source : chargeGain[static_cast<std::size_t>(source)];
-        }
+        ChargeParameters chargeRules;
+        PerCharge<std::uint8_t> charges{};
 
         // 5단계(결정 161~164): 정신력·오라·전령·고유 특수 효과·참 면역
         std::uint32_t baseMaxSpirit = 0;  // 기본 이정표 진행분, INI와 장비 제외
@@ -483,6 +547,14 @@ namespace SkyrimPoE::Core
         std::uint64_t requestedSpirit = 0;
         std::uint16_t effectiveActiveAuraMask = 0;
         std::uint16_t weaponBlockedAuraMask = 0;  // 켜 두었지만 든 무기가 맞지 않아 꺼진 칸(예약도 하지 않음)
+        bool poe2HeraldActive = false;
+        bool poe2HeraldIceActive = false;
+        bool poe2HeraldAshActive = false;
+        bool poe2HeraldThunderActive = false;
+        bool poe2HeraldPlagueActive = false;
+        bool gen1CharmActive = false;
+        bool arcaneSurgeActive = false;
+        bool onslaughtActive = false;
         bool heraldOfIceActive = false;
         double heraldOfIceExplosionMin = 0.0;
         double heraldOfIceExplosionMax = 0.0;
@@ -546,6 +618,7 @@ namespace SkyrimPoE::Core
         // 9칸 슬롯별 스탯 및 발동 젬 안 주문 젬(instanceId -> ComputedSkillStats)
         std::array<ComputedSkillStats, kSkillSlotCount> slotStats{};
         double bowBaseCritChancePct = 0.0;
+        double bowWeaponBaseCritChancePct = 0.0;
         double bowCritBonusPct = 0.0;
         double bowProjectileAilmentChanceIncPct = 0.0;
         std::unordered_map<std::uint64_t, ComputedSkillStats> triggeredSpellStats;
@@ -580,6 +653,9 @@ namespace SkyrimPoE::Core
         void SetLayer1(const Layer1Input& input);
         void SetLayer2(const Layer2Input& input);
         void UpdateLayer2(const std::function<void(Layer2Input&)>& mutator);
+        void SetPassiveConditions(const PassiveObservations& observations);
+        void SetCharges(const PerCharge<std::uint8_t>& counts);
+        void SetRage(std::uint16_t count);
         void MarkDirty() noexcept;
 
         // 주 갱신 스레드에서만 호출. dirty 상태면 층 ①·②를 함께 재계산해 새 불변 사본을 게시한다.
@@ -592,7 +668,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsDirty() const noexcept { return dirty_.load(std::memory_order_acquire); }
 
     private:
-        [[nodiscard]] StatSnapshot ComputeSnapshot(
+        [[nodiscard]] std::shared_ptr<const StatSnapshot> ComputeSnapshot(
             const Layer1Input& l1,
             const Layer2Input& l2,
             const DataPack& pack,
@@ -601,7 +677,7 @@ namespace SkyrimPoE::Core
 
         std::optional<ContentFeatures> featuresOverride_;
         mutable std::mutex inputMutex_;
-        Layer1Input layer1_;
+        std::shared_ptr<const Layer1Input> layer1_ = std::make_shared<const Layer1Input>();
         Layer2Input layer2_;
 
         std::atomic_bool dirty_{ true };

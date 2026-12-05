@@ -286,6 +286,11 @@ namespace SkyrimPoE::Core
         return false;
     }
 
+    void MetaEnergyState::RefundHalfSpent(double spent) noexcept
+    {
+        if (IsPositive(spent)) energy_ += spent * 0.5;
+    }
+
     double MetaEnergyState::DisplayEnergy() const noexcept
     {
         const double scaled = energy_ * 100.0;

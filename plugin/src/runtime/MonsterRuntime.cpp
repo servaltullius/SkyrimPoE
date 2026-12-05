@@ -1,10 +1,13 @@
 #include "PCH.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/CombatHooks.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
+#include "core/Impale.h"
 
 #include <algorithm>
 #include <chrono>
@@ -471,7 +474,7 @@ namespace SkyrimPoE::Runtime
         bool isDamageOverTime,
         bool isAttack,
         const Core::StatSnapshot* hitSnapshot,
-        const Core::DamageTypeValues* skillPenetrationPct)
+        const Core::DamageTypeValues* skillPenetrationPct, bool extractsImpale, double shockMultiplier)
     {
         double adjustedDmg = std::max(0.0, std::isfinite(rawSkyrimDamage) ? rawSkyrimDamage : 0.0);
         const auto current = !hitSnapshot && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
@@ -479,8 +482,49 @@ namespace SkyrimPoE::Runtime
         Core::MonsterHitResistance resistance;
         resistance.poe2 = snap && snap->poe2Passives;
         resistance.isDamageOverTime = isDamageOverTime;
+        resistance.shockTakenIncPct = (shockMultiplier - 1.0) * 100.0;
+        std::optional<Core::DamagePacket> impaleHit;
+        auto& impales = Core::ActiveEnemyImpales();
+        if (extractsImpale && resistance.poe2 && adjustedDmg > 0.0 && isAttack && !isDamageOverTime && targetActor &&
+            impales.Active() && !targetActor->IsDead() && !targetActor->IsDeleted() && !MapDeviceRuntime::IsUninstallCleanupActive() &&
+            !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), targetActor)) {
+            const double impale = impales.Extract(actorId, generation.value_or(CombatHooks::CombatGeneration()));
+            if (impale > 0.0) {
+                impaleHit.emplace();
+                const double typed = hitTypes ? hitTypes->TotalAverage() : 0.0;
+                if (typed > 0.0) {
+                    const double scale = adjustedDmg / typed;
+                    for (std::size_t i = 0; i < impaleHit->byType.size(); ++i) {
+                        const double amount = hitTypes->byType[i].Average() * scale;
+                        impaleHit->byType[i] = { amount, amount };
+                    }
+                } else {
+                    const auto type = dominantType < Core::DamageType::Count ? dominantType : Core::DamageType::Physical;
+                    impaleHit->byType[static_cast<std::size_t>(type)] = { adjustedDmg, adjustedDmg };
+                }
+                const double extra = impale * shockMultiplier;
+                impaleHit->byType[0].min += extra;
+                impaleHit->byType[0].max += extra;
+                adjustedDmg += extra;
+                hitTypes = &*impaleHit;
+            }
+        }
+        if (resistance.poe2 && (dominantType == Core::DamageType::Physical || dominantType == Core::DamageType::Chaos || hitTypes)) {
+            const auto debuffs = AilmentRuntime::Debuffs(actorId);
+            resistance.physicalTakenIncPct = debuffs.incision * debuffs.physicalTakenPerIncision;
+            if (debuffs.witherSeconds > 0) resistance.chaosTakenIncPct = debuffs.chaosTakenPct;
+        }
+        if (resistance.poe2) {
+            const auto& p = snap->passiveAilments;
+            if (p.coldResistReductionWhileFrozenPct > 0.0 && AilmentRuntime::IsFrozen(actorId))
+                resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Cold)] = p.coldResistReductionWhileFrozenPct;
+            if (p.fireResistReductionWhileIgnitedPct > 0.0 && AilmentRuntime::IsIgnited(actorId))
+                resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Fire)] = p.fireResistReductionWhileIgnitedPct;
+        }
         if (resistance.poe2 && !isDamageOverTime) {
             resistance.hitTypes = hitTypes;
+            resistance.armourBreakHitDamageTakenPct = Core::ActiveEnemyArmourBreaks().HitDamageTakenPercent(
+                actorId, generation.value_or(CombatHooks::CombatGeneration()));
             resistance.penetrationPct = snap->penetrationPct;
             if (isAttack) {
                 for (const auto type : { Core::DamageType::Fire, Core::DamageType::Cold, Core::DamageType::Lightning }) {
@@ -551,6 +595,18 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
+    void MonsterRuntime::TryApplySpellImpale(RE::Actor* target, const Core::StatSnapshot& snapshot, double physicalDamage, std::uint64_t generation)
+    {
+        const auto& p = snapshot.passiveAilments;
+        if (!snapshot.poe2Passives || p.spellImpaleChancePct <= 0.0 || physicalDamage <= 0.0 || !target ||
+            target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive() ||
+            SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), target)) return;
+        thread_local std::mt19937 rng(std::random_device{}());
+        const double roll = std::uniform_real_distribution<double>(0.0, 100.0)(rng);
+        Core::ActiveEnemyImpales().ApplySpellHit(target->GetFormID(), generation, physicalDamage,
+            p.spellImpaleMagnitudeIncPct, p.spellImpaleChancePct, roll);
+    }
+
     Core::MonsterOutgoingModifier MonsterRuntime::GetOutgoingModifier(RE::FormID actorId)
     {
         Core::MonsterOutgoingModifier out{};
@@ -560,6 +616,8 @@ namespace SkyrimPoE::Runtime
                 out = Core::MonsterModSystem::ComputeOutgoingModifier(it->second);
             }
         }
+        const auto debuffs = AilmentRuntime::Debuffs(actorId);
+        if (debuffs.witherSeconds > 0) out.damageMultiplier *= std::max(0.0, 1.0 - debuffs.witheredDamageReductionPct / 100.0);
         // 결정 170: 희귀도와 무관하게 공격자 소속 회차의 피해 배율과 지도 어픽스를 적용한다.
         Core::MapModSummary mods{};
         const auto scaling = MapDeviceRuntime::GetMapActorScaling(actorId, &mods);

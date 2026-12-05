@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
@@ -324,6 +325,11 @@ namespace SkyrimPoE::Runtime
                 std::uint8_t slotIdx = 0;
                 bool isPower = false;
                 if (!MatchProxyForm(spell, slotIdx, isPower)) {
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    if (player && spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell &&
+                        (caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand) ||
+                         caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand)))
+                        PassiveRuntime::RecordSpell(std::to_string(spell->GetFormID()), generation);
                     NativeSpellRuntime::OnNativeSpellCast(caster, spell, wasDualCasting);
                     return;
                 }
@@ -647,6 +653,9 @@ namespace SkyrimPoE::Runtime
             return false;
         }
 
+        PassiveRuntime::RecordSpell(castOpt->gemId);
+        if (const double power = PassiveRuntime::ConsumePowerForSpell(*snap); power != 1.0)
+            Core::ScaleGen1Cast(castOpt->gen1, power, 1.0);
         // C-24: 이중 시전(양손 합동 시전) 시 엔진 매지카 이중 소모에 대응해 피해 1.5배·범위 1.15배 반영
         if (dualCast) {
             constexpr double kDualCastDamageMult = 1.5;

@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from formid_ledger import (DEFAULT_GEM_BUNDLE, DEFAULT_LEDGER, DEFAULT_PUBLISHED, GENERATION_EDITOR_ID, ROOT,
+from formid_ledger import (DEFAULT_GEM_BUNDLE, DEFAULT_LEDGER, DEFAULT_PUBLISHED, GEN1_GEM_BUNDLE_COUNT,
+                           GENERATION_EDITOR_ID, ROOT,
                            check_gem_content_ids, index_entries, read_gem_ids, read_json)
 
 OUTPUT = ROOT / "plugin/src/runtime/GemFormTables.generated.h"
@@ -17,6 +18,9 @@ def render(ledger_path: Path = DEFAULT_LEDGER, bundle_path: Path = DEFAULT_GEM_B
     problems = []
     entries = index_entries(ledger, "ledger", problems)
     baseline = index_entries(read_json(DEFAULT_PUBLISHED / "gen0.json"), "gen0", problems)
+    if (bundle_path == DEFAULT_GEM_BUNDLE and isinstance(bundle, list)
+            and len(bundle) != GEN1_GEM_BUNDLE_COUNT):
+        problems.append(f"젬 묶음 파일 행 수가 {GEN1_GEM_BUNDLE_COUNT}과 다름: {len(bundle)}")
     check_gem_content_ids(bundle, entries, baseline, problems)
     if problems:
         raise ValueError("\n".join(problems))

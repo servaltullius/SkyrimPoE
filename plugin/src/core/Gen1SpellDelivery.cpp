@@ -75,6 +75,9 @@ namespace SkyrimPoE::Core
             out.ailments.freezeBuildupMorePct = src.freezeBuildupMorePct;
             out.ailments.shockChanceMorePct = src.shockChanceMorePct;
             out.ailments.shockEffectIncPct = src.shockEffectIncPct;
+            out.ailments.poisonChancePct = stats.supportPoisonChancePct;
+            out.ailments.heavyStunCharges = stats.supportHeavyStunCharges;
+            out.ailments.cannotPoison = stats.dealNoChaos;
             out.ailments.neverFreezeOrChill = src.neverFreezeOrChill;
             out.globalKnockback = src.globalKnockback;
             out.knockbackMorePctAtMinDist = src.knockbackMorePctAtMinDist;

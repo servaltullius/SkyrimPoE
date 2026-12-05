@@ -562,12 +562,12 @@ POE_TEST("Ready starter content and pending diff select only ungranted ready gen
     POE_CHECK(ReadyStarterContent(2).empty());
     const auto ready = ReadyStarterContent(1);
     // P4b-1(결정 281): Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종,
-    // P4b-5: 활 젬 3종이 ready에 더해짐(FormID 순, 39종).
-    POE_CHECK(ready.size() == 39 && ready.front().contentId == "gem.Cyclone" && ready.front().localFormId == 0x000814u &&
+    // P4b-5: 활 젬 3종이 ready에 더해짐(FormID 순, 50종).
+    POE_CHECK(ready.size() == 50 && ready.front().contentId == "gem.Cyclone" && ready.front().localFormId == 0x000814u &&
         ready[1].contentId == "gem.IceNova" && ready[4].contentId == "gem.Spark" && ready[4].localFormId == 0x000880u &&
         ready[15].contentId == "gem.Archmage" && ready[15].localFormId == 0x0008CAu &&
         ready[19].contentId == "gem.HeraldOfThunder" && ready[19].localFormId == 0x0008CEu &&
-        ready.back().contentId == "sup.RapidCasting1" && ready.back().localFormId == 0x0008E1u);
+        ready.back().contentId == "gem.ChargeRegulation" && ready.back().localFormId == 0x000944u);
     for (std::size_t i = 1; i < ready.size(); ++i) {
         POE_CHECK(ready[i - 1].localFormId < ready[i].localFormId);
     }
@@ -899,8 +899,8 @@ POE_TEST("Cleanup C3 independent expectation verifies Spark, Chain form, losses,
     const auto okRes = EvaluateCleanupItemExpectation(base);
     POE_CHECK(okRes.ok && okRes.expectedSparkDelta == 2 && okRes.expectedOldChainDelta == 1 && okRes.expectedNewChainDelta == 1);
     const auto starterIds = ExpectedGen1StarterIdsForConfig(true);
-    POE_CHECK(starterIds.size() == 39 && starterIds.front() == "gem.Cyclone" && starterIds[4] == "gem.Spark" &&
-        starterIds[15] == "gem.Archmage" && starterIds.back() == "sup.RapidCasting1");
+    POE_CHECK(starterIds.size() == 50 && starterIds.front() == "gem.Cyclone" && starterIds[4] == "gem.Spark" &&
+        starterIds[15] == "gem.Archmage" && starterIds.back() == "gem.ChargeRegulation");
 
     // 기대표 밖 항목, 기대표 젬의 빠짐·중복은 시작 지급 실패다.
     {

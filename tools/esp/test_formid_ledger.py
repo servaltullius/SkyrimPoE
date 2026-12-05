@@ -114,6 +114,13 @@ class TestFormIdLedger(unittest.TestCase):
         self.ledger = json.loads(formid_ledger.DEFAULT_GEN0_LEDGER.read_text(encoding="utf-8"))
         self.esp_bytes = formid_ledger.DEFAULT_GEN0_ESP.read_bytes()
         self.records = json.loads(formid_ledger.DEFAULT_GEN0_RECORDS.read_text(encoding="utf-8"))
+        # 얼린 장부와 함께 나온 젬만 대조한다. 현재 세대의 추가 젬은 별도 시험에서 모두 검사한다.
+        frozen_gem_ids = {row["contentId"] for row in self.ledger["entries"] if row["category"] == "gem"}
+        self.bundle = [row for row in formid_ledger.read_json(formid_ledger.DEFAULT_GEM_BUNDLE)
+                       if row["contentId"] in frozen_gem_ids]
+        self.assertEqual(len(self.bundle), 43)
+        self.bundle_path = self.temp_path / "gem-bundle.json"
+        write_json(self.bundle_path, self.bundle)
 
     def entry(self, form_id: int) -> dict:
         return next(row for row in self.ledger["entries"] if row["formId"] == f"0x{form_id:06X}")
@@ -127,7 +134,7 @@ class TestFormIdLedger(unittest.TestCase):
         self.persist()
         # 고정값 자체가 얼린 세대 0 ESP라서, 얼린 ESP 대조는 그 시험에서만 따로 건다.
         return formid_ledger.check(self.ledger_path, self.esp_path, self.records_path, published_dir,
-                                   gen0_dir=None)
+                                   gem_bundle_path=self.bundle_path, gen0_dir=None)
 
     def assert_problem(self, expected: str) -> None:
         problems = self.check_copy()
@@ -290,8 +297,8 @@ class TestFormIdLedger(unittest.TestCase):
         self.assertEqual(len(json.loads(created)["entries"]), 192)
         # 226폼 + G1의 세대 GLOB(0x8E2) + P4b 미가공 젬 42폼(0x8E3~0x90C) + P4b-2 투사체 4폼(0x90D~0x910) + Arc 줄기 VFX 1폼(0x911)
         # + P5-2 화폐 15폼(0x912~0x920) + P5-4 호신부 8·벨트 15폼(0x921~0x937) + 여진 VFX 1폼(0x938)
-        # + 지도 사망 규칙 세력 1폼(0x939). create는 세대 0 기준선 폼만 다시 만든다.
-        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 314)
+        # + 지도 사망 규칙 세력 1폼(0x939) + 결정 408 젬 7폼(0x93A~0x940) + 결정 411 젬 4폼(0x941~0x944). create는 세대 0 기준선 폼만 다시 만든다.
+        self.assertEqual(len(formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records), 325)
 
     def test_swapping_two_form_ids_in_esp_and_ledger_breaks_published_baseline(self) -> None:
         first, second = 0x802, 0x803
@@ -449,7 +456,7 @@ class TestFormIdLedger(unittest.TestCase):
         self.assert_problem("젬 묶음 밖 장부 contentId: 0x000882 sup.Chain")
 
     def test_rejects_mismatched_gem_bundle_form_and_ledger(self) -> None:
-        bundle = formid_ledger.read_json(formid_ledger.DEFAULT_GEM_BUNDLE)
+        bundle = self.bundle
         bundle[0]["form"]["editorId"] = "SPOE_Gem_Wrong"
         path = self.temp_path / "gem-bundle.json"
         write_json(path, bundle)
@@ -607,6 +614,7 @@ class TestFormIdLedger(unittest.TestCase):
         self.persist()
         result = self.run_cli("check", "--esp", str(self.esp_path), "--ledger", str(self.ledger_path),
                               "--records", str(self.records_path),
+                              "--gem-bundle", str(self.bundle_path),
                               "--published-dir", str(formid_ledger.DEFAULT_PUBLISHED))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -668,7 +676,7 @@ class TestGenerationOneLedger(unittest.TestCase):
 
     def test_gem_retire_keep_and_new_sets(self) -> None:
         gems = {editor: entry for editor, entry in self.by_editor.items() if entry["category"] == "gem"}
-        self.assertEqual(len(gems), 62)
+        self.assertEqual(len(gems), 73)
         retired = {editor for editor, entry in gems.items() if entry["status"] == "retired"}
         self.assertEqual(retired, G1_RETIRED)
         for editor in G1_RETIRED:
@@ -684,7 +692,7 @@ class TestGenerationOneLedger(unittest.TestCase):
                                  ("active", content_id, 0))
                 self.assertEqual(self.esp[editor].full_name, name)
         new = {editor: entry for editor, entry in gems.items() if entry["introducedGeneration"] == 1}
-        self.assertEqual(len(new), 34)
+        self.assertEqual(len(new), 45)
         self.assertTrue(all(entry["status"] == "active" and entry["contentId"] and entry["legacyKey"] is None
                             for entry in new.values()))
         self.assertEqual(len(G1_RETIRED) + len(G1_KEPT) + len(new), len(gems))
@@ -821,7 +829,7 @@ class TestGenerationOneLedger(unittest.TestCase):
                                     "지도·공물 contentId가 세대 0 저장 키와 다름: SPOE_Map_T1")
 
     def test_rejects_gem_full_that_does_not_end_with_the_bundle_name(self) -> None:
-        # 신규 34종을 포함한 43종 FULL이 젬 묶음의 nameKo로 끝나야 한다(검토 지적 4·5).
+        # 신규 45종을 포함한 54종 FULL이 젬 묶음의 nameKo로 끝나야 한다(검토 지적 4·5).
         def rename(record: bytes) -> bytes:
             if struct.unpack_from("<I", record, 12)[0] != 0x010008C0:
                 return record

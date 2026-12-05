@@ -24,12 +24,13 @@
       bash: { gemId: "boneshatter", name: "뼈 부수기", kind: "attack_melee", socketCount: 2 },
       echo: { gemId: "spell_echo", name: "주문 메아리", kind: "support", help: "주문이 한 번 더 터지고, 그때 범위가 40% 넓습니다. 시전 속도가 느려집니다. 비용 ×1.5." },
       conc: { gemId: "concentrated_effect", name: "집중 효과", kind: "support", help: "범위 피해가 40% 커집니다. 대신 범위가 50% 좁아집니다. 비용 ×1.2." },
-      pierce: { gemId: "pierce", name: "관통", kind: "support", help: "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 20% 줄어듭니다." },
-      aftershock: { gemId: "aftershock", name: "여진 I", kind: "support", help: "강공격이 맞으면 25% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다. 비용 ×1.2." },
+      pierce: { gemId: "pierce", name: "관통", kind: "support", gemFamily: "Pierce", help: "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 20% 줄어듭니다." },
+      aftershock: { gemId: "aftershock", name: "여진 I", kind: "support", gemFamily: "Aftershock", help: "강공격이 맞으면 25% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다. 비용 ×1.2." },
       melee: { gemId: "brutality", name: "포악함 I", kind: "support", help: "물리 피해가 25% 커집니다. 젬 스킬의 원소·카오스 피해와 화살의 중독이 막힙니다. 무기의 마법부여는 그대로 발동합니다. 비용 ×1.2." },
     };
-    const bowGems = window.POE_BOW_GEMS;
-    for (const gem of bowGems) GEMS[gem.gemId] = gem;
+    const packGems = window.POE_SKILL_GEMS;
+    const bowGems = packGems.filter(gem => gem.kind === "attack_bow" && !gem.decision408);
+    for (const gem of packGems) GEMS[gem.gemId] = gem;
 
     const nativeSpells = [
       { bindingId: "native:firebolt", name: "화염 화살", school: "파괴", tags: ["화염", "투사체"], isProjectile: true },
@@ -50,7 +51,8 @@
         description: "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다." },
     ];
     const bowScene = GENERATION === 1 && options.get("bow") === "1";
-    const weapon = options.get("weapon") || (bowScene ? "bow" : "sword");
+    const gems2Scene = GENERATION === 1 && options.get("gems2") === "1";
+    const weapon = options.get("weapon") || (bowScene || gems2Scene ? "bow" : "sword");
     const magicka = Number(options.get("magicka") ?? 40);
     const health = Number(options.get("health") ?? 100);
     const bloodMagic = options.get("bloodMagic") === "1";
@@ -67,18 +69,23 @@
       const resolvedSlot = candidates.includes(assigned) ? assigned : candidates[0];
       const mult = g.socketedGems.some((c) => c.gemId === "brutality") ? 1.25 : 1;
       const slam = input === "powerAttack" && g.socketedGems.some((c) => c.gemId === "aftershock") ? { aftershockChancePct: 25, aftershockCount: 2 } : {};
-      const costMult = mult > 1 ? 1.2 : 1;
+      const bow = input === "bowRelease";
+      const supportDefs = g.socketedGems.map(c => GEMS[c.gemId]).filter(Boolean);
+      const costMult = supportDefs.reduce((cost, support) => cost * (support.costMult || 1), mult > 1 ? 1.2 : 1);
+      const bowDamage = bow ? supportDefs.reduce((damage, support) =>
+        damage * (support.projectileDamageMult || 1) * (support.skillSpeedMult || 1), 1) : 1;
       const hooksMissing = options.get("hooks") === "0";
       const cost = hooksMissing ? 0 : Math.floor((GEMS[g.gemId]?.magickaCost || 0) * costMult);
       const magickaCost = bloodMagic ? 0 : cost;
       const healthCost = bloodMagic ? cost : 0;
-      const bow = input === "bowRelease";
-      return { ...slam, hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * 100) / 100,
+      const passiveDamageMult = 1.35;  // 결정 410: 연결한 원본 공격이 받는 노드·장비 배율
+      return { ...slam, passiveDamageMult,
+        hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * bowDamage * passiveDamageMult * 100) / 100,
         costMult, input, resolved: resolvedSlot === i, assigned: assigned === i, resolvedSlot, candidates: candidates.length,
         weaponMismatch: bow ? weapon !== "bow" : weapon !== "sword" && resolvedSlot === i,
         resourceKnown: hooksMissing || options.get("loading") !== "1", hooksMissing,
         magickaCost, healthCost, insufficientMagicka: magicka + 1e-6 < magickaCost, insufficientHealth: healthCost > 0 && health - healthCost < 1,
-        pierceCount: g.socketedGems.some(c => c.gemId === "pierce") ? 1 : 0 };
+        pierceCount: g.socketedGems.some(c => c.gemFamily === "Pierce") ? 1 : 0 };
     }
 
     function gemNode(base, level, extra) {
@@ -89,7 +96,8 @@
     }
 
     function supportChild(base, level) {
-      return { gemId: base.gemId, name: base.name, kind: "support", help: base.help, level, uniqueId: nextUnique++ };
+      return { gemId: base.gemId, name: base.name, kind: "support", gemFamily: base.gemFamily,
+        help: base.help, level, uniqueId: nextUnique++ };
     }
 
     function nativeChild(sp) {
@@ -118,6 +126,13 @@
       slots[4] = null;
       inputAssignments.bowRelease = 1;
     }
+    if (gems2Scene) {
+      slots[0] = { gem: gemNode(GEMS["gem.StormcallerArrow"], 1), auraRequested: false };
+      slots[0].gem.socketedGems.push(supportChild(GEMS["sup.Multishot2"], 1));
+      slots[1] = { gem: gemNode(GEMS["gem.HeraldOfPlague"], 1), auraRequested: true };
+      slots[1].gem.socketedGems.push(supportChild(GEMS["sup.DeadlyHerald"], 1));
+      inputAssignments.bowRelease = 0;
+    }
     const weaponUnmet = (gem) => unarmed && gem.kind === "herald";
 
     const bag = [
@@ -131,6 +146,11 @@
     if (GENERATION === 1) {
       for (const gem of bowGems) bag.push({ ...gem, level: 1, tracked: true, uniqueId: nextUnique++ });
     }
+    if (gems2Scene) {
+      for (const gem of packGems.filter(g => g.decision408)) {
+        bag.push({ ...gem, level: 1, tracked: false, uniqueId: nextUnique++ });
+      }
+    }
 
     const runtime = {
       meta: { energy: 42, maxEnergy: 100, triggers: 3 },
@@ -142,7 +162,8 @@
     function spiritCostOf(gem) {
       if (gem.kind === "trigger") return 20;
       const base = Object.values(GEMS).find((g) => g.gemId === gem.gemId);
-      return base && base.spirit ? base.spirit : 0;
+      if (!base || !base.spirit) return 0;
+      return base.spirit + gem.socketedGems.reduce((cost, support) => cost + (GEMS[support.gemId]?.spirit || 0), 0);
     }
 
     function reservable(gem) {
@@ -172,6 +193,23 @@
       if (item.gemId === "pierce" && g.gemId === "ice_nova") return { ok: false, reason: "투사체가 없는 스킬입니다." };
       if (inputFor(g) === "bowRelease" && ["aftershock", "spell_echo"].includes(item.gemId)) return { ok: false, reason: "활 발사와 호환되지 않는 보조 젬입니다." };
       if (g.socketedGems.some((c) => c.gemId === item.gemId)) return { ok: false, reason: "같은 보조 젬이 이미 붙어 있습니다." };
+      if (item.gemFamily && g.socketedGems.some(c => c.gemFamily === item.gemFamily)) {
+        return { ok: false, reason: "같은 계열 보조가 이미 붙어 있습니다." };
+      }
+      if (item.gemId === "sup.DeadlyHerald") return g.kind === "herald" ? { ok: true } : { ok: false, reason: "전령에만 붙습니다." };
+      if (item.decision408) {
+        const boundSpell = nativeSpells.find(sp => sp.bindingId === g.gemId);
+        const projectile = inputFor(g) === "bowRelease" || g.gemId === "spark" || boundSpell?.isProjectile;
+        if (["Pierce", "Additional Projectiles"].includes(item.gemFamily) && !projectile) {
+          return { ok: false, reason: "투사체가 없는 스킬입니다." };
+        }
+        if (item.gemFamily === "Aftershock" && inputFor(g) !== "powerAttack") {
+          return { ok: false, reason: "강공격에만 붙습니다." };
+        }
+        if (item.gemFamily === "Rapid Casting" && g.kind !== "spell" && !boundSpell) {
+          return { ok: false, reason: "주문에만 붙습니다." };
+        }
+      }
       if (reservable(g) && g.kind !== "trigger") return { ok: false, reason: "예약 버프에는 이 보조가 효과가 없습니다." };
       return { ok: true };
     }
@@ -284,7 +322,7 @@
         ],
         stats: {
           str: 22, dex: 31, intel: 88, poeMaxLife: 612, poeMaxMana: bloodMagic ? 0 : 340, bloodMagic,
-          spiritReserved: spirit.used, spiritMax: SPIRIT_MAX,
+          spiritReserved: spirit.used, spiritMax: SPIRIT_MAX, charges: [2, 1, 0], maxCharges: [3, 5, 3], attackLeech: [6.5, 0], lifePerHit: 2,
           esCurrent: 180, esMax: 180, armour: 120, evasion: 340, physDR: 4, elemDR: 0,
           fireResist: 30, coldResist: 42, lightningResist: 18, chaosResist: 0,
         },

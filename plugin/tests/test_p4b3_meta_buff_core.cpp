@@ -367,3 +367,15 @@ POE_TEST("P4b-3 Time of Need honours cooldown recovery and returns every elapsed
     POE_CHECK(decimalBoundary.Advance(fast, 0.0, 0.3).activations == 3);
     POE_CHECK(decimalBoundary.Advance(fast, 0.0, 0.001).activations == 0);
 }
+
+POE_TEST("P3b4 a half-energy refund lets the next meta trigger start halfway filled")
+{
+    MetaEnergyState energy;
+    POE_CHECK(!energy.AddEnergy(9.0, 10.0));
+    POE_CHECK(energy.AddEnergy(4.0, 10.0));
+    energy.RefundHalfSpent(10.0);
+    POE_CHECK_NEAR(energy.Energy(), 5.0, 1e-9);
+    POE_CHECK(!energy.AddEnergy(4.0, 10.0));
+    POE_CHECK(energy.AddEnergy(1.0, 10.0));
+    POE_CHECK_NEAR(energy.Energy(), 0.0, 1e-9);
+}

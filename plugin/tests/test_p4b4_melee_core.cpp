@@ -697,7 +697,7 @@ POE_TEST("P4b4 gem help text fills every placeholder of every ready gem from pac
         }
         ++checked;
     }
-    POE_CHECK(checked == 39);
+    POE_CHECK(checked == 50);
     const auto help = [](const char* id, std::uint8_t level) { return BuildGemHelpText(*Pack().FindGem(id, 1), level); };
     POE_CHECK(help("gem.HeraldOfIce", 1).find("반경 1.6m에 그 타격 피해의 70%") != std::string::npos);
     POE_CHECK(help("gem.HeraldOfThunder", 20).find("무기 적중 3번") != std::string::npos);

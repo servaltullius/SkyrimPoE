@@ -100,19 +100,68 @@ namespace SkyrimPoE::Core
         const auto& rule = ActiveRuleValues().armour;
         expiresAt_ = nowSeconds + (targetIsPlayer ? rule.brokenPlayerDurationSeconds : rule.brokenEnemyDurationSeconds);
         targetIsPlayer_ = targetIsPlayer;
+        fullyBroken_ = true;
+        hitDamageTakenPct_ = {};
+        hitDamageTakenPct_[static_cast<std::size_t>(DamageType::Physical)] = rule.brokenEnemyHitDamageTakenPercent;
+    }
+
+    double EnemyArmourBreakThreshold(std::uint32_t monsterLevel) noexcept
+    {
+        // PoB 0.23.1 Data/Misc.lua: monsterArmourTable. This is the break threshold only.
+        constexpr std::array armour{
+            3, 6, 8, 10, 13, 16, 19, 22, 26, 30, 34, 39, 43, 49, 54, 60, 67, 73, 81, 89,
+            97, 106, 116, 126, 137, 149, 161, 174, 189, 204, 220, 237, 255, 274, 295, 317, 340, 364, 391, 418,
+            448, 479, 512, 547, 585, 624, 666, 711, 758, 808, 861, 917, 976, 1039, 1105, 1176, 1250, 1329, 1412, 1500,
+            1594, 1692, 1796, 1906, 2023, 2146, 2276, 2413, 2558, 2712, 2874, 3044, 3225, 3416, 3617, 3829, 4053, 4290, 4540, 4803,
+            5081, 5375, 5684, 6011, 6355, 6718, 7101, 7505, 7930, 8379, 8852, 9351, 9877, 10431, 11015, 11630, 12279, 12962, 13682, 14441,
+        };
+        return armour[std::clamp(monsterLevel, 1u, static_cast<std::uint32_t>(armour.size())) - 1];
+    }
+
+    bool ArmourBreakState::Accumulate(double nowSeconds, double armour, double amount,
+        const PassiveStatTotals& stats) noexcept
+    {
+        if (IsFullyBroken(nowSeconds) || !std::isfinite(amount) || amount <= 0 || armour <= 0) return false;
+        if (!Active(nowSeconds)) {
+            accumulated_ = 0.0;
+            fullyBroken_ = false;
+        }
+        const double durationFactor = std::max(0.0, 1.0 + stats.armourBreakDurationIncPct / 100.0);
+        if (durationFactor == 0.0) return false;
+        accumulated_ += amount;
+        if (accumulated_ < armour) {
+            expiresAt_ = nowSeconds + ActiveRuleValues().armour.brokenEnemyDurationSeconds * durationFactor;
+            return false;
+        }
+
+        ApplyFullyBroken(nowSeconds, false);
+        expiresAt_ = nowSeconds + (expiresAt_ - nowSeconds) * durationFactor;
+        // PoB Modules/CalcPerform.lua: FullyBrokenArmourEffect and per-type flags.
+        const double effect = hitDamageTakenPct_[0] * std::max(0.0, 1.0 + stats.fullyBrokenEffectIncPct / 100.0);
+        hitDamageTakenPct_[0] = effect;
+        if (stats.fullyBrokenAllTypes) {
+            hitDamageTakenPct_.fill(effect);
+        } else {
+            if (stats.fullyBrokenFire) hitDamageTakenPct_[static_cast<std::size_t>(DamageType::Fire)] = effect;
+            if (stats.fullyBrokenColdLightning) {
+                hitDamageTakenPct_[static_cast<std::size_t>(DamageType::Cold)] = effect;
+                hitDamageTakenPct_[static_cast<std::size_t>(DamageType::Lightning)] = effect;
+            }
+        }
+        return true;
     }
 
     bool ArmourBreakState::IsFullyBroken(double nowSeconds) const noexcept
     {
-        return expiresAt_ > nowSeconds;
+        return fullyBroken_ && Active(nowSeconds);
     }
 
     double ArmourBreakState::DamageTakenMultiplier(double nowSeconds, DamageType type, bool isDamageOverTime) const noexcept
     {
-        if (targetIsPlayer_ || type != DamageType::Physical || isDamageOverTime || !IsFullyBroken(nowSeconds)) {
+        if (targetIsPlayer_ || type >= DamageType::Count || isDamageOverTime || !IsFullyBroken(nowSeconds)) {
             return 1.0;
         }
-        return 1.0 + ActiveRuleValues().armour.brokenEnemyHitDamageTakenPercent / 100.0;
+        return 1.0 + hitDamageTakenPct_[static_cast<std::size_t>(type)] / 100.0;
     }
 
     bool EnemyArmourBreaks::SetGenerationLocked(std::uint64_t generation)
@@ -141,7 +190,48 @@ namespace SkyrimPoE::Core
         if (std::isfinite(elapsedSeconds) && elapsedSeconds > 0.0) {
             nowSeconds_ += elapsedSeconds;
         }
-        std::erase_if(targets_, [this](const auto& target) { return !target.second.IsFullyBroken(nowSeconds_); });
+        std::erase_if(targets_, [this](const auto& target) { return !target.second.Active(nowSeconds_); });
+    }
+
+    bool EnemyArmourBreaks::Accumulate(std::uint32_t actor, std::uint64_t generation, double armour,
+        double amount, const PassiveStatTotals& stats)
+    {
+        if (actor == 0 || !std::isfinite(amount) || amount <= 0 || armour <= 0) return false;
+        std::scoped_lock lock(mutex_);
+        return SetGenerationLocked(generation) && targets_[actor].Accumulate(nowSeconds_, armour, amount, stats);
+    }
+
+    bool EnemyArmourBreaks::IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const
+    {
+        std::scoped_lock lock(mutex_);
+        const auto target = targets_.find(actor);
+        return generation == generation_ && target != targets_.end() && target->second.IsFullyBroken(nowSeconds_);
+    }
+
+    DamageTypeValues EnemyArmourBreaks::HitDamageTakenPercent(std::uint32_t actor, std::uint64_t generation) const
+    {
+        std::scoped_lock lock(mutex_);
+        const auto target = targets_.find(actor);
+        DamageTypeValues result{};
+        if (generation != generation_ || target == targets_.end() || !target->second.IsFullyBroken(nowSeconds_)) return result;
+        for (std::size_t i = 0; i < result.size(); ++i) {
+            result[i] = (target->second.DamageTakenMultiplier(nowSeconds_, static_cast<DamageType>(i), false) - 1.0) * 100.0;
+        }
+        return result;
+    }
+
+    void EnemyArmourBreaks::Remove(std::uint32_t actor)
+    {
+        std::scoped_lock lock(mutex_);
+        targets_.erase(actor);
+    }
+
+    void EnemyArmourBreaks::Clear(std::uint64_t generation)
+    {
+        std::scoped_lock lock(mutex_);
+        generation_ = generation;
+        nowSeconds_ = 0.0;
+        targets_.clear();
     }
 
     double EnemyArmourBreaks::DamageTakenMultiplier(std::uint32_t actorHandle, std::uint64_t generation,
@@ -188,11 +278,11 @@ namespace SkyrimPoE::Core
         DamageType type, double skyrimMaximumEnergyShield) noexcept
     {
         if (type == DamageType::Physical || type == DamageType::Chaos) {
-            return PlayerHitMeetsAilmentThreshold(damage, maxHealth);
+            return damage >= std::max(50.0, maxHealth) * 0.05 * std::max(0.0, 1.0 + snapshot.passiveAilments.ailmentThresholdIncPct / 100.0);
         }
         const auto& p = snapshot.passiveAilments;
         const bool freeze = type == DamageType::Cold;
-        const double moreThreshold = p.elementalAilmentThresholdIncPct + (freeze ? p.freezeThresholdIncPct : 0.0);
+        const double moreThreshold = p.ailmentThresholdIncPct + p.elementalAilmentThresholdIncPct + (freeze ? p.freezeThresholdIncPct : 0.0);
         const double esAsThreshold = p.esAsAilmentThresholdPct + (freeze ? p.esAsFreezeThresholdPct : 0.0);
         const double effectiveLife = std::max(50.0, maxHealth);
         const double extra = skyrimMaximumEnergyShield * esAsThreshold / 100.0;
@@ -276,6 +366,7 @@ namespace SkyrimPoE::Core
         for (std::size_t element = 1; element < damage.randomElementExtra.size(); ++element) {
             damage.randomElementExtra[element] = {};
             damage.targetAilmentExtra[element] = {};
+            damage.targetAilmentExtra[3 + element] = {};
         }
     }
 
@@ -292,6 +383,7 @@ namespace SkyrimPoE::Core
         for (std::size_t i = 0; i < damage.randomElementExtra.size(); ++i) {
             scale(damage.randomElementExtra[i], multipliers[fireIndex + i]);
             scale(damage.targetAilmentExtra[i], multipliers[fireIndex + i]);
+            scale(damage.targetAilmentExtra[3 + i], multipliers[fireIndex + i]);
         }
     }
 
@@ -320,6 +412,9 @@ namespace SkyrimPoE::Core
             const double factor = percent / 100.0;
             damage.targetAilmentExtra[destination] = { base.min * factor, base.max * factor };
         };
+        addAgainstAilment(3, DamageType::Physical, extraDamage.physicalAsFireAgainstHeavyStunnedPct);
+        addAgainstAilment(4, DamageType::Physical, extraDamage.physicalAsColdAgainstDazedPct);
+        addAgainstAilment(5, DamageType::Physical, extraDamage.physicalAsLightningAgainstDazedPct);
         addAgainstAilment(0, DamageType::Cold, extraDamage.coldAsFireAgainstFrozenPct);
         addAgainstAilment(1, DamageType::Physical, extraDamage.physicalAsColdAgainstShockedPct);
         addAgainstAilment(2, DamageType::Physical, extraDamage.physicalAsLightningAgainstChilledPct);
@@ -337,6 +432,8 @@ namespace SkyrimPoE::Core
                 .againstIgnitedPct = passives.hitDamageIncAgainstIgnitedPct,
                 .againstBurningPct = passives.hitDamageIncAgainstBurningPct,
                 .againstFrozenPct = passives.hitDamageIncAgainstFrozenPct,
+                .conditional = passives.conditional && passives.conditional->hasTargetDamage ? passives.conditional : nullptr,
+                .isAttack = isAttack,
             };
             if (targetHit->HasModifiers()) {
                 targetHit->basis = damage;
@@ -348,6 +445,55 @@ namespace SkyrimPoE::Core
             increaseMultipliers[type] = std::max(0.0, 1.0 + increasedPct[type] / 100.0);
         }
         ScaleDamagePacket(damage, increaseMultipliers);
+    }
+
+    void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept
+    {
+        if (noElemental) {
+            damage.randomElementExtra = {};
+            damage.targetAilmentExtra = {};
+            damage.byType[static_cast<std::size_t>(DamageType::Fire)] = {};
+            damage.byType[static_cast<std::size_t>(DamageType::Cold)] = {};
+            damage.byType[static_cast<std::size_t>(DamageType::Lightning)] = {};
+        }
+        if (noChaos) {
+            damage.byType[static_cast<std::size_t>(DamageType::Chaos)] = {};
+        }
+    }
+
+    DamageTypeValues NativeHitBonuses::IncreasedPct(const NativeHitKind& kind) const noexcept
+    {
+        auto out = kind.attack ? attackIncPct : spellIncPct;
+        const double common = (kind.attack && kind.melee ? meleeIncPct : 0.0) + (kind.projectile ? projectileIncPct : 0.0) +
+            (kind.area ? (kind.attack ? attackAreaIncPct : spellAreaIncPct) : 0.0) + (kind.channelling ? channellingIncPct : 0.0) +
+            (!kind.attack && kind.triggered ? triggeredSpellIncPct : 0.0);
+        for (auto& value : out) value += common;
+        if (kind.attack && kind.melee) out[static_cast<std::size_t>(DamageType::Physical)] += meleePhysicalIncPct;
+        return out;
+    }
+
+    double NativeHitBonuses::AttackSpeedFactor(bool melee) const noexcept
+    {
+        return std::max(0.1, 1.0 + (attackSpeedIncPct + (melee ? meleeSpeedIncPct : 0.0)) / 100.0);
+    }
+
+    double NativeHitBonuses::CastSpeedIncPct(DamageType type) const noexcept
+    {
+        const bool elemental = type == DamageType::Fire || type == DamageType::Cold || type == DamageType::Lightning;
+        return castSpeedIncPct + (elemental ? elementalSpeedIncPct : 0.0) +
+            (type == DamageType::Lightning ? lightningSpeedIncPct : 0.0) + (type == DamageType::Cold ? coldCastSpeedIncPct : 0.0);
+    }
+
+    void ApplyNativeHitBonuses(DamagePacket& damage, const StatSnapshot& stats, const NativeHitKind& kind, bool isFireSpell,
+        bool mace, TargetAilmentHitDamage& targetHit) noexcept
+    {
+        DamageTypeValues more;
+        more.fill(1.0);
+        ConvertPassiveHitDamage(damage, stats.passiveAilments, isFireSpell, stats.passiveAilments.extraDamage,
+            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit);
+        targetHit.isProjectile = kind.projectile;
+        targetHit.isMelee = kind.attack && kind.melee;
+        targetHit.isMace = kind.attack && mace;
     }
 
     bool HasRandomElementExtra(const DamagePacket& damage) noexcept

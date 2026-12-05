@@ -201,6 +201,7 @@ namespace SkyrimPoE::Runtime
                 }
                 hit = AilmentRuntime::RollSpellHit(view, damageRoll, critRoll, static_cast<double>(burst.stages));
                 hit.poeDamage.skillAilments = source->ailments;
+                hit.poeDamage.skillAilments.projectile = source->isProjectile;
                 hit.poeDamage.skillPenetrationPct = data.penetrationPct;
             } else {
                 const bool crit = critOverride >= 0 ? critOverride == 1

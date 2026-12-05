@@ -77,6 +77,15 @@ namespace SkyrimPoE::Core
         if (profile.rarity == MonsterRarity::Magic) mult *= 0.75;
         else if (profile.rarity == MonsterRarity::Rare) mult *= 0.55;
 
+        if (resistance.poe2 && dominantType < DamageType::Count) {
+            // PoB Modules/CalcPerform.lua puts the break effect in the damage-taken INC bucket.
+            double takenInc = resistance.isDamageOverTime ? 0.0 :
+                resistance.armourBreakHitDamageTakenPct[static_cast<std::size_t>(dominantType)];
+            if (dominantType == DamageType::Physical) takenInc += resistance.physicalTakenIncPct;
+            if (dominantType == DamageType::Chaos) takenInc += resistance.chaosTakenIncPct;
+            const double shock = resistance.shockTakenIncPct / 100.0;
+            mult *= std::max(0.0, 1.0 + shock + takenInc / 100.0) / (1.0 + shock);
+        }
         if (resistance.poe2 && dominantType > DamageType::Physical && dominantType < DamageType::Count) {
             constexpr MonsterModKind resistanceMods[]{
                 MonsterModKind::FireResistant, MonsterModKind::ColdResistant,
@@ -85,7 +94,8 @@ namespace SkyrimPoE::Core
             const auto type = static_cast<std::size_t>(dominantType);
             const double promotion = profile.HasMod(resistanceMods[type - 1]) ? 40.0 : 0.0;
             const double map = dominantType == DamageType::Chaos ? resistance.mapChaosPct : resistance.mapElementalPct;
-            const double combined = std::min(ActiveRuleValues().resistance.monsterBaseMaxPercent, promotion + map);
+            const double combined = std::min(ActiveRuleValues().resistance.monsterBaseMaxPercent,
+                promotion + map - resistance.resistanceReductionPct[type]);
             const double penetration = resistance.isDamageOverTime ? 0.0 : resistance.penetrationPct[type];
             return mult * (1.0 - ApplyResistancePenetration(combined, penetration) / 100.0);
         }

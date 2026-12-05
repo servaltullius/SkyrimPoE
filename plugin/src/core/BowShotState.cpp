@@ -258,7 +258,7 @@ namespace SkyrimPoE::Core
             return contact;
         }
         if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
-        if (!actor && (!snapshot->gemStats || snapshot->gemStats->effect != BowGemEffect::LightningBeams)) return std::nullopt;
+        if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect))) return std::nullopt;
         BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit.critical };
         if (actor) arrow.hitTaken = true;
         arrow.effectsTaken = true;

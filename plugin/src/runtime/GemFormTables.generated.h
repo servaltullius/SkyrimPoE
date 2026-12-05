@@ -33,7 +33,7 @@ namespace SkyrimPoE::Core::GemForms
         GemExecution execution;
     };
 
-    inline constexpr std::array<GemForm, 62> kPhysicalForms = {{
+    inline constexpr std::array<GemForm, 73> kPhysicalForms = {{
         { 0x000814, GemFormStatus::Generation0, "Cyclone", "gem.Cyclone" },
         { 0x000815, GemFormStatus::RetiringInGeneration1, "SupportCastOnCriticalStrike", "" },
         { 0x000816, GemFormStatus::Generation0, "IceNova", "gem.IceNova" },
@@ -96,6 +96,17 @@ namespace SkyrimPoE::Core::GemForms
         { 0x0008DF, GemFormStatus::Staged, "", "sup.Aftershock1" },
         { 0x0008E0, GemFormStatus::Staged, "", "sup.FistOfWar1" },
         { 0x0008E1, GemFormStatus::Staged, "", "sup.RapidCasting1" },
+        { 0x00093A, GemFormStatus::Staged, "", "sup.Multishot2" },
+        { 0x00093B, GemFormStatus::Staged, "", "sup.Pierce2" },
+        { 0x00093C, GemFormStatus::Staged, "", "sup.Aftershock2" },
+        { 0x00093D, GemFormStatus::Staged, "", "sup.RapidCasting2" },
+        { 0x00093E, GemFormStatus::Staged, "", "gem.StormcallerArrow" },
+        { 0x00093F, GemFormStatus::Staged, "", "sup.Poison1" },
+        { 0x000940, GemFormStatus::Staged, "", "gem.HeraldOfPlague" },
+        { 0x000941, GemFormStatus::Staged, "", "sup.EnduringImpact1" },
+        { 0x000942, GemFormStatus::Staged, "", "sup.EnduringImpact2" },
+        { 0x000943, GemFormStatus::Staged, "", "gem.CombatFrenzy" },
+        { 0x000944, GemFormStatus::Staged, "", "gem.ChargeRegulation" },
     }};
 
     inline constexpr std::array<LegacyGemKey, 28> kLegacyKeys = {{
@@ -129,7 +140,7 @@ namespace SkyrimPoE::Core::GemForms
         { "MoltenShell", 0x00088F },
     }};
 
-    inline constexpr std::array<ContentGemKey, 43> kContentKeys = {{
+    inline constexpr std::array<ContentGemKey, 54> kContentKeys = {{
         { "gem.Cyclone", 0x000814, true, GemExecution::S12 },
         { "gem.IceNova", 0x000816, true, GemExecution::S3 },
         { "gem.Fireball", 0x00087D, true, GemExecution::S1 },
@@ -173,6 +184,17 @@ namespace SkyrimPoE::Core::GemForms
         { "sup.Aftershock1", 0x0008DF, true, GemExecution::S11 },
         { "sup.FistOfWar1", 0x0008E0, true, GemExecution::S11 },
         { "sup.RapidCasting1", 0x0008E1, true, GemExecution::S11 },
+        { "sup.Multishot2", 0x00093A, true, GemExecution::S11 },
+        { "sup.Pierce2", 0x00093B, true, GemExecution::S11 },
+        { "sup.Aftershock2", 0x00093C, true, GemExecution::S11 },
+        { "sup.RapidCasting2", 0x00093D, true, GemExecution::S11 },
+        { "gem.StormcallerArrow", 0x00093E, true, GemExecution::S7 },
+        { "sup.Poison1", 0x00093F, true, GemExecution::S11 },
+        { "gem.HeraldOfPlague", 0x000940, true, GemExecution::S9 },
+        { "sup.EnduringImpact1", 0x000941, true, GemExecution::S11 },
+        { "sup.EnduringImpact2", 0x000942, true, GemExecution::S11 },
+        { "gem.CombatFrenzy", 0x000943, true, GemExecution::S8 },
+        { "gem.ChargeRegulation", 0x000944, true, GemExecution::S8 },
     }};
 
     inline constexpr std::optional<std::uint32_t> kGenerationGlobal = 0x0008E2;

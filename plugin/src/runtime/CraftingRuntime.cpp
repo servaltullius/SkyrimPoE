@@ -2390,8 +2390,9 @@ namespace SkyrimPoE::Runtime
         if (auto* system = Gen1CharmRuntime::System()) {
             SaveLoad::RunSerializedTransaction([&]() {
                 system->SetUnlockedSlots(unlockedSlots);
+                const auto effectiveSlots = system->UnlockedSlots();
                 for (const auto& slot : system->Slots()) {
-                    if (slot.slotIndex < unlockedSlots) {
+                    if (slot.slotIndex < effectiveSlots) {
                         continue;
                     }
                     if (ReturnGen1CharmToInventory(player, slot.charmId)) {

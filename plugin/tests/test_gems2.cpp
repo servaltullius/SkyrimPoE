@@ -1,0 +1,422 @@
+#include "test_harness.h"
+
+#include "core/BowShotState.h"
+#include "core/CleanupVerification.h"
+#include "core/GemTransaction.h"
+#include "core/Gen1SpellDelivery.h"
+#include "core/HeraldCore.h"
+#include "core/NativeBinding.h"
+#include "core/RulesPack.h"
+#include "core/StatEngine.h"
+#include "core/WeaponClass.h"
+#include "runtime/AutoTest.h"
+
+#include <filesystem>
+#include <sstream>
+
+using namespace SkyrimPoE::Core;
+
+namespace
+{
+    const DataPack& Gems2Pack()
+    {
+        static const auto pack = [] {
+            DataPack result;
+            std::string error;
+            if (!result.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json", &error)) {
+                throw std::runtime_error(error);
+            }
+            return result;
+        }();
+        return pack;
+    }
+
+    SkillSlot Slot(std::string id, std::initializer_list<const char*> supports)
+    {
+        SkillSlot slot{ .occupied = true, .gem = { .instanceId = 1, .gemId = std::move(id), .socketCount = 5 } };
+        std::uint64_t nextId = 2;
+        for (const auto* support : supports) {
+            slot.gem.socketedGems.push_back({ .instanceId = nextId++, .gemId = support });
+        }
+        return slot;
+    }
+}
+
+POE_TEST("Gems2 grade II supports use native spell, bow, proxy spell and slam paths")
+{
+    const auto& pack = Gems2Pack();
+    const auto spell = Slot(FormatSpellBindingId("Skyrim.esm", 0x12FDA),
+        { "sup.Multishot2", "sup.Pierce2", "sup.RapidCasting2" });
+    NativeSpellDescriptor projectile;
+    projectile.hasDamage = true;
+    projectile.isProjectile = true;
+    projectile.isRepeatable = true;
+    const auto native = ComputeNativeSpellAugment(spell, projectile, pack, nullptr, false);
+    POE_CHECK(native.additionalProjectiles == 2 && native.pierceCount == 1 && native.pierceChancePct == 0.0);
+    POE_CHECK_NEAR(native.damageMult, 0.75, 1e-9);
+    POE_CHECK_NEAR(native.piercedEnemyDamageMult, 1.0, 1e-9);
+    POE_CHECK_NEAR(native.castSpeedMult, 1.2 * 0.8, 1e-9);
+
+    const auto bow = Slot("attack:Bow", { "sup.Multishot2", "sup.Pierce2" });
+    const auto ranged = ComputeNativeAttackAugment(bow, pack);
+    POE_CHECK(ranged.additionalProjectiles == 2 && ranged.pierceCount == 1 && ranged.pierceChancePct == 0.0);
+    auto shot = std::make_shared<BowShotSnapshot>();
+    shot->supports = ranged;
+    BowArrowFlight flight;
+    flight.remainingPierce = ranged.pierceCount;
+    const auto next = NextBowFlight(flight, 1, 99.0);
+    POE_CHECK(next && next->piercedBefore && next->remainingPierce == 0);
+    POE_CHECK(!NextBowFlight(*next, 2, 0.0));
+    POE_CHECK_NEAR(BowHitScale({ 1, shot, flight, true }, 1.0), 0.75 * 0.8, 1e-9);
+    POE_CHECK_NEAR(BowHitScale({ 1, shot, *next, true }, 1.0), 0.75 * 0.8, 1e-9);
+
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.slots[0] = Slot("gem.Fireball", { "sup.Multishot2", "sup.Pierce2", "sup.RapidCasting2" });
+    layer.slots[1] = Slot("gem.Fireball", {});
+    layer.slots[1].slotIndex = 1;
+    Config config;
+    config.enforceGemRequirements = false;
+    StatEngine engine;
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const auto snapshot = engine.GetSnapshot();
+    const auto& supported = snapshot->slotStats[0];
+    const auto& plain = snapshot->slotStats[1];
+    const auto* delivery = supported.FindDamageSource(1);
+    const auto* basic = plain.FindDamageSource(1);
+    POE_CHECK(delivery && basic);
+    POE_CHECK(delivery->projectileCount == basic->projectileCount + 2 && delivery->pierceCount == 1);
+    POE_CHECK_NEAR(delivery->exactDamageMoreMult, basic->exactDamageMoreMult * 0.75, 1e-9);
+    POE_CHECK_NEAR(supported.piercedEnemyDamageMult, 1.0, 1e-9);
+    POE_CHECK_NEAR(supported.castTimeSec, plain.castTimeSec / (1.2 * 0.8), 1e-9);
+
+    const auto slam = Slot("attack:MeleeSlam", { "sup.Aftershock2" });
+    const auto melee = ComputeNativeAttackAugment(slam, pack);
+    POE_CHECK_NEAR(melee.aftershockChancePct, 35.0, 1e-9);
+    POE_CHECK_NEAR(ComputeNativeAttackAugment(Slot("attack:MeleeSlam", { "sup.Aftershock1" }), pack).aftershockChancePct,
+        25.0, 1e-9);
+}
+
+POE_TEST("Gems2 grade I and II cannot share a skill socket group")
+{
+    const auto& pack = Gems2Pack();
+    for (const auto& [root, gradeOne, gradeTwo] : {
+        std::tuple{ "gem.Fireball", "sup.Multishot1", "sup.Multishot2" },
+        std::tuple{ "gem.Fireball", "sup.Pierce1", "sup.Pierce2" },
+        std::tuple{ "gem.Fireball", "sup.RapidCasting1", "sup.RapidCasting2" },
+        std::tuple{ "attack:MeleeSlam", "sup.Aftershock1", "sup.Aftershock2" },
+    }) {
+        const auto empty = Slot(root, {});
+        POE_CHECK(GemTransaction::EvaluateSupportForSlot(empty, gradeTwo, pack, 1, true).ok);
+        POE_CHECK(!GemTransaction::EvaluateSupportForSlot(Slot(root, { gradeOne }), gradeTwo, pack, 1, true).ok);
+        POE_CHECK(!GemTransaction::EvaluateSupportForSlot(Slot(root, { gradeTwo }), gradeOne, pack, 1, true).ok);
+    }
+}
+
+POE_TEST("Gems2 Poison adds one hit roll and respects guaranteed poison and Brutality")
+{
+    const auto& pack = Gems2Pack();
+    const auto attack = Slot("attack:MeleeStrike", { "sup.Poison1" });
+    const auto melee = ComputeNativeAttackAugment(attack, pack);
+    POE_CHECK_NEAR(melee.poisonChancePct, 40.0, 1e-9);
+    POE_CHECK_NEAR(melee.costMult, 1.2, 1e-9);
+    const auto bow = Slot("attack:Bow", { "sup.Poison1" });
+    const auto ranged = ComputeNativeAttackAugment(bow, pack);
+    POE_CHECK_NEAR(ranged.poisonChancePct, 40.0, 1e-9);
+    POE_CHECK_NEAR(ranged.costMult, 1.2, 1e-9);
+
+    NativeSpellDescriptor damage;
+    damage.hasDamage = true;
+    const auto spell = Slot(FormatSpellBindingId("Skyrim.esm", 0x12FDA), { "sup.Poison1" });
+    const auto native = ComputeNativeSpellAugment(spell, damage, pack, nullptr, false);
+    POE_CHECK_NEAR(native.poisonChancePct, 40.0, 1e-9);
+    POE_CHECK_NEAR(native.manaCostMult, 1.2, 1e-9);
+
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.slots[0] = Slot("gem.Fireball", { "sup.Poison1" });
+    Config config;
+    config.enforceGemRequirements = false;
+    StatEngine engine;
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const auto cast = BuildGen1CastData(engine.GetSnapshot()->slotStats[0]);
+    POE_CHECK(!cast.sources.empty());
+    for (const auto& source : cast.sources) {
+        POE_CHECK_NEAR(source.ailments.poisonChancePct, 40.0, 1e-9);
+    }
+
+    AilmentSystem ailments;
+    HitAilmentInput hit;
+    hit.skill = BowPrimaryAilmentModifiers(std::nullopt, ranged);
+    hit.physHitPoe = 100.0;
+    hit.poisonRoll01 = 0.39;
+    POE_CHECK(ailments.ApplyHitAilmentsAt(1, hit, 1.0, false).appliedPoison);
+    hit.poisonRoll01 = 0.40;
+    POE_CHECK(!ailments.ApplyHitAilmentsAt(2, hit, 1.0, false).appliedPoison);
+    hit.poisonChancePct = 10.0;
+    POE_CHECK(ailments.ApplyHitAilmentsAt(2, hit, 1.0, false).appliedPoison);
+    hit.poisonRoll01 = 0;
+    hit.physHitPoe = 0.0;
+    hit.lightningHitPoe = 100.0;
+    POE_CHECK(!ailments.ApplyHitAilmentsAt(3, hit, 1.0, false).appliedPoison);
+    hit.physHitPoe = 100.0;
+    const auto guaranteed = ResolveBowGemStats(pack, "gem.PoisonBurstArrow", 1);
+    POE_CHECK(guaranteed);
+    hit.skill = BowPrimaryAilmentModifiers(guaranteed, ranged);
+    POE_CHECK(!ailments.ApplyHitAilmentsAt(4, hit, 1.0, false).appliedPoison);
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(4, hit.physHitPoe, guaranteed->poisonDurationSec, {}, 0, 1.0, false));
+    const auto brutal = ComputeNativeAttackAugment(Slot("attack:Bow", { "sup.Brutality1", "sup.Poison1" }), pack);
+    hit.skill = BowPrimaryAilmentModifiers(std::nullopt, brutal);
+    POE_CHECK(brutal.dealNoChaos && !ailments.ApplyHitAilmentsAt(5, hit, 1.0, false).appliedPoison);
+}
+
+POE_TEST("Gems2 Brutality alone blocks passive poison on physical spell hits")
+{
+    const auto& pack = Gems2Pack();
+    Config config;
+    config.enforceGemRequirements = false;
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.passives.poe2 = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("20% chance to Poison on Hit", layer.passives));
+    StatEngine engine;
+    AilmentSystem ailments;
+    for (const bool brutality : { false, true }) {
+        layer.slots[0] = brutality ? Slot("gem.Fireball", { "sup.Brutality1" }) : Slot("gem.Fireball", {});
+        engine.SetLayer1(layer);
+        POE_CHECK(engine.RebuildIfDirty(pack, config));
+        const auto snap = engine.GetSnapshot();
+        const auto cast = BuildGen1CastData(snap->slotStats[0]);
+        POE_CHECK(!cast.sources.empty());
+        const auto& source = cast.sources.front();
+        POE_CHECK_NEAR(source.ailments.poisonChancePct, 0.0, 1e-9);
+        POE_CHECK_NEAR(snap->poisonChancePct, 20.0, 1e-9);
+        HitAilmentInput hit;
+        hit.physHitPoe = 100.0;
+        hit.poisonChancePct = snap->poisonChancePct;
+        hit.poisonRoll01 = 0.0;
+        hit.skill = source.ailments;
+        POE_CHECK(ailments.ApplyHitAilmentsAt(brutality ? 2 : 1, hit, 1.0, false).appliedPoison == !brutality);
+    }
+}
+
+POE_TEST("Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once")
+{
+    const auto& pack = Gems2Pack();
+    const auto level1 = ResolveBowGemStats(pack, "gem.StormcallerArrow", 1);
+    const auto level20 = ResolveBowGemStats(pack, "gem.StormcallerArrow", 20);
+    POE_CHECK(level1 && level1->stormcallerBolt && level20 && level20->stormcallerBolt);
+    POE_CHECK(level1->effect == BowGemEffect::StormcallerBolt);
+    POE_CHECK_NEAR(level1->attackDamageMult, 0.20, 1e-9);
+    POE_CHECK_NEAR(level1->attackSpeedMult, 0.80, 1e-9);
+    POE_CHECK_NEAR(level1->stormcallerBolt->delaySec, 1.5, 1e-9);
+    POE_CHECK_NEAR(level1->stormcallerBolt->attackDamageMult, 0.90, 1e-9);
+    POE_CHECK_NEAR(level1->radiusSkyrim, 150.0, 1e-9);
+    POE_CHECK_NEAR(level1->stormcallerBolt->shockRadiusSkyrim, 150.0, 1e-9);
+    POE_CHECK_NEAR(level20->stormcallerBolt->attackDamageMult, 2.81, 1e-9);
+    POE_CHECK_NEAR(level20->radiusSkyrim, 240.0, 1e-9);
+    POE_CHECK_NEAR(level20->stormcallerBolt->shockRadiusSkyrim, 300.0, 1e-9);
+    POE_CHECK_NEAR(level1->primaryElementFraction, 0.8, 1e-9);
+    POE_CHECK_NEAR(level1->effectElementFraction, 1.0, 1e-9);
+    POE_CHECK_NEAR(level1->manaCost, 7.0, 1e-9);
+    POE_CHECK_NEAR(level20->manaCost, 50.0, 1e-9);
+
+    BowShotSnapshot shot;
+    shot.input = { std::uint8_t{0}, InputSource::Assigned, InputDisabledReason::None, "gem.StormcallerArrow", 1 };
+    shot.weaponId = 0x123;
+    shot.gemStats = level1;
+    shot.cost.magicka = 7.0;
+    BowShotState state;
+    state.PublishResources(100.0, 100.0);
+    const auto volley = state.Begin(shot, 0.0);
+    POE_CHECK(volley && state.AttachArrow(volley, 1, {}, 0.0) && state.AttachArrow(volley, 2, {}, 0.0));
+    state.FinishLaunch(volley);
+    const auto terrain = state.TakeTerrainImpact(1, 0.1);
+    POE_CHECK(terrain && terrain->applyEffects);
+    POE_CHECK(!state.TakeTerrainImpact(1, 0.1));
+    const auto actor = state.TakeActorHit(2, 0.1, 3, false, true);
+    POE_CHECK(actor && actor->applyEffects);
+    POE_CHECK(!state.TakeActorHit(2, 0.1, 3, false, true));
+    POE_CHECK_NEAR(state.TakeCommittedCost().magicka, 7.0, 1e-9);
+    POE_CHECK_NEAR(state.TakeCommittedCost().magicka, 0.0, 1e-9);
+    state.Reset();
+    POE_CHECK(!state.TakeTerrainImpact(2, 0.1));
+}
+
+POE_TEST("Gems2 Stormcaller shock roll uses bolt chance and damage and spreads the new shock")
+{
+    const auto gem = ResolveBowGemStats(Gems2Pack(), "gem.StormcallerArrow", 1);
+    POE_CHECK(gem && gem->stormcallerBolt);
+    const auto modifiers = gem->stormcallerBolt->ailments;
+    POE_CHECK_NEAR(modifiers.shockChanceMorePct, 500.0, 1e-9);
+    POE_CHECK_NEAR(modifiers.shockDamageMorePct, 50.0, 1e-9);
+    const auto& shock = ActiveRuleValues().shock;
+    const double threshold = 100.0;
+    const double lightning = 1.0;
+    const double withBolt = ThresholdAilmentChance(lightning * 1.5, threshold, shock.chanceMultiplier, 0.0, 0.0, 6.0);
+    const double chanceOnly = ThresholdAilmentChance(lightning, threshold, shock.chanceMultiplier, 0.0, 0.0, 6.0);
+    POE_CHECK(withBolt > chanceOnly && withBolt < 100.0);
+    HitAilmentInput in;
+    in.lightningHitPoe = lightning;
+    in.targetAilmentThresholdPoe = threshold;
+    in.shockRoll01 = (withBolt + chanceOnly) / 200.0;
+    in.skill = modifiers;
+    AilmentSystem ailments;
+    const auto result = ailments.ApplyHitAilmentsAt(1, in, 1.0, false);
+    POE_CHECK(result.appliedShock && result.shock.remaining > 0.0);
+    in.skill.shockDamageMorePct = 0.0;
+    POE_CHECK(!ailments.ApplyHitAilmentsAt(2, in, 1.0, false).appliedShock);
+    POE_CHECK(ailments.ApplySpreadShockAt(2, result.shock, 1.0, false));
+    POE_CHECK_NEAR(ailments.ShockDamageMultiplier(2), ailments.ShockDamageMultiplier(1), 1e-9);
+    (void)ailments.TickActorAt(2, 1.0 + result.shock.remaining + 0.01, false);
+    POE_CHECK_NEAR(ailments.ShockDamageMultiplier(2), 1.0, 1e-9);
+}
+
+POE_TEST("Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon")
+{
+    const auto& pack = Gems2Pack();
+    const ActiveHeralds plague{ .plagueLevel = 1 };
+    POE_CHECK(!EvaluateHeraldKill({ .source = KillSource::WeaponHit }, plague, pack).plague);
+    const KillEvent poisonKill{ .source = KillSource::WeaponHit, .victimPoisoned = true };
+    POE_CHECK(!EvaluateHeraldKill(poisonKill, {}, pack).plague);
+    const auto result = EvaluateHeraldKill(poisonKill, plague, pack);
+    const auto level20 = EvaluateHeraldKill(poisonKill, { .plagueLevel = 20 }, pack);
+    POE_CHECK(result.plague && level20.plague);
+    POE_CHECK(result.plague->radius == 15.0 && result.plague->hinderChancePct == 10.0);
+    POE_CHECK(level20.plague->radius == 18.0 && level20.plague->hinderChancePct == 29.0);
+
+    Config config;
+    config.enforceGemRequirements = false;
+    config.spiritBase = 100;
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.activeAuraMask = 1;
+    layer.slots[0] = Slot("gem.HeraldOfPlague", {});
+    layer.mainHandPoeTypes = PoeWeaponTypes(SkyrimWeaponKind::OneHandSword);
+    POE_CHECK(GemTransaction::EvaluateSupportForSlot(layer.slots[0], "sup.DeadlyHerald", pack, 1, false).ok);
+    StatEngine engine;
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    auto snap = engine.GetSnapshot();
+    POE_CHECK(snap->reservedSpirit == 30 && snap->poe2HeraldActive && snap->poe2HeraldPlagueActive);
+    layer.slots[0] = Slot("gem.HeraldOfPlague", { "sup.DeadlyHerald" });
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    snap = engine.GetSnapshot();
+    POE_CHECK(snap->reservedSpirit == 50 && snap->slotStats[0].auraActive && snap->slotStats[0].dealNoDamage);
+    layer.mainHandPoeTypes = PoeWeaponTypes(SkyrimWeaponKind::NotAWeapon);
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    snap = engine.GetSnapshot();
+    POE_CHECK(snap->reservedSpirit == 0 && snap->requestedSpirit == 50 && !snap->poe2HeraldActive);
+    POE_CHECK(snap->weaponBlockedAuraMask == 1 && !snap->slotStats[0].auraActive);
+    layer.activeAuraMask = 0;
+    layer.mainHandPoeTypes = PoeWeaponTypes(SkyrimWeaponKind::OneHandSword);
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    POE_CHECK(engine.GetSnapshot()->requestedSpirit == 0);
+}
+
+POE_TEST("Gems2 Plague spreads only the strongest poison and does not revisit targets")
+{
+    AilmentSystem ailments;
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 100.0, 2.0, {}, 0.0, 1.0, false));
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 70.0, 5.0, {}, 0.0, 1.0, false));
+    const auto source = ailments.CapturePoisonForSpread(1, 1.5, false);
+    POE_CHECK(source);
+    POE_CHECK_NEAR(source->remaining, 1.5, 1e-9);
+    POE_CHECK_NEAR(source->originalDuration, 2.0, 1e-9);
+    POE_CHECK(ailments.ApplySpreadPoisonAt(2, *source, 10.0, 0.09, 0.0, 1.5, false));
+    POE_CHECK(ailments.ApplySpreadPoisonAt(3, *source, 10.0, 0.10, 0.0, 1.5, false));
+    POE_CHECK_NEAR(ailments.GetState(2)->debuffs.hinderSeconds, 4.0, 1e-9);
+    POE_CHECK_NEAR(ailments.GetState(3)->debuffs.hinderSeconds, 0.0, 1e-9);
+    const auto next = ailments.CapturePoisonForSpread(2, 1.5, false);
+    POE_CHECK(next && next->magnitude == source->magnitude);
+    POE_CHECK(!ailments.ApplySpreadPoisonAt(1, *next, 100.0, 0.0, 0.0, 1.5, false));
+    POE_CHECK(!ailments.ApplySpreadPoisonAt(3, *next, 100.0, 0.0, 0.0, 1.5, false));
+    POE_CHECK(ailments.ApplySpreadPoisonAt(4, *next, 100.0, 0.0, 0.0, 1.5, false));
+    const auto dealt = ailments.TickActorAt(2, 3.51, false);
+    POE_CHECK_NEAR(dealt.chaosPoeDamage, 2.0 * source->magnitude, 1e-9);
+}
+
+POE_TEST("Gems2 an existing starter ledger receives every later gem exactly once")
+{
+    std::vector<std::string> granted;
+    for (const auto& row : kGen1StarterExpectations) {
+        if (row.localFormId < 0x00093Au) granted.emplace_back(row.contentId);
+    }
+    POE_CHECK(granted.size() == 39);
+    std::vector<std::string> delivered;
+    const auto give = [&](const GemForms::StarterContentItem& row) -> std::optional<std::int32_t> {
+        delivered.emplace_back(row.contentId);
+        return 1;
+    };
+    const auto ready = GemForms::ReadyStarterContent(1);
+    POE_CHECK(GemForms::ApplyStarterGrant(1, ready, true, granted, give).GrantedCount() == 11);
+    POE_CHECK(delivered == (std::vector<std::string>{ "sup.Multishot2", "sup.Pierce2", "sup.Aftershock2",
+        "sup.RapidCasting2", "gem.StormcallerArrow", "sup.Poison1", "gem.HeraldOfPlague",
+        "sup.EnduringImpact1", "sup.EnduringImpact2", "gem.CombatFrenzy", "gem.ChargeRegulation" }));
+    POE_CHECK(GemForms::ApplyStarterGrant(1, ready, true, granted, give).GrantedCount() == 0);
+    POE_CHECK(granted.size() == 50 && delivered.size() == 11);
+}
+
+POE_TEST("Gems2 marker requires a protected p4b_save session")
+{
+    using SkyrimPoE::Runtime::AutoTestMarker::ParseMarker;
+    std::istringstream valid("only=gems2\ntemp_save=gems2_probe\nquit=true\n");
+    const auto parsed = ParseMarker(valid);
+    POE_CHECK(parsed && parsed->gems2Only && parsed->UsesTestSession());
+    POE_CHECK(parsed->baselineSave == "p4b_save" && parsed->EffectiveOutSave() == "gems2_probe_final");
+    for (const auto* marker : { "only=gems2\nsave=other\nquit=true\n", "only=gems2\nquit=false\n",
+        "only=gems2\nout_save=P4B_SAVE.ess\nquit=true\n", "only=passive3\nonly=gems2\nquit=true\n" }) {
+        std::istringstream invalid(marker);
+        POE_CHECK(!ParseMarker(invalid));
+    }
+}
+
+POE_TEST("Gems2 non-weapon player kills spread Plague without modifying the Thunder storm")
+{
+    const auto& pack = Gems2Pack();
+    const ActiveHeralds all{ .iceLevel = 1, .ashLevel = 1, .thunderLevel = 1, .plagueLevel = 1 };
+    KillEvent event{ .source = KillSource::WeaponHit, .victimFrozen = true, .victimShocked = true,
+        .killingBlowDamage = 50.0, .lifeBeforeBlow = 10.0, .victimMaxLife = 100.0, .victimPoisoned = true };
+    const auto weaponKill = EvaluateHeraldKill(event, all, pack);
+    POE_CHECK(weaponKill.ice && weaponKill.ash && weaponKill.thunder && weaponKill.plague);
+
+    ThunderState thunder;
+    thunder.OnKill(weaponKill);
+    const auto pending = thunder.RemainingHits();
+    for (const auto source : { KillSource::Spell, KillSource::DamageOverTime, KillSource::HeraldEffect, KillSource::Other }) {
+        event.source = source;
+        event.playerFinalBlow = source == KillSource::Other;
+        const auto result = EvaluateHeraldKill(event, all, pack);
+        POE_CHECK(result.plague && !result.ice && !result.ash && !result.thunder);
+        thunder.OnKill(result);
+        POE_CHECK(thunder.RemainingHits() == pending);
+    }
+    event.playerFinalBlow = false;
+    POE_CHECK(!EvaluateHeraldKill(event, all, pack).plague);
+}
+
+POE_TEST("P3b4 active Gen1 charms grant movement speed and expiration removes it")
+{
+    const auto& pack = Gems2Pack();
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.passives.poe2 = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("10% increased Movement Speed while you have an active Charm", layer.passives));
+    StatEngine engine;
+    Config config;
+    engine.SetLayer1(layer);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const double baseline = engine.GetSnapshot()->incMovementSpeedPct;
+    engine.UpdateLayer2([](Layer2Input& l2) { l2.charmBonuses.activeGen1CharmIds = { "charm.Ruby" }; });
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    POE_CHECK(engine.GetSnapshot()->gen1CharmActive);
+    POE_CHECK_NEAR(engine.GetSnapshot()->incMovementSpeedPct, baseline + 10.0, 1e-9);
+    engine.UpdateLayer2([](Layer2Input& l2) { l2.charmBonuses.activeGen1CharmIds.clear(); });
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    POE_CHECK_NEAR(engine.GetSnapshot()->incMovementSpeedPct, baseline, 1e-9);
+}

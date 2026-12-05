@@ -216,6 +216,7 @@ namespace SkyrimPoE::Runtime
             int guardShield = 0;
             int guardMax = 0;
             std::size_t hhStacks = 0;
+            Core::PerCharge<std::uint8_t> charges{};
             std::uint8_t charmUnlocked = 0;
             std::uint8_t charmActiveMask = 0;
             std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
@@ -1029,9 +1030,9 @@ namespace SkyrimPoE::Runtime
                     { "name", charm ? charm->nameKo.value_or(charm->nameEn) : view.charmId },
                     { "charges", std::floor(view.charges) },
                     { "chargesMax", view.chargesMax },
-                    { "chargesUsed", charm ? charm->chargesUsed : 0 },
+                    { "chargesUsed", view.chargesUsed },
                     { "remainingSec", charmsEnabled ? view.remainingSec : 0.0 },
-                    { "durationSec", charm ? charm->durationSec : 0.0 },
+                    { "durationSec", view.durationSec },
                     { "effectText", charm ? Gen1CharmEffectText(*charm) : std::string{} },
                     { "triggerText", charm ? Gen1CharmTriggerText(charm->trigger) : std::string_view{} },
                 });
@@ -1471,6 +1472,20 @@ namespace SkyrimPoE::Runtime
                 st["intel"] = snap->intel;
                 st["poeMaxLife"] = std::round(snap->poeMaxLife);
                 st["poeMaxMana"] = std::round(snap->poeMaxMana);
+                if (snap->poe2Passives) {
+                    st["stunThreshold"] = std::round(snap->stunThreshold);
+                    st["physicalThorns"] = std::round(snap->physicalThorns);
+                    if (snap->rageParameters.maximum > 0) {
+                        st["rage"] = snap->rage;
+                        st["maxRage"] = snap->rageParameters.maximum;
+                    }
+                    const auto& weapon = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+                    st["attackLeech"] = { snap->passiveAilments.attackLifeLeechPct + weapon.lifeLeechPct,
+                        snap->passiveAilments.attackManaLeechPct + weapon.manaLeechPct };
+                    st["lifePerHit"] = snap->passiveAilments.lifePerAttackHit + weapon.lifePerHit;
+                    st["charges"] = snap->charges;
+                    st["maxCharges"] = snap->chargeRules.maximum;
+                }
                 st["poeMaxEs"] = std::round(snap->poeMaxEnergyShield);
                 st["esCurrent"] = std::round(es.current);
                 st["esMax"] = std::round(es.max);
@@ -1538,6 +1553,8 @@ namespace SkyrimPoE::Runtime
                     if (id == "gem.HeraldOfIce" || id == "gem.HeraldOfAsh" || id == "gem.HeraldOfThunder") {
                         sj["triggerCount"] = id == "gem.HeraldOfIce" ? triggerCounts.ice
                             : id == "gem.HeraldOfAsh" ? triggerCounts.ash : triggerCounts.thunder;
+                    } else if (id == "gem.HeraldOfPlague") {
+                        sj["triggerCount"] = triggerCounts.plague;
                     }
                 }
                 sj["auraWeaponUnmet"] = snap && ((snap->weaponBlockedAuraMask & bit) != 0);
@@ -1552,10 +1569,15 @@ namespace SkyrimPoE::Runtime
                             for (const double p : a.penetrationPct) {
                                 maxPen = std::max(maxPen, p);
                             }
+                            // 결정 410: 연결한 원본 주문이 받는 패시브·장비의 증가.
+                            const auto element = Core::NativeSpellElement(bound->desc);
+                            const double passiveMult = Core::NativeIncreaseMult(Core::NativeSpellBasePacket(element, 1.0), snap.get(), a.hitKind);
+                            const auto critical = Core::ResolveNativeSpellCritical(a, snap.get());
                             sj["nativeComputed"] = json{
-                                { "damageMult", std::round(a.damageMult * 100.0) / 100.0 },
+                                { "damageMult", std::round(a.damageMult * passiveMult * 100.0) / 100.0 },
+                                { "passiveDamageMult", std::round(passiveMult * 100.0) / 100.0 },
                                 { "areaDamageMult", std::round(a.areaDamageMult * 100.0) / 100.0 },
-                                { "critPct", a.cannotCrit ? 0.0 : (std::round(a.critChancePct * 10.0) / 10.0) },
+                                { "critPct", std::round(critical.chancePct * 10.0) / 10.0 },
                                 { "cannotCrit", a.cannotCrit },
                                 { "additionalProjectiles", a.additionalProjectiles },
                                 { "pierceCount", a.pierceCount },
@@ -1564,7 +1586,7 @@ namespace SkyrimPoE::Runtime
                                 { "chainCount", a.chainCount },
                                 { "echoCascades", a.echoCascades },
                                 { "maxSeals", a.maxSeals },
-                                { "castSpeedMult", std::round(a.castSpeedMult * 100.0) / 100.0 },
+                                { "castSpeedMult", std::round(Core::NativeCastSpeedMult(a, snap.get(), element) * 100.0) / 100.0 },
                                 { "areaMult", std::round(a.areaMult * 100.0) / 100.0 },
                                 { "manaCostMult", std::round(a.manaCostMult * 100.0) / 100.0 },
                                 { "penetrationPct", std::round(maxPen) },
@@ -1589,9 +1611,19 @@ namespace SkyrimPoE::Runtime
                             children[row.socketIndex]["statusReason"] = row.reason;
                         }
                         const auto round2 = [](double v) { return std::round(v * 100.0) / 100.0; };
+                        // 결정 410: 연결한 원본 공격이 받는 패시브·장비의 증가(공격 속도는 피해로 환산, 격노 포함).
+                        const auto passiveMult = [&](const Core::DamagePacket& base, const Core::NativeHitKind& kind) {
+                            return snap && snap->poe2Passives
+                                ? Core::NativeIncreaseMult(base, snap.get(), kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
+                        };
+                        Core::DamagePacket weaponBase;
+                        weaponBase.byType[0] = { 1.0, 1.0 };
+                        const double meleePassive = passiveMult(weaponBase, { .attack = true, .melee = true,
+                            .area = Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::MeleeSlam });
                         json attack{
                             // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
-                            { "hitDamageMult", round2(augment.physicalDamageMult * augment.attackSpeedMult) },
+                            { "hitDamageMult", round2(augment.physicalDamageMult * augment.attackSpeedMult * meleePassive) },
+                            { "passiveDamageMult", round2(meleePassive) },
                             { "costMult", round2(augment.costMult) },
                             { "aftershockChancePct", round2(augment.aftershockChancePct) },
                             { "aftershockCount", triggerCounts.aftershock },
@@ -1604,8 +1636,11 @@ namespace SkyrimPoE::Runtime
                                 const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level);
                                 attack["input"] = "bowRelease";
                                 attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness));
+                                const double bowPassive = passiveMult(gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
+                                    { .attack = true, .projectile = true });
+                                attack["passiveDamageMult"] = round2(bowPassive);
                                 attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) *
-                                    augment.physicalDamageMult * augment.hitDamageMult * augment.attackSpeedMult);
+                                    augment.physicalDamageMult * augment.hitDamageMult * augment.attackSpeedMult * bowPassive);
                                 attack["additionalProjectiles"] = augment.additionalProjectiles;
                                 attack["pierceCount"] = augment.pierceCount;
                                 attack["forkEnabled"] = augment.forkEnabled;
@@ -2907,6 +2942,15 @@ namespace SkyrimPoE::Runtime
                         PushPanelStateToJs();
                         return;
                     }
+                    const auto rebuildTreeStats = []() {
+                        auto* charms = ModState::AllowsGameplay() ? Gen1CharmRuntime::System() : nullptr;
+                        const auto unlocked = charms ? charms->UnlockedSlots() : 0;
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        if (const auto snapshot = g_statEngine->GetSnapshot(); charms && snapshot) {
+                            charms->SetPassives(snapshot->passiveAilments);
+                            if (charms->UnlockedSlots() != unlocked) EquipmentSync::RefreshFromPlayerNow();
+                        }
+                    };
                     if (op == "treeRefundNode") {
                         std::int64_t nidVal = 0, expectedCost = 0;
                         Core::PassiveTreeOpResult treeRes;
@@ -2929,7 +2973,7 @@ namespace SkyrimPoE::Runtime
                             } else {
                                 treeRes = CraftingRuntime::RefundPassiveNodeWithRegret(nodeId);
                                 if (treeRes.ok) {
-                                    (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                                    rebuildTreeStats();
                                 }
                             }
                         }
@@ -2952,7 +2996,7 @@ namespace SkyrimPoE::Runtime
                             } else {
                                 treeRes = CraftingRuntime::RefundAllPassivesWithRegret(ascOnly);
                                 if (treeRes.ok) {
-                                    (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                                    rebuildTreeStats();
                                 }
                             }
                         }
@@ -3085,7 +3129,7 @@ namespace SkyrimPoE::Runtime
 
                     if (treeRes.ok) {
                         SaveLoad::SyncStateToStatEngine();
-                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        rebuildTreeStats();
                     }
                     PushToastToJs(treeRes.ok, treeRes.message);
                     PushPanelStateToJs();
@@ -3918,6 +3962,7 @@ namespace SkyrimPoE::Runtime
         const int guardCur = guardSnap.active ? static_cast<int>(std::llround(guardSnap.currentShieldSkyrim)) : 0;
         const int guardMax = guardSnap.active ? static_cast<int>(std::llround(guardSnap.maxShieldSkyrim)) : 0;
         const std::size_t hhStacks = MonsterRuntime::ActiveHeadhunterStackCount();
+        const auto charges = snap ? snap->charges : Core::PerCharge<std::uint8_t>{};
         // 결정 362: 참이 꺼진 패키지는 HUD에 참 칸을 보내지 않는다(열린 칸 0, 빈 목록). 변화 감지 값도 같이 비운다.
         const bool charmsEnabled = Core::ActiveContentFeatures().charms;
         std::uint8_t charmUnlocked = (charmsEnabled && g_charmSystem) ? g_charmSystem->UnlockedSlots() : 0u;
@@ -3983,6 +4028,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.guardShield != guardCur ||
             g_lastHud.guardMax != guardMax ||
             g_lastHud.hhStacks != hhStacks ||
+            g_lastHud.charges != charges ||
             g_lastHud.charmUnlocked != charmUnlocked ||
             g_lastHud.charmActiveMask != charmBonuses.activeMask ||
             g_lastHud.charmCharges != charmCharges ||
@@ -4010,6 +4056,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.guardShield = guardCur;
             g_lastHud.guardMax = guardMax;
             g_lastHud.hhStacks = hhStacks;
+            g_lastHud.charges = charges;
             g_lastHud.charmUnlocked = charmUnlocked;
             g_lastHud.charmActiveMask = charmBonuses.activeMask;
             g_lastHud.charmCharges = charmCharges;
@@ -4070,6 +4117,7 @@ namespace SkyrimPoE::Runtime
                 { "guardShield", guardCur },
                 { "guardMax", guardMax },
                 { "hhStacks", hhStacks },
+                { "charges", charges },
                 { "charms", std::move(charmArr) },
                 { "mapActive", mapActive },
                 { "mapIsArena4", mapIsArena4 },

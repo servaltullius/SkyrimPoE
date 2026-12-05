@@ -92,6 +92,7 @@ namespace SkyrimPoE::Core
     public:
         // 최대에 닿으면 한 번의 발동 신호를 내고 넘침을 버린다.
         [[nodiscard]] bool AddEnergy(double gained, double maxEnergy) noexcept;
+        void RefundHalfSpent(double spent) noexcept;
         [[nodiscard]] double Energy() const noexcept { return energy_; }
         [[nodiscard]] double DisplayEnergy() const noexcept;
         void Reset() noexcept { energy_ = 0.0; }

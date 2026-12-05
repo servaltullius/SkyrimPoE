@@ -32,7 +32,7 @@ namespace
             { "armour", values.armour }, { "evasion", values.evasion }, { "energyShield", values.energyShield },
             { "blockChance", values.blockChance }, { "physMin", values.weapon.physMin },
             { "physMax", values.weapon.physMax }, { "critChance", values.weapon.critChance },
-            { "attackRate", values.weapon.attackRate }, { "critDamageBonusPct", values.critDamageBonusPct },
+            { "attackRate", values.weapon.attackRate }, { "critDamageBonusPct", values.weaponLocal.critDamageBonusPct },
             { "fire", { values.fire.min, values.fire.max } }, { "cold", { values.cold.min, values.cold.max } },
             { "lightning", { values.lightning.min, values.lightning.max } }
         };
@@ -154,7 +154,7 @@ POE_TEST("P5 untracked equipment selects the independent curve base at the exile
     const auto weapon = ComputeGen1ItemStats(pack, { Gen1ItemFamily::OneHandMelee, {} }, level);
     POE_CHECK(weapon && weapon->baseId == "base.Warpick");
     const auto minimum = warpick.at("implicitLines").at(0).at("ranges").at(0).at(0).get<double>();
-    POE_CHECK(weapon->local.critDamageBonusPct == minimum);
+    POE_CHECK(weapon->local.weaponLocal.critDamageBonusPct == minimum);
 }
 
 POE_TEST("P5 staff uses the two-handed PoE category without displacing the Skyrim off hand")
@@ -294,11 +294,11 @@ POE_TEST("P5 equipment projection gives tracked weapons their local damage and s
     input.equippedGear[mainHand].stats.localIncAttackSpeedPct = 0;
     const auto baseline = compute(input);
     input.equippedGear[mainHand].stats.localIncAttackSpeedPct = attackSpeedInc;
-    input.gen1WeaponCritDamageBonusPct[mainHand] = stats->local.critDamageBonusPct;
+    input.gen1WeaponLocal[mainHand] = stats->local.weaponLocal;
     const auto modified = compute(input);
     const auto fire = static_cast<std::size_t>(DamageType::Fire);
     POE_CHECK(modified.baseHitDamage.byType[fire].min > 0.0);
-    POE_CHECK_NEAR(modified.critMultiplierPct - baseline.critMultiplierPct, stats->local.critDamageBonusPct, 1e-9);
+    POE_CHECK_NEAR(modified.critMultiplierPct - baseline.critMultiplierPct, stats->local.weaponLocal.critDamageBonusPct, 1e-9);
     POE_CHECK_NEAR(modified.attackSpeedMult / baseline.attackSpeedMult,
         stats->local.weapon.attackRate / stats->base.weapon.attackRate, 1e-9);
 
@@ -308,6 +308,55 @@ POE_TEST("P5 equipment projection gives tracked weapons their local damage and s
     POE_CHECK(!slot.isCrafted && slot.reqLevel == 0 && slot.reqStr == 0 && slot.reqDex == 0 && slot.reqInt == 0);
     const auto card = BuildGen1EquipmentPayload(pack, category, 22);
     POE_CHECK(card && card->at("requirements") == (Json{ { "level", 0 }, { "str", 0 }, { "dex", 0 }, { "int", 0 } }));
+}
+
+POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that rolled them")
+{
+    const auto& pack = ItemPack();
+    Gen1ItemRecord item;
+    item.baseId = "base.Bandit_Mace";
+    item.itemLevel = 80;
+    item.rarity = Gen1Rarity::Rare;
+    item.affixes = { { "affix.LifeLeechLocal2", Gen1AffixType::Suffix, { 6.5 } },
+        { "affix.LifeGainPerTargetLocal1", Gen1AffixType::Suffix, { 2 } },
+        { "affix.StunDamageIncrease1", Gen1AffixType::Suffix, { 30 } } };
+    const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::OneHandMelee, {} }, 1, &item);
+    const WeaponLocalStats main{ .critDamageBonusPct = stats ? stats->local.weaponLocal.critDamageBonusPct : 0.0,
+        .lifeLeechPct = 6.5, .lifePerHit = 2.0, .stunBuildupIncPct = 30.0 };
+    POE_CHECK(stats && stats->local.weaponLocal == main);
+
+    constexpr auto mainHand = static_cast<std::size_t>(EquipSlot::MainHand), offHand = static_cast<std::size_t>(EquipSlot::OffHand);
+    DataPack core;
+    POE_CHECK(core.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+    Layer1Input input;
+    input.exileLevel = 100;
+    input.gemGeneration = 1;
+    input.passives.poe2 = true;
+    const WeaponLocalStats off{ .manaLeechPct = 5.0, .lifePerHit = 4.0 };
+    const auto compute = [&] {
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(core, Config{}));
+        return engine.GetSnapshot()->weaponLocal;
+    };
+    for (const auto hand : { mainHand, offHand }) {
+        input.equippedGear[hand] = { .occupied = true, .isWeapon = true, .baseWeaponPhysMin = 1, .baseWeaponPhysMax = 2 };
+    }
+    input.gen1WeaponLocal[mainHand] = main;
+    input.gen1WeaponLocal[offHand] = off;
+    auto hands = compute();
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Main)] == main && hands[static_cast<std::size_t>(AttackHand::Off)] == off);
+    const auto& both = hands[static_cast<std::size_t>(AttackHand::Both)];
+    POE_CHECK_NEAR(both.lifeLeechPct, 3.25, 1e-9);
+    POE_CHECK_NEAR(both.manaLeechPct, 2.5, 1e-9);
+    POE_CHECK_NEAR(both.lifePerHit, 3.0, 1e-9);
+
+    // 요구치를 채우지 못한 무기는 옵션도 꺼지고, 사이클론은 남은 무기만 쓴다.
+    input.equippedGear[offHand].isCrafted = true;
+    input.equippedGear[offHand].reqStr = 10000;
+    hands = compute();
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Off)] == WeaponLocalStats{});
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)] == main);
 }
 
 POE_TEST("P5 Skyrim equipment classification feeds token identification by kind and item level")
@@ -352,7 +401,7 @@ POE_TEST("P5 Skyrim equipment classification feeds token identification by kind 
     POE_CHECK(std::ranges::find(identified->skyrimDefence, Gen1Defence::Light) != identified->skyrimDefence.end());
 }
 
-POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and supported status")
+POE_TEST("P5 equipment payload shows rolled English and Korean lines, scopes, kinds and supported status")
 {
     const auto& pack = ItemPack();
     const auto& rows = Answers().at("localStatCases");
@@ -367,11 +416,14 @@ POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and sup
     POE_CHECK(payload->at("itemLevel") == mace.itemLevel);
     POE_CHECK(payload->at("requirements") == maceCase->at("expected").at("requirements"));
     POE_CHECK(payload->at("implicit").at(0).at("text") == "+7% to Critical Damage Bonus");
+    POE_CHECK(payload->at("implicit").at(0).at("textKo") == "치명타 피해 보너스 +7%");
     POE_CHECK(payload->at("implicit").at(0).at("scope") == "local");
     const auto& affixes = payload->at("affixes");
     POE_CHECK(affixes.at(1).at("text") == "Adds 2 to 4 Physical Damage");
+    POE_CHECK(affixes.at(1).at("textKo") == "물리 피해 2~4 추가");
     POE_CHECK(affixes.at(1).at("type") == "prefix" && affixes.at(1).at("rollable") == true);
     POE_CHECK(affixes.at(3).at("text") == "+1.25% to Critical Hit Chance");
+    POE_CHECK(affixes.at(3).at("textKo") == "치명타 확률 +1.25%");
     POE_CHECK(affixes.at(3).at("type") == "suffix");
     // 기존 키는 그대로 두고 "local"만 더한다.
     for (const char* key : { "baseId", "name", "rarity", "itemLevel", "implicit", "affixes", "requirements", "local" }) {
@@ -387,7 +439,8 @@ POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and sup
     const auto oldPayload = BuildGen1EquipmentPayload(pack, buckler);
     POE_CHECK(oldPayload);
     const auto& parry = oldPayload->at("implicit").at(0);
-    POE_CHECK(parry.at("text") == "Grants Skill: Parry" && parry.at("scope") == "global");
+    POE_CHECK(parry.at("text") == "Grants Skill: Parry" && parry.at("textKo") == "스킬 부여: 흘려보내기" && parry.at("scope") == "global");
+    POE_CHECK(!oldPayload->at("affixes").at(0).contains("textKo"));
     POE_CHECK(parry.at("rollable") == false && oldPayload->at("affixes").at(0).at("rollable") == false);
 
     Gen1ItemRecord ruby;
@@ -404,6 +457,21 @@ POE_TEST("P5 equipment payload shows rolled English lines, scopes, kinds and sup
     ruby.baseId = "base.Name_Fixture";
     const auto fallback = BuildGen1EquipmentPayload(ParsePack(source), ruby);
     POE_CHECK(fallback && fallback->at("name") == "Fixture");
+
+    // 음수로 굴린 값은 "+"를 떼고, 값이 없는 자리를 가리키는 한국어 문장은 영어로 둔다.
+    auto signed_ = EmptyPack();
+    auto base = FixedBase("base.Signed_Fixture");
+    base["implicitLines"] = Json::array({ { { "template", "+# to maximum Life" }, { "templateKo", "생명력 최대치 +{0}" },
+        { "ranges", Json::array({ { -5, -5 } }) }, { "text", "-5 to maximum Life" } },
+        { { "template", "+# to Strength" }, { "templateKo", "힘 +{1}" }, { "ranges", Json::array({ { 3, 3 } }) },
+          { "text", "+3 to Strength" } } });
+    signed_["bases"].push_back(std::move(base));
+    Gen1ItemRecord fixture;
+    fixture.baseId = "base.Signed_Fixture";
+    fixture.implicitValues = { -5, 3 };
+    const auto signedPayload = BuildGen1EquipmentPayload(ParsePack(signed_), fixture);
+    POE_CHECK(signedPayload && signedPayload->at("implicit").at(0).at("textKo") == "생명력 최대치 -5");
+    POE_CHECK(!signedPayload->at("implicit").at(1).contains("textKo"));
 }
 
 POE_TEST("P5 gen1 melee passives follow the PoE base weapon class, not the Skyrim form (decision 384)")

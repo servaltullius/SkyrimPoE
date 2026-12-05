@@ -63,7 +63,18 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
         // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.
-        [[nodiscard]] static float FindRecentEngineSpellPower(const RE::SpellItem* spell, float fallback);
+        // maxAgeSec 안의 발만 본다. scale이 1이 아니면 그 발의 power에 곱하고, 곱한 값(못 찾으면 fallback × scale)을 돌려준다.
+        // 시전 직후(엔진이 막 쏜 발이 아직 한 번도 갱신되지 않았을 때)는 kJustLaunchedShotSec를 준다. 이때는 발을 쏜 시전 훅의
+        // 스레드에서 불러도 된다(목록은 잠금 안에서 복사하고, 고르는 발은 그 스레드가 방금 만든 것).
+        static constexpr float kFreshEngineShotSec = 0.5f;
+        static constexpr float kJustLaunchedShotSec = 0.001f;
+        struct RecentEngineShot
+        {
+            float power = 1.0f;
+            bool found = false;
+        };
+        [[nodiscard]] static RecentEngineShot FindRecentEngineSpellShot(
+            const RE::SpellItem* spell, float fallback, float scale = 1.0f, float maxAgeSec = kFreshEngineShotSec);
 
         // 주 갱신 스레드 전용: 플레이어 시선/손 기준 발사 원점·방향 산출 헬퍼
         static void ComputePlayerAim(

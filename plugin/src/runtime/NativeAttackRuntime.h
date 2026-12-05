@@ -42,8 +42,18 @@ namespace SkyrimPoE::Runtime
         // 플레이어 그래프에 들어가는 이벤트(어느 스레드든). 원래 함수가 받아들였을 때만 부른다.
         void OnPlayerGraphEvent(std::string_view eventName);
 
+        // 이 적중이 스킬 칸에 연결한 원본 공격인지(결정 410). 연결한 공격만 패시브의 피해 증가를 받는다.
+        struct AttackLink
+        {
+            bool connected = false;
+            bool slam = false;
+            bool noElemental = false;  // 보조 젬의 피해 유형 금지
+            bool noChaos = false;
+        };
+
         // 플레이어가 공격자인 실제 무기 적중(주 스레드, 사이클론 제외). 엔진 피해에 곱할 배율을 돌려준다(연결 없으면 1).
-        [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit);
+        [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit,
+            Core::SkillAilmentModifiers* modifiers = nullptr, AttackLink* link = nullptr);
 
         // 주 갱신(주 스레드). 강공격 비용 추가 차감, 예약된 여진.
         void Tick(bool gamePaused);
@@ -51,10 +61,12 @@ namespace SkyrimPoE::Runtime
         // ---- 세대 1 전령(R4, 결정 323·324·396·397) ----
         // 플레이어 무기 적중(근접·활·사이클론, 주 스레드). engineDamage는 보조 배율을 곱한 엔진 피해(전령 효과 피해의 기반),
         // lifeBefore는 이 적중 전 대상 생명, healthDamage는 우리 처리 뒤 생명 피해. 천둥 대기가 있으면 그 대상에 번개를 낸다.
+        // connected면 전령 효과에 패시브의 공격 증가까지 붙는다(결정 410. 사이클론은 스킬 피해에 이미 들어 있어 아님).
+        // aftershockDamage는 여진이 되풀이할 피해다.
         // elementWeapon은 마법부여 원소 판정(결정 400)에 쓸 무기다. 사이클론은 자기 피해 유형으로 이미 판정하므로 0을 준다.
         void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
-            std::uint32_t arrowHandle, std::uint64_t bowEpoch);
+            std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage);
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,
@@ -69,7 +81,7 @@ namespace SkyrimPoE::Runtime
         void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
         // 사망 시작(TESDeathEvent dead=false, 결정타 시점). 죽는 동작이 끝나는 사망 확정(dead=true)은 몇 초 늦을 수 있어, 결정타 출처·
         // 초과 피해·동결·감전·위치를 이때 묶는다. 전령이 발동할 수 있는 처치면 주 갱신에서 부를 함수를 돌려준다(아니면 빈 함수).
-        [[nodiscard]] std::function<void()> PrepareKillEffects(RE::Actor* victim);
+        [[nodiscard]] std::function<void()> PrepareKillEffects(RE::Actor* victim, bool killedByPlayer = true);
 
         // 스킬 탭 표시용(R1): 원본 공격이 든 칸이 자기 입력(일반 공격·강공격)을 지금 맡고 있는지.
         struct AttackSlotView
@@ -92,6 +104,7 @@ namespace SkyrimPoE::Runtime
             std::uint32_t ice = 0;
             std::uint32_t ash = 0;
             std::uint32_t thunder = 0;     // 감전된 적을 처치해 번개 대기를 얻은 횟수
+            std::uint32_t plague = 0;      // 중독된 적의 무기 처치에서 전파를 시도한 횟수
             std::uint32_t aftershock = 0;
             std::uint32_t ancestral = 0;
         };
@@ -103,6 +116,7 @@ namespace SkyrimPoE::Runtime
         // ---- AutoTest 전용 ----
         // 여진 확률을 무시하고 항상(true) 터뜨린다. 여진 보조가 없는 칸에는 영향이 없다.
         void SetAftershockAlwaysForTest(bool always) noexcept;
+        void SetAftershockRollForTest(std::optional<double> rollPct) noexcept;
         struct DiagnosticsForTest
         {
             std::uint64_t boostedHits = 0;      // 배율 ≠ 1을 곱한 적중 수

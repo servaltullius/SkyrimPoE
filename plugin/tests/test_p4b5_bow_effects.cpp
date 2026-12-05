@@ -107,7 +107,9 @@ POE_TEST("P4b5 loading a P4b4 starter ledger grants only the three new bow gems 
     const std::vector<std::string> bowIds{ "gem.LightningArrow", "gem.IceShot", "gem.PoisonBurstArrow" };
     std::vector<std::string> previous;
     for (const auto& entry : kGen1StarterExpectations) {
-        if (std::ranges::find(bowIds, entry.contentId) == bowIds.end()) previous.emplace_back(entry.contentId);
+        if (entry.localFormId < 0x00093Au && std::ranges::find(bowIds, entry.contentId) == bowIds.end()) {
+            previous.emplace_back(entry.contentId);
+        }
     }
     POE_CHECK(previous.size() == 36);
     std::vector<std::string> delivered;
@@ -115,7 +117,10 @@ POE_TEST("P4b5 loading a P4b4 starter ledger grants only the three new bow gems 
         delivered.emplace_back(item.contentId);
         return 1;
     };
-    const auto starters = GemForms::ReadyStarterContent(1);
+    const auto currentStarters = GemForms::ReadyStarterContent(1);
+    std::vector starters(currentStarters.begin(), currentStarters.end());
+    // 이 시험은 P4b-5 당시의 39종 지급표를 재현한다.
+    std::erase_if(starters, [](const auto& item) { return item.localFormId >= 0x00093Au; });
     const auto first = GemForms::ApplyStarterGrant(1, starters, true, previous, grant);
     POE_CHECK(first.GrantedCount() == bowIds.size() && delivered == bowIds);
     const auto second = GemForms::ApplyStarterGrant(1, starters, true, previous, grant);

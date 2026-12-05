@@ -34,7 +34,8 @@ namespace SkyrimPoE::Core
             AilmentKind ailment = AilmentKind::Count);
 
         // 주 갱신 스레드에서 델타타임(게임 일시정지 시 정지)으로 재충전 진행.
-        void Tick(double deltaSec, bool gamePaused);
+        // Returns true on the first frame that actually restores ES in a recharge sequence.
+        bool Tick(double deltaSec, bool gamePaused);
 
         [[nodiscard]] EnergyShieldState Snapshot() const;
 
@@ -42,6 +43,7 @@ namespace SkyrimPoE::Core
         mutable std::mutex mutex_;
         EnergyShieldState state_;
         bool initialized_ = false;
+        bool recharging_ = false;
     };
 
     [[nodiscard]] EnergyShieldPool& GetPlayerEnergyShield() noexcept;

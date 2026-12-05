@@ -7893,5 +7893,247 @@
         "value": "HiddenFromPC"
       }
     ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupMultishot2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 다중 사격 II"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupPierce2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 관통 II"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupAftershock2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 여진 II"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupRapidCasting2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 빠른 시전 II"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Sapphire.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_StormcallerArrow",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "스킬 젬: 폭풍 소환사 화살"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "100"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupPoison1",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 중독 I"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_HeraldOfPlague",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "전령 젬: 역병의 전령"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupEnduringImpact1",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 지속되는 충격 I"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_SupEnduringImpact2",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "보조 젬: 지속되는 충격 II"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Ruby.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "120"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_CombatFrenzy",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "스킬 젬: 전투 격분"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Emerald.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
+  },
+  {
+    "record_type": "MiscItem",
+    "editorid": "SPOE_Gem_ChargeRegulation",
+    "ops": [
+      {
+        "field_path": "Name",
+        "value": "스킬 젬: 충전 제어"
+      },
+      {
+        "field_path": "Model.File",
+        "value": "Clutter\\Gemstones\\Sapphire.nif"
+      },
+      {
+        "field_path": "Value",
+        "value": "130"
+      },
+      {
+        "field_path": "Weight",
+        "value": "0.1"
+      }
+    ]
   }
 ]

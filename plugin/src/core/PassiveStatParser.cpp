@@ -5,6 +5,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <format>
 #include <string>
 #include <type_traits>
 
@@ -407,10 +408,132 @@ namespace SkyrimPoE::Core
         return false;
     }
 
-    bool PassiveStatParser::ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone)
+    namespace
+    {
+        // 충전 지속시간, 하나 더 얻을 확률, 최대까지 채울 확률.
+        bool ParseChargeLine(std::string_view line, PassiveStatTotals& out)
+        {
+            double value;
+            bool percent;
+            std::string_view tail;
+            if (!ParseLeadingNumber(line, value, percent, tail) || !percent) return false;
+            if (tail == "increased endurance, frenzy and power charge duration") {
+                for (auto& charge : out.charges) charge.durationIncPct += value;
+                return true;
+            }
+            constexpr PerCharge<std::string_view> names{ "endurance", "frenzy", "power" };
+            constexpr PerCharge<std::string_view> articles{ "an", "a", "a" };
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                auto& charge = out.charges[i];
+                const auto name = names[i];
+                if (tail == std::format("increased {} charge duration", name)) charge.durationIncPct += value;
+                else if (tail == std::format("chance when you gain {} {} charge to gain an additional {} charge", articles[i], name, name))
+                    charge.additionalChancePct += value;
+                else if (tail == std::format("chance that if you would gain {} charges, you instead gain up to maximum {} charges", name, name) ||
+                    tail == std::format("chance that if you would gain {} charges, you instead gain up to your maximum number of {} charges", name, name))
+                    charge.fillChancePct += value;
+                else continue;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    bool PassiveStatParser::ParsePoe2Effect(std::string_view statLine, PassiveStatTotals& out, bool keystone)
     {
         const auto normalized = ToLowerAscii(Trim(statLine));
         const std::string_view line = normalized;
+        if (!keystone) {
+            if (line == "fully broken armour you inflict also increases fire damage taken from hits") {
+                out.fullyBrokenFire = true;
+                return true;
+            }
+            if (line == "fully broken armour you inflict also increases cold and lightning damage taken from hits") {
+                out.fullyBrokenColdLightning = true;
+                return true;
+            }
+            if (line == "fully broken armour you inflict increases all damage taken from hits instead") {
+                out.fullyBrokenAllTypes = true;
+                return true;
+            }
+            if (line == "enemies you fully armour break are maimed") {
+                out.maimOnFullyBreakingArmour = true;
+                return true;
+            }
+            if (line == "no inherent loss of rage") { out.noInherentRageLoss = true; return true; }
+            if (line == "increases and reductions to mana regeneration rate also apply to rage regeneration rate") {
+                out.manaRegenAppliesToRage = true;
+                return true;
+            }
+            struct NumericLine {
+                std::string_view prefix;
+                std::string_view suffix;
+                double PassiveStatTotals::*field;
+                bool percent = true;
+                double scale = 1.0;
+            };
+            static constexpr NumericLine effects[] = {
+                {"break armour equal to ", "of hit damage dealt", &PassiveStatTotals::armourBreakHitPct},
+                {"break ", "of armour on heavy stunning an enemy", &PassiveStatTotals::armourBreakOnStunPct},
+                {"break ", "of armour on pinning an enemy", &PassiveStatTotals::armourBreakOnPinPct},
+                {"break ", "increased armour", &PassiveStatTotals::armourBreakIncPct},
+                {"hits break ", "increased armour on targets with ailments", &PassiveStatTotals::armourBreakAgainstAilmentsIncPct},
+                {"", "increased armour break duration", &PassiveStatTotals::armourBreakDurationIncPct},
+                {"", "increased effect of fully broken armour", &PassiveStatTotals::fullyBrokenEffectIncPct},
+                {"gain ", "rage on melee hit", &PassiveStatTotals::ragePerMeleeHit, false},
+                {"gain ", "rage on melee axe hit", &PassiveStatTotals::ragePerMeleeAxeHit, false},
+                {"gain ", "rage when hit by an enemy", &PassiveStatTotals::rageWhenHit, false},
+                {"gain ", "rage when your hit ignites a target", &PassiveStatTotals::rageOnIgnite, false},
+                {"", "chance that if you would gain rage on hit, you instead gain up to your maximum rage", &PassiveStatTotals::rageFillChancePct},
+                {"+", "to maximum rage", &PassiveStatTotals::maximumRageBonus, false},
+                {"+", "to maximum rage while wielding an axe", &PassiveStatTotals::maximumRageWithAxe, false},
+                {"inherent rage loss starts ", "second later", &PassiveStatTotals::rageLossDelayBonus, false},
+                {"inherent rage loss starts ", "seconds later", &PassiveStatTotals::rageLossDelayBonus, false},
+                {"", "faster start of inherent rage loss", &PassiveStatTotals::rageLossDelayFasterPct},
+                {"inherent loss of rage is ", "slower", &PassiveStatTotals::rageLossSlowerPct},
+                {"regenerate ", "of your maximum rage per second", &PassiveStatTotals::maximumRageRegenPerSecondPct},
+                {"leech ", "of physical attack damage as life", &PassiveStatTotals::attackLifeLeechPct},
+                {"leech ", "of physical attack damage as mana", &PassiveStatTotals::attackManaLeechPct},
+                {"gain ", "life per enemy hit with attacks", &PassiveStatTotals::lifePerAttackHit, false},
+                {"", "increased amount of mana leeched", &PassiveStatTotals::maxManaLeechRateIncPct},
+                {"", "of spell damage leeched as life", &PassiveStatTotals::spellLifeLeechPct},
+                {"", "of thorns damage leeched as life", &PassiveStatTotals::thornsLifeLeechPct},
+                {"leech life ", "faster", &PassiveStatTotals::lifeLeechRateIncPct},
+                {"leech life ", "slower", &PassiveStatTotals::lifeLeechRateIncPct, true, -1.0},
+                {"", "increased amount of life leeched", &PassiveStatTotals::maxLifeLeechRateIncPct},
+                {"", "of damage taken recouped as life", &PassiveStatTotals::lifeRecoupPct},
+                {"", "of damage taken recouped as mana", &PassiveStatTotals::manaRecoupPct},
+                {"", "of damage taken recouped as energy shield", &PassiveStatTotals::shieldRecoupPct},
+                {"", "of elemental damage taken recouped as life", &PassiveStatTotals::elementalLifeRecoupPct},
+                {"", "of elemental damage taken recouped as energy shield", &PassiveStatTotals::elementalShieldRecoupPct},
+                {"", "of physical damage taken recouped as life", &PassiveStatTotals::physicalLifeRecoupPct},
+                {"", "of damage taken from deflected hits recouped as life", &PassiveStatTotals::deflectedLifeRecoupPct},
+                {"", "of physical damage prevented recouped as life", &PassiveStatTotals::preventedPhysicalLifeRecoupPct},
+                {"", "increased speed of recoup effects", &PassiveStatTotals::recoupSpeedIncPct},
+                {"", "chance to impale on spell hit", &PassiveStatTotals::spellImpaleChancePct},
+                {"", "increased magnitude of impales inflicted with spells", &PassiveStatTotals::spellImpaleMagnitudeIncPct},
+            };
+            for (const auto& entry : effects) {
+                if (!line.starts_with(entry.prefix) || !line.ends_with(entry.suffix)) continue;
+                double value;
+                bool percent;
+                std::string_view tail;
+                if (ParseLeadingNumber(line.substr(entry.prefix.size()), value, percent, tail) && percent == entry.percent && tail == entry.suffix) {
+                    out.*entry.field += value * entry.scale;
+                    return true;
+                }
+            }
+            double recoup;
+            bool percent;
+            std::string_view tail;
+            if (line.ends_with("recouped as life, mana and energy shield") && ParseLeadingNumber(line, recoup, percent, tail) &&
+                percent && tail == "of damage taken recouped as life, mana and energy shield") {
+                out.lifeRecoupPct += recoup;
+                out.manaRecoupPct += recoup;
+                out.shieldRecoupPct += recoup;
+                return true;
+            }
+        }
         if (keystone) {
             // Check the whole keystone description before applying any of its effects.
             if (line == "75% of damage converted to fire damage") out.convertToFirePct = 75.0;
@@ -450,6 +573,12 @@ namespace SkyrimPoE::Core
         if (line == "skills gain a base life cost equal to base mana cost") { out.matchingBaseLifeCost = true; return true; }
         if (line == "skills fire an additional projectile") { out.additionalProjectiles += 1.0; return true; }
         if (line == "no inherent mana regeneration") { out.noInherentManaRegen = true; return true; }
+        if (line == "projectile damage builds pin") { out.projectilePin = true; return true; }
+        if (line == "physical spell critical hits build pin") { out.pinPhysicalSpellCrit = true; return true; }
+        if (line == "gain stun threshold equal to the lowest of evasion and armour on your helmet") {
+            out.helmetStunThreshold = true;
+            return true;
+        }
         if (line == "you have no spirit") { out.noSpirit = true; return true; }
 
         using Member = double PassiveStatTotals::*;
@@ -471,11 +600,44 @@ namespace SkyrimPoE::Core
         bool percent = false;
         std::string_view tail;
         if (ParseLeadingNumber(line, value, percent, tail)) {
+            if (percent && tail == "more stun buildup with critical hits") {
+                out.critStunBuildupMore *= 1.0 + value / 100.0;
+                return true;
+            }
+            if (!percent && tail == "to stun threshold") { out.flatStunThreshold += value; return true; }
+            if (percent && tail == "more energy shield recharge rate") {
+                out.moreEsRechargeRate *= 1.0 + value / 100.0;
+                return true;
+            }
+            if (!percent && tail == "life") { out.flatLife += value; return true; }
+            if (!percent && tail == "to maximum spirit") { out.flatSpirit += value; return true; }
             if (!percent && tail == "to spirit") { out.flatSpirit += value; return true; }
             if (!percent && tail == "to deflection rating") { out.flatDeflection += value; return true; }
             if (!percent && tail == "life regeneration per second") { out.flatLifeRegen += value; return true; }
             if (percent) {
                 static constexpr Stat increased[]{
+                    { "stun buildup", &PassiveStatTotals::stunBuildupIncPct },
+                    { "stun buildup with melee damage", &PassiveStatTotals::meleeStunBuildupIncPct },
+                    { "projectile stun buildup", &PassiveStatTotals::projectileStunBuildupIncPct },
+                    { "stun buildup with maces", &PassiveStatTotals::maceStunBuildupIncPct },
+                    { "withered magnitude", &PassiveStatTotals::witherMagnitudeIncPct },
+                    { "thorns critical damage bonus", &PassiveStatTotals::thornsCritBonusIncPct },
+                    { "thorns damage", &PassiveStatTotals::thornsDamageIncPct },
+                    { "stun threshold", &PassiveStatTotals::stunThresholdIncPct },
+                    { "pin buildup", &PassiveStatTotals::pinBuildupIncPct },
+                    { "pin duration", &PassiveStatTotals::pinDurationIncPct },
+                    { "magnitude of daze", &PassiveStatTotals::dazeMagnitudeIncPct },
+                    { "daze duration", &PassiveStatTotals::dazeDurationIncPct },
+                    { "blind effect", &PassiveStatTotals::blindEffectIncPct },
+                    { "blind duration", &PassiveStatTotals::blindDurationIncPct },
+                    { "hinder duration", &PassiveStatTotals::hinderDurationIncPct },
+                    { "effect of incision", &PassiveStatTotals::incisionEffectIncPct },
+                    { "presence area of effect", &PassiveStatTotals::presenceAreaIncPct },
+                    { "surrounded area of effect", &PassiveStatTotals::surroundedAreaIncPct },
+                    { "damage taken", &PassiveStatTotals::incDamageTakenPct },
+                    { "evasion rating", &PassiveStatTotals::incEvasionPct },
+                    { "attack critical hit chance", &PassiveStatTotals::incAttackCritChancePct },
+                    { "chance to block", &PassiveStatTotals::incBlockChancePct },
                     { "global physical damage", &PassiveStatTotals::incPhysicalDamagePct },
                     { "spell physical damage", &PassiveStatTotals::incPhysicalSpellDamagePct },
                     { "mana regeneration rate", &PassiveStatTotals::incManaRegenPct },
@@ -492,6 +654,13 @@ namespace SkyrimPoE::Core
                     { "critical spell damage bonus", &PassiveStatTotals::spellCritBonusIncPct },
                     { "area of effect for attacks", &PassiveStatTotals::attackAreaIncPct },
                     { "projectile damage", &PassiveStatTotals::projectileDamageIncPct },
+                    { "bolt speed", &PassiveStatTotals::boltSpeedIncPct },
+                    { "immobilisation buildup", &PassiveStatTotals::immobilisationBuildupIncPct },
+                    { "effect of arcane surge on you", &PassiveStatTotals::arcaneSurgeEffectIncPct },
+                    { "damage while you have an active charm", &PassiveStatTotals::activeCharmDamageIncPct },
+                    { "cold damage while affected by herald of ice", &PassiveStatTotals::heraldIceColdDamageIncPct },
+                    { "fire damage while affected by herald of ash", &PassiveStatTotals::heraldAshFireDamageIncPct },
+                    { "lightning damage while affected by herald of thunder", &PassiveStatTotals::heraldThunderLightningDamageIncPct },
                     { "flammability magnitude", &PassiveStatTotals::flammabilityIncPct },
                     { "life regeneration rate", &PassiveStatTotals::incLifeRegenPct },
                     { "life regeneration rate while moving", &PassiveStatTotals::movingLifeRegenIncPct },
@@ -569,6 +738,26 @@ namespace SkyrimPoE::Core
                     const auto words = tail.substr(reduced ? 8 : 10);
                     const double change = reduced ? -value : value;
                     if (apply(increased, words, change)) return true;
+                    static constexpr Stat bundleIncreased[]{
+                        { "charm charges gained", &PassiveStatTotals::charmChargesGainIncPct },
+                        { "charm effect duration", &PassiveStatTotals::charmDurationIncPct },
+                        { "magnitude of bleeding you inflict with critical hits", &PassiveStatTotals::critBleedMagnitudeIncPct },
+                        { "magnitude of shock you inflict with critical hits", &PassiveStatTotals::critShockMagnitudeIncPct },
+                        { "magnitude of damaging ailments you inflict with critical hits", &PassiveStatTotals::critDamagingAilmentMagnitudeIncPct },
+                        { "magnitude of non-damaging ailments you inflict with critical hits", &PassiveStatTotals::critNonDamagingAilmentMagnitudeIncPct },
+                    };
+                    static constexpr Stat bundleReduced[]{
+                        { "charm charges used", &PassiveStatTotals::charmChargesUsedRedPct },
+                        { "freeze duration on you", &PassiveStatTotals::incomingFreezeDurationRedPct },
+                        { "shock duration on you", &PassiveStatTotals::incomingShockDurationRedPct },
+                        { "ignite duration on you", &PassiveStatTotals::incomingIgniteDurationRedPct },
+                        { "duration of bleeding on you", &PassiveStatTotals::incomingBleedDurationRedPct },
+                        { "magnitude of bleeding on you", &PassiveStatTotals::incomingBleedMagnitudeRedPct },
+                        { "effect of chill on you", &PassiveStatTotals::incomingChillEffectRedPct },
+                        { "effect of non-damaging ailments on you", &PassiveStatTotals::incomingNonDamagingAilmentEffectRedPct },
+                        { "slowing potency of debuffs on you", &PassiveStatTotals::incomingSlowPotencyRedPct },
+                    };
+                    if (reduced ? apply(bundleReduced, words, value) : apply(bundleIncreased, words, value)) return true;
                     const auto with = words.find(" with ");
                     if (with != std::string_view::npos) {
                         static constexpr std::pair<std::string_view, PassiveWeapon> weapons[]{
@@ -580,18 +769,27 @@ namespace SkyrimPoE::Core
                             { "axes", PassiveWeapon::Axe },
                             { "maces", PassiveWeapon::Mace },
                             { "daggers", PassiveWeapon::Dagger },
+                            { "bows", PassiveWeapon::Bow },
+                            { "crossbows", PassiveWeapon::Crossbow },
                         };
                         for (const auto& [weapon, kind] : weapons) {
                             if (weapon != words.substr(with + 6)) continue;
                             auto& stats = out.weapons[static_cast<std::size_t>(kind)];
                             const auto stat = words.substr(0, with);
                             if (stat == "damage") stats.damageIncPct += change;
+                            else if (stat == "physical damage" && (kind == PassiveWeapon::Bow || kind == PassiveWeapon::Crossbow))
+                                stats.physicalDamageIncPct += change;
                             else if (stat == "attack speed") stats.speedIncPct += change;
                             else if (stat == "critical hit chance") stats.critChanceIncPct += change;
                             else if (stat == "critical damage bonus") stats.critBonusIncPct += change;
                             else break;
                             return true;
                         }
+                    }
+                    if (words == "ailment and stun threshold") {
+                        out.ailmentThresholdIncPct += change;
+                        out.stunThresholdIncPct += change;
+                        return true;
                     }
                     if (words == "skill speed") {
                         out.incAttackSpeedPct += change;
@@ -673,7 +871,7 @@ namespace SkyrimPoE::Core
                     if (reduced && (words == "area of effect" || words == "cast speed" || words == "damage" ||
                         words == "spell damage" || words == "armour" || words == "maximum energy shield" ||
                         words == "energy shield recharge rate")) {
-                        return ParseLine(std::to_string(-value) + "% increased " + std::string(words), out);
+                        return PassiveStatParser::ParseLine(std::to_string(-value) + "% increased " + std::string(words), out);
                     }
                 }
                 if (tail == "chance to inflict bleeding on hit") { out.bleedChancePct += value; return true; }
@@ -715,6 +913,15 @@ namespace SkyrimPoE::Core
                     out.maxChaosResistBonus += value;
                     return true;
                 }
+                if ((tail == "chance to daze on hit" || tail == "chance to inflict daze with hits")) { out.dazeChancePct += value; return true; }
+                if (tail == "chance to blind enemies on hit") { out.blindChancePct += value; return true; }
+                if (tail == "chance to blind enemies on hit with attacks") { out.attackBlindChancePct += value; return true; }
+                if (tail == "chance to hinder enemies on hit with spells") { out.spellHinderChancePct += value; return true; }
+                if (tail == "chance for attack hits to apply incision") { out.incisionChancePct += value; return true; }
+                if (tail == "chance for attack hits to apply ten incision") { out.tenIncisionChancePct += value; return true; }
+                if (tail == "chance for attacks to maim on hit") { out.attackMaimChancePct += value; return true; }
+                if (tail == "chance to daze enemies whose hits you block with a raised shield") { out.shieldBlockDazeChancePct += value; return true; }
+                if (tail == "to thorns critical hit chance") { out.thornsBaseCritPct += value; return true; }
                 if (tail == "to critical hit chance") { out.baseGlobalCritPct += value; return true; }
                 if (tail == "slower start of energy shield recharge") { out.fasterEsRechargeStartPct -= value; return true; }
                 if (tail == "to amount of damage prevented by deflection") { out.deflectReductionBonusPct += value; return true; }
@@ -745,10 +952,69 @@ namespace SkyrimPoE::Core
             bool percent = true;
             double sign = 1.0;
         };
+        if (line == "arcane surge grants more life regeneration rate instead of mana regeneration rate") {
+            out.arcaneSurgeRegeneratesLife = true;
+            return true;
+        }
+        if (line == "increases and reductions to projectile speed also apply to damage with bows") {
+            out.projectileSpeedIncreasesBowDamage = true;
+            return true;
+        }
+        if (line == "gain an endurance charge when you heavy stun a rare or unique enemy") {
+            ++out.enduranceOnRareHeavyStun;
+            return true;
+        }
+        if (ParseChargeLine(line, out)) return true;
+        if (line == "arrows pierce an additional target") {
+            ++out.bowExtraPierce;
+            return true;
+        }
         static constexpr PrefixStat prefixed[]{
+            { "skills have ", "chance to not remove charges but still count as consuming them", &PassiveStatTotals::chargeKeepChancePct },
+            { "recover ", "of maximum life for each endurance charge consumed", &PassiveStatTotals::lifePerEnduranceConsumedPct },
+            { "recover ", "of maximum mana when you consume a power charge", &PassiveStatTotals::manaOnPowerConsumedPct },
+            { "spells consume a power charge if able to deal ", "more damage", &PassiveStatTotals::powerChargeSpellMorePct },
+            { "meta skills have ", "increased reservation efficiency", &PassiveStatTotals::metaReservationEfficiencyPct },
+            { "enemies frozen by you have ", "to cold resistance", &PassiveStatTotals::coldResistReductionWhileFrozenPct, true, -1.0 },
+            { "enemies ignited by you have ", "to fire resistance", &PassiveStatTotals::fireResistReductionWhileIgnitedPct, true, -1.0 },
+            { "", "chance to gain arcane surge when you deal a critical hit", &PassiveStatTotals::arcaneSurgeOnCritChancePct },
+            { "", "chance to gain onslaught on killing blow with axes", &PassiveStatTotals::onslaughtOnAxeKillChancePct },
+            { "buffs on you expire ", "slower", &PassiveStatTotals::buffExpirySlowerPct },
+            { "", "surpassing chance to fire an additional arrow", &PassiveStatTotals::bowExtraArrowChancePct },
+            { "meta skills gain ", "increased energy", &PassiveStatTotals::metaEnergyGainIncPct },
+            { "", "chance for trigger skills to refund half of energy spent", &PassiveStatTotals::metaHalfEnergyRefundChancePct },
+            { "charms applied to you have ", "increased effect", &PassiveStatTotals::charmEffectIncPct },
+            { "charms applied to you have ", "increased effect per empty charm slot", &PassiveStatTotals::charmEffectPerEmptySlotIncPct },
+            { "", "chance for charms you use to not consume charges", &PassiveStatTotals::charmFreeUseChancePct },
+            { "charms gain ", "charges per second", &PassiveStatTotals::charmChargeRegenPerSec, false },
+            { "recover ", "of maximum mana when a charm is used", &PassiveStatTotals::charmManaRecoveryPct },
+            { "debuffs on you expire ", "faster", &PassiveStatTotals::debuffExpiryFasterPct },
+            { "", "chance to inflict bleeding on critical hit with attacks", &PassiveStatTotals::critAttackBleedChancePct },
+            { "recover ", "life when you block", &PassiveStatTotals::lifeOnBlock, false },
+            { "", "life gained when you block", &PassiveStatTotals::lifeOnBlock, false },
+            { "", "mana gained when you block", &PassiveStatTotals::manaOnBlock, false },
+            { "", "chance for slam skills you use yourself to cause an additional aftershock", &PassiveStatTotals::aftershockChancePct },
+            { "", "chance for slam skills to cause an additional aftershock", &PassiveStatTotals::aftershockChancePct },
+            { "", "chance for mace slam skills you use yourself to cause an additional aftershock", &PassiveStatTotals::maceAftershockChancePct },
+            { "slam skills you use yourself have ", "increased aftershock area of effect", &PassiveStatTotals::aftershockAreaIncPct },
+            { "herald skills deal ", "increased damage", &PassiveStatTotals::heraldDamageIncPct },
+            { "herald skills have ", "increased area of effect", &PassiveStatTotals::heraldAreaIncPct },
+            { "", "to critical hit chance of herald skills", &PassiveStatTotals::heraldBaseCritPct },
             { "gain deflection rating equal to ", "of evasion rating", &PassiveStatTotals::evasionAsDeflectionPct },
             { "gain deflection rating equal to ", "of armour", &PassiveStatTotals::armourAsDeflectionPct },
             { "gain ", "of evasion rating as extra armour", &PassiveStatTotals::evasionAsExtraArmourPct },
+            { "unwithered enemies are withered for ", "seconds when they enter your presence", &PassiveStatTotals::witherPresenceSeconds, false },
+            { "enemies you apply incision to take ", "increased physical damage per incision", &PassiveStatTotals::incisionPhysicalTakenPct },
+            { "enemies are maimed for ", "seconds after becoming unpinned", &PassiveStatTotals::maimAfterUnpinSeconds, false },
+            { "withered also causes enemies to deal ", "reduced damage", &PassiveStatTotals::witherEnemyDamageReductionPct },
+            { "body armour grants ", "increased thorns damage", &PassiveStatTotals::bodyGrantsThornsIncPct },
+            { "gain physical thorns damage equal to ", "of item armour on equipped body armour", &PassiveStatTotals::bodyArmourAsThornsPct },
+            { "stun threshold is based on ", "of your energy shield instead of life", &PassiveStatTotals::esInsteadOfLifeStunThresholdPct },
+            { "gain additional stun threshold equal to ", "of maximum energy shield", &PassiveStatTotals::esAsStunThresholdPct },
+            { "gain additional stun threshold equal to ", "of item armour on equipped armour items", &PassiveStatTotals::itemArmourAsStunThresholdPct },
+            { "recover ", "of maximum life when you heavy stun a rare or unique enemy", &PassiveStatTotals::heavyStunRareRecoveryPct },
+            { "attacks have ", "chance to maim on hit", &PassiveStatTotals::attackMaimChancePct },
+            { "projectiles deal ", "increased damage", &PassiveStatTotals::projectileDamageIncPct },
             { "gain additional ailment threshold equal to ", "of maximum energy shield", &PassiveStatTotals::esAsAilmentThresholdPct },
             { "gain ", "of maximum energy shield as additional freeze threshold", &PassiveStatTotals::esAsFreezeThresholdPct },
             { "regenerate ", "of maximum life per second", &PassiveStatTotals::percentLifeRegen },
@@ -769,9 +1035,16 @@ namespace SkyrimPoE::Core
             { "aura skills have ", "increased magnitudes", &PassiveStatTotals::auraMagnitudeIncPct },
             { "recover ", "of maximum life on kill", &PassiveStatTotals::lifeRecoveryOnKillPct },
             { "recover ", "of maximum mana on kill", &PassiveStatTotals::manaRecoveryOnKillPct },
+            { "gain ", "energy shield when you block", &PassiveStatTotals::esOnBlock, false },
             { "gain ", "life per enemy killed", &PassiveStatTotals::lifeOnKill, false },
+            { "gain ", "mana per enemy killed", &PassiveStatTotals::manaOnKill, false },
             { "gain armour equal to ", "of total strength requirements of equipped boots, gloves and helmet", &PassiveStatTotals::armourFromStrRequirementsPct },
         };
+        if (line.starts_with("+") && ParseLeadingNumber(line, value, percent, tail) && !percent &&
+            tail == "charm slot" && value >= 1.0 && value <= 3.0 && std::floor(value) == value) {
+            out.additionalCharmSlots += static_cast<std::int32_t>(value);
+            return true;
+        }
         for (const auto& stat : prefixed) {
             if (line.starts_with(stat.prefix) && ParseLeadingNumber(line.substr(stat.prefix.size()), value, percent, tail) &&
                 percent == stat.percent && tail == stat.suffix) {
@@ -782,6 +1055,9 @@ namespace SkyrimPoE::Core
         if (line.starts_with("gain ") && ParseLeadingNumber(line.substr(5), value, percent, tail) && percent) {
             auto& gain = out.extraDamage;
             if (tail == "of cold damage as extra fire damage against frozen enemies") gain.coldAsFireAgainstFrozenPct += value;
+            else if (tail == "of physical damage as extra fire damage against heavy stunned enemies") gain.physicalAsFireAgainstHeavyStunnedPct += value;
+            else if (tail == "of physical damage as extra cold damage against dazed enemies") gain.physicalAsColdAgainstDazedPct += value;
+            else if (tail == "of physical damage as extra lightning damage against dazed enemies") gain.physicalAsLightningAgainstDazedPct += value;
             else if (tail == "of physical damage as extra cold damage against shocked enemies") gain.physicalAsColdAgainstShockedPct += value;
             else if (tail == "of physical damage as extra lightning damage against chilled enemies") gain.physicalAsLightningAgainstChilledPct += value;
             else tail = {};
@@ -920,13 +1196,313 @@ namespace SkyrimPoE::Core
 
         // Shared vocabulary only where the current combat rules consume the result.
         PassiveStatTotals shared;
-        if (!ParseLine(line, shared) || shared.spellSuppressionChance != 0.0 || shared.spellSuppressionPrevent != 0.0 ||
+        if (!PassiveStatParser::ParseLine(line, shared) || shared.spellSuppressionChance != 0.0 || shared.spellSuppressionPrevent != 0.0 ||
             shared.acrobatics || shared.ironWill || shared.painAttunement || shared.elementalOverload ||
             shared.freezeChancePct != 0.0 || shared.resoluteTechnique || shared.unwaveringStance || shared.cannotEvade ||
             shared.chaosInoculation || shared.bloodMagic || shared.mindOverMatterRatio != 0.0) {
             return false;
         }
-        return ParseLine(line, out);
+        return PassiveStatParser::ParseLine(line, out);
+    }
+
+    using PC = PassiveCondition;
+    struct ConditionalSuffix { std::string_view suffix; PassivePredicate predicate; };
+    static constexpr ConditionalSuffix kConditionalSuffixes[]{
+            { " while you have arcane surge", { PC::ArcaneSurge } },
+            { " if you have killed recently", { PC::Kill, kRecentlySeconds } },
+            { " if you've killed recently", { PC::Kill, kRecentlySeconds } },
+            { " if you have hit an enemy recently", { PC::Hit, kRecentlySeconds } },
+            { " if you've been hit recently", { PC::IncomingHit, kRecentlySeconds } },
+            { " if you have been hit recently", { PC::IncomingHit, kRecentlySeconds } },
+            { " if you haven't been hit recently", { PC::IncomingHit, kRecentlySeconds, true } },
+            { " if you've dealt a critical hit recently", { PC::Crit, kRecentlySeconds } },
+            { " if you haven't dealt a critical hit recently", { PC::Crit, kRecentlySeconds, true } },
+            { " if you've dealt a non-critical hit recently", { PC::NonCrit, kRecentlySeconds } },
+            { " if you've hit an enemy with a melee attack recently", { PC::MeleeHit, kRecentlySeconds } },
+            { " if you've dealt a melee hit in the past eight seconds", { PC::MeleeHit, 8.0 } },
+            { " if you haven't been stunned recently", { PC::Stunned, kRecentlySeconds, true } },
+            { " while on full life", { PC::FullLife } },
+            { " for each time you've been stunned recently", { PC::RecentStuns } },
+            { " if you've blocked recently", { PC::Block, kRecentlySeconds } },
+            { " if you've pinned an enemy recently", { PC::PinEnemy, kRecentlySeconds } },
+            { " if you've been stunned recently", { PC::Stunned, kRecentlySeconds } },
+            { " if you have stunned an enemy recently", { PC::StunEnemy, kRecentlySeconds } },
+            { " if you've triggered a skill recently", { PC::Trigger, kRecentlySeconds } },
+            { " if you've ignited an enemy recently", { PC::IgniteEnemy, kRecentlySeconds } },
+            { " if you've shocked an enemy recently", { PC::ShockEnemy, kRecentlySeconds } },
+            { " if you have shocked an enemy recently", { PC::ShockEnemy, kRecentlySeconds } },
+            { " if you've chilled an enemy recently", { PC::ChillEnemy, kRecentlySeconds } },
+            { " when on full life", { PC::FullLife } },
+            { " when not on full life", { PC::FullLife, 0, true } },
+            { " while on low life", { PC::LowLife } },
+            { " while on full mana", { PC::FullMana } },
+            { " while not on low mana", { PC::LowMana, 0, true } },
+            { " while on full energy shield", { PC::FullEs } },
+            { " while you have energy shield", { PC::HasEs } },
+            { " while bleeding", { PC::Bleeding } },
+            { " while shocked", { PC::Shocked } },
+            { " while ignited", { PC::Ignited } },
+            { " while chilled", { PC::Chilled } },
+            { " while frozen", { PC::Frozen } },
+            { " while sprinting", { PC::Sprinting } },
+            { " while holding a shield", { PC::Shield } },
+            { " while channelling", { PC::Channel } },
+            { " while leeching", { PC::Leeching } },
+            { " while leeching life", { PC::LeechingLife } },
+            { " while your companion is in your presence", { PC::Companion } },
+            { " while you have an ally in your presence", { PC::Ally } },
+            { " while a rare or unique enemy is in your presence", { PC::RareNearby } },
+            { " if you've consumed an endurance charge recently", { PC::ConsumedEndurance, kRecentlySeconds } },
+            { " if you've consumed a frenzy charge recently", { PC::ConsumedFrenzy, kRecentlySeconds } },
+            { " if you've consumed a power charge recently", { PC::ConsumedPower, kRecentlySeconds } },
+            { " if you've gained a power charge recently", { PC::GainedPower, kRecentlySeconds } },
+            { " per endurance charge consumed recently", { PC::RecentEnduranceConsumed } },
+            { " if you've attacked recently", { PC::Attacked, kRecentlySeconds } },
+            { " if you haven't attacked recently", { PC::Attacked, kRecentlySeconds, true } },
+            { " if you've cast a spell recently", { PC::Cast, kRecentlySeconds } },
+            { " if you've blocked with a raised shield recently", { PC::ShieldBlock, kRecentlySeconds } },
+            { " for each time you've blocked in the past 10 seconds", { PC::RecentBlocks, kBlockCountWindow } },
+            { " for each different spell you've cast in the last eight seconds", { PC::DifferentSpells, kDifferentSpellWindow } },
+            { " while on low energy shield", { PC::LowEs } },
+            { " while affected by any damaging ailment", { PC::DamagingAilment } },
+            { " while affected by a herald", { PC::Herald } },
+            { " while dual wielding", { PC::DualWield } },
+            { " while surrounded", { PC::Surrounded } },
+            { " against enemies that are on low life", { PC::TargetLow } },
+            { " against enemies that are on full life", { PC::TargetFull } },
+            { " against rare or unique enemies", { PC::TargetRare } },
+            { " against rare and unique enemies", { PC::TargetRare } },
+            { " against chilled enemies", { PC::TargetChilled } },
+            { " against shocked enemies", { PC::TargetShocked } },
+            { " against bleeding enemies", { PC::TargetBleeding } },
+            { " against poisoned enemies", { PC::TargetPoisoned } },
+            { " against enemies that are not poisoned", { PC::TargetPoisoned, 0, true } },
+            { " against heavy stunned enemies", { PC::TargetHeavyStunned } },
+            { " against blinded enemies", { PC::TargetBlinded } },
+            { " against dazed enemies", { PC::TargetDazed } },
+            { " against hindered enemies", { PC::TargetHindered } },
+            { " against maimed enemies", { PC::TargetMaimed } },
+            { " against pinned enemies", { PC::TargetPinned } },
+            { " against enemies with fully broken armour", { PC::TargetFullyBroken } },
+            { " against enemies affected by incision", { PC::TargetIncision } },
+            { " against immobilised enemies", { PC::TargetImmobilised } },
+            { " against undead enemies", { PC::TargetUndead } },
+            { " against demons", { PC::TargetDemon } },
+            { " against humanoids", { PC::TargetHumanoid } },
+            { " against beasts", { PC::TargetBeast } },
+    };
+
+    bool PassiveStatTotals::AddScaled(PC source, const PassiveStatTotals& bonus, double count)
+    {
+        using Field = double PassiveStatTotals::*;
+        struct Entry { PC source; Field stat; };
+        static constexpr Entry supported[]{
+            {PC::RecentStuns, &PassiveStatTotals::stunThresholdIncPct},
+            {PC::RecentIncomingHits, &PassiveStatTotals::stunThresholdIncPct},
+            {PC::PerStrength, &PassiveStatTotals::flatStunThreshold},
+            {PC::PerDexterity, &PassiveStatTotals::flatStunThreshold},
+            {PC::PerStrength, &PassiveStatTotals::incGlobalDamagePct},
+            {PC::PerStrength, &PassiveStatTotals::incSpellDamagePct},
+            {PC::PerDexterity, &PassiveStatTotals::incAttackSpeedPct},
+            {PC::PerDexterity, &PassiveStatTotals::flatLife},
+            {PC::PerIntelligence, &PassiveStatTotals::incEvasionPct},
+            {PC::PerLowestAttribute, &PassiveStatTotals::incGlobalDamagePct},
+            {PC::PerMaxMana, &PassiveStatTotals::incSpellDamagePct},
+            {PC::PerMaxLife, &PassiveStatTotals::flatMana},
+            {PC::PerMaxLife, &PassiveStatTotals::flatEnergyShield},
+            {PC::PerMaxLife, &PassiveStatTotals::flatSpirit},
+            {PC::PerCurrentLife, &PassiveStatTotals::globalCritBonusIncPct},
+            {PC::DifferentSpells, &PassiveStatTotals::incCastSpeedPct},
+            {PC::RecentBlocks, &PassiveStatTotals::incMovementSpeedPct},
+            {PC::RecentEnduranceConsumed, &PassiveStatTotals::incFireDamagePct},
+            {PC::PerRage, &PassiveStatTotals::incPhysicalDamagePct},
+            {PC::PerRage, &PassiveStatTotals::incFireDamagePct},
+            {PC::PerRage, &PassiveStatTotals::incArmourPct},
+            {PC::PerRage, &PassiveStatTotals::incEvasionPct},
+            {PC::PerRage, &PassiveStatTotals::incSpellDamagePct},
+            {PC::PerRage, &PassiveStatTotals::stunThresholdIncPct},
+            {PC::PerRage, &PassiveStatTotals::rageSpellDamageMorePct}
+        };
+        bool matched = false;
+        for (const auto& entry : supported) {
+            if (source == entry.source && bonus.*entry.stat != 0.0) {
+                this->*entry.stat += count * (bonus.*entry.stat);
+                matched = true;
+            }
+        }
+        if (source == PC::RecentEnduranceConsumed) {
+            for (std::size_t i = 0; i < extraDamage.gain.size(); ++i) {
+                for (std::size_t j = 0; j < extraDamage.gain[i].size(); ++j) {
+                    extraDamage.gain[i][j] += count * bonus.extraDamage.gain[i][j];
+                    matched |= bonus.extraDamage.gain[i][j] != 0.0;
+                }
+            }
+        }
+        return matched;
+    }
+
+    bool PassiveStatParser::ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone)
+    {
+        if (ParsePoe2Effect(statLine, out, keystone)) return true;
+        if (keystone) return false;
+        const auto normalized = ToLowerAscii(Trim(statLine));
+        std::string_view line = normalized;
+        if (line.starts_with("every ")) {
+            constexpr std::string_view separator = "rage also grants ";
+            line.remove_prefix(std::string_view("every ").size());
+            double stacks = 1.0;
+            bool percent;
+            if (!line.starts_with(separator) && (!ParseLeadingNumber(line, stacks, percent, line) || percent || stacks <= 0)) return false;
+            if (!line.starts_with(separator)) return false;
+            line.remove_prefix(separator.size());
+            PassiveStatTotals bonus;
+            double more;
+            std::string_view tail;
+            if (ParseLeadingNumber(line, more, percent, tail) && percent && tail == "more spell damage") {
+                bonus.rageSpellDamageMorePct = more;
+            } else if (!ParsePoe2Effect(line, bonus, false)) {
+                return false;
+            }
+            PassiveStatTotals applied;
+            if (!applied.AddScaled(PC::PerRage, bonus, 1.0) || Describe(applied) != Describe(bonus)) return false;
+            auto groups = out.conditional ? std::make_shared<ConditionalPassives>(*out.conditional) :
+                std::make_shared<ConditionalPassives>();
+            groups->groups[{PC::PerRage, stacks}].Merge(bonus);
+            out.conditional = std::move(groups);
+            return true;
+        }
+        constexpr std::string_view allies = "allies in your presence deal ";
+        PassiveStatTotals bonus;
+        if (line.starts_with(allies)) {
+            if (!ParsePoe2Effect(line.substr(allies.size()), bonus, false) || !bonus.incGlobalDamagePct) return false;
+            out.allyPresenceDamageIncPct += bonus.incGlobalDamagePct;
+            return true;
+        }
+        if (line == "bleeding you inflict on pinned enemies is aggravated")
+            line = "bleeding you inflict is aggravated against pinned enemies";
+        std::optional<PassivePredicate> predicate;
+        constexpr std::string_view stunMaces = " against heavy stunned enemies with maces";
+        const bool withMaces = line.ends_with(stunMaces);
+        if (withMaces) {
+            predicate = PassivePredicate{PC::TargetHeavyStunned};
+            line.remove_suffix(stunMaces.size());
+        }
+        for (const auto& entry : kConditionalSuffixes) {
+            if (!line.ends_with(entry.suffix)) continue;
+            predicate = entry.predicate;
+            line.remove_suffix(entry.suffix.size());
+            break;
+        }
+        for (const auto [phrase, filter] : {std::pair{" against enemies within ", DistanceFilter::Within},
+                std::pair{" against enemies further than ", DistanceFilter::Further}}) {
+            const auto pos = line.find(phrase);
+            if (predicate || pos == line.npos) continue;
+            bool percent;
+            double metres;
+            std::string_view unit;
+            if (!ParseLeadingNumber(line.substr(pos + std::string_view(phrase).size()), metres, percent, unit) ||
+                percent || metres <= 0 || (unit != "metres" && unit != "m")) return false;
+            predicate = PassivePredicate{PC::TargetDistance, metres, false, filter};
+            line = line.substr(0, pos);
+        }
+        constexpr std::string_view hitCount = " for each time you've been hit by an enemy recently, up to ";
+        if (const auto pos = line.find(hitCount); !predicate && pos != line.npos) {
+            double perHit, cap;
+            bool percent;
+            std::string_view tail;
+            if (!ParseLeadingNumber(line.substr(0, pos), perHit, percent, tail) || !percent ||
+                tail != "increased stun threshold" || perHit <= 0 ||
+                !ParseLeadingNumber(line.substr(pos + hitCount.size()), cap, percent, tail) || !percent || !tail.empty() || cap <= 0)
+                return false;
+            predicate = PassivePredicate{PC::RecentIncomingHits, cap / perHit};
+            line = line.substr(0, pos);
+        }
+        constexpr std::string_view rechargeWindow = " if energy shield recharge has started in the past ";
+        constexpr std::string_view criticalWindow = " if you've dealt a critical hit in the past ";
+        if (!predicate && line.ends_with(" seconds")) {
+            const auto window = line.find(rechargeWindow) != line.npos ? rechargeWindow : criticalWindow;
+            const auto pos = line.find(window);
+            if (pos == line.npos) return false;
+            double seconds;
+            bool percent;
+            std::string_view tail;
+            if (!ParseLeadingNumber(line.substr(pos + window.size()), seconds, percent, tail) ||
+                percent || tail != "seconds" || seconds <= 0) return false;
+            predicate = PassivePredicate{ window == rechargeWindow ? PC::RechargeStart : PC::Crit, seconds };
+            line = line.substr(0, pos);
+        }
+        std::string recovery;
+        if (!predicate && line.starts_with("regenerate ") && line.ends_with(" when stunned")) {
+            const auto pos = line.find(" of maximum life over ");
+            if (pos == line.npos) return false;
+            double percentLife, duration;
+            bool percent;
+            std::string_view tail;
+            if (!ParseLeadingNumber(line.substr(std::string_view("regenerate ").size()), percentLife, percent, tail) ||
+                !percent || percentLife <= 0 || !tail.starts_with("of maximum life over ")) return false;
+            if (!ParseLeadingNumber(line.substr(pos + std::string_view(" of maximum life over ").size()), duration, percent, tail) ||
+                percent || duration <= 0 || (tail != "second when stunned" && tail != "seconds when stunned")) return false;
+            recovery = "regenerate " + std::to_string(percentLife / duration) + "% of maximum life per second";
+            line = recovery;
+            predicate = PassivePredicate{ PC::Stunned, duration };
+        }
+        if (!predicate) {
+            const auto pos = line.find(" per ");
+            if (pos == line.npos) return false;
+            bool percent;
+            double step;
+            std::string_view source;
+            source = line.substr(pos + 5);
+            step = 1;
+            if (!(line.substr(0, pos).ends_with(" to stun threshold") && (source == "strength" || source == "dexterity")) &&
+                (!ParseLeadingNumber(source, step, percent, source) || percent || step <= 0)) return false;
+            const auto kind = source == "strength" ? PC::PerStrength : source == "dexterity" ? PC::PerDexterity :
+                source == "intelligence" ? PC::PerIntelligence : source == "of your lowest attribute" ? PC::PerLowestAttribute :
+                source == "maximum life" ? PC::PerMaxLife : source == "current life" ? PC::PerCurrentLife :
+                source == "maximum mana" ? PC::PerMaxMana : PC::Count;
+            if (kind == PC::Count) return false;
+            predicate = PassivePredicate{kind, step};
+            line = line.substr(0, pos);
+        }
+        const bool hitsOnly = line.ends_with(" damage with hits");
+        if (hitsOnly) line.remove_suffix(std::string_view(" with hits").size());
+        double more;
+        bool percent;
+        std::string_view tail;
+        if (predicate->kind == PC::TargetPinned && line == "bleeding you inflict is aggravated")
+            bonus.alwaysAggravateBleed = true;
+        else if (predicate->kind == PC::TargetHeavyStunned && ParseLeadingNumber(line, more, percent, tail) && percent && tail == "more damage")
+            (withMaces ? bonus.heavyStunMaceDamageMore : bonus.heavyStunDamageMore) *= std::max(0.0, 1.0 + more / 100.0);
+        else if (withMaces || !ParsePoe2Effect(line, bonus, false)) return false;
+        if (hitsOnly && bonus.projectileDamageIncPct != 0.0) {
+            bonus.projectileHitDamageIncPct = std::exchange(bonus.projectileDamageIncPct, 0.0);
+        }
+        if (predicate->kind == PC::TargetDistance &&
+            !(bonus.dazeChancePct || bonus.stunBuildupIncPct || bonus.projectileHitDamageIncPct)) return false;
+        const bool scaled = predicate->kind >= PC::PerStrength;
+        if (scaled) {
+            // A compound effect must be accounted for in full before it can be accepted.
+            PassiveStatTotals applied;
+            if (!applied.AddScaled(predicate->kind, bonus, 1) || Describe(applied) != Describe(bonus)) return false;
+        }
+        const bool target = !scaled && predicate->kind >= PC::TargetLow;
+        const bool targetAilment = bonus.alwaysAggravateBleed || bonus.poisonChancePct || bonus.incAilmentChancePct || bonus.stunBuildupIncPct ||
+            bonus.dazeChancePct || bonus.attackMaimChancePct || bonus.ailments[static_cast<std::size_t>(AilmentKind::Bleed)].magnitudeIncPct;
+        if (target && !(bonus.heavyStunDamageMore != 1.0 || bonus.heavyStunMaceDamageMore != 1.0 || bonus.projectileDamageIncPct || bonus.projectileHitDamageIncPct || bonus.incGlobalDamagePct || bonus.incAttackDamagePct || bonus.incMeleeDamagePct ||
+            targetAilment)) return false;
+        if (hitsOnly) {
+            bonus.hitDamageIncPct = bonus.incGlobalDamagePct;
+            bonus.incGlobalDamagePct = 0;
+        }
+        if (hitsOnly && !target) return false;
+        auto groups = out.conditional ? std::make_shared<ConditionalPassives>(*out.conditional) :
+            std::make_shared<ConditionalPassives>();
+        groups->needsTargetTraits |= predicate->kind == PC::TargetRare || (predicate->kind >= PC::TargetUndead && predicate->kind <= PC::TargetBeast);
+        groups->groups[*predicate].Merge(bonus);
+        groups->hasTargetAilments |= target && targetAilment;
+        groups->hasTargetDamage |= target && (bonus.heavyStunDamageMore != 1.0 || bonus.heavyStunMaceDamageMore != 1.0 || bonus.projectileDamageIncPct || bonus.projectileHitDamageIncPct || bonus.hitDamageIncPct || bonus.incGlobalDamagePct || bonus.incAttackDamagePct || bonus.incMeleeDamagePct);
+        out.conditional = std::move(groups);
+        return true;
     }
 
     bool PassiveStatParser::IsPoe2Drawback(std::string_view statLine)
@@ -934,8 +1510,9 @@ namespace SkyrimPoE::Core
         const auto normalized = ToLowerAscii(Trim(statLine));
         const std::string_view line = normalized;
         if (line.starts_with("lose ") || line.starts_with("you lose ") ||
-            line.starts_with("you have no ") || line.starts_with("no inherent ") ||
+            line.starts_with("reserves ") || line.starts_with("you have no ") || line.starts_with("no inherent ") ||
             line.ends_with("are reflected back to you") ||
+            (line.starts_with("skills have +") && line.ends_with(" to rage cost")) ||
             line == "your aura buffs do not affect allies" ||
             line == "energy shield does not recharge") {
             return true;
@@ -957,7 +1534,7 @@ namespace SkyrimPoE::Core
         const bool reduced = tail.starts_with("reduced ");
         if (!reduced && !tail.starts_with("less ")) return false;
         const auto stat = tail.substr(reduced ? 8 : 5);
-        return stat.starts_with("accuracy rating") || stat.starts_with("attack speed") ||
+        return stat.starts_with("accuracy rating") || stat.starts_with("evasion rating") || stat.starts_with("attack speed") ||
             stat.starts_with("cast speed") || stat.starts_with("mana regeneration rate") ||
             stat.starts_with("life regeneration rate") || stat.starts_with("presence area of effect") ||
                stat.starts_with("light radius") || stat == "knockback distance for blocked hits";
@@ -1124,6 +1701,62 @@ namespace SkyrimPoE::Core
         MAP_STAT(attackAreaDamageIncPct);
         MAP_STAT(spellAreaDamageIncPct);
         MAP_STAT(projectileDamageIncPct);
+        MAP_STAT(projectileHitDamageIncPct);
+        MAP_STAT(boltSpeedIncPct);
+        MAP_STAT(projectileSpeedIncreasesBowDamage);
+        MAP_STAT(bowExtraArrowChancePct);
+        MAP_STAT(bowExtraPierce);
+        MAP_STAT(metaEnergyGainIncPct);
+        MAP_STAT(metaReservationEfficiencyPct);
+        MAP_STAT(immobilisationBuildupIncPct);
+        MAP_STAT(coldResistReductionWhileFrozenPct);
+        MAP_STAT(fireResistReductionWhileIgnitedPct);
+        MAP_STAT(metaHalfEnergyRefundChancePct);
+        MAP_STAT(charmChargesGainIncPct);
+        MAP_STAT(charmChargesUsedRedPct);
+        MAP_STAT(charmEffectIncPct);
+        MAP_STAT(charmDurationIncPct);
+        MAP_STAT(charmFreeUseChancePct);
+        MAP_STAT(charmManaRecoveryPct);
+        MAP_STAT(charmChargeRegenPerSec);
+        MAP_STAT(charmEffectPerEmptySlotIncPct);
+        MAP_STAT(incomingBleedDurationRedPct);
+        MAP_STAT(incomingIgniteDurationRedPct);
+        MAP_STAT(incomingFreezeDurationRedPct);
+        MAP_STAT(incomingShockDurationRedPct);
+        MAP_STAT(incomingBleedMagnitudeRedPct);
+        MAP_STAT(incomingChillEffectRedPct);
+        MAP_STAT(incomingNonDamagingAilmentEffectRedPct);
+        MAP_STAT(debuffExpiryFasterPct);
+        MAP_STAT(incomingSlowPotencyRedPct);
+        MAP_STAT(critBleedMagnitudeIncPct);
+        MAP_STAT(critShockMagnitudeIncPct);
+        MAP_STAT(critDamagingAilmentMagnitudeIncPct);
+        MAP_STAT(critNonDamagingAilmentMagnitudeIncPct);
+        MAP_STAT(critAttackBleedChancePct);
+        MAP_STAT(lifeOnBlock);
+        MAP_STAT(manaOnBlock);
+        MAP_STAT(aftershockChancePct);
+        MAP_STAT(maceAftershockChancePct);
+        MAP_STAT(aftershockAreaIncPct);
+        MAP_STAT(heraldDamageIncPct);
+        MAP_STAT(heraldAreaIncPct);
+        MAP_STAT(heraldBaseCritPct);
+        MAP_STAT(arcaneSurgeOnCritChancePct);
+        MAP_STAT(arcaneSurgeEffectIncPct);
+        MAP_STAT(onslaughtOnAxeKillChancePct);
+        MAP_STAT(buffExpirySlowerPct);
+        MAP_STAT(activeCharmDamageIncPct);
+        MAP_STAT(chargeKeepChancePct);
+        MAP_STAT(lifePerEnduranceConsumedPct);
+        MAP_STAT(manaOnPowerConsumedPct);
+        MAP_STAT(powerChargeSpellMorePct);
+        MAP_STAT(enduranceOnRareHeavyStun);
+        MAP_STAT(heraldIceColdDamageIncPct);
+        MAP_STAT(heraldAshFireDamageIncPct);
+        MAP_STAT(heraldThunderLightningDamageIncPct);
+        MAP_STAT(arcaneSurgeRegeneratesLife);
+        MAP_STAT(additionalCharmSlots);
         MAP_STAT(attackColdDamageIncPct);
         MAP_STAT(shieldDefencesIncPct);
         MAP_STAT(shieldAttackDamageIncPct);
@@ -1153,6 +1786,57 @@ namespace SkyrimPoE::Core
         MAP_STAT(hitDamageIncAgainstIgnitedPct);
         MAP_STAT(hitDamageIncAgainstBurningPct);
         MAP_STAT(hitDamageIncAgainstFrozenPct);
+        MAP_STAT_AS(moreEsRechargeRate, Multiply);
+        MAP_STAT(esOnBlock);
+        MAP_STAT(incDamageTakenPct);
+        MAP_STAT(armourBreakHitPct);
+        MAP_STAT(armourBreakOnStunPct);
+        MAP_STAT(armourBreakOnPinPct);
+        MAP_STAT(armourBreakIncPct);
+        MAP_STAT(armourBreakAgainstAilmentsIncPct);
+        MAP_STAT(armourBreakDurationIncPct);
+        MAP_STAT(fullyBrokenEffectIncPct);
+        MAP_STAT(fullyBrokenFire);
+        MAP_STAT(fullyBrokenColdLightning);
+        MAP_STAT(fullyBrokenAllTypes);
+        MAP_STAT(maimOnFullyBreakingArmour);
+        MAP_STAT(ragePerMeleeHit);
+        MAP_STAT(ragePerMeleeAxeHit);
+        MAP_STAT(rageWhenHit);
+        MAP_STAT(rageOnIgnite);
+        MAP_STAT(rageFillChancePct);
+        MAP_STAT(maximumRageBonus);
+        MAP_STAT(maximumRageWithAxe);
+        MAP_STAT(rageLossDelayBonus);
+        MAP_STAT(rageLossDelayFasterPct);
+        MAP_STAT(rageLossSlowerPct);
+        MAP_STAT(maximumRageRegenPerSecondPct);
+        MAP_STAT(noInherentRageLoss);
+        MAP_STAT(manaRegenAppliesToRage);
+        MAP_STAT(rageSpellDamageMorePct);
+        MAP_STAT(attackLifeLeechPct);
+        MAP_STAT(attackManaLeechPct);
+        MAP_STAT(lifePerAttackHit);
+        MAP_STAT(maxManaLeechRateIncPct);
+        MAP_STAT(spellLifeLeechPct);
+        MAP_STAT(thornsLifeLeechPct);
+        MAP_STAT(lifeLeechRateIncPct);
+        MAP_STAT(maxLifeLeechRateIncPct);
+        MAP_STAT(lifeRecoupPct);
+        MAP_STAT(manaRecoupPct);
+        MAP_STAT(shieldRecoupPct);
+        MAP_STAT(elementalLifeRecoupPct);
+        MAP_STAT(elementalShieldRecoupPct);
+        MAP_STAT(physicalLifeRecoupPct);
+        MAP_STAT(deflectedLifeRecoupPct);
+        MAP_STAT(preventedPhysicalLifeRecoupPct);
+        MAP_STAT(recoupSpeedIncPct);
+        MAP_STAT(spellImpaleChancePct);
+        MAP_STAT(spellImpaleMagnitudeIncPct);
+        MAP_STAT(hitDamageIncPct);
+        MAP_STAT(presenceAreaIncPct);
+        MAP_STAT(surroundedAreaIncPct);
+        MAP_STAT(allyPresenceDamageIncPct);
         MAP_STAT(reducedIncomingCritBonusPct);
         MAP_STAT(reducedIncomingIgniteMagnitudePct);
         MAP_STAT(reducedIncomingShockMagnitudePct);
@@ -1192,6 +1876,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(lifeRecoveryOnKillPct);
         MAP_STAT(manaRecoveryOnKillPct);
         MAP_STAT(lifeOnKill);
+        MAP_STAT(manaOnKill);
         MAP_STAT(armourAsDeflectionPct);
         MAP_STAT(noInherentManaRegen);
         MAP_STAT(noSpirit);
@@ -1213,8 +1898,51 @@ namespace SkyrimPoE::Core
         MAP_STAT(addedAttackColdMax);
         MAP_STAT(addedAttackLightningMin);
         MAP_STAT(addedAttackLightningMax);
+        MAP_STAT(stunBuildupIncPct);
+        MAP_STAT(meleeStunBuildupIncPct);
+        MAP_STAT(projectileStunBuildupIncPct);
+        MAP_STAT(maceStunBuildupIncPct);
+        MAP_STAT_AS(critStunBuildupMore, Multiply);
+        MAP_STAT(witherPresenceSeconds);
+        MAP_STAT(witherMagnitudeIncPct);
+        MAP_STAT(witherEnemyDamageReductionPct);
+        MAP_STAT(thornsBaseCritPct);
+        MAP_STAT(thornsCritBonusIncPct);
+        MAP_STAT(bodyGrantsThornsIncPct);
+        MAP_STAT(maimAfterUnpinSeconds);
+        MAP_STAT_AS(heavyStunMaceDamageMore, Multiply);
+        MAP_STAT_AS(heavyStunDamageMore, Multiply);
+        MAP_STAT(bodyArmourAsThornsPct);
+        MAP_STAT(thornsDamageIncPct);
+        MAP_STAT_AS(esInsteadOfLifeStunThresholdPct, Override);
+        MAP_STAT(stunThresholdIncPct);
+        MAP_STAT(flatStunThreshold);
+        MAP_STAT(esAsStunThresholdPct);
+        MAP_STAT(itemArmourAsStunThresholdPct);
+        MAP_STAT(heavyStunRareRecoveryPct);
+        MAP_STAT(pinBuildupIncPct);
+        MAP_STAT(pinDurationIncPct);
+        MAP_STAT(shieldBlockDazeChancePct);
+        MAP_STAT(incisionPhysicalTakenPct);
+        MAP_STAT(dazeChancePct);
+        MAP_STAT(dazeMagnitudeIncPct);
+        MAP_STAT(dazeDurationIncPct);
+        MAP_STAT(blindChancePct);
+        MAP_STAT(attackBlindChancePct);
+        MAP_STAT(blindEffectIncPct);
+        MAP_STAT(blindDurationIncPct);
+        MAP_STAT(attackMaimChancePct);
+        MAP_STAT(spellHinderChancePct);
+        MAP_STAT(hinderDurationIncPct);
+        MAP_STAT(incisionChancePct);
+        MAP_STAT(tenIncisionChancePct);
+        MAP_STAT(incisionEffectIncPct);
+        MAP_STAT(projectilePin);
+        MAP_STAT(pinPhysicalSpellCrit);
+        MAP_STAT(helmetStunThreshold);
         MAP_STAT(incFreezeBuildupPct);
         MAP_STAT(flammabilityIncPct);
+        MAP_STAT(ailmentThresholdIncPct);
         MAP_STAT(elementalAilmentThresholdIncPct);
         MAP_STAT(esAsAilmentThresholdPct);
         MAP_STAT(freezeThresholdIncPct);
@@ -1226,9 +1954,23 @@ namespace SkyrimPoE::Core
 #undef MAP_STAT
     }
 
-    void PassiveStatTotals::Merge(const PassiveStatTotals& source) noexcept
+    void PassiveStatTotals::Merge(const PassiveStatTotals& source)
     {
-        constexpr PassiveStatTotals defaults;
+        static const PassiveStatTotals defaults;
+        if (source.conditional) {
+            if (!conditional) {
+                conditional = source.conditional;
+            } else {
+                auto combined = std::make_shared<ConditionalPassives>(*conditional);
+                for (const auto& [condition, bonus] : source.conditional->groups) {
+                    combined->groups[condition].Merge(bonus);
+                }
+                combined->needsTargetTraits |= source.conditional->needsTargetTraits;
+                combined->hasTargetAilments |= source.conditional->hasTargetAilments;
+                combined->hasTargetDamage |= source.conditional->hasTargetDamage;
+                conditional = std::move(combined);
+            }
+        }
         VisitPassiveScalars([&](const char*, auto field, StatMerge merge) {
             auto& target = this->*field;
             const auto value = source.*field;
@@ -1260,6 +2002,9 @@ namespace SkyrimPoE::Core
         }
         extraDamage.randomElementGainPct += source.extraDamage.randomElementGainPct;
         extraDamage.coldAsFireAgainstFrozenPct += source.extraDamage.coldAsFireAgainstFrozenPct;
+        extraDamage.physicalAsFireAgainstHeavyStunnedPct += source.extraDamage.physicalAsFireAgainstHeavyStunnedPct;
+        extraDamage.physicalAsColdAgainstDazedPct += source.extraDamage.physicalAsColdAgainstDazedPct;
+        extraDamage.physicalAsLightningAgainstDazedPct += source.extraDamage.physicalAsLightningAgainstDazedPct;
         extraDamage.physicalAsColdAgainstShockedPct += source.extraDamage.physicalAsColdAgainstShockedPct;
         extraDamage.physicalAsLightningAgainstChilledPct += source.extraDamage.physicalAsLightningAgainstChilledPct;
         for (std::size_t i = 0; i < additionalSpellProjectilesChancePct.size(); ++i) {
@@ -1276,11 +2021,15 @@ namespace SkyrimPoE::Core
             weapons[i].speedIncPct += source.weapons[i].speedIncPct;
             weapons[i].critChanceIncPct += source.weapons[i].critChanceIncPct;
             weapons[i].critBonusIncPct += source.weapons[i].critBonusIncPct;
+            weapons[i].physicalDamageIncPct += source.weapons[i].physicalDamageIncPct;
         }
         for (std::size_t i = 0; i < chargeGain.size(); ++i) {
             if (source.chargeGain[i] != defaults.chargeGain[i]) {
                 chargeGain[i] = source.chargeGain[i];
             }
+            charges[i].durationIncPct += source.charges[i].durationIncPct;
+            charges[i].additionalChancePct += source.charges[i].additionalChancePct;
+            charges[i].fillChancePct += source.charges[i].fillChancePct;
         }
         poe2 = poe2 || source.poe2;
         parsedStatLines += source.parsedStatLines;
@@ -1313,6 +2062,9 @@ namespace SkyrimPoE::Core
             result.emplace("randomElementGainPct", totals.extraDamage.randomElementGainPct);
         if (totals.extraDamage.coldAsFireAgainstFrozenPct != 0.0)
             result.emplace("coldAsFireAgainstFrozenPct", totals.extraDamage.coldAsFireAgainstFrozenPct);
+        if (totals.extraDamage.physicalAsFireAgainstHeavyStunnedPct != 0.0) result.emplace("physicalAsFireAgainstHeavyStunnedPct", totals.extraDamage.physicalAsFireAgainstHeavyStunnedPct);
+        if (totals.extraDamage.physicalAsColdAgainstDazedPct != 0.0) result.emplace("physicalAsColdAgainstDazedPct", totals.extraDamage.physicalAsColdAgainstDazedPct);
+        if (totals.extraDamage.physicalAsLightningAgainstDazedPct != 0.0) result.emplace("physicalAsLightningAgainstDazedPct", totals.extraDamage.physicalAsLightningAgainstDazedPct);
         if (totals.extraDamage.physicalAsColdAgainstShockedPct != 0.0)
             result.emplace("physicalAsColdAgainstShockedPct", totals.extraDamage.physicalAsColdAgainstShockedPct);
         if (totals.extraDamage.physicalAsLightningAgainstChilledPct != 0.0)
@@ -1331,15 +2083,50 @@ namespace SkyrimPoE::Core
             if (totals.chargeGain[i] != defaults.chargeGain[i]) {
                 result.emplace(std::string("chargeGain.") + charges[i].data(), static_cast<double>(totals.chargeGain[i]));
             }
+            const auto& stats = totals.charges[i];
+            const std::string prefix = std::string(charges[i]) + "Charge.";
+            if (stats.durationIncPct != 0.0) result.emplace(prefix + "durationIncPct", stats.durationIncPct);
+            if (stats.additionalChancePct != 0.0) result.emplace(prefix + "additionalChancePct", stats.additionalChancePct);
+            if (stats.fillChancePct != 0.0) result.emplace(prefix + "fillChancePct", stats.fillChancePct);
         }
-        constexpr std::string_view weapons[]{ "oneHand", "twoHand", "sword", "axe", "mace", "dagger" };
+        constexpr std::string_view weapons[]{ "oneHand", "twoHand", "sword", "axe", "mace", "dagger", "bow", "crossbow" };
         for (std::size_t i = 0; i < totals.weapons.size(); ++i) {
             const auto& stats = totals.weapons[i];
             const std::string prefix = std::string(weapons[i]) + ".";
+            if (stats.physicalDamageIncPct != 0.0) result.emplace(prefix + "physicalDamageIncPct", stats.physicalDamageIncPct);
             if (stats.damageIncPct != 0.0) result.emplace(prefix + "damageIncPct", stats.damageIncPct);
             if (stats.speedIncPct != 0.0) result.emplace(prefix + "speedIncPct", stats.speedIncPct);
             if (stats.critChanceIncPct != 0.0) result.emplace(prefix + "critChanceIncPct", stats.critChanceIncPct);
             if (stats.critBonusIncPct != 0.0) result.emplace(prefix + "critBonusIncPct", stats.critBonusIncPct);
+        }
+        if (totals.conditional) {
+            for (const auto& [condition, bonus] : totals.conditional->groups) {
+                const auto suffix = std::ranges::find(kConditionalSuffixes, condition, &ConditionalSuffix::predicate);
+                std::string name;
+                if (suffix != std::end(kConditionalSuffixes)) {
+                    name = Trim(suffix->suffix);
+                } else {
+                    switch (condition.kind) {
+                    case PC::Crit: name = std::format("critical hit in past {} seconds", condition.threshold); break;
+                    case PC::Stunned: name = std::format("stunned in past {} seconds", condition.threshold); break;
+                    case PC::RechargeStart: name = std::format("recharge started in past {} seconds", condition.threshold); break;
+                    case PC::PerMaxLife: name = std::format("per {} maximum life", condition.threshold); break;
+                    case PC::PerCurrentLife: name = std::format("per {} current life", condition.threshold); break;
+                    case PC::PerMaxMana: name = std::format("per {} maximum mana", condition.threshold); break;
+                    case PC::TargetDistance: name = std::format("{} {} metres",
+                        condition.distance == DistanceFilter::Within ? "within" : "further than", condition.threshold); break;
+                    case PC::RecentIncomingHits: name = std::format("per recent hit, up to {} stacks", condition.threshold); break;
+                    case PC::PerStrength: name = std::format("per {} strength", condition.threshold); break;
+                    case PC::PerDexterity: name = std::format("per {} dexterity", condition.threshold); break;
+                    case PC::PerIntelligence: name = std::format("per {} intelligence", condition.threshold); break;
+                    case PC::PerLowestAttribute: name = std::format("per {} of lowest attribute", condition.threshold); break;
+                    case PC::PerRage: name = std::format("per {} rage", condition.threshold); break;
+                    default: break;
+                    }
+                }
+                for (const auto& [field, value] : Describe(bonus))
+                    result.emplace(name + "." + field, value);
+            }
         }
         return result;
     }

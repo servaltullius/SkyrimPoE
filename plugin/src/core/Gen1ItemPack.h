@@ -52,6 +52,7 @@ namespace SkyrimPoE::Core
         std::string text;
         Gen1LineScope scope = Gen1LineScope::Global;
         std::string statKey;
+        std::string textTemplateKo;  // 굴린 값의 자리는 {0}, {1}. 비어 있으면 영어 문장을 쓴다.
     };
 
     struct Gen1Requirements

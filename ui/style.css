@@ -1339,6 +1339,7 @@ html, body {
 
 .hud-chip-spirit { border-color: #68b8ff; color: #b5e0ff; }
 .hud-chip-guard { border-color: #ff9452; color: #ffd4b8; }
+.hud-chip-charge { border-color: #d9b44a; color: #ffe9a8; }
 .hud-chip-hh { border-color: #e87a38; color: #ffbe8a; }
 
 .hud-charm-chip {

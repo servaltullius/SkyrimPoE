@@ -44,12 +44,17 @@ namespace SkyrimPoE::Core
 
     struct MonsterHitResistance
     {
+        double shockTakenIncPct = 0.0;  // Already applied to the incoming damage.
         bool poe2 = false;
         bool isDamageOverTime = false;
         double mapElementalPct = 0.0;
+        double physicalTakenIncPct{};
+        std::array<double, static_cast<std::size_t>(DamageType::Count)> armourBreakHitDamageTakenPct{};
+        double chaosTakenIncPct{};
         double mapChaosPct = 0.0;
         std::array<double, static_cast<std::size_t>(DamageType::Count)> penetrationPct{};
         const DamagePacket* hitTypes = nullptr;
+        std::array<double, static_cast<std::size_t>(DamageType::Count)> resistanceReductionPct{};
     };
 
     // 5단계(결정 164): 매직·레어 몬스터 승격, 12종 속성, 적 ES 흡수/재충전, 헤드헌터 훔치기 순수 엔진

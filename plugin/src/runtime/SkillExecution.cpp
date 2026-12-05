@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
@@ -280,8 +281,9 @@ namespace SkyrimPoE::Runtime
         std::optional<double> physicalHitFraction,
         const Core::DamagePacket* hitTypes,
         const Core::DamageTypeValues* skillPenetrationPct,
-        const Core::StatSnapshot* attackSnapshot)
+        const Core::StatSnapshot* attackSnapshot, bool sendHitReaction, double* damageDealtBeforeDifficulty)
     {
+        if (damageDealtBeforeDifficulty) *damageDealtBeforeDifficulty = 0.0;
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !CanDamageTarget(player, target, isDirectHit)) {
             return false;
@@ -298,14 +300,10 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         const double physicalFraction = physicalHitFraction.value_or(dominantType == Core::DamageType::Physical ? 1.0 : 0.0);
-        const double beforeArmourBreak = rawSkyrimDamage * AilmentRuntime::ShockDamageMultiplier(targetId);
-        double scaledDmg = CombatHooks::DamageWithEnemyArmourBreak(
+        const double shockMultiplier = AilmentRuntime::ShockDamageMultiplier(targetId);
+        const double beforeArmourBreak = rawSkyrimDamage * shockMultiplier;
+        double scaledDmg = snap && snap->poe2Passives ? beforeArmourBreak : CombatHooks::DamageWithEnemyArmourBreak(
             target, beforeArmourBreak, physicalFraction, isDamageOverTime);
-        std::optional<Core::DamagePacket> adjustedHitTypes;
-        if (hitTypes && snap && snap->poe2Passives && scaledDmg != beforeArmourBreak) {
-            adjustedHitTypes = Core::MonsterModSystem::AdjustPhysicalHitDamage(*hitTypes, beforeArmourBreak, scaledDmg);
-            hitTypes = &*adjustedHitTypes;
-        }
         // 검수 m2: 헤드헌터 등 레어 대상 추가 피해를 주문/투사체/노바/전령 폭발에도 동일 적용
         if (snap && snap->incDamageVsRarePct > 0.0) {
             if (const auto prof = MonsterRuntime::GetProfileCopy(targetId);
@@ -319,7 +317,7 @@ namespace SkyrimPoE::Runtime
         const double engineDiffMult = GetDifficultyMultiplier(false);
         const auto hitRes = MonsterRuntime::ApplyPlayerHitToMonster(
             targetId, scaledDmg, dominantType, bypassesMonsterEs, target, engineDiffMult,
-            std::nullopt, hitTypes, isDamageOverTime, attackSnapshot != nullptr, snap, skillPenetrationPct);
+            std::nullopt, hitTypes, isDamageOverTime, attackSnapshot != nullptr, snap, skillPenetrationPct, attackSnapshot != nullptr, shockMultiplier);
         if (!hitRes.hadAnyImpact) {
             return false;
         }
@@ -355,11 +353,14 @@ namespace SkyrimPoE::Runtime
         }
 
         const double confirmedLoss = std::max(hitRes.absorbedByEs, actualHpLoss);
+        if (damageDealtBeforeDifficulty) {
+            *damageDealtBeforeDifficulty = hitRes.absorbedByEs + actualHpLoss / engineDiffMult;
+        }
         if (g_killTracker && confirmedLoss > 0.0) {
             g_killTracker->ConfirmDamageContribution(targetId, confirmedLoss);
         }
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
-        if (confirmedLoss > 0.0 && !isDamageOverTime) {
+        if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
             HitReaction::OnSkillHit(target, hitRes.absorbedByEs + actualHpLoss);
         }
         return confirmedLoss > 0.0;
@@ -375,20 +376,35 @@ namespace SkyrimPoE::Runtime
         auto damage = hit.poeDamage;
         auto ailmentDamage = hit.poeDamage;
         double skyrimDamage = hit.skyrimDamage;
+        const auto life = PassiveRuntime::TargetLife(target);
         if (ResolveTargetAilmentHit(target, damage, targetHit, ailmentDamage)) {
             skyrimDamage = damage.TotalAverage() * hit.skyrimDamagePerPoe;
             const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
             dominantType = static_cast<Core::DamageType>(strongest - damage.byType.begin());
         }
+        const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const double leechPct = snapshot && snapshot->poe2Passives ? snapshot->passiveAilments.spellLifeLeechPct : 0.0;
+        const bool reportsDamage = leechPct > 0.0 || (snapshot && snapshot->poe2Passives && snapshot->passiveAilments.armourBreakHitPct > 0.0);
+        double dealt = 0.0;
         if (!SkillExecution::DealDirectSkillDamage(
                 target, skyrimDamage, dominantType, isDirectHit, false,
-                false, Core::PhysicalDamageFraction(damage), &damage, &damage.skillPenetrationPct)) {
+                false, Core::PhysicalDamageFraction(damage), &damage, &damage.skillPenetrationPct, nullptr, true,
+                reportsDamage ? &dealt : nullptr)) {
             return false;
         }
+        if (reportsDamage && skyrimDamage > 0.0) {
+            const double dealtPoe = damage.TotalAverage() * dealt / skyrimDamage;
+            ailmentDamage.skillAilments.damageDealtPoe = dealtPoe;
+            PassiveRuntime::RecordLifeLeech(*snapshot, dealtPoe * leechPct / 100.0);
+        }
+        if (snapshot) {
+            MonsterRuntime::TryApplySpellImpale(target, *snapshot, skyrimDamage * Core::PhysicalDamageFraction(damage));
+        }
+        PassiveRuntime::RecordHit(hit.isCrit, snapshot.get());
         // DoDamage can emit TESDeathEvent synchronously. The listener reads the
         // result in its queued work, after this confirmed hit has been recorded.
         (void)AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, hit.isCrit, AilmentRuntime::HitKind::Spell,
-            hit.igniteChancePct, hit.starforgeShock, true);
+            hit.igniteChancePct, hit.starforgeShock, true, life);
         if (hit.isCrit) {
             // P4b-3: 세대 1 주문의 치명타는 치명타 시 시전 에너지를 만든다(MetaRuntime은 세대 1에서만 처리).
             MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);

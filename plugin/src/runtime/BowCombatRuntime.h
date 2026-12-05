@@ -9,6 +9,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     void Reset();
     void Tick(double deltaSec, bool paused);
     std::uint64_t Epoch() noexcept;
+    std::shared_ptr<const Core::StatSnapshot> Snapshot();
     std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch);
     void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch);
     void Finish(std::uint64_t shot);
@@ -23,6 +24,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         const RE::NiPoint3& direction, double scaledDamage, std::uint64_t epoch);
     void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch);
     double DamageScale(Core::BowArrowHit& hit, bool& critical);
+    // 발사한 곳과 같은 장소인지. 야외는 셀이 달라도 같은 월드면 참이다.
+    [[nodiscard]] bool SamePlace(const RE::TESObjectREFR* ref, const Core::BowLaunchSource& source);
     Core::InputReadiness Readiness(const Core::SkillSlot& slot, const Core::StatSnapshot* stats);
     struct CostView
     {

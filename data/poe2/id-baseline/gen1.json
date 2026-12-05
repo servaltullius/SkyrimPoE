@@ -4606,7 +4606,11 @@
       "gem.HeraldOfThunder": ["Herald of Thunder", "0e8d25cc3f3c814161b6cd70a4a681d72ed0b8c84ede5f61ffc659bae4e42e79"],
       "gem.CastOnCriticalStrike": ["Cast on Critical", "780ec1764b34a87c0d8fe0f1158e8eadcc1a797637c9aba9dd485f1d3615b8ee"],
       "gem.CastOnElementalAilment": ["Cast on Elemental Ailment", "513fef7dd42bb852b13917c45dc18879e7eb91a63d815cfa27b3758e80e0786b"],
-      "gem.Cyclone": ["Cyclone", "8bdbf997ece8469828fbc80375477bdfb0304ddae0c2bd7b96ac85cd3cee2977"]
+      "gem.Cyclone": ["Cyclone", "8bdbf997ece8469828fbc80375477bdfb0304ddae0c2bd7b96ac85cd3cee2977"],
+      "gem.StormcallerArrow": ["Stormcaller Arrow", "35986fe3b23442294678c040dcf9ba4b6b86267d77574ac6f58667b5f8d3be0a"],
+      "gem.HeraldOfPlague": ["Herald of Plague", "ae06caaf572ea2ad6bd039207777bb236fa1b1db48b5c46fee21791be025275d"],
+      "gem.CombatFrenzy": ["Combat Frenzy", "4dfcaf375c11cb2e1997234b8598db3a2ef9a99e613e5d579fcd8ea0aa0dee5f"],
+      "gem.ChargeRegulation": ["Charge Regulation", "f075d562ea90f43ff0e08a13979270b52a300e12b983144f7fedc6fb23959ba6"]
     },
     "sup": {
       "sup.Multishot1": ["Multishot I", "d7a93f6189a76b79f6030d21e4a10ab12dae9764396fc72f3ff475ecedc289f5"],
@@ -4627,7 +4631,14 @@
       "sup.DeadlyHerald": ["Deadly Herald", "6dede64846b890292770414eb0a42e9b93a47bf6490499be7e002708c89436b5"],
       "sup.Aftershock1": ["Aftershock I", "5a33653c4dad1a3f14c5f8d587b9ed2d0963c9bbb130f42ddc4c6a00090c4275"],
       "sup.FistOfWar1": ["Fist of War I", "c752108d72c141d03b807f590befaa74c16fcaeccf8d1d4e44eb36e752c197dc"],
-      "sup.RapidCasting1": ["Rapid Casting I", "54ee9635c0d547baa1126b2f6df22912a3ca4a25bb23ef75c3acc08572239de4"]
+      "sup.RapidCasting1": ["Rapid Casting I", "54ee9635c0d547baa1126b2f6df22912a3ca4a25bb23ef75c3acc08572239de4"],
+      "sup.Multishot2": ["Multishot II", "451b1b45910f80a30495678c34caa34218382639b91848c293128980cae0b0a5"],
+      "sup.Pierce2": ["Pierce II", "2289b02e023dfedcff2bc8f41ade29a64ff1897e902b28a50d3eca411f1b6f1f"],
+      "sup.Aftershock2": ["Aftershock II", "07622f13adabc2d153e92c92613dad5aa61083f57721562de29a20c649430045"],
+      "sup.RapidCasting2": ["Rapid Casting II", "2b32821f941656c7dcf34c487dcd1dae2138415dbef68d341221564c9d6c1eb6"],
+      "sup.Poison1": ["Poison I", "d9d26c495e946fa397394851526777b1b0a21e7dc989845b11cb995a11154964"],
+      "sup.EnduringImpact1": ["Enduring Impact I", "9b77b0e34471b7ea171038ec220d2e7e75582fda808a31bfcf9b9605fe5953ed"],
+      "sup.EnduringImpact2": ["Enduring Impact II", "030dff13d1b2c21b61ebb19589f3c76c6625c4f8e404874c98c32a134958f1c3"]
     }
   }
 }

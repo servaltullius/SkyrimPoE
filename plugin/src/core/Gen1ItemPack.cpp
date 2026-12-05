@@ -188,7 +188,7 @@ namespace SkyrimPoE::Core
                 Gen1ItemLine line{
                     NonemptyString(row.at("template"), "template"), {}, text,
                     ReadEnum<Gen1LineScope>(row.value("scope", std::string("global")), kLineScopes, "scope"),
-                    row.value("statKey", std::string{})
+                    row.value("statKey", std::string{}), row.value("templateKo", std::string{})
                 };
                 for (const auto& range : Array(row.at("ranges"), "ranges")) {
                     if (Array(range, "range").size() != 2 || ++count > maxRanges) {

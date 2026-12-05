@@ -49,12 +49,12 @@
         "IncisionChance"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incisionChancePct",
+      "status": "implemented",
       "template": "#% chance for Attack Hits to apply Incision",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -63,12 +63,12 @@
         "AttacksBlindOnHitChance"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "attackBlindChancePct",
+      "status": "implemented",
       "template": "#% chance to Blind Enemies on Hit with Attacks",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 0,
@@ -89,12 +89,12 @@
         "DazeBuildup"
       ],
       "implicitBaseCount": 3,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "dazeChancePct",
+      "status": "implemented",
       "template": "#% chance to Daze on Hit",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -261,12 +261,12 @@
         "ArmourBreakDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "armourBreakDurationIncPct",
+      "status": "implemented",
       "template": "#% increased Armour Break Duration",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 32,
@@ -381,12 +381,12 @@
         "BowAttackSpeedForJewel"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "bow.speedIncPct",
+      "status": "implemented",
       "template": "#% increased Attack Speed with Bows",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -395,12 +395,12 @@
         "CrossbowSpeed"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "crossbow.speedIncPct",
+      "status": "implemented",
       "template": "#% increased Attack Speed with Crossbows",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -451,12 +451,12 @@
         "BlindEffect"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "blindEffectIncPct",
+      "status": "implemented",
       "template": "#% increased Blind Effect",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -491,12 +491,12 @@
       "example": "30% increased Bolt Speed",
       "groups": [],
       "implicitBaseCount": 3,
-      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "boltSpeedIncPct",
+      "status": "implemented",
       "template": "#% increased Bolt Speed",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 14,
@@ -535,12 +535,12 @@
         "CharmChargesGained"
       ],
       "implicitBaseCount": 1,
-      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "charmChargesGainIncPct",
+      "status": "implemented",
       "template": "#% increased Charm Charges gained",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 6,
@@ -550,12 +550,12 @@
         "CharmDuration"
       ],
       "implicitBaseCount": 1,
-      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "charmDurationIncPct",
+      "status": "implemented",
       "template": "#% increased Charm Effect Duration",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -748,12 +748,12 @@
         "DamagevsArmourBrokenEnemies"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "against enemies with fully broken armour.incGlobalDamagePct",
+      "status": "implemented",
       "template": "#% increased Damage against Enemies with Fully Broken Armour",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -790,12 +790,12 @@
         "CharmDamageWhileUsing"
       ],
       "implicitBaseCount": 0,
-      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "activeCharmDamageIncPct",
+      "status": "implemented",
       "template": "#% increased Damage while you have an active Charm",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -804,12 +804,12 @@
         "IncreasedBowDamageForJewel"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "bow.damageIncPct",
+      "status": "implemented",
       "template": "#% increased Damage with Bows",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -818,12 +818,12 @@
         "CrossbowDamage"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 무기·장비 전용 줄(이번 무기 대응에 없거나 무기별 스탯 체계가 없음)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "crossbow.damageIncPct",
+      "status": "implemented",
       "template": "#% increased Damage with Crossbows",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -832,12 +832,12 @@
         "DamageVsRareOrUnique"
       ],
       "implicitBaseCount": 0,
-      "reason": "적의 희귀도는 몬스터 런타임에서 판별하며 적중 피해가 희귀도 조건 가산을 받는 경로가 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "against rare or unique enemies.hitDamageIncPct",
+      "status": "implemented",
       "template": "#% increased Damage with Hits against Rare and Unique Enemies",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1408,12 +1408,12 @@
         "CriticalAilmentEffect"
       ],
       "implicitBaseCount": 0,
-      "reason": "치명타가 붙인 점화·출혈·중독의 크기만 가산하는 상태 이상 입력과 적용 경로가 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "critDamagingAilmentMagnitudeIncPct",
+      "status": "implemented",
       "template": "#% increased Magnitude of Damaging Ailments you inflict with Critical Hits",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1578,12 +1578,12 @@
         "PinBuildup"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "pinBuildupIncPct",
+      "status": "implemented",
       "template": "#% increased Pin Buildup",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1606,12 +1606,12 @@
         "PresenceRadius"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "presenceAreaIncPct",
+      "status": "implemented",
       "template": "#% increased Presence Area of Effect",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1634,12 +1634,12 @@
         "ProjectileDamageIfMeleeHitRecently"
       ],
       "implicitBaseCount": 0,
-      "reason": "직전 8초의 근접 적중을 기록해 투사체 피해에 적용하는 경로가 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "if you've dealt a melee hit in the past eight seconds.projectileDamageIncPct",
+      "status": "implemented",
       "template": "#% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1749,12 +1749,12 @@
         "StunDamageIncrease"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "stunBuildupIncPct",
+      "status": "implemented",
       "template": "#% increased Stun Buildup",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1763,12 +1763,12 @@
         "MaceStun"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "maceStunBuildupIncPct",
+      "status": "implemented",
       "template": "#% increased Stun Buildup with Maces",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 6,
@@ -1777,7 +1777,7 @@
         "LocalStunDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "강한 기절의 길이가 스카이림 경직 한 번으로 고정됨(결정 237)",
       "scope": "local",
       "statKey": null,
       "status": "skipped",
@@ -1791,12 +1791,12 @@
         "IncreasedStunThreshold"
       ],
       "implicitBaseCount": 3,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "stunThresholdIncPct",
+      "status": "implemented",
       "template": "#% increased Stun Threshold",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1805,12 +1805,12 @@
         "IncreasedStunThresholdIfNoRecentStun"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "if you haven't been stunned recently.stunThresholdIncPct",
+      "status": "implemented",
       "template": "#% increased Stun Threshold if you haven't been Stunned Recently",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1833,12 +1833,12 @@
         "ThornsDamageIncrease"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "thornsDamageIncPct",
+      "status": "implemented",
       "template": "#% increased Thorns damage",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1917,12 +1917,12 @@
         "WitheredEffect"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "witherMagnitudeIncPct",
+      "status": "implemented",
       "template": "#% increased Withered Magnitude",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1931,12 +1931,12 @@
         "LifeLeechAmount"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "maxLifeLeechRateIncPct",
+      "status": "implemented",
       "template": "#% increased amount of Life Leeched",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -1945,12 +1945,12 @@
         "ManaLeechAmount"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "maxManaLeechRateIncPct",
+      "status": "implemented",
       "template": "#% increased amount of Mana Leeched",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -2058,12 +2058,12 @@
         "LifeRecoupForJewel"
       ],
       "implicitBaseCount": 1,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "lifeRecoupPct",
+      "status": "implemented",
       "template": "#% of Damage taken Recouped as Life",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 5,
@@ -2072,12 +2072,12 @@
         "PercentDamageGoesToMana"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "manaRecoupPct",
+      "status": "implemented",
       "template": "#% of Damage taken Recouped as Mana",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 0,
@@ -2126,12 +2126,12 @@
         "BeltReducedCharmChargesUsed"
       ],
       "implicitBaseCount": 1,
-      "reason": "호신부 체계(P5-4)에서 다시 봄",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "charmChargesUsedRedPct",
+      "status": "implemented",
       "template": "#% reduced Charm Charges used",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 5,
@@ -2154,12 +2154,12 @@
         "ReducedBleedDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incomingBleedDurationRedPct",
+      "status": "implemented",
       "template": "#% reduced Duration of Bleeding on You",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 0,
@@ -2194,12 +2194,12 @@
         "ReducedFreezeDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incomingFreezeDurationRedPct",
+      "status": "implemented",
       "template": "#% reduced Freeze Duration on you",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 5,
@@ -2208,12 +2208,12 @@
         "ReducedBurnDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incomingIgniteDurationRedPct",
+      "status": "implemented",
       "template": "#% reduced Ignite Duration on you",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 5,
@@ -2248,12 +2248,12 @@
         "ReducedShockDuration"
       ],
       "implicitBaseCount": 0,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incomingShockDurationRedPct",
+      "status": "implemented",
       "template": "#% reduced Shock duration on you",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -2262,12 +2262,12 @@
         "SlowPotency"
       ],
       "implicitBaseCount": 2,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "incomingSlowPotencyRedPct",
+      "status": "implemented",
       "template": "#% reduced Slowing Potency of Debuffs on You",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 12,
@@ -2542,12 +2542,12 @@
         "MaximumRage"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "maximumRageBonus",
+      "status": "implemented",
       "template": "+# to Maximum Rage",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 8,
@@ -2590,12 +2590,12 @@
         "StunThreshold"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "flatStunThreshold",
+      "status": "implemented",
       "template": "+# to Stun Threshold",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 9,
@@ -2704,12 +2704,12 @@
         "AdditionalArrowChanceCanExceed100%"
       ],
       "implicitBaseCount": 3,
-      "reason": "이 줄은 투사체 체계 확장이 필요함(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "bowExtraArrowChancePct",
+      "status": "implemented",
       "template": "+#% Surpassing chance to fire an additional Arrow",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 6,
@@ -3100,12 +3100,12 @@
         "ArmourBreak"
       ],
       "implicitBaseCount": 0,
-      "reason": "완전 방어구 파괴 상태만 있으며 방어구 파괴량을 누적하고 가산하는 경로가 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "armourBreakIncPct",
+      "status": "implemented",
       "template": "Break #% increased Armour",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 0,
@@ -3138,12 +3138,12 @@
         "LocalStunDamageIncrease"
       ],
       "implicitBaseCount": 3,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "local",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "local.stunBuildupIncPct",
+      "status": "implemented",
       "template": "Causes #% increased Stun Buildup",
-      "test": null
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
     },
     {
       "affixCount": 0,
@@ -3260,12 +3260,12 @@
         "DebuffTimePassed"
       ],
       "implicitBaseCount": 0,
-      "reason": "플레이어가 받는 상태 이상 지속 감소 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "debuffExpiryFasterPct",
+      "status": "implemented",
       "template": "Debuffs on you expire #% faster",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -3300,12 +3300,12 @@
         "LifeGainPerTarget"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "lifePerAttackHit",
+      "status": "implemented",
       "template": "Gain # Life per Enemy Hit with Attacks",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 8,
@@ -3328,12 +3328,12 @@
         "ManaGainedFromEnemyDeath"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "manaOnKill",
+      "status": "implemented",
       "template": "Gain # Mana per enemy killed",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -3342,12 +3342,12 @@
         "RageOnHit"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "ragePerMeleeHit",
+      "status": "implemented",
       "template": "Gain # Rage on Melee Hit",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,
@@ -3356,12 +3356,12 @@
         "GainRageWhenHit"
       ],
       "implicitBaseCount": 0,
-      "reason": "그 체계(소환수·토템·함성·저주·분노·막기 반격 등)가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "rageWhenHit",
+      "status": "implemented",
       "template": "Gain # Rage when Hit by an Enemy",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 6,
@@ -3440,12 +3440,12 @@
         "StunThresholdfromEnergyShield"
       ],
       "implicitBaseCount": 0,
-      "reason": "기절·밀쳐내기·분쇄·광역 타격 체계가 아직 없음(계획 4.3)",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "esAsStunThresholdPct",
+      "status": "implemented",
       "template": "Gain additional Stun Threshold equal to #% of maximum Energy Shield",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 4,
@@ -3454,12 +3454,12 @@
         "LifeGainPerTargetLocal"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "local",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "local.lifePerHit",
+      "status": "implemented",
       "template": "Grants # Life per Enemy Hit",
-      "test": null
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
     },
     {
       "affixCount": 0,
@@ -3672,12 +3672,12 @@
         "HeraldDamage"
       ],
       "implicitBaseCount": 0,
-      "reason": "전령 효과 피해에 한정된 가산을 실제 발동 피해로 전달하는 런타임 입력이 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "heraldDamageIncPct",
+      "status": "implemented",
       "template": "Herald Skills deal #% increased Damage",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 5,
@@ -3712,12 +3712,12 @@
         "LifeLeechPermyriad"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "attackLifeLeechPct",
+      "status": "implemented",
       "template": "Leech #% of Physical Attack Damage as Life",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 4,
@@ -3726,12 +3726,12 @@
         "ManaLeechPermyriad"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "attackManaLeechPct",
+      "status": "implemented",
       "template": "Leech #% of Physical Attack Damage as Mana",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 4,
@@ -3740,12 +3740,12 @@
         "LifeLeechLocalPermyriad"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "local",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "local.lifeLeechPct",
+      "status": "implemented",
       "template": "Leeches #% of Physical Damage as Life",
-      "test": null
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
     },
     {
       "affixCount": 4,
@@ -3754,12 +3754,12 @@
         "ManaLeechLocalPermyriad"
       ],
       "implicitBaseCount": 0,
-      "reason": "흡수·회수·적중당 회복 경로가 아직 없음",
+      "reason": "",
       "scope": "local",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "local.manaLeechPct",
+      "status": "implemented",
       "template": "Leeches #% of Physical Damage as Mana",
-      "test": null
+      "test": "P5-2 local affixes apply to the item's base values before the stat engine"
     },
     {
       "affixCount": 1,
@@ -3824,12 +3824,12 @@
         "EnergyGeneration"
       ],
       "implicitBaseCount": 0,
-      "reason": "메타 에너지 획득 계산은 젬 입력만 받아 전역 가산을 적용하려면 메타 런타임 연결이 필요함",
+      "reason": "",
       "scope": "global",
-      "statKey": null,
-      "status": "skipped",
+      "statKey": "metaEnergyGainIncPct",
+      "status": "implemented",
       "template": "Meta Skills gain #% increased Energy",
-      "test": null
+      "test": "P5 implemented global affix lines parse to their statKey"
     },
     {
       "affixCount": 1,

@@ -152,6 +152,37 @@ POE_TEST("NativeBinding: meta delivery classes follow the F1-verified means (dec
     }
 }
 
+POE_TEST("NativeBinding: Power charges ride the shot power only for measured projectile kinds")
+{
+    const auto make = [](NativeDelivery delivery, NativeProjectileKind kind) {
+        NativeSpellDescriptor d{};
+        d.delivery = delivery;
+        d.projectileKind = kind;
+        d.powerAffectsMagnitude = true;
+        return d;
+    };
+    POE_CHECK(NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Missile)));
+    POE_CHECK(NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Beam)));
+    POE_CHECK(NativeShotCarriesPower(make(NativeDelivery::TargetLocation, NativeProjectileKind::Lobber)));
+    // 세기를 재지 않은 종류, 투사체가 없는 전달, 파생 주문이 피해를 주는 주문은 주문에 건 배율을 쓴다.
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Cone)));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Flame)));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Self, NativeProjectileKind::None)));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Touch, NativeProjectileKind::Missile)));
+    auto noFlag = make(NativeDelivery::Aimed, NativeProjectileKind::Missile);
+    noFlag.powerAffectsMagnitude = false;
+    POE_CHECK(!NativeShotCarriesPower(noFlag));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::TargetActor, NativeProjectileKind::Missile)));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Barrier)));
+    POE_CHECK(!NativeShotCarriesPower(make(NativeDelivery::Aimed, NativeProjectileKind::Arrow)));
+    auto hazard = make(NativeDelivery::TargetLocation, NativeProjectileKind::Lobber);
+    hazard.hasHazard = true;
+    POE_CHECK(!NativeShotCarriesPower(hazard));
+    auto cloak = make(NativeDelivery::Aimed, NativeProjectileKind::Missile);
+    cloak.hasCloak = true;
+    POE_CHECK(!NativeShotCarriesPower(cloak));
+}
+
 POE_TEST("NativeBinding: Only repeatable spells infer Triggerable")
 {
     const auto repeatableTypes = InferNativeSpellSkillTypes(MakeFireballDescriptor());

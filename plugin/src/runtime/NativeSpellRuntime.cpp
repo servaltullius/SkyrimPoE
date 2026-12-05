@@ -4,6 +4,7 @@
 #include "core/Gen1SpellDelivery.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 
@@ -31,6 +32,7 @@ namespace SkyrimPoE::Runtime
             bool sealRepeat = false;  // 촉발: 반복 피해 배율을 받음(결정 297, 메아리는 받지 않음)
             RE::NiPoint3 origin{};
             RE::NiPoint3 dir{};
+            double powerMult = 1.0;   // 권능의 대가: 첫 시전이 권능을 소모했으면 반복도 그 배율을 받는다
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -40,6 +42,29 @@ namespace SkyrimPoE::Runtime
 
         std::mutex g_nativeMutex;
         std::unordered_map<const RE::MagicItem*, BoundNativeSpellEntry> g_boundBySpell;
+        // 주문의 마지막 시전이 권능 충전으로 얻은 피해 배율. 투사체 세기에 싣는 주문(NativeShotCarriesPower)은
+        // 시전 때 그 발을 찾지 못한 경우에만, 다음 프레임에 실을 때까지 둔다. 나머지 주문은 다음 시전까지 둔다.
+        // cast는 시전 번호다. 같은 주문의 새 시전은 항목을 덮어쓰거나 지우므로, 번호가 같으면 그 뒤에 새 시전이 없었다.
+        struct PowerChargeMult
+        {
+            double mult = 1.0;
+            std::uint64_t cast = 0;
+        };
+        std::unordered_map<const RE::MagicItem*, PowerChargeMult> g_powerChargeMult;
+        std::uint64_t g_powerChargeCast = 0;
+        std::atomic<std::uint64_t> g_powerCarriedAtCast{ 0 };  // 시전 때 바로 실은 횟수(시험이 갈래를 가른다)
+
+        // 엔진이 막 쏜 이 시전의 발 세기에 권능 배율을 곱하고, 곱한 세기를 돌려준다. 찾지 못하면 없음.
+        // 시전 훅은 발을 쏜 그 스레드에서 부른다(손 시전 훅은 여러 스레드에서 불림, 프로토타입 10 로그). 아직 한 번도 갱신되지 않은
+        // 발만 고르므로 그 스레드가 방금 만든 발을 바꾼다(다른 스레드의 투사체 갱신과 겹치지 않는다는 것은 미확인).
+        std::optional<float> CarryPowerToJustLaunchedShot(const RE::SpellItem* spell, double power)
+        {
+            const auto shot = ProjectileRuntime::FindRecentEngineSpellShot(
+                spell, 1.0f, static_cast<float>(power), ProjectileRuntime::kJustLaunchedShotSec);
+            if (!shot.found) return std::nullopt;
+            g_powerCarriedAtCast.fetch_add(1, std::memory_order_relaxed);
+            return shot.power;
+        }
         // 파생 주문(망토의 연결 주문, 위험 지대의 주문) → 원래 연결 주문(P4b-3 F7)
         std::unordered_map<const RE::MagicItem*, const RE::MagicItem*> g_derivedToOriginal;
         std::array<std::optional<BoundNativeSpellEntry>, Core::kSkillSlotCount> g_boundBySlot;
@@ -161,6 +186,8 @@ namespace SkyrimPoE::Runtime
                 case RE::ActorValue::kResistFire: desc.isFire = true; break;
                 case RE::ActorValue::kResistFrost: desc.isCold = true; break;
                 case RE::ActorValue::kResistShock: desc.isLightning = true; break;
+                case RE::ActorValue::kPoisonResist:
+                case RE::ActorValue::kResistDisease: desc.isChaos = true; break;
                 default: break;
                 }
                 if (HasKeywordContaining(mgef, "MagicDamageFire")) desc.isFire = true;
@@ -170,6 +197,7 @@ namespace SkyrimPoE::Runtime
             // 검수: RE::Projectile::LaunchData(spell) 및 VTABLE_MissileProjectile 훅과 100% 일치하도록
             // 주 효과(GetAVEffect)의 projectileBase가 kMissile일 때만 투사체 주문으로 분류한다.
             if (const auto* avEff = spell->GetAVEffect()) {
+                desc.powerAffectsMagnitude = avEff->data.flags.all(RE::EffectSetting::EffectSettingData::Flag::kPowerAffectsMagnitude);
                 if (const auto* proj = avEff->data.projectileBase) {
                     using PT = RE::BGSProjectileData::Type;
                     const auto types = proj->data.types;
@@ -243,8 +271,9 @@ namespace SkyrimPoE::Runtime
             if (!player || player->IsDead() || !player->Is3DLoaded() || !rep.spell) {
                 return;
             }
-            if (player->IsInKillMove() || player->IsInRagdollState() || player->IsStaggered() ||
-                player->IsSwimming() || player->IsBleedingOut()) {
+            const auto* actorState = player->AsActorState();
+            if (!actorState || player->IsInKillMove() || player->IsInRagdollState() || actorState->IsStaggered() ||
+                actorState->IsSwimming() || actorState->IsBleedingOut()) {
                 return;
             }
             if (const auto* controls = RE::ControlMap::GetSingleton();
@@ -281,6 +310,12 @@ namespace SkyrimPoE::Runtime
                     Core::NativeShotDamageScale(rep.aug, false, false, rep.sealRepeat));
                 caster->CastSpellImmediate(rep.spell, false, nullptr, effectiveness, false, 0.0f, player);
                 caster->PlayReleaseSound(rep.spell);
+                // 권능을 소모한 시전의 반복이면 반복이 쏜 발에도 싣는다. 첫 시전의 배율은 이미 그 시전의 발로 옮겨 지웠다.
+                // 즉시 시전은 발을 그 자리에서 쏘므로(광선 시험, 룬 메아리 시험 P3cPowerRuneEcho) 막 쏜 발이 없으면 쏜 것이 없다고 보고 싣지 않는다.
+                // 다음 프레임까지 기다리면 이미 실은 첫 시전의 발을 다시 골라 두 번 곱할 수 있다(2026-12-05 검수).
+                if (rep.powerMult != 1.0 && Core::NativeShotCarriesPower(rep.desc)) {
+                    (void)CarryPowerToJustLaunchedShot(rep.spell, rep.powerMult);
+                }
             }
         }
     }
@@ -434,15 +469,12 @@ namespace SkyrimPoE::Runtime
     {
         if (!spell) return std::nullopt;
         std::scoped_lock lk(g_nativeMutex);
-        if (const auto it = g_boundBySpell.find(spell); it != g_boundBySpell.end()) {
-            return it->second;
-        }
-        if (const auto d = g_derivedToOriginal.find(spell); d != g_derivedToOriginal.end()) {
-            if (const auto it = g_boundBySpell.find(d->second); it != g_boundBySpell.end()) {
-                return it->second;
-            }
-        }
-        return std::nullopt;
+        const auto derived = g_derivedToOriginal.find(spell);
+        const auto it = g_boundBySpell.find(derived != g_derivedToOriginal.end() && !g_boundBySpell.contains(spell) ? derived->second : spell);
+        if (it == g_boundBySpell.end()) return std::nullopt;
+        auto entry = it->second;
+        if (const auto power = g_powerChargeMult.find(entry.spell); power != g_powerChargeMult.end()) entry.aug.damageMult *= power->second.mult;
+        return entry;
     }
 
     std::optional<BoundNativeSpellEntry> NativeSpellRuntime::FindBoundSlot(std::uint8_t slotIndex)
@@ -502,6 +534,22 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
+        // 권능의 대가는 이번 시전에만 붙는다. 미사일·룬 같은 투척형·광선은 이 시전이 쏜 엔진 발의 세기에 싣고, 추가 발·반복 발이
+        // 그 세기를 이어받는다. 실제 시전에서는 엔진이 발을 쏜 뒤 여기 오므로 바로 싣고, 그 발을 찾지 못하면 아래 작업이
+        // 다음 프레임에 실을 때까지 주문에 배율을 걸어 둔다. 망토·위험 지대·자기 중심 주문 등은 다음 시전까지 주문에 건다.
+        const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const double power = stats && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration ?
+            PassiveRuntime::ConsumePowerForSpell(*stats) : 1.0;
+        const bool shotPower = power != 1.0 && Core::NativeShotCarriesPower(bound->desc);
+        const auto carriedPower = shotPower ? CarryPowerToJustLaunchedShot(bound->spell, power) : std::nullopt;
+        const bool carried = carriedPower.has_value();
+        std::uint64_t powerCast = 0;
+        {
+            std::scoped_lock lk(g_nativeMutex);
+            if (power != 1.0 && !carried) g_powerChargeMult[bound->spell] = { power, powerCast = ++g_powerChargeCast };
+            else g_powerChargeMult.erase(bound->spell);
+        }
+
         RE::NiPoint3 origin{};
         RE::NiPoint3 dir{};
         ProjectileRuntime::ComputePlayerAim(player, origin, dir);
@@ -517,7 +565,7 @@ namespace SkyrimPoE::Runtime
 
         const auto gen = g_queue->CurrentGeneration();
         const auto entry = *bound;
-        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats]() {
+        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats, power, shotPower, carriedPower, powerCast]() {
             if (MapDeviceRuntime::IsUninstallCleanupActive()) return;
             auto* pl = RE::PlayerCharacter::GetSingleton();
             if (!pl || pl->IsDead() || !entry.spell) return;
@@ -537,9 +585,28 @@ namespace SkyrimPoE::Runtime
 
             // 검수(2026-11-30): 추가 발·반복 발도 엔진 0번 발과 같은 기본 power(이중 시전이면 그 배율)를 받는다.
             // 0번 발을 찾지 못하면(이미 부딪혀 사라짐 등) 이중 시전 효과 GMST로 대신한다.
-            const float basePower = entry.desc.isProjectile
-                ? ProjectileRuntime::FindRecentEngineSpellPower(entry.spell, dualCast ? ReadDualCastEffectiveness() : 1.0f)
-                : 1.0f;
+            // 권능: 시전 때 실었으면 그 발의 세기에 이미 배율이 들어 있다(그 발이 사라졌으면 시전 때 구한 세기를 쓴다).
+            // 못 실었으면 여기서 곱하되, 그 사이 같은 주문의 새 시전이 있었으면 고를 발이 새 시전의 것일 수 있어 곱하지 않는다.
+            bool pending = false;
+            if (shotPower && powerCast != 0) {
+                std::scoped_lock lk(g_nativeMutex);
+                const auto it = g_powerChargeMult.find(entry.spell);
+                pending = it != g_powerChargeMult.end() && it->second.cast == powerCast;
+            }
+            const float pendingPower = pending ? static_cast<float>(power) : 1.0f;
+            float basePower = 1.0f;
+            if (entry.desc.isProjectile) {
+                const float fallback = carriedPower ? *carriedPower : dualCast ? ReadDualCastEffectiveness() : 1.0f;
+                basePower = ProjectileRuntime::FindRecentEngineSpellShot(entry.spell, fallback, pendingPower).power;
+            } else if (pending) {
+                (void)ProjectileRuntime::FindRecentEngineSpellShot(entry.spell, 1.0f, pendingPower);
+            }
+            if (pending) {
+                // 배율을 투사체 세기로 옮겼으니(이미 맞았으면 그 적중이 받았으니) 주문에 건 배율은 지운다.
+                std::scoped_lock lk(g_nativeMutex);
+                if (const auto it = g_powerChargeMult.find(entry.spell); it != g_powerChargeMult.end() && it->second.cast == powerCast)
+                    g_powerChargeMult.erase(it);
+            }
 
             // 1) 다중 투사체(Multishot): 원본 0번 발은 엔진이 이미 쐈으므로 추가분(additionalProjectiles)만 부채꼴 복제 발사
             if (entry.desc.isProjectile && entry.aug.additionalProjectiles > 0) {
@@ -565,7 +632,8 @@ namespace SkyrimPoE::Runtime
                         step.kind == Core::Gen1RepeatKind::Echo,
                         step.kind == Core::Gen1RepeatKind::Seal,
                         origin,
-                        dir
+                        dir,
+                        shotPower ? power : 1.0
                     });
                 }
             }
@@ -616,6 +684,7 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lk(g_nativeMutex);
         g_boundBySpell.clear();
+        g_powerChargeMult.clear();
         g_derivedToOriginal.clear();
         for (auto& slot : g_boundBySlot) {
             slot.reset();
@@ -623,6 +692,11 @@ namespace SkyrimPoE::Runtime
         g_nativeSeals.clear();
         g_pendingRepeats.clear();
         g_lastSyncedSnapVersion = 0;
+    }
+
+    std::uint64_t NativeSpellRuntime::PowerCarriedAtCastCountForTest() noexcept
+    {
+        return g_powerCarriedAtCast.load(std::memory_order_relaxed);
     }
 
     float NativeSpellRuntime::ScaleChargeDelta(RE::MagicCaster* caster, float delta)
@@ -641,7 +715,9 @@ namespace SkyrimPoE::Runtime
         if (!bound || !bound->aug.valid) {
             return delta;
         }
-        const double mult = std::clamp(bound->aug.castSpeedMult, 0.25, 4.0);
+        // 결정 410: 연결한 원본 주문은 패시브의 시전 속도도 충전 시간에 받는다.
+        const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const double mult = Core::NativeCastSpeedMult(bound->aug, stats.get(), Core::NativeSpellElement(bound->desc));
         if (!std::isfinite(mult) || std::abs(mult - 1.0) < 0.001) {
             return delta;
         }

@@ -81,6 +81,11 @@ namespace SkyrimPoE::Core
     Gen1SupportEffectSummary SummarizeGen1SupportEffect(const GemLevelData& supportLevel) noexcept
     {
         Gen1SupportEffectSummary s;
+        s.poisonChancePct = supportLevel.GetStat("base_chance_to_poison_on_hit_%");
+        s.heavyStunCharges = {
+            supportLevel.GetStat("chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%"),
+            supportLevel.GetStat("gain_x_endurance_charges_on_heavy_stunning_unique_enemy")
+        };
         const auto moreMultFromPct = [](double pct) noexcept {
             return PobRoundDec(1.0 + pct / 100.0, 10);
         };
@@ -331,6 +336,13 @@ namespace SkyrimPoE::Core
             bool headhunter = false;
         };
 
+        WeaponLocalStats AverageWeaponLocal(const WeaponLocalStats& a, const WeaponLocalStats& b) noexcept
+        {
+            return { 0.5 * (a.critDamageBonusPct + b.critDamageBonusPct), 0.5 * (a.lifeLeechPct + b.lifeLeechPct),
+                0.5 * (a.manaLeechPct + b.manaLeechPct), 0.5 * (a.lifePerHit + b.lifePerHit),
+                0.5 * (a.stunBuildupIncPct + b.stunBuildupIncPct) };
+        }
+
         void AccumulateGlobalItemStats(AggregatedGearStats& gear, const ItemStatTotals& s) noexcept
         {
             gear.flatLife += s.flatLife;
@@ -463,6 +475,8 @@ namespace SkyrimPoE::Core
             double incCastSpeedPct = 0.0;
             double incMovementSpeedPct = 0.0;
             double incGlobalCritChancePct = 0.0;
+            double critChanceMorePct = 0.0;
+            double defencesMoreMult = 1.0;
             double globalCritMultiplierPct = 0.0;
 
             bool elementalAilmentImmune = false;
@@ -611,11 +625,13 @@ namespace SkyrimPoE::Core
         std::uint32_t ApplySpiritReservationEfficiency(const SkillEffectDefinition& def, std::uint64_t baseSpirit,
             const PassiveStatTotals& p) noexcept
         {
-            if (def.kind != GemKind::Herald || p.heraldReservationEfficiencyPct == 0.0) {
+            const double efficiency = def.kind == GemKind::Herald ? p.heraldReservationEfficiencyPct :
+                def.kind == GemKind::Trigger ? p.metaReservationEfficiencyPct : 0.0;
+            if (efficiency == 0.0) {
                 return static_cast<std::uint32_t>(std::min<std::uint64_t>(
                     baseSpirit, std::numeric_limits<std::uint32_t>::max()));
             }
-            const double div = std::max(0.1, 1.0 + p.heraldReservationEfficiencyPct / 100.0);
+            const double div = std::max(0.1, 1.0 + efficiency / 100.0);
             return static_cast<std::uint32_t>(std::min(std::round(static_cast<double>(baseSpirit) / div),
                 static_cast<double>(std::numeric_limits<std::uint32_t>::max())));
         }
@@ -705,18 +721,93 @@ namespace SkyrimPoE::Core
             return stats.contains(key);
         }
 
-        void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept
+        // 든 무기 종류에 붙는 패시브(양손·한손과 무기별)를 합친다.
+        PassiveWeaponStats HeldWeaponPassives(const EquippedSlotInput& weapon, std::string_view tag, const PassiveStatTotals& p)
         {
-            if (noElemental) {
-                damage.randomElementExtra = {};
-                damage.targetAilmentExtra = {};
-                damage.byType[static_cast<std::size_t>(DamageType::Fire)] = {};
-                damage.byType[static_cast<std::size_t>(DamageType::Cold)] = {};
-                damage.byType[static_cast<std::size_t>(DamageType::Lightning)] = {};
+            if (!weapon.isWeapon) {
+                return {};
             }
-            if (noChaos) {
-                damage.byType[static_cast<std::size_t>(DamageType::Chaos)] = {};
+            auto out = p.weapons[static_cast<std::size_t>(weapon.isTwoHanded ? PassiveWeapon::TwoHand : PassiveWeapon::OneHand)];
+            const auto type = tag.ends_with("Sword") ? PassiveWeapon::Sword :
+                tag.ends_with("Axe") ? PassiveWeapon::Axe :
+                tag.ends_with("Mace") ? PassiveWeapon::Mace :
+                tag == "Dagger" ? PassiveWeapon::Dagger :
+                tag == "Bow" ? PassiveWeapon::Bow :
+                tag == "Crossbow" ? PassiveWeapon::Crossbow : PassiveWeapon::Count;
+            if (type != PassiveWeapon::Count) {
+                const auto& specific = p.weapons[static_cast<std::size_t>(type)];
+                out.damageIncPct += specific.damageIncPct;
+                out.speedIncPct += specific.speedIncPct;
+                out.critChanceIncPct += specific.critChanceIncPct;
+                out.critBonusIncPct += specific.critBonusIncPct;
+                out.physicalDamageIncPct += specific.physicalDamageIncPct;
+                if (type == PassiveWeapon::Bow && p.projectileSpeedIncreasesBowDamage)
+                    out.damageIncPct += p.projectileSpeedIncPct;
             }
+            return out;
+        }
+
+        PassiveWeaponStats MainHandWeaponPassives(const Layer1Input& l1, const PassiveStatTotals& p)
+        {
+            return HeldWeaponPassives(l1.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)], l1.mainWeaponTag, p);
+        }
+
+        // 결정 410. 아래 항은 이 파일의 공격·주문 스킬 식과 같아야 한다(test_native_damage가 비교한다).
+        // weapon은 그 적중을 낸 손의 무기 종류 패시브다.
+        NativeHitBonuses CollectNativeHitBonuses(const PassiveStatTotals& p, const Layer1Input& l1, const Layer2Input& l2,
+            bool chaosInoculation, bool dualWielding, double auraPhysicalIncPct, const PassiveWeaponStats& weapon)
+        {
+            const auto& mainHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+            const auto& offHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)];
+            const bool lowLife = !chaosInoculation && l2.lowLife;
+            const bool meleeWeapon = mainHand.isWeapon &&
+                l1.mainWeaponTag != "Bow" && l1.mainWeaponTag != "Crossbow" && l1.mainWeaponTag != "Staff";
+            NativeHitBonuses out;
+
+            const double attack = p.incGlobalDamagePct + p.incAttackDamagePct + weapon.damageIncPct +
+                (offHand.occupied && !offHand.isWeapon ? p.shieldAttackDamageIncPct : 0.0) +
+                (dualWielding ? p.dualWieldAttackDamageIncPct : 0.0) +
+                (lowLife ? p.lowLifeAttackDamageIncPct : 0.0) +
+                (l2.fullLife ? p.fullLifeAttackDamageIncPct : 0.0) +
+                (l2.moving ? p.movingAttackDamageIncPct : 0.0);
+            const double spell = p.incGlobalDamagePct + p.incSpellDamagePct + (meleeWeapon ? p.meleeWeaponSpellDamageIncPct : 0.0);
+            const double physical = p.incPhysicalDamagePct + auraPhysicalIncPct;
+            const std::array<double, 3> elements{ p.incFireDamagePct, p.incColdDamagePct, p.incLightningDamagePct };
+            out.attackIncPct[static_cast<std::size_t>(DamageType::Physical)] =
+                attack + physical + p.incPhysicalAttackDamagePct + weapon.physicalDamageIncPct;
+            out.spellIncPct[static_cast<std::size_t>(DamageType::Physical)] = spell + physical + p.incPhysicalSpellDamagePct;
+            for (std::size_t i = 0; i < elements.size(); ++i) {
+                const auto type = static_cast<std::size_t>(DamageType::Fire) + i;
+                const double elemental = p.incElementalDamagePct + elements[i];
+                out.attackIncPct[type] = attack + elemental + p.incElementalAttackDamagePct;
+                out.spellIncPct[type] = spell + elemental;
+            }
+            out.attackIncPct[static_cast<std::size_t>(DamageType::Cold)] += p.attackColdDamageIncPct;
+            out.attackIncPct[static_cast<std::size_t>(DamageType::Chaos)] = attack + p.incChaosDamagePct;
+            out.spellIncPct[static_cast<std::size_t>(DamageType::Chaos)] = spell + p.incChaosDamagePct;
+
+            out.meleeIncPct = p.incMeleeDamagePct;
+            out.meleePhysicalIncPct = p.incMeleePhysicalDamagePct;
+            out.projectileIncPct = p.projectileDamageIncPct;
+            out.attackAreaIncPct = p.incAreaDamagePct + p.attackAreaDamageIncPct;
+            out.spellAreaIncPct = p.incAreaDamagePct + p.spellAreaDamageIncPct;
+            out.channellingIncPct = p.channellingDamageIncPct;
+            out.triggeredSpellIncPct = p.triggeredSpellDamageIncPct;
+
+            out.attackSpeedIncPct = l1.incAttackSpeedPct + p.incAttackSpeedPct + weapon.speedIncPct +
+                (dualWielding ? p.dualWieldAttackSpeedIncPct : 0.0);
+            out.meleeSpeedIncPct = p.incMeleeAttackSpeedPct;
+            out.castSpeedIncPct = p.incCastSpeedPct + (l2.fullLife ? p.fullLifeCastSpeedIncPct : 0.0) +
+                (lowLife ? p.lowLifeCastSpeedIncPct : 0.0);
+            out.elementalSpeedIncPct = p.elementalSkillSpeedIncPct;
+            out.lightningSpeedIncPct = p.lightningSkillSpeedIncPct;
+            out.coldCastSpeedIncPct = p.coldCastSpeedIncPct;
+
+            out.spellCritChanceIncPct = l1.incCritChancePct + p.incGlobalCritChancePct + p.incSpellCritChancePct;
+            out.spellCritBonusPct = p.globalCritMultiplierPct + p.spellCritMultiplierPct;
+            out.spellCritBonusFactor = std::max(0.0, 1.0 + (p.globalCritBonusIncPct + p.spellCritBonusIncPct) / 100.0) *
+                (l2.fullLife ? p.fullLifeCritBonusMult : lowLife ? p.lowLifeCritBonusMult : 1.0);
+            return out;
         }
 
         void RoundDamagePacketPob(DamagePacket& damage) noexcept
@@ -801,15 +892,18 @@ namespace SkyrimPoE::Core
             out.auraActive = auraIsActive;
 
             const double baseCritMultiplier = 100.0 + ActiveRuleValues().critical.playerBonusPercent;
-            const std::uint8_t clampedFrenzy = std::min(l2.frenzyCharges, snap.maxFrenzyCharges);
-            const std::uint8_t clampedPower = std::min(l2.powerCharges, snap.maxPowerCharges);
+            // PoE1 충전은 들고만 있어도 세진다. PoE2 충전은 소모할 때만 효과가 있다.
+            const bool inherentCharges = l1.gemGeneration == 0;
+            const std::uint8_t clampedFrenzy = inherentCharges ? snap.charges[Index(ChargeKind::Frenzy)] : std::uint8_t{};
+            const std::uint8_t clampedPower = inherentCharges ? snap.charges[Index(ChargeKind::Power)] : std::uint8_t{};
 
             double manaMult = 1.0 + extraManaMultPct / 100.0;
             double morePhysMult = 1.0;
             double moreAreaDmgMult = 1.0;
             double moreProjDmgMult = 1.0;
             double moreHitDmgMult = 1.0;
-            double moreSpellDmgMult = 1.0 + extraMoreSpellDmgPct / 100.0;
+            double moreSpellDmgMult = (1.0 + extraMoreSpellDmgPct / 100.0) *
+                (1.0 + p.rageSpellDamageMorePct / 100.0);
             // Pain Attunement: 저체력(CI 제외) 시 주문 피해 30% 증폭
             if (!snap.chaosInoculation && p.painAttunement && l2.lowLife) {
                 moreSpellDmgMult *= 1.30;
@@ -953,6 +1047,8 @@ namespace SkyrimPoE::Core
 
                     // 세대 1(PoE2) 주문 보조 14종 키
                     const auto s = SummarizeGen1SupportEffect(*supLv);
+                    out.supportPoisonChancePct += s.poisonChancePct;
+                    out.supportHeavyStunCharges += s.heavyStunCharges;
                     if (s.projectilesFork) {
                         forkEnabled = true;
                     }
@@ -1024,6 +1120,7 @@ namespace SkyrimPoE::Core
             }
 
             if (l1.gemGeneration != 0) {
+                if (aura.critChanceMorePct != 0.0) gen1CritChanceMorePcts.push_back(aura.critChanceMorePct);
                 moreHitDmgMult *= ComputeMoreMultiplier(gen1UnconditionalDmgMorePcts).exact;
                 moreAreaDmgMult *= ComputeMoreMultiplier(gen1AreaDmgMorePcts).exact;
                 moreSpellDmgMult *= ComputeMoreMultiplier(gen1SpellHitDmgMorePcts).exact;
@@ -1084,23 +1181,7 @@ namespace SkyrimPoE::Core
             const bool meleeWeapon = mainHand.isWeapon &&
                 l1.mainWeaponTag != "Bow" && l1.mainWeaponTag != "Crossbow" && l1.mainWeaponTag != "Staff";
             const bool lowLife = !snap.chaosInoculation && l2.lowLife;
-            PassiveWeaponStats weaponPassives;
-            if (mainHand.isWeapon && isAttack) {
-                const auto hand = mainHand.isTwoHanded ? PassiveWeapon::TwoHand : PassiveWeapon::OneHand;
-                weaponPassives = p.weapons[static_cast<std::size_t>(hand)];
-                const auto& tag = l1.mainWeaponTag;
-                const auto type = tag.ends_with("Sword") ? PassiveWeapon::Sword :
-                    tag.ends_with("Axe") ? PassiveWeapon::Axe :
-                    tag.ends_with("Mace") ? PassiveWeapon::Mace :
-                    tag == "Dagger" ? PassiveWeapon::Dagger : PassiveWeapon::Count;
-                if (type != PassiveWeapon::Count) {
-                    const auto& specific = p.weapons[static_cast<std::size_t>(type)];
-                    weaponPassives.damageIncPct += specific.damageIncPct;
-                    weaponPassives.speedIncPct += specific.speedIncPct;
-                    weaponPassives.critChanceIncPct += specific.critChanceIncPct;
-                    weaponPassives.critBonusIncPct += specific.critBonusIncPct;
-                }
-            }
+            const auto weaponPassives = isAttack ? MainHandWeaponPassives(l1, p) : PassiveWeaponStats{};
             const double moreSkillSpeed = danceWithDeath ? 1.0 + p.moreOneHandEmptyOffHandSpeedPct / 100.0 : 1.0;
             const double channelSpeedInc = isChannelling ? p.channellingSpeedIncPct : 0.0;
 
@@ -1176,11 +1257,12 @@ namespace SkyrimPoE::Core
                     (l2.moving ? p.movingAttackDamageIncPct : 0.0);
                 const double commonElemAtkInc = commonAtkInc + p.incElementalDamagePct + gear.incElementalDamagePct +
                     p.incElementalAttackDamagePct + gear.incElementalAttackDamagePct;
-                const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult;
+                const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult *
+                    (1.0 + static_cast<double>(snap.rage) / 100.0);
 
                 // 검수 M1: PoE1 Gain-as-Extra 규칙 — 물리에서 추가 획득된 원소 피해는 물리 %inc·%more와 원소 %inc·%more를 모두 상속
                 const double physOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct +
-                    aura.incPhysicalDamagePct + p.incPhysicalAttackDamagePct +
+                    aura.incPhysicalDamagePct + p.incPhysicalAttackDamagePct + weaponPassives.physicalDamageIncPct +
                     (isMelee ? (p.incMeleePhysicalDamagePct + gear.incMeleePhysicalDamagePct) : 0.0);
 
                 auto computeAtkDirectAndGained = [&](DamageType dt, double directMin, double directMax,
@@ -1385,6 +1467,9 @@ namespace SkyrimPoE::Core
                 if (usePoe2Damage) {
                     ConvertPassiveHitDamage(out.baseHitDamage, p, isFireSpell, extraDamage, typeIncreasedPct,
                         typeMoreMultipliers, isAttack, &out.targetAilmentHitDamage);
+                    out.targetAilmentHitDamage.isMace = isAttack && l1.mainWeaponTag.ends_with("Mace");
+                    out.targetAilmentHitDamage.isMelee = isAttack && (
+                        def->kind == GemKind::AttackChannel || def->kind == GemKind::AttackMelee);
                 }
             }
 
@@ -1646,6 +1731,7 @@ namespace SkyrimPoE::Core
                             src.pobRoundedHitDamage = buildSourceDamage(src.damageMoreMult, nullptr);
                             FilterDamagePacket(src.hitDamage, noElemental, noChaos);
                             FilterDamagePacket(src.pobRoundedHitDamage, noElemental, noChaos);
+                            src.targetAilmentHitDamage.isProjectile = src.isProjectile;
                             FilterDamagePacket(src.targetAilmentHitDamage.basis, noElemental, noChaos);
                             RoundDamagePacketPob(src.pobRoundedHitDamage);
                             if (out.isSealedSkill) {
@@ -1692,7 +1778,7 @@ namespace SkyrimPoE::Core
     {
         {
             std::scoped_lock lock(inputMutex_);
-            layer1_ = input;
+            layer1_ = std::make_shared<const Layer1Input>(input);
         }
         dirty_.store(true, std::memory_order_release);
     }
@@ -1718,6 +1804,35 @@ namespace SkyrimPoE::Core
         dirty_.store(true, std::memory_order_release);
     }
 
+    void StatEngine::SetPassiveConditions(const PassiveObservations& observations)
+    {
+        std::scoped_lock lock(inputMutex_);
+        const auto& groups = layer1_->passives.conditional;
+        using enum PassiveCondition;
+        if (layer2_.passiveConditions.Matches({ArcaneSurge}) != observations.Matches({ArcaneSurge}) ||
+            layer2_.passiveConditions.Matches({Onslaught}) != observations.Matches({Onslaught})) MarkDirty();
+        if (groups && std::ranges::any_of(groups->groups, [&](const auto& entry) {
+            return layer2_.passiveConditions.PlayerStacks(entry.first) != observations.PlayerStacks(entry.first);
+        })) MarkDirty();
+        layer2_.passiveConditions = observations;
+    }
+
+    void StatEngine::SetCharges(const PerCharge<std::uint8_t>& counts)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.charges == counts) return;
+        layer2_.charges = counts;
+        MarkDirty();
+    }
+
+    void StatEngine::SetRage(std::uint16_t count)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.rage == count) return;
+        layer2_.rage = count;
+        MarkDirty();
+    }
+
     void StatEngine::MarkDirty() noexcept
     {
         dirty_.store(true, std::memory_order_release);
@@ -1725,12 +1840,12 @@ namespace SkyrimPoE::Core
 
     bool StatEngine::RebuildIfDirty(const DataPack& pack, const Config& config)
     {
-        Layer1Input l1;
+        std::shared_ptr<const Layer1Input> l1;
         Layer2Input l2;
         {
             std::scoped_lock lock(inputMutex_);
-            const bool hasEnergyShield = layer1_.phylacteryEnergyShield &&
-                layer1_.phylacteryEnergyShield->Snapshot().current > 0.0;
+            const bool hasEnergyShield = layer1_->phylacteryEnergyShield &&
+                layer1_->phylacteryEnergyShield->Snapshot().current > 0.0;
             const bool dirty = dirty_.exchange(false, std::memory_order_acq_rel);
             if (!dirty && hasEnergyShield == layer2_.phylacteryHasEnergyShield) {
                 return false;
@@ -1741,7 +1856,7 @@ namespace SkyrimPoE::Core
         }
 
         const auto ver = nextVersion_++;
-        auto next = std::make_shared<const StatSnapshot>(ComputeSnapshot(l1, l2, pack, config, ver));
+        auto next = ComputeSnapshot(*l1, l2, pack, config, ver);
         {
             std::scoped_lock lock(snapshotMutex_);
             snapshot_ = std::move(next);
@@ -1761,7 +1876,7 @@ namespace SkyrimPoE::Core
         Layer1Input layer;
         {
             std::scoped_lock lock(inputMutex_);
-            layer = layer1_;
+            layer = *layer1_;
         }
         if (slotIndex >= layer.slots.size() || !layer.slots[slotIndex].occupied) return {};
         const auto& gem = layer.slots[slotIndex].gem;
@@ -1772,19 +1887,20 @@ namespace SkyrimPoE::Core
 
         layer.activeAuraMask = proposedMask;
         const auto preview = ComputeSnapshot(layer, Layer2Input{}, pack, config, 0);
-        return { true, preview.slotStats[slotIndex].requirementMet,
-            (preview.weaponBlockedAuraMask & static_cast<std::uint16_t>(1u << slotIndex)) != 0, preview.requestedSpirit,
-            preview.maxSpirit, preview.reservedSpirit };
+        return { true, preview->slotStats[slotIndex].requirementMet,
+            (preview->weaponBlockedAuraMask & static_cast<std::uint16_t>(1u << slotIndex)) != 0, preview->requestedSpirit,
+            preview->maxSpirit, preview->reservedSpirit };
     }
 
-    StatSnapshot StatEngine::ComputeSnapshot(
+    std::shared_ptr<const StatSnapshot> StatEngine::ComputeSnapshot(
         const Layer1Input& l1,
         const Layer2Input& l2,
         const DataPack& pack,
         const Config& config,
         std::uint64_t nextVersion) const
     {
-        StatSnapshot snap;
+        auto result = std::make_shared<StatSnapshot>();
+        auto& snap = *result;
         const auto& rules = ActiveRuleValues();
         snap.version = nextVersion;
         snap.gemGeneration = l1.gemGeneration;
@@ -1877,6 +1993,13 @@ namespace SkyrimPoE::Core
         snap.gearSlotActive = gearActive;
         snap.gearSlotReqFailed = gearReqFailed;
         auto p = treePassives;
+        double arcaneRegen = 1.0;
+        if (useGen1Gear && p.conditional) {
+            for (const auto& [condition, bonus] : p.conditional->groups) {
+                if (condition.kind < PassiveCondition::TargetLow && l2.passiveConditions.Matches(condition))
+                    p.Merge(bonus);
+            }
+        }
         if (useGen1Gear) {
             for (std::size_t i = 0; i < kEquipSlotCount; ++i) {
                 if (gearActive[i]) {
@@ -1885,6 +2008,57 @@ namespace SkyrimPoE::Core
             }
         }
 
+        if (useGen1Gear) {
+            snap.arcaneSurgeActive = l2.passiveConditions.Matches({PassiveCondition::ArcaneSurge});
+            snap.onslaughtActive = l2.passiveConditions.Matches({PassiveCondition::Onslaught});
+            if (snap.arcaneSurgeActive) {
+                const double effect = std::max(0.0, 1.0 + p.arcaneSurgeEffectIncPct / 100.0);
+                p.incCastSpeedPct += kArcaneSurgeCastSpeedPct * effect;
+                arcaneRegen += kArcaneSurgeRegenPct * effect / 100.0;
+            }
+            if (snap.onslaughtActive) {
+                p.incAttackSpeedPct += kOnslaughtSkillSpeedPct;
+                p.incCastSpeedPct += kOnslaughtSkillSpeedPct;
+                p.incMovementSpeedPct += kOnslaughtMovementSpeedPct;
+            }
+            if (!l2.charmBonuses.activeGen1CharmIds.empty()) p.incGlobalDamagePct += p.activeCharmDamageIncPct;
+        }
+
+        snap.mainHandAxe = l1.mainHandPoeTypes ?
+            l1.mainHandPoeTypes->contains("One Hand Axe") || l1.mainHandPoeTypes->contains("Two Hand Axe") :
+            l1.mainWeaponTag.ends_with("Axe");
+        if (p.poe2 && (p.ragePerMeleeHit > 0 || p.ragePerMeleeAxeHit > 0 || p.rageWhenHit > 0 ||
+            p.rageOnIgnite > 0 || p.maximumRageRegenPerSecondPct > 0)) {
+            auto& rage = snap.rageParameters;
+            const double maximum = kBaseMaximumRage + p.maximumRageBonus +
+                ((snap.mainHandAxe || l1.wieldingAxe) ? p.maximumRageWithAxe : 0.0);
+            rage.maximum = static_cast<std::uint16_t>(std::clamp(maximum, 0.0,
+                static_cast<double>(std::numeric_limits<std::uint16_t>::max())));
+            rage.lossDelay = std::max(0.0, kBaseRageLossDelay + p.rageLossDelayBonus) /
+                std::max(1.0, 1.0 + p.rageLossDelayFasterPct / 100.0);
+            rage.lossPerSecond = p.noInherentRageLoss ? 0.0 :
+                kBaseRageLossPerSecond * std::max(0.0, 1.0 - p.rageLossSlowerPct / 100.0);
+            rage.regenerationPerSecond = rage.maximum * std::max(0.0, p.maximumRageRegenPerSecondPct / 100.0);
+            snap.rage = std::min(l2.rage, rage.maximum);
+        }
+
+        if (useGen1Gear && p.conditional) {
+            using enum PassiveCondition;
+            for (const auto& [condition, bonus] : p.conditional->groups) {
+                if (condition.kind == PerRage) {
+                    p.AddScaled(PerRage, bonus, std::floor(snap.rage / condition.threshold));
+                    continue;
+                }
+                if (condition.kind >= PerCurrentLife) {
+                    p.AddScaled(condition.kind, bonus, l2.passiveConditions.PlayerStacks(condition));
+                    continue;
+                }
+                if (condition.kind < PerStrength || condition.kind > PerLowestAttribute) continue;
+                const auto attribute = condition.kind == PerStrength ? finalStr : condition.kind == PerDexterity ? finalDex :
+                    condition.kind == PerIntelligence ? finalInt : std::min({finalStr, finalDex, finalInt});
+                p.AddScaled(condition.kind, bonus, std::floor(attribute / condition.threshold));
+            }
+        }
         // 활성 8칸 장비의 로컬 + 글로벌 스탯 합산 (검수 M3: 쌍수 평균 + 주무기 비활성 시 보조무기 폴백 + PoE1 쌍수 +20% 막기/+10% 공속 증폭)
         AggregatedGearStats gear{};
         struct LocalWeaponEval
@@ -1897,16 +2071,16 @@ namespace SkyrimPoE::Core
             double lightMin = 0.0, lightMax = 0.0;
             double chaosMin = 0.0, chaosMax = 0.0;
             double critPct = 5.0;
-            double critDamageBonusPct = 0.0;
+            WeaponLocalStats local;
             double speedMult = 1.0;
         };
-        const auto evalWeapon = [useGen1Gear](const EquippedSlotInput& g, double gen1CritBonus) -> LocalWeaponEval {
+        const auto evalWeapon = [useGen1Gear](const EquippedSlotInput& g, const WeaponLocalStats& gen1Local) -> LocalWeaponEval {
             LocalWeaponEval w;
             w.valid = true;
             // 세대 1 장착 정보만 공급받은 슬롯은 공격 기준값 대신 기존 맨손 수치를 사용한다.
             w.hasStats = !useGen1Gear || g.baseWeaponAttackRate > 0.0;
             if (useGen1Gear) {
-                w.critDamageBonusPct = gen1CritBonus;
+                w.local = gen1Local;
             }
             const auto& s = g.stats;
             const double localPhysMult = std::max(0.0, 1.0 + s.localIncPhysPct / 100.0);
@@ -1939,9 +2113,9 @@ namespace SkyrimPoE::Core
             const auto& s = g.stats;
 
             if (g.isWeapon && i == static_cast<std::size_t>(EquipSlot::MainHand)) {
-                mhEval = evalWeapon(g, l1.gen1WeaponCritDamageBonusPct[i]);
+                mhEval = evalWeapon(g, l1.gen1WeaponLocal[i]);
             } else if (g.isWeapon && i == static_cast<std::size_t>(EquipSlot::OffHand)) {
-                ohEval = evalWeapon(g, l1.gen1WeaponCritDamageBonusPct[i]);
+                ohEval = evalWeapon(g, l1.gen1WeaponLocal[i]);
             } else if (!g.isWeapon) {
                 const bool isShield = i == static_cast<std::size_t>(EquipSlot::OffHand);
                 const bool isBody = i == static_cast<std::size_t>(EquipSlot::Body);
@@ -1951,7 +2125,19 @@ namespace SkyrimPoE::Core
                 const double evasionFactor = isBody ? std::max(0.0, 1.0 + p.bodyEvasionIncPct / 100.0) : shieldFactor;
                 const double esFactor = isBody ? std::max(0.0, 1.0 + p.bodyEsIncPct / 100.0) :
                     isHelmet ? std::max(0.0, 1.0 + p.helmetEsIncPct / 100.0) : shieldFactor;
-                gear.armour += std::max(0.0, (g.baseArmour + s.localFlatArmour) * std::max(0.0, 1.0 + s.localIncArmourPct / 100.0)) * armourFactor;
+                const double itemArmour = std::max(0.0, (g.baseArmour + s.localFlatArmour) * std::max(0.0, 1.0 + s.localIncArmourPct / 100.0)) * armourFactor;
+                if (isBody) {
+                    // PoB Modules/ModParser.lua DMGTHORNSBASE, uses the equipped body's local armour.
+                    p.thornsDamageIncPct += p.bodyGrantsThornsIncPct;
+                    snap.physicalThorns = itemArmour * p.bodyArmourAsThornsPct / 100.0;
+                }
+                gear.armour += itemArmour;
+                p.flatStunThreshold += itemArmour * p.itemArmourAsStunThresholdPct / 100.0;
+                if (isHelmet && p.helmetStunThreshold) {
+                    const double itemEvasion = std::max(0.0, g.baseEvasion + s.localFlatEvasion) *
+                        std::max(0.0, 1.0 + s.localIncEvasionPct / 100.0) * evasionFactor;
+                    p.flatStunThreshold += std::min(itemArmour, itemEvasion);
+                }
                 gear.evasion += std::max(0.0, (g.baseEvasion + s.localFlatEvasion) * std::max(0.0, 1.0 + s.localIncEvasionPct / 100.0)) * evasionFactor;
                 gear.energyShield += std::max(0.0, (g.baseEnergyShield + s.localFlatEnergyShield) * std::max(0.0, 1.0 + s.localIncEnergyShieldPct / 100.0)) * esFactor;
                 if (isHelmet || i == static_cast<std::size_t>(EquipSlot::Boots) || i == static_cast<std::size_t>(EquipSlot::Gloves)) {
@@ -1984,7 +2170,7 @@ namespace SkyrimPoE::Core
             gear.weaponChaosMin = 0.5 * (mhEval.chaosMin + ohEval.chaosMin);
             gear.weaponChaosMax = 0.5 * (mhEval.chaosMax + ohEval.chaosMax);
             gear.weaponCritChancePct = 0.5 * (mhEval.critPct + ohEval.critPct);
-            gear.weaponCritDamageBonusPct = 0.5 * (mhEval.critDamageBonusPct + ohEval.critDamageBonusPct);
+            gear.weaponCritDamageBonusPct = 0.5 * (mhEval.local.critDamageBonusPct + ohEval.local.critDamageBonusPct);
             gear.weaponLocalSpeedMult = 0.5 * (mhEval.speedMult + ohEval.speedMult);
         } else if (mhEval.hasStats || ohEval.hasStats) {
             const auto& w = mhEval.hasStats ? mhEval : ohEval;
@@ -2000,15 +2186,31 @@ namespace SkyrimPoE::Core
             gear.weaponChaosMin = w.chaosMin;
             gear.weaponChaosMax = w.chaosMax;
             gear.weaponCritChancePct = w.critPct;
-            gear.weaponCritDamageBonusPct = w.critDamageBonusPct;
+            gear.weaponCritDamageBonusPct = w.local.critDamageBonusPct;
             gear.weaponLocalSpeedMult = w.speedMult;
         }
+
+        snap.weaponLocal = { mhEval.local, ohEval.local, AverageWeaponLocal(
+            mhEval.hasStats ? mhEval.local : ohEval.local, ohEval.hasStats ? ohEval.local : mhEval.local) };
 
         // 결정 169: 플레이어 쪽 지도 불이익에 셀 소속과 어픽스를 반영한다. 전투 환산은 유배자 레벨을 쓴다.
         snap.inActiveMap = l2.inActiveMap;
         snap.activeMapMods = l2.inActiveMap ? l2.activeMapMods : MapModSummary{};
 
         // 결정 203: 이정표별 정신력과 장비 정신력, 활성 예약 스킬 중복 제거
+        if (p.chaosInoculation) {
+            snap.poeMaxLife = 1.0;
+        } else {
+            const double flatLife = l1.flatLife + p.flatLife + gear.flatLife;
+            const double totalIncLife = l1.incLifePct + p.incLifePct + gear.incLifePct;
+            snap.poeMaxLife = rules.life.Total(snap.exileLevel, snap.str, flatLife, totalIncLife, p.moreLifeMult);
+        }
+
+        if (useGen1Gear && p.conditional) {
+            for (const auto& [condition, bonus] : p.conditional->groups)
+                if (condition.kind == PassiveCondition::PerMaxLife)
+                    p.AddScaled(condition.kind, bonus, std::floor(snap.poeMaxLife / condition.threshold));
+        }
         snap.baseMaxSpirit = ComputeSpirit(l1.achievementMask, rules);
         const double spirit = (ComputeSpirit(l1.achievementMask, rules, &config) +
             std::max(0.0, std::floor(gear.flatSpirit + p.flatSpirit + 1e-6))) *
@@ -2076,16 +2278,54 @@ namespace SkyrimPoE::Core
             activeAuras.pop_back();
         }
 
+        const PerCharge<std::int32_t> maximumCharges{ p.maxEnduranceBonus, p.maxFrenzyBonus, p.maxPowerBonus };
+        for (std::size_t i = 0; i < maximumCharges.size(); ++i) {
+            snap.chargeRules.maximum[i] = static_cast<std::uint8_t>(std::clamp(kBaseMaximumCharges + maximumCharges[i], 0, 15));
+            snap.charges[i] = std::min(l2.charges[i], snap.chargeRules.maximum[i]);
+        }
+        snap.chargeRules.gain = p.chargeGain;
+        snap.chargeRules.passives = p.charges;
+        snap.chargeRules.keepChancePct = p.chargeKeepChancePct;
+
         AuraAndBuffTotals aura{};
         snap.reservedSpirit = static_cast<std::uint32_t>(totalReserved);
         snap.effectiveActiveAuraMask = 0;
         for (const auto& a : activeAuras) {
             snap.effectiveActiveAuraMask |= static_cast<std::uint16_t>(1u << a.slotIdx);
+            if (a.def->kind == GemKind::Herald && l1.gemGeneration == 1)
+                snap.poe2HeraldActive = true;
+            if (a.gemId == "gem.HeraldOfPlague") snap.poe2HeraldPlagueActive = true;
+            if (a.gemId == "gem.HeraldOfIce") {
+                snap.poe2HeraldIceActive = true;
+                p.incColdDamagePct += p.heraldIceColdDamageIncPct;
+            }
+            if (a.gemId == "gem.HeraldOfAsh") {
+                snap.poe2HeraldAshActive = true;
+                p.incFireDamagePct += p.heraldAshFireDamageIncPct;
+            }
+            if (a.gemId == "gem.HeraldOfThunder") {
+                snap.poe2HeraldThunderActive = true;
+                p.incLightningDamagePct += p.heraldThunderLightningDamageIncPct;
+            }
             const auto& lv = *a.lv;
             const double auraMagnitude = std::max(0.0, 1.0 + p.auraMagnitudeIncPct / 100.0);
             const auto auraStat = [&](const std::string& stat, double fallback) {
                 return lv.GetStat(stat, fallback) * auraMagnitude;
             };
+            if (a.gemId == "gem.CombatFrenzy") {
+                snap.chargeRules.combatFrenzySeconds = lv.GetStat("skill_combat_frenzy_x_ms_cooldown") / 1000.0;
+            } else if (a.gemId == "gem.ChargeRegulation") {
+                snap.chargeRules.regulationSeconds = lv.GetStat("consume_frenzy_power_and_endurance_charge_every_x_ms") / 1000.0;
+                if (snap.charges[Index(ChargeKind::Frenzy)] > 0) {
+                    const double speed = lv.GetStat("charge_mastery_skill_speed_+%_with_frenzy_charges");
+                    p.incAttackSpeedPct += speed;
+                    p.incCastSpeedPct += speed;
+                }
+                if (snap.charges[Index(ChargeKind::Power)] > 0)
+                    aura.critChanceMorePct = lv.GetStat("charge_mastery_crit_chance_+%_final_with_power_charges");
+                if (snap.charges[Index(ChargeKind::Endurance)] > 0)
+                    aura.defencesMoreMult = 1.0 + lv.GetStat("charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges") / 100.0;
+            }
             if (a.gemId == "Determination") {
                 aura.flatArmour += auraStat("base_physical_damage_reduction_rating", 0.0);
                 if (const double v = auraStat("determination_aura_armour_+%_final", 0.0); v != 0.0) {
@@ -2197,12 +2437,6 @@ namespace SkyrimPoE::Core
         snap.itemRarityPct = gear.itemRarityPct;
         snap.flatPhysTakenFromAttacksDelta = gear.flatPhysTakenFromAttacksDelta;
 
-        // 충전 상한
-        snap.maxEnduranceCharges = static_cast<std::uint8_t>(std::clamp<std::int32_t>(3 + p.maxEnduranceBonus, 0, 15));
-        snap.maxFrenzyCharges = static_cast<std::uint8_t>(std::clamp<std::int32_t>(3 + p.maxFrenzyBonus, 0, 15));
-        snap.maxPowerCharges = static_cast<std::uint8_t>(std::clamp<std::int32_t>(3 + p.maxPowerBonus, 0, 15));
-        snap.chargeGain = p.chargeGain;
-
         // 키스톤 플래그
         snap.bloodMagic = l1.bloodMagic || p.bloodMagic;
         snap.chaosInoculation = p.chaosInoculation;
@@ -2214,12 +2448,17 @@ namespace SkyrimPoE::Core
             const bool weaponStats = gear.hasWeaponStats && features.equipmentStats;
             const double base = weaponStats ? gear.weaponCritChancePct : l1.baseWeaponCritChancePct;
             const auto hand = mainHand.isTwoHanded ? PassiveWeapon::TwoHand : PassiveWeapon::OneHand;
-            const auto weaponPassives = mainHand.isWeapon ? p.weapons[static_cast<std::size_t>(hand)] : PassiveWeaponStats{};
-            const auto charges = std::min(l2.powerCharges, snap.maxPowerCharges);
+            auto weaponPassives = mainHand.isWeapon ? p.weapons[static_cast<std::size_t>(hand)] : PassiveWeaponStats{};
+            if (mainHand.isWeapon && l1.mainWeaponTag == "Bow") {
+                const auto& bow = p.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)];
+                weaponPassives.critChanceIncPct += bow.critChanceIncPct;
+                weaponPassives.critBonusIncPct += bow.critBonusIncPct;
+            }
             const double chanceInc = l1.incCritChancePct + p.incGlobalCritChancePct + gear.incGlobalCritChancePct +
-                aura.incGlobalCritChancePct + charges * kPowerCritInc + p.incAttackCritChancePct + weaponPassives.critChanceIncPct;
+                aura.incGlobalCritChancePct + p.incAttackCritChancePct + weaponPassives.critChanceIncPct;
+            snap.bowWeaponBaseCritChancePct = base + p.baseAttackCritPct + p.baseGlobalCritPct;
             snap.bowBaseCritChancePct = snap.resoluteTechnique ? 0.0 :
-                (base + p.baseAttackCritPct + p.baseGlobalCritPct) * (1.0 + chanceInc / 100.0);
+                snap.bowWeaponBaseCritChancePct * (1.0 + chanceInc / 100.0) * (1.0 + aura.critChanceMorePct / 100.0);
             const double baseBonus = rules.critical.playerBonusPercent + p.globalCritMultiplierPct +
                 gear.globalCritMultiplierPct + aura.globalCritMultiplierPct + (weaponStats ? gear.weaponCritDamageBonusPct : 0.0);
             const double bonusInc = p.globalCritBonusIncPct + p.attackCritBonusIncPct + weaponPassives.critBonusIncPct;
@@ -2236,20 +2475,14 @@ namespace SkyrimPoE::Core
         snap.esCannotRecharge = p.esCannotRecharge;
         snap.chaosFireSpellIgniteMagnitude = p.chaosFireSpellIgniteMagnitude;
         snap.fireSpellIgniteDealsChaos = p.fireSpellIgniteDealsChaos;
+        snap.mainHandMace = l1.mainWeaponTag.ends_with("Mace");
+        snap.physicalThorns *= std::max(0.0, 1.0 + (p.thornsDamageIncPct + p.incGlobalDamagePct + p.incPhysicalDamagePct) / 100.0);
         snap.passiveAilments = p;
 
         // PoB CalcSetup.lua:678, CalcPerform.lua:492–517. 결정 207에 따라 명중은 판정에 사용하지 않는다.
         snap.accuracy = rules.hit.accuracyPerLevel * (snap.exileLevel - 1) + rules.hit.accuracyPerDexterity * snap.dex;
         snap.expectedPoeLife = ExpectedLife(snap.exileLevel, static_cast<std::uint32_t>(baseStr), config);
         snap.expectedPoeMana = ExpectedMana(snap.exileLevel, static_cast<std::uint32_t>(baseInt), config);
-
-        if (snap.chaosInoculation) {
-            snap.poeMaxLife = 1.0;
-        } else {
-            const double flatLife = l1.flatLife + p.flatLife + gear.flatLife;
-            const double totalIncLife = l1.incLifePct + p.incLifePct + gear.incLifePct;
-            snap.poeMaxLife = rules.life.Total(snap.exileLevel, snap.str, flatLife, totalIncLife, p.moreLifeMult);
-        }
 
         const double totalFlatEs = l1.flatEnergyShield + p.flatEnergyShield + gear.energyShield + gear.flatEnergyShield + aura.flatEs;
         const double baseEsToMana = totalFlatEs * std::clamp(p.convertEsToManaPct / 100.0, 0.0, 1.0);
@@ -2259,6 +2492,25 @@ namespace SkyrimPoE::Core
             const double flatMana = l1.flatMana + p.flatMana + gear.flatMana + baseEsToMana;
             const double totalIncMana = l1.incManaPct + p.incManaPct + gear.incManaPct;
             snap.poeMaxMana = rules.mana.Total(snap.exileLevel, snap.intel, flatMana, totalIncMana, p.moreManaMult);
+        }
+        if (useGen1Gear && p.conditional) {
+            for (const auto& [condition, bonus] : p.conditional->groups) {
+                if (condition.kind == PassiveCondition::PerMaxMana)
+                    p.AddScaled(condition.kind, bonus, std::floor(snap.poeMaxMana / condition.threshold));
+            }
+            snap.passiveAilments.incSpellDamagePct = p.incSpellDamagePct;
+        }
+        if (useGen1Gear && p.poe2) {
+            snap.nativeHits = CollectNativeHitBonuses(p, l1, l2, snap.chaosInoculation, gear.isDualWielding, aura.incPhysicalDamagePct,
+                MainHandWeaponPassives(l1, p));
+            snap.nativeHits.spellCritChanceMoreMult = 1.0 + aura.critChanceMorePct / 100.0;
+            // 왼손 적중은 왼손 무기의 종류 패시브를 받는다(쌍수, 또는 왼손에만 무기를 든 때).
+            snap.offHandHits = snap.nativeHits;
+            if (const auto& offWeapon = l1.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)]; offWeapon.isWeapon) {
+                snap.offHandHits = CollectNativeHitBonuses(p, l1, l2, snap.chaosInoculation, gear.isDualWielding, aura.incPhysicalDamagePct,
+                    HeldWeaponPassives(offWeapon, l1.offWeaponTag, p));
+                snap.offHandHits.spellCritChanceMoreMult = snap.nativeHits.spellCritChanceMoreMult;
+            }
         }
         if (l1.gemGeneration != 0 && aura.archmageActive) {
             snap.archmageActive = true;
@@ -2284,12 +2536,17 @@ namespace SkyrimPoE::Core
         const double mapResPen = snap.inActiveMap ? sanitizePenalty(snap.activeMapMods.playerMaxResPenalty, 25.0) : 0.0;
 
         const double totalIncEs = l1.incEnergyShieldPct + p.incEnergyShieldPct + gear.incEnergyShieldPct + aura.incEsPct;
-        snap.poeMaxEnergyShield = std::max(0.0, (totalFlatEs - baseEsToMana) * std::max(0.0, 1.0 + totalIncEs / 100.0));
+        snap.poeMaxEnergyShield = std::max(0.0, (totalFlatEs - baseEsToMana) * std::max(0.0, 1.0 + totalIncEs / 100.0)) * aura.defencesMoreMult;
+        // PoB 0.23.1 Modules/CalcDefence.lua: flat additions precede increased Stun Threshold.
+        const double stunBase = p.esInsteadOfLifeStunThresholdPct > 0 ?
+            snap.poeMaxEnergyShield * p.esInsteadOfLifeStunThresholdPct / 100.0 : snap.poeMaxLife;
+        snap.stunThreshold = (stunBase + p.flatStunThreshold + snap.poeMaxEnergyShield * p.esAsStunThresholdPct / 100.0) *
+            std::max(0.0, 1.0 + p.stunThresholdIncPct / 100.0);
         snap.phylacteryWithoutEnergyShield = l1.phylacteryEnergyShield &&
             (!l2.phylacteryHasEnergyShield || snap.poeMaxEnergyShield <= 0.0);
         const double mapEsRechargeFactor = std::max(0.1, 1.0 - mapLessEsRecharge / 100.0);
         snap.esRechargeRateMult = std::max(0.1,
-            (1.0 + (p.incEsRechargeRatePct + gear.incEsRechargeRatePct + aura.incEsRechargeRatePct) / 100.0) * mapEsRechargeFactor);
+            (1.0 + (p.incEsRechargeRatePct + gear.incEsRechargeRatePct + aura.incEsRechargeRatePct) / 100.0) * mapEsRechargeFactor * p.moreEsRechargeRate);
         snap.esRechargeDelayMult = 1.0 / std::max(0.1, 1.0 + (p.fasterEsRechargeStartPct + gear.fasterEsRechargeStartPct) / 100.0);
 
         // 방어·회피 + Determination/Grace/MoltenShell/BastionCharm + Iron Reflexes / Unwavering Stance
@@ -2303,6 +2560,8 @@ namespace SkyrimPoE::Core
         const double totalArmourIncPct = p.incArmourPct + p.incArmourAndEvasionPct +
             gear.incArmourPct + gear.incArmourAndEvasionPct + aura.incArmourPct +
             lowLifeArmourAndEvasionInc + (l2.moving ? 0.0 : p.stationaryArmourIncPct);
+        aura.moreArmourMult *= aura.defencesMoreMult;
+        aura.moreEvasionMult *= aura.defencesMoreMult;
         const double armourScaleMult = std::max(0.0, 1.0 + totalArmourIncPct / 100.0) * aura.moreArmourMult * mapArmourFactor;
         // PoB's EvasionGainAsArmour uses the source base and the destination scaling,
         // alongside EvasionConvertToArmour in the same resource pass.
@@ -2339,7 +2598,7 @@ namespace SkyrimPoE::Core
         snap.maxLightningResist = std::clamp(baseMax + p.maxLightningResistBonus + cb.maxLightningResist - mapResPen, maxResistFloor, cap);
         snap.maxChaosResist = std::clamp(baseMax + p.maxChaosResistBonus - mapResPen, maxResistFloor, cap);
 
-        const std::uint8_t clampedEnd = std::min(l2.enduranceCharges, snap.maxEnduranceCharges);
+        const std::uint8_t clampedEnd = l1.gemGeneration == 0 ? snap.charges[Index(ChargeKind::Endurance)] : std::uint8_t{};
         const double endDR = clampedEnd * kEndurancePhysAndElemDR;
         const double actPenalty = (snap.exileLevel >= config.act10Level) ? -60.0
                                 : (snap.exileLevel >= config.act5Level)  ? -30.0
@@ -2364,6 +2623,7 @@ namespace SkyrimPoE::Core
             snap.gen1CannotBeFrozenBeforeCharms = snap.cannotBeFrozen;
             snap.gen1BleedImmuneBeforeCharms = snap.bleedImmune;
             if (ContentFeaturesFor(l1.gemGeneration).charms) {
+                snap.gen1CharmActive = !l2.charmBonuses.activeGen1CharmIds.empty();
                 ApplyGen1CharmBonuses(snap, l2.charmBonuses);
             }
         }
@@ -2398,20 +2658,25 @@ namespace SkyrimPoE::Core
         const double percentLifeRegen = p.percentLifeRegen + (onLowLife ? p.lowLifePercentLifeRegen : 0.0) +
             (l2.moving ? 0.0 : p.stationaryPercentLifeRegen);
         snap.lifeRegenPerSec = std::max(0.0, gear.lifeRegenPerSec + p.flatLifeRegen + snap.poeMaxLife * percentLifeRegen / 100.0) *
-            std::max(0.0, 1.0 + lifeRegenInc / 100.0) * std::max(0.0, 1.0 + p.incLifeRecoveryPct / 100.0);
+            std::max(0.0, 1.0 + lifeRegenInc / 100.0) * std::max(0.0, 1.0 + p.incLifeRecoveryPct / 100.0) *
+            (p.arcaneSurgeRegeneratesLife ? arcaneRegen : 1.0);
         snap.incManaRegenPct = gear.incManaRegenPct + p.incManaRegenPct +
             (l2.fullLife ? p.fullLifeManaRegenIncPct : 0.0) + (l2.moving ? p.movingManaRegenIncPct : p.stationaryManaRegenIncPct);
+        if (p.manaRegenAppliesToRage) {
+            snap.rageParameters.regenerationPerSecond *= std::max(0.0, 1.0 + snap.incManaRegenPct / 100.0);
+        }
         snap.manaRecoveryMult = std::max(0.0, 1.0 + p.incManaRecoveryPct / 100.0) * p.manaRecoveryMult;
         if (p.poe2) {
             snap.nativeManaRegenMult = p.noInherentManaRegen ? 0.0 :
-                std::max(0.0, 1.0 + snap.incManaRegenPct / 100.0) * snap.manaRecoveryMult;
+                std::max(0.0, 1.0 + snap.incManaRegenPct / 100.0) * snap.manaRecoveryMult *
+                (p.arcaneSurgeRegeneratesLife ? 1.0 : arcaneRegen);
         } else {
             snap.manaRegenPerSec = std::max(0.0, gear.manaRegenPerSec + p.flatManaRegen +
                 snap.poeMaxMana * p.percentManaRegen / 100.0);
         }
         snap.incMovementSpeedPct = gear.incMovementSpeedPct + aura.incMovementSpeedPct + p.incMovementSpeedPct +
             (gear.isDualWielding ? p.incDualWieldMovementSpeedPct : 0.0) +
-            (cb.activeMask != 0 ? p.incCharmMovementSpeedPct : 0.0);
+            ((useGen1Gear ? snap.gen1CharmActive : cb.activeMask != 0) ? p.incCharmMovementSpeedPct : 0.0);
         snap.incSprintingMovementSpeedPct = p.incSprintingMovementSpeedPct;
         snap.incEsMovementSpeedPct = p.incEsMovementSpeedPct;
         snap.penetrationPct = p.penetrationPct;
@@ -2542,7 +2807,7 @@ namespace SkyrimPoE::Core
             }
         }
 
-        return snap;
+        return result;
     }
 
     void ApplyGen1CharmBonuses(StatSnapshot& snap, const CharmActiveBonuses& bonuses)

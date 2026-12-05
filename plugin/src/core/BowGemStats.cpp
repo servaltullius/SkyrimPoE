@@ -46,6 +46,20 @@ namespace SkyrimPoE::Core
             stats.effect = BowGemEffect::PoisonBurst;
             stats.radiusSkyrim = second("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
             stats.poisonDurationSec = second("base_skill_effect_duration") / 1000.0;
+        } else if (gemId == "gem.StormcallerArrow") {
+            const auto* boltLevel = secondary->GetLevel(level);
+            if (!boltLevel || !boltLevel->baseMultiplier || row->baseMultiplier <= 0.0) return std::nullopt;
+            stats.effect = BowGemEffect::StormcallerBolt;
+            stats.primaryElementFraction = first("active_skill_base_physical_damage_%_to_convert_to_lightning") / 100.0;
+            stats.effectElementFraction = second("active_skill_base_physical_damage_%_to_convert_to_lightning") / 100.0;
+            stats.radiusSkyrim = second("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
+            StormcallerBoltStats bolt;
+            bolt.delaySec = first("base_skill_effect_duration") / 1000.0;
+            bolt.attackDamageMult = *boltLevel->baseMultiplier;
+            bolt.shockRadiusSkyrim = second("active_skill_base_secondary_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
+            bolt.ailments.shockChanceMorePct = second("active_skill_shock_chance_+%_final");
+            bolt.ailments.shockDamageMorePct = second("active_skill_shock_as_though_damage_+%_final");
+            stats.stormcallerBolt = bolt;
         } else {
             return std::nullopt;
         }
@@ -71,7 +85,7 @@ namespace SkyrimPoE::Core
             const double physical = damage - elemental;
             packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
             if (allowElement && elemental > 0.0) {
-                const auto element = stats.effect == BowGemEffect::LightningBeams ? DamageType::Lightning : DamageType::Cold;
+                const auto element = stats.effect == BowGemEffect::IceShards ? DamageType::Cold : DamageType::Lightning;
                 packet.byType[static_cast<std::size_t>(element)] = { elemental, elemental };
             }
             return packet;

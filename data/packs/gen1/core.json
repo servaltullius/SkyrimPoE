@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "71522672357adaf3793b7444f67ee5d5a836cb13fc5a7e81cad0deb2268389c1",
+      "data/packs/gen1/gems.json": "3aa0062685d3c37c740480dc5491be4c7707ef914768f64be144fb1b40e999df",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -38236,6 +38236,5356 @@
       "defaultInput": "none",
       "ready": true,
       "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다."
+    },
+    "sup.Multishot2": {
+      "name": "Multishot II",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemMultishotSupportTwo",
+        "gameId": "Metadata/Items/Gems/SupportGemScattershotTwo",
+        "variantId": "MultishotSupportTwo",
+        "grantedEffectId": "SupportMultishotPlayerTwo",
+        "Tier": 2,
+        "gemFamily": "Additional Projectiles"
+      },
+      "tags": [
+        "support",
+        "projectile"
+      ],
+      "tagString": "Projectile",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Multishot II",
+          "description": "Supports Projectile skills, making them fire extra Projectiles. Also lowers Attack and Cast speed of supported skills, as well as lessening their damage.",
+          "color": 2,
+          "support": true,
+          "requireSkillTypes": [
+            "Projectile",
+            "ProjectileNumber"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [
+            "ProjectilesNumberModifiersNotApplied"
+          ],
+          "gemFamily": [
+            "AdditionalProjectiles"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "source": {
+            "file": "Data/Skills/sup_dex.lua",
+            "key": "SupportMultishotPlayerTwo"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Multishot II",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "statMap": {
+                "support_multiple_damage_+%_final": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Damage",
+                      "MORE",
+                      null
+                    ]
+                  }
+                ],
+                "support_scattershot_skill_speed_+%_final": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Speed",
+                      "MORE",
+                      null
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "WarcrySpeed",
+                      "MORE",
+                      null,
+                      0,
+                      {
+                        "$name": "KeywordFlag.Warcry"
+                      }
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "TotemPlacementSpeed",
+                      "MORE",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "number_of_additional_projectiles",
+                  2
+                ],
+                [
+                  "support_multiple_damage_+%_final",
+                  -25
+                ],
+                [
+                  "terrain_arrow_attachment_chance_reduction_+%",
+                  200
+                ],
+                [
+                  "support_scattershot_skill_speed_+%_final",
+                  -20
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.Multishot2",
+      "nameKo": "다중 사격 II",
+      "displayGrade": "II",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다."
+    },
+    "sup.Pierce2": {
+      "name": "Pierce II",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemPierceSupportTwo",
+        "gameId": "Metadata/Items/Gems/SupportGemPierceTwo",
+        "variantId": "PierceSupportTwo",
+        "grantedEffectId": "SupportPiercePlayerTwo",
+        "Tier": 3,
+        "gemFamily": "Pierce"
+      },
+      "tags": [
+        "support",
+        "projectile"
+      ],
+      "tagString": "Projectile",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Pierce II",
+          "description": "Supports Projectile skills, making their Projectiles Pierce an enemy.",
+          "color": 2,
+          "support": true,
+          "requireSkillTypes": [
+            "Projectile"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [
+            "ProjectileNoCollision"
+          ],
+          "gemFamily": [
+            "Pierce"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportPiercePlayerTwo",
+          "source": {
+            "file": "Data/Skills/sup_dex.lua",
+            "key": "SupportPiercePlayerTwo"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Pierce II",
+              "baseEffectiveness": 0,
+              "incrementalEffectiveness": 0.092720001935959,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "base_chance_to_pierce_%",
+                  100
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.Pierce2",
+      "nameKo": "관통 II",
+      "displayGrade": "II",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "투사체가 적 하나를 꿰뚫습니다."
+    },
+    "sup.Aftershock2": {
+      "name": "Aftershock II",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemAftershockChanceSupportTwo",
+        "gameId": "Metadata/Items/Gems/SupportGemAftershockTwo",
+        "variantId": "AftershockChanceSupportTwo",
+        "grantedEffectId": "SupportAftershockChancePlayerTwo",
+        "Tier": 4,
+        "gemFamily": "Aftershock"
+      },
+      "tags": [
+        "support",
+        "attack",
+        "melee",
+        "slam"
+      ],
+      "tagString": "Attack, Melee, Slam",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 100,
+        "reqDex": 0,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Aftershock II",
+          "description": "Supports Slams you use yourself, giving them a chance to create an Aftershock.",
+          "color": 1,
+          "support": true,
+          "requireSkillTypes": [
+            "Slam"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [
+            "UsedByProxy",
+            "Triggered",
+            "Persistent"
+          ],
+          "gemFamily": [
+            "Aftershock"
+          ],
+          "ignoreMinionTypes": true,
+          "skillTypes": [],
+          "grantedEffectId": "SupportAftershockChancePlayerTwo",
+          "source": {
+            "file": "Data/Skills/sup_str.lua",
+            "key": "SupportAftershockChancePlayerTwo"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Aftershock II",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "slam_aftershock_chance_%",
+                  35
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.Aftershock2",
+      "nameKo": "여진 II",
+      "displayGrade": "II",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다."
+    },
+    "sup.RapidCasting2": {
+      "name": "Rapid Casting II",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemRapidCastingSupportTwo",
+        "gameId": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+        "variantId": "RapidCastingSupportTwo",
+        "grantedEffectId": "SupportRapidCastingPlayerTwo",
+        "Tier": 4,
+        "gemFamily": "Rapid Casting"
+      },
+      "tags": [
+        "support",
+        "spell"
+      ],
+      "tagString": "Spell",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 0,
+        "reqInt": 100
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Rapid Casting II",
+          "description": "Supports Spells, causing them to cast faster.",
+          "color": 3,
+          "support": true,
+          "requireSkillTypes": [
+            "Spell"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [
+            "Instant",
+            "FixedCastTime",
+            "NoAttackOrCastTime"
+          ],
+          "gemFamily": [
+            "RapidCasting"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportRapidCastingPlayerTwo",
+          "source": {
+            "file": "Data/Skills/sup_int.lua",
+            "key": "SupportRapidCastingPlayerTwo"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Rapid Casting II",
+              "baseEffectiveness": 0,
+              "incrementalEffectiveness": 0.092720001935959,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "base_cast_speed_+%",
+                  20
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.RapidCasting2",
+      "nameKo": "빠른 시전 II",
+      "displayGrade": "II",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다."
+    },
+    "gem.StormcallerArrow": {
+      "name": "Stormcaller Arrow",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemStormcallerArrow",
+        "gameId": "Metadata/Items/Gem/SkillGemStormcallerArrow",
+        "variantId": "StormcallerArrow",
+        "grantedEffectId": "StormcallerArrowPlayer",
+        "Tier": 3,
+        "gemFamily": null
+      },
+      "tags": [
+        "dexterity",
+        "grants_active_skill",
+        "attack",
+        "area",
+        "projectile",
+        "lightning",
+        "duration",
+        "repeatable"
+      ],
+      "tagString": "AoE, Projectile, Lightning, Duration, Repeatable",
+      "gemType": "Attack",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 20,
+      "calculationLevelCount": 40,
+      "effects": [
+        {
+          "name": "Stormcaller Arrow",
+          "baseTypeName": "Stormcaller Arrow",
+          "color": 2,
+          "description": "Fire an arrow that embeds where it lands for a short duration. At the end of the duration, a Lightning Bolt strikes the arrow, disintegrating it and damaging enemies, with a high chance to Shock. Shocking any enemy with the Bolt also applies Shock to all enemies near the impact.",
+          "skillTypes": [
+            "Attack",
+            "RangedAttack",
+            "Projectile",
+            "Barrageable",
+            "Duration",
+            "UsableWhileMoving",
+            "CanBecomeArrowRain",
+            "Area",
+            "Lightning",
+            "Bow",
+            "MirageArcherCanUse"
+          ],
+          "weaponTypes": [
+            "Bow"
+          ],
+          "castTime": 1,
+          "qualityStats": [
+            [
+              "shock_duration_+%",
+              1.5,
+              []
+            ]
+          ],
+          "altQualityStats": [
+            [
+              "base_number_of_projectiles",
+              0.1,
+              [
+                0
+              ]
+            ]
+          ],
+          "requireSkillTypes": [],
+          "excludeSkillTypes": [],
+          "addSkillTypes": [],
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "source": {
+            "file": "Data/Skills/act_dex.lua",
+            "key": "StormcallerArrowPlayer"
+          },
+          "support": false,
+          "levels": {
+            "1": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.2,
+              "levelRequirement": 0,
+              "cost": {
+                "Mana": 7
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              }
+            },
+            "2": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.22,
+              "levelRequirement": 3,
+              "cost": {
+                "Mana": 8
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 9,
+                "reqInt": 0
+              }
+            },
+            "3": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.24,
+              "levelRequirement": 6,
+              "cost": {
+                "Mana": 9
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 14,
+                "reqInt": 0
+              }
+            },
+            "4": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.26,
+              "levelRequirement": 10,
+              "cost": {
+                "Mana": 11
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 21,
+                "reqInt": 0
+              }
+            },
+            "5": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.28,
+              "levelRequirement": 14,
+              "cost": {
+                "Mana": 12
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 28,
+                "reqInt": 0
+              }
+            },
+            "6": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.31,
+              "levelRequirement": 18,
+              "cost": {
+                "Mana": 14
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 35,
+                "reqInt": 0
+              }
+            },
+            "7": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.33,
+              "levelRequirement": 22,
+              "cost": {
+                "Mana": 15
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 41,
+                "reqInt": 0
+              }
+            },
+            "8": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.35,
+              "levelRequirement": 26,
+              "cost": {
+                "Mana": 17
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 48,
+                "reqInt": 0
+              }
+            },
+            "9": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.36,
+              "levelRequirement": 31,
+              "cost": {
+                "Mana": 19
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 57,
+                "reqInt": 0
+              }
+            },
+            "10": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.38,
+              "levelRequirement": 36,
+              "cost": {
+                "Mana": 21
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 65,
+                "reqInt": 0
+              }
+            },
+            "11": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.4,
+              "levelRequirement": 41,
+              "cost": {
+                "Mana": 23
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 74,
+                "reqInt": 0
+              }
+            },
+            "12": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.42,
+              "levelRequirement": 46,
+              "cost": {
+                "Mana": 26
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 82,
+                "reqInt": 0
+              }
+            },
+            "13": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.44,
+              "levelRequirement": 52,
+              "cost": {
+                "Mana": 28
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 92,
+                "reqInt": 0
+              }
+            },
+            "14": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.47,
+              "levelRequirement": 58,
+              "cost": {
+                "Mana": 31
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 103,
+                "reqInt": 0
+              }
+            },
+            "15": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.49,
+              "levelRequirement": 64,
+              "cost": {
+                "Mana": 33
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 113,
+                "reqInt": 0
+              }
+            },
+            "16": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.51,
+              "levelRequirement": 66,
+              "cost": {
+                "Mana": 36
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 116,
+                "reqInt": 0
+              }
+            },
+            "17": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.54,
+              "levelRequirement": 72,
+              "cost": {
+                "Mana": 39
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 126,
+                "reqInt": 0
+              }
+            },
+            "18": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.57,
+              "levelRequirement": 78,
+              "cost": {
+                "Mana": 43
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 137,
+                "reqInt": 0
+              }
+            },
+            "19": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.59,
+              "levelRequirement": 84,
+              "cost": {
+                "Mana": 46
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 147,
+                "reqInt": 0
+              }
+            },
+            "20": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.62,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 50
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "21": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.65,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 54
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "22": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.69,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 58
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "23": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.72,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 63
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "24": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.76,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 68
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "25": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.8,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 73
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "26": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.84,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 78
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "27": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.88,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 84
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "28": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.92,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 90
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "29": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 0.97,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 96
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "30": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.02,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 103
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "31": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.07,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 110
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "32": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.12,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 118
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "33": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.18,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 126
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "34": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.24,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 134
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "35": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.3,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 143
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "36": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.36,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 153
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "37": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.43,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 163
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "38": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.5,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 174
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "39": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.58,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 185
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "40": {
+              "attackSpeedMultiplier": -20,
+              "baseMultiplier": 1.66,
+              "levelRequirement": 90,
+              "cost": {
+                "Mana": 197
+              },
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            }
+          },
+          "statSets": [
+            {
+              "label": "Arrow",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "stormcaller_arrow",
+              "baseFlags": {
+                "attack": true,
+                "projectile": true
+              },
+              "constantStats": [
+                [
+                  "active_skill_base_physical_damage_%_to_convert_to_lightning",
+                  80
+                ],
+                [
+                  "base_skill_effect_duration",
+                  1500
+                ],
+                [
+                  "movement_speed_+%_final_while_performing_action",
+                  -70
+                ],
+                [
+                  "movement_speed_acceleration_+%_per_second_while_performing_action",
+                  160
+                ],
+                [
+                  "movement_speed_while_performing_action_locked_duration_%",
+                  50
+                ],
+                [
+                  "base_number_of_projectiles",
+                  1
+                ]
+              ],
+              "stats": [
+                "base_is_projectile",
+                "projectile_uses_contact_position",
+                "projectile_uses_contact_direction",
+                "check_for_targets_between_initiator_and_projectile_source",
+                "skill_can_fire_arrows",
+                "has_modular_projectiles_enabled",
+                "can_perform_skill_while_moving",
+                "should_use_additive_aiming_animation",
+                "precise_cursor_targeting_uses_contact_point_height_offset"
+              ],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                },
+                "2": {
+                  "actorLevel": 3.4519999027252,
+                  "values": []
+                },
+                "3": {
+                  "actorLevel": 6.7670001983643,
+                  "values": []
+                },
+                "4": {
+                  "actorLevel": 10.307999610901,
+                  "values": []
+                },
+                "5": {
+                  "actorLevel": 14.074999809265,
+                  "values": []
+                },
+                "6": {
+                  "actorLevel": 18.068000793457,
+                  "values": []
+                },
+                "7": {
+                  "actorLevel": 22.287000656128,
+                  "values": []
+                },
+                "8": {
+                  "actorLevel": 26.732000350952,
+                  "values": []
+                },
+                "9": {
+                  "actorLevel": 31.40299987793,
+                  "values": []
+                },
+                "10": {
+                  "actorLevel": 36.299999237061,
+                  "values": []
+                },
+                "11": {
+                  "actorLevel": 41.423000335693,
+                  "values": []
+                },
+                "12": {
+                  "actorLevel": 46.771999359131,
+                  "values": []
+                },
+                "13": {
+                  "actorLevel": 52.34700012207,
+                  "values": []
+                },
+                "14": {
+                  "actorLevel": 58.147998809814,
+                  "values": []
+                },
+                "15": {
+                  "actorLevel": 64.175003051758,
+                  "values": []
+                },
+                "16": {
+                  "actorLevel": 70.428001403809,
+                  "values": []
+                },
+                "17": {
+                  "actorLevel": 76.906997680664,
+                  "values": []
+                },
+                "18": {
+                  "actorLevel": 83.611999511719,
+                  "values": []
+                },
+                "19": {
+                  "actorLevel": 90.542999267578,
+                  "values": []
+                },
+                "20": {
+                  "actorLevel": 97.699996948242,
+                  "values": []
+                },
+                "21": {
+                  "actorLevel": 105.08300018311,
+                  "values": []
+                },
+                "22": {
+                  "actorLevel": 112.69200134277,
+                  "values": []
+                },
+                "23": {
+                  "actorLevel": 120.52700042725,
+                  "values": []
+                },
+                "24": {
+                  "actorLevel": 128.58799743652,
+                  "values": []
+                },
+                "25": {
+                  "actorLevel": 136.875,
+                  "values": []
+                },
+                "26": {
+                  "actorLevel": 145.38800048828,
+                  "values": []
+                },
+                "27": {
+                  "actorLevel": 154.12699890137,
+                  "values": []
+                },
+                "28": {
+                  "actorLevel": 163.09199523926,
+                  "values": []
+                },
+                "29": {
+                  "actorLevel": 172.28300476074,
+                  "values": []
+                },
+                "30": {
+                  "actorLevel": 181.69999694824,
+                  "values": []
+                },
+                "31": {
+                  "actorLevel": 191.34300231934,
+                  "values": []
+                },
+                "32": {
+                  "actorLevel": 201.21200561523,
+                  "values": []
+                },
+                "33": {
+                  "actorLevel": 211.30700683594,
+                  "values": []
+                },
+                "34": {
+                  "actorLevel": 221.62800598145,
+                  "values": []
+                },
+                "35": {
+                  "actorLevel": 232.17500305176,
+                  "values": []
+                },
+                "36": {
+                  "actorLevel": 242.94799804688,
+                  "values": []
+                },
+                "37": {
+                  "actorLevel": 253.94700622559,
+                  "values": []
+                },
+                "38": {
+                  "actorLevel": 265.17199707031,
+                  "values": []
+                },
+                "39": {
+                  "actorLevel": 276.62298583984,
+                  "values": []
+                },
+                "40": {
+                  "actorLevel": 288.29998779297,
+                  "values": []
+                }
+              }
+            },
+            {
+              "label": "Bolt",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "stormcaller_arrow",
+              "baseFlags": {
+                "attack": true,
+                "projectile": true,
+                "area": true
+              },
+              "constantStats": [
+                [
+                  "active_skill_base_physical_damage_%_to_convert_to_lightning",
+                  80
+                ],
+                [
+                  "base_skill_effect_duration",
+                  1500
+                ],
+                [
+                  "movement_speed_+%_final_while_performing_action",
+                  -70
+                ],
+                [
+                  "movement_speed_acceleration_+%_per_second_while_performing_action",
+                  160
+                ],
+                [
+                  "movement_speed_while_performing_action_locked_duration_%",
+                  50
+                ],
+                [
+                  "base_number_of_projectiles",
+                  1
+                ],
+                [
+                  "active_skill_base_physical_damage_%_to_convert_to_lightning",
+                  20
+                ],
+                [
+                  "active_skill_shock_chance_+%_final",
+                  500
+                ],
+                [
+                  "active_skill_shock_as_though_damage_+%_final",
+                  50
+                ]
+              ],
+              "stats": [
+                "active_skill_base_area_of_effect_radius",
+                "active_skill_base_secondary_area_of_effect_radius",
+                "base_is_projectile",
+                "projectile_uses_contact_position",
+                "projectile_uses_contact_direction",
+                "check_for_targets_between_initiator_and_projectile_source",
+                "skill_can_fire_arrows",
+                "has_modular_projectiles_enabled",
+                "can_perform_skill_while_moving",
+                "should_use_additive_aiming_animation",
+                "precise_cursor_targeting_uses_contact_point_height_offset",
+                "is_area_damage",
+                "display_statset_hide_usage_stats"
+              ],
+              "index": 2,
+              "levels": {
+                "1": {
+                  "baseMultiplier": 0.9,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 1,
+                  "values": [
+                    15,
+                    15
+                  ]
+                },
+                "2": {
+                  "baseMultiplier": 0.99,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 3.4519999027252,
+                  "values": [
+                    15,
+                    17
+                  ]
+                },
+                "3": {
+                  "baseMultiplier": 1.09,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 6.7670001983643,
+                  "values": [
+                    16,
+                    17
+                  ]
+                },
+                "4": {
+                  "baseMultiplier": 1.19,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 10.307999610901,
+                  "values": [
+                    16,
+                    18
+                  ]
+                },
+                "5": {
+                  "baseMultiplier": 1.28,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 14.074999809265,
+                  "values": [
+                    17,
+                    18
+                  ]
+                },
+                "6": {
+                  "baseMultiplier": 1.38,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 18.068000793457,
+                  "values": [
+                    17,
+                    19
+                  ]
+                },
+                "7": {
+                  "baseMultiplier": 1.47,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 22.287000656128,
+                  "values": [
+                    18,
+                    19
+                  ]
+                },
+                "8": {
+                  "baseMultiplier": 1.56,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 26.732000350952,
+                  "values": [
+                    18,
+                    21
+                  ]
+                },
+                "9": {
+                  "baseMultiplier": 1.64,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 31.40299987793,
+                  "values": [
+                    19,
+                    21
+                  ]
+                },
+                "10": {
+                  "baseMultiplier": 1.72,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 36.299999237061,
+                  "values": [
+                    19,
+                    22
+                  ]
+                },
+                "11": {
+                  "baseMultiplier": 1.81,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 41.423000335693,
+                  "values": [
+                    20,
+                    22
+                  ]
+                },
+                "12": {
+                  "baseMultiplier": 1.9,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 46.771999359131,
+                  "values": [
+                    20,
+                    24
+                  ]
+                },
+                "13": {
+                  "baseMultiplier": 1.99,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 52.34700012207,
+                  "values": [
+                    21,
+                    24
+                  ]
+                },
+                "14": {
+                  "baseMultiplier": 2.09,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 58.147998809814,
+                  "values": [
+                    21,
+                    25
+                  ]
+                },
+                "15": {
+                  "baseMultiplier": 2.2,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 64.175003051758,
+                  "values": [
+                    22,
+                    25
+                  ]
+                },
+                "16": {
+                  "baseMultiplier": 2.31,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 70.428001403809,
+                  "values": [
+                    22,
+                    27
+                  ]
+                },
+                "17": {
+                  "baseMultiplier": 2.42,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 76.906997680664,
+                  "values": [
+                    23,
+                    27
+                  ]
+                },
+                "18": {
+                  "baseMultiplier": 2.55,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 83.611999511719,
+                  "values": [
+                    23,
+                    28
+                  ]
+                },
+                "19": {
+                  "baseMultiplier": 2.67,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 90.542999267578,
+                  "values": [
+                    24,
+                    28
+                  ]
+                },
+                "20": {
+                  "baseMultiplier": 2.81,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 97.699996948242,
+                  "values": [
+                    24,
+                    30
+                  ]
+                },
+                "21": {
+                  "baseMultiplier": 2.95,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 105.08300018311,
+                  "values": [
+                    25,
+                    30
+                  ]
+                },
+                "22": {
+                  "baseMultiplier": 3.09,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 112.69200134277,
+                  "values": [
+                    25,
+                    31
+                  ]
+                },
+                "23": {
+                  "baseMultiplier": 3.25,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 120.52700042725,
+                  "values": [
+                    26,
+                    31
+                  ]
+                },
+                "24": {
+                  "baseMultiplier": 3.41,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 128.58799743652,
+                  "values": [
+                    26,
+                    31
+                  ]
+                },
+                "25": {
+                  "baseMultiplier": 3.58,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 136.875,
+                  "values": [
+                    27,
+                    31
+                  ]
+                },
+                "26": {
+                  "baseMultiplier": 3.76,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 145.38800048828,
+                  "values": [
+                    27,
+                    33
+                  ]
+                },
+                "27": {
+                  "baseMultiplier": 3.95,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 154.12699890137,
+                  "values": [
+                    28,
+                    33
+                  ]
+                },
+                "28": {
+                  "baseMultiplier": 4.15,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 163.09199523926,
+                  "values": [
+                    28,
+                    33
+                  ]
+                },
+                "29": {
+                  "baseMultiplier": 4.35,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 172.28300476074,
+                  "values": [
+                    29,
+                    33
+                  ]
+                },
+                "30": {
+                  "baseMultiplier": 4.57,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 181.69999694824,
+                  "values": [
+                    29,
+                    34
+                  ]
+                },
+                "31": {
+                  "baseMultiplier": 4.8,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 191.34300231934,
+                  "values": [
+                    30,
+                    34
+                  ]
+                },
+                "32": {
+                  "baseMultiplier": 5.04,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 201.21200561523,
+                  "values": [
+                    30,
+                    34
+                  ]
+                },
+                "33": {
+                  "baseMultiplier": 5.29,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 211.30700683594,
+                  "values": [
+                    31,
+                    34
+                  ]
+                },
+                "34": {
+                  "baseMultiplier": 5.56,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 221.62800598145,
+                  "values": [
+                    31,
+                    36
+                  ]
+                },
+                "35": {
+                  "baseMultiplier": 5.84,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 232.17500305176,
+                  "values": [
+                    32,
+                    36
+                  ]
+                },
+                "36": {
+                  "baseMultiplier": 6.13,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 242.94799804688,
+                  "values": [
+                    32,
+                    36
+                  ]
+                },
+                "37": {
+                  "baseMultiplier": 6.43,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 253.94700622559,
+                  "values": [
+                    33,
+                    36
+                  ]
+                },
+                "38": {
+                  "baseMultiplier": 6.76,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 265.17199707031,
+                  "values": [
+                    33,
+                    37
+                  ]
+                },
+                "39": {
+                  "baseMultiplier": 7.09,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 276.62298583984,
+                  "values": [
+                    34,
+                    37
+                  ]
+                },
+                "40": {
+                  "baseMultiplier": 7.45,
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 288.29998779297,
+                  "values": [
+                    34,
+                    37
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [
+        {
+          "field": "additionalStatSet1",
+          "ref": "StormcallerArrowBoltPlayer",
+          "where": "Data/Gems.lua:6226 additionalStatSet1",
+          "condition": "After the embedded arrow expires",
+          "conditionSource": {
+            "file": "Data/Skills/act_dex.lua",
+            "key": "StormcallerArrowPlayer",
+            "field": "description"
+          },
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2
+        }
+      ],
+      "missingInSource": [],
+      "contentId": "gem.StormcallerArrow",
+      "nameKo": "폭풍 소환사 화살",
+      "displayGrade": null,
+      "shape": "S7",
+      "defaultInput": "bowRelease",
+      "ready": true,
+      "helpKo": "화살이 적이나 지형에 박힙니다. {base_skill_effect_duration/1000}초 뒤 낙뢰가 떨어져 주변 적에게 피해를 줍니다. 낙뢰에 감전된 적이 있으면 감전이 충돌 지점 주변으로 퍼집니다. 기본 PoE 마나 {@mana}."
+    },
+    "sup.Poison1": {
+      "name": "Poison I",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemPoisonSupport",
+        "gameId": "Metadata/Items/Gems/SupportGemEnvenom",
+        "variantId": "PoisonSupport",
+        "grantedEffectId": "SupportPoisonPlayer",
+        "Tier": 1,
+        "gemFamily": "Poison"
+      },
+      "tags": [
+        "support",
+        "chaos"
+      ],
+      "tagString": "Chaos",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Poison I",
+          "description": "Supports any skill that Hits enemies, giving it a chance to Poison enemies.",
+          "color": 2,
+          "support": true,
+          "requireSkillTypes": [
+            "Damage",
+            "Attack",
+            "CrossbowAmmoSkill"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [],
+          "gemFamily": [
+            "Poison"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportPoisonPlayer",
+          "source": {
+            "file": "Data/Skills/sup_dex.lua",
+            "key": "SupportPoisonPlayer"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "manaMultiplier": 20,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.2
+            }
+          },
+          "statSets": [
+            {
+              "label": "Poison I",
+              "incrementalEffectiveness": 0.092720001935959,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "base_chance_to_poison_on_hit_%",
+                  40
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.Poison1",
+      "nameKo": "중독 I",
+      "displayGrade": "I",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "적중 시 {base_chance_to_poison_on_hit_%}% 확률로 적을 중독시킵니다."
+    },
+    "gem.HeraldOfPlague": {
+      "name": "Herald of Plague",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemHeraldOfPlague",
+        "gameId": "Metadata/Items/Gem/SkillGemHeraldOfPlague",
+        "variantId": "HeraldOfPlague",
+        "grantedEffectId": "HeraldOfPlaguePlayer",
+        "Tier": 8,
+        "gemFamily": null
+      },
+      "tags": [
+        "dexterity",
+        "grants_active_skill",
+        "buff",
+        "persistent",
+        "chaos",
+        "herald"
+      ],
+      "tagString": "Persistent, Chaos, Herald",
+      "gemType": "Buff",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 20,
+      "calculationLevelCount": 40,
+      "effects": [
+        {
+          "name": "Herald of Plague",
+          "baseTypeName": "Herald of Plague",
+          "color": 2,
+          "description": "While active, killing a Poisoned enemy spreads its Poison to other nearby enemies, and has a chance to also Hinder them.",
+          "skillTypes": [
+            "OngoingSkill",
+            "HasReservation",
+            "Buff",
+            "Persistent",
+            "Herald",
+            "Chaos",
+            "AttackInPlace"
+          ],
+          "weaponTypes": [
+            "Bow",
+            "Claw",
+            "Crossbow",
+            "Dagger",
+            "Flail",
+            "One Hand Axe",
+            "One Hand Mace",
+            "One Hand Sword",
+            "Spear",
+            "Staff",
+            "Talisman",
+            "Two Hand Axe",
+            "Two Hand Mace",
+            "Two Hand Sword"
+          ],
+          "castTime": 1,
+          "qualityStats": [
+            [
+              "hinder_chance_%_on_spreading_poioson",
+              1,
+              []
+            ]
+          ],
+          "altQualityStats": [
+            [
+              "active_skill_area_of_effect_+%_final",
+              1.5,
+              []
+            ]
+          ],
+          "requireSkillTypes": [],
+          "excludeSkillTypes": [],
+          "addSkillTypes": [],
+          "grantedEffectId": "HeraldOfPlaguePlayer",
+          "source": {
+            "file": "Data/Skills/act_dex.lua",
+            "key": "HeraldOfPlaguePlayer"
+          },
+          "support": false,
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              }
+            },
+            "2": {
+              "levelRequirement": 3,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 9,
+                "reqInt": 0
+              }
+            },
+            "3": {
+              "levelRequirement": 6,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 14,
+                "reqInt": 0
+              }
+            },
+            "4": {
+              "levelRequirement": 10,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 21,
+                "reqInt": 0
+              }
+            },
+            "5": {
+              "levelRequirement": 14,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 28,
+                "reqInt": 0
+              }
+            },
+            "6": {
+              "levelRequirement": 18,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 35,
+                "reqInt": 0
+              }
+            },
+            "7": {
+              "levelRequirement": 22,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 41,
+                "reqInt": 0
+              }
+            },
+            "8": {
+              "levelRequirement": 26,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 48,
+                "reqInt": 0
+              }
+            },
+            "9": {
+              "levelRequirement": 31,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 57,
+                "reqInt": 0
+              }
+            },
+            "10": {
+              "levelRequirement": 36,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 65,
+                "reqInt": 0
+              }
+            },
+            "11": {
+              "levelRequirement": 41,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 74,
+                "reqInt": 0
+              }
+            },
+            "12": {
+              "levelRequirement": 46,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 82,
+                "reqInt": 0
+              }
+            },
+            "13": {
+              "levelRequirement": 52,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 92,
+                "reqInt": 0
+              }
+            },
+            "14": {
+              "levelRequirement": 58,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 103,
+                "reqInt": 0
+              }
+            },
+            "15": {
+              "levelRequirement": 64,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 113,
+                "reqInt": 0
+              }
+            },
+            "16": {
+              "levelRequirement": 66,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 116,
+                "reqInt": 0
+              }
+            },
+            "17": {
+              "levelRequirement": 72,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 126,
+                "reqInt": 0
+              }
+            },
+            "18": {
+              "levelRequirement": 78,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 137,
+                "reqInt": 0
+              }
+            },
+            "19": {
+              "levelRequirement": 84,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 147,
+                "reqInt": 0
+              }
+            },
+            "20": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "21": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "22": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "23": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "24": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "25": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "26": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "27": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "28": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "29": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "30": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "31": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "32": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "33": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "34": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "35": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "36": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "37": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "38": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "39": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "40": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            }
+          },
+          "statSets": [
+            {
+              "label": "Herald of Plague",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "herald_of_plague",
+              "statMap": {
+                "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "PoisonProlifRange",
+                      "BASE",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Herald of Plague"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "baseFlags": [],
+              "stats": [
+                "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant",
+                "hinder_chance_%_on_spreading_poioson",
+                "base_deal_no_damage"
+              ],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 1,
+                  "values": [
+                    15,
+                    10
+                  ]
+                },
+                "2": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 3.4519999027252,
+                  "values": [
+                    15,
+                    11
+                  ]
+                },
+                "3": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 6.7670001983643,
+                  "values": [
+                    15,
+                    12
+                  ]
+                },
+                "4": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 10.307999610901,
+                  "values": [
+                    15,
+                    13
+                  ]
+                },
+                "5": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 14.074999809265,
+                  "values": [
+                    15,
+                    14
+                  ]
+                },
+                "6": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 18.068000793457,
+                  "values": [
+                    16,
+                    15
+                  ]
+                },
+                "7": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 22.287000656128,
+                  "values": [
+                    16,
+                    16
+                  ]
+                },
+                "8": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 26.732000350952,
+                  "values": [
+                    16,
+                    17
+                  ]
+                },
+                "9": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 31.40299987793,
+                  "values": [
+                    16,
+                    18
+                  ]
+                },
+                "10": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 36.299999237061,
+                  "values": [
+                    16,
+                    19
+                  ]
+                },
+                "11": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 41.423000335693,
+                  "values": [
+                    17,
+                    20
+                  ]
+                },
+                "12": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 46.771999359131,
+                  "values": [
+                    17,
+                    21
+                  ]
+                },
+                "13": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 52.34700012207,
+                  "values": [
+                    17,
+                    22
+                  ]
+                },
+                "14": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 58.147998809814,
+                  "values": [
+                    17,
+                    23
+                  ]
+                },
+                "15": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 64.175003051758,
+                  "values": [
+                    17,
+                    24
+                  ]
+                },
+                "16": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 70.428001403809,
+                  "values": [
+                    18,
+                    25
+                  ]
+                },
+                "17": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 76.906997680664,
+                  "values": [
+                    18,
+                    26
+                  ]
+                },
+                "18": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 83.611999511719,
+                  "values": [
+                    18,
+                    27
+                  ]
+                },
+                "19": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 90.542999267578,
+                  "values": [
+                    18,
+                    28
+                  ]
+                },
+                "20": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 97.699996948242,
+                  "values": [
+                    18,
+                    29
+                  ]
+                },
+                "21": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 105.08300018311,
+                  "values": [
+                    19,
+                    30
+                  ]
+                },
+                "22": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 112.69200134277,
+                  "values": [
+                    19,
+                    31
+                  ]
+                },
+                "23": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 120.52700042725,
+                  "values": [
+                    19,
+                    32
+                  ]
+                },
+                "24": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 128.58799743652,
+                  "values": [
+                    19,
+                    33
+                  ]
+                },
+                "25": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 136.875,
+                  "values": [
+                    19,
+                    34
+                  ]
+                },
+                "26": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 145.38800048828,
+                  "values": [
+                    20,
+                    35
+                  ]
+                },
+                "27": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 154.12699890137,
+                  "values": [
+                    20,
+                    36
+                  ]
+                },
+                "28": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 163.09199523926,
+                  "values": [
+                    20,
+                    37
+                  ]
+                },
+                "29": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 172.28300476074,
+                  "values": [
+                    20,
+                    38
+                  ]
+                },
+                "30": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 181.69999694824,
+                  "values": [
+                    20,
+                    39
+                  ]
+                },
+                "31": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 191.34300231934,
+                  "values": [
+                    21,
+                    40
+                  ]
+                },
+                "32": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 201.21200561523,
+                  "values": [
+                    21,
+                    41
+                  ]
+                },
+                "33": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 211.30700683594,
+                  "values": [
+                    21,
+                    42
+                  ]
+                },
+                "34": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 221.62800598145,
+                  "values": [
+                    21,
+                    43
+                  ]
+                },
+                "35": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 232.17500305176,
+                  "values": [
+                    21,
+                    44
+                  ]
+                },
+                "36": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 242.94799804688,
+                  "values": [
+                    22,
+                    45
+                  ]
+                },
+                "37": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 253.94700622559,
+                  "values": [
+                    22,
+                    46
+                  ]
+                },
+                "38": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 265.17199707031,
+                  "values": [
+                    22,
+                    47
+                  ]
+                },
+                "39": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 276.62298583984,
+                  "values": [
+                    22,
+                    48
+                  ]
+                },
+                "40": {
+                  "statInterpolation": [
+                    1,
+                    1
+                  ],
+                  "actorLevel": 288.29998779297,
+                  "values": [
+                    22,
+                    49
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "gem.HeraldOfPlague",
+      "nameKo": "역병의 전령",
+      "displayGrade": null,
+      "shape": "S9",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "켜 둔 동안 중독된 적을 처치하면, 반경 {herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant/10}m 안의 적에게 중독을 퍼뜨립니다. 전파된 적은 {hinder_chance_%_on_spreading_poioson}% 확률로 이동이 느려집니다."
+    },
+    "sup.EnduringImpact1": {
+      "name": "Enduring Impact I",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemHeavyStunEnduranceSupportOne",
+        "gameId": "Metadata/Items/Gem/SupportGemEnduringImpact",
+        "variantId": "HeavyStunEnduranceSupportOne",
+        "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+        "Tier": 1,
+        "gemFamily": "Enduring Impact"
+      },
+      "tags": [
+        "support"
+      ],
+      "tagString": "",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 100,
+        "reqDex": 0,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Enduring Impact I",
+          "description": "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun. ",
+          "color": 1,
+          "support": true,
+          "requireSkillTypes": [
+            "Attack",
+            "Damage",
+            "CrossbowAmmoSkill"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [],
+          "gemFamily": [
+            "EnduringImpact"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+          "source": {
+            "file": "Data/Skills/sup_str.lua",
+            "key": "SupportHeavyStunEndurancePlayerOne"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Enduring Impact I",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+                  30
+                ],
+                [
+                  "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+                  1
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.EnduringImpact1",
+      "nameKo": "지속되는 충격 I",
+      "displayGrade": "I",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다."
+    },
+    "sup.EnduringImpact2": {
+      "name": "Enduring Impact II",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemHeavyStunEnduranceSupportTwo",
+        "gameId": "Metadata/Items/Gem/SupportGemEnduringImpactTwo",
+        "variantId": "HeavyStunEnduranceSupportTwo",
+        "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+        "Tier": 4,
+        "gemFamily": "Enduring Impact"
+      },
+      "tags": [
+        "support"
+      ],
+      "tagString": "",
+      "gemType": "Support",
+      "attributeMultipliers": {
+        "reqStr": 100,
+        "reqDex": 0,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 1,
+      "calculationLevelCount": 1,
+      "effects": [
+        {
+          "name": "Enduring Impact II",
+          "description": "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun. ",
+          "color": 1,
+          "support": true,
+          "requireSkillTypes": [
+            "Attack",
+            "Damage",
+            "CrossbowAmmoSkill"
+          ],
+          "addSkillTypes": [],
+          "excludeSkillTypes": [],
+          "gemFamily": [
+            "EnduringImpact"
+          ],
+          "skillTypes": [],
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+          "source": {
+            "file": "Data/Skills/sup_str.lua",
+            "key": "SupportHeavyStunEndurancePlayerTwo"
+          },
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              },
+              "costMultiplier": 1.0
+            }
+          },
+          "statSets": [
+            {
+              "label": "Enduring Impact II",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "gem_stat_descriptions",
+              "baseFlags": [],
+              "constantStats": [
+                [
+                  "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+                  30
+                ],
+                [
+                  "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+                  3
+                ]
+              ],
+              "stats": [],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "actorLevel": 1,
+                  "values": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "sup.EnduringImpact2",
+      "nameKo": "지속되는 충격 II",
+      "displayGrade": "II",
+      "shape": "S11",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다."
+    },
+    "gem.CombatFrenzy": {
+      "name": "Combat Frenzy",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemCombatFrenzy",
+        "gameId": "Metadata/Items/Gem/SkillGemCombatFrenzy",
+        "variantId": "CombatFrenzy",
+        "grantedEffectId": "CombatFrenzyPlayer",
+        "Tier": 8,
+        "gemFamily": null
+      },
+      "tags": [
+        "dexterity",
+        "grants_active_skill",
+        "buff",
+        "persistent"
+      ],
+      "tagString": "Persistent",
+      "gemType": "Buff",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 100,
+        "reqInt": 0
+      },
+      "naturalMaxLevel": 20,
+      "calculationLevelCount": 40,
+      "effects": [
+        {
+          "name": "Combat Frenzy",
+          "baseTypeName": "Combat Frenzy",
+          "color": 2,
+          "description": "While active, grants you a Frenzy Charge when you Freeze, Electrocute or Pin an enemy. This can only occur once every few seconds.",
+          "skillTypes": [
+            "OngoingSkill",
+            "HasReservation",
+            "Buff",
+            "Persistent",
+            "GeneratesCharges",
+            "AttackInPlace"
+          ],
+          "castTime": 1,
+          "qualityStats": [
+            [
+              "chance_to_gain_1_more_charge_%",
+              0.5,
+              []
+            ]
+          ],
+          "altQualityStats": [
+            [
+              "skill_combat_frenzy_x_ms_cooldown",
+              -50,
+              []
+            ]
+          ],
+          "requireSkillTypes": [],
+          "excludeSkillTypes": [],
+          "addSkillTypes": [],
+          "grantedEffectId": "CombatFrenzyPlayer",
+          "source": {
+            "file": "Data/Skills/act_dex.lua",
+            "key": "CombatFrenzyPlayer"
+          },
+          "support": false,
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              }
+            },
+            "2": {
+              "levelRequirement": 3,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 9,
+                "reqInt": 0
+              }
+            },
+            "3": {
+              "levelRequirement": 6,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 14,
+                "reqInt": 0
+              }
+            },
+            "4": {
+              "levelRequirement": 10,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 21,
+                "reqInt": 0
+              }
+            },
+            "5": {
+              "levelRequirement": 14,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 28,
+                "reqInt": 0
+              }
+            },
+            "6": {
+              "levelRequirement": 18,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 35,
+                "reqInt": 0
+              }
+            },
+            "7": {
+              "levelRequirement": 22,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 41,
+                "reqInt": 0
+              }
+            },
+            "8": {
+              "levelRequirement": 26,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 48,
+                "reqInt": 0
+              }
+            },
+            "9": {
+              "levelRequirement": 31,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 57,
+                "reqInt": 0
+              }
+            },
+            "10": {
+              "levelRequirement": 36,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 65,
+                "reqInt": 0
+              }
+            },
+            "11": {
+              "levelRequirement": 41,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 74,
+                "reqInt": 0
+              }
+            },
+            "12": {
+              "levelRequirement": 46,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 82,
+                "reqInt": 0
+              }
+            },
+            "13": {
+              "levelRequirement": 52,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 92,
+                "reqInt": 0
+              }
+            },
+            "14": {
+              "levelRequirement": 58,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 103,
+                "reqInt": 0
+              }
+            },
+            "15": {
+              "levelRequirement": 64,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 113,
+                "reqInt": 0
+              }
+            },
+            "16": {
+              "levelRequirement": 66,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 116,
+                "reqInt": 0
+              }
+            },
+            "17": {
+              "levelRequirement": 72,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 126,
+                "reqInt": 0
+              }
+            },
+            "18": {
+              "levelRequirement": 78,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 137,
+                "reqInt": 0
+              }
+            },
+            "19": {
+              "levelRequirement": 84,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 147,
+                "reqInt": 0
+              }
+            },
+            "20": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "21": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "22": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "23": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "24": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "25": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "26": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "27": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "28": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "29": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "30": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "31": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "32": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "33": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "34": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "35": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "36": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "37": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "38": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "39": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            },
+            "40": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 157,
+                "reqInt": 0
+              }
+            }
+          },
+          "statSets": [
+            {
+              "label": "Combat Frenzy",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "combat_frenzy",
+              "statMap": {
+                "skill_combat_frenzy_x_ms_cooldown": {
+                  "array": [
+                    {
+                      "$call": "mod",
+                      "args": [
+                        "CombatFrenzyCooldown",
+                        "BASE",
+                        null,
+                        0,
+                        0,
+                        {
+                          "$table": {
+                            "array": [],
+                            "fields": [
+                              [
+                                "type",
+                                "GlobalEffect"
+                              ],
+                              [
+                                "effectType",
+                                "Buff"
+                              ],
+                              [
+                                "effectName",
+                                "Combat Frenzy"
+                              ]
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "fields": [
+                    [
+                      "div",
+                      1000
+                    ]
+                  ]
+                }
+              },
+              "baseFlags": {
+                "buff": true
+              },
+              "stats": [
+                "skill_combat_frenzy_x_ms_cooldown",
+                "base_deal_no_damage"
+              ],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 1,
+                  "values": [
+                    8000
+                  ]
+                },
+                "2": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 3.4519999027252,
+                  "values": [
+                    7900
+                  ]
+                },
+                "3": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 6.7670001983643,
+                  "values": [
+                    7800
+                  ]
+                },
+                "4": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 10.307999610901,
+                  "values": [
+                    7700
+                  ]
+                },
+                "5": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 14.074999809265,
+                  "values": [
+                    7600
+                  ]
+                },
+                "6": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 18.068000793457,
+                  "values": [
+                    7500
+                  ]
+                },
+                "7": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 22.287000656128,
+                  "values": [
+                    7400
+                  ]
+                },
+                "8": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 26.732000350952,
+                  "values": [
+                    7300
+                  ]
+                },
+                "9": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 31.40299987793,
+                  "values": [
+                    7200
+                  ]
+                },
+                "10": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 36.299999237061,
+                  "values": [
+                    7100
+                  ]
+                },
+                "11": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 41.423000335693,
+                  "values": [
+                    7000
+                  ]
+                },
+                "12": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 46.771999359131,
+                  "values": [
+                    6900
+                  ]
+                },
+                "13": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 52.34700012207,
+                  "values": [
+                    6800
+                  ]
+                },
+                "14": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 58.147998809814,
+                  "values": [
+                    6700
+                  ]
+                },
+                "15": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 64.175003051758,
+                  "values": [
+                    6600
+                  ]
+                },
+                "16": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 70.428001403809,
+                  "values": [
+                    6500
+                  ]
+                },
+                "17": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 76.906997680664,
+                  "values": [
+                    6400
+                  ]
+                },
+                "18": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 83.611999511719,
+                  "values": [
+                    6300
+                  ]
+                },
+                "19": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 90.542999267578,
+                  "values": [
+                    6200
+                  ]
+                },
+                "20": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 97.699996948242,
+                  "values": [
+                    6100
+                  ]
+                },
+                "21": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 105.08300018311,
+                  "values": [
+                    6000
+                  ]
+                },
+                "22": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 112.69200134277,
+                  "values": [
+                    5900
+                  ]
+                },
+                "23": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 120.52700042725,
+                  "values": [
+                    5800
+                  ]
+                },
+                "24": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 128.58799743652,
+                  "values": [
+                    5700
+                  ]
+                },
+                "25": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 136.875,
+                  "values": [
+                    5600
+                  ]
+                },
+                "26": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 145.38800048828,
+                  "values": [
+                    5500
+                  ]
+                },
+                "27": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 154.12699890137,
+                  "values": [
+                    5400
+                  ]
+                },
+                "28": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 163.09199523926,
+                  "values": [
+                    5300
+                  ]
+                },
+                "29": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 172.28300476074,
+                  "values": [
+                    5200
+                  ]
+                },
+                "30": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 181.69999694824,
+                  "values": [
+                    5100
+                  ]
+                },
+                "31": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 191.34300231934,
+                  "values": [
+                    5050
+                  ]
+                },
+                "32": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 201.21200561523,
+                  "values": [
+                    5000
+                  ]
+                },
+                "33": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 211.30700683594,
+                  "values": [
+                    4950
+                  ]
+                },
+                "34": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 221.62800598145,
+                  "values": [
+                    4900
+                  ]
+                },
+                "35": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 232.17500305176,
+                  "values": [
+                    4850
+                  ]
+                },
+                "36": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 242.94799804688,
+                  "values": [
+                    4800
+                  ]
+                },
+                "37": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 253.94700622559,
+                  "values": [
+                    4750
+                  ]
+                },
+                "38": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 265.17199707031,
+                  "values": [
+                    4700
+                  ]
+                },
+                "39": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 276.62298583984,
+                  "values": [
+                    4650
+                  ]
+                },
+                "40": {
+                  "statInterpolation": [
+                    1
+                  ],
+                  "actorLevel": 288.29998779297,
+                  "values": [
+                    4600
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "gem.CombatFrenzy",
+      "nameKo": "전투 격분",
+      "displayGrade": null,
+      "shape": "S8",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "켜 두면 적을 얼리거나 고정할 때 격분 충전을 하나 얻습니다. {skill_combat_frenzy_x_ms_cooldown/1000}초에 한 번만 얻습니다."
+    },
+    "gem.ChargeRegulation": {
+      "name": "Charge Regulation",
+      "source": {
+        "file": "Data/Gems.lua",
+        "key": "Metadata/Items/Gems/SkillGemChargeRegulation",
+        "gameId": "Metadata/Items/Gem/SkillGemChargeInfusion",
+        "variantId": "ChargeRegulation",
+        "grantedEffectId": "ChargeRegulationPlayer",
+        "Tier": 14,
+        "gemFamily": null
+      },
+      "tags": [
+        "dexterity",
+        "intelligence",
+        "grants_active_skill",
+        "buff",
+        "persistent"
+      ],
+      "tagString": "Persistent",
+      "gemType": "Buff",
+      "attributeMultipliers": {
+        "reqStr": 0,
+        "reqDex": 50,
+        "reqInt": 50
+      },
+      "naturalMaxLevel": 20,
+      "calculationLevelCount": 40,
+      "effects": [
+        {
+          "name": "Charge Regulation",
+          "baseTypeName": "Charge Regulation",
+          "color": 3,
+          "description": "While active, you gain powerful Buffs based on your active Charges. However, maintaining the Buff Consumes Charges every few seconds.",
+          "skillTypes": [
+            "OngoingSkill",
+            "HasReservation",
+            "Buff",
+            "Persistent",
+            "AttackInPlace"
+          ],
+          "castTime": 1,
+          "qualityStats": [
+            [
+              "consume_frenzy_power_and_endurance_charge_every_x_ms",
+              120,
+              []
+            ]
+          ],
+          "altQualityStats": [
+            [
+              "charge_regulation_damage_per_charge_granted_+%",
+              0.1,
+              []
+            ]
+          ],
+          "requireSkillTypes": [],
+          "excludeSkillTypes": [],
+          "addSkillTypes": [],
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "source": {
+            "file": "Data/Skills/act_int.lua",
+            "key": "ChargeRegulationPlayer"
+          },
+          "support": false,
+          "weaponTypes": [],
+          "levels": {
+            "1": {
+              "levelRequirement": 0,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              }
+            },
+            "2": {
+              "levelRequirement": 3,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 0,
+                "reqInt": 0
+              }
+            },
+            "3": {
+              "levelRequirement": 6,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 9,
+                "reqInt": 9
+              }
+            },
+            "4": {
+              "levelRequirement": 10,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 13,
+                "reqInt": 13
+              }
+            },
+            "5": {
+              "levelRequirement": 14,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 17,
+                "reqInt": 17
+              }
+            },
+            "6": {
+              "levelRequirement": 18,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 20,
+                "reqInt": 20
+              }
+            },
+            "7": {
+              "levelRequirement": 22,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 24,
+                "reqInt": 24
+              }
+            },
+            "8": {
+              "levelRequirement": 26,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 28,
+                "reqInt": 28
+              }
+            },
+            "9": {
+              "levelRequirement": 31,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 32,
+                "reqInt": 32
+              }
+            },
+            "10": {
+              "levelRequirement": 36,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 37,
+                "reqInt": 37
+              }
+            },
+            "11": {
+              "levelRequirement": 41,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 41,
+                "reqInt": 41
+              }
+            },
+            "12": {
+              "levelRequirement": 46,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 46,
+                "reqInt": 46
+              }
+            },
+            "13": {
+              "levelRequirement": 52,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 51,
+                "reqInt": 51
+              }
+            },
+            "14": {
+              "levelRequirement": 58,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 57,
+                "reqInt": 57
+              }
+            },
+            "15": {
+              "levelRequirement": 64,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 62,
+                "reqInt": 62
+              }
+            },
+            "16": {
+              "levelRequirement": 66,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 64,
+                "reqInt": 64
+              }
+            },
+            "17": {
+              "levelRequirement": 72,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 70,
+                "reqInt": 70
+              }
+            },
+            "18": {
+              "levelRequirement": 78,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 75,
+                "reqInt": 75
+              }
+            },
+            "19": {
+              "levelRequirement": 84,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 80,
+                "reqInt": 80
+              }
+            },
+            "20": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "21": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "22": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "23": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "24": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "25": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "26": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "27": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "28": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "29": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "30": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "31": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "32": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "33": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "34": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "35": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "36": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "37": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "38": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "39": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            },
+            "40": {
+              "levelRequirement": 90,
+              "spiritReservationFlat": 30,
+              "requirements": {
+                "reqStr": 0,
+                "reqDex": 86,
+                "reqInt": 86
+              }
+            }
+          },
+          "statSets": [
+            {
+              "label": "Charge Regulation",
+              "incrementalEffectiveness": 0.054999999701977,
+              "statDescriptionScope": "charge_regulation",
+              "statMap": {
+                "charge_mastery_skill_speed_+%_with_frenzy_charges": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Speed",
+                      "INC",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "FrenzyCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "WarcrySpeed",
+                      "INC",
+                      null,
+                      0,
+                      {
+                        "$name": "KeywordFlag.Warcry"
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "FrenzyCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "TotemPlacementSpeed",
+                      "INC",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "FrenzyCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "charge_mastery_crit_chance_+%_final_with_power_charges": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "CritChance",
+                      "MORE",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "PowerCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Armour",
+                      "MORE",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "EnduranceCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Evasion",
+                      "MORE",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "EnduranceCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "EnergyShield",
+                      "MORE",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "StatThreshold"
+                            ],
+                            [
+                              "stat",
+                              "EnduranceCharges"
+                            ],
+                            [
+                              "threshold",
+                              1
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "charge_regulation_damage_per_charge_granted_+%": [
+                  {
+                    "$call": "mod",
+                    "args": [
+                      "Damage",
+                      "INC",
+                      null,
+                      0,
+                      0,
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "Multiplier"
+                            ],
+                            [
+                              "var",
+                              "TotalCharges"
+                            ]
+                          ]
+                        }
+                      },
+                      {
+                        "$table": {
+                          "array": [],
+                          "fields": [
+                            [
+                              "type",
+                              "GlobalEffect"
+                            ],
+                            [
+                              "effectType",
+                              "Buff"
+                            ],
+                            [
+                              "effectName",
+                              "Charge Infusion"
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "baseFlags": [],
+              "stats": [
+                "charge_mastery_skill_speed_+%_with_frenzy_charges",
+                "charge_mastery_crit_chance_+%_final_with_power_charges",
+                "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges",
+                "consume_frenzy_power_and_endurance_charge_every_x_ms",
+                "base_deal_no_damage"
+              ],
+              "index": 1,
+              "levels": {
+                "1": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 1,
+                  "values": [
+                    20,
+                    20,
+                    15,
+                    10000
+                  ]
+                },
+                "2": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 3.4519999027252,
+                  "values": [
+                    21,
+                    20,
+                    15,
+                    10000
+                  ]
+                },
+                "3": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 6.7670001983643,
+                  "values": [
+                    21,
+                    20,
+                    16,
+                    10000
+                  ]
+                },
+                "4": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 10.307999610901,
+                  "values": [
+                    21,
+                    21,
+                    16,
+                    10000
+                  ]
+                },
+                "5": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 14.074999809265,
+                  "values": [
+                    21,
+                    21,
+                    16,
+                    10000
+                  ]
+                },
+                "6": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 18.068000793457,
+                  "values": [
+                    22,
+                    21,
+                    16,
+                    10000
+                  ]
+                },
+                "7": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 22.287000656128,
+                  "values": [
+                    22,
+                    22,
+                    17,
+                    10000
+                  ]
+                },
+                "8": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 26.732000350952,
+                  "values": [
+                    22,
+                    22,
+                    17,
+                    10000
+                  ]
+                },
+                "9": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 31.40299987793,
+                  "values": [
+                    22,
+                    22,
+                    17,
+                    10000
+                  ]
+                },
+                "10": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 36.299999237061,
+                  "values": [
+                    23,
+                    23,
+                    17,
+                    10000
+                  ]
+                },
+                "11": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 41.423000335693,
+                  "values": [
+                    23,
+                    23,
+                    18,
+                    10000
+                  ]
+                },
+                "12": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 46.771999359131,
+                  "values": [
+                    23,
+                    23,
+                    18,
+                    10000
+                  ]
+                },
+                "13": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 52.34700012207,
+                  "values": [
+                    23,
+                    24,
+                    18,
+                    10000
+                  ]
+                },
+                "14": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 58.147998809814,
+                  "values": [
+                    24,
+                    24,
+                    18,
+                    10000
+                  ]
+                },
+                "15": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 64.175003051758,
+                  "values": [
+                    24,
+                    24,
+                    19,
+                    10000
+                  ]
+                },
+                "16": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 70.428001403809,
+                  "values": [
+                    24,
+                    25,
+                    19,
+                    10000
+                  ]
+                },
+                "17": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 76.906997680664,
+                  "values": [
+                    24,
+                    25,
+                    19,
+                    10000
+                  ]
+                },
+                "18": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 83.611999511719,
+                  "values": [
+                    25,
+                    25,
+                    19,
+                    10000
+                  ]
+                },
+                "19": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 90.542999267578,
+                  "values": [
+                    25,
+                    26,
+                    20,
+                    10000
+                  ]
+                },
+                "20": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 97.699996948242,
+                  "values": [
+                    25,
+                    26,
+                    20,
+                    10000
+                  ]
+                },
+                "21": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 105.08300018311,
+                  "values": [
+                    25,
+                    26,
+                    20,
+                    10000
+                  ]
+                },
+                "22": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 112.69200134277,
+                  "values": [
+                    26,
+                    27,
+                    20,
+                    10000
+                  ]
+                },
+                "23": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 120.52700042725,
+                  "values": [
+                    26,
+                    27,
+                    21,
+                    10000
+                  ]
+                },
+                "24": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 128.58799743652,
+                  "values": [
+                    26,
+                    27,
+                    21,
+                    10000
+                  ]
+                },
+                "25": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 136.875,
+                  "values": [
+                    26,
+                    28,
+                    21,
+                    10000
+                  ]
+                },
+                "26": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 145.38800048828,
+                  "values": [
+                    27,
+                    28,
+                    21,
+                    10000
+                  ]
+                },
+                "27": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 154.12699890137,
+                  "values": [
+                    27,
+                    28,
+                    22,
+                    10000
+                  ]
+                },
+                "28": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 163.09199523926,
+                  "values": [
+                    27,
+                    29,
+                    22,
+                    10000
+                  ]
+                },
+                "29": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 172.28300476074,
+                  "values": [
+                    27,
+                    29,
+                    22,
+                    10000
+                  ]
+                },
+                "30": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 181.69999694824,
+                  "values": [
+                    28,
+                    29,
+                    22,
+                    10000
+                  ]
+                },
+                "31": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 191.34300231934,
+                  "values": [
+                    28,
+                    30,
+                    23,
+                    10000
+                  ]
+                },
+                "32": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 201.21200561523,
+                  "values": [
+                    28,
+                    30,
+                    23,
+                    10000
+                  ]
+                },
+                "33": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 211.30700683594,
+                  "values": [
+                    28,
+                    30,
+                    23,
+                    10000
+                  ]
+                },
+                "34": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 221.62800598145,
+                  "values": [
+                    29,
+                    31,
+                    23,
+                    10000
+                  ]
+                },
+                "35": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 232.17500305176,
+                  "values": [
+                    29,
+                    31,
+                    24,
+                    10000
+                  ]
+                },
+                "36": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 242.94799804688,
+                  "values": [
+                    29,
+                    31,
+                    24,
+                    10000
+                  ]
+                },
+                "37": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 253.94700622559,
+                  "values": [
+                    29,
+                    32,
+                    24,
+                    10000
+                  ]
+                },
+                "38": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 265.17199707031,
+                  "values": [
+                    30,
+                    32,
+                    24,
+                    10000
+                  ]
+                },
+                "39": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 276.62298583984,
+                  "values": [
+                    30,
+                    32,
+                    25,
+                    10000
+                  ]
+                },
+                "40": {
+                  "statInterpolation": [
+                    1,
+                    1,
+                    1,
+                    1
+                  ],
+                  "actorLevel": 288.29998779297,
+                  "values": [
+                    30,
+                    33,
+                    25,
+                    10000
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "references": [],
+      "missingInSource": [],
+      "contentId": "gem.ChargeRegulation",
+      "nameKo": "충전 제어",
+      "displayGrade": null,
+      "shape": "S8",
+      "defaultInput": "none",
+      "ready": true,
+      "helpKo": "켜 두면 {consume_frenzy_power_and_endurance_charge_every_x_ms/1000}초마다 충전을 종류별로 하나씩 소모합니다. 격분 충전이 있으면 스킬 속도가 {charge_mastery_skill_speed_+%_with_frenzy_charges}% 빨라지고, 권능 충전이 있으면 치명타 확률이 {charge_mastery_crit_chance_+%_final_with_power_charges}%, 인내 충전이 있으면 방어도·회피·에너지 실드가 {charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges}% 증폭됩니다."
     }
   }
 }

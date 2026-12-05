@@ -839,14 +839,15 @@ namespace SkyrimPoE::Core::SaveRecord
     }
 
     PlayerRateReconciliation ReconcilePlayerRates(double speedMult, double magickaRateMult,
-        PlayerRateDeltas applied, double speedFactor, double magickaRateFactor) noexcept
+        PlayerRateDeltas applied, double speedFactor, double magickaRateFactor, double speedOffset) noexcept
     {
         constexpr double tolerance = 0.0001;
         const auto change = [](double observed, double previous, double factor) {
             const float next = ComputePlayerRateDelta(observed, previous, factor);
             return std::abs(next) > tolerance ? next : 0.0f;
         };
-        const float speed = change(speedMult, applied.speedMult, speedFactor);
+        const double correction = ComputePlayerRateDelta(speedMult + speedOffset, applied.speedMult, speedFactor) + speedOffset;
+        const float speed = std::abs(correction) > tolerance ? static_cast<float>(correction) : 0.0f;
         const float magicka = change(magickaRateMult, applied.magickaRateMult, magickaRateFactor);
         return { speed, magicka, { applied.speedMult + speed, applied.magickaRateMult + magicka } };
     }

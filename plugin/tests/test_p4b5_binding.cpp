@@ -247,7 +247,7 @@ POE_TEST("P4b5 linked bow critical uses the attack snapshot with and without Pin
     auto& slot = input.slots[0];
     slot = { .occupied = true, .gem = Gem("gem.IceShot", 1, 1) };
     Layer2Input combat;
-    combat.powerCharges = 1;
+    combat.charges = { 3, 3, 3 };  // PoE2 충전은 들고만 있으면 효과가 없다
     combat.fullLife = true;
     Config config;
     config.enforceGemRequirements = false;
@@ -263,7 +263,7 @@ POE_TEST("P4b5 linked bow critical uses the attack snapshot with and without Pin
     const auto& skill = shot.stats->slotStats[0];
     const double chance = skill.EffectiveCritChancePct();
     const double bonus = skill.EffectiveCritDamageBonusPct();
-    POE_CHECK_NEAR(chance, 20.0, 1e-6);
+    POE_CHECK_NEAR(chance, 15.0, 1e-6);
     POE_CHECK_NEAR(shot.stats->bowBaseCritChancePct, chance, 1e-6);
     POE_CHECK_NEAR(shot.stats->bowCritBonusPct, bonus, 1e-6);
     const auto normalCrit = ResolveBowCriticalHit(shot, chance - 0.01);

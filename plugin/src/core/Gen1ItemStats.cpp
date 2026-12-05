@@ -126,33 +126,41 @@ namespace SkyrimPoE::Core
             double lightningMax = 0;
             double incAttackSpeed = 0;
             double critChance = 0;
-            double critDamage = 0;
+            WeaponLocalStats weapon;
             double reducedRequirements = 0;
         };
 
-        using LocalField = double LocalModifiers::*;
+        using LocalField = double& (*)(LocalModifiers&);
         using NamedLocalField = std::pair<std::string_view, LocalField>;
+        template <auto Field>
+        double& Local(LocalModifiers& modifiers) { return modifiers.*Field; }
+        template <auto Field>
+        double& WeaponLocal(LocalModifiers& modifiers) { return modifiers.weapon.*Field; }
         constexpr NamedLocalField kLocalFields[]{
-            { "local.flatArmour", &LocalModifiers::flatArmour },
-            { "local.flatEvasion", &LocalModifiers::flatEvasion },
-            { "local.flatEnergyShield", &LocalModifiers::flatEs },
-            { "local.incArmourPct", &LocalModifiers::incArmour },
-            { "local.incEvasionPct", &LocalModifiers::incEvasion },
-            { "local.incEnergyShieldPct", &LocalModifiers::incEs },
-            { "local.incBlockChancePct", &LocalModifiers::incBlock },
-            { "local.addedPhysicalMin", &LocalModifiers::addedPhysicalMin },
-            { "local.addedPhysicalMax", &LocalModifiers::addedPhysicalMax },
-            { "local.incPhysicalDamagePct", &LocalModifiers::incPhysical },
-            { "local.addedFireMin", &LocalModifiers::fireMin },
-            { "local.addedFireMax", &LocalModifiers::fireMax },
-            { "local.addedColdMin", &LocalModifiers::coldMin },
-            { "local.addedColdMax", &LocalModifiers::coldMax },
-            { "local.addedLightningMin", &LocalModifiers::lightningMin },
-            { "local.addedLightningMax", &LocalModifiers::lightningMax },
-            { "local.incAttackSpeedPct", &LocalModifiers::incAttackSpeed },
-            { "local.baseCritChancePct", &LocalModifiers::critChance },
-            { "local.critDamageBonusPct", &LocalModifiers::critDamage },
-            { "local.reducedAttributeRequirementsPct", &LocalModifiers::reducedRequirements }
+            { "local.flatArmour", Local<&LocalModifiers::flatArmour> },
+            { "local.flatEvasion", Local<&LocalModifiers::flatEvasion> },
+            { "local.flatEnergyShield", Local<&LocalModifiers::flatEs> },
+            { "local.incArmourPct", Local<&LocalModifiers::incArmour> },
+            { "local.incEvasionPct", Local<&LocalModifiers::incEvasion> },
+            { "local.incEnergyShieldPct", Local<&LocalModifiers::incEs> },
+            { "local.incBlockChancePct", Local<&LocalModifiers::incBlock> },
+            { "local.addedPhysicalMin", Local<&LocalModifiers::addedPhysicalMin> },
+            { "local.addedPhysicalMax", Local<&LocalModifiers::addedPhysicalMax> },
+            { "local.incPhysicalDamagePct", Local<&LocalModifiers::incPhysical> },
+            { "local.addedFireMin", Local<&LocalModifiers::fireMin> },
+            { "local.addedFireMax", Local<&LocalModifiers::fireMax> },
+            { "local.addedColdMin", Local<&LocalModifiers::coldMin> },
+            { "local.addedColdMax", Local<&LocalModifiers::coldMax> },
+            { "local.addedLightningMin", Local<&LocalModifiers::lightningMin> },
+            { "local.addedLightningMax", Local<&LocalModifiers::lightningMax> },
+            { "local.incAttackSpeedPct", Local<&LocalModifiers::incAttackSpeed> },
+            { "local.baseCritChancePct", Local<&LocalModifiers::critChance> },
+            { "local.critDamageBonusPct", WeaponLocal<&WeaponLocalStats::critDamageBonusPct> },
+            { "local.lifeLeechPct", WeaponLocal<&WeaponLocalStats::lifeLeechPct> },
+            { "local.manaLeechPct", WeaponLocal<&WeaponLocalStats::manaLeechPct> },
+            { "local.lifePerHit", WeaponLocal<&WeaponLocalStats::lifePerHit> },
+            { "local.stunBuildupIncPct", WeaponLocal<&WeaponLocalStats::stunBuildupIncPct> },
+            { "local.reducedAttributeRequirementsPct", Local<&LocalModifiers::reducedRequirements> }
         };
 
         bool ApplyLocalLine(LocalModifiers& modifiers, std::string_view keys, Values values)
@@ -183,9 +191,38 @@ namespace SkyrimPoE::Core
                 return false;
             }
             for (std::size_t i = 0; i < count; ++i) {
-                modifiers.*fields[i] += values[values.size() == 1 ? 0 : i];
+                fields[i](modifiers) += values[values.size() == 1 ? 0 : i];
             }
             return true;
+        }
+
+        void AppendValue(std::string& result, double value)
+        {
+            if (value < 0 && result.ends_with('+')) {
+                result.pop_back();
+            }
+            // Shortest fixed notation keeps decimal rolls exact and avoids exponents in parser input.
+            std::array<char, 350> number;
+            const auto converted = std::to_chars(number.data(), number.data() + number.size(),
+                value == 0 ? 0.0 : value, std::chars_format::fixed);
+            result.append(number.data(), converted.ptr);
+        }
+
+        std::optional<std::string> FormatKoreanLine(std::string_view text, Values values)
+        {
+            std::string result;
+            for (auto open = text.find('{'); open != std::string_view::npos; open = text.find('{')) {
+                const auto close = text.find('}', open);
+                std::size_t index = values.size();
+                if (close != std::string_view::npos) (void)std::from_chars(text.data() + open + 1, text.data() + close, index);
+                if (index >= values.size() || !std::isfinite(values[index])) return std::nullopt;
+                result.append(text.substr(0, open));
+                AppendValue(result, values[index]);
+                text.remove_prefix(close + 1);
+            }
+            if (text.empty() && result.empty()) return std::nullopt;
+            result.append(text);
+            return result;
         }
 
         std::optional<std::string> FormatLine(std::string_view text, Values values)
@@ -198,17 +235,7 @@ namespace SkyrimPoE::Core
                 }
                 result.append(text.substr(0, placeholder));
                 text.remove_prefix(placeholder + 1);
-                if (value < 0 && result.ends_with('+')) {
-                    result.pop_back();
-                }
-                // Shortest fixed notation keeps decimal rolls exact and avoids exponents in parser input.
-                std::array<char, 350> number;
-                const auto converted = std::to_chars(number.data(), number.data() + number.size(),
-                    value == 0 ? 0.0 : value, std::chars_format::fixed);
-                if (converted.ec != std::errc{}) {
-                    return std::nullopt;
-                }
-                result.append(number.data(), converted.ptr);
+                AppendValue(result, value);
             }
             if (text.contains('#')) {
                 return std::nullopt;
@@ -259,7 +286,7 @@ namespace SkyrimPoE::Core
                 local.fire = { PobRound(mods.fireMin), PobRound(mods.fireMax) };
                 local.cold = { PobRound(mods.coldMin), PobRound(mods.coldMax) };
                 local.lightning = { PobRound(mods.lightningMin), PobRound(mods.lightningMax) };
-                local.critDamageBonusPct = mods.critDamage;
+                local.weaponLocal = mods.weapon;
             }
             return local;
         }
@@ -292,7 +319,7 @@ namespace SkyrimPoE::Core
                             // Charm capacity is stored separately by the item record.
                             supported = true;
                         } else {
-                            supported = PassiveStatParser::ParsePoe2Line(*message, result.global);
+                            supported = PassiveStatParser::ParsePoe2Effect(*message, result.global);
                         }
                     }
                 }
@@ -302,6 +329,9 @@ namespace SkyrimPoE::Core
                         { "scope", line.scope == Gen1LineScope::Local ? "local" : "global" },
                         { "rollable", supported && (!affix || affix->rollable) }
                     };
+                    if (const auto korean = values ? FormatKoreanLine(line.textTemplateKo, *values) : std::nullopt) {
+                        row["textKo"] = *korean;
+                    }
                     if (affix) {
                         row["affixId"] = affix->id;
                         row["type"] = affix->type == Gen1AffixType::Prefix ? "prefix" : "suffix";
@@ -462,7 +492,7 @@ namespace SkyrimPoE::Core
                 { "localFlatColdMax", local.cold.max },
                 { "localFlatLightningMin", local.lightning.min },
                 { "localFlatLightningMax", local.lightning.max },
-                { "critDamageBonusPct", local.critDamageBonusPct }
+                { "critDamageBonusPct", local.weaponLocal.critDamageBonusPct }
             };
             return payload;
         }

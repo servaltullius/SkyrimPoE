@@ -151,8 +151,8 @@ namespace SkyrimPoE::Core
         std::array<DamageRange, static_cast<std::size_t>(DamageType::Count)> byType{};
         // Damage added if Fire, Cold or Lightning is chosen for this hit.
         std::array<DamageRange, 3> randomElementExtra{};
-        // Fire against Frozen, Cold against Shocked, Lightning against Chilled.
-        std::array<DamageRange, 3> targetAilmentExtra{};
+        // Fire/Cold/Lightning from Freeze/Shock/Chill, then from Heavy Stun/Daze/Daze.
+        std::array<DamageRange, 6> targetAilmentExtra{};
 
         [[nodiscard]] double TotalAverage() const noexcept
         {

@@ -37,11 +37,17 @@ namespace SkyrimPoE::Core
     struct ArmourBreakState
     {
         void ApplyFullyBroken(double nowSeconds, bool targetIsPlayer) noexcept;
+        [[nodiscard]] bool Accumulate(double nowSeconds, double armour, double amount,
+            const PassiveStatTotals& stats) noexcept;
+        [[nodiscard]] bool Active(double nowSeconds) const noexcept { return expiresAt_ > nowSeconds; }
         [[nodiscard]] bool IsFullyBroken(double nowSeconds) const noexcept;
         [[nodiscard]] double DamageTakenMultiplier(double nowSeconds, DamageType type, bool isDamageOverTime) const noexcept;
 
     private:
         double expiresAt_ = 0.0;
+        double accumulated_ = 0.0;
+        DamageTypeValues hitDamageTakenPct_{};
+        bool fullyBroken_ = false;
         bool targetIsPlayer_ = false;
     };
 
@@ -49,6 +55,12 @@ namespace SkyrimPoE::Core
     {
     public:
         void ApplyFullyBroken(std::uint32_t actorHandle, std::uint64_t generation);
+        [[nodiscard]] bool Accumulate(std::uint32_t actor, std::uint64_t generation, double armour,
+            double amount, const PassiveStatTotals& stats);
+        [[nodiscard]] bool IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const;
+        [[nodiscard]] DamageTypeValues HitDamageTakenPercent(std::uint32_t actor, std::uint64_t generation) const;
+        void Remove(std::uint32_t actor);
+        void Clear(std::uint64_t generation);
         void Advance(double elapsedSeconds, std::uint64_t generation);
         [[nodiscard]] double DamageTakenMultiplier(std::uint32_t actorHandle, std::uint64_t generation,
             DamageType type, bool isDamageOverTime) const;
@@ -64,6 +76,7 @@ namespace SkyrimPoE::Core
     };
 
     [[nodiscard]] EnemyArmourBreaks& ActiveEnemyArmourBreaks() noexcept;
+    [[nodiscard]] double EnemyArmourBreakThreshold(std::uint32_t monsterLevel) noexcept;
     [[nodiscard]] double PhysicalDamageFraction(const DamagePacket& packet) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double postDeflectionDamage, double maxHealth) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double damage, double maxHealth, const StatSnapshot& snapshot,
@@ -105,6 +118,10 @@ namespace SkyrimPoE::Core
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
         bool isAttack, TargetAilmentHitDamage* targetHit = nullptr) noexcept;
+    void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept;
+    // 결정 410: 연결한 원본 적중에 PoE 스킬과 같은 전환·추가 피해·증가를 적용하고 대상 조건을 targetHit에 남긴다.
+    void ApplyNativeHitBonuses(DamagePacket& damage, const StatSnapshot& stats, const NativeHitKind& kind, bool isFireSpell,
+        bool mace, TargetAilmentHitDamage& targetHit) noexcept;
     [[nodiscard]] bool HasRandomElementExtra(const DamagePacket& damage) noexcept;
     [[nodiscard]] DamagePacket ResolveRandomElementExtra(const DamagePacket& damage, std::size_t element) noexcept;
 

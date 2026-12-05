@@ -543,6 +543,7 @@ namespace SkyrimPoE::Runtime
             Gen1RolledHit out;
             out.hit = RollProjectileSpellHit(view, damageMult, out.targetHit);
             out.hit.poeDamage.skillAilments = source.ailments;
+            out.hit.poeDamage.skillAilments.projectile = source.isProjectile;
             out.hit.poeDamage.skillPenetrationPct = cast.gen1.penetrationPct;
             out.domType = DominantDamageTypeOf(source.hitDamage);
             out.role = source.role;
@@ -1523,6 +1524,13 @@ namespace SkyrimPoE::Runtime
                 }
                 const auto ref = hitHandle.get();
                 auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (shot.sampleBowShardDirection) {
+                    const auto* base = ref ? ref->GetBaseObject() : nullptr;
+                    SKSE::log::info("BowShard 충돌 {:08X}(기본 {:08X} 종류 {}) 거리 {:.1f} 시간 {:.3f}초 속도 {:.1f} 시작점에서 ({:.1f},{:.1f},{:.1f})",
+                        ref ? ref->GetFormID() : 0, base ? base->GetFormID() : 0, base ? static_cast<int>(base->GetFormType()) : -1,
+                        distance, age, backwardVel.Length(), location.x - shot.gen1.segmentOrigin.x,
+                        location.y - shot.gen1.segmentOrigin.y, location.z - shot.gen1.segmentOrigin.z);
+                }
                 const auto parent = BowCombatRuntime::Find(shot.bowShardShotId);
                 if (parent && parent->stats && hitActor && IsSameGen1World(shot.gen1.world) &&
                     !shot.bowShardLimits.Exceeded(distance, age) && SkillExecution::CanDamageTarget(player, hitActor, false) &&
@@ -2977,12 +2985,13 @@ namespace SkyrimPoE::Runtime
         return g_totalRelaunches.load(std::memory_order_relaxed);
     }
 
-    float ProjectileRuntime::FindRecentEngineSpellPower(const RE::SpellItem* spell, float fallback)
+    ProjectileRuntime::RecentEngineShot ProjectileRuntime::FindRecentEngineSpellShot(
+        const RE::SpellItem* spell, float fallback, float scale, float maxAgeSec)
     {
         auto* mgr = RE::Projectile::Manager::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!mgr || !player || !spell) {
-            return fallback;
+            return { fallback * scale, false };
         }
         std::unordered_set<std::uint32_t> ours;
         {
@@ -3003,6 +3012,7 @@ namespace SkyrimPoE::Runtime
         }
         float best = fallback;
         float bestAge = std::numeric_limits<float>::max();
+        RE::NiPointer<RE::Projectile> newest;
         for (const auto& h : handles) {
             if (ours.contains(h.native_handle())) {
                 continue;
@@ -3012,15 +3022,20 @@ namespace SkyrimPoE::Runtime
                 continue;
             }
             const auto& rt = proj->GetProjectileRuntimeData();
-            if (rt.spell != spell || rt.shooter.get().get() != player) {
+            // 앞선 시전에서 아직 날아가는 발은 이번 시전의 발이 아니다.
+            if (rt.spell != spell || rt.shooter.get().get() != player || !(rt.livingTime <= maxAgeSec)) {
                 continue;
             }
             if (rt.livingTime < bestAge) {
                 bestAge = rt.livingTime;
                 best = SanePower(rt.power);
+                newest = proj;
             }
         }
-        return best;
+        if (newest && scale != 1.0f) {
+            newest->GetProjectileRuntimeData().power = best * scale;
+        }
+        return { best * scale, newest != nullptr };
     }
 
     bool ProjectileRuntime::LaunchNativeSpellForTest(

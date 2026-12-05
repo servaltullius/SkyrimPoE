@@ -80,6 +80,7 @@ namespace SkyrimPoE::Runtime
             std::optional<double> physicalHitFraction = std::nullopt,
             const Core::DamagePacket* hitTypes = nullptr,
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
-            const Core::StatSnapshot* attackSnapshot = nullptr);
+            const Core::StatSnapshot* attackSnapshot = nullptr, bool sendHitReaction = true,
+            double* damageDealtBeforeDifficulty = nullptr);
     };
 }

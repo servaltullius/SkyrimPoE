@@ -61,18 +61,20 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             g_epoch.store(g_shots.Epoch());
             g_impacts.clear();
             g_volleys.clear();
+            BowGemRuntime::ResetStormcallerBolts();
         }
 
-        bool SamePlace(RE::PlayerCharacter* player, const Core::BowLaunchSource& source)
-        {
-            const auto* cell = player->GetParentCell();
-            if (!cell) return false;
-            if (cell->IsExteriorCell() && source.worldspaceId) {
-                const auto* world = cell->GetRuntimeData().worldSpace;
-                return world && world->GetFormID() == source.worldspaceId;
-            }
-            return cell->GetFormID() == source.cellId;
+    }
+
+    bool SamePlace(const RE::TESObjectREFR* ref, const Core::BowLaunchSource& source)
+    {
+        const auto* cell = ref->GetParentCell();
+        if (!cell) return false;
+        if (cell->IsExteriorCell() && source.worldspaceId) {
+            const auto* world = cell->GetRuntimeData().worldSpace;
+            return world && world->GetFormID() == source.worldspaceId;
         }
+        return cell->GetFormID() == source.cellId;
     }
 
     void Initialize(const Core::DataPack* pack, const Core::StatEngine* engine, const Core::Config* config)
@@ -97,6 +99,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
 
     std::uint64_t Epoch() noexcept { return g_epoch.load(); }
 
+    std::shared_ptr<const Core::StatSnapshot> Snapshot()
+    {
+        return g_engine ? g_engine->GetSnapshot() : nullptr;
+    }
+
     std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch)
     {
         if (!ModState::AllowsGameplay() || !g_pack || !weapon || epoch != Epoch() || !GameplayAvailable() || SaveLoad::WorldGemGeneration() != 1) return 0;
@@ -119,6 +126,16 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             shot.attackDamageMult = shot.gemStats->DamageAtEngineSpeed();
         } else if (!Core::IsNativeAttackId(slot.gem.gemId)) {
             return 0;
+        }
+        const auto& passives = stats->passiveAilments;
+        shot.supports.pierceCount = static_cast<std::uint8_t>(std::clamp(
+            shot.supports.pierceCount + passives.bowExtraPierce, 0, Core::kMaxPierceCount));
+        if (passives.bowExtraArrowChancePct > 0.0) {
+            static thread_local std::mt19937 rng{std::random_device{}()};
+            const double rolled = std::floor((passives.bowExtraArrowChancePct +
+                std::uniform_real_distribution<double>(0.0, 100.0)(rng)) / 100.0);
+            shot.supports.additionalProjectiles = static_cast<std::uint8_t>(std::min(
+                shot.supports.additionalProjectiles + rolled, static_cast<double>(Core::kMaxAdditionalProjectiles)));
         }
         if (shot.gemStats) {
             thread_local std::mt19937 rng{std::random_device{}()};
@@ -208,7 +225,10 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         const auto& source = hit->flight.source;
         const auto& d = source.direction;
         // A wall has no HitData. Use the weapon damage captured at launch and its draw exactly once.
-        const double damage = hit->flight.DrawnWeaponDamage() * Core::BowHitScale(*hit, hit->shot->criticalHit.damageMult);
+        const auto& stats = hit->shot->stats;
+        // 패시브의 피해 증가는 2차 효과의 적중에서 유형별로 붙는다.
+        const double damage = hit->flight.DrawnWeaponDamage() * Core::BowHitScale(*hit, hit->shot->criticalHit.damageMult) *
+            (stats && stats->poe2Passives ? stats->NativeAttackFactor(false) : 1.0);
         g_impacts.push_back({*hit, {}, point, {d[0], d[1], d[2]}, damage, 0});
     }
 
@@ -279,6 +299,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                 BowProjectileRuntime::LaunchVolley(volley.shot, *shot, volley.flight);
             }
         }
+        BowGemRuntime::TickStormcallerBolts(player, deltaSec, *g_pack);
         for (const auto& event : impacts) {
             if (!Find(event.hit.shotId) || !SamePlace(player, event.hit.flight.source) ||
                 (event.run && !MapDeviceRuntime::IsRunRewardable(event.run))) continue;

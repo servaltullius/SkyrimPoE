@@ -80,6 +80,11 @@ namespace SkyrimPoE::Runtime
             // "bow"(P4b-5): 세대 1 원본 활의 발사 문맥·투사체·적중 탐침.
             bool bowOnly = false;
             bool mapOnly = false;
+            bool passiveOnly = false;  // 패시브 시험은 보호 세션을 사용한다.
+            bool passive2Only = false;
+            bool passive3Only = false;
+            bool passive4Only = false;
+            bool gems2Only = false;
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
@@ -87,7 +92,7 @@ namespace SkyrimPoE::Runtime
                 if (!outSave.empty()) {
                     return outSave;
                 }
-                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly) {
+                if (cleanupOnly || gemsOnly || firstInstall || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly || passiveOnly) {
                     return tempSave + kCleanupFinalSuffix;
                 }
                 return tempSave;
@@ -96,7 +101,7 @@ namespace SkyrimPoE::Runtime
             [[nodiscard]] bool UsesTestSession() const noexcept
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
-                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly;
+                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly || passiveOnly;
             }
         };
 
@@ -362,7 +367,8 @@ namespace SkyrimPoE::Runtime
                     }
                     if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
-                        mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map") {
+                        mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
+                        mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" && mode != "gems2") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -380,7 +386,9 @@ namespace SkyrimPoE::Runtime
                         (out.itemsOnly && mode != "items") ||
                         (out.meleeOnly && mode != "melee") ||
                         (out.bowOnly && mode != "bow") ||
-                        (out.mapOnly && mode != "map");
+                        (out.mapOnly && mode != "map") ||
+                        (out.passiveOnly && mode != (out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
+                            out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
                     if (anyOther) {
                         return std::nullopt;
                     }
@@ -399,6 +407,11 @@ namespace SkyrimPoE::Runtime
                     out.meleeOnly = mode == "melee";
                     out.bowOnly = mode == "bow";
                     out.mapOnly = mode == "map";
+                    out.passive2Only = mode == "passive2";
+                    out.passive3Only = mode == "passive3";
+                    out.passive4Only = mode == "passive4";
+                    out.gems2Only = mode == "gems2";
+                    out.passiveOnly = out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
                         const double sec = std::stod(val);
@@ -413,7 +426,8 @@ namespace SkyrimPoE::Runtime
             if (out.UsesTestSession() && !out.quitWhenDone) {
                 return std::nullopt;
             }
-            // A4: 입력 없음 허용은 newgame에서만. preserve는 preserve_saves, 그 외 시험 세션 모드는 save= 필수.
+            const bool needsP4bSave = out.passive3Only || out.passive4Only || out.gems2Only;
+            if (needsP4bSave && out.baselineSave.empty()) out.baselineSave = "p4b_save";
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {
                 return std::nullopt;
             }
@@ -430,6 +444,7 @@ namespace SkyrimPoE::Runtime
                 return std::nullopt;
             }
             try {
+                if (needsP4bSave && !SameSaveStem(out.baselineSave, "p4b_save")) return std::nullopt;
                 if (!out.baselineSave.empty()) {
                     (void)SameSaveStem(out.baselineSave, out.baselineSave);
                 }
@@ -463,7 +478,7 @@ namespace SkyrimPoE::Runtime
                     if (!out.outSave.empty() && SameSaveStem(out.baselineSave, out.outSave)) {
                         return std::nullopt;
                     }
-                    if ((out.cleanupOnly || out.gemsOnly || out.firstInstall || out.spellsOnly || out.itemsOnly || out.bowOnly || out.mapOnly) &&
+                    if ((out.cleanupOnly || out.gemsOnly || out.firstInstall || out.spellsOnly || out.itemsOnly || out.bowOnly || out.mapOnly || out.passiveOnly) &&
                         SameSaveStem(out.baselineSave, out.EffectiveOutSave())) {
                         return std::nullopt;
                     }
@@ -498,6 +513,7 @@ namespace SkyrimPoE::Runtime
             Core::CharmSystem* charmSystem = nullptr);
 
         [[nodiscard]] static bool IsEnabled() noexcept;
+        [[nodiscard]] static bool IsPassiveProbeActive() noexcept;
         [[nodiscard]] static bool UsesTestSession() noexcept;
 
         // 주 갱신 스레드 프레임 콜백에서 호출(비활성 시 즉시 반환)

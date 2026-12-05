@@ -1,8 +1,10 @@
 #include "PCH.h"
 #include "runtime/AutoTest.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/BowShotRuntime.h"
+#include "runtime/BowCombatRuntime.h"
 #include "runtime/BowGemRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "core/HeraldCore.h"
@@ -38,6 +40,7 @@
 #include "core/AilmentSystem.h"
 #include "core/CleanupVerification.h"
 #include "core/DamageConversion.h"
+#include "core/Impale.h"
 #include "core/ContentCheck.h"
 #include "core/GemTransaction.h"
 #include "core/Gen1DropForms.h"
@@ -263,6 +266,7 @@ namespace SkyrimPoE::Runtime
             MeleeOnly,
             BowOnly,
             MapOnly,
+            PassiveOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -399,6 +403,7 @@ namespace SkyrimPoE::Runtime
             case Phase::ItemsOnly: return "ItemsOnly";
             case Phase::MeleeOnly: return "MeleeOnly";
             case Phase::BowOnly: return "BowOnly";
+            case Phase::PassiveOnly: return "PassiveOnly";
             case Phase::MapOnly: return "MapOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
@@ -1090,7 +1095,7 @@ namespace SkyrimPoE::Runtime
             std::map<RE::FormID, std::int32_t> dropFormsBeforeSave;
             std::vector<std::string> gearPanelCardsBeforeSave;
             std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> gearBeforeSave{};
-            std::array<double, Core::kEquipSlotCount> critBonusBeforeSave{};
+            std::array<Core::WeaponLocalStats, Core::kEquipSlotCount> weaponLocalBeforeSave{};
             std::string mainWeaponTagBeforeSave;
             std::string engineSummaryBeforeSave;
             std::string weaponProbeBeforeSave;
@@ -2574,6 +2579,16 @@ namespace SkyrimPoE::Runtime
         void TickItemsOnly();
         void TickWeaponProbe();
         void ReleaseMeleeState();
+        int Passive2ExpectedChecks();
+        void FinishPassive2Scenes(const std::string& reason);
+        int Passive4ExpectedChecks();
+        void FinishPassive4Scenes(const std::string& reason);
+        int Passive3ExpectedChecks();
+        void FinishPassive3Scenes(const std::string& reason);
+        int Gems2ExpectedChecks();
+        void FinishGems2Scenes(const std::string& reason);
+        int PassiveExpectedChecks();
+        void FinishPassiveScenes(const std::string& reason);
         int MapExpectedChecks();
         void FinishMapScenes(const std::string& reason);
         bool BeginMapScenes(RE::PlayerCharacter* player);
@@ -2604,6 +2619,10 @@ namespace SkyrimPoE::Runtime
             const int expectedChecks = g_cfg.gen1GateOnly
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
+                g_cfg.gems2Only ? Gems2ExpectedChecks() :
+                g_cfg.passive4Only ? Passive4ExpectedChecks() :
+                g_cfg.passive3Only ? Passive3ExpectedChecks() :
+                g_cfg.passiveOnly ? Passive2ExpectedChecks() + (g_cfg.passive2Only ? 0 : PassiveExpectedChecks()) :
                 g_cfg.mapOnly ? MapExpectedChecks() :
                 g_cfg.bowOnly ? static_cast<int>(kBowChecks.size()) :
                 g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
@@ -2619,6 +2638,8 @@ namespace SkyrimPoE::Runtime
             const char* modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
+                g_cfg.gems2Only ? " (세대 1 새 젬)" :
+                g_cfg.passiveOnly ? " (세대 1 패시브)" :
                 g_cfg.mapOnly ? " (세대 1 지도)" :
                 g_cfg.bowOnly ? " (활 발사 탐침)" :
                 g_cfg.meleeOnly ? " (melee probe run)" :
@@ -2707,6 +2728,15 @@ namespace SkyrimPoE::Runtime
                 for (std::size_t i = 0; i < count; ++i) {
                     CheckGen1Gate(i, false, std::format("건너뜀. {}", reason));
                 }
+            } else if (g_cfg.gems2Only) {
+                FinishGems2Scenes(reason);
+            } else if (g_cfg.passive4Only) {
+                FinishPassive4Scenes(reason);
+            } else if (g_cfg.passive3Only) {
+                FinishPassive3Scenes(reason);
+            } else if (g_cfg.passiveOnly) {
+                FinishPassive2Scenes(reason);
+                if (!g_cfg.passive2Only) FinishPassiveScenes(reason);
             } else if (g_cfg.mapOnly) {
                 FinishMapScenes(reason);
             } else if (g_cfg.bowOnly) {
@@ -7963,6 +7993,15 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
+        // 결정 410: 시험 캐릭터의 패시브·장비가 연결한 원본 주문에 더하는 배율(두 시험 모두 화염 투사체).
+        double ConnectedFireSpellPassiveMult()
+        {
+            const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            Core::DamagePacket base;
+            base.byType[static_cast<std::size_t>(Core::DamageType::Fire)] = { 1.0, 1.0 };
+            return Core::NativeIncreaseMult(base, snapshot.get(), { .projectile = true });
+        }
+
         double ExpectedNativeProbeEnergy(RE::PlayerCharacter* player, RE::Actor* target, const NativeProbeCase& c,
             Core::MetaEnergyTrigger trigger, double vanillaRaw)
         {
@@ -8031,8 +8070,10 @@ namespace SkyrimPoE::Runtime
                 const auto* spell = np.metaChildren.front();
                 const auto [boundHits, boundDamage, boundCrit] = damageFrom(spell, Source::kOther);
                 const auto [metaHits, metaDamage, metaCrit] = damageFrom(spell, Source::kInstant);
-                const double wantBound = base * SpellsSupportExpect::kControlledDestructionMult;
-                const double wantMeta = base * kCritMetaDamageScale;
+                // 기본 직격은 연결하지 않은 시전이라 노드·장비 배율이 없다.
+                const double passiveMult = ConnectedFireSpellPassiveMult();
+                const double wantBound = base * SpellsSupportExpect::kControlledDestructionMult * passiveMult;
+                const double wantMeta = base * kCritMetaDamageScale * passiveMult;
                 CheckSpells(check, baseHits.size() == 1 && boundHits == 1 && metaHits == 1 && !boundCrit && !metaCrit &&
                         view.triggers == 1 && std::abs(boundDamage - wantBound) <= wantBound * kMetaHitRelativeTolerance &&
                         std::abs(metaDamage - wantMeta) <= wantMeta * kMetaHitRelativeTolerance,
@@ -8094,7 +8135,8 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 const auto target = np.targets.front().get();
-                const double raw = engineRaw * np.boundCritDamageMult;
+                const double passiveMult = ConnectedFireSpellPassiveMult();
+                const double raw = engineRaw * np.boundCritDamageMult * passiveMult;
                 const double want = ExpectedNativeProbeEnergy(player, target.get(), c, Core::MetaEnergyTrigger::CriticalHit, raw);
                 const bool fires = view.maxEnergy > 0.0 && want >= view.maxEnergy;
                 Core::MetaEnergyState expected;
@@ -8103,9 +8145,9 @@ namespace SkyrimPoE::Runtime
                 const bool ok = boundHits == 1 && want > 0.0 && view.maxEnergy > 0.0 && view.triggers == (fires ? 1u : 0u) &&
                     (fires ? view.energy == 0.0 : view.energy > 0.0 && std::abs(view.energy - expectedEnergy) <= want * 0.03);
                 CheckSpells(check, ok,
-                    std::format("연결 직격 {}회(기대 1), 전체 직격 {}회, 엔진 피해 {:.3f} × {:.3f} = 완화 전 피해 {:.3f}, "
+                    std::format("연결 직격 {}회(기대 1), 전체 직격 {}회, 엔진 피해 {:.3f} × 치명타 {:.3f} × 노드·장비 {:.3f} = 완화 전 피해 {:.3f}, "
                                 "발동 {}회(기대 {}), 표시 에너지 {:.3f}(기대 {:.3f}, 허용 오차 {:.3f}, 증가 기대 {:.3f}, 최대 {:.3f}). {}",
-                        boundHits, hits.size(), engineRaw, np.boundCritDamageMult, raw, view.triggers, fires ? 1 : 0,
+                        boundHits, hits.size(), engineRaw, np.boundCritDamageMult, passiveMult, raw, view.triggers, fires ? 1 : 0,
                         view.energy, expectedEnergy, fires ? 0.0 : want * 0.03, want, view.maxEnergy, DescribeNativeProbeCase(np.index)));
                 break;
             }
@@ -9153,7 +9195,7 @@ namespace SkyrimPoE::Runtime
                     probe.recoveriesBefore = view.recoveries;
                     const auto ignite = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Ignite, 30.0);
                     const auto bleed = AilmentRuntime::TryApplyEnemyAilmentToPlayer(Core::AilmentKind::Bleed, 30.0);
-                    probe.ailmentsBefore = AilmentRuntime::GetPlayerAilmentTimersForTest();
+                    probe.ailmentsBefore = AilmentRuntime::GetPlayerAilmentTimers();
                     if (!ignite.ailmentApplied || !bleed.ailmentApplied || probe.ailmentsBefore.ignite <= probe.recoveryDueSec ||
                         probe.ailmentsBefore.bleed <= probe.recoveryDueSec) {
                         return finish(false, std::format("부여 점화 {}·출혈 {}(기대 각각 1), 남은 시간 {:.2f}초·{:.2f}초(기대 각각 다음 회복 {:.2f}초 초과).",
@@ -9166,7 +9208,7 @@ namespace SkyrimPoE::Runtime
                 if (!recovered && waited < probe.recoveryDueSec + 2.0) {
                     return false;
                 }
-                const auto timers = AilmentRuntime::GetPlayerAilmentTimersForTest();
+                const auto timers = AilmentRuntime::GetPlayerAilmentTimers();
                 return finish(recovered && timers.ignite == 0.0 && timers.bleed > 0.0,
                     std::format("회복 {} → {}회(기대 +1 이상), 점화 {:.2f} → {:.2f}초(기대 0), 출혈 {:.2f} → {:.2f}초(기대 >0), "
                         "대기 {:.2f}초(다음 회복 {:.2f}초, 여유 2초).", probe.recoveriesBefore, view.recoveries,
@@ -12835,6 +12877,11 @@ namespace SkyrimPoE::Runtime
         }
 
 #include "AutoTestBow.inl"
+#include "AutoTestPassive.inl"
+#include "AutoTestPassive2.inl"
+#include "AutoTestPassive3.inl"
+#include "AutoTestPassive4.inl"
+#include "AutoTestGems2.inl"
 
         void TickWeaponProbe()
         {
@@ -12857,13 +12904,21 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.mapOnly ? "map" : g_cfg.bowOnly ? "bow" : "melee";
+            const auto* mode = g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
+                g_cfg.passive3Only ? "passive3" : g_cfg.passive2Only ? "passive2" :
+                g_cfg.passiveOnly ? "passive" : g_cfg.mapOnly ? "map" : g_cfg.bowOnly ? "bow" : "melee";
             const auto stepName = kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)];
             const auto fail = [&](std::string_view detail) {
                 FinishAndScheduleQuit(std::format("[{}:{}] {}", mode, stepName, detail));
             };
             constexpr double kMapBudgetSec = 25.0 * 60.0;
-            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.mapOnly ? kMapBudgetSec : g_cfg.bowOnly ? 600.0 : 240.0) : 90.0;
+            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.mapOnly ? kMapBudgetSec : g_cfg.bowOnly ? 600.0 : g_cfg.passiveOnly ? 570.0 : 240.0) : 90.0;
+            const double passiveBudget = g_cfg.gems2Only ? kGems2BudgetSeconds : g_cfg.passive4Only ? kPassive4BudgetSeconds :
+                g_cfg.passive3Only ? kPassive3BudgetSeconds : 570.0;
+            if (g_cfg.passiveOnly && std::chrono::duration<double>(now - g_startedAt).count() >= passiveBudget) {
+                fail("시험 전체 시간 초과. 로드 및 마지막 장면의 로그를 확인하세요.");
+                return;
+            }
             if (g_cfg.mapOnly && std::chrono::duration<double>(now - g_startedAt).count() >= kMapBudgetSec) {
                 fail("지도 시험 25분 경과. 마지막 지도 단계와 이동 로그를 확인하세요.");
                 return;
@@ -12914,7 +12969,7 @@ namespace SkyrimPoE::Runtime
                 if (!sessionOk) {
                     const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
                         pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
-                    if (g_cfg.mapOnly) {
+                    if (g_cfg.mapOnly || g_cfg.passiveOnly) {
                         fail(detail);
                         break;
                     }
@@ -12944,6 +12999,12 @@ namespace SkyrimPoE::Runtime
             }
             case Step::Scene: {
                 if (!ready || elapsed < 2.0) {
+                    break;
+                }
+                if (g_cfg.passiveOnly) {
+                    const bool started = g_cfg.gems2Only ? BeginGems2Scenes() : g_cfg.passive4Only ? BeginPassive4Scenes(player) :
+                        g_cfg.passive3Only ? BeginPassive3Scenes() : BeginPassive2Scenes(player);
+                    if (started) NextWeaponProbe(Step::Probe);
                     break;
                 }
                 if (g_cfg.mapOnly) {
@@ -12985,6 +13046,14 @@ namespace SkyrimPoE::Runtime
             }
             case Step::Probe: {
                 if (!ready) {
+                    break;
+                }
+                if (g_cfg.passiveOnly) {
+                    if (g_cfg.gems2Only) TickGems2Scenes(player);
+                    else if (g_cfg.passive4Only) TickPassive4Scenes(player);
+                    else if (g_cfg.passive3Only) TickPassive3Scenes(player);
+                    else if (g_passive2.done) TickPassiveScenes(player);
+                    else TickPassive2Scenes(player);
                     break;
                 }
                 if (g_cfg.mapOnly) {
@@ -14875,7 +14944,7 @@ namespace SkyrimPoE::Runtime
                     const auto& slotAfter = eval->equipment.slots[i];
                     const bool same = SameItemsSlotValues(slotAfter, slotBefore) &&
                         SameItemStatTotals(slotAfter.stats, slotBefore.stats) &&
-                        std::abs(eval->equipment.gen1WeaponCritDamageBonusPct[i] - g_items.critBonusBeforeSave[i]) < 1e-6;
+                        std::abs(eval->equipment.gen1WeaponLocal[i].critDamageBonusPct - g_items.weaponLocalBeforeSave[i].critDamageBonusPct) < 1e-6;
                     if (!same) {
                         slotDiffs.push_back(std::format("칸 {} [{}] → [{}]", i, DescribeItemsSlot(slotBefore),
                             DescribeItemsSlot(slotAfter)));
@@ -15534,7 +15603,7 @@ namespace SkyrimPoE::Runtime
                 g_items.savedSlots[s] = { m.occupied, m.baseFormId, m.key, m.gen1Record, eval->gear[i] };
             }
             g_items.gearBeforeSave = eval->equipment.slots;
-            g_items.critBonusBeforeSave = eval->equipment.gen1WeaponCritDamageBonusPct;
+            g_items.weaponLocalBeforeSave = eval->equipment.gen1WeaponLocal;
             g_items.mainWeaponTagBeforeSave = eval->equipment.mainWeaponTag;
             g_items.engineSummaryBeforeSave = DescribeItemsEngineSummary(eval->snap.get());
             g_items.weaponProbeBeforeSave = RunItemsWeaponProbe(&eval->gear[static_cast<std::size_t>(Core::EquipSlot::MainHand)],
@@ -18539,7 +18608,7 @@ namespace SkyrimPoE::Runtime
         // 스타터 젬(Cyclone Lv28 등) 통합 시험이 가능하도록 전체/단축 조사 실행 중에만 임시 false 적용(종료 시 원복).
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
-            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly && !g_cfg.mapOnly) {
+            !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly && !g_cfg.mapOnly && !g_cfg.passiveOnly) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -18565,10 +18634,10 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
             g_weaponProbeLoad = {};
             g_weaponProbeLoad.since = Clock::now();
-            EnterPhase(g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
+            EnterPhase(g_cfg.passiveOnly ? Phase::PassiveOnly : g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -18615,6 +18684,11 @@ namespace SkyrimPoE::Runtime
         }
 
         EnterPhase(Phase::AwaitMainMenu);
+    }
+
+    bool AutoTest::IsPassiveProbeActive() noexcept
+    {
+        return g_phase == Phase::PassiveOnly && g_cfg.passiveOnly;
     }
 
     bool AutoTest::IsEnabled() noexcept
@@ -18681,7 +18755,7 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
-            } else if (g_cfg.bowOnly || g_cfg.mapOnly) {
+            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
                 g_sessionUnexpectedLoad = true;
                 inputWorldChanged = true;
             }
@@ -18808,7 +18882,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
             try {
                 TickWeaponProbe();
             } catch (const std::exception& e) {

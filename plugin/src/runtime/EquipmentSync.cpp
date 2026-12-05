@@ -2,6 +2,7 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/FormIds.h"
+#include "runtime/Gen1CharmRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
@@ -302,6 +303,7 @@ namespace SkyrimPoE::Runtime
         EquippedStatsSnapshot nextEquipment;
         if (gen1) {
             nextEquipment.mainHand = ClassifyHeldWeapon(player, false);
+            nextEquipment.offHandAxe = ClassifyHeldWeapon(player, true).IsAxe();
         }
         auto& nextGear = nextEquipment.slots;
         std::array<EquippedSlotMeta, Core::kEquipSlotCount> nextMeta{};
@@ -311,7 +313,7 @@ namespace SkyrimPoE::Runtime
         const auto* rightObject = gen1 ? player->GetEquippedObject(false) : nullptr;
         const RE::ExtraDataList* rightExtra = nullptr;
         // 결정 384: 세대 1 주무기의 패시브 무기 종류는 PoE 베이스(추적 장비는 감정한 베이스, 아니면 레벨 곡선 베이스)를 따른다.
-        std::optional<std::string> gen1MainWeaponTag;
+        std::optional<std::string> gen1MainWeaponTag, gen1OffWeaponTag;
 
         auto fillSlot = [&](Core::EquipSlot slot, RE::TESBoundObject* obj, RE::ExtraDataList* extra, bool isWeapon) {
             const auto idx = static_cast<std::size_t>(slot);
@@ -378,9 +380,11 @@ namespace SkyrimPoE::Runtime
                     if (const auto stats = Core::ComputeGen1ItemStats(*g_gen1Items, *m.gen1Category, exileLevel, record)) {
                         Core::ApplyGen1EquipmentValues(input, *stats, record);
                         nextEquipment.gen1Passives[idx] = stats->global;
-                        nextEquipment.gen1WeaponCritDamageBonusPct[idx] = stats->local.critDamageBonusPct;
+                        nextEquipment.gen1WeaponLocal[idx] = stats->local.weaponLocal;
                         if (isWeapon && slot == Core::EquipSlot::MainHand) {
                             gen1MainWeaponTag = Core::Gen1MeleeWeaponTag(*g_gen1Items, stats->baseId);
+                        } else if (isWeapon && slot == Core::EquipSlot::OffHand) {
+                            gen1OffWeaponTag = Core::Gen1MeleeWeaponTag(*g_gen1Items, stats->baseId);
                         }
                     }
                 }
@@ -473,7 +477,7 @@ namespace SkyrimPoE::Runtime
             nextGear[offIdx] = Core::EquippedSlotInput{};
             nextMeta[offIdx] = EquippedSlotMeta{};
             nextEquipment.gen1Passives[offIdx] = {};
-            nextEquipment.gen1WeaponCritDamageBonusPct[offIdx] = 0;
+            nextEquipment.gen1WeaponLocal[offIdx] = {};
         }
 
         // 5단계(결정 162): 가상 반지2(Ring2) — 플레이어 가방에 존재하고 Ring1과 동일 개체가 아닐 때만 귀속
@@ -592,6 +596,8 @@ namespace SkyrimPoE::Runtime
         // 칸 메타의 태그(스카이림 폼 종류)는 세대 0 제작 UI가 그대로 쓰므로 두고, 스탯 엔진에 넘기는 주무기 태그만 바꾼다.
         nextEquipment.mainWeaponTag = gen1MainWeaponTag ? *gen1MainWeaponTag
                                                         : nextMeta[static_cast<std::size_t>(Core::EquipSlot::MainHand)].weaponTag;
+        nextEquipment.offWeaponTag = gen1OffWeaponTag ? *gen1OffWeaponTag
+                                                      : nextMeta[static_cast<std::size_t>(Core::EquipSlot::OffHand)].weaponTag;
         {
             std::scoped_lock lock(g_gearMutex);
             g_equipment = std::move(nextEquipment);
@@ -604,8 +610,9 @@ namespace SkyrimPoE::Runtime
             // 보존 모드(플레이 불가)에서는 호신부 칸을 건드리지 않는다(가방 반환은 인벤토리를 바꿈).
             if (gen1 && ModState::AllowsGameplay()) {
                 constexpr auto beltSlot = static_cast<std::size_t>(Core::EquipSlot::Belt);
-                const auto snap = features.charms && gen1CharmSlots > 0 ? SaveLoad::RebuildStatSnapshot() : nullptr;
+                const auto snap = features.charms ? SaveLoad::RebuildStatSnapshot() : nullptr;
                 // 칸이 있는 허리띠인데 스냅숏을 얻지 못했으면 요구치 판정을 못 하므로 지금 열린 칸을 그대로 둔다.
+                if (snap && Gen1CharmRuntime::System()) Gen1CharmRuntime::System()->SetPassives(snap->passiveAilments);
                 if (!(features.charms && gen1CharmSlots > 0 && !snap)) {
                     CraftingRuntime::SyncGen1CharmSlots(player,
                         snap && snap->gearSlotActive[beltSlot] ? gen1CharmSlots : std::uint8_t{ 0 });

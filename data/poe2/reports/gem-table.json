@@ -3,10 +3,10 @@
   "gameVersion": "0.5",
   "pobVersion": "0.23.1",
   "effectCounts": {
-    "implemented": 221,
-    "partial": 10,
+    "implemented": 258,
+    "partial": 11,
     "unsupported": 94,
-    "notApplicable": 206,
+    "notApplicable": 232,
     "deferred": 142
   },
   "gems": [
@@ -14289,6 +14289,1633 @@
       ],
       "effectCounts": {
         "implemented": 1,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.Multishot2",
+      "name": "다중 사격 II",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093A",
+        "editorId": "SPOE_Gem_SupMultishot2"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "statSet": 1,
+          "key": "number_of_additional_projectiles",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "number_of_additional_projectiles"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "statSet": 1,
+          "key": "support_multiple_damage_+%_final",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_multiple_damage_+%_final"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "statSet": 1,
+          "key": "terrain_arrow_attachment_chance_reduction_+%",
+          "status": "notApplicable",
+          "reason": "화살이 지형에 박혀 보이는 연출",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "SupportMultishotPlayerTwo",
+          "statSet": 1,
+          "key": "support_scattershot_skill_speed_+%_final",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_scattershot_skill_speed_+%_final"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 3,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 1,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.Pierce2",
+      "name": "관통 II",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093B",
+        "editorId": "SPOE_Gem_SupPierce2"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportPiercePlayerTwo",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportPiercePlayerTwo",
+          "statSet": 1,
+          "key": "base_chance_to_pierce_%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_chance_to_pierce_%"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 1,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.Aftershock2",
+      "name": "여진 II",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093C",
+        "editorId": "SPOE_Gem_SupAftershock2"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportAftershockChancePlayerTwo",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportAftershockChancePlayerTwo",
+          "statSet": 1,
+          "key": "slam_aftershock_chance_%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 1,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.RapidCasting2",
+      "name": "빠른 시전 II",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093D",
+        "editorId": "SPOE_Gem_SupRapidCasting2"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportRapidCastingPlayerTwo",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportRapidCastingPlayerTwo",
+          "statSet": 1,
+          "key": "base_cast_speed_+%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_cast_speed_+%"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 1,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "name": "폭풍 소환사 화살",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093E",
+        "editorId": "SPOE_Gem_StormcallerArrow"
+      },
+      "input": {
+        "default": "bowRelease"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "values": [
+            {
+              "unit": "Mana",
+              "level1": 7,
+              "level20": 50
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": {
+          "reqStr": 0,
+          "reqDex": 157,
+          "reqInt": 0
+        }
+      },
+      "shape": "S7",
+      "effects": [
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "base_is_projectile",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_is_projectile"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "projectile_uses_contact_position",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준(클릭 지점). 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "projectile_uses_contact_direction",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준(클릭 방향). 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "check_for_targets_between_initiator_and_projectile_source",
+          "status": "notApplicable",
+          "reason": "PoE 발사 지점 사이의 대상 판정. 스카이림은 엔진 충돌이 맡고, 쏘는 사람과 발사 원점 사이 처리는 이미 따로 함(통합 설계서 6.4)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "skill_can_fire_arrows",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "has_modular_projectiles_enabled",
+          "status": "notApplicable",
+          "reason": "PoE 엔진의 투사체 구현 표식",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "can_perform_skill_while_moving",
+          "status": "notApplicable",
+          "reason": "스카이림은 시전·공격 중 이동을 엔진 애니메이션이 정함(사용자 확인 항목: PoE2는 이동하며 쓸 수 있음)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "should_use_additive_aiming_animation",
+          "status": "notApplicable",
+          "reason": "PoE 조준 애니메이션. 스카이림은 자체 애니메이션",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "precise_cursor_targeting_uses_contact_point_height_offset",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준. 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "attack",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "projectile",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+          "status": "partial",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": "기존 활 젬과 같이 직격의 번개 전환은 상태 이상용 피해 분포에만 반영(결정 402)",
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "base_skill_effect_duration",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_skill_effect_duration"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "movement_speed_+%_final_while_performing_action",
+          "status": "notApplicable",
+          "reason": "PoE2는 스킬을 쓰는 동안 이동 속도 −70%. 스카이림 조작감을 지키려고 걸지 않음(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
+          "status": "notApplicable",
+          "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "movement_speed_while_performing_action_locked_duration_%",
+          "status": "notApplicable",
+          "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 1,
+          "key": "base_number_of_projectiles",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_number_of_projectiles"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "active_skill_base_area_of_effect_radius",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_base_area_of_effect_radius"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "active_skill_base_secondary_area_of_effect_radius",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "base_is_projectile",
+          "status": "notApplicable",
+          "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_is_projectile"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "projectile_uses_contact_position",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준(클릭 지점). 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "projectile_uses_contact_direction",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준(클릭 방향). 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "check_for_targets_between_initiator_and_projectile_source",
+          "status": "notApplicable",
+          "reason": "PoE 발사 지점 사이의 대상 판정. 스카이림은 엔진 충돌이 맡고, 쏘는 사람과 발사 원점 사이 처리는 이미 따로 함(통합 설계서 6.4)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "skill_can_fire_arrows",
+          "status": "notApplicable",
+          "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "has_modular_projectiles_enabled",
+          "status": "notApplicable",
+          "reason": "PoE 엔진의 투사체 구현 표식",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "can_perform_skill_while_moving",
+          "status": "notApplicable",
+          "reason": "스카이림은 시전·공격 중 이동을 엔진 애니메이션이 정함(사용자 확인 항목: PoE2는 이동하며 쓸 수 있음)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "should_use_additive_aiming_animation",
+          "status": "notApplicable",
+          "reason": "PoE 조준 애니메이션. 스카이림은 자체 애니메이션",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "precise_cursor_targeting_uses_contact_point_height_offset",
+          "status": "notApplicable",
+          "reason": "PoE 마우스 커서 조준. 스카이림은 조준선 방향으로 쏨",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "is_area_damage",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "is_area_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "is_area_damage"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "display_statset_hide_usage_stats",
+          "status": "notApplicable",
+          "reason": "화면 표시용",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "attack",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "projectile",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectile"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "area",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "area"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "area"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "base_skill_effect_duration",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_skill_effect_duration"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "movement_speed_+%_final_while_performing_action",
+          "status": "notApplicable",
+          "reason": "PoE2는 스킬을 쓰는 동안 이동 속도 −70%. 스카이림 조작감을 지키려고 걸지 않음(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
+          "status": "notApplicable",
+          "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "movement_speed_while_performing_action_locked_duration_%",
+          "status": "notApplicable",
+          "reason": "위 이동 감속을 걸지 않으므로 함께 뺌(사용자 확인 항목)",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "base_number_of_projectiles",
+          "status": "notApplicable",
+          "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_number_of_projectiles"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "active_skill_shock_chance_+%_final",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller shock roll uses bolt chance and damage and spreads the new shock",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_shock_chance_+%_final"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "StormcallerArrowPlayer",
+          "statSet": 2,
+          "key": "active_skill_shock_as_though_damage_+%_final",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller shock roll uses bolt chance and damage and spreads the new shock",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 16,
+        "partial": 1,
+        "unsupported": 0,
+        "notApplicable": 24,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.Poison1",
+      "name": "중독 I",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x00093F",
+        "editorId": "SPOE_Gem_SupPoison1"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportPoisonPlayer",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 20,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportPoisonPlayer",
+          "statSet": 1,
+          "key": "base_chance_to_poison_on_hit_%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Poison adds one hit roll and respects guaranteed poison and Brutality",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_chance_to_poison_on_hit_%"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 1,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "gem.HeraldOfPlague",
+      "name": "역병의 전령",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x000940",
+        "editorId": "SPOE_Gem_HeraldOfPlague"
+      },
+      "input": {
+        "reason": "Spirit 예약 후 처치 또는 후속 적중 조건으로 발동"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "HeraldOfPlaguePlayer",
+          "values": [
+            {
+              "unit": "Spirit 예약",
+              "level1": 30,
+              "level20": 30
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": {
+          "reqStr": 0,
+          "reqDex": 157,
+          "reqInt": 0
+        }
+      },
+      "shape": "S9",
+      "effects": [
+        {
+          "grantedEffectId": "HeraldOfPlaguePlayer",
+          "statSet": 1,
+          "key": "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "HeraldOfPlaguePlayer",
+          "statSet": 1,
+          "key": "hinder_chance_%_on_spreading_poioson",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon",
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        },
+        {
+          "grantedEffectId": "HeraldOfPlaguePlayer",
+          "statSet": 1,
+          "key": "base_deal_no_damage",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 3,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.EnduringImpact1",
+      "name": "지속되는 충격 I",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x000941",
+        "editorId": "SPOE_Gem_SupEnduringImpact1"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+          "statSet": 1,
+          "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+          "statSet": 1,
+          "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 2,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "sup.EnduringImpact2",
+      "name": "지속되는 충격 II",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x000942",
+        "editorId": "SPOE_Gem_SupEnduringImpact2"
+      },
+      "input": {
+        "reason": "연결한 스킬에 적용되는 보조 젬"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+          "values": [
+            {
+              "unit": "비용 배수 증감 (%)",
+              "level1": 0,
+              "level20": "해당 없음"
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": "해당 없음"
+      },
+      "shape": "S11",
+      "effects": [
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+          "statSet": 1,
+          "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+          "statSet": 1,
+          "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 2,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 0,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "gem.CombatFrenzy",
+      "name": "전투 격분",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x000943",
+        "editorId": "SPOE_Gem_CombatFrenzy"
+      },
+      "input": {
+        "reason": "Spirit 예약 후 지속 또는 자동 반응"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "CombatFrenzyPlayer",
+          "values": [
+            {
+              "unit": "Spirit 예약",
+              "level1": 30,
+              "level20": 30
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": {
+          "reqStr": 0,
+          "reqDex": 157,
+          "reqInt": 0
+        }
+      },
+      "shape": "S8",
+      "effects": [
+        {
+          "grantedEffectId": "CombatFrenzyPlayer",
+          "statSet": 1,
+          "key": "skill_combat_frenzy_x_ms_cooldown",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "skill_combat_frenzy_x_ms_cooldown"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "CombatFrenzyPlayer",
+          "statSet": 1,
+          "key": "base_deal_no_damage",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "CombatFrenzyPlayer",
+          "statSet": 1,
+          "key": "buff",
+          "status": "notApplicable",
+          "reason": "지속 버프라는 표시일 뿐이며 정신력 예약과 효과는 다른 값으로 적용함",
+          "stage": null,
+          "test": null,
+          "gap": null,
+          "evidence": {
+            "reads": []
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 2,
+        "partial": 0,
+        "unsupported": 0,
+        "notApplicable": 1,
+        "deferred": 0
+      },
+      "readyBlockers": [],
+      "missingInSource": [],
+      "ready": true,
+      "storage": {
+        "inventory": "폼 아이템",
+        "GENR": 1,
+        "CORE": "v3 콘텐츠 ID",
+        "GKEY": "v2 콘텐츠 ID"
+      }
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "name": "충전 제어",
+      "acquisition": {
+        "dropCandidate": true,
+        "readyDrop": true
+      },
+      "form": {
+        "plan": "new",
+        "formId": "0x000944",
+        "editorId": "SPOE_Gem_ChargeRegulation"
+      },
+      "input": {
+        "reason": "Spirit 예약 후 지속 또는 자동 반응"
+      },
+      "cost": [
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "values": [
+            {
+              "unit": "Spirit 예약",
+              "level1": 30,
+              "level20": 30
+            }
+          ]
+        }
+      ],
+      "requirements": {
+        "level1": {
+          "reqStr": 0,
+          "reqDex": 0,
+          "reqInt": 0
+        },
+        "level20": {
+          "reqStr": 0,
+          "reqDex": 86,
+          "reqInt": 86
+        }
+      },
+      "shape": "S8",
+      "effects": [
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "statSet": 1,
+          "key": "charge_mastery_skill_speed_+%_with_frenzy_charges",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "charge_mastery_skill_speed_+%_with_frenzy_charges"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "statSet": 1,
+          "key": "charge_mastery_crit_chance_+%_final_with_power_charges",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "charge_mastery_crit_chance_+%_final_with_power_charges"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "statSet": 1,
+          "key": "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "statSet": 1,
+          "key": "consume_frenzy_power_and_endurance_charge_every_x_ms",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "consume_frenzy_power_and_endurance_charge_every_x_ms"
+              }
+            ]
+          }
+        },
+        {
+          "grantedEffectId": "ChargeRegulationPlayer",
+          "statSet": 1,
+          "key": "base_deal_no_damage",
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit",
+          "gap": null,
+          "evidence": {
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "base_deal_no_damage"
+              },
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "base_deal_no_damage"
+              }
+            ]
+          }
+        }
+      ],
+      "effectCounts": {
+        "implemented": 5,
         "partial": 0,
         "unsupported": 0,
         "notApplicable": 0,

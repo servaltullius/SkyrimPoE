@@ -136,10 +136,10 @@ POE_TEST("StatEngine: generation-one mana costs and support costMultiplier match
         }
     }
 
-    POE_CHECK(baseCases > 0 && multCases == 19 && comboCases > 0);
+    POE_CHECK(baseCases > 0 && multCases == 26 && comboCases > 0);
     POE_CHECK(baseCases + multCases + comboCases == costCases.size());
 
-    // 정답표 supportCompatibility 확인: Spell Echo는 Cascadable을 요구해 43종 가운데 Ice Nova에만 붙는다.
+    // 정답표 supportCompatibility 확인: Spell Echo는 Cascadable을 요구해 Ice Nova에만 붙는다.
     std::vector<std::string> spellEchoCompatible;
     for (const auto& entry : answers.at("supportCompatibility")) {
         const auto& inp = entry.at("input");
@@ -254,7 +254,7 @@ POE_TEST("StatEngine: generation-one Spirit reservation, support additions and m
         }
     }
 
-    POE_CHECK(singleCases == 18 && supportCases == 1 && comboCases == 3);
+    POE_CHECK(singleCases == 24 && supportCases == 1 && comboCases == 3);
     POE_CHECK(singleCases + supportCases + comboCases == spiritCases.size());
 
     // CoC 두 칸은 둘 다 예약하고, 가용 Spirit이 모자라면 높은 칸부터 끄고 요청은 남긴다(복구도 자동).

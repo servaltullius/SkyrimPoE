@@ -34,6 +34,14 @@
       ]
     },
     {
+      "id": 24039,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": [
+        "Reserves 25% of Life"
+      ]
+    },
+    {
       "id": 27491,
       "implementedDrawbacks": [
         "5% of Damage taken bypasses Energy Shield"
@@ -53,19 +61,27 @@
       ]
     },
     {
-      "id": 33781,
-      "implementedDrawbacks": [],
-      "treatment": "deferred",
-      "unsupportedDrawbacks": [
-        "15% reduced Presence Area of Effect"
-      ]
-    },
-    {
       "id": 34473,
       "implementedDrawbacks": [],
       "treatment": "deferred",
       "unsupportedDrawbacks": [
         "23% reduced Light Radius"
+      ]
+    },
+    {
+      "id": 35762,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": [
+        "Skills have +5 to Rage cost"
+      ]
+    },
+    {
+      "id": 36564,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": [
+        "Reserves 25% of Life"
       ]
     },
     {
@@ -77,11 +93,11 @@
       ]
     },
     {
-      "id": 43854,
+      "id": 46644,
       "implementedDrawbacks": [],
       "treatment": "deferred",
       "unsupportedDrawbacks": [
-        "20% reduced Presence Area of Effect"
+        "Reserves 25% of Life"
       ]
     },
     {
@@ -109,11 +125,11 @@
       ]
     },
     {
-      "id": 65493,
+      "id": 59208,
       "implementedDrawbacks": [],
       "treatment": "deferred",
       "unsupportedDrawbacks": [
-        "15% reduced Presence Area of Effect"
+        "30% reduced Accuracy Rating while Surrounded"
       ]
     }
   ]

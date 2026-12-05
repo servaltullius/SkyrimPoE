@@ -5,6 +5,7 @@
 #include "core/DataPack.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
+#include "runtime/CombatHooks.h"
 
 #include <cstdint>
 #include <optional>
@@ -85,10 +86,11 @@ namespace SkyrimPoE::Runtime
             double projectileAilmentChanceIncPct = 0.0,
             const Core::SkillAilmentModifiers& skillAilments = {},
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
-            bool generatesMetaEnergy = false);
+            bool generatesMetaEnergy = false, Core::PassiveFlags preHitLife = {},
+            std::uint64_t generation = CombatHooks::CombatGeneration());
         static Core::AilmentApplyResult ApplyPlayerHitAilments(
             RE::Actor* target, const SpellDamage& damage, bool isCrit, HitKind kind,
-            double igniteChancePct, bool starforgeShock, bool generatesMetaEnergy = false);
+            double igniteChancePct, bool starforgeShock, bool generatesMetaEnergy = false, Core::PassiveFlags preHitLife = {});
 
         struct PlayerAilmentOutcome
         {
@@ -117,9 +119,12 @@ namespace SkyrimPoE::Runtime
             double bleed = 0.0;
             double shock = 0.0;
             double chill = 0.0;
+            double freeze = 0.0;
+            double chillEffectMultiplier = 1.0;
         };
-        [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimersForTest() noexcept;
+        [[nodiscard]] static PlayerAilmentTimers GetPlayerAilmentTimers() noexcept;
         // 지정한 시험 표적의 적중에서 점화 또는 감전 난수를 0으로 둔다. 표적 0이면 끈다.
+        static void SetPassiveRollTargetForTest(RE::FormID targetId) noexcept;
         static void SetAilmentRollTargetForTest(RE::FormID targetId, Core::AilmentKind kind) noexcept;
         // AutoTest 전용(P4b-4 전령 시험): 대상에 동결·감전을 바로 건다.
         static void ForceFreezeForTest(RE::FormID targetId, double durationSec);
@@ -127,8 +132,13 @@ namespace SkyrimPoE::Runtime
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;
+        static void DazeOnBlock(RE::Actor* attacker, const Core::PassiveStatTotals& passives, std::uint64_t generation);
+        static void WitherOnEntry(RE::Actor* actor, const Core::PassiveStatTotals& passives);
+        static Core::EnemyDebuffs Debuffs(RE::FormID actorId);
+        [[nodiscard]] static double EnemyAccuracyFactor(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsFrozen(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsChilledOrFrozen(RE::FormID actorId) noexcept;
+        [[nodiscard]] static bool IsIgnited(RE::FormID actorId) noexcept;
         [[nodiscard]] static double ChillSlowRatio(RE::FormID actorId) noexcept;
         [[nodiscard]] static std::optional<Core::ActorAilmentState> GetStateCopy(RE::FormID actorId);
 
@@ -139,6 +149,10 @@ namespace SkyrimPoE::Runtime
             RE::FormID excludeId);
         static bool ApplyBowPoison(RE::Actor* target, double physicalAndChaosPoe, double durationSec,
             const Core::StatSnapshot& snapshot);
+        static bool ApplySpreadShock(RE::Actor* target, const Core::AilmentInstance& shock);
+        static std::optional<Core::AilmentInstance> CapturePoisonForSpread(RE::Actor* target);
+        static std::size_t SpreadPoisonAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
+            const Core::AilmentInstance& source, double hinderChancePct, double hinderDurationIncPct);
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;
@@ -150,4 +164,20 @@ namespace SkyrimPoE::Runtime
         // SKSE OnRevert 전용: 순수 메모리 정리만 수행(엔진 함수 호출 금지)
         static void ResetOnRevert();
     };
+    // 결정 410: 스킬 칸에 연결한 원본 공격·주문의 한 적중에 패시브의 증가·추가 피해·대상 조건을 적용한 결과.
+    struct NativeHitDamage
+    {
+        Core::DamagePacket hit;
+        Core::DamagePacket ailments;   // 적중 피해에만 붙는 증가는 뺀다
+        double beforeTarget = 0.0;     // 대상 조건을 더하기 전 적중 피해
+    };
+    [[nodiscard]] NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
+        const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false);
+    // Delivery with the cast's conditional damage basis, shared by the projectile,
+    // nova and combat-test paths.
+    AilmentRuntime::SpellHit RollSpellHit(const Core::TriggeredSpellCast& cast,
+        double damageRoll01, double critRoll01, double damageMultiplier, Core::TargetAilmentHitDamage& targetHit) noexcept;
+    bool DealSpellHit(RE::Actor* target, const AilmentRuntime::SpellHit& hit, Core::DamageType dominant,
+        bool direct, const Core::TargetAilmentHitDamage& targetHit);
+
 }

@@ -42,11 +42,9 @@ namespace
                 }
                 full = !mapped.empty();
             }
-            const bool mappingOnly = std::ranges::any_of(mapped,
-                [](const auto& stat) { return stat.first.starts_with("chargeGain."); });
             allSupported = allSupported && full;
             result.push_back({
-                { "line", line }, { "status", mappingOnly ? "mappingOnly" : full ? "full" : "unsupported" },
+                { "line", line }, { "status", full ? "full" : "unsupported" },
                 { "stats", std::move(mapped) }
             });
         }
@@ -278,7 +276,7 @@ POE_TEST("Passive parser accepts the correct generation, spelling and units")
         { "+2% to maximum Chance to Block Spell Damage", true, true },
         { "Attacks have 15% chance to cause Bleeding", true, true },
         { "Attacks have 15 chance to cause Bleeding", false, false },
-        { "10% increased Damage while holding a Shield", false, false },
+        { "10% increased Damage while holding a Shield", false, true },
         { "10% increased Critical Hit Chance", false, true },
         { "30% more Spell Damage when on Low Life", true, false },
         { "25% more Spell Damage when on Low Life", false, false },

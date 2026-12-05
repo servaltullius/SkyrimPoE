@@ -42,7 +42,7 @@ namespace SkyrimPoE::Core
         DamageRange fire;
         DamageRange cold;
         DamageRange lightning;
-        double critDamageBonusPct = 0;
+        WeaponLocalStats weaponLocal;
     };
 
     struct Gen1ItemStats

@@ -17,11 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/poe2"))
 from extract import InputFiles, assignments, returned, write_atomic  # noqa: E402
 from luadata import field, numeric_key, parse, table_array, table_fields  # noqa: E402
+from stat_text import csd_templates, game_display_text, korean_template  # noqa: E402
 
 
 DEFAULT_RAW = Path("G:/skyrim project/스카이림 poe 모드/data/poe2/raw/0.5")
 DEFAULT_POB = Path("G:/poe/PathOfBuilding-PoE2-0.23.1")
 DEFAULT_GAME_TABLES = Path("G:/poe/ggpk/out/tables/data/balance")
+DEFAULT_STAT_DESCRIPTIONS = Path("G:/poe/ggpk/out/stat_descriptions.csd")
 DEFAULT_OUT = ROOT / "data/packs/gen1/items.json"
 AFFIXES_PATH = ROOT / "data/poe2/item-affixes.json"
 RULES_PATH = ROOT / "data/poe2/item-rules.json"
@@ -261,10 +263,13 @@ class Sources:
         self.game = game
         self.hashes: dict[str, str] = {}
 
-    def json(self, path: Path, name: str):
+    def read(self, path: Path, name: str) -> bytes:
         data = path.read_bytes()
         self.hashes[name] = hashlib.sha256(data).hexdigest()
-        return json.loads(data)
+        return data
+
+    def json(self, path: Path, name: str):
+        return json.loads(self.read(path, name))
 
     def table(self, name: str) -> list[dict]:
         path = game_path(name)
@@ -549,6 +554,35 @@ def check_line_scopes(affixes: list[dict], game: "GameBases") -> None:
                 raise ValueError(f"Line scope rule disagrees with game stat {stats[0]} on {row['id']}")
 
 
+class KoreanLines:
+    """Korean text of item lines from the game client. Rolled values are written {0}, {1}, ..."""
+
+    GRANTED_SKILL = re.compile(r"Grants Skill: (Level # )?(.+)")
+
+    def __init__(self, sources: Sources, stat_descriptions: Path):
+        if not stat_descriptions.is_file():
+            raise ValueError(f"Client stat descriptions not found: {stat_descriptions} (--stat-descriptions)")
+        self.descriptions = csd_templates(sources.read(stat_descriptions, "game/stat_descriptions.csd"))
+        strings = {row["Id"]: row["Text"] for row in sources.table("korean/clientstrings")}
+        self.granted = {levelled: re.sub(r"<underline>\{\{(.*)\}\}", r"\1", strings[key]) for levelled, key in
+                        ((True, "ItemDisplayGrantedSkill"), (False, "ItemDisplayGrantedSkillNoScaling"))}
+        korean = {row["Id"]: row["DisplayedName"] for row in sources.table("korean/activeskills")}
+        self.skills = defaultdict(set)
+        for row in sources.table("activeskills"):
+            # A skill without a Korean name keeps the English line.
+            if name := game_display_text(korean.get(row["Id"]) or ""):
+                self.skills[row["DisplayedName"]].add(name)
+
+    def translate(self, template: str) -> str | None:
+        if match := self.GRANTED_SKILL.fullmatch(template):
+            names = self.skills.get(match[2], set())
+            if len(names) != 1:
+                return None
+            # The client string puts the skill at {0} and its level at {1}.
+            return self.granted[bool(match[1])].replace("{0}", next(iter(names))).replace("{1}", "{0}")
+        return korean_template(template, self.descriptions)
+
+
 def make_draft(bases: list[dict], affixes: list[dict], existing: dict[tuple[str, str], dict]) -> dict:
     users, groups = defaultdict(set), defaultdict(set)
     implicit_count = Counter()
@@ -660,6 +694,7 @@ def validate_drop_weights(rules: dict, key: str, rows: list[dict]) -> None:
 def compile_items(
     raw: Path = DEFAULT_RAW, pob: Path = DEFAULT_POB, game_tables: Path = DEFAULT_GAME_TABLES,
     affix_path: Path = AFFIXES_PATH, rules_path: Path = RULES_PATH, *, write_draft: bool = False,
+    stat_descriptions: Path = DEFAULT_STAT_DESCRIPTIONS,
 ) -> tuple[dict, dict]:
     sources = Sources(pob, game_tables)
     raw_meta = sources.json(raw / "meta.json", "raw/meta.json")
@@ -713,9 +748,16 @@ def compile_items(
         write_atomic(affix_path, json_bytes(make_draft(bases, affixes, old)))
     selection = read_selection(sources.json(affix_path, selection_key))
     check_line_scopes(affixes, game)
+    korean = KoreanLines(sources, stat_descriptions)
+    korean_lines = {}
     for lines in ([base["implicitLines"] for base in bases] + [affix["lines"] for affix in affixes]):
         for line in lines:
-            review = selection.get((line["template"], line["scope"]), {})
+            template = line["template"]
+            if template not in korean_lines:
+                korean_lines[template] = korean.translate(template)
+            if korean_lines[template]:
+                line["templateKo"] = korean_lines[template]
+            review = selection.get((template, line["scope"]), {})
             if review.get("status") == "implemented":
                 line["statKey"] = review["statKey"]
     templates_by_group = defaultdict(set)
@@ -743,7 +785,7 @@ def compile_items(
         "excludedBases": excluded,
         "excludedCharms": excluded_charms,
         "missingKoreanNames": [row["id"] for row in bases + currencies + charms if row["nameKo"] is None],
-        "affixKoreanLines": {"status": "not_compiled", "missing": sum(len(row["lines"]) for row in affixes)},
+        "missingKoreanLines": sorted(template for template, text in korean_lines.items() if text is None),
         "maxDefenceDifferenceFromDecision252": defence_differences,
     }
     return pack, report
@@ -754,6 +796,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--raw", type=Path, default=DEFAULT_RAW)
     parser.add_argument("--pob", type=Path, default=DEFAULT_POB)
     parser.add_argument("--game-tables", type=Path, default=DEFAULT_GAME_TABLES)
+    parser.add_argument("--stat-descriptions", type=Path, default=DEFAULT_STAT_DESCRIPTIONS)
     parser.add_argument("--affixes", type=Path, default=AFFIXES_PATH)
     parser.add_argument("--rules", type=Path, default=RULES_PATH)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -762,7 +805,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         pack, report = compile_items(args.raw, args.pob, args.game_tables, args.affixes, args.rules,
-                                     write_draft=args.write_affix_draft)
+                                     write_draft=args.write_affix_draft, stat_descriptions=args.stat_descriptions)
         write_atomic(args.out, json_bytes(pack))
         if args.report:
             write_atomic(args.report, json_bytes(report))

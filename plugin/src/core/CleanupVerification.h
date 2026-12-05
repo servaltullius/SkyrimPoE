@@ -26,7 +26,7 @@ namespace SkyrimPoE::Core
     // P4b-1(결정 281): Archmage를 ready로 켜면서 추가. P4b-2: 주문 6종·주문 보조 14종. P4b-3: 메타 2종·버프 3종.
     // P4b-4: 전령 3종·근접 보조 5종·사이클론 (FormID는 data/poe2/gem-bundle.json의 form).
     // P4b-5: 활 젬 3종. 이전 STRT에 있는 나머지 36종은 다시 지급하지 않는다.
-    inline constexpr std::array<Gen1StarterExpectation, 39> kGen1StarterExpectations{{
+    inline constexpr std::array<Gen1StarterExpectation, 50> kGen1StarterExpectations{{
         { "gem.Cyclone", 0x000814u, 1 },
         { "gem.IceNova", 0x000816u, 1 },
         { "gem.Fireball", 0x00087Du, 1 },
@@ -65,7 +65,18 @@ namespace SkyrimPoE::Core
         { "sup.DeadlyHerald", 0x0008DEu, 1 },
         { "sup.Aftershock1", 0x0008DFu, 1 },
         { "sup.FistOfWar1", 0x0008E0u, 1 },
-        { "sup.RapidCasting1", 0x0008E1u, 1 }
+        { "sup.RapidCasting1", 0x0008E1u, 1 },
+        { "sup.Multishot2", 0x00093Au, 1 },
+        { "sup.Pierce2", 0x00093Bu, 1 },
+        { "sup.Aftershock2", 0x00093Cu, 1 },
+        { "sup.RapidCasting2", 0x00093Du, 1 },
+        { "gem.StormcallerArrow", 0x00093Eu, 1 },
+        { "sup.Poison1", 0x00093Fu, 1 },
+        { "gem.HeraldOfPlague", 0x000940u, 1 },
+        { "sup.EnduringImpact1", 0x000941u, 1 },
+        { "sup.EnduringImpact2", 0x000942u, 1 },
+        { "gem.CombatFrenzy", 0x000943u, 1 },
+        { "gem.ChargeRegulation", 0x000944u, 1 }
     }};
 
     // 독립 기대표에서 한 젬의 시작 지급 수(없으면 0)

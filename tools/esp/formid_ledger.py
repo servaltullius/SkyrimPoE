@@ -34,6 +34,7 @@ DEFAULT_RECORDS = ROOT / "esp" / "records.json"
 DEFAULT_LEDGER = ROOT / "esp" / "formid-ledger.json"
 DEFAULT_PUBLISHED = ROOT / "esp" / "formid-ledger.published"
 DEFAULT_GEM_BUNDLE = ROOT / "data" / "poe2" / "gem-bundle.json"
+GEN1_GEM_BUNDLE_COUNT = 54
 GEN0_CORE = ROOT / "data" / "packs" / "gen0" / "core.json"
 
 LEDGER_VERSION = 2
@@ -665,8 +666,6 @@ def check_gem_content_ids(
     if not isinstance(bundle, list):
         problems.append("젬 묶음 파일이 행 목록이 아님")
         return
-    if len(bundle) != 43:
-        problems.append(f"젬 묶음 파일 행 수가 43과 다름: {len(bundle)}")
     seen_ids.clear()
     bundle_gems = {}
     for row in bundle:
@@ -932,6 +931,9 @@ def check(
         else:
             check_frozen_gen0(frozen_esp, frozen_ledger, frozen_records, esp, entries, problems)
     check_published(baselines, entries, problems)
+    if (gem_bundle_path == DEFAULT_GEM_BUNDLE and isinstance(gem_bundle, list)
+            and len(gem_bundle) != GEN1_GEM_BUNDLE_COUNT):
+        problems.append(f"젬 묶음 파일 행 수가 {GEN1_GEM_BUNDLE_COUNT}과 다름: {len(gem_bundle)}")
     check_gem_content_ids(gem_bundle, entries, gen0_entries, problems)
     check_uncut_entries(entries, problems, require_complete=generation is not None and generation >= 1)
     return problems
@@ -954,6 +956,7 @@ def main() -> int:
     c.add_argument("--esp", type=Path, default=DEFAULT_ESP)
     c.add_argument("--records", type=Path, default=DEFAULT_RECORDS)
     c.add_argument("--published-dir", type=Path, default=DEFAULT_PUBLISHED)
+    c.add_argument("--gem-bundle", type=Path, default=DEFAULT_GEM_BUNDLE)
     c.add_argument("--gen0-dir", type=Path, default=DEFAULT_GEN0_DIR,
                    help="얼린 세대 0 ESP·장부·records.json 폴더(결정 246)")
     m = sub.add_parser("create")
@@ -991,7 +994,8 @@ def main() -> int:
         print(f"실패: {exc}", file=sys.stderr)
         return 1
 
-    problems = check(args.ledger, args.esp, args.records, args.published_dir, gen0_dir=args.gen0_dir)
+    problems = check(args.ledger, args.esp, args.records, args.published_dir,
+                     gem_bundle_path=args.gem_bundle, gen0_dir=args.gen0_dir)
     if problems:
         for problem in problems:
             print(f"불일치: {problem}")

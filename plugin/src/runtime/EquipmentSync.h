@@ -34,9 +34,11 @@ namespace SkyrimPoE::Runtime
     {
         std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> slots{};
         std::array<Core::PassiveStatTotals, Core::kEquipSlotCount> gen1Passives{};
-        std::array<double, Core::kEquipSlotCount> gen1WeaponCritDamageBonusPct{};
+        std::array<Core::WeaponLocalStats, Core::kEquipSlotCount> gen1WeaponLocal{};
         std::string mainWeaponTag;
+        std::string offWeaponTag;
         Core::WeaponClassification mainHand;  // 세대 1: 오른손 무기 분류(전령의 무기 요구)
+        bool offHandAxe = false;
     };
 
     // 결정 156, 162, 검수 C5/M3:

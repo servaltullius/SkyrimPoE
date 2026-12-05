@@ -1,12 +1,17 @@
 #pragma once
 
+#include <optional>
+
 #include "core/Types.h"
 #include "core/PassiveStatParser.h"
+#include "core/WeaponClass.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace SkyrimPoE::Core
@@ -18,6 +23,9 @@ namespace SkyrimPoE::Core
         double remaining = 0.0;
         bool aggravated = false;
         bool chaosIgnite = false;
+        double originalDuration = 0.0;
+        // 중독 한 건의 전파가 같은 액터로 되돌아오지 않도록 복제본끼리 공유한다.
+        std::shared_ptr<std::unordered_set<std::uint32_t>> poisonSpreadTargets;
     };
 
     class Flammability
@@ -42,7 +50,7 @@ namespace SkyrimPoE::Core
         double base = 0.0, double increased = 0.0, double more = 1.0) noexcept;
     [[nodiscard]] double RawChillPercent(double coldDamage, double ailmentThreshold) noexcept;
     [[nodiscard]] DamagePacket RollSpellDamagePacket(const DamagePacket& packet, double roll01, double multiplier) noexcept;
-    [[nodiscard]] bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled) noexcept;
+    [[nodiscard]] bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled, bool stunned = false, bool dazed = false) noexcept;
     [[nodiscard]] bool HasElementalHitDamage(const DamagePacket& packet) noexcept;
 
     enum class PoiseKind : std::uint8_t { Freeze, Electrocute, HeavyStun, Pin, Count };
@@ -60,8 +68,39 @@ namespace SkyrimPoE::Core
         }
     };
 
+    // PoB 0.23.1 Modules/ConfigOptions.lua (Dazed, Maimed, Hindered, IncisionStack)
+    // and Modules/CalcPerform.lua (Blind). Base durations from 0.5 KeywordPopups.
+    struct EnemyDebuffs
+    {
+        double blindSeconds{}, accuracyLoss{};
+        double dazeSeconds{}, extraStunRatio{};
+        double maimAfterUnpinSeconds{};
+        double maimSeconds{}, hinderSeconds{};
+        double witherSeconds{}, chaosTakenPct{}, witheredDamageReductionPct{};
+        unsigned incision{};
+        double physicalTakenPerIncision{};
+        double bleedChancePerIncision{};
+
+        void Daze(const PassiveStatTotals& p) noexcept
+        {
+            dazeSeconds = 8.0 * std::max(0.0, 1.0 + p.dazeDurationIncPct / 100.0);
+            extraStunRatio = 0.50 * std::max(0.0, 1.0 + p.dazeMagnitudeIncPct / 100.0);
+        }
+        void Advance(double dt) noexcept
+        {
+            blindSeconds = std::max(0.0, blindSeconds - dt);
+            dazeSeconds = std::max(0.0, dazeSeconds - dt);
+            witherSeconds = std::max(0.0, witherSeconds - dt);
+            maimSeconds = std::max(0.0, maimSeconds - dt);
+            hinderSeconds = std::max(0.0, hinderSeconds - dt);
+        }
+        bool Active() const noexcept { return blindSeconds || dazeSeconds || maimSeconds || hinderSeconds || witherSeconds || incision; }
+        double AccuracyFactor() const noexcept { return blindSeconds > 0 ? std::max(0.0, 1.0 - accuracyLoss) : 1.0; }
+    };
+
     struct ActorAilmentState
     {
+        EnemyDebuffs debuffs;
         double igniteDps = 0.0;
         double igniteRemaining = 0.0;
         bool igniteDealsChaos = false;
@@ -82,8 +121,9 @@ namespace SkyrimPoE::Core
         std::array<PoiseBuildup, static_cast<std::size_t>(PoiseKind::Count)> poise{};
     };
 
+    void SetTargetAilmentConditions(PassiveObservations& observations, const ActorAilmentState* state) noexcept;
     bool ResolveTargetAilmentHit(DamagePacket& packet, const TargetAilmentHitDamage& modifiers,
-        const ActorAilmentState* state, DamagePacket& ailmentDamage) noexcept;
+        const ActorAilmentState* state, DamagePacket& ailmentDamage, PassiveObservations target = {}) noexcept;
 
     // P4b-2: 세대 1(PoE2) 피해원 한 건이 상태 이상에 거는 스킬 스탯. 기본값은 아무 영향이 없다(세대 0 경로 그대로).
     struct SkillAilmentModifiers
@@ -92,14 +132,24 @@ namespace SkyrimPoE::Core
         double freezeBuildupMorePct = 0.0;  // active_skill_hit_damage_freeze_multiplier_+%_final
         double shockChanceMorePct = 0.0;    // active_skill_shock_chance_+%_final
         double shockEffectIncPct = 0.0;     // shock_effect_+%
+        double shockDamageMorePct = 0.0;    // active_skill_shock_as_though_damage_+%_final
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
         bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
+        AttackHand hand = AttackHand::Main;  // 무기 자체의 기절 축적을 고르는 손
+        std::optional<bool> offHandMace;
+        bool projectile = false;
+        double poisonChancePct = 0.0;
         bool cannotPoison = false;         // 카오스 피해 금지는 물리 피해 기반의 중독도 금지한다.
+        HeavyStunCharges heavyStunCharges;
+        bool rageMeleeHit = false;
+        bool rageAxeHit = false;
+        std::optional<double> damageDealtPoe;
 
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
-                shockEffectIncPct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !cannotPoison;
+                shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !projectile &&
+                poisonChancePct == 0.0 && !cannotPoison;
         }
     };
 
@@ -171,9 +221,19 @@ namespace SkyrimPoE::Core
 
         // P4 effects supply the damage that contributes to these kinds of buildup.
         double electrocuteHitPoe = 0.0;
+        double stunBuildupIncPct{};
+        double pinDurationIncPct{};
+        const PassiveStatTotals* debuffPassives{};  // borrowed for the synchronous ApplyHit only
+        bool attackHit{};
+        double dazeChancePct{};
+        double maimChancePct{};
+        double blindRoll{}, dazeRoll{}, maimRoll{}, hinderRoll{}, incisionRoll{}, tenIncisionRoll{};
         double heavyStunHitPoe = 0.0;
         double pinHitPoe = 0.0;
     };
+
+    void ApplyTargetAilmentChance(HitAilmentInput& hit, const ConditionalPassives& passives,
+        PassiveObservations target, const ActorAilmentState* state) noexcept;
 
     struct AilmentApplyResult
     {
@@ -185,9 +245,11 @@ namespace SkyrimPoE::Core
         bool appliedPoison = false;
         bool appliedElectrocute = false;
         bool appliedHeavyStun = false;
+        bool appliedMovementSlow = false;
         bool appliedPin = false;
         // 결정 304: 점화를 걸었으면 그 점화가 줄 총 피해(PoE, 초당 피해 × 지속 시간). 원소 상태 이상 시 시전 에너지에 쓴다.
         double igniteTotalPoe = 0.0;
+        AilmentInstance shock;
     };
 
     struct AilmentTickDamage
@@ -214,6 +276,10 @@ namespace SkyrimPoE::Core
         // 독 폭발은 적중 피해·기절·적중 시 발동 없이 같은 중독 인스턴스만 더한다.
         bool ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
             const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving);
+        bool ApplySpreadShockAt(std::uint32_t actorId, const AilmentInstance& shock, double now, bool moving);
+        [[nodiscard]] std::optional<AilmentInstance> CapturePoisonForSpread(std::uint32_t actorId, double now, bool moving);
+        bool ApplySpreadPoisonAt(std::uint32_t actorId, const AilmentInstance& source, double hinderChancePct,
+            double hinderRoll01, double hinderDurationIncPct, double now, bool moving);
 
         // Berek's Respite 등 처치 시 점화·감전 전파
         void ProliferateIgniteAndShock(
@@ -231,6 +297,7 @@ namespace SkyrimPoE::Core
 
         void ClearAilment(std::uint32_t actorId, AilmentKind kind);
         void RemoveActor(std::uint32_t actorId);
+        void ApplyMaim(std::uint32_t actorId, double nowSeconds, bool moving);
         void ClearAll();
 
         [[nodiscard]] double ShockDamageMultiplier(std::uint32_t actorId) const noexcept;
@@ -240,6 +307,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsFrozen(std::uint32_t actorId) const noexcept;
         // AutoTest 전용: 대상의 동결을 바로 건다(지속 초). now는 상태 이상 시계(대상의 시간 진행 기준).
         // 감전은 ProliferateIgniteAndShock로 건다.
+        void DazeOnBlock(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving);
+        void WitherOnEntry(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving);
         void ForceFreezeForTest(std::uint32_t actorId, double now, double durationSec);
         [[nodiscard]] const ActorAilmentState* GetState(std::uint32_t actorId) const noexcept;
         [[nodiscard]] std::vector<std::uint32_t> ActiveActorIds() const;

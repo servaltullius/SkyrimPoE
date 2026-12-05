@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
@@ -95,11 +96,12 @@ namespace SkyrimPoE::Runtime
                     // 제외)과 회차 상태로 본다.
                     // 결정타를 플레이어가 넣었을 때만(동료·환경이 마무리한 처치는 아님, 결정 323).
                     const bool killedByPlayer = event->actorKiller && event->actorKiller->IsPlayerRef();
-                    if (auto effects = NativeAttackRuntime::PrepareKillEffects(actor); effects && killedByPlayer && g_queue) {
-                        const auto record = g_killTracker->GetActorRecordSnapshot(actorId);
+                    auto effects = NativeAttackRuntime::PrepareKillEffects(actor, killedByPlayer);
+                    const auto record = killedByPlayer ? g_killTracker->GetActorRecordSnapshot(actorId) : Core::ActorKillRecordSnapshot{};
+                    if (killedByPlayer && record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed) {
+                        PassiveRuntime::Record(Core::PassiveCondition::Kill, generation);
                         const auto runId = MapDeviceRuntime::GetActiveRunId();
-                        if (record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed &&
-                            (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {
+                        if (effects && g_queue && (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {
                             g_queue->EnqueueForGeneration(generation, [effects = std::move(effects)]() {
                                 if (!MapDeviceRuntime::IsUninstallCleanupActive()) {
                                     effects();
@@ -246,7 +248,8 @@ namespace SkyrimPoE::Runtime
                                 const double life = maxLife * (passives.lifeRecoveryOnKillPct / 100.0 +
                                     passives.lifeOnKill / std::max(1.0, snap->poeMaxLife));
                                 const double mana = snap->poeMaxMana > 0.0
-                                    ? values->GetPermanentActorValue(RE::ActorValue::kMagicka) * passives.manaRecoveryOnKillPct / 100.0
+                                    ? values->GetPermanentActorValue(RE::ActorValue::kMagicka) *
+                                        (passives.manaRecoveryOnKillPct / 100.0 + passives.manaOnKill / snap->poeMaxMana)
                                     : 0.0;
                                 if (life > 0.0) values->RestoreActorValue(RE::ActorValue::kHealth, static_cast<float>(life));
                                 if (mana > 0.0) values->RestoreActorValue(RE::ActorValue::kMagicka, static_cast<float>(mana));

@@ -14,9 +14,7 @@ namespace SkyrimPoE::Core
     namespace
     {
         // 원본 주문과 활에 공통인 재발사 예산 상한.
-        constexpr std::int32_t kMaxAdditionalProjectiles = 12;
         constexpr std::int32_t kMaxChainCount = 12;
-        constexpr std::int32_t kMaxPierceCount = 100;
     }
 
     bool IsNativeSpellId(std::string_view gemId) noexcept
@@ -169,6 +167,8 @@ namespace SkyrimPoE::Core
             }
             out.dealNoElemental |= level->GetStat("deal_no_elemental_damage") != 0.0;
             out.dealNoChaos |= level->GetStat("base_deal_no_chaos_damage") != 0.0;
+            out.poisonChancePct += level->GetStat("base_chance_to_poison_on_hit_%");
+            out.heavyStunCharges += SummarizeGen1SupportEffect(*level).heavyStunCharges;
 
             if (kind == NativeAttackKind::MeleeSlam) {
                 out.aftershockChancePct += level->GetStat("slam_aftershock_chance_%");
@@ -232,6 +232,25 @@ namespace SkyrimPoE::Core
             return NativeMetaDelivery::SelfCast;
         }
         return NativeMetaDelivery::Unverified;
+    }
+
+    bool NativeShotCarriesPower(const NativeSpellDescriptor& desc) noexcept
+    {
+        // 망토·위험 지대는 피해를 파생 주문이 주므로 투사체 세기가 닿지 않는다.
+        if (!desc.powerAffectsMagnitude || desc.hasCloak || desc.hasHazard) {
+            return false;
+        }
+        if (desc.delivery != NativeDelivery::Aimed && desc.delivery != NativeDelivery::TargetLocation) {
+            return false;
+        }
+        switch (desc.projectileKind) {
+        case NativeProjectileKind::Missile:
+        case NativeProjectileKind::Lobber:
+        case NativeProjectileKind::Beam:
+            return true;
+        default:
+            return false;
+        }
     }
 
     std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc)
@@ -358,6 +377,11 @@ namespace SkyrimPoE::Core
                 manaMult *= supLv->costMultiplier;
             }
             const auto s = SummarizeGen1SupportEffect(*supLv);
+            if (generation == 1) {
+                out.poisonChancePct += s.poisonChancePct;
+                out.heavyStunCharges += s.heavyStunCharges;
+                out.cannotPoison |= supLv->GetStat("base_deal_no_chaos_damage") != 0.0;
+            }
             if (s.projectilesFork) {
                 out.forkEnabled = true;
             }
@@ -451,7 +475,9 @@ namespace SkyrimPoE::Core
 
         out.maxSeals = static_cast<std::uint8_t>(std::clamp(maxSeals, 0, 6));
         const double effectiveCastSec = std::max(0.15, desc.baseChargeTime > 0.0 ? desc.baseChargeTime : 0.65);
-        out.castSpeedMult = std::clamp((1.0 + castSpeedIncPct / 100.0) * castSpeedMore, 0.25, 4.0);
+        out.castSpeedIncPct = castSpeedIncPct;
+        out.castSpeedMoreMult = castSpeedMore;
+        out.castSpeedMult = NativeCastSpeedMult(out, nullptr, DamageType::Count);
         const double scaledCastSec = effectiveCastSec / out.castSpeedMult;
         out.sealGainIntervalSec = (sealIntervalPct > 0.0)
             ? std::max(0.20, scaledCastSec * (sealIntervalPct / 100.0))
@@ -459,7 +485,57 @@ namespace SkyrimPoE::Core
         out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));
         out.repeatDamageMult = std::clamp(repeatDmgMult, 0.10, 5.0);
         out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
+        out.hitKind = { .projectile = desc.isProjectile, .area = desc.isArea, .channelling = !desc.isRepeatable };
         return out;
+    }
+
+    DamageType NativeSpellElement(const NativeSpellDescriptor& desc) noexcept
+    {
+        return desc.isLightning ? DamageType::Lightning : desc.isCold ? DamageType::Cold : desc.isFire ? DamageType::Fire :
+            desc.isChaos ? DamageType::Chaos : DamageType::Count;
+    }
+
+    DamagePacket NativeSpellBasePacket(DamageType type, double damage) noexcept
+    {
+        DamagePacket out;
+        if (type != DamageType::Count) {
+            out.byType[static_cast<std::size_t>(type)] = { damage, damage };
+        } else {
+            for (const auto element : { DamageType::Fire, DamageType::Cold, DamageType::Lightning })
+                out.byType[static_cast<std::size_t>(element)] = { damage / 3.0, damage / 3.0 };
+        }
+        return out;
+    }
+
+    NativeSpellCritical ResolveNativeSpellCritical(const NativeSpellAugmentStats& aug, const StatSnapshot* stats) noexcept
+    {
+        NativeSpellCritical out{ aug.cannotCrit ? 0.0 : aug.critChancePct, aug.critDamageBonusPct };
+        if (stats && stats->poe2Passives) {
+            const auto& bonuses = stats->nativeHits;
+            out.chancePct = std::clamp(out.chancePct * (1.0 + bonuses.spellCritChanceIncPct / 100.0) * bonuses.spellCritChanceMoreMult, 0.0, 100.0);
+            out.bonusPct = std::max(0.0, (out.bonusPct + bonuses.spellCritBonusPct) * bonuses.spellCritBonusFactor);
+        }
+        return out;
+    }
+
+    double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept
+    {
+        const double total = base.TotalAverage();
+        if (!stats || !stats->poe2Passives || !(total > 0.0)) {
+            return 1.0;
+        }
+        const auto increased = stats->NativeHits(kind.offHand).IncreasedPct(kind);
+        double scaled = 0.0;
+        for (std::size_t i = 0; i < base.byType.size(); ++i) {
+            scaled += base.byType[i].Average() * std::max(0.0, 1.0 + increased[i] / 100.0);
+        }
+        return scaled / total;
+    }
+
+    double NativeCastSpeedMult(const NativeSpellAugmentStats& aug, const StatSnapshot* stats, DamageType type) noexcept
+    {
+        const double passive = stats ? stats->nativeHits.CastSpeedIncPct(type) : 0.0;
+        return std::clamp((1.0 + (aug.castSpeedIncPct + passive) / 100.0) * aug.castSpeedMoreMult, 0.25, 4.0);
     }
 
     double NativeShotDamageScale(

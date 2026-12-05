@@ -2,6 +2,7 @@
 
 #include "core/CharmSystem.h"
 #include "core/Gen1ItemPack.h"
+#include "core/PassiveStatParser.h"
 
 #include <array>
 #include <cstddef>
@@ -26,6 +27,8 @@ namespace SkyrimPoE::Core
             std::string charmId;
             double charges = 0.0;
             std::uint32_t chargesMax = 0;
+            double chargesUsed = 0.0;
+            double durationSec = 0.0;
             double remainingSec = 0.0;
             bool unlocked = false;
         };
@@ -36,6 +39,8 @@ namespace SkyrimPoE::Core
         // GEAR의 장착 기록을 복원한다. 활성 타이머는 ResetOnRevert에서 초기화한다.
         void SetSlots(std::span<const CharmSlot> slots, std::size_t unlockedSlots);
         void SetUnlockedSlots(std::size_t unlockedSlots);
+        [[nodiscard]] std::size_t UnlockedSlots() const;
+        void SetPassives(const PassiveStatTotals& passives);
         void ResetOnRevert();
 
         // 비어 있지 않은 칸을 칸 번호 순으로 반환한다. 잠긴 칸의 기록도 포함한다.
@@ -45,7 +50,7 @@ namespace SkyrimPoE::Core
         bool EquipCharm(std::size_t slotIndex, std::string_view charmId);
         bool UnequipCharm(std::size_t slotIndex);
 
-        bool TryTrigger(Gen1CharmTrigger trigger);
+        bool TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct = 100.0);
         void OnKillRecharge(MonsterRarity rarity, bool isBoss, bool isDragon);
         // 버프가 하나라도 만료되면 true를 반환한다.
         bool Tick(double deltaSec, bool gamePaused);
@@ -55,11 +60,23 @@ namespace SkyrimPoE::Core
 
     private:
         [[nodiscard]] const Gen1CharmDefinition* FindCharm(std::string_view charmId) const noexcept;
+        [[nodiscard]] double ChargeCost(const Gen1CharmDefinition& charm) const noexcept;
+        [[nodiscard]] double EffectDuration(const Gen1CharmDefinition& charm) const noexcept;
 
         const Gen1ItemPack* const pack_;
         mutable std::mutex mutex_;
         std::array<CharmSlot, kMaxGen1CharmSlots> slots_{};
+        [[nodiscard]] std::size_t EffectiveSlots() const noexcept;
         std::size_t unlockedSlots_ = 0;
+        double chargeGainFactor_ = 1.0;
+        double chargeCostFactor_ = 1.0;
+        double chargeRegenPerSec_ = 0.0;
+        double durationFactor_ = 1.0;
+        double effectExpiryRate_ = 1.0;
+        double effectIncPct_ = 0.0;
+        double effectPerEmptySlotIncPct_ = 0.0;
+        double freeUseChancePct_ = 0.0;
+        int extraSlots_ = 0;
         std::map<std::string, double, std::less<>> activeTimers_;
         GateStats gateStats_{};
     };

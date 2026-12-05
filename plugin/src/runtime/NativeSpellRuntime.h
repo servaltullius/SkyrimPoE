@@ -79,5 +79,8 @@ namespace SkyrimPoE::Runtime
         // ActorMagicCaster::Update 훅에서 부름: 플레이어 시전자가 연결한 원본 주문을 충전 중이면 시간 증분에 빠른 시전 배율을 곱한다.
         // 공유 주문 폼의 chargeTime을 바꾸지 않아 같은 주문을 쓰는 NPC에는 영향이 없다(2026-11-30 검수).
         [[nodiscard]] static float ScaleChargeDelta(RE::MagicCaster* caster, float delta);
+
+        // 시험: 권능의 대가를 시전 때(엔진이 막 쏜 발에) 바로 실은 누적 횟수. 다음 프레임에 실은 경우는 세지 않는다.
+        [[nodiscard]] static std::uint64_t PowerCarriedAtCastCountForTest() noexcept;
     };
 }

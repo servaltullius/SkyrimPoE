@@ -175,6 +175,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/MetaRuntime.cpp
         src/runtime/BuffRuntime.cpp
         src/runtime/NativeSpellRuntime.cpp
+        src/runtime/PassiveRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
@@ -227,10 +228,16 @@ add_executable(skyrimpoe_tests
     tests/test_p4b5_bow_state.cpp
     tests/test_p4b5_bow_effects.cpp
     tests/test_p4b5_bow_help.cpp
+    tests/test_gems2.cpp
     tests/test_p4b3_ready.cpp
     tests/test_native_binding.cpp
+    tests/test_native_damage.cpp
+    tests/test_charges.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp
+    tests/test_passive_bundle2.cpp
+    tests/test_passive_bundle3.cpp
+    tests/test_passive_conditions.cpp
     tests/test_passive_stats.cpp
     tests/test_passive_parse_report.cpp
     tests/test_projectile_stats.cpp

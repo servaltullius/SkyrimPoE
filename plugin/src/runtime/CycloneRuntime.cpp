@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/PassiveRuntime.h"
 #include "core/InputAssignment.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
@@ -405,6 +406,7 @@ namespace SkyrimPoE::Runtime
                     targetHit.basis = Core::ResolveRandomElementExtra(targetHit.basis, chosen);
                 }
                 Core::DamagePacket ailmentDamage;
+                const auto life = PassiveRuntime::TargetLife(target.get());
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage);
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
@@ -412,14 +414,16 @@ namespace SkyrimPoE::Runtime
 
                 const float healthBefore = targetAv->GetActorValue(RE::ActorValue::kHealth);
                 bool absorbedByMonsterEs = false;
+                double dealtBeforeDifficulty = 0.0;
                 {
                     const ScopedCycloneHitContext hitCtx(convertedSkyrimDmg, Core::PhysicalDamageFraction(poeHit),
-                        isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap);
+                        isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty);
                     CallDealDamage(player, target.get(), nullptr, false);
                 }
                 const float healthAfter = targetAv->GetActorValue(RE::ActorValue::kHealth);
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
+                    PassiveRuntime::RecordHit(isCrit, &snap);
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
                     if (isCrit) {
                         g_telCritHits.fetch_add(1, std::memory_order_relaxed);
@@ -428,10 +432,22 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                     // 5단계(결정 163): 사이클론 타격 시 원소·출혈·중독 상태이상 적용
+                    Core::SkillAilmentModifiers modifiers;
+                    modifiers.poisonChancePct = cycStats.supportPoisonChancePct;
+                    modifiers.heavyStunCharges = cycStats.supportHeavyStunCharges;
+                    modifiers.cannotPoison = cycStats.dealNoChaos;
+                    modifiers.rageMeleeHit = true;
+                    modifiers.rageAxeHit = snap.mainHandAxe;
+                    modifiers.hand = Core::AttackHand::Both;
+                    if (convertedSkyrimDmg > 0.0) {
+                        const double dealtPoe = poeHit.TotalAverage() * dealtBeforeDifficulty / convertedSkyrimDmg;
+                        modifiers.damageDealtPoe = dealtPoe;
+                        PassiveRuntime::RecordAttackRecovery(snap, modifiers.hand, dealtPoe * Core::PhysicalDamageFraction(poeHit));
+                    }
                     (void)AilmentRuntime::ApplyPlayerHitAilments(
                         target.get(), ailmentDamage,
                         isCrit, AilmentRuntime::HitKind::Attack,
-                        cycStats.igniteChancePct, snap.starforgeShock, 0.0, 0.0, 0.0, false, 0.0, {}, nullptr, true);
+                        cycStats.igniteChancePct, snap.starforgeShock, 0.0, 0.0, 0.0, false, 0.0, modifiers, nullptr, true, life);
                     if (isCrit) {
                         // P4b-3: 사이클론 치명타는 치명타 시 시전 에너지를 만든다(MetaRuntime은 세대 1에서만 처리).
                         MetaRuntime::ReportCrit(target.get(), poeHit.TotalAverage(), false);
@@ -653,6 +669,7 @@ namespace SkyrimPoE::Runtime
                                 true, false, allowed, currentMagicka, costs.magicka, currentHealth, costs.health);
                         }
                         if (accepted) {
+                            PassiveRuntime::Record(Core::PassiveCondition::Attacked);
                             return false;  // 강공격 모션 대신 첫 주 갱신에서 사이클론 시작(결정 128)
                         }
                     }

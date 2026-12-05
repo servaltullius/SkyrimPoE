@@ -117,7 +117,12 @@ namespace SkyrimPoE::Runtime
         // 2. 층 ①·②가 dirty면 주 갱신 스레드에서만 단일 불변 StatSnapshot 재계산(결정 117, 118, 137(다))
         if (g_statEngine && g_dataPack && g_config && g_dataPack->IsLoaded()) {
             try {
-                (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                const bool measure = g_statEngine->IsDirty() && AutoTest::IsPassiveProbeActive();
+                const auto start = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+                if (g_statEngine->RebuildIfDirty(*g_dataPack, *g_config) && measure) {
+                    const auto elapsed = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start);
+                    SKSE::log::info("P3b passive snapshot rebuild {:.1f} us", elapsed.count());
+                }
             } catch (const std::exception& e) {
                 SKSE::log::error("MainUpdateHook: StatEngine exception: {}", e.what());
             } catch (...) {

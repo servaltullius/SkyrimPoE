@@ -1,7 +1,10 @@
 #include "PCH.h"
 #include "runtime/BowShotRuntime.h"
+#include "runtime/SaveLoad.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
+#include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModState.h"
 #include "runtime/Addresses.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/NativeAttackRuntime.h"
@@ -222,9 +225,21 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                 }
                 if (const auto projectile = result->get()) {
                     e.arrow = projectile->Is(RE::FormType::ProjectileArrow);
-                    const auto& rt = projectile->GetProjectileRuntimeData();
-                    e.power = rt.power;
+                    auto& rt = projectile->GetProjectileRuntimeData();
                     const auto shot = bound && e.arrow ? BowCombatRuntime::Find(bound) : nullptr;
+                    float speedMultiplier = 1.0f;
+                    if (playerWeapon && e.arrow && HooksInstalled() && ModState::AllowsGameplay() &&
+                        !MapDeviceRuntime::IsUninstallCleanupActive() && SaveLoad::WorldGemGeneration() == 1 &&
+                        epoch == BowCombatRuntime::Epoch()) {
+                        if (const auto snap = shot ? shot->stats : BowCombatRuntime::Snapshot(); snap && snap->poe2Passives) {
+                            const auto& passives = snap->passiveAilments;
+                            const double speedInc = passives.projectileSpeedIncPct +
+                                (data.weaponSource->IsCrossbow() ? passives.boltSpeedIncPct : 0.0);
+                            speedMultiplier = static_cast<float>(std::max(0.1, 1.0 + speedInc / 100.0));
+                            BowProjectileRuntime::ApplySpeedMultiplier(*projectile, speedMultiplier);
+                        }
+                    }
+                    e.power = rt.power;
                     if (playerWeapon && e.arrow && HooksInstalled()) {
                         const auto* enchant = projectile->As<RE::ArrowProjectile>()->GetArrowRuntimeData().enchantItem;
                         if (!enchant) enchant = data.enchantItem ? data.enchantItem : data.weaponSource->formEnchanting;
@@ -243,6 +258,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     if (bound && e.arrow) {
                         if (shot) {
                             auto flight = BowProjectileRuntime::CaptureFirst(bound, *shot, data, *projectile);
+                            flight.source.speedMultiplier = speedMultiplier;
                             const bool volley = !g_shot.volleyQueued && shot->supports.additionalProjectiles != 0;
                             if (BowCombatRuntime::Attach(bound, e.handle, std::move(flight), volley))
                                 g_shot.volleyQueued |= volley;

@@ -123,7 +123,7 @@ namespace
 
 POE_TEST("Gem form tables round trip each legacy key, content ID and physical form")
 {
-    POE_CHECK(kLegacyKeys.size() == 28 && kContentKeys.size() == 43 && kPhysicalForms.size() == 62);
+    POE_CHECK(kLegacyKeys.size() == 28 && kContentKeys.size() == 54 && kPhysicalForms.size() == 73);
     for (std::size_t i = 0; i < kExpectedLegacy.size(); ++i) {
         const auto& expected = kExpectedLegacy[i];
         const auto* physical = FindPhysical(expected.localFormId);
@@ -170,7 +170,7 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
         POE_CHECK(IsRecoveryForm(1, physical));
         POE_CHECK(RecoveryForm(1, InventoryId(1, physical)) == physical.localFormId);
     }
-    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종. P4b-4: 전령 3종·근접 보조 5종·사이클론. P4b-5: 활 3종. 생산 표와 따로 적은 ready 39종.
+    // P4b-1(결정 281): Spark·Archmage, P4b-2: 주문 6종·주문 보조 14종, P4b-3: 메타 2종·버프 3종. P4b-4: 전령 3종·근접 보조 5종·사이클론. P4b-5: 활 3종. 생산 표와 따로 적은 ready 46종.
     const std::set<std::string> kReadyGen1{
             "gem.LightningArrow", "gem.IceShot", "gem.PoisonBurstArrow",
             "gem.Spark", "gem.Archmage", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.BallLightning", "gem.Arc",
@@ -179,9 +179,11 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
             "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1",
             "gem.IronWard", "gem.ArcticArmour", "gem.TimeOfNeed", "gem.CastOnCriticalStrike", "gem.CastOnElementalAilment",
             "gem.HeraldOfIce", "gem.HeraldOfAsh", "gem.HeraldOfThunder", "gem.Cyclone", "sup.Brutality1", "sup.HeavySwing",
-            "sup.DeadlyHerald", "sup.Aftershock1", "sup.FistOfWar1"
+            "sup.DeadlyHerald", "sup.Aftershock1", "sup.FistOfWar1",
+            "sup.Multishot2", "sup.Pierce2", "sup.Aftershock2", "sup.RapidCasting2", "gem.StormcallerArrow", "sup.Poison1", "gem.HeraldOfPlague",
+            "sup.EnduringImpact1", "sup.EnduringImpact2", "gem.CombatFrenzy", "gem.ChargeRegulation"
     };
-    POE_CHECK(kReadyGen1.size() == 39);
+    POE_CHECK(kReadyGen1.size() == 50);
     for (const auto& entry : kContentKeys) {
         POE_CHECK(ActiveForm(0, entry.contentId) == 0 && RecoveryForm(0, entry.contentId) == 0);
         const bool ready = kReadyGen1.contains(std::string(entry.contentId));
@@ -200,7 +202,7 @@ POE_TEST("Gem consumers keep the generation-zero IDs and apply the generation-on
                 if (drop.kind == DropKind::SkillGem) observed.insert(drop.gemId);
             }
         }
-        // 세대 1 후보는 ready 젬(위 39종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
+        // 세대 1 후보는 ready 젬(위 50종). 실제 드롭은 결정 239·248대로 P5에서 켠다(ContentFeatures.itemDrops).
         POE_CHECK(observed == (generation == 0 ? legacyDrops : kReadyGen1));
     }
 }
@@ -211,7 +213,7 @@ POE_TEST("Gem catalog loads uninfused Spark from gen1 core and keeps the legacy 
     const auto pack1 = LoadPack(1);
     for (const auto& key : kContentKeys) POE_CHECK(pack1.FindGem(std::string(key.contentId), 1));
     POE_CHECK(pack0.AllGems().size() == 28 && pack0.FindGem("Spark", 0));
-    POE_CHECK(pack1.AllGems().size() == 43);
+    POE_CHECK(pack1.AllGems().size() == 54);
     POE_CHECK(!pack1.FindGem("Spark", 1) && !pack0.FindGem("gem.Spark", 0) && !pack1.FindGem("gem.Spark", 0));
     const auto* spark = pack1.FindGem("gem.Spark", 1);
     POE_CHECK(spark && spark->kind == GemKind::Spell);
@@ -226,7 +228,7 @@ POE_TEST("Gem catalog loads uninfused Spark from gen1 core and keeps the legacy 
 POE_TEST("P4b-1 gen1 core loads all effects, statSets, flag stats, metadata, Cyclone and attack kinds")
 {
     const auto pack1 = LoadPack(1);
-    POE_CHECK(pack1.AllGems().size() == 43);
+    POE_CHECK(pack1.AllGems().size() == 54);
 
     // 1. IronWard 둘째 효과(IronWardNovaPlayer)
     const auto* ironWard = pack1.FindGem("gem.IronWard", 1);
@@ -319,7 +321,7 @@ POE_TEST("P4b-1 gen1 core loads all effects, statSets, flag stats, metadata, Cyc
     POE_CHECK(cycLv1 && cycLv1->levelRequirement == 0 && cycLv1->reqStr == 0 && cycLv1->reqDex == 0 && cycLv1->reqInt == 0);
     POE_CHECK(cycLv20 && cycLv20->levelRequirement == 90 && cycLv20->reqStr == 71 && cycLv20->reqDex == 101 && cycLv20->reqInt == 0);
 
-    // 10. 젬별 naturalMaxLevel·Tier 및 새 GemKind 판정(43종 모두 Unknown이 아님)
+    // 10. 젬별 naturalMaxLevel·Tier 및 새 GemKind 판정(54종 모두 Unknown이 아님)
     for (const auto& [id, def] : pack1.AllGems()) {
         POE_CHECK(def.kind != GemKind::Unknown);
         POE_CHECK(def.craftingTier >= 1);
@@ -670,7 +672,7 @@ POE_TEST("Generation-one gem experience leaves active and socketed instances unc
     POE_CHECK(legacy.gemsGainedXp == 2 && legacy.gemLevelsGained == 2);
 }
 
-POE_TEST("ESP verification observes all 62 physical gems including staged and retiring records")
+POE_TEST("ESP verification observes all 73 physical gems including staged and retiring records")
 {
     std::vector<EspFormObservation> forms;
     ObservePhysicalForms([&](const GemForm& gem) {
@@ -680,7 +682,7 @@ POE_TEST("ESP verification observes all 62 physical gems including staged and re
             gem.localFormId, !missing, !wrongType, true, false });
     });
     const auto result = CheckEspForms(forms);
-    POE_CHECK(forms.size() == 62 && result.found == 61);
+    POE_CHECK(forms.size() == 73 && result.found == 72);
     POE_CHECK(result.missing == 1 && result.wrongType == 1 && result.failedForms == 2);
     POE_CHECK(result.reason.find("gem.FrostBolt") != std::string::npos);
     POE_CHECK(result.reason.find("ShockNova") != std::string::npos);

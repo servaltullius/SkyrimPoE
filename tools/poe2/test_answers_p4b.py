@@ -73,11 +73,11 @@ def test_hand_calculated_cases_and_schema():
                 assert isinstance(ref["endLine"], int) and ref["endLine"] >= ref["line"]
 
     # Case counts per group
-    assert len(answers["requirements"]) == 24 * 20 + 19 * 1
-    assert len(answers["supportCompatibility"]) == 19 * 24 + 2
+    assert len(answers["requirements"]) == 28 * 20 + 26 * 1
+    assert len(answers["supportCompatibility"]) == 26 * 28 + 2
     assert len(answers["gemFamilyConflicts"]) == 1
-    assert len(answers["costs"]) == 24 * 4 + 19 + 5 * 2
-    assert len(answers["spirit"]) == 9 * 2 + 1 + 3
+    assert len(answers["costs"]) == 28 * 4 + 26 + 5 * 2
+    assert len(answers["spirit"]) == 12 * 2 + 1 + 3
     assert len(answers["metaEnergy"]) == 2 * 20 + 4 * 2 * 2 + 4 + 2 + 8 + 6
     assert len(answers["buffs"]) == 3 * 20 + 2 + 2
     assert len(answers["uncutGems"]) == 20 + 5 + 17
@@ -135,12 +135,16 @@ def test_hand_calculated_cases_and_schema():
         "eligibleSpellIds": expected_meta_spells,
     }
 
-    # Gem family conflicts (none among the 19 supports)
+    # Gem family conflicts between grades
     fam = index_group(answers, "gemFamilyConflicts")["support-family-conflicts"]["expected"]
-    assert fam["conflictPairs"] == []
-    assert fam["hasConflicts"] is False
-    assert fam["distinctFamilyCount"] == 19
-    assert len(fam["familiesBySupport"]) == 19
+    assert fam["conflictPairs"] == [
+        ["sup.Multishot1", "sup.Multishot2"], ["sup.Pierce1", "sup.Pierce2"],
+        ["sup.Aftershock1", "sup.Aftershock2"], ["sup.RapidCasting1", "sup.RapidCasting2"],
+        ["sup.EnduringImpact1", "sup.EnduringImpact2"],
+    ]
+    assert fam["hasConflicts"] is True
+    assert fam["distinctFamilyCount"] == 21
+    assert len(fam["familiesBySupport"]) == 26
 
     # Costs & multipliers
     costs = index_group(answers, "costs")
@@ -226,10 +230,11 @@ def test_hand_calculated_cases_and_schema():
     assert "gem.Archmage" not in spirit13
     assert "gem.CastOnCriticalStrike" not in spirit13
     assert "gem.CastOnElementalAilment" not in spirit13
+    assert "gem.ChargeRegulation" in spirit14 and "gem.ChargeRegulation" not in spirit13
     assert "gem.Archmage" in spirit14
     assert "gem.CastOnCriticalStrike" in spirit14
     assert "gem.CastOnElementalAilment" in spirit14
-    assert len(spirit13) == 6 and len(spirit14) == 9
+    assert len(spirit13) == 8 and len(spirit14) == 12
     assert "gem.Cyclone" in uncut["uncut-skill-lv1"]["expected"]["engravableGemIds"]
     assert "gem.Spark" in uncut["uncut-skill-lv1"]["expected"]["engravableGemIds"]
     assert "gem.Fireball" not in uncut["uncut-skill-lv1"]["expected"]["engravableGemIds"]

@@ -1,0 +1,199 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cmath>
+#include <compare>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <deque>
+#include <string>
+
+namespace SkyrimPoE::Core
+{
+    enum class PassiveCondition : std::uint8_t
+    {
+        Kill, Hit, IncomingHit, Crit, NonCrit, MeleeHit, StunEnemy, Stunned, Trigger,
+        IgniteEnemy, ShockEnemy, ChillEnemy, Attacked, Cast, ShieldBlock, RechargeStart, PinEnemy, Block,
+        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, EventCount,
+        FullLife, LowLife, FullMana, LowMana, FullEs, HasEs, Bleeding, Shocked, Ignited,
+        Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, Surrounded, Leeching, LeechingLife,
+        TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,
+        TargetPoisoned, TargetDistance, TargetHeavyStunned, TargetBlinded, TargetDazed, TargetHindered, TargetMaimed, TargetPinned, TargetIncision, TargetImmobilised, TargetUndead, TargetDemon, TargetHumanoid, TargetBeast,
+        TargetFullyBroken, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, PerRage, Count
+    };
+
+    enum class DistanceFilter : std::uint8_t { None, Within, Further };
+    struct PassivePredicate
+    {
+        PassiveCondition kind;
+        double threshold = 0;  // 사건의 시간 창(초) 또는 비례 스탯의 단위
+        bool negate = false;
+        DistanceFilter distance{};
+        auto operator<=>(const PassivePredicate&) const = default;
+    };
+
+    using PassiveFlags = std::bitset<static_cast<std::size_t>(PassiveCondition::Count)>;
+    struct PassiveObservations
+    {
+        PassiveFlags flags;
+        double targetDistanceMetres = std::numeric_limits<double>::quiet_NaN();
+        double currentLife = 0;
+        unsigned differentSpells = 0;
+        unsigned recentStuns = 0, recentHits = 0;
+        unsigned recentBlocks = 0;
+        unsigned recentEnduranceConsumed = 0;
+        std::array<double, static_cast<std::size_t>(PassiveCondition::EventCount)> ages;
+        PassiveObservations() { ages.fill(std::numeric_limits<double>::infinity()); }
+
+        bool Matches(PassivePredicate predicate) const noexcept
+        {
+            const auto index = static_cast<std::size_t>(predicate.kind);
+            bool active = index < ages.size() ? ages[index] < predicate.threshold : flags[index];
+            if (predicate.distance == DistanceFilter::Within) active &= targetDistanceMetres <= predicate.threshold;
+            if (predicate.distance == DistanceFilter::Further) active &= targetDistanceMetres > predicate.threshold;
+            return active != predicate.negate;
+        }
+        double PlayerStacks(PassivePredicate predicate) const noexcept
+        {
+            if (predicate.kind == PassiveCondition::PerCurrentLife)
+                return std::floor(currentLife / predicate.threshold);
+            if (predicate.kind == PassiveCondition::RecentStuns) return recentStuns;
+            if (predicate.kind == PassiveCondition::RecentIncomingHits) return std::min<double>(recentHits, predicate.threshold);
+            if (predicate.kind == PassiveCondition::RecentBlocks) return recentBlocks;
+            if (predicate.kind == PassiveCondition::RecentEnduranceConsumed) return recentEnduranceConsumed;
+            if (predicate.kind == PassiveCondition::DifferentSpells) return differentSpells;
+            return predicate.kind < PassiveCondition::TargetLow && Matches(predicate) ? 1.0 : 0.0;
+        }
+        void Set(PassiveCondition kind, bool active) { flags.set(static_cast<std::size_t>(kind), active); }
+    };
+
+    // PoB 0.23.1 Data/Misc.lua (base_presence_radius, BaseRequiredEnemiesToBeConsideredSurrounded)
+    // and Modules/Data.lua (SurroundedRadiusBase). Radius is in tenths of a metre.
+    inline constexpr double kPresenceRadiusBase = 40.0;
+    inline constexpr double kSurroundedRadiusBase = 30.0;
+    inline constexpr unsigned kSurroundedMinimum = 5;
+    // PoB Modules/Data.lua LowPoolThreshold. Game KeywordPopups Recently defines a four-second window.
+    inline constexpr double kLowPoolFraction = 0.35;
+    inline constexpr double kBlockCountWindow = 10.0;
+    inline constexpr double kDifferentSpellWindow = 8.0;
+    inline constexpr double kRecentlySeconds = 4.0;
+    // PoB CalcDefence.lua (Arcane Surge), CalcPerform.lua (Onslaught), and the base buff durations.
+    inline constexpr double kArcaneSurgeCastSpeedPct = 15.0;
+    inline constexpr double kArcaneSurgeRegenPct = 20.0;
+    inline constexpr double kArcaneSurgeSeconds = 4.0;
+    inline constexpr double kOnslaughtSkillSpeedPct = 20.0;
+    inline constexpr double kOnslaughtMovementSpeedPct = 10.0;
+    inline constexpr double kOnslaughtSeconds = 4.0;
+    class PassiveEventHistory
+    {
+    public:
+        void Record(PassiveCondition event)
+        {
+            observations_.ages[static_cast<std::size_t>(event)] = 0;
+            if (event == PassiveCondition::IncomingHit) hitTimes_.push_back(now_);
+            if (event == PassiveCondition::Stunned) stunTimes_.push_back(now_);
+            if (event == PassiveCondition::ConsumedEndurance) enduranceTimes_.push_back(now_);
+        }
+        void RecordSpell(std::string id)
+        {
+            Record(PassiveCondition::Cast);
+            castTimes_[std::move(id)] = now_;
+        }
+        void RecordBlock(bool shieldRaised)
+        {
+            Record(PassiveCondition::Block);
+            if (shieldRaised) Record(PassiveCondition::ShieldBlock);
+            blockTimes_.push_back(now_);
+        }
+        void GrantArcaneSurge() noexcept { arcaneSurgeRemaining_ = kArcaneSurgeSeconds; }
+        void GrantOnslaught() noexcept { onslaughtRemaining_ = kOnslaughtSeconds; }
+        PassiveObservations Advance(double seconds, double buffExpirySlowerPct = 0.0)
+        {
+            now_ += seconds;
+            const double buffElapsed = seconds * std::max(0.0, 1.0 - buffExpirySlowerPct / 100.0);
+            arcaneSurgeRemaining_ = std::max(0.0, arcaneSurgeRemaining_ - buffElapsed);
+            onslaughtRemaining_ = std::max(0.0, onslaughtRemaining_ - buffElapsed);
+            observations_.Set(PassiveCondition::ArcaneSurge, arcaneSurgeRemaining_ > 0.0);
+            observations_.Set(PassiveCondition::Onslaught, onslaughtRemaining_ > 0.0);
+            for (auto& age : observations_.ages) age += seconds;
+            std::erase_if(castTimes_, [&](const auto& cast) { return now_ - cast.second >= kDifferentSpellWindow; });
+            while (!blockTimes_.empty() && now_ - blockTimes_.front() >= kBlockCountWindow) blockTimes_.pop_front();
+            while (!stunTimes_.empty() && now_ - stunTimes_.front() >= kRecentlySeconds) stunTimes_.pop_front();
+            while (!hitTimes_.empty() && now_ - hitTimes_.front() >= kRecentlySeconds) hitTimes_.pop_front();
+            while (!enduranceTimes_.empty() && now_ - enduranceTimes_.front() >= kRecentlySeconds) enduranceTimes_.pop_front();
+            observations_.recentEnduranceConsumed = static_cast<unsigned>(enduranceTimes_.size());
+            observations_.recentStuns = static_cast<unsigned>(stunTimes_.size());
+            observations_.recentHits = static_cast<unsigned>(hitTimes_.size());
+            observations_.differentSpells = static_cast<unsigned>(castTimes_.size());
+            observations_.recentBlocks = static_cast<unsigned>(blockTimes_.size());
+            return observations_;
+        }
+    private:
+        double now_ = 0;
+        double arcaneSurgeRemaining_ = 0.0;
+        double onslaughtRemaining_ = 0.0;
+        PassiveObservations observations_;
+        std::map<std::string, double> castTimes_;
+        std::deque<double> blockTimes_, stunTimes_, hitTimes_, enduranceTimes_;
+    };
+
+    inline void SetResourceConditions(PassiveObservations& obs, double mana, double maxMana, bool bloodMagic,
+        double es, double maxEs)
+    {
+        using enum PassiveCondition;
+        obs.Set(FullMana, maxMana > 0 && mana >= maxMana && !bloodMagic);
+        obs.Set(LowMana, bloodMagic || mana <= maxMana * kLowPoolFraction);
+        obs.Set(LowEs, maxEs > 0 && es <= maxEs * kLowPoolFraction);
+        obs.Set(FullEs, maxEs > 0 && es >= maxEs);
+        obs.Set(HasEs, es > 0);
+    }
+
+    struct NearbyPassives
+    {
+        double presenceRadius;
+        double surroundedRadius;
+        unsigned hostiles = 0, surroundingEnemies = 0;
+        bool companion = false, ally = false, rareEnemy = false;
+
+        void ObserveAlly(double distance, bool follower, bool summon)
+        {
+            if (distance <= presenceRadius) {
+                companion |= follower && !summon;
+                ally |= follower || summon;
+            }
+        }
+        void ObserveEnemy(double distance, bool rare)
+        {
+            if (distance > std::max(presenceRadius, surroundedRadius)) return;
+            ++hostiles;
+            surroundingEnemies += distance <= surroundedRadius;
+            rareEnemy |= rare && distance <= presenceRadius;
+        }
+        void Apply(PassiveObservations& obs) const
+        {
+            using enum PassiveCondition;
+            obs.Set(Companion, companion);
+            obs.Set(Ally, ally);
+            obs.Set(RareNearby, rareEnemy);
+            obs.Set(Surrounded, surroundingEnemies >= kSurroundedMinimum);
+        }
+    };
+
+    inline PassiveFlags TargetLifeFlags(double current, double maximum, double lowFraction)
+    {
+        PassiveObservations obs;
+        obs.Set(PassiveCondition::TargetLow, maximum > 0 && current <= maximum * lowFraction);
+        obs.Set(PassiveCondition::TargetFull, maximum > 0 && current >= maximum);
+        return obs.flags;
+    }
+
+    // PoB CalcPerform.calcBuffRadius floors in tenths of a metre, after scaling the area.
+    inline double PassiveRadius(double baseDecimetres, double areaPercent, double unitsPerDecimetre)
+    {
+        return std::floor(baseDecimetres * std::sqrt(std::max(0.0, 1.0 + areaPercent / 100.0))) *
+            unitsPerDecimetre;
+    }
+}

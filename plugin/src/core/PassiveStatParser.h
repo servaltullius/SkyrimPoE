@@ -1,16 +1,20 @@
 #pragma once
 
+#include "core/Charges.h"
 #include "core/PassiveTreeData.h"
 #include "core/Types.h"
 
+#include "core/PassiveConditions.h"
+
+#include <memory>
 #include <cstdint>
 #include <map>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace SkyrimPoE::Core
 {
-    enum class ChargeKind : std::uint8_t { Endurance, Frenzy, Power, Count };
     using DamageTypeValues = std::array<double, static_cast<std::size_t>(DamageType::Count)>;
 
     struct ExtraDamageStats
@@ -20,10 +24,13 @@ namespace SkyrimPoE::Core
         DamageTypeValues spellGain{};
         double randomElementGainPct = 0.0;
         double coldAsFireAgainstFrozenPct = 0.0;
+        double physicalAsFireAgainstHeavyStunnedPct = 0.0;
+        double physicalAsColdAgainstDazedPct = 0.0;
+        double physicalAsLightningAgainstDazedPct = 0.0;
         double physicalAsColdAgainstShockedPct = 0.0;
         double physicalAsLightningAgainstChilledPct = 0.0;
     };
-    enum class PassiveWeapon : std::uint8_t { OneHand, TwoHand, Sword, Axe, Mace, Dagger, Count };
+    enum class PassiveWeapon : std::uint8_t { OneHand, TwoHand, Sword, Axe, Mace, Dagger, Bow, Crossbow, Count };
 
     struct PassiveWeaponStats
     {
@@ -31,6 +38,7 @@ namespace SkyrimPoE::Core
         double speedIncPct = 0.0;
         double critChanceIncPct = 0.0;
         double critBonusIncPct = 0.0;
+        double physicalDamageIncPct = 0.0;
     };
 
     struct PassiveAilmentStats
@@ -40,6 +48,8 @@ namespace SkyrimPoE::Core
         double durationIncPct = 0.0;
         double damageFasterPct = 0.0;
     };
+
+    struct ConditionalPassives;
 
     // 패시브 트리 전체에서 집계된 정적 스탯·키스톤 합산치(Layer 1 입력)
     struct PassiveStatTotals
@@ -171,9 +181,13 @@ namespace SkyrimPoE::Core
         double manaRecoveryMult = 1.0;
         double fullLifeCritBonusMult = 1.0;
         double lowLifeCritBonusMult = 1.0;
-        std::array<ChargeKind, static_cast<std::size_t>(ChargeKind::Count)> chargeGain{
-            ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power
-        };
+        PerCharge<ChargeKind> chargeGain{ ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power };
+        PerCharge<ChargePassives> charges{};
+        double chargeKeepChancePct = 0.0;
+        double lifePerEnduranceConsumedPct = 0.0;
+        double manaOnPowerConsumedPct = 0.0;
+        double powerChargeSpellMorePct = 0.0;
+        int enduranceOnRareHeavyStun = 0;
         bool excessLifeRegenToEs = false;
         bool esCannotRecharge = false;
         bool alwaysAggravateBleed = false;
@@ -205,6 +219,58 @@ namespace SkyrimPoE::Core
         double attackAreaDamageIncPct = 0.0;
         double spellAreaDamageIncPct = 0.0;
         double projectileDamageIncPct = 0.0;
+        double projectileHitDamageIncPct = 0.0;
+        double boltSpeedIncPct = 0.0;
+        bool projectileSpeedIncreasesBowDamage = false;
+        double bowExtraArrowChancePct = 0.0;
+        int bowExtraPierce = 0;
+
+        double metaEnergyGainIncPct = 0.0;
+        double metaReservationEfficiencyPct = 0.0;
+        double immobilisationBuildupIncPct = 0.0;
+        double coldResistReductionWhileFrozenPct = 0.0;
+        double fireResistReductionWhileIgnitedPct = 0.0;
+        double metaHalfEnergyRefundChancePct = 0.0;
+        double charmChargesGainIncPct = 0.0;
+        double charmChargesUsedRedPct = 0.0;
+        double charmEffectIncPct = 0.0;
+        double charmDurationIncPct = 0.0;
+        double charmFreeUseChancePct = 0.0;
+        double charmManaRecoveryPct = 0.0;
+        double charmChargeRegenPerSec = 0.0;
+        double charmEffectPerEmptySlotIncPct = 0.0;
+        double incomingBleedDurationRedPct = 0.0;
+        double incomingIgniteDurationRedPct = 0.0;
+        double incomingFreezeDurationRedPct = 0.0;
+        double incomingShockDurationRedPct = 0.0;
+        double incomingBleedMagnitudeRedPct = 0.0;
+        double incomingChillEffectRedPct = 0.0;
+        double incomingNonDamagingAilmentEffectRedPct = 0.0;
+        double debuffExpiryFasterPct = 0.0;
+        double incomingSlowPotencyRedPct = 0.0;
+        double critBleedMagnitudeIncPct = 0.0;
+        double critShockMagnitudeIncPct = 0.0;
+        double critDamagingAilmentMagnitudeIncPct = 0.0;
+        double critNonDamagingAilmentMagnitudeIncPct = 0.0;
+        double critAttackBleedChancePct = 0.0;
+        double lifeOnBlock = 0.0;
+        double manaOnBlock = 0.0;
+        double aftershockChancePct = 0.0;
+        double maceAftershockChancePct = 0.0;
+        double aftershockAreaIncPct = 0.0;
+        double heraldDamageIncPct = 0.0;
+        double heraldAreaIncPct = 0.0;
+        double heraldBaseCritPct = 0.0;
+        double arcaneSurgeOnCritChancePct = 0.0;
+        double arcaneSurgeEffectIncPct = 0.0;
+        double onslaughtOnAxeKillChancePct = 0.0;
+        double buffExpirySlowerPct = 0.0;
+        double activeCharmDamageIncPct = 0.0;
+        double heraldIceColdDamageIncPct = 0.0;
+        double heraldAshFireDamageIncPct = 0.0;
+        double heraldThunderLightningDamageIncPct = 0.0;
+        bool arcaneSurgeRegeneratesLife = false;
+        std::int32_t additionalCharmSlots = 0;
         double attackColdDamageIncPct = 0.0;
         double shieldDefencesIncPct = 0.0;
         double shieldAttackDamageIncPct = 0.0;
@@ -277,6 +343,7 @@ namespace SkyrimPoE::Core
         double lifeRecoveryOnKillPct = 0.0;
         double manaRecoveryOnKillPct = 0.0;
         double lifeOnKill = 0.0;
+        double manaOnKill = 0.0;
         double armourAsDeflectionPct = 0.0;
         bool noInherentManaRegen = false;
         bool noSpirit = false;
@@ -298,8 +365,51 @@ namespace SkyrimPoE::Core
         double addedAttackColdMax = 0.0;
         double addedAttackLightningMin = 0.0;
         double addedAttackLightningMax = 0.0;
+        double stunBuildupIncPct = 0.0;
+        double meleeStunBuildupIncPct = 0.0;
+        double projectileStunBuildupIncPct = 0.0;
+        double maceStunBuildupIncPct = 0.0;
+        double critStunBuildupMore = 1.0;
+        double witherPresenceSeconds = 0.0;
+        double witherMagnitudeIncPct = 0.0;
+        double witherEnemyDamageReductionPct = 0.0;
+        double thornsBaseCritPct = 0.0;
+        double thornsCritBonusIncPct = 0.0;
+        double bodyGrantsThornsIncPct = 0.0;
+        double maimAfterUnpinSeconds = 0.0;
+        double heavyStunMaceDamageMore = 1.0;
+        double heavyStunDamageMore = 1.0;
+        double bodyArmourAsThornsPct = 0.0;
+        double thornsDamageIncPct = 0.0;
+        double esInsteadOfLifeStunThresholdPct = 0.0;
+        double stunThresholdIncPct = 0.0;
+        double flatStunThreshold = 0.0;
+        double esAsStunThresholdPct = 0.0;
+        double itemArmourAsStunThresholdPct = 0.0;
+        double heavyStunRareRecoveryPct = 0.0;
+        double pinBuildupIncPct = 0.0;
+        double pinDurationIncPct = 0.0;
+        double shieldBlockDazeChancePct = 0.0;
+        double incisionPhysicalTakenPct = 0.0;
+        double dazeChancePct = 0.0;
+        double dazeMagnitudeIncPct = 0.0;
+        double dazeDurationIncPct = 0.0;
+        double blindChancePct = 0.0;
+        double attackBlindChancePct = 0.0;
+        double blindEffectIncPct = 0.0;
+        double blindDurationIncPct = 0.0;
+        double attackMaimChancePct = 0.0;
+        double spellHinderChancePct = 0.0;
+        double hinderDurationIncPct = 0.0;
+        double incisionChancePct = 0.0;
+        double tenIncisionChancePct = 0.0;
+        double incisionEffectIncPct = 0.0;
+        bool projectilePin = false;
+        bool pinPhysicalSpellCrit = false;
+        bool helmetStunThreshold = false;
         double incFreezeBuildupPct = 0.0;
         double flammabilityIncPct = 0.0;
+        double ailmentThresholdIncPct = 0.0;
         double elementalAilmentThresholdIncPct = 0.0;
         double esAsAilmentThresholdPct = 0.0;
         double freezeThresholdIncPct = 0.0;
@@ -309,10 +419,76 @@ namespace SkyrimPoE::Core
         double reducedIncomingAilmentDurationPct = 0.0;
         std::array<PassiveAilmentStats, static_cast<std::size_t>(AilmentKind::Count)> ailments{};
 
+        std::shared_ptr<const ConditionalPassives> conditional;
+        double hitDamageIncPct = 0.0;
+        double moreEsRechargeRate = 1.0;
+        double incDamageTakenPct = 0.0;
+        double armourBreakHitPct = 0.0;
+        double armourBreakOnStunPct = 0.0;
+        double armourBreakOnPinPct = 0.0;
+        double armourBreakIncPct = 0.0;
+        double armourBreakAgainstAilmentsIncPct = 0.0;
+        double armourBreakDurationIncPct = 0.0;
+        double fullyBrokenEffectIncPct = 0.0;
+        bool fullyBrokenFire = false;
+        bool fullyBrokenColdLightning = false;
+        bool fullyBrokenAllTypes = false;
+        bool maimOnFullyBreakingArmour = false;
+        double ragePerMeleeHit = 0.0;
+        double ragePerMeleeAxeHit = 0.0;
+        double rageWhenHit = 0.0;
+        double rageOnIgnite = 0.0;
+        double rageFillChancePct = 0.0;
+        double maximumRageBonus = 0.0;
+        double maximumRageWithAxe = 0.0;
+        double rageLossDelayBonus = 0.0;
+        double rageLossDelayFasterPct = 0.0;
+        double rageLossSlowerPct = 0.0;
+        double maximumRageRegenPerSecondPct = 0.0;
+        bool noInherentRageLoss = false;
+        bool manaRegenAppliesToRage = false;
+        double rageSpellDamageMorePct = 0.0;
+        double attackLifeLeechPct = 0.0;
+        double attackManaLeechPct = 0.0;
+        double lifePerAttackHit = 0.0;
+        double maxManaLeechRateIncPct = 0.0;
+        double spellLifeLeechPct = 0.0;
+        double thornsLifeLeechPct = 0.0;
+        double lifeLeechRateIncPct = 0.0;
+        double maxLifeLeechRateIncPct = 0.0;
+        double lifeRecoupPct = 0.0;
+        double manaRecoupPct = 0.0;
+        double shieldRecoupPct = 0.0;
+        double elementalLifeRecoupPct = 0.0;
+        double elementalShieldRecoupPct = 0.0;
+        double physicalLifeRecoupPct = 0.0;
+        double deflectedLifeRecoupPct = 0.0;
+        double preventedPhysicalLifeRecoupPct = 0.0;
+        double recoupSpeedIncPct = 0.0;
+        double spellImpaleChancePct = 0.0;
+        double spellImpaleMagnitudeIncPct = 0.0;
+        [[nodiscard]] double DamageTakenFactor() const noexcept
+        {
+            return std::max(0.0, 1.0 + incDamageTakenPct / 100.0);
+        }
+        double esOnBlock = 0.0;
+        double presenceAreaIncPct = 0.0;
+        double surroundedAreaIncPct = 0.0;
+        double allyPresenceDamageIncPct = 0.0;
+
         std::size_t parsedStatLines = 0;
         std::size_t unparsedStatLines = 0;
 
-        void Merge(const PassiveStatTotals& source) noexcept;
+        void Merge(const PassiveStatTotals& source);
+        bool AddScaled(PassiveCondition source, const PassiveStatTotals& bonus, double count);
+    };
+
+    struct ConditionalPassives
+    {
+        std::map<PassivePredicate, PassiveStatTotals> groups;
+        bool needsTargetTraits = false;
+        bool hasTargetDamage = false;
+        bool hasTargetAilments = false;
     };
 
     class PassiveStatParser
@@ -320,6 +496,7 @@ namespace SkyrimPoE::Core
     public:
         // 영문 PoB 3.30 단일 스탯 줄을 해석해 out에 누적한다. 매핑 성공 시 true 반환.
         static bool ParseLine(std::string_view statLine, PassiveStatTotals& out);
+        static bool ParsePoe2Effect(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
         static bool ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
         [[nodiscard]] static bool IsPoe2Drawback(std::string_view statLine);
         [[nodiscard]] static std::string_view UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines);

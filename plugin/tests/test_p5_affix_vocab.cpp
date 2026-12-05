@@ -63,7 +63,7 @@ POE_TEST("P5 implemented global affix lines parse to their statKey")
         }
         ++checked;
     }
-    POE_CHECK(checked == 106);  // 107 global implemented rows minus the charm slot line (item.charmSlots)
+    POE_CHECK(checked == 155);  // 156 global implemented rows minus the charm slot line (item.charmSlots)
 }
 
 // The slot calculator uses local.* keys to keep these lines separate from global stats.
@@ -79,7 +79,7 @@ POE_TEST("P5 local affix selection rows use local stat keys")
         }
         ++local;
     }
-    POE_CHECK(local == 20);
+    POE_CHECK(local == 24);
 }
 
 POE_TEST("P5 passive totals merge scalar, nested and conditional fields")

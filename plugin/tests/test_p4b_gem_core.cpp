@@ -276,7 +276,7 @@ POE_TEST("P4b-1 answers: supportCompatibility, meta eligible spells, gemFamily, 
     const DataPack pack = LoadGen1Pack();
     const nlohmann::json answers = LoadP4bAnswers();
 
-    // 1. supportCompatibility (456 pairs + 2 meta eligible spell sets)
+    // 1. supportCompatibility (24 supports × 26 actives + 2 meta eligible spell sets)
     std::size_t pairCount = 0;
     std::size_t metaCount = 0;
     std::vector<std::string> spellEchoCompatible;
@@ -319,9 +319,9 @@ POE_TEST("P4b-1 answers: supportCompatibility, meta eligible spells, gemFamily, 
             ++metaCount;
         }
     }
-    POE_CHECK(pairCount == 456);
+    POE_CHECK(pairCount == 26 * 28);
     POE_CHECK(metaCount == 2);
-    // Spell Echo는 Cascadable을 요구해 43종 가운데 Ice Nova에만 붙는다.
+    // Spell Echo는 Cascadable을 요구해 Ice Nova에만 붙는다.
     POE_CHECK(spellEchoCompatible == (std::vector<std::string>{ "gem.IceNova" }));
 
     // 2. gemFamilyConflicts
@@ -335,7 +335,12 @@ POE_TEST("P4b-1 answers: supportCompatibility, meta eligible spells, gemFamily, 
         distinctFamilies.insert(supDef->gemFamily);
     }
     POE_CHECK(distinctFamilies.size() == famRow.at("expected").at("distinctFamilyCount").get<std::size_t>());
-    POE_CHECK(famRow.at("expected").at("conflictPairs").empty());
+    const std::vector<std::vector<std::string>> expectedConflicts{
+        { "sup.Multishot1", "sup.Multishot2" }, { "sup.Pierce1", "sup.Pierce2" },
+        { "sup.Aftershock1", "sup.Aftershock2" }, { "sup.RapidCasting1", "sup.RapidCasting2" },
+        { "sup.EnduringImpact1", "sup.EnduringImpact2" },
+    };
+    POE_CHECK(famRow.at("expected").at("conflictPairs") == expectedConflicts);
 
     // 3. uncutGems (42 specs)
     const auto& uncutRows = answers.at("uncutGems");
@@ -914,7 +919,7 @@ POE_TEST("P4b-1 UncutGems: engrave boundaries, not-ready gate, and level-up acro
     // readyOnly=true 목록: 등급 5 이하의 ready 스킬 젬(Spark 1, Fireball·Frost Darts 3, Frost Bolt·Arc 5, Ice Nova·Cyclone·Lightning Arrow·Poisonburst Arrow 1).
     // Ball Lightning(등급 11)과 미준비 젬은 빠진다.
     POE_CHECK(UncutGems::ListEngravableGems({ UncutGemKind::Skill, 5 }, pack, true) ==
-              (std::vector<std::string>{ "gem.Arc", "gem.Cyclone", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.LightningArrow", "gem.PoisonBurstArrow", "gem.Spark" }));
+              (std::vector<std::string>{ "gem.Arc", "gem.Cyclone", "gem.Fireball", "gem.FrostBolt", "gem.FrostDarts", "gem.IceNova", "gem.LightningArrow", "gem.PoisonBurstArrow", "gem.Spark", "gem.StormcallerArrow" }));
 
     // 레벨 1 스킬 새기기 -> 데이터 없는 실물
     const auto engLv1 = UncutGems::Engrave(nextId, { UncutGemKind::Skill, 1 }, "gem.Spark", pack, inv);

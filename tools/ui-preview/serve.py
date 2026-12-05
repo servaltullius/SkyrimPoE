@@ -14,19 +14,30 @@ UI = ROOT / "ui"
 PACKS = {"poe1": "gen0/tree.json", "poe2": "gen1/tree.json"}
 JS_TYPE = "text/javascript; charset=utf-8"
 
-def bow_gems():
-    """Render the three preview gems at level one from the same pack as the plugin."""
+GEMS2 = {
+    "sup.Multishot2", "sup.Pierce2", "sup.Aftershock2", "sup.RapidCasting2",
+    "gem.StormcallerArrow", "sup.Poison1", "gem.HeraldOfPlague",
+}
+
+
+def skill_gems():
+    """Render level-one bow and decision 408 gems from the plugin's pack."""
     gems = json.loads((ROOT / "data/packs/gen1/gems.json").read_bytes())["gems"]
     result = []
     for gem in gems.values():
-        if gem["shape"] != "S7":
+        content_id = gem["contentId"]
+        shape = gem["shape"]
+        if shape != "S7" and content_id not in GEMS2 and content_id != "sup.DeadlyHerald":
             continue
         effect = gem["effects"][0]
         level = effect["levels"]["1"]
-        values = {"@attack": level["baseMultiplier"] * 100, "@mana": level["cost"]["Mana"]}
-        values["@bowAttack"] = level["baseMultiplier"] * (100 + level.get("attackSpeedMultiplier", 0))
+        base_multiplier = level.get("baseMultiplier", 0)
+        values = {"@attack": base_multiplier * 100, "@mana": level.get("cost", {}).get("Mana", 0)}
+        values["@bowAttack"] = base_multiplier * (100 + level.get("attackSpeedMultiplier", 0))
         for stat_set in effect["statSets"]:
-            entries = dict(stat_set.get("constantStats", []))
+            entries = {}
+            for key, value in stat_set.get("constantStats", []):
+                entries[key] = entries.get(key, 0) + value
             for key, value in zip(stat_set["stats"], stat_set["levels"]["1"]["values"]):
                 entries[key] = entries.get(key, 0) + value
             for key, value in entries.items():
@@ -34,11 +45,24 @@ def bow_gems():
 
         def expand(match):
             key, _, divisor = match[1].partition("/")
-            return f"{values[key] / float(divisor or 1):g}"
+            sign = -1 if key.startswith("-") else 1
+            return f"{sign * values[key.removeprefix('-')] / float(divisor or 1):g}"
 
-        result.append({"gemId": gem["contentId"], "name": gem["nameKo"], "kind": "attack_bow",
-                       "help": re.sub(r"\{([^{}]+)\}", expand, gem.get("helpKo", "")),
-                       "hitDamageMult": values["@bowAttack"] / 100, "magickaCost": values["@mana"], "socketCount": 2})
+        help_text = re.sub(r"\{([^{}]+)\}", expand, gem.get("helpKo", ""))
+        if level.get("costMultiplier", 1) > 1:
+            help_text += f" 비용 ×{level['costMultiplier']:g}."
+        if shape == "S11" and level.get("spiritReservationFlat", 0):
+            help_text += f" 정신력 예약 +{level['spiritReservationFlat']}."
+        result.append({
+            "gemId": content_id, "name": gem["nameKo"], "help": help_text,
+            "kind": {"S7": "attack_bow", "S9": "herald", "S11": "support"}[shape],
+            "gemFamily": gem["source"].get("gemFamily"), "decision408": content_id in GEMS2,
+            "hitDamageMult": values["@bowAttack"] / 100, "magickaCost": values["@mana"],
+            "costMult": level.get("costMultiplier", 1),
+            "projectileDamageMult": 1 + values.get("support_multiple_damage_+%_final", 0) / 100,
+            "skillSpeedMult": 1 + values.get("support_scattershot_skill_speed_+%_final", 0) / 100,
+            "spirit": level.get("spiritReservationFlat", 0), "socketCount": 0 if shape == "S11" else 2,
+        })
     return result
 
 
@@ -49,11 +73,11 @@ def main():
 
     html = (UI / "index.html").read_text(encoding="utf-8").replace(
         '<script src="app.js"></script>',
-        '<script src="preview.js"></script>\n  <script src="bow-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
+        '<script src="preview.js"></script>\n  <script src="skill-gems-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
         '  <script src="gear-preview.js"></script>\n  <script src="maps-preview.js"></script>\n  <script src="app.js"></script>',
     )
     assets = {
-        "/bow-preview.js": (JS_TYPE, ("window.POE_BOW_GEMS = " + json.dumps(bow_gems()) + ";").encode("utf-8")),
+        "/skill-gems-preview.js": (JS_TYPE, ("window.POE_SKILL_GEMS = " + json.dumps(skill_gems()) + ";").encode("utf-8")),
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (HERE / f"{name}.js").read_bytes())
            for name in ("preview", "skills-preview", "gear-preview", "maps-preview")},

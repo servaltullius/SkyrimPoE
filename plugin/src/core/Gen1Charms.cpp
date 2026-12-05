@@ -34,6 +34,16 @@ namespace SkyrimPoE::Core
         return pack_ ? pack_->FindCharm(charmId) : nullptr;
     }
 
+    double Gen1CharmSystem::ChargeCost(const Gen1CharmDefinition& charm) const noexcept
+    {
+        return charm.chargesUsed * chargeCostFactor_;
+    }
+
+    double Gen1CharmSystem::EffectDuration(const Gen1CharmDefinition& charm) const noexcept
+    {
+        return charm.durationSec * durationFactor_;
+    }
+
     void Gen1CharmSystem::SetSlots(std::span<const CharmSlot> slots, std::size_t unlockedSlots)
     {
         std::array<CharmSlot, kMaxGen1CharmSlots> restored{};
@@ -62,12 +72,40 @@ namespace SkyrimPoE::Core
         unlockedSlots_ = std::min(unlockedSlots, slots_.size());
     }
 
+    std::size_t Gen1CharmSystem::EffectiveSlots() const noexcept
+    {
+        return std::min(unlockedSlots_ + static_cast<std::size_t>(std::max(0, extraSlots_)), slots_.size());
+    }
+
+    std::size_t Gen1CharmSystem::UnlockedSlots() const
+    {
+        std::scoped_lock lock(mutex_);
+        return EffectiveSlots();
+    }
+
+    void Gen1CharmSystem::SetPassives(const PassiveStatTotals& p)
+    {
+        std::scoped_lock lock(mutex_);
+        chargeGainFactor_ = std::max(0.0, 1.0 + p.charmChargesGainIncPct / 100.0);
+        chargeCostFactor_ = std::max(0.0, 1.0 - p.charmChargesUsedRedPct / 100.0);
+        durationFactor_ = std::max(0.0, 1.0 + p.charmDurationIncPct / 100.0);
+        effectExpiryRate_ = std::max(0.0, 1.0 - p.buffExpirySlowerPct / 100.0);
+        chargeRegenPerSec_ = std::max(0.0, p.charmChargeRegenPerSec);
+        effectIncPct_ = p.charmEffectIncPct;
+        effectPerEmptySlotIncPct_ = p.charmEffectPerEmptySlotIncPct;
+        freeUseChancePct_ = p.charmFreeUseChancePct;
+        extraSlots_ = p.additionalCharmSlots;
+    }
+
     void Gen1CharmSystem::ResetOnRevert()
     {
         std::scoped_lock lock(mutex_);
         slots_ = {};
         unlockedSlots_ = 0;
         activeTimers_.clear();
+        chargeGainFactor_ = chargeCostFactor_ = durationFactor_ = effectExpiryRate_ = 1.0;
+        chargeRegenPerSec_ = effectIncPct_ = effectPerEmptySlotIncPct_ = freeUseChancePct_ = 0.0;
+        extraSlots_ = 0;
     }
 
     std::vector<Gen1CharmSystem::CharmSlot> Gen1CharmSystem::Slots() const
@@ -89,11 +127,13 @@ namespace SkyrimPoE::Core
         for (std::size_t i = 0; i < views.size(); ++i) {
             const auto& slot = slots_[i];
             auto& view = views[i];
-            view.unlocked = i < unlockedSlots_;
+            view.unlocked = i < EffectiveSlots();
             view.charmId = slot.charmId;
             view.charges = slot.charges;
             if (const auto* definition = FindCharm(slot.charmId)) {
                 view.chargesMax = definition->chargesMax;
+                view.chargesUsed = ChargeCost(*definition);
+                view.durationSec = EffectDuration(*definition);
                 const auto active = activeTimers_.find(slot.charmId);
                 if (active != activeTimers_.end()) {
                     view.remainingSec = active->second;
@@ -107,7 +147,7 @@ namespace SkyrimPoE::Core
     {
         std::scoped_lock lock(mutex_);
         const auto* definition = FindCharm(charmId);
-        if (slotIndex >= unlockedSlots_ || !definition) {
+        if (slotIndex >= EffectiveSlots() || !definition) {
             return false;
         }
         slots_[slotIndex] = { static_cast<std::uint8_t>(slotIndex), definition->id, 0.0 };
@@ -124,10 +164,10 @@ namespace SkyrimPoE::Core
         return true;
     }
 
-    bool Gen1CharmSystem::TryTrigger(Gen1CharmTrigger trigger)
+    bool Gen1CharmSystem::TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct)
     {
         std::scoped_lock lock(mutex_);
-        if (unlockedSlots_ == 0) {
+        if (EffectiveSlots() == 0) {
             return false;
         }
         ++gateStats_.triggerEntries;
@@ -136,15 +176,14 @@ namespace SkyrimPoE::Core
             return false;
         }
 
-        for (std::size_t i = 0; i < unlockedSlots_; ++i) {
+        for (std::size_t i = 0; i < EffectiveSlots(); ++i) {
             auto& slot = slots_[i];
             const auto* definition = FindCharm(slot.charmId);
-            if (!definition || definition->trigger != trigger || slot.charges < definition->chargesUsed ||
-                activeTimers_.contains(slot.charmId)) {
-                continue;
-            }
-            activeTimers_.emplace(slot.charmId, definition->durationSec);
-            slot.charges -= definition->chargesUsed;
+            if (!definition || definition->trigger != trigger || activeTimers_.contains(slot.charmId)) continue;
+            const double cost = ChargeCost(*definition);
+            if (slot.charges < cost) continue;
+            activeTimers_.emplace(slot.charmId, EffectDuration(*definition));
+            if (freeUseRollPct >= freeUseChancePct_) slot.charges -= cost;
             return true;
         }
         return false;
@@ -158,8 +197,8 @@ namespace SkyrimPoE::Core
             return;
         }
 
-        const double gain = KillRechargeAmount(rarity, isBoss, isDragon);
-        for (std::size_t i = 0; i < unlockedSlots_; ++i) {
+        const double gain = KillRechargeAmount(rarity, isBoss, isDragon) * chargeGainFactor_;
+        for (std::size_t i = 0; i < EffectiveSlots(); ++i) {
             auto& slot = slots_[i];
             if (const auto* definition = FindCharm(slot.charmId)) {
                 slot.charges = std::min(static_cast<double>(definition->chargesMax), slot.charges + gain);
@@ -173,9 +212,17 @@ namespace SkyrimPoE::Core
             return false;
         }
         std::scoped_lock lock(mutex_);
+        if (chargeRegenPerSec_ > 0.0 && ActiveContentFeatures().charms) {
+            const double gain = chargeRegenPerSec_ * deltaSec * chargeGainFactor_;
+            for (std::size_t i = 0; i < EffectiveSlots(); ++i) {
+                auto& slot = slots_[i];
+                if (const auto* definition = FindCharm(slot.charmId))
+                    slot.charges = std::min(static_cast<double>(definition->chargesMax), slot.charges + gain);
+            }
+        }
         bool anyExpired = false;
         for (auto active = activeTimers_.begin(); active != activeTimers_.end();) {
-            active->second -= deltaSec;
+            active->second -= deltaSec * effectExpiryRate_;
             if (active->second <= 0.0) {
                 active = activeTimers_.erase(active);
                 anyExpired = true;
@@ -194,6 +241,11 @@ namespace SkyrimPoE::Core
             return bonuses;
         }
 
+        std::size_t emptySlots = 0;
+        if (effectPerEmptySlotIncPct_ != 0.0) {
+            for (std::size_t i = 0; i < EffectiveSlots(); ++i) emptySlots += slots_[i].charmId.empty();
+        }
+        const double effectMultiplier = std::max(0.0, 1.0 + (effectIncPct_ + emptySlots * effectPerEmptySlotIncPct_) / 100.0);
         for (const auto& [charmId, remainingSec] : activeTimers_) {
             const auto* definition = FindCharm(charmId);
             if (!definition) {
@@ -209,11 +261,11 @@ namespace SkyrimPoE::Core
             case Gen1CharmEffectKind::ImmuneShock: bonuses.shockImmune = true; break;
             case Gen1CharmEffectKind::CannotBeStunned: bonuses.cannotBeStunned = true; break;
             case Gen1CharmEffectKind::IgnoreSlows: bonuses.ignoreSlows = true; break;
-            case Gen1CharmEffectKind::FireResist: bonuses.fireResist += effect.value; break;
-            case Gen1CharmEffectKind::ColdResist: bonuses.coldResist += effect.value; break;
-            case Gen1CharmEffectKind::LightningResist: bonuses.lightningResist += effect.value; break;
-            case Gen1CharmEffectKind::ChaosResist: bonuses.chaosResist += effect.value; break;
-            case Gen1CharmEffectKind::ItemRarity: bonuses.itemRarityPct += effect.value; break;
+            case Gen1CharmEffectKind::FireResist: bonuses.fireResist += effect.value * effectMultiplier; break;
+            case Gen1CharmEffectKind::ColdResist: bonuses.coldResist += effect.value * effectMultiplier; break;
+            case Gen1CharmEffectKind::LightningResist: bonuses.lightningResist += effect.value * effectMultiplier; break;
+            case Gen1CharmEffectKind::ChaosResist: bonuses.chaosResist += effect.value * effectMultiplier; break;
+            case Gen1CharmEffectKind::ItemRarity: bonuses.itemRarityPct += effect.value * effectMultiplier; break;
             }
         }
         return bonuses;

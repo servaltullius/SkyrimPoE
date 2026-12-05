@@ -28,18 +28,19 @@
       ...values,
     });
     const req = (level, str, dex, int) => ({ level, str, dex, int });
-    const line = (text, scope, rollable, extra) => ({ text, scope, rollable, ...extra });
-    const affix = (affixId, type, text, scope = "local", rollable = true) => line(text, scope, rollable, { affixId, type });
+    // 게임은 한국어 문장(textKo)이 있으면 함께 보낸다(결정 214).
+    const line = (text, textKo, scope, rollable, extra) => ({ text, textKo, scope, rollable, ...extra });
+    const affix = (affixId, type, text, textKo, scope = "local", rollable = true) => line(text, textKo, scope, rollable, { affixId, type });
 
     // 감정한 희귀 메이스(로컬 어픽스 포함).
     const rareMace = {
       baseId: "base.Warpick", name: "전쟁 곡괭이", rarity: "rare", itemLevel: 24,
-      implicit: [line("+7% to Critical Damage Bonus", "local", true)],
+      implicit: [line("+7% to Critical Damage Bonus", "치명타 피해 보너스 +7%", "local", true)],
       affixes: [
-        affix("affix.LocalIncreasedPhysicalDamagePercent2", "prefix", "48% increased Physical Damage"),
-        affix("affix.LocalAddedPhysicalDamage2", "prefix", "Adds 2 to 4 Physical Damage"),
-        affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+5% increased Attack Speed"),
-        affix("affix.LocalCriticalStrikeChance2", "suffix", "+1.25% to Critical Hit Chance"),
+        affix("affix.LocalIncreasedPhysicalDamagePercent2", "prefix", "48% increased Physical Damage", "물리 피해 48% 증가"),
+        affix("affix.LocalAddedPhysicalDamage2", "prefix", "Adds 2 to 4 Physical Damage", "물리 피해 2~4 추가"),
+        affix("affix.LocalIncreasedAttackSpeed1", "suffix", "5% increased Attack Speed", "공격 속도 5% 증가"),
+        affix("affix.LifeLeechLocal2", "suffix", "Leeches 6.5% of Physical Damage as Life", "물리 공격 피해의 6.5%를 생명력으로 흡수"),
         { affixId: "affix.Legacy", type: "suffix", text: null, scope: null, rollable: false },
       ],
       requirements: req(18, 41, 0, 0),
@@ -54,10 +55,10 @@
     // 요구치를 못 채운 감정 방패(힘 요구치가 높다).
     const heavyShield = {
       baseId: "base.Splintered_Tower_Shield", name: "쪼개진 탑 방패", rarity: "magic", itemLevel: 40,
-      implicit: [line("Grants Skill: Raise Shield", "global", false)],
+      implicit: [line("Grants Skill: Raise Shield", "스킬 부여: 방패 올리기", "global", false)],
       affixes: [
-        affix("affix.LocalIncreasedPhysicalDamageReductionRating3", "prefix", "+38 to Armour"),
-        affix("affix.FireResist2", "suffix", "+14% to Fire Resistance", "global"),
+        affix("affix.LocalIncreasedPhysicalDamageReductionRating3", "prefix", "+38 to Armour", "방어도 +38"),
+        affix("affix.FireResist2", "suffix", "+14% to Fire Resistance", "화염 저항 +14%", "global"),
       ],
       requirements: req(38, 86, 0, 0),
       local: local({ armour: 122, blockChance: 26 }),
@@ -66,7 +67,7 @@
     const magicHelm = {
       baseId: "base.Rusted_Greathelm", name: "녹슨 대형 투구", rarity: "magic", itemLevel: 18,
       implicit: [],
-      affixes: [affix("affix.IncreasedLife2", "prefix", "+22 to maximum Life", "global")],
+      affixes: [affix("affix.IncreasedLife2", "prefix", "+22 to maximum Life", "생명력 최대치 +22", "global")],
       requirements: req(11, 21, 0, 0),
       local: local({ armour: 41 }),
     };
@@ -133,14 +134,14 @@
     // 반지 2·허리띠 후보(감정한 가방 장비)와 호신부. 허리띠의 charmSlots는 미리보기 전용 값이다(게임은 베이스에서 읽음).
     const goldRing = {
       baseId: "base.Gold_Ring", name: "금 반지", rarity: "magic", itemLevel: 20,
-      implicit: [line("+8% to Item Rarity", "global", true)],
-      affixes: [affix("affix.ColdResist1", "suffix", "+12% to Cold Resistance", "global")],
+      implicit: [line("+8% to Item Rarity", "아이템 희귀도 +8%", "global", true)],
+      affixes: [affix("affix.ColdResist1", "suffix", "+12% to Cold Resistance", "냉기 저항 +12%", "global")],
       requirements: req(16, 0, 0, 0), local: local({}),
     };
     const heavyBelt = {
       baseId: "base.Heavy_Belt", name: "묵직한 허리띠", rarity: "rare", itemLevel: 30,
-      implicit: [line("+12 to Strength", "global", true)],
-      affixes: [affix("affix.IncreasedLife3", "prefix", "+34 to maximum Life", "global")],
+      implicit: [line("+12 to Strength", "힘 +12", "global", true)],
+      affixes: [affix("affix.IncreasedLife3", "prefix", "+34 to maximum Life", "생명력 최대치 +34", "global")],
       requirements: req(24, 0, 0, 0), local: local({}),
     };
     const ringItems = [{ baseFormId: 0x1cf2b, uniqueId: 21, displayName: "금 반지", item: goldRing }];
@@ -148,7 +149,7 @@
       { baseFormId: 0x80a929, uniqueId: 22, displayName: "묵직한 허리띠", item: heavyBelt, charmSlots: 2 },
       { baseFormId: 0x80a92a, uniqueId: 23, displayName: "끈 허리띠", charmSlots: 1,
         item: { ...heavyBelt, baseId: "base.Rawhide_Belt", name: "끈 허리띠", rarity: "normal",
-          implicit: [line("+14 to maximum Life", "global", true)], affixes: [], requirements: req(0, 0, 0, 0) } },
+          implicit: [line("+14 to maximum Life", "생명력 최대치 +14", "global", true)], affixes: [], requirements: req(0, 0, 0, 0) } },
     ];
     const virtualState = { ring2: null, belt: null };
     const charmDefs = {
@@ -268,7 +269,7 @@
           displayName: "가죽 갑옷",
           item: {
             baseId: "base.Leather_Vest", name: "가죽 조끼", rarity, itemLevel: 14, implicit: [],
-            affixes: [affix("affix.LocalIncreasedEvasionRating1", "prefix", "+18 to Evasion Rating")],
+            affixes: [affix("affix.LocalIncreasedEvasionRating1", "prefix", "+18 to Evasion Rating", "회피 +18")],
             requirements: req(9, 0, 17, 0), local: local({ evasion: 52 }),
           },
         };
@@ -279,8 +280,8 @@
           baseId: "base.Shortsword", name: rollCount % 2 ? "짧은 검" : "손도끼", rarity, itemLevel: 22,
           implicit: [],
           affixes: [
-            affix("affix.LocalAddedFireDamage1", "prefix", "Adds 3 to 5 Fire Damage"),
-            affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+7% increased Attack Speed"),
+            affix("affix.LocalAddedFireDamage1", "prefix", "Adds 3 to 5 Fire Damage", "화염 피해 3~5 추가"),
+            affix("affix.LocalIncreasedAttackSpeed1", "suffix", "7% increased Attack Speed", "공격 속도 7% 증가"),
           ],
           requirements: req(16, 0, 32, 0),
           local: local({ weaponPhysMin: 7, weaponPhysMax: 14, weaponCritChance: 5, weaponAttackRate: 1.6,
@@ -327,7 +328,7 @@
             entry.count -= 1;
             if (entry.count <= 0) bag.splice(bag.indexOf(entry), 1);
             bag.unshift({ ...created, displayName: entry.displayName, equipped: false,
-              item: { ...entry.item, rarity: next, affixes: [affix("affix.LocalIncreasedAttackSpeed1", "suffix", "+7% increased Attack Speed")] } });
+              item: { ...entry.item, rarity: next, affixes: [affix("affix.LocalIncreasedAttackSpeed1", "suffix", "7% increased Attack Speed", "공격 속도 7% 증가")] } });
             return { ...done(`${cur.name} 사용: ${entry.item.name}`), createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
           }
           entry.item = { ...entry.item, rarity: next };

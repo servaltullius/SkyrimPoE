@@ -16,7 +16,7 @@ import pytest
 from compile_tree_poe2 import (
     BASELINE_PATH, DEFAULT_GAME, DEFAULT_POB, KIND_ASCEND_START, KIND_ATTRIBUTE, KIND_CLASS_START,
     KIND_KEYSTONE, KIND_NOTABLE, KIND_NORMAL, KIND_SOCKET, PACK_PATH, REPORT_PATH,
-    ROOT, TREE_FILE, PARSE_PATH, KoreanTables, compile_tree, json_bytes, stat_categories, stat_shape,
+    ROOT, TREE_FILE, KoreanTables, compile_tree, json_bytes, stat_categories, stat_shape,
     validate_id_baseline, validate_parse_display,
 )
 
@@ -180,8 +180,7 @@ def test_coverage_counts_and_keystone_review(pack, nodes, report):
     assert stat_shape("+0.2% to Critical Hit Chance per 10 Intelligence") == (
         "+#% to Critical Hit Chance per # Intelligence")
     coverage = report["coverage"]
-    assert set(coverage["all"]) == {"full", "partial", "unsupported", "mappingOnly"}
-    assert coverage["all"]["mappingOnly"] == coverage["ordinaryPath"]["mappingOnly"] == 3
+    assert set(coverage["all"]) == {"full", "partial", "unsupported"}
     assert all(coverage["all"][key] >= coverage["decision213"][key] for key in coverage["all"])
     stats = sum(coverage["all"].values())
     inherited = sum(len(variant["stats"]) for node in nodes.values()
@@ -196,7 +195,7 @@ def test_coverage_counts_and_keystone_review(pack, nodes, report):
     keystones = {entry["id"]: entry for entry in coverage["keystones"]}
     assert keystones.keys() == {node["id"] for node in nodes.values() if node["k"] == KIND_KEYSTONE}
     assert Counter(entry["review"] for entry in keystones.values()) == {
-        "implemented": 12, "mappingOnly": 1, "deferred": 20,
+        "implemented": 13, "deferred": 20,
     }
     assert coverage["decision213OrdinaryPath"]["partial"] == 0
     unsupported = coverage["unsupportedShapes"]
@@ -209,8 +208,6 @@ def test_coverage_counts_and_keystone_review(pack, nodes, report):
     assert "해당 효과를 적용하는 런타임 경로 없음" not in coverage["unsupportedByReason"]
     assert all(entry["reason"] and entry["nameKo"] != entry["name"] for entry in keystones.values())
     assert coverage["deferredNodeCount"] == sum(bool(node.get("deferred")) for node in nodes.values())
-    parsed_nodes = json.loads(PARSE_PATH.read_bytes())["nodes"]
-    assert {line["status"] for line in parsed_nodes["25520"]["node"]} == {"mappingOnly"}
     assert all(line["status"] != "full" for node in nodes.values()
                if node.get("deferred") for line in node["statSupport"])
     node_coverage = coverage["nodes"]
@@ -294,7 +291,7 @@ def test_generation_one_id_baseline(pack):
     baseline = json.loads(BASELINE_PATH.read_bytes())
     validate_id_baseline(pack, baseline)
     assert {kind: len(entries) for kind, entries in baseline["entries"].items()} == {
-        "cls": 8, "asc": 23, "node": 4544, "gem": 24, "sup": 19,
+        "cls": 8, "asc": 23, "node": 4544, "gem": 28, "sup": 26,
     }
 
     changed = deepcopy(pack)

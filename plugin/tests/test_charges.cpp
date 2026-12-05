@@ -1,0 +1,202 @@
+#include "test_harness.h"
+
+#include "core/NativeBinding.h"
+#include "core/StatEngine.h"
+
+#include <filesystem>
+#include <memory>
+
+using namespace SkyrimPoE::Core;
+
+// 결정 411: PoE2 충전. 게임 표 keywordpopups의 Charges와 젬 4종(지속되는 충격 I·II, 전투 격분, 충전 제어).
+namespace
+{
+    constexpr auto kEndurance = Index(ChargeKind::Endurance);
+    constexpr auto kFrenzy = Index(ChargeKind::Frenzy);
+    constexpr auto kPower = Index(ChargeKind::Power);
+
+    const DataPack& ChargePack()
+    {
+        static const auto pack = [] {
+            DataPack data;
+            std::string error;
+            if (!data.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json", &error))
+                throw std::runtime_error(error);
+            return data;
+        }();
+        return pack;
+    }
+
+    struct ChargeEngine
+    {
+        std::unique_ptr<Layer1Input> input = std::make_unique<Layer1Input>();
+        StatEngine engine;
+        Config config;
+
+        explicit ChargeEngine(const std::vector<std::string>& lines = {}, std::vector<std::string> buffs = {})
+        {
+            config.enforceGemRequirements = false;
+            input->gemGeneration = 1;
+            input->enforceGemReadiness = false;
+            input->passives.poe2 = true;
+            input->passives.flatSpirit = 200.0;
+            input->flatEnergyShield = 100.0;
+            input->slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.Spark", .level = 1 } };
+            for (std::size_t i = 0; i < buffs.size(); ++i) {
+                const auto slot = static_cast<std::uint8_t>(i + 1);
+                input->slots[slot] = { .slotIndex = slot, .occupied = true, .gem = { .instanceId = slot + 1u, .gemId = buffs[i], .level = 1 } };
+                input->activeAuraMask |= static_cast<std::uint16_t>(1u << slot);
+            }
+            for (const auto& line : lines)
+                if (!PassiveStatParser::ParsePoe2Line(line, input->passives)) SkyrimPoE::Tests::Fail("ParsePoe2Line", __FILE__, __LINE__, line);
+            engine.SetLayer1(*input);
+        }
+
+        std::shared_ptr<const StatSnapshot> With(PerCharge<std::uint8_t> charges, const PassiveObservations& recent = {})
+        {
+            engine.UpdateLayer2([&](Layer2Input& layer) { layer.charges = charges; layer.passiveConditions = recent; });
+            (void)engine.RebuildIfDirty(ChargePack(), config);
+            return engine.GetSnapshot();
+        }
+    };
+
+    constexpr auto kNever = [] { return 99.9; };
+    constexpr auto kAlways = [] { return 0.0; };
+}
+
+POE_TEST("Charges last fifteen seconds, refresh as a stack and stop at their maximum")
+{
+    const ChargeParameters rules;
+    ChargePool pool;
+    POE_CHECK(pool.Gain(ChargeKind::Endurance, 1, rules, kNever) == ChargeKind::Endurance);
+    (void)pool.Advance(10.0, rules, kNever);
+    (void)pool.Gain(ChargeKind::Endurance, 1, rules, kNever);
+    (void)pool.Advance(14.9, rules, kNever);
+    POE_CHECK(pool.Counts()[kEndurance] == 2);
+    (void)pool.Advance(0.2, rules, kNever);
+    POE_CHECK(pool.Counts()[kEndurance] == 0);
+    (void)pool.Gain(ChargeKind::Power, 9, rules, kNever);
+    POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 0, 3 }));
+}
+
+POE_TEST("Charges follow the tree: duration, extra charges, filling, keeping and Resonance")
+{
+    const auto stats = ChargeEngine({ "20% increased Frenzy Charge Duration", "15% increased Endurance, Frenzy and Power Charge Duration",
+        "10% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge",
+        "2% chance that if you would gain Power Charges, you instead gain up to your maximum number of Power Charges",
+        "+2 to Maximum Frenzy Charges", "Skills have 10% chance to not remove Charges but still count as consuming them" }).With({});
+    auto rules = stats->chargeRules;
+    POE_CHECK_NEAR(rules.passives[kFrenzy].durationIncPct, 35.0, 1e-9);
+    POE_CHECK(rules.maximum[kFrenzy] == 5 && rules.maximum[kPower] == 3);
+
+    ChargePool pool;
+    (void)pool.Gain(ChargeKind::Frenzy, 1, rules, [] { return 9.9; });
+    (void)pool.Gain(ChargeKind::Power, 1, rules, [] { return 1.9; });
+    POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 2, 3 }));
+    (void)pool.Advance(20.0, rules, kNever);
+    POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 2, 0 }));
+    POE_CHECK(pool.Consume(ChargeKind::Frenzy, rules, [] { return 9.9; }) && pool.Counts()[kFrenzy] == 2);
+    POE_CHECK(pool.Consume(ChargeKind::Frenzy, rules, [] { return 10.0; }) && pool.Counts()[kFrenzy] == 1);
+
+    rules.gain = { ChargeKind::Frenzy, ChargeKind::Power, ChargeKind::Endurance };
+    POE_CHECK(pool.Gain(ChargeKind::Frenzy, 1, rules, kNever) == ChargeKind::Power);
+}
+
+POE_TEST("Charges gems read their levels and reserve Spirit")
+{
+    ChargeEngine on({}, { "gem.CombatFrenzy", "gem.ChargeRegulation" });
+    const auto stats = on.With({});
+    POE_CHECK(stats->reservedSpirit == 60);
+    POE_CHECK_NEAR(stats->chargeRules.combatFrenzySeconds, 8.0, 1e-9);
+    POE_CHECK_NEAR(stats->chargeRules.regulationSeconds, 10.0, 1e-9);
+    const auto off = ChargeEngine().With({});
+    POE_CHECK(off->chargeRules.combatFrenzySeconds == 0.0 && off->chargeRules.regulationSeconds == 0.0);
+
+    ChargePool pool;
+    POE_CHECK(pool.GainFromCombatFrenzy(off->chargeRules, kNever) == ChargeKind::Count);
+    POE_CHECK(pool.GainFromCombatFrenzy(stats->chargeRules, kNever) == ChargeKind::Frenzy);
+    POE_CHECK(pool.GainFromCombatFrenzy(stats->chargeRules, kNever) == ChargeKind::Count);
+    (void)pool.Advance(8.0, off->chargeRules, kNever);
+    (void)pool.Gain(ChargeKind::Endurance, 1, stats->chargeRules, kNever);
+    POE_CHECK(pool.GainFromCombatFrenzy(stats->chargeRules, kNever) == ChargeKind::Frenzy);
+    POE_CHECK((pool.Advance(9.9, stats->chargeRules, kNever) == PerCharge<unsigned>{}));
+    POE_CHECK((pool.Advance(0.1, stats->chargeRules, kNever) == PerCharge<unsigned>{ 1, 1, 0 }));
+    POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 1, 0 }));
+}
+
+POE_TEST("Charges are regulated ten seconds after each kind is gained")
+{
+    ChargeParameters rules;
+    rules.regulationSeconds = 10.0;
+    ChargePool pool;
+    const auto elapse = [&](double seconds) { return pool.Advance(seconds, rules, kNever); };
+    (void)elapse(9.5);  // 충전이 없던 시간은 세지 않는다
+    (void)pool.Gain(ChargeKind::Frenzy, 1, rules, kNever);
+    (void)elapse(6.0);
+    (void)pool.Gain(ChargeKind::Endurance, 1, rules, kNever);
+    (void)pool.Gain(ChargeKind::Frenzy, 1, rules, kNever);  // 더 얻어도 주기는 이어진다
+    POE_CHECK((elapse(4.0) == PerCharge<unsigned>{ 0, 1, 0 }));
+    POE_CHECK((elapse(5.75) == PerCharge<unsigned>{}));
+    POE_CHECK((elapse(0.25) == PerCharge<unsigned>{ 1, 0, 0 }));
+    // 다른 방법으로 다 쓰고 바로 다시 얻으면 처음부터 센다.
+    POE_CHECK(pool.Consume(ChargeKind::Frenzy, rules, kNever) && pool.Counts()[kFrenzy] == 0);
+    (void)pool.Gain(ChargeKind::Frenzy, 1, rules, kNever);
+    POE_CHECK((elapse(9.75) == PerCharge<unsigned>{}));
+    POE_CHECK((elapse(0.25) == PerCharge<unsigned>{ 0, 1, 0 }));
+}
+
+POE_TEST("Charges give nothing by themselves but Charge Regulation grants its buffs")
+{
+    const PerCharge<std::uint8_t> full{ 3, 3, 3 };
+    ChargeEngine plain;
+    const auto none = plain.With({});
+    const auto held = plain.With(full);
+    const auto& idle = none->slotStats[0];
+    POE_CHECK(held->slotStats[0].baseHitDamage.TotalAverage() == idle.baseHitDamage.TotalAverage());
+    POE_CHECK(held->slotStats[0].castSpeedMult == idle.castSpeedMult && held->slotStats[0].EffectiveCritChancePct() == idle.EffectiveCritChancePct());
+    POE_CHECK(held->physDamageReduction == none->physDamageReduction && held->poeMaxEnergyShield == none->poeMaxEnergyShield);
+
+    ChargeEngine regulated({}, { "gem.ChargeRegulation" });
+    POE_CHECK(regulated.With({})->poeMaxEnergyShield == none->poeMaxEnergyShield);
+    const auto buffed = regulated.With(full);
+    POE_CHECK_NEAR(buffed->slotStats[0].castSpeedMult / idle.castSpeedMult, 1.20, 1e-6);
+    POE_CHECK_NEAR(buffed->slotStats[0].EffectiveCritChancePct() / idle.EffectiveCritChancePct(), 1.20, 1e-6);
+    POE_CHECK_NEAR(buffed->nativeHits.spellCritChanceMoreMult, 1.20, 1e-9);
+    POE_CHECK_NEAR(buffed->NativeAttackFactor(true) / none->NativeAttackFactor(true), 1.20, 1e-6);
+    POE_CHECK_NEAR(buffed->poeMaxEnergyShield / none->poeMaxEnergyShield, 1.15, 1e-6);
+}
+
+POE_TEST("Charges come from heavy stuns made with Enduring Impact")
+{
+    const auto support = [](const char* id) {
+        return SummarizeGen1SupportEffect(*ChargePack().FindGem(id, 1)->GetLevel(1)).heavyStunCharges;
+    };
+    POE_CHECK(support("sup.EnduringImpact1").chancePct == 30.0 && support("sup.EnduringImpact1").uniqueCount == 1.0);
+    POE_CHECK(support("sup.EnduringImpact2").chancePct == 30.0 && support("sup.EnduringImpact2").uniqueCount == 3.0);
+
+    SkillSlot slot{ .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "attack:MeleeStrike", .level = 1, .socketCount = 2 } };
+    slot.gem.socketedGems = { { .instanceId = 2, .gemId = "sup.EnduringImpact2", .level = 1 } };
+    POE_CHECK(ComputeNativeAttackAugment(slot, ChargePack()).heavyStunCharges.uniqueCount == 3.0);
+    slot.gem.gemId = "spell:Skyrim.esm|01C789";
+    POE_CHECK(ComputeNativeSpellAugment(slot, { .hasDamage = true, .isProjectile = true, .isRepeatable = true }, ChargePack(), nullptr, false, 1)
+        .heavyStunCharges.uniqueCount == 3.0);
+    POE_CHECK(ChargeEngine({ "Gain an Endurance Charge when you Heavy Stun a Rare or Unique Enemy" }).With({})->passiveAilments.enduranceOnRareHeavyStun == 1);
+}
+
+POE_TEST("Charges consumed recently switch their passives on for four seconds")
+{
+    ChargeEngine engine({ "20% increased maximum Energy Shield if you've consumed a Power Charge Recently",
+        "3% increased Fire Damage per Endurance Charge consumed Recently", "Gain 2% of Damage as Extra Fire Damage per Endurance Charge consumed Recently" });
+    PassiveEventHistory history;
+    const auto before = engine.With({}, history.Advance(0.0));
+    history.Record(PassiveCondition::ConsumedPower);
+    history.Record(PassiveCondition::ConsumedEndurance);
+    history.Record(PassiveCondition::ConsumedEndurance);
+    const auto active = engine.With({}, history.Advance(3.9));
+    POE_CHECK_NEAR(active->poeMaxEnergyShield / before->poeMaxEnergyShield, 1.20, 1e-6);
+    POE_CHECK_NEAR(active->passiveAilments.incFireDamagePct - before->passiveAilments.incFireDamagePct, 6.0, 1e-9);
+    POE_CHECK(active->slotStats[0].baseHitDamage.byType[static_cast<std::size_t>(DamageType::Fire)].max > 0.0);
+    const auto after = engine.With({}, history.Advance(0.2));
+    POE_CHECK_NEAR(after->poeMaxEnergyShield, before->poeMaxEnergyShield, 1e-9);
+    POE_CHECK_NEAR(after->passiveAilments.incFireDamagePct, before->passiveAilments.incFireDamagePct, 1e-9);
+}

@@ -4,9 +4,12 @@
 
 namespace SkyrimPoE::Runtime::BowProjectileRuntime
 {
+    void ApplySpeedMultiplier(RE::Projectile& projectile, float multiplier);
     // B 복귀 시점. 이 발사에 속한 자료만 복사한다.
     [[nodiscard]] Core::BowArrowFlight CaptureFirst(std::uint64_t shotId, const Core::BowShotSnapshot& shot,
         const RE::Projectile::LaunchData& data, RE::Projectile& projectile);
+    // 맞은 지점에서 direction으로 나아가 그 액터의 몸을 벗어난 지점.
+    [[nodiscard]] RE::NiPoint3 ExitPoint(RE::Actor* actor, const RE::NiPoint3& hit, const RE::NiPoint3& direction);
     // 주 갱신 전용. 파생 화살은 원래 발사의 예산과 소유권을 이어받는다.
     void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary);
     void Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,

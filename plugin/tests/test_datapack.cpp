@@ -264,7 +264,7 @@ POE_TEST("DataPack: generation-one core replaces the active catalog and expected
     POE_CHECK(pack.FindGem("Spark", 0) && pack.FindClass("Scion"));
 
     POE_CHECK(pack.LoadFromFile(data / "packs/gen1/core.json"));
-    POE_CHECK(pack.IsLoaded() && pack.Generation() == 1 && pack.AllGems().size() == 43);
+    POE_CHECK(pack.IsLoaded() && pack.Generation() == 1 && pack.AllGems().size() == 54);
     for (const auto& key : GemForms::kContentKeys) {
         POE_CHECK(pack.FindGem(std::string(key.contentId), 1));
     }
@@ -302,7 +302,7 @@ POE_TEST("DataPack: invalid generation-one core leaves a previous load intact")
         std::string error;
         POE_CHECK(!pack.LoadFromJsonString(invalid.dump(), &error));
         POE_CHECK(!error.empty());
-        POE_CHECK(pack.IsLoaded() && pack.Generation() == 1 && pack.AllGems().size() == 43);
+        POE_CHECK(pack.IsLoaded() && pack.Generation() == 1 && pack.AllGems().size() == 54);
         POE_CHECK(pack.FindGem("gem.Spark", 1) == spark);
         POE_CHECK(pack.FindGem("Spark", 0) == nullptr && pack.FindClass("Scion") == nullptr);
         POE_CHECK(pack.ExpectedDefense(38).bestArmour == 711 && pack.Constants().monsterDamageMult == 1.5);

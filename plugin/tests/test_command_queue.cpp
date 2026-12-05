@@ -245,9 +245,7 @@ POE_TEST("StatEngine: immutable snapshot, CoC attack/spell rules, Brutality, and
 
     // Layer 2 충전 변경 시 새 불변 사본이 생성되며 기존 snap1은 변하지 않는다(결정 118)
     Layer2Input l2;
-    l2.powerCharges = 3;
-    l2.frenzyCharges = 3;
-    l2.enduranceCharges = 3;
+    l2.charges = { 3, 3, 3 };
     engine.SetLayer2(l2);
     POE_CHECK(engine.RebuildIfDirty(pack, cfg));
 

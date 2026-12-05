@@ -163,7 +163,7 @@ namespace SkyrimPoE::Core::SaveRecord
     [[nodiscard]] std::optional<PlayerRateDeltas> ReadPlayerRates(const SaveRecordBatch& batch) noexcept;
     [[nodiscard]] float ComputePlayerRateDelta(double observed, double applied, double multiplier) noexcept;
     [[nodiscard]] PlayerRateReconciliation ReconcilePlayerRates(double speedMult, double magickaRateMult,
-        PlayerRateDeltas applied, double speedFactor, double magickaRateFactor) noexcept;
+        PlayerRateDeltas applied, double speedFactor, double magickaRateFactor, double speedOffset = 0.0) noexcept;
     bool ReadTreeRecord(const RawSaveRecord& record, PassiveTreeState& out);
     // Leaves the cursor at the first jewel. Every socket in the record shares jewelGeneration.
     bool ReadGearHeader(std::uint32_t version, std::span<const std::uint8_t>& bytes, GearHeader& out);

@@ -27,6 +27,7 @@ namespace SkyrimPoE::Runtime
         bool* outAbsorbedByMonsterEs = nullptr;  // 검수 M3: 적 ES 100% 흡수 시에도 CoC/상태이상 발동 보장
         const Core::DamagePacket* hitTypes = nullptr;
         const Core::StatSnapshot* snapshot = nullptr;
+        double* outDamageBeforeDifficulty = nullptr;
     };
 
     class ScopedCycloneHitContext
@@ -39,7 +40,8 @@ namespace SkyrimPoE::Runtime
             RE::FormID targetId,
             bool* outAbsorbedByMonsterEs = nullptr,
             const Core::DamagePacket* hitTypes = nullptr,
-            const Core::StatSnapshot* snapshot = nullptr) noexcept;
+            const Core::StatSnapshot* snapshot = nullptr,
+            double* outDamageBeforeDifficulty = nullptr) noexcept;
         ~ScopedCycloneHitContext() noexcept;
         ScopedCycloneHitContext(const ScopedCycloneHitContext&) = delete;
         ScopedCycloneHitContext& operator=(const ScopedCycloneHitContext&) = delete;
@@ -83,8 +85,10 @@ namespace SkyrimPoE::Runtime
         // 주 갱신 스레드의 저장 트랜잭션에서 플레이어 보정 추가 또는 원복에 사용한다.
         static void ModifyPlayerRateValues(RE::ActorValueOwner& values, float speedDelta, float magickaRateDelta);
 
+        static void QueueMeleeThorns(RE::Actor* attacker, const Core::StatSnapshot& snapshot, std::uint64_t generation);
         [[nodiscard]] static double DamageWithEnemyArmourBreak(RE::Actor* target, double damage,
             double physicalFraction, bool isDamageOverTime, std::optional<std::uint64_t> generation = std::nullopt);
+        [[nodiscard]] static std::uint64_t CombatGeneration() noexcept;
 
         // 3단계 Elemental Overload: 원소/스킬 치명타 발생 시 8초 원소 피해 증폭 타이머 갱신
         static void NotifyPlayerElementalCrit() noexcept;
@@ -138,6 +142,8 @@ namespace SkyrimPoE::Runtime
             double nativeIgniteTotalPoe = 0.0;
             bool nativeAppliedShock = false;
         };
+        // 시험 세션 전용: 플레이어 근접 적중 하나를 실제 적중 훅과 같은 경로로 처리한다. 결과 피해는 hit.totalDamage에 남는다.
+        static void ProcessWeaponHitForTest(RE::Actor* target, RE::HitData& hit);
         // 빈 목록이면 끈다. 부를 때마다 모은 값을 비운다.
         static void SetMagicProbeTargetsForTest(std::vector<RE::FormID> targetIds, bool recordDirectHits = false);
         [[nodiscard]] static MagicProbeResult GetMagicProbeForTest(RE::FormID targetId);

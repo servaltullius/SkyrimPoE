@@ -33,21 +33,6 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         std::unordered_map<std::uint64_t, ShotCause> g_causes;
         std::vector<ShooterRestore> g_restores;
 
-        RE::NiPoint3 ExitPoint(RE::Actor* actor, const RE::NiPoint3& hit, const RE::NiPoint3& direction)
-        {
-            const float yaw = actor->GetAngleZ();
-            const float c = std::cos(yaw), s = std::sin(yaw);
-            const auto local = [c, s](const RE::NiPoint3& p) -> std::array<float, 3> {
-                return { c * p.x - s * p.y, s * p.x + c * p.y, p.z };
-            };
-            const float scale = actor->GetBaseHeight();
-            const auto lo = actor->GetBoundMin() * scale;
-            const auto hi = actor->GetBoundMax() * scale;
-            const float distance = Core::BowExitDistance(local(hit - actor->GetPosition()), local(direction),
-                {lo.x, lo.y, lo.z}, {hi.x, hi.y, hi.z}, kNativeRelaunchMargin);
-            return hit + direction * (distance + kNativeRelaunchMargin);
-        }
-
         bool SamePlace(const Core::BowLaunchSource& source, RE::TESObjectREFR* ref)
         {
             const auto* cell = ref ? ref->GetParentCell() : nullptr;
@@ -101,6 +86,7 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
             runtime.weaponSource = weapon;
             runtime.power = flight.power;
             runtime.weaponDamage = source.weaponDamage;
+            ApplySpeedMultiplier(*projectile, source.speedMultiplier);
             const float launchAge = runtime.livingTime, launchDistance = runtime.distanceMoved;
             const auto launchPosition = projectile->GetPosition();
             source.origin = { origin.x, origin.y, origin.z };
@@ -117,6 +103,15 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
             }
             return true;
         }
+    }
+
+    void ApplySpeedMultiplier(RE::Projectile& projectile, float multiplier)
+    {
+        if (multiplier == 1.0f) return;
+        auto& runtime = projectile.GetProjectileRuntimeData();
+        runtime.speedMult *= multiplier;
+        runtime.linearVelocity = runtime.linearVelocity * multiplier;
+        runtime.velocity = runtime.velocity * multiplier;
     }
 
     Core::BowArrowFlight CaptureFirst(std::uint64_t shotId, const Core::BowShotSnapshot& shot,
@@ -159,6 +154,21 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         source.origin = { data.origin.x, data.origin.y, data.origin.z };
         source.direction = { horizontal * std::sin(data.angleZ), horizontal * std::cos(data.angleZ), -std::sin(data.angleX) };
         return flight;
+    }
+
+    RE::NiPoint3 ExitPoint(RE::Actor* actor, const RE::NiPoint3& hit, const RE::NiPoint3& direction)
+    {
+        const float yaw = actor->GetAngleZ();
+        const float c = std::cos(yaw), s = std::sin(yaw);
+        const auto local = [c, s](const RE::NiPoint3& p) -> std::array<float, 3> {
+            return { c * p.x - s * p.y, s * p.x + c * p.y, p.z };
+        };
+        const float scale = actor->GetBaseHeight();
+        const auto lo = actor->GetBoundMin() * scale;
+        const auto hi = actor->GetBoundMax() * scale;
+        const float distance = Core::BowExitDistance(local(hit - actor->GetPosition()), local(direction),
+            {lo.x, lo.y, lo.z}, {hi.x, hi.y, hi.z}, kNativeRelaunchMargin);
+        return hit + direction * (distance + kNativeRelaunchMargin);
     }
 
     void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary)

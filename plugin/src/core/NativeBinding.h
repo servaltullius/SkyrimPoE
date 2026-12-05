@@ -49,22 +49,27 @@ namespace SkyrimPoE::Core
         std::string displayName;    // "화염구"
         std::string schoolName;     // "파괴마법" 등
         bool hasDamage = false;
-        bool isProjectile = false;  // Missile 또는 Lobber 투사체 보유
+        bool isProjectile = false;  // 주 효과 투사체가 Missile(투척형·광선은 projectileKind로 구분)
         bool isArea = false;        // 효과 Area > 0 또는 투사체 Explosion 보유
         bool isRepeatable = false;  // FireAndForget (Concentration 아님)
         bool isFire = false;
         bool isCold = false;
         bool isLightning = false;
+        bool isChaos = false;  // 독·질병 저항으로 막는 피해
         double baseChargeTime = 0.5;
         double baseCost = 0.0;
         NativeDelivery delivery = NativeDelivery::Unknown;
         NativeProjectileKind projectileKind = NativeProjectileKind::None;
         bool hasCloak = false;   // 효과 원형 Cloak(피해는 연결 주문이 줌)
         bool hasHazard = false;  // 효과 원형 SpawnHazard(피해는 위험 지대의 주문이 줌)
+        bool powerAffectsMagnitude = false;  // 주 효과의 PowerAffectsMagnitude: 투사체 세기(power)가 효과 크기에 곱해짐
     };
 
     // 메타 젬에 담긴 원본 주문의 발동 수단을 고른다. 집중 주문 거름은 Triggerable(InferNativeSpellSkillTypes)이 맡는다.
     [[nodiscard]] NativeMetaDelivery ClassifyNativeMetaDelivery(const NativeSpellDescriptor& desc) noexcept;
+    // 권능의 대가를 그 시전이 쏜 엔진 투사체의 세기(power)에 실을 수 있는 주문. 세기가 피해에 닿는 것을 게임에서 잰
+    // 종류(미사일, 룬 같은 투척형, 광선)만 고른다. 나머지는 주문에 건 배율을 다음 시전까지 둔다.
+    [[nodiscard]] bool NativeShotCarriesPower(const NativeSpellDescriptor& desc) noexcept;
 
     struct NativeSupportEvalRow
     {
@@ -74,6 +79,9 @@ namespace SkyrimPoE::Core
         std::string reason;
     };
 
+    inline constexpr std::int32_t kMaxAdditionalProjectiles = 12;
+    inline constexpr std::int32_t kMaxPierceCount = 100;
+
     struct NativeAttackAugmentStats
     {
         double physicalDamageMult = 1.0;
@@ -82,6 +90,8 @@ namespace SkyrimPoE::Core
         bool dealNoElemental = false;
         bool dealNoChaos = false;
         double aftershockChancePct = 0.0;
+        double poisonChancePct = 0.0;
+        HeavyStunCharges heavyStunCharges;
         double ancestralBoostIntervalSec = 0.0;
         double ancestralBoostDamageMult = 1.0;
         double ancestralBoostAreaIncPct = 0.0;
@@ -103,6 +113,9 @@ namespace SkyrimPoE::Core
 
     struct NativeSpellAugmentStats
     {
+        double poisonChancePct = 0.0;
+        HeavyStunCharges heavyStunCharges;
+        bool cannotPoison = false;
         bool valid = false;
         std::uint8_t slotIndex = 0;
         std::string bindingId;
@@ -132,8 +145,11 @@ namespace SkyrimPoE::Core
         double repeatDamageMult = 1.0;
 
         double castSpeedMult = 1.0;
+        double castSpeedIncPct = 0.0;   // castSpeedMult를 이루는 보조의 증가와 증폭. 패시브의 시전 속도는 시전할 때 더한다(결정 410)
+        double castSpeedMoreMult = 1.0;
         double areaMult = 1.0;
         double manaCostMult = 1.0;
+        NativeHitKind hitKind{};  // 보조 젬 호환 판정과 같은 태그로 정한 적중의 성격(결정 410)
 
         std::vector<NativeSupportEvalRow> supportRows;
     };
@@ -152,6 +168,24 @@ namespace SkyrimPoE::Core
 
     // 스카이림 SpellItem 속성에서 PoE2 보조·메타 소켓 호환성 판정용 스킬 타입 집합을 추론한다.
     [[nodiscard]] std::unordered_set<std::string> InferNativeSpellSkillTypes(const NativeSpellDescriptor& desc);
+
+    [[nodiscard]] DamageType NativeSpellElement(const NativeSpellDescriptor& desc) noexcept;  // 유형이 없으면 Count
+    // 유형이 없는(Count) 주문은 세 원소의 증가를 고르게 받는다.
+    [[nodiscard]] DamagePacket NativeSpellBasePacket(DamageType type, double damage) noexcept;
+
+    struct NativeSpellCritical
+    {
+        double chancePct = 0.0;
+        double bonusPct = 0.0;
+    };
+    // 보조 젬과 패시브를 합친 연결한 원본 주문의 치명타(결정 410). stats가 없으면 보조 젬만 본다.
+    [[nodiscard]] NativeSpellCritical ResolveNativeSpellCritical(const NativeSpellAugmentStats& aug, const StatSnapshot* stats) noexcept;
+
+    // 화면 표시용: base의 유형 비율대로 평균한 패시브의 피해 증가 배율.
+    [[nodiscard]] double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept;
+
+    // 보조 젬과 패시브의 시전 속도를 합친 배율.
+    [[nodiscard]] double NativeCastSpeedMult(const NativeSpellAugmentStats& aug, const StatSnapshot* stats, DamageType type) noexcept;
 
     // 원본 주문 투사체·반복 시전 한 번에 실어 보내는 피해 배율(결정 297). 투사체는 Projectile::LaunchData.power,
     // 투사체가 아닌 반복 시전은 CastSpellImmediate의 effectiveness로 보낸다. 촉발 반복만 반복 피해 배율을 받는다(메아리는 받지 않음, 세대 1과 같음).

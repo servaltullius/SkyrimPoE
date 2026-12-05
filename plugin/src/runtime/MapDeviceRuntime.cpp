@@ -5,6 +5,7 @@
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
@@ -2364,6 +2365,7 @@ namespace SkyrimPoE::Runtime
             }
 
             AilmentRuntime::ClearPlayerAilments();
+            if (Core::ActiveContentGeneration() != 0) PassiveRuntime::ClearCombatResources(g_statEngine);
             if (auto* av = player->AsActorValueOwner()) {
                 for (const auto avKind : { RE::ActorValue::kHealth, RE::ActorValue::kMagicka, RE::ActorValue::kStamina }) {
                     const float maxVal = std::max(10.0f, av->GetPermanentActorValue(avKind));

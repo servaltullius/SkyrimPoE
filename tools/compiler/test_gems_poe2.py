@@ -2,6 +2,7 @@
 
 from collections import Counter
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -25,6 +26,17 @@ POE1 = Path("G:/poe/PathOfBuilding-2.68.1")
 # P4b-1 래칫(결정 271): ready 젬의 미구현 required 효과 목록을 고정한다.
 # 이 목록이 늘어나면 실패하고, 구현이 끝나 줄어들면 이 상수를 함께 줄여야 한다.
 READY_GEM_BLOCKERS = {
+    "sup.EnduringImpact1": [],
+    "sup.EnduringImpact2": [],
+    "gem.CombatFrenzy": [],
+    "gem.ChargeRegulation": [],
+    "gem.HeraldOfPlague": [],
+    "gem.StormcallerArrow": [],
+    "sup.Poison1": [],
+    "sup.RapidCasting2": [],
+    "sup.Aftershock2": [],
+    "sup.Pierce2": [],
+    "sup.Multishot2": [],
     # P4b-2: 남아 있던 다섯 효과를 statSet 플래그 시험(주문·투사체 피해 증가가 피해원에 붙음)과
     # 지속 시험(데이터 지속 2초 → 수명, 지속 증가 +50% → 3초)에 연결해 0이 됨.
     "gem.Spark": [],
@@ -96,15 +108,15 @@ def raw_skills():
 
 
 def test_bundle_ids_plans_inputs_and_ready(bundle, catalog):
-    assert len(bundle) == 43
-    assert Counter(row["form"]["plan"] for row in bundle) == {"keep": 9, "new": 34}
-    assert len({row["form"]["formId"] for row in bundle}) == 43
-    assert len({row["form"]["editorId"] for row in bundle}) == 43
+    assert len(bundle) == 54
+    assert Counter(row["form"]["plan"] for row in bundle) == {"keep": 9, "new": 45}
+    assert len({row["form"]["formId"] for row in bundle}) == 54
+    assert len({row["form"]["editorId"] for row in bundle}) == 54
     assert {row["contentId"] for row in bundle if row["ready"]} == READY_GEM_BLOCKERS.keys()
     assert all(type(row["dropCandidate"]) is bool for row in bundle)
     assert {row["shape"] for row in bundle} == {f"S{index}" for index in range(1, 13)}
     ids = [row["contentId"] for row in bundle]
-    assert len(set(ids)) == 43
+    assert len(set(ids)) == 54
     assert set(ids) == catalog.keys()
     assert all(re.fullmatch(r"(gem|sup)\.[A-Za-z0-9._]+", key) and len(key.encode()) <= 64 for key in ids)
     assert all(row["contentId"].startswith("sup.") == (row["shape"] == "S11") for row in bundle)
@@ -112,7 +124,7 @@ def test_bundle_ids_plans_inputs_and_ready(bundle, catalog):
 
 def test_poe2_bundle_keys_match_source(bundle, raw_gems, raw_skills):
     poe2 = [row for row in bundle if "borrowedFrom" not in row]
-    assert len(poe2) == 42
+    assert len(poe2) == 53
     for row in poe2:
         raw = raw_gems[row["sourceKey"]]
         for key in ("gameId", "variantId", "grantedEffectId", "Tier", "gemFamily"):
@@ -120,6 +132,17 @@ def test_poe2_bundle_keys_match_source(bundle, raw_gems, raw_skills):
         assert row["grantedEffectId"] in raw_skills
         if row["displayGrade"]:
             assert field(raw, "name").endswith(" " + row["displayGrade"])
+
+
+def test_decision_408_preserves_the_existing_gem_records(catalog):
+    frozen = read_json(ROOT / "esp/gen0/formid-ledger.json")
+    existing_ids = {row["contentId"] for row in frozen["entries"]
+                    if row["category"] == "gem" and row.get("contentId")}
+    assert len(existing_ids) == 43
+    unchanged = {content_id: catalog[content_id] for content_id in existing_ids}
+    payload = json.dumps(unchanged, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # 결정 408 직전 팩의 43종. 의미 지문과 달리 레벨별 수치와 폼·표시 필드를 함께 고정한다.
+    assert hashlib.sha256(payload).hexdigest() == "56d09c81ee0975a7650d2eabc4e28c2d3c5d33f3e151cdda67423df92d7a0a90"
 
 
 def test_borrowed_cyclone_keys_match_poe1(bundle):
@@ -292,13 +315,13 @@ def test_ice_nova_missing_reference_in_catalog_and_report(catalog, report):
 
 
 def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bundle, report):
-    assert len(report["gems"]) == 43
+    assert len(report["gems"]) == 54
     assert [row["contentId"] for row in report["gems"]] == [row["contentId"] for row in bundle]
     # 드롭 후보 = ready 젬(묶음 순서). 세대 1은 P5 전까지 드롭이 꺼져 있다(ContentFeatures.itemDrops).
     assert [row["contentId"] for row in report["gems"] if row["acquisition"]["readyDrop"]] == [
         row["contentId"] for row in bundle if row["ready"]
     ]
-    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 39
+    assert len([row for row in report["gems"] if row["acquisition"]["readyDrop"]]) == 50
     total = Counter()
     for row in report["gems"]:
         fields = ("contentId", "name", "acquisition", "form", "input", "cost", "requirements", "shape", "effects",
@@ -341,15 +364,15 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
         assert row["readyBlockers"] == expected_blockers
         total.update(counts)
     assert report["effectCounts"] == {status: total[status] for status in STATUSES}
-    assert sum(report["effectCounts"].values()) == 673
+    assert sum(report["effectCounts"].values()) == 737
     # P4b-3(P3-1): 긴요한 시기 duration을 해당 없음으로(195 → 196).
     # P4b-4(R9): 전령의 상태 이상·명중·근접 구분 플래그 6개를 해당 없음으로(196 → 202), 빌린 사이클론 두 키를 P7로(140 → 142).
     # P4b-5: 즉발 번개 줄기·무적중 독 폭발의 엔진 화살 플래그 4개는 해당 없음.
-    assert report["effectCounts"]["notApplicable"] == 206
+    assert report["effectCounts"]["notApplicable"] == 232
     # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
     # P4b-3(P3-1): 철의 수호 기절 배율을 넘김(later.stun)으로(139 → 140). 긴요한 시기 duration과 함께 339 → 337.
     assert report["effectCounts"]["deferred"] == 142
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 325
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 363
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):
@@ -491,7 +514,7 @@ def test_semantic_id_baseline_includes_every_gem(catalog):
     assert baseline["contentGeneration"] == 1
     # 한 기준선 파일을 트리와 나눠 쓴다. 젬 생성기는 gem·sup만 맡는다(id_baseline.py).
     assert list(baseline["entries"]) == ["cls", "asc", "node", "gem", "sup"]
-    assert {kind: len(baseline["entries"][kind]) for kind in ("gem", "sup")} == {"gem": 24, "sup": 19}
+    assert {kind: len(baseline["entries"][kind]) for kind in ("gem", "sup")} == {"gem": 28, "sup": 26}
     for kind in ("gem", "sup"):
         for content_id, (name, digest) in baseline["entries"][kind].items():
             assert content_id.startswith(kind + ".")

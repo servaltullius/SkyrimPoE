@@ -96,10 +96,21 @@ def test_pack_contract_and_candidate_denominators(pack, report, compiled):
     assert len(ids) == len(set(ids)) == 1235
     # The reviewed vocabulary list (data/poe2/item-affixes.json) makes these rows rollable.
     rollable = [row for row in pack["affixes"] if row["rollable"]]
-    assert len(rollable) == 857
-    assert len({(row["group"], row["type"], row["domain"]) for row in rollable}) == 170
+    assert len(rollable) == 1029
+    assert len({(row["group"], row["type"], row["domain"]) for row in rollable}) == 231
     assert not report["missingKoreanNames"]
-    assert report["affixKoreanLines"]["missing"] == sum(len(row["lines"]) for row in pack["affixes"])
+    # Accuracy has two Korean names, and the line cannot roll (decision 207).
+    assert report["missingKoreanLines"] == ["#% increased Accuracy Rating"]
+
+
+def test_item_lines_use_the_game_client_korean_text(pack):
+    lines = {line["template"]: line.get("templateKo") for row in pack["affixes"] for line in row["lines"]}
+    assert lines["Leeches #% of Physical Damage as Life"] == "물리 공격 피해의 {0}%를 생명력으로 흡수"
+    assert lines["Adds # to # Cold damage to Attacks"] == "공격 시 냉기 피해 {0}~{1} 추가"
+    assert lines["+# to maximum Life"] == "생명력 최대치 +{0}"
+    implicit = {line["template"]: line.get("templateKo") for row in pack["bases"] for line in row["implicitLines"]}
+    assert implicit["Grants Skill: Raise Shield"] == "스킬 부여: 방패 올리기"
+    assert implicit["Grants Skill: Level # Firebolt"] == "스킬 부여: {0}레벨 화염 화살"
 
 
 def test_life_affix_tiers_and_jewel_levels(pack):
@@ -217,8 +228,8 @@ def test_real_candidate_inputs_overlap_independent_p5_answers(pack):
         for affix_id in case["affixIds"]:
             for field in affix_fields:
                 ours = affixes[affix_id][field]
-                if field == "lines":  # Scope and statKey are compiler annotations.
-                    ours = [{key: value for key, value in line.items() if key not in ("scope", "statKey")} for line in ours]
+                if field == "lines":  # The compiler adds these annotations.
+                    ours = [{key: value for key, value in line.items() if key not in ("scope", "statKey", "templateKo")} for line in ours]
                 assert ours == answers["affixes"][affix_id][field], (name, affix_id, field)
         expected = case["expected"]
         assert set(expected["prefix"] + expected["suffix"]) <= affixes.keys(), name

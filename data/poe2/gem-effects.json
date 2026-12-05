@@ -2878,6 +2878,343 @@
         "unit:plugin/tests/test_p4b5_answers.cpp::P4b5 bow gem levels and supports match the independent PoB answers",
         "autotest:BW15_PoisonBurst"
       ]
+    },
+    {
+      "contentId": "sup.Multishot2",
+      "grantedEffectId": "SupportMultishotPlayerTwo",
+      "statSet": 1,
+      "key": "number_of_additional_projectiles",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.Multishot2",
+      "grantedEffectId": "SupportMultishotPlayerTwo",
+      "statSet": 1,
+      "key": "support_multiple_damage_+%_final",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.Multishot2",
+      "grantedEffectId": "SupportMultishotPlayerTwo",
+      "statSet": 1,
+      "key": "support_scattershot_skill_speed_+%_final",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.Pierce2",
+      "grantedEffectId": "SupportPiercePlayerTwo",
+      "statSet": 1,
+      "key": "base_chance_to_pierce_%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.Aftershock2",
+      "grantedEffectId": "SupportAftershockChancePlayerTwo",
+      "statSet": 1,
+      "key": "slam_aftershock_chance_%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.RapidCasting2",
+      "grantedEffectId": "SupportRapidCastingPlayerTwo",
+      "statSet": 1,
+      "key": "base_cast_speed_+%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 grade II supports use native spell, bow, proxy spell and slam paths"
+    },
+    {
+      "contentId": "sup.Poison1",
+      "grantedEffectId": "SupportPoisonPlayer",
+      "statSet": 1,
+      "key": "base_chance_to_poison_on_hit_%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Poison adds one hit roll and respects guaranteed poison and Brutality"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "base_is_projectile",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "skill_can_fire_arrows",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "attack",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "projectile",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
+      "gap": "기존 활 젬과 같이 직격의 번개 전환은 상태 이상용 피해 분포에만 반영(결정 402)"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 1,
+      "key": "base_number_of_projectiles",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_area_of_effect_radius",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_secondary_area_of_effect_radius",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "base_is_projectile",
+      "status": "notApplicable",
+      "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "skill_can_fire_arrows",
+      "status": "notApplicable",
+      "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "is_area_damage",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "attack",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "projectile",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "area",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_base_physical_damage_%_to_convert_to_lightning",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "base_skill_effect_duration",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "base_number_of_projectiles",
+      "status": "notApplicable",
+      "reason": "낙뢰는 기존 화살이 박힌 지점에서 범위 피해를 주며 새 엔진 화살을 만들지 않음"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_shock_chance_+%_final",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller shock roll uses bolt chance and damage and spreads the new shock"
+    },
+    {
+      "contentId": "gem.StormcallerArrow",
+      "grantedEffectId": "StormcallerArrowPlayer",
+      "statSet": 2,
+      "key": "active_skill_shock_as_though_damage_+%_final",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller shock roll uses bolt chance and damage and spreads the new shock"
+    },
+    {
+      "contentId": "gem.HeraldOfPlague",
+      "grantedEffectId": "HeraldOfPlaguePlayer",
+      "statSet": 1,
+      "key": "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon"
+    },
+    {
+      "contentId": "gem.HeraldOfPlague",
+      "grantedEffectId": "HeraldOfPlaguePlayer",
+      "statSet": 1,
+      "key": "hinder_chance_%_on_spreading_poioson",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon"
+    },
+    {
+      "contentId": "gem.HeraldOfPlague",
+      "grantedEffectId": "HeraldOfPlaguePlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Plague spreads on poisoned player kills and reserves Spirit with an eligible weapon"
+    },
+    {
+      "contentId": "sup.EnduringImpact1",
+      "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+      "statSet": 1,
+      "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact"
+    },
+    {
+      "contentId": "sup.EnduringImpact1",
+      "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+      "statSet": 1,
+      "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact"
+    },
+    {
+      "contentId": "sup.EnduringImpact2",
+      "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+      "statSet": 1,
+      "key": "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact"
+    },
+    {
+      "contentId": "sup.EnduringImpact2",
+      "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+      "statSet": 1,
+      "key": "gain_x_endurance_charges_on_heavy_stunning_unique_enemy",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges come from heavy stuns made with Enduring Impact"
+    },
+    {
+      "contentId": "gem.CombatFrenzy",
+      "grantedEffectId": "CombatFrenzyPlayer",
+      "statSet": 1,
+      "key": "skill_combat_frenzy_x_ms_cooldown",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit"
+    },
+    {
+      "contentId": "gem.CombatFrenzy",
+      "grantedEffectId": "CombatFrenzyPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit"
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "grantedEffectId": "ChargeRegulationPlayer",
+      "statSet": 1,
+      "key": "charge_mastery_skill_speed_+%_with_frenzy_charges",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs"
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "grantedEffectId": "ChargeRegulationPlayer",
+      "statSet": 1,
+      "key": "charge_mastery_crit_chance_+%_final_with_power_charges",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs"
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "grantedEffectId": "ChargeRegulationPlayer",
+      "statSet": 1,
+      "key": "charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges give nothing by themselves but Charge Regulation grants its buffs"
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "grantedEffectId": "ChargeRegulationPlayer",
+      "statSet": 1,
+      "key": "consume_frenzy_power_and_endurance_charge_every_x_ms",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit"
+    },
+    {
+      "contentId": "gem.ChargeRegulation",
+      "grantedEffectId": "ChargeRegulationPlayer",
+      "statSet": 1,
+      "key": "base_deal_no_damage",
+      "status": "required",
+      "test": "unit:plugin/tests/test_charges.cpp::Charges gems read their levels and reserve Spirit"
+    },
+    {
+      "contentId": "gem.CombatFrenzy",
+      "grantedEffectId": "CombatFrenzyPlayer",
+      "statSet": 1,
+      "key": "buff",
+      "status": "notApplicable",
+      "reason": "지속 버프라는 표시일 뿐이며 정신력 예약과 효과는 다른 값으로 적용함"
     }
   ]
 }

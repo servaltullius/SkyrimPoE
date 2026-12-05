@@ -10,6 +10,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         const Core::StatSnapshot& snapshot);
     void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, bool critical,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot);
+    void TickStormcallerBolts(RE::PlayerCharacter* player, double deltaSec, const Core::DataPack& pack);
+    void ResetStormcallerBolts();
 
     struct BowGemEffectCount
     {
@@ -19,6 +21,9 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         unsigned poisonApplications = 0;
         unsigned shardDirections = 0;
         double shardSpreadDeg = 0.0;
+        unsigned stormcallerBolts = 0;
+        unsigned stormcallerHits = 0;
+        unsigned stormcallerShocksSpread = 0;
     };
     [[nodiscard]] BowGemEffectCount Counts() noexcept;
     bool RecordShardDirection(const std::shared_ptr<Core::BowShardGroup>& group, const RE::NiPoint3& displacement) noexcept;

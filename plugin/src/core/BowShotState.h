@@ -48,7 +48,7 @@ namespace SkyrimPoE::Core
         std::uint32_t baseEnchantmentId{};  // 실제 화살의 enchantItem이 비어 있을 때 무기 효과와 짝짓는 용도
         std::uint32_t cellId{}, worldspaceId{};
         std::array<float, 3> origin{}, direction{};
-        float weaponDamage{}, scale{ 1.0f };
+        float weaponDamage{}, scale{ 1.0f }, speedMultiplier{ 1.0f };
     };
 
     enum class BowFlightKind { Primary, Volley, Pierce, Fork, Chain };

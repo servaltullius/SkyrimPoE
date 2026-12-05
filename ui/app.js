@@ -1906,6 +1906,7 @@
     if (gem.kind === "nativeSpell" && slot.nativeComputed) {
       const nc = slot.nativeComputed;
       add("원본 피해", `×${nc.damageMult}`);
+      if ((nc.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${nc.passiveDamageMult}`);
       add("치명타", nc.cannotCrit ? "불가" : `${nc.critPct}%`);
       add("마나 비용", `×${nc.manaCostMult}`);
       if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
@@ -1918,6 +1919,7 @@
       const status = nativeAttackStatus(slot);
       if (status) add("상태", status.text);
       add("적중 피해", `×${na.hitDamageMult}`);
+      if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
       if (na.input === "bowRelease") {
         grid.dataset.bowDetails = String(slot.slotIndex);
         add("필요 무기", na.weaponMismatch ? "활 · 장착 필요" : "활 · 장착 중");
@@ -2180,6 +2182,13 @@
       ["PoE 생명력", s.poeMaxLife],
       ["PoE 마나", s.poeMaxMana],
       ["정신력 (예약/최대)", `${s.spiritReserved ?? 0} / ${s.spiritMax ?? 100}`],
+      ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
+      ...(s.maxRage > 0 ? [["격노", `${s.rage} / ${s.maxRage}`]] : []),
+      ...(Array.isArray(s.maxCharges)
+        ? [["충전 (인내 / 격분 / 권능)", s.maxCharges.map((max, i) => `${s.charges[i]}/${max}`).join(" · ")]] : []),
+      ...(s.attackLeech?.some((value) => value > 0)
+        ? [["공격 흡수 (생명력 / 마나)", s.attackLeech.map((value) => `${Number(value.toFixed(1))}%`).join(" / ")]] : []),
+      ...(s.lifePerHit > 0 ? [["공격 적중 시 생명력", s.lifePerHit]] : []),
       ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
       ["용암 방패 보호막", `${s.guardShield ?? 0} / ${s.guardMax ?? 0}`],
       ["방어도 / 회피", `${s.armour} / ${s.evasion}`],

@@ -1,0 +1,132 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
+namespace SkyrimPoE::Core
+{
+    enum class ChargeKind : std::uint8_t { Endurance, Frenzy, Power, Count };
+    template <class T>
+    using PerCharge = std::array<T, static_cast<std::size_t>(ChargeKind::Count)>;
+    [[nodiscard]] constexpr std::size_t Index(ChargeKind kind) noexcept { return static_cast<std::size_t>(kind); }
+
+    // 게임 표 keywordpopups의 Charges: 그 자체의 효과는 없고, 15초 유지, 같은 종류를 얻으면 갱신, 종류별 최대 3개.
+    inline constexpr double kChargeSeconds = 15.0;
+    inline constexpr int kBaseMaximumCharges = 3;
+
+    struct ChargePassives
+    {
+        double durationIncPct = 0.0;
+        double additionalChancePct = 0.0;  // 얻을 때 하나 더 얻을 확률
+        double fillChancePct = 0.0;        // 얻는 대신 최대까지 채울 확률
+    };
+
+    // 지속되는 충격: 꽂은 스킬이 강한 기절을 걸 때 얻는 인내 충전.
+    struct HeavyStunCharges
+    {
+        double chancePct = 0.0;
+        double uniqueCount = 0.0;
+
+        HeavyStunCharges& operator+=(const HeavyStunCharges& other) noexcept
+        {
+            chancePct += other.chancePct;
+            uniqueCount += other.uniqueCount;
+            return *this;
+        }
+    };
+
+    struct ChargeParameters
+    {
+        PerCharge<std::uint8_t> maximum{ kBaseMaximumCharges, kBaseMaximumCharges, kBaseMaximumCharges };
+        PerCharge<ChargePassives> passives{};
+        PerCharge<ChargeKind> gain{ ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power };  // 공명
+        double keepChancePct = 0.0;       // 소모한 것으로 치면서 충전을 남길 확률
+        double combatFrenzySeconds = 0.0; // 전투 격분의 최소 간격. 0이면 꺼짐
+        double regulationSeconds = 0.0;   // 충전 제어가 하나씩 소모하는 간격. 0이면 꺼짐
+    };
+
+    class ChargePool
+    {
+    public:
+        // roll은 0 이상 100 미만의 난수를 낸다. 실제로 얻은 종류를 돌려준다(공명이 종류를 바꾼다).
+        template <class Roll>
+        ChargeKind Gain(ChargeKind source, unsigned amount, const ChargeParameters& rules, Roll&& roll)
+        {
+            const auto kind = rules.gain[Index(source)];
+            const auto maximum = rules.maximum[Index(kind)];
+            if (amount == 0 || maximum == 0) return ChargeKind::Count;
+            const auto& passives = rules.passives[Index(kind)];
+            unsigned total = amount;
+            if (passives.fillChancePct > 0.0 && roll() < passives.fillChancePct) {
+                total = maximum;
+            } else if (passives.additionalChancePct > 0.0) {
+                for (unsigned i = 0; i < amount; ++i) total += roll() < passives.additionalChancePct;
+            }
+            auto& stack = stacks_[Index(kind)];
+            if (stack.count == 0) stack.regulationElapsed = 0.0;
+            stack.count = static_cast<std::uint8_t>(std::min<unsigned>(maximum, stack.count + total));
+            stack.remaining = kChargeSeconds * std::max(0.0, 1.0 + passives.durationIncPct / 100.0);
+            return kind;
+        }
+
+        // 적을 얼리거나 고정한 순간. 간격이 남았으면 얻지 않는다.
+        template <class Roll>
+        ChargeKind GainFromCombatFrenzy(const ChargeParameters& rules, Roll&& roll)
+        {
+            if (rules.combatFrenzySeconds <= 0.0 || frenzyCooldown_ > 0.0) return ChargeKind::Count;
+            frenzyCooldown_ = rules.combatFrenzySeconds;
+            return Gain(ChargeKind::Frenzy, 1, rules, roll);
+        }
+
+        template <class Roll>
+        bool Consume(ChargeKind kind, const ChargeParameters& rules, Roll&& roll)
+        {
+            auto& stack = stacks_[Index(kind)];
+            if (stack.count == 0) return false;
+            if (rules.keepChancePct <= 0.0 || roll() >= rules.keepChancePct) --stack.count;
+            return true;
+        }
+
+        // 시간을 흘리고, 충전 제어가 이번에 소모한 종류별 수를 돌려준다. 주기는 그 종류의 충전을 처음 얻은 때부터 센다.
+        template <class Roll>
+        PerCharge<unsigned> Advance(double seconds, const ChargeParameters& rules, Roll&& roll)
+        {
+            PerCharge<unsigned> consumed{};
+            if (!std::isfinite(seconds) || seconds < 0.0) return consumed;
+            frenzyCooldown_ = std::max(0.0, frenzyCooldown_ - seconds);
+            for (std::size_t i = 0; i < stacks_.size(); ++i) {
+                auto& stack = stacks_[i];
+                stack.remaining -= seconds;
+                stack.count = stack.remaining > 0.0 ? std::min(stack.count, rules.maximum[i]) : std::uint8_t{};
+                if (rules.regulationSeconds <= 0.0) {
+                    stack.regulationElapsed = 0.0;
+                    continue;
+                }
+                stack.regulationElapsed += seconds;
+                while (stack.count > 0 && stack.regulationElapsed >= rules.regulationSeconds) {
+                    stack.regulationElapsed -= rules.regulationSeconds;
+                    consumed[i] += Consume(static_cast<ChargeKind>(i), rules, roll);
+                }
+            }
+            return consumed;
+        }
+
+        [[nodiscard]] PerCharge<std::uint8_t> Counts() const noexcept
+        {
+            return { stacks_[0].count, stacks_[1].count, stacks_[2].count };
+        }
+
+    private:
+        struct Stack
+        {
+            std::uint8_t count = 0;
+            double remaining = 0.0;
+            double regulationElapsed = 0.0;
+        };
+        PerCharge<Stack> stacks_{};
+        double frenzyCooldown_ = 0.0;
+    };
+}

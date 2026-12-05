@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from functools import lru_cache
 import hashlib
 import json
 import math
@@ -23,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "poe2"))
 from diffraw import number_value
 from extract import extract, json_bytes, write_atomic
 from luadata import table_array, table_fields
+from stat_text import csd_templates, game_display_text, korean_candidates
 from id_baseline import BASELINE_PATH, TREE_KINDS
 from validate_migration import load_table
 
@@ -45,129 +45,8 @@ MAIN_KINDS = {
     KIND_NORMAL: "normal", KIND_NOTABLE: "notable", KIND_ATTRIBUTE: "attribute",
     KIND_KEYSTONE: "keystone", KIND_SOCKET: "socket",
 }
-STAT_LEVELS = ("full", "partial", "unsupported", "mappingOnly")
+STAT_LEVELS = ("full", "partial", "unsupported")
 NODE_LEVELS = ("full", "partial", "unsupported", "deferred")
-
-
-
-_GAME_LINK = re.compile(r"\[([^\[\]|]+)(?:\|([^\[\]]+))?\]")
-_CSD_ROW = re.compile(r'([^"]+) "((?:[^"\\]|\\.)*)"(?: (.*))?')
-_CSD_FIELD = re.compile(r"\{([0-9]*)(:[+\-]?d?)?\}")
-_CSD_VALUE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
-_CSD_LITERAL_NUMBER = re.compile(r"(?<![\w.])[+-]?[0-9]+(?:\.[0-9]+)?")
-_CSD_DISPLAY_FLAGS = re.compile(r"(?:^|\s)(?:canonical_line|canonical_stat(?: \d+)?)(?=\s|$)")
-_CSD_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six",
-                     "seven", "eight", "nine", "ten", "eleven", "twelve")
-_CSD_NUMBER_WITH_UNIT = re.compile(
-    rf"\b({'|'.join(_CSD_NUMBER_WORDS)})(?= seconds?\b| metres?\b)", re.IGNORECASE)
-
-
-def game_display_text(text: str) -> str:
-    text = _GAME_LINK.sub(lambda match: match[2] or match[1], text)
-    return " ".join(text.split())
-
-
-@lru_cache(maxsize=4096)
-def _csd_fields(template: str) -> tuple[tuple[int, str], ...]:
-    return tuple((int(match[1]) if match[1] else order, match[2] or "")
-                 for order, match in enumerate(_CSD_FIELD.finditer(template)))
-
-
-def _csd_shape(line: str) -> str:
-    return _CSD_VALUE.sub("#", line).casefold()
-
-
-def _csd_read_rows(rows: list[str]) -> dict[tuple, list[str]]:
-    groups = defaultdict(list)
-    for row in rows:
-        match = _CSD_ROW.fullmatch(row)
-        if not match:
-            continue
-        conditions, template, directives = match.groups()
-        directives = " ".join(_CSD_DISPLAY_FLAGS.sub("", directives or "").split())
-        template = template.replace(r"\n", " ").replace(r'\"', '"').replace(r"\'", "'")
-        groups[tuple(conditions.split()), directives].append(template)
-    return groups
-
-
-def _csd_constants(template: str, shared_links: set[str]) -> list[str]:
-    # Glossary terms can spell out an implicit game constant in one locale,
-    # such as [Recently] / [Recently|최근 4초 이내].
-    literal = _CSD_FIELD.sub("", template)
-    literal = _GAME_LINK.sub(lambda match: " " if match[1] in shared_links else match[2] or match[1],
-                             literal)
-    literal = _CSD_NUMBER_WITH_UNIT.sub(
-        lambda match: str(_CSD_NUMBER_WORDS.index(match[1].casefold())), literal)
-    # "One" and "per second" can be implicit in translation.
-    return sorted(value for value in _CSD_LITERAL_NUMBER.findall(literal) if value != "1")
-
-
-def _csd_templates(data: bytes) -> dict[str, list[tuple]]:
-    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    text = data.decode(encoding).replace("\r\n", "\n")
-    translations = defaultdict(list)
-    for block in re.split(r"(?m)^description\s*$", text):
-        lines = [line.strip() for line in block.splitlines() if line.strip()]
-        if len(lines) < 3 or not lines[1].isdigit() or 'lang "Korean"' not in lines:
-            continue
-        header = lines[0].split()
-        stat_ids = frozenset(header[1:])
-        if not header[0].isdigit() or int(header[0]) != len(header) - 1:
-            continue
-        english_rows = _csd_read_rows(lines[2:2 + int(lines[1])])
-        ko_start = lines.index('lang "Korean"') + 1
-        korean_rows = _csd_read_rows(lines[ko_start + 1:ko_start + 1 + int(lines[ko_start])])
-        for key, english in english_rows.items():
-            korean = korean_rows.get(key, [])
-            if len(english) != 1 or len(korean) != 1:
-                continue
-            en, ko = english[0], korean[0]
-            if {index for index, _ in _csd_fields(en)} != {index for index, _ in _csd_fields(ko)}:
-                continue
-            # Reject stat text whose values differ between the two locale sections.
-            glossary = {match[1] for match in _GAME_LINK.finditer(en)}
-            glossary &= {match[1] for match in _GAME_LINK.finditer(ko)}
-            if _csd_constants(en, glossary) != _csd_constants(ko, glossary):
-                continue
-            en, ko = game_display_text(en), game_display_text(ko)
-            translations[_csd_shape(_CSD_FIELD.sub("#", en))].append((stat_ids, en, ko))
-    return translations
-
-
-@lru_cache(maxsize=4096)
-def _csd_pattern(template: str) -> re.Pattern:
-    position = 0
-    parts = []
-    for match in _CSD_FIELD.finditer(template):
-        parts.append(re.escape(template[position:match.start()]))
-        sign = r"[+-]" if match[2] in (":+d", ":+") else r"[+-]?"
-        parts.append(f"({sign}(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+))")
-        position = match.end()
-    parts.append(re.escape(template[position:]))
-    return re.compile("".join(parts), re.IGNORECASE)
-
-
-def _csd_substitute(line: str, english: str, korean: str) -> str | None:
-    match = _csd_pattern(english).fullmatch(line)
-    if not match:
-        return None
-    values = {}
-    for (index, _), value in zip(_csd_fields(english), match.groups(), strict=True):
-        if values.setdefault(index, value) != value:
-            return None
-
-    replacements = []
-    for index, fmt in _csd_fields(korean):
-        value = values[index]
-        # CSD number transforms ran before substitution in PoB. Even a d
-        # placeholder can display a fraction, as on Melee Strike Range.
-        if fmt in (":+d", ":+") and value[0] not in "+-":
-            value = "+" + value
-        if fmt in ("", ":d", ":-d"):
-            value = value.removeprefix("+")
-        replacements.append(value)
-    count = iter(replacements)
-    return _CSD_FIELD.sub(lambda _match: next(count), korean)
 
 
 class KoreanTables:
@@ -188,7 +67,7 @@ class KoreanTables:
         self.classes_ko = read_table("characters", "ko")
         self.asc = read_table("ascendancy", "en")
         self.asc_ko = read_table("ascendancy", "ko")
-        self.translations = (_csd_templates(read_input("ggpk/stat_descriptions.csd", stat_descriptions))
+        self.translations = (csd_templates(read_input("ggpk/stat_descriptions.csd", stat_descriptions))
                              if stat_descriptions is not None else {})
         self.popup_translations = defaultdict(set)
         self.popup_hits = 0
@@ -225,10 +104,8 @@ class KoreanTables:
         for line in english_lines:
             normalized = game_display_text(line)
             matches = defaultdict(set)
-            for stat_ids, english, korean in self.translations.get(_csd_shape(normalized), []):
-                candidate = _csd_substitute(normalized, english, korean)
-                if candidate is not None:
-                    matches[stat_ids <= source_ids].add(candidate)
+            for stat_ids, candidate in korean_candidates(normalized, self.translations):
+                matches[stat_ids <= source_ids].add(candidate)
             candidates = matches[True] or matches[False]
             if len(candidates) == 1:
                 localized.append(next(iter(candidates)))
@@ -572,31 +449,32 @@ _MECHANIC_REASONS = tuple(
     for pattern, reason in (
         (r"\bminions?\b|puppet master|manifest weapon|infernal hound", "소환수 생성·스탯 계산 체계 없음"),
         (r"\btotems?\b", "토템 설치·배달·스탯 계산 체계 없음"),
-        (r"\ballies\b|\bally\b|\bpresence\b|\bsurrounded\b", "주변 아군·적 수와 존재감 판정 체계 없음"),
+        (r"\ballies\b|\bally\b|\bpresence\b|\bsurrounded\b", "존재감·주변 조건은 판정하지만 이 효과의 부여·회수 또는 추가 사건은 구현되지 않음"),
         (r"\bcompanions?\b|tamed beasts?|tame beast|beast companion", "동료 소환·포획·스탯 계산 체계 없음"),
         (r"\b(?:traps?|mines?|ballistas?|brands?|hazards?|concoctions?)\b", "설치형·제조 투척 스킬 배달 체계 없음"),
         (r"\bflasks?\b", "PoE 플라스크 보유·사용·회복 체계 없음"),
         (r"\bcharms?\b", "호신부 작동 여부·충전·지속시간을 패시브로 수정하는 체계 없음"),
-        (r"\brage\b", "격노 축적·소비와 효과 체계 없음"),
+        (r"\brage\b", "원천 없음: 해당 격노 비용·소모 또는 스킬 경로 없음"),
         (r"\bglory\b", "위세 축적·소비 체계 없음"),
         (r"\bvalour\b", "용맹 축적·소비 체계 없음"),
         (r"\bvolatility\b", "불안정성 축적·소멸 체계 없음"),
-        (r"\bthorns\b", "피격 시 가시 피해를 반격하는 체계 없음"),
+        (r"\bthorns\b", "가시의 적 방어도 무시 또는 흡수·변신 조건 미구현"),
         (r"\b(?:curses?|cursed)\b|elemental weakness", "저주의 적용과 상태 추적 체계 없음"),
         (r"\bmarks?\b", "징표 스킬의 적용과 소비 체계 없음"),
         (r"\bofferings?\b", "공물 스킬의 적용과 지속 체계 없음"),
-        (r"\bexposure\b", "원소별 노출의 적용과 상태 추적 체계 없음"),
+        (r"\bexposure\b", "원천 없음: 적용된 젬·트리에 원소 노출 부여 경로 없음"),
         (r"\bwarcr(?:y|ies)\b|\bbanners?\b", "함성·깃발 스킬과 위세 판정 체계 없음"),
         (r"\barchon\b", "아르콘 상태 및 회복 기간 체계 없음"),
         (r"\bshapeshift\w*\b|\bdemon(?: form|flame)\b|bear spirit|embrace of the wild", "변신 상태·스킬·전용 자원 체계 없음"),
         (r"\b(?:remnants?|infusions?|elemental surge|unbound avatar)\b", "잔해·원소 주입 생성·획득·소비 체계 없음"),
-        (r"\b(?:endurance|frenzy|power) charges?\b|\bconsuming (?:them|charges)\b", "충전 획득·소비·만료 체계 없음"),
-        (r"\bstun (?:buildup|threshold|recovery)\b|heavy stun", "강한 기절 누적 런타임 입력 및 문턱 판정 없음"),
-        (r"\b(?:pin|electrocut)\w*\b", "고정·전기 처형 누적 런타임 입력 없음"),
+        (r"\b(?:endurance|frenzy|power) charges?\b|\bconsuming (?:them|charges)\b", "충전을 얻거나 소모하는 해당 스킬 없음"),
+        (r"\bstun (?:buildup|threshold|recovery)\b|heavy stun", "기절 회복·플레이어 강한 기절·특수 적중 선택자 미구현"),
+        (r"\belectrocut\w*\b", "원천 없음: 적용된 젬·마법부여·트리에 전기 처형 누적 부여 경로 없음"),
+        (r"\bpin(?:ned|ning)?\b", "고정 대상의 행동·치명타 또는 해당 적중 조건 미구현"),
         (r"\blight stun", "가벼운 기절 상태·면역 판정 체계 없음"),
         (r"\b(?:maim|hinder|impale|incision|daze|blind|wither)\w*\b|corrupted blood",
-         "해당 종류의 절단·방해·꿰뚫기·절개·멍해짐·실명·위축·타락한 피 적용 체계 없음"),
-        (r"\b(?:leech\w*|recoup\w*)\b", "흡수·피해 회생의 발생량과 지속 회복 원장 없음"),
+         "명명 상태의 해당 부여 조건·피격자 효과 또는 소비 경로 미구현"),
+        (r"\b(?:leech\w*|recoup\w*)\b", "해당 피해원·회복 제한 또는 특수 효과의 연결 없음"),
         (r"\b(?:parry|parried|parrying)\b", "쳐내기 타이밍·성공 사건 체계 없음"),
         (r"\bdodge roll\w*\b", "구르기 타이밍과 회피 판정 체계 없음"),
         (r"\b(?:invocation|invocat(?:ed|ing)|meta skills?|energy spent)\b", "기원·메타 스킬의 에너지 저장 및 비용 체계 없음"),
@@ -618,7 +496,7 @@ _MECHANIC_REASONS = tuple(
         (r"\b(?:seals?|sealed|sacrifice|sacrificing)\b", "봉인 누적·소비 또는 별도 희생 자원 체계 없음"),
         (r"\b(?:terrain chain|chain an additional time from terrain)\b", "지형 충돌 지점에서 연쇄 대상을 선택해 재발사하는 체계 없음"),
         (r"\b(?:chilled|ignited|shocked|soaring|jagged) ground\b", "바닥 효과 생성·체류 및 상태 판정 체계 없음"),
-        (r"\b(?:break armour|break enemy armour|armour break|broken armour)\b|\bbreak [\d.]+% (?:increased|reduced) armour", "방어구 파괴 누적·만료의 런타임 입력 없음"),
+        (r"\b(?:break armour|break enemy armour|armour break|broken armour)\b|\bbreak [\d.]+% (?:increased|reduced) armour", "방어구 파괴 게이지에 해당 효과를 적용할 경로 없음"),
         (r"\bconcentration\b", "PoE 적 집중 자원과 타격 시 집중 붕괴 체계 없음"),
         (r"loft|knock\s*back|\bknock (?:back|enemies back)\b", "타격별 넉백 발동·방향·거리와 차단 반응 체계 없음"),
         (r"\b(?:aggravate|aggravated|aggravation)\b", "일반 타격의 조건별 출혈 악화 판정과 기존 출혈 갱신 연결 없음"),
@@ -724,6 +602,55 @@ def unsupported_reason(line: str) -> str:
     low = line.lower()
     if PASSIVE_POINTS.fullmatch(line) or PASSIVE_START.fullmatch(line):
         return "패시브 할당 규칙에 반영되는 문구"
+    if re.search(r"(critical hit chance|critical damage bonus) against ", low):
+        return "원본 무기 치명타는 엔진이 대상별 확률·보너스를 넣기 전에 판정을 마침"
+    if re.search(r"\b(?:crossbow reload|reload a crossbow|ammunition|quiver|invocation|invocated)\b", low):
+        return "원천 없음: 재장전·탄약·화살통 또는 기원 스킬 체계 미구현"
+    if re.search(r"\b(?:poison duration on you|immune to poison)\b", low):
+        return "원천 없음: 적이 플레이어에게 중독을 부여하는 경로 없음"
+    if re.search(r"\bherald of (?:plague|blood)\b", low):
+        return "원천 없음: 역병·피의 전령이 구현되지 않음"
+    if re.search(r"\b(?:movement speed penalty|movement penalties from armour)\b", low):
+        return "원천 없음: 스킬·방어구별 이동 감속 원천을 구분하지 않음"
+    if "against constructs" in low:
+        return "스카이림 적 자료에 구조물 분류를 공급하는 경로 없음"
+    if "culling strike" in low:
+        return "원천 없음: 마무리 타격 문턱에서 추가 처치를 판정하는 경로 없음"
+    if "chance when a charm is used to use another charm" in low:
+        return "호신부 한 번의 발동에서 다른 호신부 사용을 고르는 규칙 미구현"
+    if "projectiles to pierce enemies within" in low:
+        return "거리 조건을 모든 플레이어 투사체의 관통 예산에 적용하는 경로 없음"
+    if "accuracy rating while surrounded" in low:
+        return "결정 207로 플레이어는 항상 명중하여 명중 감소 대가를 적용할 수 없음"
+    if re.search(r"cannot be blinded|immune to (?:hinder|maim|corrupted blood)|cannot inflict maim on you|effect of withered on you|armour break taken", low):
+        return "원천 없음: 적이 플레이어에게 이 상태를 부여하는 경로 없음"
+    if "quarterstaves" in low and "stun buildup" in low:
+        return "원천 없음: 세대 1 무기 분류에 육척봉 없음"
+    if "cannot be evaded" in low and ("pinned" in low or "stunned" in low):
+        return "결정 207로 플레이어 적중은 항상 명중"
+    if "cannot regenerate life" in low and "fully armour break" in low:
+        return "적의 기본 생명 재생을 억제하고 제거·로드 시 원복하는 경로 없음"
+    if "projectiles pierce enemies with fully broken armour" in low:
+        return "일반 화살과 등록 주문 모두에서 대상 조건을 관통 예산에 반영하는 경로 없음"
+    if "break enemy armour to below 0" in low:
+        return "파괴 게이지의 하한은 0이며 음수 방어도 피해 계산은 적용 범위 밖"
+    if "leech" in low and re.search(r"\bmana\b", low):
+        return "원천 없음: 마나 흡수를 시작하는 능력 없음"
+    if "leech" in low and "based on" in low:
+        return "원천 없음: 물리 피해만을 기반으로 하는 해당 흡수 경로 없음"
+    if "impale" in low:
+        return "원천 없음: 해당 꿰뚫기 조건이나 피해 배달 경로 없음"
+    if low.startswith("allies in your presence") and any(term in low for term in
+            ("attack speed", "cast speed", "critical hit chance", "accuracy", "regenerate")):
+        return "아군의 속도·치명타·재생·명중에 적용하고 범위 밖에서 원복하는 경로 없음"
+    if low.startswith("enemies in your presence") or "when they enter your presence" in low:
+        return "반경 안 적에게 상태·재생·재사용 대기시간을 적용하고 이탈 시 복원하는 경로 없음"
+    if "open weakness" in low:
+        return "존재감 안의 적을 찾지만 열린 약점 상태는 추적하지 않음"
+    if "while surrounded" in low:
+        return "둘러싸임 판정은 있으나 해당 무기 종류 또는 회피 구르기 거리 배율을 적용할 수 없음"
+    if re.search(r"after # metres|distance travelled", stat_shape(low)):
+        return "투사체가 실제 이동한 거리에 따른 적중별 보간을 제공하지 않음"
     if "if on low mana" in low:
         return "현재 매지카 비율을 적중 시점의 낮은 마나 조건으로 전달하는 판정 없음"
     for pattern, reason in _MECHANIC_REASONS:
@@ -750,9 +677,6 @@ def validate_parse_display(displays: dict, kind: str, key: str, entry: dict) -> 
             raise ValueError(f"Invalid parser result for {line['line']!r}")
         if line["status"] == "unsupported" and line["stats"]:
             raise ValueError(f"Unexpected mapping for unsupported line {line['line']!r}")
-        charge_mapping = len(line["stats"]) == 1 and next(iter(line["stats"])).startswith("chargeGain.")
-        if (line["status"] == "mappingOnly") != charge_mapping:
-            raise ValueError(f"Charge mapping status differs from parser result for {line['line']!r}")
     return parsed
 
 
@@ -830,14 +754,14 @@ _KEYSTONE_REQUIRED = {
     "Iron Reflexes": "회피를 방어도로 전부 변환.",
     "Mind Over Matter": "PoE 피해를 마나에서 먼저 차감하고 PoE 마나 재생과 스카이림 매지카 재생에 50% 감소 적용.",
     "Pain Attunement": "충만 및 낮은 생명력에서 각각 치명타 피해 보너스 30% 감폭 및 증폭.",
-    "Resonance": "권능·격분·인내의 획득 종류 매핑을 구현함. 게임 내 충전 획득 경로가 없어 실제 획득 효과는 없음.",
+    "Resonance": "얻는 충전의 종류를 바꿈(격분 대신 권능, 인내 대신 격분, 권능 대신 인내).",
     "Crimson Assault": "출혈 악화, 기본 지속시간 및 크기 계산에 연결함.",
     "Zealot's Oath": "PoE 생명 재생 초과분만 에너지 보호막으로 회복하며 재충전을 끔.",
 }
 _KEYSTONE_DEFERRED = {
     "Ancestral Bond": "토템 수·설치와 토템별 정신력 예약 체계가 필요함.",
     "Bulwark": "구르기 중 피해 회피와 경감 판정이 필요함.",
-    "Conduit": "존재 범위 안 아군에게 충전을 넘기는 체계가 필요함.",
+    "Conduit": "원천 없음: 존재 범위 안 아군에게 충전을 넘기는 경로 없음.",
     "Elemental Equilibrium": "원소 주입 잔해의 생성·유형 전환 체계가 필요함.",
     "Eternal Youth": "생명력 재충전 경로와 플라스크 회복 체계가 필요함.",
     "Giant's Blood": "한 손 양손 무기와 무기별 능력치 요구 조건 판정이 필요함.",
@@ -846,13 +770,13 @@ _KEYSTONE_DEFERRED = {
     "Lord of the Wilds": "부적과 셉터 동시 장착, 소환수 기준 예약 효율 체계가 필요함.",
     "Necromantic Talisman": "소환수에 장착한 목걸이의 보너스를 이전하는 체계가 필요함.",
     "Oasis": "호신부는 있으나 플라스크의 PoE2 회복 체계가 필요함.",
-    "Primal Hunger": "격노의 최대치·소비 기록·재생 및 효과 체계가 필요함.",
+    "Primal Hunger": "원천 없음: 격노 소모 기록을 참조하는 재생에 연결할 격노 비용 지불 경로 없음.",
     "Resolute Technique": "치명타 제한은 있으나 결정 207로 플레이어 명중 수치가 쓰이지 않음.",
     "Ritual Cadence": "기원 스킬의 에너지 소비와 주기적인 발동 체계가 필요함.",
     "Scarred Faith": "방지한 물리 피해와 적 위세 기반 에너지 보호막 피해 흡수 회복이 필요함.",
     "Trusted Kinship": "동료 유형 제한과 동료 스킬의 예약 효율 체계가 필요함.",
     "Unwavering Stance": "가벼운 기절과 구르기·질주를 이 효과로 제어하는 체계가 필요함.",
-    "Vaal Pact": "생명력 흡수량·속도·유지 및 회복원 제한 체계가 필요함.",
+    "Vaal Pact": "기본 게임을 포함한 흡수 외 생명 회복을 일괄 제한하는 경로 없음.",
     "Whispers of Doom": "저주 수 상한과 활성화 지연 체계가 필요함.",
     "Wildsurge Incantation": "폭풍과 식물 주문 계열을 식별해 피해·비용·지속시간을 바꾸는 체계가 필요함.",
 }
@@ -861,10 +785,9 @@ _KEYSTONE_DEFERRED = {
 def keystone_review(node: dict, statuses: set[str]) -> tuple[str, str]:
     name = node["name"]
     if name in _KEYSTONE_REQUIRED:
-        required = "mappingOnly" if name == "Resonance" else "full"
-        if statuses != {required}:
+        if statuses != {"full"}:
             raise ValueError(f"Required keystone not mapped: {name}")
-        return ("mappingOnly" if required == "mappingOnly" else "implemented"), _KEYSTONE_REQUIRED[name]
+        return "implemented", _KEYSTONE_REQUIRED[name]
     if statuses != {"unsupported"}:
         raise ValueError(f"Deferred keystone has a gameplay effect: {name}")
     return "deferred", _KEYSTONE_DEFERRED[name]
@@ -957,14 +880,12 @@ def build_report(nodes: dict, classes: list, ordinary: set, parser_report: dict,
                     reason = "미구현 대가와 함께 노드 효과 보류 (" + " / ".join(sorted(display_causes)) + ")"
                 elif status == "unsupported" and implemented_structure(node, line, unlock_sources):
                     status = "full"
-                elif status == "mappingOnly":
-                    reason = _KEYSTONE_REQUIRED["Resonance"]
                 elif status != "full":
                     reason = _KEYSTONE_DEFERRED.get(node["name"]) or unsupported_reason(line)
                 support.append({"status": status, **({"reason": reason} if reason else {})})
             display_statuses = {line["status"] for line in support}
             deferred = withheld or (bool(display_statuses) and
-                display_statuses <= {"unsupported", "mappingOnly"} and not node.get("jewelSocket"))
+                display_statuses <= {"unsupported"} and not node.get("jewelSocket"))
             if entry_kind == "variant" or deferred:
                 entry["deferred"] = deferred
             if support:
@@ -1066,7 +987,6 @@ def build_report(nodes: dict, classes: list, ordinary: set, parser_report: dict,
                                     for variant in node.get("variants", {}).values()),
         "mixedNodes": mixed_report["nodes"],
         "partialShapes": shapes_for("partial"),
-        "mappingOnlyShapes": shapes_for("mappingOnly"),
         "unsupportedShapes": unsupported,
         "unsupportedByReason": dict(sorted(by_reason.items())),
         "keystoneReviewStatus": "decision215",

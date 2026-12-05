@@ -376,9 +376,7 @@ POE_TEST("PoE2 Resonance exchanges the source of three charge gains without chan
     auto input = CombatInput();
     input.passives = Poe2Keystone("Resonance");
     const auto after = Snapshot(input);
-    POE_CHECK(after->MapChargeGain(ChargeKind::Frenzy) == ChargeKind::Power);
-    POE_CHECK(after->MapChargeGain(ChargeKind::Endurance) == ChargeKind::Frenzy);
-    POE_CHECK(after->MapChargeGain(ChargeKind::Power) == ChargeKind::Endurance);
+    POE_CHECK((after->chargeRules.gain == PerCharge<ChargeKind>{ ChargeKind::Frenzy, ChargeKind::Power, ChargeKind::Endurance }));
 }
 
 POE_TEST("PoE2 Zealot's Oath recovers only excess life regeneration and does not recharge ES")

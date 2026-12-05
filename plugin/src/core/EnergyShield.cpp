@@ -40,6 +40,7 @@ namespace SkyrimPoE::Core
         std::scoped_lock lock(mutex_);
         state_.max = clamped;
         state_.current = clamped;
+        recharging_ = false;
         state_.timeSinceLastHit = state_.rechargeDelay;
         initialized_ = true;
     }
@@ -51,6 +52,7 @@ namespace SkyrimPoE::Core
         state_.max = 0.0;
         state_.timeSinceLastHit = 0.0;
         initialized_ = false;
+        recharging_ = false;
     }
 
     void EnergyShieldPool::Recover(double amount)
@@ -76,27 +78,33 @@ namespace SkyrimPoE::Core
             state_.current,
             ailment);
         if (res.newEnergyShield < state_.current) {
+            recharging_ = false;
             state_.timeSinceLastHit = 0.0;
         }
         state_.current = std::clamp(res.newEnergyShield, 0.0, state_.max);
         return res;
     }
 
-    void EnergyShieldPool::Tick(double deltaSec, bool gamePaused)
+    bool EnergyShieldPool::Tick(double deltaSec, bool gamePaused)
     {
         if (gamePaused || !std::isfinite(deltaSec) || deltaSec <= 0.0) {
-            return;
+            return false;
         }
         std::scoped_lock lock(mutex_);
         if (state_.max <= 0.0) {
-            return;
+            return false;
         }
         state_.timeSinceLastHit += deltaSec;
         if (state_.timeSinceLastHit > state_.rechargeDelay && state_.current < state_.max) {
             const double rechargeSec = std::min(deltaSec, state_.timeSinceLastHit - state_.rechargeDelay);
             const double gain = state_.max * state_.rechargeRate * rechargeSec;
+            const bool started = gain > 0 && !recharging_;
             state_.current = std::min(state_.max, state_.current + gain);
+            recharging_ = gain > 0 && state_.current < state_.max;
+            return started;
         }
+        recharging_ = false;
+        return false;
     }
 
     EnergyShieldState EnergyShieldPool::Snapshot() const

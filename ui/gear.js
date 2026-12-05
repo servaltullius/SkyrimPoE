@@ -513,6 +513,7 @@
     const rows = [
       ["힘 / 민첩 / 지능", `${s.str} / ${s.dex} / ${s.intel}`],
       ["PoE 생명력 / 마나", `${s.poeMaxLife} / ${s.poeMaxMana}`],
+      ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
       ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
       ["방어도 / 회피", `${s.armour} / ${s.evasion}`],
       ["화염 / 냉기 저항", `${s.fireResist}% / ${s.coldResist}%`],
@@ -1327,7 +1328,7 @@
       if (s.charmId) {
         const active = Number(s.remainingSec) > 0;
         tags.appendChild(el("span", `g2-tag ${active ? "is-active" : "is-faint"}`,
-          active ? `발동 중 ${fmt(s.remainingSec, 1)}초` : `충전 ${fmt(s.charges)}/${fmt(s.chargesMax)} (사용 ${fmt(s.chargesUsed)})`));
+          active ? `발동 중 ${fmt(s.remainingSec, 1)}초` : `충전 ${fmt(s.charges)}/${fmt(s.chargesMax)} (사용 ${fmt(s.chargesUsed, 2)})`));
       }
       row.appendChild(tags);
       if (s.charmId) {
@@ -1376,6 +1377,7 @@
     const rows = [
       ["힘 / 민첩 / 지능", `${s.str ?? 0} / ${s.dex ?? 0} / ${s.intel ?? 0}`],
       ["생명력 / 마나", `${s.poeMaxLife ?? 0} / ${s.poeMaxMana ?? 0}`],
+      ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
       ["에너지 실드", `${s.esCurrent ?? 0} / ${s.esMax ?? 0}`],
       ["방어도 / 회피", `${s.armour ?? 0} / ${s.evasion ?? 0}`],
       ["공격 막기", `${s.attackBlock ?? 0}%`],
@@ -1391,7 +1393,7 @@
   function g2SignatureOf(g) {
     const s = (lastData && lastData.stats) || null;
     return JSON.stringify([
-      g, s && [s.str, s.dex, s.intel, s.poeMaxLife, s.poeMaxMana, s.esCurrent, s.esMax, s.armour, s.evasion,
+      g, s && [s.str, s.dex, s.intel, s.poeMaxLife, s.poeMaxMana, s.stunThreshold, s.physicalThorns, s.esCurrent, s.esMax, s.armour, s.evasion,
         s.attackBlock, s.fireResist, s.coldResist, s.lightningResist, s.chaosResist],
       lastData && lastData.exileLevel, g2Selected, g2TokenError, g2InFlight && g2InFlight.key,
       g2GemSelected, g2CraftState && [g2CraftState.kind, g2CraftState.currencyId, g2CraftState.target, g2CraftState.phase,

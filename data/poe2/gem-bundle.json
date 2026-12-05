@@ -1045,5 +1045,242 @@
     },
     "dropCandidate": true,
     "ready": true
+  },
+  {
+    "contentId": "sup.Multishot2",
+    "nameKo": "다중 사격 II",
+    "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemMultishotSupportTwo",
+    "gameId": "Metadata/Items/Gems/SupportGemScattershotTwo",
+    "variantId": "MultishotSupportTwo",
+    "grantedEffectId": "SupportMultishotPlayerTwo",
+    "displayGrade": "II",
+    "Tier": 2,
+    "gemFamily": "Additional Projectiles",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093A",
+      "editorId": "SPOE_Gem_SupMultishot2"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "sup.Pierce2",
+    "nameKo": "관통 II",
+    "helpKo": "투사체가 적 하나를 꿰뚫습니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemPierceSupportTwo",
+    "gameId": "Metadata/Items/Gems/SupportGemPierceTwo",
+    "variantId": "PierceSupportTwo",
+    "grantedEffectId": "SupportPiercePlayerTwo",
+    "displayGrade": "II",
+    "Tier": 3,
+    "gemFamily": "Pierce",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093B",
+      "editorId": "SPOE_Gem_SupPierce2"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "sup.Aftershock2",
+    "nameKo": "여진 II",
+    "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemAftershockChanceSupportTwo",
+    "gameId": "Metadata/Items/Gems/SupportGemAftershockTwo",
+    "variantId": "AftershockChanceSupportTwo",
+    "grantedEffectId": "SupportAftershockChancePlayerTwo",
+    "displayGrade": "II",
+    "Tier": 4,
+    "gemFamily": "Aftershock",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093C",
+      "editorId": "SPOE_Gem_SupAftershock2"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "sup.RapidCasting2",
+    "nameKo": "빠른 시전 II",
+    "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemRapidCastingSupportTwo",
+    "gameId": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+    "variantId": "RapidCastingSupportTwo",
+    "grantedEffectId": "SupportRapidCastingPlayerTwo",
+    "displayGrade": "II",
+    "Tier": 4,
+    "gemFamily": "Rapid Casting",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093D",
+      "editorId": "SPOE_Gem_SupRapidCasting2"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "gem.StormcallerArrow",
+    "nameKo": "폭풍 소환사 화살",
+    "helpKo": "화살이 적이나 지형에 박힙니다. {base_skill_effect_duration/1000}초 뒤 낙뢰가 떨어져 주변 적에게 피해를 줍니다. 낙뢰에 감전된 적이 있으면 감전이 충돌 지점 주변으로 퍼집니다. 기본 PoE 마나 {@mana}.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemStormcallerArrow",
+    "gameId": "Metadata/Items/Gem/SkillGemStormcallerArrow",
+    "variantId": "StormcallerArrow",
+    "grantedEffectId": "StormcallerArrowPlayer",
+    "displayGrade": null,
+    "Tier": 3,
+    "gemFamily": null,
+    "shape": "S7",
+    "defaultInput": "bowRelease",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093E",
+      "editorId": "SPOE_Gem_StormcallerArrow"
+    },
+    "dropCandidate": true,
+    "ready": true,
+    "additionalEffects": {
+      "StormcallerArrowBoltPlayer": {
+        "condition": "After the embedded arrow expires",
+        "statSet": "Bolt"
+      }
+    }
+  },
+  {
+    "contentId": "sup.Poison1",
+    "nameKo": "중독 I",
+    "helpKo": "적중 시 {base_chance_to_poison_on_hit_%}% 확률로 적을 중독시킵니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemPoisonSupport",
+    "gameId": "Metadata/Items/Gems/SupportGemEnvenom",
+    "variantId": "PoisonSupport",
+    "grantedEffectId": "SupportPoisonPlayer",
+    "displayGrade": "I",
+    "Tier": 1,
+    "gemFamily": "Poison",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x00093F",
+      "editorId": "SPOE_Gem_SupPoison1"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "gem.HeraldOfPlague",
+    "nameKo": "역병의 전령",
+    "helpKo": "켜 둔 동안 중독된 적을 처치하면, 반경 {herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant/10}m 안의 적에게 중독을 퍼뜨립니다. 전파된 적은 {hinder_chance_%_on_spreading_poioson}% 확률로 이동이 느려집니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemHeraldOfPlague",
+    "gameId": "Metadata/Items/Gem/SkillGemHeraldOfPlague",
+    "variantId": "HeraldOfPlague",
+    "grantedEffectId": "HeraldOfPlaguePlayer",
+    "displayGrade": null,
+    "Tier": 8,
+    "gemFamily": null,
+    "shape": "S9",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x000940",
+      "editorId": "SPOE_Gem_HeraldOfPlague"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "sup.EnduringImpact1",
+    "nameKo": "지속되는 충격 I",
+    "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemHeavyStunEnduranceSupportOne",
+    "gameId": "Metadata/Items/Gem/SupportGemEnduringImpact",
+    "variantId": "HeavyStunEnduranceSupportOne",
+    "grantedEffectId": "SupportHeavyStunEndurancePlayerOne",
+    "displayGrade": "I",
+    "Tier": 1,
+    "gemFamily": "Enduring Impact",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x000941",
+      "editorId": "SPOE_Gem_SupEnduringImpact1"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "sup.EnduringImpact2",
+    "nameKo": "지속되는 충격 II",
+    "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemHeavyStunEnduranceSupportTwo",
+    "gameId": "Metadata/Items/Gem/SupportGemEnduringImpactTwo",
+    "variantId": "HeavyStunEnduranceSupportTwo",
+    "grantedEffectId": "SupportHeavyStunEndurancePlayerTwo",
+    "displayGrade": "II",
+    "Tier": 4,
+    "gemFamily": "Enduring Impact",
+    "shape": "S11",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x000942",
+      "editorId": "SPOE_Gem_SupEnduringImpact2"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "gem.CombatFrenzy",
+    "nameKo": "전투 격분",
+    "helpKo": "켜 두면 적을 얼리거나 고정할 때 격분 충전을 하나 얻습니다. {skill_combat_frenzy_x_ms_cooldown/1000}초에 한 번만 얻습니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemCombatFrenzy",
+    "gameId": "Metadata/Items/Gem/SkillGemCombatFrenzy",
+    "variantId": "CombatFrenzy",
+    "grantedEffectId": "CombatFrenzyPlayer",
+    "displayGrade": null,
+    "Tier": 8,
+    "gemFamily": null,
+    "shape": "S8",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x000943",
+      "editorId": "SPOE_Gem_CombatFrenzy"
+    },
+    "dropCandidate": true,
+    "ready": true
+  },
+  {
+    "contentId": "gem.ChargeRegulation",
+    "nameKo": "충전 제어",
+    "helpKo": "켜 두면 {consume_frenzy_power_and_endurance_charge_every_x_ms/1000}초마다 충전을 종류별로 하나씩 소모합니다. 격분 충전이 있으면 스킬 속도가 {charge_mastery_skill_speed_+%_with_frenzy_charges}% 빨라지고, 권능 충전이 있으면 치명타 확률이 {charge_mastery_crit_chance_+%_final_with_power_charges}%, 인내 충전이 있으면 방어도·회피·에너지 실드가 {charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges}% 증폭됩니다.",
+    "sourceKey": "Metadata/Items/Gems/SkillGemChargeRegulation",
+    "gameId": "Metadata/Items/Gem/SkillGemChargeInfusion",
+    "variantId": "ChargeRegulation",
+    "grantedEffectId": "ChargeRegulationPlayer",
+    "displayGrade": null,
+    "Tier": 14,
+    "gemFamily": null,
+    "shape": "S8",
+    "defaultInput": "none",
+    "form": {
+      "plan": "new",
+      "formId": "0x000944",
+      "editorId": "SPOE_Gem_ChargeRegulation"
+    },
+    "dropCandidate": true,
+    "ready": true
   }
 ]

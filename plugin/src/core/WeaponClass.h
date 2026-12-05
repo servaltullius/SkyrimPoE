@@ -27,8 +27,26 @@ namespace SkyrimPoE::Core
         SkyrimWeaponKind kind = SkyrimWeaponKind::NotAWeapon;
         bool isWarhammer = false;
 
+        [[nodiscard]] bool IsAxe() const noexcept
+        {
+            return kind == SkyrimWeaponKind::OneHandAxe || (kind == SkyrimWeaponKind::TwoHandAxe && !isWarhammer);
+        }
+
         bool operator==(const WeaponClassification&) const noexcept = default;
     };
+
+    // 세대 1 무기 자체에 붙는 옵션 가운데 기본 피해·속도·치명타 확률 밖의 것.
+    struct WeaponLocalStats
+    {
+        double critDamageBonusPct = 0.0;
+        double lifeLeechPct = 0.0;
+        double manaLeechPct = 0.0;
+        double lifePerHit = 0.0;
+        double stunBuildupIncPct = 0.0;
+
+        bool operator==(const WeaponLocalStats&) const = default;
+    };
+    enum class AttackHand : std::uint8_t { Main, Off, Both, Count };  // Both는 두 무기를 함께 쓰는 사이클론
 
     [[nodiscard]] SkyrimWeaponKind ToSkyrimWeaponKind(int weaponType) noexcept;
     [[nodiscard]] std::unordered_set<std::string> PoeWeaponTypes(SkyrimWeaponKind kind, bool isWarhammer = false);

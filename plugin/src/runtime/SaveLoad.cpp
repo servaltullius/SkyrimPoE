@@ -357,13 +357,15 @@ namespace SkyrimPoE::Runtime
             auto gear = EquipmentSync::GetCurrentEquipment();
             l1.equippedGear = gear.slots;
             l1.gen1GearPassives = gear.gen1Passives;
-            l1.gen1WeaponCritDamageBonusPct = gear.gen1WeaponCritDamageBonusPct;
+            l1.gen1WeaponLocal = gear.gen1WeaponLocal;
             if (l1.passives.poe2) {
                 l1.mainWeaponTag = std::move(gear.mainWeaponTag);
+                l1.offWeaponTag = std::move(gear.offWeaponTag);
             }
 
             if (l1.gemGeneration == 1) {
                 l1.mainHandPoeTypes = Core::PoeWeaponTypes(gear.mainHand.kind, gear.mainHand.isWarhammer);
+                l1.wieldingAxe = gear.mainHand.IsAxe() || gear.offHandAxe;
             }
 
             // 오라 토글, 정신력 보상 이정표 비트(결정 203), 패시브 주얼 소켓 선합산

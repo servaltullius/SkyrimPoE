@@ -5,6 +5,7 @@
   const hudSpiritChip = document.getElementById("hud-spirit-chip");
   const hudGuardChip = document.getElementById("hud-guard-chip");
   const hudHhChip = document.getElementById("hud-hh-chip");
+  const hudChargeChip = document.getElementById("hud-charge-chip");
   const hudMapChip = document.getElementById("hud-map-chip");
   const hudCharmsRow = document.getElementById("hud-charms-row");
   const hudEsRow = document.getElementById("hud-es-row");
@@ -166,6 +167,12 @@
         } else {
           hudHhChip.classList.add("hidden");
         }
+      }
+      if (hudChargeChip) {
+        const counts = Array.isArray(h.charges) ? h.charges : [];
+        const held = ["인내", "격분", "권능"].flatMap((name, i) => (counts[i] > 0 ? [`${name} ${counts[i]}`] : []));
+        hudChargeChip.textContent = held.join(" · ");
+        hudChargeChip.classList.toggle("hidden", held.length === 0);
       }
       if (hudMapChip) {
         if (h.mapActive) {

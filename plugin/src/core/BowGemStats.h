@@ -8,7 +8,20 @@
 
 namespace SkyrimPoE::Core
 {
-    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst };
+    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt };
+
+    [[nodiscard]] constexpr bool BowGemUsesTerrainImpact(BowGemEffect effect) noexcept
+    {
+        return effect == BowGemEffect::LightningBeams || effect == BowGemEffect::StormcallerBolt;
+    }
+
+    struct StormcallerBoltStats
+    {
+        double delaySec = 0.0;
+        double attackDamageMult = 0.0;
+        double shockRadiusSkyrim = 0.0;
+        SkillAilmentModifiers ailments;
+    };
 
     struct BowGemStats
     {
@@ -27,6 +40,7 @@ namespace SkyrimPoE::Core
         double shardSpreadRadians = 0.0;
         double shardSpeedVariation = 0.0;
         double poisonDurationSec = 0.0;
+        std::optional<StormcallerBoltStats> stormcallerBolt;
     };
 
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(
@@ -43,7 +57,11 @@ namespace SkyrimPoE::Core
         const NativeAttackAugmentStats& supports) noexcept
     {
         auto modifiers = gem ? gem->primaryAilments : SkillAilmentModifiers{};
-        modifiers.cannotPoison = supports.dealNoChaos;
+        modifiers.poisonChancePct = supports.poisonChancePct;
+        modifiers.heavyStunCharges = supports.heavyStunCharges;
+        // 중독 보조를 함께 쓴 독 폭발 화살은 확정 중독을 폭발에서 한 번 적용한다.
+        modifiers.cannotPoison = supports.dealNoChaos ||
+            (supports.poisonChancePct > 0.0 && gem && gem->effect == BowGemEffect::PoisonBurst);
         return modifiers;
     }
     [[nodiscard]] double IceShardYaw(const BowGemStats& stats, unsigned index, unsigned count) noexcept;

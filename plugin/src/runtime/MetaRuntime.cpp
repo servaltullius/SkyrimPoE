@@ -1,4 +1,5 @@
 #include "runtime/MetaRuntime.h"
+#include "runtime/PassiveRuntime.h"
 
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <format>
 #include <mutex>
+#include <random>
 
 namespace SkyrimPoE::Runtime
 {
@@ -327,9 +329,11 @@ namespace SkyrimPoE::Runtime
                 if (plan.delivery == Core::NativeMetaDelivery::AimedProjectile) {
                     const auto count = static_cast<std::uint8_t>(
                         std::clamp<int>(1 + static_cast<int>(plan.aug.additionalProjectiles), 1, 13));
+                    PassiveRuntime::Record(Core::PassiveCondition::Trigger);
                     ProjectileRuntime::LaunchNativeSpellVolley(plan.spell, plan.aug, origin, aimDir, count, false, false,
                         static_cast<float>(plan.damageScale), true);
                 } else if (auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant)) {
+                    PassiveRuntime::Record(Core::PassiveCondition::Trigger);
                     caster->CastSpellImmediate(plan.spell, false, player, static_cast<float>(plan.damageScale), false, 0.0f, player);
                 }
                 ++cast;
@@ -368,9 +372,17 @@ namespace SkyrimPoE::Runtime
                     if (!s.isMeta || !s.active || !s.values || s.maxEnergy <= 0.0) {
                         continue;
                     }
-                    const double gain = Core::ComputeMetaEnergyGain(*s.values, ToTrigger(ev.kind), boss, damagePoe, threshold);
+                    const auto& passives = snap->passiveAilments;
+                    const double gain = Core::ComputeMetaEnergyGain(*s.values, ToTrigger(ev.kind), boss, damagePoe, threshold) *
+                        std::max(0.0, 1.0 + passives.metaEnergyGainIncPct / 100.0);
                     if (gain > 0.0 && s.energy.AddEnergy(gain, s.maxEnergy)) {
+                        const double spent = s.maxEnergy;
                         FireMeta(i, target);
+                        if (passives.metaHalfEnergyRefundChancePct > 0.0) {
+                            static thread_local std::mt19937 rng{std::random_device{}()};
+                            if (std::uniform_real_distribution<double>(0.0, 100.0)(rng) < passives.metaHalfEnergyRefundChancePct)
+                                s.energy.RefundHalfSpent(spent);
+                        }
                     }
                 }
             }

@@ -405,7 +405,7 @@ POE_TEST("StatEngine: disabling equipment stats removes all local weapon values 
     weapon.stats.localFlatChaosMin = 16.0;
     weapon.stats.localFlatChaosMax = 26.0;
     weapon.stats.localIncAttackSpeedPct = 30.0;
-    input.gen1WeaponCritDamageBonusPct[main] = 25.0;
+    input.gen1WeaponLocal[main].critDamageBonusPct = 25.0;
     const auto enabled = compute(features);
 
     features.equipmentStats = false;
