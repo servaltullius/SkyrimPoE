@@ -33,6 +33,7 @@
 #include "runtime/ItemTracker.h"
 #include "runtime/MainUpdateHook.h"
 #include "runtime/GridProvider.h"
+#include "runtime/SkyUiTooltip.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/ModState.h"
@@ -491,6 +492,7 @@ namespace
                 break;
             case SKSE::MessagingInterface::kPreLoadGame: {
                 Runtime::GridProvider::ResetWorld();
+                Runtime::SkyUiTooltip::ResetWorld();
                 Runtime::BowShotRuntime::Reset();
                 const bool notifyAutoTest = Runtime::ModState::AllowsGameplay() || Runtime::AutoTest::UsesTestSession();
                 Runtime::SaveLoad::OnGameLoadStarted();
@@ -505,6 +507,7 @@ namespace
             }
             case SKSE::MessagingInterface::kNewGame:
                 Runtime::GridProvider::ResetWorld();
+                Runtime::SkyUiTooltip::ResetWorld();
                 Runtime::SaveLoad::SchedulePostLoadOrNewGameInit(true);
                 if (Runtime::ModState::AllowsGameplay() || Runtime::AutoTest::UsesTestSession()) {
                     Runtime::AutoTest::OnNewGame();

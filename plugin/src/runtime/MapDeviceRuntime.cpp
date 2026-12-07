@@ -22,6 +22,7 @@
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkyUiTooltip.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/UniqueIdUtil.h"
 #include "runtime/WorldDropTracker.h"
@@ -3367,6 +3368,7 @@ namespace SkyrimPoE::Runtime
             }
         } clearInProgressOnExit;
 
+        SkyUiTooltip::Suspend();
         SyncPlayerMapDeathFaction(player);
         // 회차 드랍은 액터 정리 전에 버리고, 나머지는 안전 제거 절차대로 각 시체에 돌려준다.
         CycloneRuntime::StopNowOnMainThread(player);

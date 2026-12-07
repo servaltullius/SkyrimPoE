@@ -8,7 +8,7 @@ namespace SkyrimPoE::Core
     {
         using namespace GridInvAPI;
         constexpr std::string_view ellipsis = "…";
-        TooltipLine Line(std::string_view text, std::uint32_t rgba = 0, unsigned indent = 0)
+        TooltipLine GridLine(std::string_view text, std::uint32_t rgba = 0, unsigned indent = 0)
         {
             TooltipLine out{};
             auto len = std::min(text.size(), sizeof(out.text) - 1);
@@ -97,33 +97,45 @@ namespace SkyrimPoE::Core
         return {};
     }
 
-    std::vector<GridInvAPI::TooltipLine> BuildItemTooltipLines(const ItemTooltip& item, std::string_view gearKey)
+    TooltipContent BuildItemTooltipContent(const ItemTooltip& item, bool allowCrafting)
     {
-        using namespace GridInvAPI;
-        std::vector<TooltipLine> lines;
+        using enum TooltipLineKind;
+        TooltipContent lines;
+        const auto Line = [](std::string_view text, std::uint32_t color = 0, std::uint8_t indent = 0,
+            TooltipLineKind kind = Description, bool separator = false) {
+            return TooltipLineContent{ std::string(text), color, indent, separator, kind };
+        };
+        if (item.unknownInstance) {
+            lines.push_back(Line(item.name, 0, 0, Title));
+            lines.push_back(Line("PoE 정보를 확인하지 못함"));
+            return lines;
+        }
         if (item.equipment) {
             const auto& card = *item.equipment;
             auto rarity = card.at("rarity").get<std::string>();
             auto name = card.at("name").get<std::string>();
-            lines.push_back(Line(std::format("[{}] {} · {}", Rarity(rarity), item.name, name), ItemRarityColor(rarity)));
+            lines.push_back(Line(std::format("[{}] {} · {}", Rarity(rarity), item.name, name), ItemRarityColor(rarity), 0, Title));
             if (item.tracked) {
-                lines.push_back(Line(std::format("아이템 레벨 {}", card.at("itemLevel").get<unsigned>())));
+                lines.push_back(Line(std::format("아이템 레벨 {}", card.at("itemLevel").get<unsigned>()), 0, 0, Meta));
                 const auto& r = card.at("requirements");
                 lines.push_back(Line(std::format("요구치 · 레벨 {} · 힘 {} · 민첩 {} · 지능 {}",
                     r.value("level", 0), r.value("str", 0), r.value("dex", 0), r.value("int", 0)),
-                    item.requirementsMet ? 0 : 0xff5555ff));
+                    item.requirementsMet ? 0 : 0xff5555ff, 0, Requirement));
             }
             for (auto field : {"implicit", "affixes"}) {
+                bool first = true;
                 for (const auto& row : card.at(field)) {
                     const auto label = row.contains("type") ? (row.at("type") == "prefix" ? "접두" : "접미") : "고정";
                     auto text = row.value("textKo", std::string{});
                     if (text.empty()) text = row.at("text").is_string() ? row.at("text").get<std::string>() : "알 수 없는 속성";
                     if (std::string_view(field) == "implicit" && !row.value("rollable", true)) text += " (효과 미적용)";
-                    lines.push_back(Line(std::format("{} · {}", label, text), 0, 1));
+                    lines.push_back(Line(std::format("{} · {}", label, text), 0, 1,
+                        !row.contains("type") ? Implicit : row.at("type") == "prefix" ? Prefix : Suffix, first));
+                    first = false;
                 }
             }
             if (!item.tracked) {
-                lines.push_back(Line("PoE 옵션 없음 · 화폐로 제작 가능"));
+                lines.push_back(Line(allowCrafting ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음"));
                 const auto& local = card.at("local");
                 for (auto [key, label] : {std::pair{"armour", "방어도"}, {"evasion", "회피"}, {"energyShield", "에너지 보호막"},
                         {"blockChance", "막기 확률"}}) {
@@ -133,7 +145,7 @@ namespace SkyrimPoE::Core
                     local.value("weaponPhysMin", 0.0), local.value("weaponPhysMax", 0.0))));
             }
         } else if (!item.name.empty()) {
-            lines.push_back(Line(item.name));
+            lines.push_back(Line(item.name, 0, 0, Title));
         }
         if (item.untrackedEquipment) lines.push_back(Line("PoE 옵션 없음"));
         if (item.currency) lines.push_back(Line(CurrencyTooltip(*item.currency)));
@@ -153,13 +165,24 @@ namespace SkyrimPoE::Core
         if (item.charmSlots) lines.push_back(Line(std::format("호신부 {}칸", *item.charmSlots)));
         if (item.uniqueToken) lines.push_back(Line("고유 봉인 토큰 · 고유 장비 감정은 아직 열리지 않았습니다."));
         if (item.unidentifiedJewel) lines.push_back(Line("미감정 · 장비 탭에서 감정"));
-        const auto contentCount = lines.size();
+        return lines;
+    }
+
+    std::vector<GridInvAPI::TooltipLine> BuildItemTooltipLines(const ItemTooltip& item, std::string_view gearKey)
+    {
+        using namespace GridInvAPI;
+        const auto content = BuildItemTooltipContent(item);
+        const auto contentCount = content.size();
+        const auto count = contentCount > kMaxTooltipLines ? kMaxTooltipLines - 1 : contentCount;
+        std::vector<TooltipLine> lines;
+        for (std::size_t i = 0; i < count; ++i) {
+            // Grid has always left separatorBefore at zero.
+            lines.push_back(GridLine(content[i].text, content[i].rgba, content[i].indent));
+        }
         if (contentCount > kMaxTooltipLines) {
-            // Headings and options precede descriptions so truncation keeps them first.
-            lines.resize(kMaxTooltipLines - 1);
-            lines.push_back(Line(std::format("…외 {}줄(장비 탭)", contentCount - lines.size())));
-        } else if ((item.equipment || item.untrackedEquipment) && lines.size() < kMaxTooltipLines) {
-            lines.push_back(Line(gearKey.empty() ? "자세한 것은 장비 탭" : std::format("자세한 것은 장비 탭({})", gearKey)));
+            lines.push_back(GridLine(std::format("…외 {}줄(장비 탭)", contentCount - count)));
+        } else if ((item.equipment || item.untrackedEquipment) && count < kMaxTooltipLines) {
+            lines.push_back(GridLine(gearKey.empty() ? "자세한 것은 장비 탭" : std::format("자세한 것은 장비 탭({})", gearKey)));
         }
         return lines;
     }

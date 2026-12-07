@@ -20,6 +20,8 @@
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/GemInventory.h"
 #include "runtime/GridProvider.h"
+#include "runtime/SkyUiTooltip.h"
+#include "runtime/UiHost.h"
 #include "runtime/HitReaction.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MainUpdateHook.h"
@@ -269,6 +271,7 @@ namespace SkyrimPoE::Runtime
             BowOnly,
             MapOnly,
             PassiveOnly,
+            TooltipProbeOnly,
             QuitDelay,
             Done,
             SaveOnlyContent,
@@ -406,6 +409,7 @@ namespace SkyrimPoE::Runtime
             case Phase::MeleeOnly: return "MeleeOnly";
             case Phase::BowOnly: return "BowOnly";
             case Phase::PassiveOnly: return "PassiveOnly";
+            case Phase::TooltipProbeOnly: return "TooltipProbeOnly";
             case Phase::MapOnly: return "MapOnly";
             case Phase::QuitDelay: return "QuitDelay";
             case Phase::Done: return "Done";
@@ -2596,6 +2600,10 @@ namespace SkyrimPoE::Runtime
         int Passive3ExpectedChecks();
         void FinishPassive3Scenes(const std::string& reason);
         void RunGridScenes(RE::PlayerCharacter* player);
+        constexpr auto kTooltipProbeCheck = "T0_TooltipProbeRecorded";
+        bool g_tooltipProbeReported = false;
+        bool AbortTooltipProbe(const std::string& reason);
+        std::optional<std::string> g_tooltipAbortReason;
         constexpr std::array<std::string_view, 11> gridChecks{
             "GR 장비·일반 스택 툴팁", "GR 소켓 배지", "GR 둘째 commit 차단", "GR 인벤토리 변경 시 취소",
             "GR 개체 식별값 변경 시 취소", "GR 화폐 거래", "GR 봉인 토큰 감정", "GR 미감정 주얼 감정",
@@ -2637,6 +2645,7 @@ namespace SkyrimPoE::Runtime
                 ? static_cast<int>(g_gen1Gate.packageGeneration == 0 ? kGen1GateGen0Checks.size() : kGen1GateGen1Checks.size()) :
                 g_cfg.itemsOnly ? static_cast<int>(kItemsChecks.size()) :
                 g_cfg.gridOnly ? static_cast<int>(gridChecks.size()) :
+                g_cfg.TooltipScene() ? 1 :
                 g_cfg.gems2Only ? Gems2ExpectedChecks() :
                 g_cfg.passive4Only ? Passive4ExpectedChecks() :
                 g_cfg.passive3Only ? Passive3ExpectedChecks() :
@@ -2657,6 +2666,7 @@ namespace SkyrimPoE::Runtime
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
                 g_cfg.gridOnly ? " (Grid 제공자)" :
+                g_cfg.tooltipOnly ? " (SkyUI 툴팁)" : g_cfg.tooltipProbeOnly ? " (SkyUI 툴팁 진단)" :
                 g_cfg.gems2Only ? " (세대 1 새 젬)" :
                 g_cfg.passiveOnly ? " (세대 1 패시브)" :
                 g_cfg.mapOnly ? " (세대 1 지도)" :
@@ -2749,6 +2759,12 @@ namespace SkyrimPoE::Runtime
                 }
             } else if (g_cfg.gridOnly) {
                 while (gridChecked < gridChecks.size()) Check(gridChecks[gridChecked++], false, reason);
+            } else if (g_cfg.TooltipScene()) {
+                if (!g_tooltipProbeReported) {
+                    if (!AbortTooltipProbe(reason)) return;
+                    g_tooltipProbeReported = true;
+                    Check(g_cfg.tooltipOnly ? "SkyUI_Tooltip" : kTooltipProbeCheck, false, reason);
+                }
             } else if (g_cfg.gems2Only) {
                 FinishGems2Scenes(reason);
             } else if (g_cfg.passive4Only) {
@@ -12910,9 +12926,14 @@ namespace SkyrimPoE::Runtime
 #include "AutoTestPassive3.inl"
 #include "AutoTestPassive4.inl"
 #include "AutoTestGems2.inl"
+#include "AutoTestTooltip.inl"
 
         void TickWeaponProbe()
         {
+            if (g_cfg.TooltipScene() && g_tooltipAbortReason && !(g_cfg.tooltipOnly && g_tooltip.cardStep == CardStep::Rollback)) {
+                FinishAndScheduleQuit(*g_tooltipAbortReason);
+                return;
+            }
             using Step = WeaponProbeStep;
             using Action = GemsRetry::Action;
             bool loading = false, signaled = false, succeeded = false;
@@ -12932,7 +12953,8 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.gridOnly ? "grid" : g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
+            const auto* mode = g_cfg.tooltipOnly ? "tooltip" : g_cfg.tooltipProbeOnly ? "tooltipprobe" : g_cfg.gridOnly ? "grid" :
+                g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
                 g_cfg.passive3Only ? "passive3" : g_cfg.passive2Only ? "passive2" :
                 g_cfg.passiveOnly ? "passive" : g_cfg.mapOnly ? "map" : g_cfg.bowOnly ? "bow" : "melee";
             const auto stepName = kWeaponProbeStepNames[static_cast<std::size_t>(g_weaponProbeLoad.step)];
@@ -12940,7 +12962,8 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit(std::format("[{}:{}] {}", mode, stepName, detail));
             };
             constexpr double kMapBudgetSec = 25.0 * 60.0;
-            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ? (g_cfg.mapOnly ? kMapBudgetSec : g_cfg.bowOnly ? 600.0 : g_cfg.passiveOnly ? 570.0 : 240.0) : 90.0;
+            const double stepTimeoutSec = g_weaponProbeLoad.step == Step::Probe ?
+                (g_cfg.mapOnly ? kMapBudgetSec : g_cfg.bowOnly ? 600.0 : g_cfg.passiveOnly ? 570.0 : 240.0) : 90.0;
             const double passiveBudget = g_cfg.gems2Only ? kGems2BudgetSeconds : g_cfg.passive4Only ? kPassive4BudgetSeconds :
                 g_cfg.passive3Only ? kPassive3BudgetSeconds : 570.0;
             if (g_cfg.passiveOnly && std::chrono::duration<double>(now - g_startedAt).count() >= passiveBudget) {
@@ -12997,7 +13020,7 @@ namespace SkyrimPoE::Runtime
                 if (!sessionOk) {
                     const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
                         pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
-                    if (g_cfg.mapOnly || g_cfg.passiveOnly) {
+                    if (g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene()) {
                         fail(detail);
                         break;
                     }
@@ -13032,6 +13055,11 @@ namespace SkyrimPoE::Runtime
                 if (g_cfg.gridOnly) {
                     RunGridScenes(player);
                     FinishAndScheduleQuit("Grid 제공자 시험 종료");
+                    break;
+                }
+                if (g_cfg.TooltipScene()) {
+                    NextWeaponProbe(Step::Probe);
+                    BeginTooltipProbe();
                     break;
                 }
                 if (g_cfg.passiveOnly) {
@@ -13078,6 +13106,10 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::Probe: {
+                if (g_cfg.TooltipScene()) {
+                    TickTooltipProbe(player, ui, now);
+                    break;
+                }
                 if (!ready) {
                     break;
                 }
@@ -18935,10 +18967,11 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene()) {
             g_weaponProbeLoad = {};
             g_weaponProbeLoad.since = Clock::now();
-            EnterPhase(g_cfg.passiveOnly ? Phase::PassiveOnly : g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
+            EnterPhase(g_cfg.TooltipScene() ? Phase::TooltipProbeOnly : g_cfg.passiveOnly ? Phase::PassiveOnly :
+                g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
         if (g_cfg.newGameOnly) {
@@ -19056,7 +19089,7 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
-            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
+            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene()) {
                 g_sessionUnexpectedLoad = true;
                 inputWorldChanged = true;
             }
@@ -19183,7 +19216,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene()) {
             try {
                 TickWeaponProbe();
             } catch (const std::exception& e) {

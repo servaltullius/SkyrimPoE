@@ -16,8 +16,20 @@ namespace SkyrimPoE::Core
         std::optional<std::uint8_t> gemLevel, socketCount, uncutLevel, charmSlots;
         std::vector<std::string> socketedNames;
         const Gen1CharmDefinition* charm{};
-        bool unidentifiedJewel{}, uniqueToken{}, untrackedEquipment{};
+        bool unidentifiedJewel{}, uniqueToken{}, untrackedEquipment{}, unknownInstance{};
     };
+    enum class TooltipLineKind { Title, Meta, Requirement, Implicit, Prefix, Suffix, Description, Footer };
+    struct TooltipLineContent
+    {
+        std::string text;
+        std::uint32_t rgba{};
+        std::uint8_t indent{};
+        bool separatorBefore{};
+        TooltipLineKind kind = TooltipLineKind::Description;
+        bool operator==(const TooltipLineContent&) const = default;
+    };
+    using TooltipContent = std::vector<TooltipLineContent>;
+    TooltipContent BuildItemTooltipContent(const ItemTooltip& item, bool allowCrafting = true);
     std::vector<GridInvAPI::TooltipLine> BuildItemTooltipLines(const ItemTooltip& item, std::string_view gearKey = {});
     std::uint32_t ItemRarityColor(std::string_view rarity) noexcept;
     std::string_view CurrencyTooltip(Gen1CurrencyAction action) noexcept;

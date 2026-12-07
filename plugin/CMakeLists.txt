@@ -111,6 +111,7 @@ add_library(skyrimpoe_core STATIC
     src/core/Gen1Currency.cpp
     src/core/Gen1ItemRecord.cpp
     src/core/GridInventory.cpp
+    src/core/SkyUiTooltip.cpp
     src/core/ItemTooltipLines.cpp
     src/core/Gen1ItemStats.cpp
     src/core/Gen1LootTable.cpp
@@ -131,6 +132,10 @@ add_library(skyrimpoe_core STATIC
     src/core/EnemyEsHud.cpp
     src/core/HitReaction.cpp
 )
+option(POE_TOOLTIP_TEST_HOOKS "AutoTest 툴팁 뷰 실패 주입" OFF)
+if(POE_TOOLTIP_TEST_HOOKS)
+    target_compile_definitions(skyrimpoe_core PUBLIC POE_TOOLTIP_TEST_HOOKS=1)
+endif()
 target_include_directories(skyrimpoe_core PUBLIC src)
 target_compile_definitions(skyrimpoe_core PUBLIC NOMINMAX)
 target_compile_options(skyrimpoe_core PRIVATE /utf-8 /W4)
@@ -157,6 +162,9 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/main.cpp
         src/runtime/MainUpdateHook.cpp
         src/runtime/UniqueIdUtil.cpp
+        src/runtime/ItemDescribe.cpp
+        src/runtime/SkyUiTooltip.cpp
+        src/runtime/SkyUiTooltipView.cpp
         src/runtime/GridProvider.cpp
         src/runtime/GemInventory.cpp
         src/runtime/UncutGemRuntime.cpp
@@ -190,6 +198,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
         src/runtime/UiHost.cpp
+        src/runtime/TooltipProbe.cpp
+        src/runtime/TooltipProbeMenu.cpp
         src/runtime/TrueHudBridge.cpp
         src/runtime/AutoTest.cpp
 )
@@ -217,6 +227,7 @@ add_executable(skyrimpoe_tests
     tests/test_save_records.cpp
     tests/test_conversion.cpp
     tests/test_command_queue.cpp
+    tests/test_tooltip_probe.cpp
     tests/test_cyclone_coc.cpp
     tests/test_kill_tracker.cpp
     tests/test_gem_transaction.cpp
@@ -252,6 +263,7 @@ add_executable(skyrimpoe_tests
     tests/test_p5_crafting.cpp
     tests/test_p5_item_record.cpp
     tests/test_p5_affix_vocab.cpp
+    tests/test_sky_ui_tooltip.cpp
     tests/test_grid.cpp
     tests/test_p5_item_stats.cpp
     tests/test_p5_loot_table.cpp
@@ -415,6 +427,12 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/hud.js"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/hud.js"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/tooltip.html"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/tooltip.html"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/tooltip.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/tooltip.js"
     # 창틀 장식 그림(결정 310, tools/ui-art/make_frame_art.py로 만듦)
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

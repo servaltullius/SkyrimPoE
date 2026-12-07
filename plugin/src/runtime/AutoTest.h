@@ -86,6 +86,9 @@ namespace SkyrimPoE::Runtime
             bool passive4Only = false;
             bool gems2Only = false;
             bool gridOnly = false;
+            bool tooltipProbeOnly = false;
+            bool tooltipOnly = false;
+            bool TooltipScene() const noexcept { return tooltipOnly || tooltipProbeOnly; }
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
@@ -102,7 +105,8 @@ namespace SkyrimPoE::Runtime
             [[nodiscard]] bool UsesTestSession() const noexcept
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
-                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly || passiveOnly;
+                    newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly ||
+                    passiveOnly || TooltipScene();
             }
         };
 
@@ -369,7 +373,8 @@ namespace SkyrimPoE::Runtime
                     if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
-                        mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" && mode != "gems2" && mode != "grid") {
+                        mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
+                        mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -388,6 +393,7 @@ namespace SkyrimPoE::Runtime
                         (out.meleeOnly && mode != "melee") ||
                         (out.bowOnly && mode != "bow") ||
                         (out.mapOnly && mode != "map") ||
+                        (out.tooltipProbeOnly && mode != "tooltipprobe") || (out.tooltipOnly && mode != "tooltip") ||
                         (out.passiveOnly && mode != (out.gridOnly ? "grid" : out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
                             out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
                     if (anyOther) {
@@ -413,6 +419,8 @@ namespace SkyrimPoE::Runtime
                     out.passive4Only = mode == "passive4";
                     out.gems2Only = mode == "gems2";
                     out.gridOnly = mode == "grid";
+                    out.tooltipOnly = mode == "tooltip";
+                    out.tooltipProbeOnly = mode == "tooltipprobe";
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
@@ -433,6 +441,8 @@ namespace SkyrimPoE::Runtime
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {
                 return std::nullopt;
             }
+            if (out.tooltipOnly && !out.outSave.empty()) return std::nullopt;
+            if (out.tooltipProbeOnly && out.outSave.empty()) return std::nullopt;
             if (out.newGameOnly) {
                 if (!out.baselineSave.empty() || out.outSave.empty() || !out.preserveSaves.empty()) {
                     return std::nullopt;

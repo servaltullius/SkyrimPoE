@@ -31,6 +31,7 @@ namespace SkyrimPoE::Runtime::UiHost
     {
         Panel = 0,
         Hud = 1,
+        Tooltip = 2,
     };
 
     struct Callbacks
@@ -40,6 +41,8 @@ namespace SkyrimPoE::Runtime::UiHost
         void (*onUiModeEntered)() = nullptr;
         void (*onUiModeExited)() = nullptr;           // 어느 길로든(Esc, 토글 키, 불러오기 경계, 해제) UI 모드가 이 뷰를 떠남
         void (*onUiModeRefused)() = nullptr;
+        void (*onTooltipReply)(const char* json) = nullptr;
+        void (*onTooltipResize)() = nullptr;
     };
 
     // 처음 한 번 부른다(kDataLoaded 무렵). 이미 등록됐으면 Ready.
@@ -50,10 +53,20 @@ namespace SkyrimPoE::Runtime::UiHost
 
     // 전체 화면 패널 뷰와 HUD 뷰를 만든다(둘 다 숨김 시작, 이미 있는 뷰는 그대로). 하나라도 실패하면 false, 사유는 로그에.
     bool CreateViews(const std::string& panelPathUtf8, const std::string& hudPathUtf8);
+    enum class TooltipCreation { Created, Retry, MissingPage };
+    TooltipCreation CreateTooltipView(const std::string& pathUtf8, bool popup);
+    void DestroyTooltipView();
+    [[nodiscard]] std::uint32_t TooltipDomEpoch() noexcept;
+    bool MaskTooltipView(bool masked);
     [[nodiscard]] bool ViewUsable(View which) noexcept;
     [[nodiscard]] bool ViewUsable() noexcept;  // 두 뷰 모두
     [[nodiscard]] std::uint64_t ViewIdForLog(View which) noexcept;
 
+#ifdef POE_TOOLTIP_TEST_HOOKS
+    void SetTestFailure(std::string_view view);
+    bool TestPageResponds(View which);
+    void RemoveTooltipPageHandlersForTest();
+#endif
     void Show(View which, bool show);
     // 그 뷰 페이지의 window.<function>(argument)를 부른다. 인자는 JSON 문자열 그대로.
     void Call(View which, const char* function, const char* argument);

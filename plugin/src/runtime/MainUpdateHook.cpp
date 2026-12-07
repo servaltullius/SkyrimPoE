@@ -6,6 +6,7 @@
 #include "runtime/ModState.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/TrueHudBridge.h"
+#include "runtime/SkyUiTooltip.h"
 #include "runtime/UiBridge.h"
 
 #include <REL/Offset2ID.h>
@@ -54,6 +55,7 @@ namespace SkyrimPoE::Runtime
                 return false;
             }
             MapDeviceRuntime::SyncPlayerMapDeathFaction(RE::PlayerCharacter::GetSingleton());
+            SkyUiTooltip::Suspend();
             g_hasLastTick = false;
             if (!g_hudSuspended) {
                 try {

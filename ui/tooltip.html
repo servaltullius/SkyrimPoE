@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>아이템 정보</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
+    #scene { position: absolute; inset: 0; transform-origin: top left; }
+    .outline { position: absolute; box-sizing: border-box; border: 2px solid; }
+    #card { border-color: #ffce5b; }
+    #list { border-color: #55e1f5; }
+    #row { border-color: #ff64cc; }
+    #cursor { position: absolute; width: 8px; height: 8px; border: 1px solid #161410; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+    #summary, #measure { color: #fff2d6; background: #161410; font: 13px/1.45 sans-serif; padding: 8px; white-space: pre-wrap; }
+    #summary { position: absolute; inset: 8px 8px auto auto; margin: 0; max-width: 45vw; overflow-wrap: break-word; }
+    #tooltip { position: absolute; left: 0; top: 0; max-width: 100vw; width: max-content; border: 1px solid #ba985c;
+      background: #171519; color: #e9dec8; transform-origin: top left; visibility: hidden;
+      font: 15px/1.4 "Malgun Gothic", "Segoe UI", sans-serif; padding: 0 10px 6px; overflow-wrap: anywhere; }
+    #tooltip div { white-space: pre-wrap; }
+    #tooltip.minimum div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #tooltip .title { font-size: 17px; font-weight: 700; padding: 5px 10px; margin: 0 -10px 5px;
+      background: #302b29; border-bottom: 2px solid currentColor; }
+    #tooltip .section { border-top: 1px solid #665743; padding-top: 3px; margin-top: 3px; }
+    #tooltip .footer { color: #c5b69d; font-size: 13px; }
+    #measure { position: absolute; top: 0; left: 0; width: max-content; max-width: 45vw; visibility: hidden; transform-origin: top left; }
+  </style>
+  <script src="tooltip.js" defer></script>
+</head>
+<body>
+  <div id="tooltip"></div>
+  <div id="scene" hidden>
+    <div id="card" class="outline" hidden></div>
+    <div id="list" class="outline" hidden></div>
+    <div id="row" class="outline" hidden></div>
+    <div id="cursor" hidden></div>
+  </div>
+  <pre id="summary" hidden></pre>
+  <div id="measure" aria-hidden="true"></div>
+</body>
+</html>

@@ -398,6 +398,42 @@ namespace SkyrimPoE::Core
                 } else {
                     warnInvalid();
                 }
+            } else if (section == "Tooltip") {
+                double number = 0;
+                if (key == "Enable") {
+                    if (!ParseBool(val, c.tooltipEnabled)) warnInvalid();
+#ifdef POE_TOOLTIP_TEST_HOOKS
+                } else if (key == "TestFailView") {
+                    if (val == "panel" || val == "hud" || val == "tooltip" || val == "tooltip-js") c.tooltipTestFailView = val;
+                    else warnInvalid();
+#endif
+                } else if (key == "Placement") {
+                    using enum Config::TooltipPlacement;
+                    c.tooltipPlacement = Auto;
+                    if (val == "Card") c.tooltipPlacement = Card;
+                    else if (val == "Row") c.tooltipPlacement = Row;
+                    else if (val == "Fixed") c.tooltipPlacement = Fixed;
+                    else if (val != "Auto") warnInvalid();
+                } else if (key == "FixedAnchor") {
+                    using enum Config::TooltipAnchor;
+                    c.tooltipAnchor = TopRight;
+                    if (val == "TopLeft") c.tooltipAnchor = TopLeft;
+                    else if (val == "BottomLeft") c.tooltipAnchor = BottomLeft;
+                    else if (val == "BottomRight") c.tooltipAnchor = BottomRight;
+                    else if (val != "TopRight") warnInvalid();
+                } else if (key == "FixedX" || key == "FixedY" || key == "MaxWidth") {
+                    if (!ParseDouble(val, number) || !std::isfinite(number)) warnInvalid();
+                    else if (key == "FixedX") c.tooltipFixedX = std::clamp(number, 0.0, 1920.0);
+                    else if (key == "FixedY") c.tooltipFixedY = std::clamp(number, 0.0, 1080.0);
+                    else c.tooltipMaxWidth = std::clamp(number, 160.0, 960.0);
+                } else if (key == "Diagnostics") {
+                    if (!ParseBool(val, c.tooltipDiagnostics)) warnInvalid();
+                } else if (key == "DiagnosticsLayer") {
+                    c.tooltipDiagnosticsLayer = val == "Popup" ? Config::TooltipLayer::Popup : Config::TooltipLayer::Hud;
+                    if (val != "Hud" && val != "Popup") warnInvalid();
+                } else {
+                    warnInvalid();
+                }
             } else if (section == "UI") {
                 double d = 0.0;
                 if (key == "AutoScale") {

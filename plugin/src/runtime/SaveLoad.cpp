@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/GridProvider.h"
+#include "runtime/SkyUiTooltip.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/AutoTest.h"
 #include "runtime/BowShotRuntime.h"
@@ -467,6 +468,7 @@ namespace SkyrimPoE::Runtime
         void OnRevert(SKSE::SerializationInterface*)
         {
             GridProvider::ResetWorld();
+            SkyUiTooltip::ResetWorld();
             g_starterGrantOnPanelPending.store(false, std::memory_order_release);
             std::scoped_lock lock(g_cosaveMutex);
             g_migration.Reset();
@@ -2160,6 +2162,7 @@ namespace SkyrimPoE::Runtime
             {
                 std::scoped_lock lock(g_cosaveMutex);
                 GridProvider::WorldReady();
+                SkyUiTooltip::WorldReady();
                 ++g_lastPostLoadInit.sequence;
                 g_lastPostLoadInit.frame = MainUpdateHook::EngineFrameCount();
                 g_lastPostLoadInit.isNewGame = isNewGame;

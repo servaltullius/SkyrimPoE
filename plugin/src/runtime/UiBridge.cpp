@@ -24,6 +24,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiHost.h"
+#include "runtime/SkyUiTooltip.h"
 #include "runtime/UncutGemRuntime.h"
 
 #include "core/GemHelp.h"
@@ -3571,7 +3572,7 @@ namespace SkyrimPoE::Runtime
                 g_lastProcessedReqId.store(0, std::memory_order_release);
                 g_panelDomReady.store(true, std::memory_order_release);
                 g_panelReloaded.store(true, std::memory_order_release);
-            } else {
+            } else if (view == UiHost::View::Hud) {
                 g_hudDomReady.store(true, std::memory_order_release);
                 g_hudReloaded.store(true, std::memory_order_release);
             }
@@ -3605,6 +3606,8 @@ namespace SkyrimPoE::Runtime
             UiHost::Callbacks callbacks{};
             callbacks.onDomReady = &OnHostDomReady;
             callbacks.onCommand = &OnJsCommand;
+            callbacks.onTooltipReply = &SkyUiTooltip::OnPageReply;
+            callbacks.onTooltipResize = &SkyUiTooltip::OnDisplayResized;
             callbacks.onUiModeExited = &OnHostUiModeExited;
             callbacks.onUiModeRefused = &OnHostUiModeRefused;
             if (UiHost::Acquire(callbacks) != UiHost::AcquireStatus::Ready) {
@@ -3625,6 +3628,7 @@ namespace SkyrimPoE::Runtime
             if (panelPage.empty() || hudPage.empty() || !UiHost::CreateViews(panelPage, hudPage)) {
                 SKSE::log::error("UiBridge: Magelight view creation failed; will retry.");
             }
+            SkyUiTooltip::EnsureView();
         }
 
         // 호스트가 없거나 낮아 패널을 열 수 없을 때의 안내. 없을 때와 낮을 때를 나눠 알린다.
@@ -3744,6 +3748,7 @@ namespace SkyrimPoE::Runtime
         g_charmSystem = charmSystem;
 
         LoadLangNames();
+        if (config) SkyUiTooltip::Install(*config);
         EnsureViewCreated(true);
 
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -3826,6 +3831,7 @@ namespace SkyrimPoE::Runtime
 
         // 창 전환(Alt+Tab 등 gameActive == false) 시 키 추적 테이블·텍스트 입력을 비우고 패널을 닫는다(결정 120).
         if (main && !main->gameActive) {
+            SkyUiTooltip::Suspend();
             g_searchFocused.store(false, std::memory_order_release);
             g_hiddenKeys.reset();
             if (g_panelOpen.load(std::memory_order_acquire)) {
@@ -3889,6 +3895,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        SkyUiTooltip::Tick(main);
         if (!UiHost::ViewUsable(UiHost::View::Hud) || !g_hudDomReady.load(std::memory_order_acquire)) {
             return;
         }

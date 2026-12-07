@@ -27,7 +27,9 @@ param(
     # items이면 세대 1 처치 드롭·바닥 드롭 회수·토큰 감정·장비 수치와 요구치·근접 피해 관찰·장비 방어도 철의 수호·ITEM v3 저장 재로드(P5-2, IT0~IT7)를 돈다(-Save 필수, 세대 1 패키지, 출력은 -OutSave 또는 <TempSave>_final).
     # 기존 위치 인자 호출(다섯 번째가 TimeoutSec)이 깨지지 않게 맨 뒤에 둔다.
     # grid는 세대 1 입력에서 가짜 Grid 호스트로 툴팁·배지·놓기 거래와 원복을 확인한다.
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid")]
+    # tooltip은 지정한 -Save에서 세대 1 툴팁을 실제 선택해 검사하고 저장하지 않습니다.
+    # tooltipprobe는 SkyUI 인벤토리와 상자 양쪽을 기록하고 진단 시험물을 저장한다(세대 1, -Save와 -OutSave 필수).
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -82,6 +84,12 @@ switch ($Action) {
             throw "Parameter -TempSave cannot be empty."
         }
         $cleanOut = Normalize-SaveStem $OutSave "OutSave"
+        if ($Only -eq "tooltip" -and (-not $cleanSave -or $cleanOut)) {
+            throw "AutoTest tooltip requires -Save and does not accept -OutSave."
+        }
+        if ($Only -eq "tooltipprobe" -and -not $cleanOut) {
+            throw "Refusing to arm AutoTest: -Only tooltipprobe requires -OutSave <save_stem>."
+        }
         $cleanPreserve = @()
         foreach ($rawItem in $PreserveSaves) {
             if ($null -eq $rawItem) { continue }
@@ -93,7 +101,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

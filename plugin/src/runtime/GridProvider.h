@@ -14,6 +14,7 @@ namespace SkyrimPoE::Runtime::GridProvider
     void WorldReady() noexcept;
     void ResetWorld() noexcept;
     void Tick();
+    bool ScreenOpen();
     bool UsesEngineRings() noexcept;
     std::string_view IdentifyJewelDisabledReason(RE::PlayerCharacter* player, RE::FormID formId);
     // All source IDs come from positive-count player inventory rows in the same scan.

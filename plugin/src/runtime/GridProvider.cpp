@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "RE/S/SendHUDMessage.h"
 #include "runtime/GridProvider.h"
+#include "runtime/ItemDescribe.h"
+#include "runtime/SkyUiTooltip.h"
 
 #include "core/Gen1DropForms.h"
 #include "core/ItemTooltipLines.h"
@@ -43,105 +45,6 @@ namespace SkyrimPoE::Runtime::GridProvider
             return {};
         }
 
-        struct InventoryTile
-        {
-            Tile tile;
-            RE::TESBoundObject* object;
-            bool unambiguous;
-            std::optional<Core::GemInstance> skill;
-        };
-
-        using GearMeta = std::array<EquippedSlotMeta, Core::kEquipSlotCount>;
-        void Describe(InventoryTile& entry, const Core::StatSnapshot& stat, const GearMeta& meta, bool buildTooltip)
-        {
-            auto& tile = entry.tile;
-            auto* obj = entry.object;
-            const auto local = FormIds::ResolveLocalFormIdIfOurs(tile.key.base);
-            Core::ItemTooltip tip;
-            if (buildTooltip) tip.name = obj->GetName() ? obj->GetName() : "";
-            const auto currency = std::ranges::find(Core::CurrencyForms::kForms, local, &Core::CurrencyForms::CurrencyForm::localFormId);
-            if (currency != Core::CurrencyForms::kForms.end()) {
-                const auto* def = items->FindCurrency(currency->contentId);
-                if (!def) return;
-                tile.contentId = def->id;
-                tile.role = CurrencyRole(def->action);
-                tip.currency = def->action;
-            } else if (local == FormIds::kUniqueSealedToken) {
-                tile.role = Role::Token;
-                tip.uniqueToken = true;
-            } else if (auto token = FormIds::DecodeSealedTokenLocalFormId(local)) {
-                tile.role = Role::Token;
-                tip.token = Core::ItemTooltip::Token{token->slotGroup, token->tier, token->rarity};
-            } else if (auto form = Core::GemForms::FindPhysical(local)) {
-                tile.contentId = Core::GemForms::InventoryId(1, *form);
-                const auto* def = gems->FindGem(tile.contentId, 1);
-                if (!def) return;
-                if (def->kind == Core::GemKind::Support) tile.role = Role::Support;
-                if (tile.key.uid && entry.unambiguous) {
-                    entry.skill = GemInventory::PeekTrackedBagGem(BagKey(tile.key));
-                    if (entry.skill && entry.skill->gemId != tile.contentId) entry.skill.reset();
-                }
-                if (!entry.skill) {
-                    if (tile.key.uid) entry.unambiguous = false;
-                } else {
-                    const auto& gem = *entry.skill;
-                    tile.instance = gem.instanceId;
-                    tip.gemLevel = gem.level;
-                    if (def->kind != Core::GemKind::Support) {
-                        tile.role = Role::Skill;
-                        tile.overlay.count = std::min(gem.socketCount, static_cast<std::uint8_t>(kMaxBadges));
-                        tip.socketCount = tile.overlay.count;
-                        for (unsigned i = 0; i < tile.overlay.count && i < gem.socketedGems.size(); ++i) {
-                            auto& badge = tile.overlay.badges[i];
-                            const auto& child = gem.socketedGems[i];
-                            badge.state = kBadgeFilled;
-                            if (!buildTooltip) continue;
-                            auto* icon = FormIds::Lookup<RE::TESObjectMISC>(Core::GemForms::ActiveForm(1, child.gemId));
-                            if (icon) badge.iconId = icon->GetFormID();
-                            if (icon && icon->GetName()) tip.socketedNames.emplace_back(icon->GetName());
-                            else if (const auto* data = gems->FindGem(child.gemId, 1)) tip.socketedNames.emplace_back(data->name);
-                            else if (auto native = NativeSpellRuntime::DescribeBindingId(child.gemId)) tip.socketedNames.emplace_back(native->displayName);
-                        }
-                    }
-                }
-            } else if (auto uncut = Core::UncutGemSpecFromLocalFormId(local)) {
-                tip.uncutLevel = uncut->level;
-            } else if (auto id = Core::Gen1CharmIdFromLocalFormId(local)) {
-                const auto* charm = items->FindCharm(*id);
-                if (!charm) return;
-                tip.charm = charm;
-            } else if (auto category = EquipmentSync::ClassifyGen1Equipment(obj)) {
-                auto record = tile.key.uid ? ItemTracker::FindGen1ByKey(BagKey(tile.key), tile.key.base) : std::nullopt;
-                if (!record && category->family == Core::Gen1ItemFamily::Jewel) {
-                    tile.role = Role::UnidentifiedJewel;
-                    tip.unidentifiedJewel = true;
-                } else {
-                    tile.role = Role::Gear;
-                    if (record) tile.instance = EquipmentFingerprint(*record);
-                    if (!buildTooltip) return;
-                    tip.tracked = record.has_value();
-                    tip.equipment = record ? Core::BuildGen1EquipmentPayload(*items, *record)
-                        : Core::BuildGen1EquipmentPayload(*items, *category, stat.exileLevel);
-                    if (!tip.equipment) tip.untrackedEquipment = !record;
-                    if (record) {
-                        if (!tip.equipment) return;
-                        const auto& req = tip.equipment->at("requirements");
-                        tip.requirementsMet = stat.exileLevel >= req.value("level", 0u) && stat.str >= req.value("str", 0u) &&
-                            stat.dex >= req.value("dex", 0u) && stat.intel >= req.value("int", 0u);
-                        for (std::size_t i = 0; i < meta.size(); ++i) {
-                            if (meta[i].occupied && meta[i].key == BagKey(tile.key) && meta[i].baseFormId == tile.key.base)
-                                tip.requirementsMet = !stat.gearSlotReqFailed[i];
-                        }
-                        tile.overlay.count = 1;
-                        tile.overlay.badges[0].tintRGBA = Core::ItemRarityColor(tip.equipment->at("rarity").get<std::string>());
-                        if (category->family == Core::Gen1ItemFamily::Belt)
-                            tip.charmSlots = record->charmSlots;
-                    }
-                }
-            } else return;
-            if (buildTooltip) tile.lines = Core::BuildItemTooltipLines(tip, gearKeyName);
-        }
-
         std::vector<InventoryTile> Collect(RE::TESObjectREFR* owner, RE::PlayerCharacter* player,
             const Core::StatSnapshot& stat, const GearMeta& meta, const DropQuery* only = nullptr)
         {
@@ -157,7 +60,10 @@ namespace SkyrimPoE::Runtime::GridProvider
                     InventoryTile row{{}, obj, safe, {}};
                     row.tile.key = {owner->GetFormID(), obj->GetFormID(), uid};
                     row.tile.count = count;
-                    Describe(row, stat, meta, !only);
+                    Core::ItemTooltip tip;
+                    const char* name = !only ? obj->GetName() : nullptr;
+                    if (DescribeItem(row, items, gems, stat, meta, Proof::Grid, name ? name : "", !only, tip) && !only)
+                        row.tile.lines = Core::BuildItemTooltipLines(tip, gearKeyName);
                     if (row.tile.role != Role::Other || !row.tile.lines.empty()) rows.push_back(std::move(row));
                 };
                 int numbered = 0;
@@ -527,10 +433,12 @@ namespace SkyrimPoE::Runtime::GridProvider
             const auto length = REX::W32::GetKeyNameTextW(static_cast<std::int32_t>(scan), label, std::size(label));
             if (length > 0) gearKeyName = SKSE::stl::utf16_to_utf8(std::wstring_view(label, length)).value_or("");
         }
+        SkyUiTooltip::SetSources(items, gems, stats, gearKeyName);
         live.SetDropsEnabled(drops);
         providerEnabled = enabled && pack;
         RegisterProvider();
     }
+    bool ScreenOpen() { return detectedHost && detectedHost->IsMenuOpen(); }
     void Invalidate() noexcept { dirty.store(true); }
     void InventoryChanged(std::uint32_t a, std::uint32_t b) noexcept
     {

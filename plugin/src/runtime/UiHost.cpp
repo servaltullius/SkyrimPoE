@@ -15,6 +15,8 @@
 #include <optional>
 #include <chrono>
 #include <filesystem>
+#include <limits>
+#include <mutex>
 
 namespace SkyrimPoE::Runtime::UiHost
 {
@@ -29,12 +31,17 @@ namespace SkyrimPoE::Runtime::UiHost
         constexpr auto kMinHostText = "1.10.0";
         constexpr auto kModId = "SkyrimPoE";
         constexpr auto kDisplayName = "Skyrim PoE";
-        constexpr std::array<const char*, 2> kViewNames = { "panel", "hud" };
+        constexpr std::array kViewNames = { "panel", "hud", "tooltip" };
 
+#ifdef POE_TOOLTIP_TEST_HOOKS
+        std::string testFailure;
+        enum class PageTest { NoDom, Ready, Pending, Passed, Failed };
+        std::array<std::atomic<PageTest>,kViewNames.size()> testPages{};
+#endif
         const ML::MagelightApi4* g_api = nullptr;
         ML::ModId g_mod = 0;
         // 결정 311: 패널(패널 레이어, 열 때만 보임)과 HUD(HUD 레이어, 클릭이 지나감) 두 뷰.
-        std::array<std::atomic<ML::ViewId>, 2> g_views{};
+        std::array<std::atomic<ML::ViewId>, kViewNames.size()> g_views{};
 
         ML::ViewId ViewIdOf(View which) noexcept
         {
@@ -46,11 +53,11 @@ namespace SkyrimPoE::Runtime::UiHost
             if (id == 0) {
                 return std::nullopt;
             }
-            if (id == ViewIdOf(View::Panel)) {
-                return View::Panel;
-            }
-            if (id == ViewIdOf(View::Hud)) {
-                return View::Hud;
+            for (std::size_t i = 0; i < g_views.size(); ++i) {
+                const auto kind = static_cast<View>(i);
+                if (id == ViewIdOf(kind)) {
+                    return kind;
+                }
             }
             return std::nullopt;
         }
@@ -59,7 +66,11 @@ namespace SkyrimPoE::Runtime::UiHost
         Callbacks g_callbacks{};
         std::string g_hostVersionText;  // 낮은 판이라 g_api를 비운 뒤에도 안내에 쓴다
         std::atomic_bool g_renderDead{ false };
-        std::array<std::atomic_bool, 2> g_pageLoadFailed{};  // 뷰마다 따로(패널·HUD)
+        std::array<std::atomic_bool, kViewNames.size()> g_pageLoadFailed{};
+        constexpr auto kTooltipIndex = static_cast<std::size_t>(View::Tooltip);
+        std::mutex g_tooltipEventMutex;
+        std::atomic<std::uint32_t> g_tooltipDomEpoch{};
+        std::uint64_t g_tooltipViewSerial{};
         // 마지막으로 해제를 요청한 때. 패널이 닫혔는데 UI 모드가 남은 경우의 회수(ReleaseStrayUiMode)를 너무 자주 하지 않게 한다.
         std::atomic<std::int64_t> g_lastReleaseMs{ 0 };
 
@@ -111,8 +122,25 @@ namespace SkyrimPoE::Runtime::UiHost
             return msg ? std::string(msg) : std::string{};
         }
 
-        // 호스트 이벤트. GameThread로 등록했지만 SKSE 작업 스레드에서 올 수 있으므로(설계-현황 4장 주 갱신 자리 측정)
-        // 여기서는 원자값과 콜백(원자 플래그·큐 적재만 하는 것)만 다룬다.
+        void OnTooltipPageEvent(const ML::EventData& event)
+        {
+            {
+                // The page thread can deliver an old event while the game thread replaces the view.
+                std::scoped_lock lock(g_tooltipEventMutex);
+                if (event.view != ViewIdOf(View::Tooltip)) return;
+                if (event.type != ML::Event::ViewLoadFailed) {
+                    ++g_tooltipDomEpoch;
+#ifdef POE_TOOLTIP_TEST_HOOKS
+                    testPages[kTooltipIndex].store(PageTest::Ready);
+#endif
+                    return;
+                }
+                if (g_pageLoadFailed[kTooltipIndex].exchange(true)) return;
+            }
+            SKSE::log::error("UiHost: tooltip view {} page load failed: {}", event.view, event.detail ? event.detail : "");
+        }
+
+        // Page callbacks may run concurrently with the game thread. Update flags or enqueue replies here.
         void OnHostEvent(const ML::EventData* ev, void*)
         {
             if (!ev) {
@@ -124,16 +152,28 @@ namespace SkyrimPoE::Runtime::UiHost
             switch (ev->type) {
                 case ML::Event::ViewDomReady:
                 case ML::Event::ViewReloaded:
+                    if (kind == View::Tooltip) {
+                        OnTooltipPageEvent(*ev);
+                        break;
+                    }
+#ifdef POE_TOOLTIP_TEST_HOOKS
+                    if (kind) testPages[static_cast<std::size_t>(*kind)].store(PageTest::Ready);
+#endif
                     if (kind && g_callbacks.onDomReady) {
                         g_callbacks.onDomReady(*kind);
                     }
                     break;
                 case ML::Event::ViewLoadFailed:
-                    if (kind) {
-                        g_pageLoadFailed[static_cast<std::size_t>(*kind)].store(true, std::memory_order_release);
-                        SKSE::log::error("UiHost: {} page load failed: {}", kViewNames[static_cast<std::size_t>(*kind)],
-                            ev->detail ? ev->detail : "");
+                    if (kind == View::Tooltip) {
+                        OnTooltipPageEvent(*ev);
+                    } else if (kind) {
+                        const auto i = static_cast<std::size_t>(*kind);
+                        g_pageLoadFailed[i].exchange(true, std::memory_order_acq_rel);
+                        SKSE::log::error("UiHost: {} page load failed: {}", kViewNames[i], ev->detail ? ev->detail : "");
                     }
+                    break;
+                case ML::Event::DisplayResized:
+                    if (ViewIdOf(View::Tooltip) != 0 && g_callbacks.onTooltipResize) g_callbacks.onTooltipResize();
                     break;
                 case ML::Event::UIModeEntered:
                     if (view != 0 && ev->view == view) {
@@ -176,6 +216,13 @@ namespace SkyrimPoE::Runtime::UiHost
             // 렌더(페이지) 스레드. 콜백은 인자를 복사해 CommandQueue에 맡긴다.
             if (argument && g_callbacks.onCommand) {
                 g_callbacks.onCommand(argument);
+            }
+        }
+
+        void OnTooltipReply(ML::ViewId view, const char* argument, void*)
+        {
+            if (view != 0 && view == ViewIdOf(View::Tooltip) && argument && g_callbacks.onTooltipReply) {
+                g_callbacks.onTooltipReply(argument);
             }
         }
     }
@@ -252,23 +299,54 @@ namespace SkyrimPoE::Runtime::UiHost
 
     namespace
     {
-        bool CreateOneView(View which, const std::string& absHtmlPathUtf8)
+        ML::ViewId SetTooltipView(ML::ViewId view)
         {
+            std::scoped_lock lock(g_tooltipEventMutex);
+            g_pageLoadFailed[kTooltipIndex].store(false);
+#ifdef POE_TOOLTIP_TEST_HOOKS
+            testPages[kTooltipIndex].store(PageTest::NoDom);
+#endif
+            return g_views[kTooltipIndex].exchange(view);
+        }
+
+        void DestroyTooltipViewId(ML::ViewId view)
+        {
+            if (const auto result = g_api->DestroyView(view); result != ML::Result::Ok)
+                SKSE::log::warn("UiHost: DestroyView for tooltip view {} failed: {} ({}).",
+                                view, ResultName(result), LastError());
+        }
+
+        bool CreateOneView(View which, const std::string& absHtmlPathUtf8, bool popup = false,
+                           bool* missingPage = nullptr)
+        {
+#ifdef POE_TOOLTIP_TEST_HOOKS
+            if (testFailure == kViewNames[static_cast<std::size_t>(which)]) {
+                SKSE::log::info("[tooltip] injecting view creation failure: {}", testFailure);
+                return false;
+            }
+#endif
             const bool panel = which == View::Panel;
+            const auto i = static_cast<std::size_t>(which);
             ML::ViewDesc desc{};
             desc.size = sizeof(desc);
-            desc.name = kViewNames[static_cast<std::size_t>(which)];
+            desc.name = kViewNames[i];
+            std::string tooltipName;
+            if (which == View::Tooltip && ++g_tooltipViewSerial > 1) {
+                tooltipName = std::format("tooltip-{}", g_tooltipViewSerial);
+                desc.name = tooltipName.c_str();
+            }
             desc.htmlPath = absHtmlPathUtf8.c_str();
             desc.anchor = ML::Anchor::TopLeft;
             desc.fullscreen = true;
             desc.clickThrough = !panel;   // HUD는 입력을 받지 않고 포인터를 아래로 넘긴다
             desc.startVisible = false;
-            desc.layer = panel ? ML::Layer::Panel : ML::Layer::Hud;
+            desc.layer = panel ? ML::Layer::Panel : popup ? ML::Layer::Popup : ML::Layer::Hud;
             desc.uiScale = 0.0f;   // 1.0. 배율은 지금처럼 페이지의 CSS transform이 맡는다(결정 311).
             desc.onDomReady = nullptr;  // ViewDomReady 이벤트로 받는다
             ML::ViewId view = 0;
             const auto result = g_api->CreateViewEx(g_mod, &desc, &view);
             if (result != ML::Result::Ok || view == 0) {
+                if (missingPage) *missingPage = result == ML::Result::FileNotFound;
                 SKSE::log::error("UiHost: CreateViewEx('{}') failed: {} ({}).", absHtmlPathUtf8, ResultName(result), LastError());
                 return false;
             }
@@ -294,9 +372,20 @@ namespace SkyrimPoE::Runtime::UiHost
                 if (g_api->QueryCapability("prepaint") == 1) {
                     (void)g_api->SetViewPrepaint(view, true);
                 }
+            } else if (which == View::Tooltip) {
+                SetTooltipView(view);
+                const auto r = g_api->RegisterJSListenerEx(view, "poeTooltipReply", &OnTooltipReply, nullptr);
+                if (r != ML::Result::Ok) {
+                    SKSE::log::error("UiHost: RegisterJSListenerEx(poeTooltipReply) failed: {} ({}).", ResultName(r), LastError());
+                    DestroyTooltipViewId(SetTooltipView(0));
+                    return false;
+                }
+                (void)g_api->SetViewLoadOnShow(view, false);
             }
-            g_pageLoadFailed[static_cast<std::size_t>(which)].store(false, std::memory_order_release);
-            g_views[static_cast<std::size_t>(which)].store(view, std::memory_order_release);
+            if (which != View::Tooltip) {
+                g_pageLoadFailed[i].store(false, std::memory_order_release);
+                g_views[i].store(view, std::memory_order_release);
+            }
             SKSE::log::info("UiHost: created {} view {} ('{}').", desc.name, view, absHtmlPathUtf8);
             return true;
         }
@@ -321,6 +410,37 @@ namespace SkyrimPoE::Runtime::UiHost
     {
         const auto view = ViewIdOf(which);
         return g_api && view != 0 && g_api->IsViewValid(view);
+    }
+
+    TooltipCreation CreateTooltipView(const std::string& pathUtf8, bool popup)
+    {
+        if (!g_api || g_mod == 0 || RenderDead()) {
+            return TooltipCreation::Retry;
+        }
+        bool missingPage = false;
+        if (ViewUsable(View::Tooltip) || CreateOneView(View::Tooltip, pathUtf8, popup, &missingPage))
+            return TooltipCreation::Created;
+        return missingPage ? TooltipCreation::MissingPage : TooltipCreation::Retry;
+    }
+
+    void DestroyTooltipView()
+    {
+        if (const auto view = SetTooltipView(0); view && g_api) DestroyTooltipViewId(view);
+    }
+
+    std::uint32_t TooltipDomEpoch() noexcept
+    {
+        return g_tooltipDomEpoch.load();
+    }
+
+    bool MaskTooltipView(bool masked)
+    {
+        // The cutout is in view pixels. 32767 covers any fullscreen view and leaves headroom
+        // for the host to scale the rectangle without overflowing 32-bit arithmetic.
+        constexpr std::int32_t kWholeView = (std::numeric_limits<std::int16_t>::max)();
+        const auto size = masked ? kWholeView : 0;
+        return ViewUsable(View::Tooltip) &&
+               g_api->SetViewCutout(ViewIdOf(View::Tooltip), 0, 0, size, size) == ML::Result::Ok;
     }
 
     bool ViewUsable() noexcept
@@ -442,6 +562,56 @@ namespace SkyrimPoE::Runtime::UiHost
         const auto owner = g_api->GetUIModeOwner();
         return owner != 0 && owner != g_mod;
     }
+
+#ifdef POE_TOOLTIP_TEST_HOOKS
+    void SetTestFailure(std::string_view view) { testFailure = view; }
+    bool TestPageResponds(View which)
+    {
+        if (!ViewUsable(which) || PageLoadFailed(which)) return false;
+        auto& state = testPages[static_cast<std::size_t>(which)];
+        auto ready = PageTest::Ready;
+        if (!state.compare_exchange_strong(ready, PageTest::Pending)) return ready == PageTest::Passed;
+        constexpr std::array scripts{
+            "Number.isSafeInteger(window.poeNextReqId()) && typeof window.poeUpdatePanel === 'function'",
+            R"JS((() => {
+                const root = document.getElementById('enemy-es-root');
+                const hidden = root.classList.contains('hidden'), aria = root.getAttribute('aria-hidden');
+                try {
+                    root.classList.remove('hidden');
+                    root.setAttribute('aria-hidden','false');
+                    window.poeUpdateEnemyEs('{"visible":false}');
+                    return root.classList.contains('hidden') && root.getAttribute('aria-hidden') === 'true';
+                } finally {
+                    root.classList.toggle('hidden',hidden);
+                    if (aria === null) root.removeAttribute('aria-hidden'); else root.setAttribute('aria-hidden',aria);
+                }
+            })())JS",
+            "typeof window.poeTooltipPlace === 'function' && document.getElementById('tooltip') !== null"
+        };
+        const auto completed = [](ML::ViewId view, const char* result, const char* error, void*) {
+            if (const auto kind = KindOf(view)) {
+                std::unique_lock lock(g_tooltipEventMutex, std::defer_lock);
+                if (*kind == View::Tooltip) {
+                    lock.lock();
+                    if (view != ViewIdOf(View::Tooltip)) return;
+                }
+                auto pending = PageTest::Pending;
+                const bool ok = (!error || !*error) && result && std::string_view(result) == "true";
+                testPages[static_cast<std::size_t>(*kind)].compare_exchange_strong(
+                    pending, ok ? PageTest::Passed : PageTest::Failed);
+            }
+        };
+        if (g_api->EvalJS(ViewIdOf(which), scripts[static_cast<std::size_t>(which)], completed, nullptr) != ML::Result::Ok)
+            state.store(PageTest::Failed);
+        return false;
+    }
+    void RemoveTooltipPageHandlersForTest()
+    {
+        if (ViewUsable(View::Tooltip))
+            g_api->InvokeJS(ViewIdOf(View::Tooltip),
+                "for (const name of ['Hello','Show','Hide','Measure','Place']) delete window['poeTooltip'+name]");
+    }
+#endif
 
     bool IsHostMenuName(std::string_view menuName) noexcept
     {
