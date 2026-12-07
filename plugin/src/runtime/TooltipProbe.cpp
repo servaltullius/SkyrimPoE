@@ -89,7 +89,8 @@ namespace SkyrimPoE::Runtime::TooltipProbe
         const auto& marker = data.at("marker");
         const auto markerText = marker["after"].is_null() ? "없음" : marker["match"] == true ? "일치" : "불일치";
         return json{ { "page", readyPage }, { "menu", data.at("menu") }, { "index", data.at("selectedIndex") },
-            { "name", row.at("name") }, { "owner", row.at("owner").at("form") }, { "uids", uids }, { "keys", keys },
+            { "name", row.at("name") }, { "owner", row.at("owner").at("form") }, { "holder", row.at("holder") },
+            { "uids", uids }, { "keys", keys },
             { "input", input }, { "marker", markerText }, { "view", UiHost::ViewIdForLog(UiHost::View::Tooltip) },
             { "dom", seenDomEpoch }, { "shown", true }, { "reply", measurement.is_object() ? measurement.at("id").at("content") : json() },
             { "rttMs", measurement.is_object() ? measurement.at("rttMs") : json() },

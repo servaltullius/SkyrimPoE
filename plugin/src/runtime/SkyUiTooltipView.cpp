@@ -790,7 +790,8 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             waitForStableGeometry = waitForStableGeometry && Core::SkyTooltip::RegionsMoved(lastGeometry, geometry);
             lastGeometry = geometry;
             const auto& row = sample.data.at("row");
-            key = {row.at("owner"), row.at("index"), row.at("form"), sample.data.at("viewport").at("backbuffer")};
+            key = {row.at("owner"), row.at("holder"), row.at("index"), row.at("form"),
+                   sample.data.at("viewport").at("backbuffer")};
             if (key != measuredContent || formatted != card) resetFit(false);
             else if (!pending && needsRefit()) resetFit(true);
         } else {
@@ -812,6 +813,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
                     applied["row"] = sample.data.at("row").at("index");
                     applied["form"] = sample.data.at("row").at("form");
                     applied["owner"] = sample.data.at("row").at("owner").at("form");
+                    applied["holder"] = sample.data.at("row").at("holder");
                 }
                 continue;
             }

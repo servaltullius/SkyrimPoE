@@ -23,8 +23,76 @@ POE_TEST("Target menu under passive overlays and IME, with modal book, console a
         stack.erase(stack.begin());
     }
     POE_CHECK(InstanceMenu("ContainerMenu", true, false) && InstanceMenu("InventoryMenu", true, false));
-    POE_CHECK(!InstanceMenu("BarterMenu", true, false) && !InstanceMenu("GiftMenu", true, false));
+    POE_CHECK(InstanceMenu("BarterMenu", true, false) && !InstanceMenu("GiftMenu", true, false));
     POE_CHECK(!InstanceMenu("ContainerMenu", false, false) && !InstanceMenu("InventoryMenu", true, true));
+    POE_CHECK(!InstanceMenu("BarterMenu", false, false) && !InstanceMenu("BarterMenu", true, true));
+    POE_CHECK(!InstanceMenu("OtherMenu", true, false));
+}
+
+POE_TEST("Barter holders come from the player or merchant chest, and other menus keep the row owner")
+{
+    constexpr std::uint32_t player = 20, chest = 30, merchant = 40;
+    POE_CHECK(RowHolder("InventoryMenu", player, player, chest) == player);
+    POE_CHECK(RowHolder("ContainerMenu", chest, player, 0) == chest);
+    POE_CHECK(RowHolder("ContainerMenu", 0, player, chest) == 0);
+    POE_CHECK(RowHolder("GiftMenu", merchant, player, chest) == merchant);
+    POE_CHECK(RowHolder("BarterMenu", player, player, chest) == player);
+    POE_CHECK(RowHolder("BarterMenu", player, player, 0) == player);
+    POE_CHECK(RowHolder("BarterMenu", 0, player, chest) == chest);
+    POE_CHECK(RowHolder("BarterMenu", 0, player, 0) == 0);
+    POE_CHECK(RowHolder("BarterMenu", merchant, player, chest) == 0);
+    POE_CHECK(RowHolder("BarterMenu", chest, player, chest) == 0);
+}
+
+POE_TEST("Barter purchase rows require the merchant chest for UID proof")
+{
+    constexpr std::uint32_t player = 20, chest = 30, merchant = 40;
+    const auto holder = RowHolder("BarterMenu", 0, player, chest);
+    const bool verified = InstanceMenu("BarterMenu", true, false);
+    const std::array sold{Extra{52, chest, 1, true}};
+    const std::array mismatched{Extra{52, merchant, 1, true}};
+    const std::array stock{Extra{0, 0, 1, false}};
+    const auto tracked = ResolveTooltipRow(1, holder, verified, sold);
+    POE_CHECK(tracked.kind == RowKind::Single && tracked.tracked == std::vector<std::uint16_t>{52});
+    const auto unknown = ResolveTooltipRow(1, holder, verified, mismatched);
+    POE_CHECK(unknown.kind == RowKind::Unknown && unknown.unknown == 1 && unknown.tracked.empty());
+    const auto plain = ResolveTooltipRow(1, holder, verified, stock);
+    POE_CHECK(plain.kind == RowKind::Plain && plain.plain == 1);
+    const auto missing = ResolveTooltipRow(1, RowHolder("BarterMenu", 0, player, 0), verified, stock);
+    POE_CHECK(missing.kind == RowKind::Unknown && missing.unknown == 1);
+}
+
+POE_TEST("Barter plain gems and equipment use the holder's footer and crafting eligibility")
+{
+    constexpr std::uint32_t player = 20, chest = 30;
+    const bool verified = InstanceMenu("BarterMenu", true, false);
+    const auto seller = RowHolder("BarterMenu", player, player, chest);
+    const auto selling = ResolveTooltipRow(2, seller, verified, {});
+    POE_CHECK(selling.kind == RowKind::Plain && selling.plain == 2);
+    DataPack pack;
+    POE_CHECK(pack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+    const auto* fork = pack.FindGem("sup.Fork", 1);
+    POE_CHECK(fork);
+    ItemTooltip gem;
+    gem.name = fork->name;
+    const auto help = BuildGemHelpText(*fork, 1);
+    POE_CHECK(!help.empty());
+    auto gemLines = GemContent(gem, selling.kind, fork->kind, help, {});
+    AppendFooter(gemLines, seller, seller == player, true, false);
+    POE_CHECK(gemLines.size() == 5 && gemLines[1].text == "보조 젬" && gemLines[2].text == "젬 레벨 1" &&
+              gemLines[3].text == help && gemLines.back().text == "메뉴를 닫고 스킬 탭에서 자세히");
+
+    const auto holder = RowHolder("BarterMenu", 0, player, chest);
+    const bool owned = holder == player;
+    ItemTooltip gear;
+    gear.name = "장검";
+    gear.equipment = nlohmann::json{{"rarity", "normal"}, {"name", "장검"},
+                                    {"implicit", nlohmann::json::array()}, {"affixes", nlohmann::json::array()},
+                                    {"local", nlohmann::json::object()}};
+    auto gearLines = BuildItemTooltipContent(gear, owned);
+    AppendFooter(gearLines, holder, owned, false, false, "F8");
+    POE_CHECK(gearLines.size() == 3 && gearLines[1].text == "PoE 옵션 없음" &&
+              gearLines.back().text == "가져온 뒤 장비 탭(F8)에서 자세히");
 }
 
 POE_TEST("Resolve ledger identity and count every unit including an unlisted remainder")
@@ -110,6 +178,37 @@ POE_TEST("Jewels with a UID require owner proof even when the equipment ledger c
     POE_CHECK(typeOnly.kind == RowKind::Plain && typeOnly.plain == 1);
     const std::array identified{Extra{12, 20, 1, true}};
     POE_CHECK(ResolveJewelTooltipRow(1, 20, true, identified).kind == RowKind::Single);
+}
+
+POE_TEST("Barter purchase jewels without a merchant chest only show type for rows without a UID")
+{
+    constexpr std::uint32_t player = 20, merchant = 40;
+    const auto holder = RowHolder("BarterMenu", 0, player, 0);
+    const bool verified = InstanceMenu("BarterMenu", true, false);
+    const std::array untagged{Extra{0, 0, 1, false}};
+    const std::array tagged{Extra{52, merchant, 1, false}};
+
+    const auto plain = ResolveJewelTooltipRow(1, holder, verified, untagged);
+    POE_CHECK(plain.kind == RowKind::Plain && plain.plain == 1);
+    const auto unknown = ResolveJewelTooltipRow(1, holder, verified, tagged);
+    POE_CHECK(unknown.kind == RowKind::Unknown && unknown.unknown == 1 && unknown.tracked.empty());
+}
+
+POE_TEST("Barter purchase jewels with a merchant chest require its baseID to show tracked options")
+{
+    constexpr std::uint32_t player = 20, chest = 30, merchant = 40;
+    const auto holder = RowHolder("BarterMenu", 0, player, chest);
+    const bool verified = InstanceMenu("BarterMenu", true, false);
+    const std::array untagged{Extra{0, 0, 1, false}};
+    const std::array tracked{Extra{52, chest, 1, true}};
+    const std::array mismatched{Extra{52, merchant, 1, true}};
+
+    const auto plain = ResolveJewelTooltipRow(1, holder, verified, untagged);
+    POE_CHECK(plain.kind == RowKind::Plain && plain.plain == 1);
+    const auto single = ResolveJewelTooltipRow(1, holder, verified, tracked);
+    POE_CHECK(single.kind == RowKind::Single && single.tracked == std::vector<std::uint16_t>{52});
+    const auto unknown = ResolveJewelTooltipRow(1, holder, verified, mismatched);
+    POE_CHECK(unknown.kind == RowKind::Unknown && unknown.unknown == 1 && unknown.tracked.empty());
 }
 
 POE_TEST("Grouped tooltips skip empty examples and omit each heading with its options")

@@ -23,7 +23,16 @@ namespace SkyrimPoE::Core::SkyTooltip
 
     bool InstanceMenu(std::string_view menu, bool hasEntry, bool searching)
     {
-        return (menu == "InventoryMenu" || menu == "ContainerMenu") && hasEntry && !searching;
+        return (menu == "InventoryMenu" || menu == "ContainerMenu" || menu == "BarterMenu") &&
+               hasEntry && !searching;
+    }
+
+    std::uint32_t RowHolder(std::string_view menu, std::uint32_t rowOwnerForm, std::uint32_t playerForm,
+                            std::uint32_t merchantChestForm)
+    {
+        if (menu != "BarterMenu") return rowOwnerForm;
+        if (!rowOwnerForm) return merchantChestForm;
+        return rowOwnerForm == playerForm ? playerForm : 0;
     }
 
     bool NeedsView(unsigned generation, const Config& config)

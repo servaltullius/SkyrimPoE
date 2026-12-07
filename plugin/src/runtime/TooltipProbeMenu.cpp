@@ -94,8 +94,11 @@ namespace SkyrimPoE::Runtime::TooltipProbe
                 RE::LookupReferenceByHandle(handle, ref);
                 auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
                 auto* faction = actor ? actor->GetVendorFaction() : nullptr;
+                // NG v16.4.0 GetVendorFaction() returns its pre-calculation local pointer when vendorFaction starts null.
+                if (actor && !faction) faction = actor->GetActorRuntimeData().vendorFaction;
                 auto* chest = faction ? faction->vendorData.merchantContainer : nullptr;
-                return { { "target", Handle(handle) }, { "merchantFaction", faction ? faction->GetFormID() : 0 },
+                return { { "target", { { "handle", handle }, { "form", ref ? ref->GetFormID() : 0 } } },
+                    { "merchantFaction", faction ? faction->GetFormID() : 0 },
                     { "merchantChest", chest ? chest->GetFormID() : 0 } };
             }
             case Menu::Gift:
@@ -106,13 +109,15 @@ namespace SkyrimPoE::Runtime::TooltipProbe
             }
         }
 
-        json ListEntry(RE::ItemList::Item* row, std::size_t index, bool diagnostic = true)
+        json ListEntry(RE::ItemList::Item* row, std::size_t index, std::string_view menu, RE::FormID playerForm,
+                       RE::FormID merchantChestForm, bool diagnostic)
         {
             auto* entry = row ? row->data.objDesc : nullptr;
             if (!entry || !entry->object) return { { "index", index }, { "error", "entry" } };
             const auto base = entry->object->GetFormID();
             const auto owner = Handle(row->data.owner);
             const auto ownerForm = owner.at("form").get<RE::FormID>();
+            const auto holder = Core::SkyTooltip::RowHolder(menu, ownerForm, playerForm, merchantChestForm);
             const char* name = row->data.GetName();
             auto extras = json::array();
             if (entry->extraLists) {
@@ -125,10 +130,10 @@ namespace SkyrimPoE::Runtime::TooltipProbe
                         { "wornLeft", list->HasType(RE::ExtraDataType::kWornLeft) },
                         { "displayName", display && !display->displayName.empty() } };
                     if (uid) {
-                        const Core::InventoryItemKey key{ ownerForm, uid->uniqueID };
+                        const Core::InventoryItemKey key{ holder, uid->uniqueID };
                         const Core::InventoryItemKey extraKey{ uid->baseID, uid->uniqueID };
                         if (diagnostic) {
-                            extra["key"] = { { "owner", ownerForm }, { "uid", uid->uniqueID }, { "base", base } };
+                            extra["key"] = { { "owner", holder }, { "uid", uid->uniqueID }, { "base", base } };
                             extra["baseKey"] = { { "owner", uid->baseID }, { "uid", uid->uniqueID }, { "base", base } };
                         }
                         const auto describe = [base,diagnostic](const Core::InventoryItemKey& candidate) {
@@ -162,13 +167,16 @@ namespace SkyrimPoE::Runtime::TooltipProbe
                         } else if (ledger["itemTracker"].is_null() && ItemTracker::FindGen1ByKey(key)) {
                             extra["baseMatches"] = false;
                         }
-                        if (diagnostic && extraKey != key) extra["baseLedger"] = describe(extraKey);
+                        // Keep diagnostic comparisons against both the raw row handle and the resolved holder key.
+                        if (diagnostic && (extraKey != key || uid->baseID != ownerForm))
+                            extra["baseLedger"] = extraKey == key ? ledger : describe(extraKey);
                     }
                     extras.push_back(std::move(extra));
                 }
             }
             return { { "index", index }, { "form", base }, { "name", name ? name : "" },
-                { "quest", entry->IsQuestObject() }, { "count", row->data.GetCount() }, { "owner", owner }, { "extras", std::move(extras) } };
+                { "quest", entry->IsQuestObject() }, { "count", row->data.GetCount() }, { "owner", owner },
+                { "holder", holder }, { "extras", std::move(extras) } };
         }
 
         json Members(const RE::GFxValue& object, std::initializer_list<const char*> names)
@@ -400,7 +408,8 @@ namespace SkyrimPoE::Runtime::TooltipProbe
         Sample result;
         auto& data = result.data;
         const auto* main = RE::Main::GetSingleton();
-        data = { { "kind", "sample" }, { "menu", MenuName(kind) }, { "thread", REX::W32::GetCurrentThreadId() },
+        const auto menuName = MenuName(kind);
+        data = { { "kind", "sample" }, { "menu", menuName }, { "thread", REX::W32::GetCurrentThreadId() },
             { "mainThread", main ? main->threadID : 0 }, { "frame", MainUpdateHook::EngineFrameCount() },
             { "hook", "beforeMainUpdate" } };
         auto read = OpenMenuRead(kind);
@@ -416,10 +425,11 @@ namespace SkyrimPoE::Runtime::TooltipProbe
         result.selected = selected && selected->data.objDesc && selected->data.objDesc->object;
         data["items"] = list.items.size();
         data["updatePending"] = list.updatePending;
-        if (diagnostic) {
-            data["partner"] = Partner(kind, *read.menu);
-            data["menuStack"] = MenuStack();
-        }
+        if (diagnostic || kind == Menu::Barter) data["partner"] = Partner(kind, *read.menu);
+        if (diagnostic) data["menuStack"] = MenuStack();
+        const auto merchantChestForm = kind == Menu::Barter ? data.at("partner").at("merchantChest").get<RE::FormID>() : 0;
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto playerForm = player ? player->GetFormID() : 0;
         data["selectedIndex"] = index ? json(*index) : json();
         auto entry = Member(root, "selectedEntry");
         data["selectedEntry"] = Members(entry, { "text", "count", "formId", "itemId", "filterFlag", "equipState", "clipIndex", "enabled" });
@@ -451,12 +461,15 @@ namespace SkyrimPoE::Runtime::TooltipProbe
         }
         data["marker"]["match"] = matched;
         const auto ledgerAt = std::chrono::steady_clock::now();
-        if (result.selected) data["row"] = ListEntry(selected, static_cast<std::size_t>(*index),diagnostic);
+        if (result.selected)
+            data["row"] = ListEntry(selected, static_cast<std::size_t>(*index), menuName, playerForm,
+                                    merchantChestForm, diagnostic);
         else data["error"] = list.updatePending ? "updatePending" : !selected ? "selection" : "entry";
         result.ledgerMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-ledgerAt).count();
         if (allRows && result.ready) {
             auto rows = json::array();
-            for (std::uint32_t i = 0; i < list.items.size(); ++i) rows.push_back(ListEntry(list.items[i], i));
+            for (std::uint32_t i = 0; i < list.items.size(); ++i)
+                rows.push_back(ListEntry(list.items[i], i, menuName, playerForm, merchantChestForm, true));
             data["rows"] = std::move(rows);
         }
 

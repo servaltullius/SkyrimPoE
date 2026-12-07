@@ -54,17 +54,17 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
         const auto& selected = data.at("row");
         const auto base = selected.at("form").get<RE::FormID>();
         auto* object = RE::TESForm::LookupByID<RE::TESBoundObject>(base);
-        const auto owner = selected.at("owner").at("form").get<RE::FormID>();
+        const auto holder = selected.at("holder").get<RE::FormID>();
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto stat = stats->GetSnapshot();
         if (!object || !player || !stat) return {};
-        const bool owned = owner == player->GetFormID();
+        const bool owned = holder == player->GetFormID();
         const auto name = data.at("selectedEntry").at("text").is_string()
                               ? data.at("selectedEntry").at("text").get<std::string>()
                               : selected.at("name").get<std::string>();
         const auto menu = data.at("menu").get<std::string>();
         const bool verified = InstanceMenu(menu, hasEntry, data.at("searching"));
-        // The row snapshot includes the selected ledger records, worn/quest flags and owner.
+        // The row snapshot includes the selected ledger records, worn/quest flags and holder.
         // A stat rebuild can change the requirement color without changing any row text.
         static json previousKey;
         static CardContent previousCard;
@@ -88,19 +88,19 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             bool baseMatches = extra.value("baseMatches", true);
             if (jewel && trackedGem) {
                 // The snapshot's base check follows the gem when both ledgers have this UID.
-                baseMatches = trackedGear || !ItemTracker::FindGen1ByKey({owner, uid});
+                baseMatches = trackedGear || !ItemTracker::FindGen1ByKey({holder, uid});
             }
             extras.push_back({uid, extra.at("baseID"), extra.at("count"), trackedGear || (!jewel && trackedGem),
                               baseMatches});
             worn |= extra.at("worn") == true || extra.at("wornLeft") == true;
         }
         const auto count = selected.at("count").get<int>();
-        const auto row = jewel ? ResolveJewelTooltipRow(count, owner, verified, extras)
-                               : ResolveTooltipRow(count, owner, verified, extras, gem || category.has_value());
+        const auto row = jewel ? ResolveJewelTooltipRow(count, holder, verified, extras)
+                               : ResolveTooltipRow(count, holder, verified, extras, gem || category.has_value());
         const auto meta = EquipmentSync::GetCurrentGearMeta();
         const auto describe = [&](std::uint16_t uid, Proof proof) {
             InventoryTile tile{{}, object, proof == Proof::Instance, {}};
-            tile.tile.key = {owner, base, uid};
+            tile.tile.key = {holder, base, uid};
             Core::ItemTooltip item;
             if (!DescribeItem(tile, items, gems, *stat, meta, proof, name, true, item)) return Core::TooltipContent{};
             Core::TooltipContent lines;
@@ -118,7 +118,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             }
             if (item.unknownInstance) return lines;
             if (gem || item.uncutLevel || item.equipment || item.untrackedEquipment || item.unidentifiedJewel)
-                AppendFooter(lines, owner, owned, gem || item.uncutLevel, false, gearKey);
+                AppendFooter(lines, holder, owned, gem || item.uncutLevel, false, gearKey);
             if (item.equipment && row.kind != RowKind::Multiple && !lines.empty()) {
                 lines.front().text = name;
                 lines.insert(lines.begin() + 1, {item.equipment->at("name").get<std::string>(), 0, 0, false, Meta});
@@ -141,7 +141,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             auto example = describe(uid, Proof::Instance);
             if (!example.empty()) examples.push_back(std::move(example));
         }
-        previousCard = MultipleContent(row, name, examples, owner, owned, gem != nullptr);
+        previousCard = MultipleContent(row, name, examples, holder, owned, gem != nullptr);
         return previousCard;
     }
 

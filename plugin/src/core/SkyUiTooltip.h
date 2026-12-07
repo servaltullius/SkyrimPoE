@@ -22,6 +22,8 @@ namespace SkyrimPoE::Core::SkyTooltip
     bool IsOverlay(const MenuFlags& menu);
     std::string_view InputMenu(std::span<const MenuFlags> topFirst);
     bool InstanceMenu(std::string_view menu, bool hasEntry, bool searching);
+    std::uint32_t RowHolder(std::string_view menu, std::uint32_t rowOwnerForm, std::uint32_t playerForm,
+                            std::uint32_t merchantChestForm);
     bool NeedsView(unsigned generation, const Config& config);
 
     enum class RowKind {

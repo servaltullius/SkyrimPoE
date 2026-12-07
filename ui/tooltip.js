@@ -45,10 +45,11 @@
       cursor.style.top = `${data.cursor[1] / scale.combined}px`;
     }
     summary.style.fontSize = `${13 * scale.ui}px`;
+    const holder = data.holder != null && data.holder !== data.owner ? ` (보유 ${data.holder})` : "";
     summary.textContent = [
       `${data.menu} · 선택 ${data.index} · ${data.name}`,
       `UID ${data.uids.join(", ") || "없음"} · 입력 ${data.input}`,
-      `소유자 ${data.owner ?? "?"} · ${data.keys.join(", ")}`,
+      `소유자 ${data.owner ?? "?"}${holder} · ${data.keys.join(", ")}`,
       `뷰 ${data.view} · DOM ${data.dom} · 표시 ${data.shown} · 페이지 ${page} · 응답 ${data.reply ?? "—"}`,
       `왕복 ${data.rttMs === null ? "—" : data.rttMs.toFixed(2) + " ms"} · 표지 ${data.marker}`,
       `CSS ${scale.cssWidth}×${scale.cssHeight} · 장치 ${scale.device} · UI ${scale.ui} · 변환 ${scale.combined}`
