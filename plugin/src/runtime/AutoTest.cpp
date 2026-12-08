@@ -24,6 +24,7 @@
 #include "runtime/UiHost.h"
 #include "runtime/HitReaction.h"
 #include "runtime/ItemTracker.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/MainUpdateHook.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MapPackRuntime.h"
@@ -116,6 +117,9 @@ namespace SkyrimPoE::Runtime
         constexpr auto kMarkerFilename = "SkyrimPoE.autotest";
         constexpr int kNamesProbeWriteChecks = 7;
         constexpr int kNamesProbeVerifyChecks = 5;
+        constexpr std::array kNamesChecks{ "Names-Identify", "Names-Currency", "Names-Jewel",
+            "Names-Gem", "Names-MixedStack", "Names-Uninstall" };
+        std::size_t g_namesChecked = 0;
         constexpr auto kReportFilename = "SkyrimPoE.autotest.log";
         constexpr auto kPrevReportFilename = "SkyrimPoE.autotest.previous.log";
         using AutoTestMarker::AutoTestConfig;
@@ -2599,6 +2603,8 @@ namespace SkyrimPoE::Runtime
         int Passive2ExpectedChecks();
         void FinishPassive2Scenes(const std::string& reason);
         bool AbortNamesProbe(const std::string& reason);
+        void FinishNamesExtra(const std::string& reason);
+        void FinalizeNamesExtra();
         int Passive4ExpectedChecks();
         void FinishPassive4Scenes(const std::string& reason);
         int Passive3ExpectedChecks();
@@ -2651,6 +2657,8 @@ namespace SkyrimPoE::Runtime
                 g_cfg.gridOnly ? static_cast<int>(gridChecks.size()) :
                 g_cfg.namesProbeWriteOnly ? kNamesProbeWriteChecks :
                 g_cfg.namesProbeVerifyOnly ? kNamesProbeVerifyChecks :
+                g_cfg.namesOnly ? static_cast<int>(kNamesChecks.size()) :
+                g_cfg.NamesExtra() ? 1 :
                 g_cfg.TooltipScene() ? 1 :
                 g_cfg.gems2Only ? Gems2ExpectedChecks() :
                 g_cfg.passive4Only ? Passive4ExpectedChecks() :
@@ -2668,12 +2676,14 @@ namespace SkyrimPoE::Runtime
                 g_cfg.saveOnly ? static_cast<int>(kSaveCheckNames.size()) :
                 g_cfg.routeOnly ? 2 : g_cfg.enemyEsOnly ? kEnemyEsOnlyChecks :
                 g_cfg.reactOnly ? static_cast<int>(kReactCheckNames.size()) : kExpectedAutoTestChecks;
-            const char* modeDescription = g_cfg.gen1GateOnly
+            const std::string modeDescription = g_cfg.gen1GateOnly
                 ? (g_gen1Gate.packageGeneration == 0 ? " (gen1gate gen0 positive-control run)" : " (gen1gate gen1 run)") :
                 g_cfg.itemsOnly ? " (items run)" :
                 g_cfg.gridOnly ? " (Grid 제공자)" :
                 g_cfg.namesProbeWriteOnly ? " (namesprobe-write)" :
                 g_cfg.namesProbeVerifyOnly ? " (namesprobe-verify)" :
+                g_cfg.namesOnly ? " (names)" :
+                g_cfg.NamesExtra() ? std::format(" ({})", g_cfg.namesExtraMode) :
                 g_cfg.tooltipOnly ? " (SkyUI 툴팁)" : g_cfg.tooltipProbeOnly ? " (SkyUI 툴팁 진단)" :
                 g_cfg.gems2Only ? " (세대 1 새 젬)" :
                 g_cfg.passiveOnly ? " (세대 1 패시브)" :
@@ -2767,8 +2777,12 @@ namespace SkyrimPoE::Runtime
                 }
             } else if (g_cfg.gridOnly) {
                 while (gridChecked < gridChecks.size()) Check(gridChecks[gridChecked++], false, reason);
+            } else if (g_cfg.namesOnly) {
+                while (g_namesChecked < kNamesChecks.size()) Check(kNamesChecks[g_namesChecked++], false, reason);
             } else if (g_cfg.NamesProbeScene()) {
                 if (!AbortNamesProbe(reason)) return;
+            } else if (g_cfg.NamesExtra()) {
+                FinishNamesExtra(reason);
             } else if (g_cfg.TooltipScene()) {
                 if (!g_tooltipProbeReported) {
                     if (!AbortTooltipProbe(reason)) return;
@@ -4069,13 +4083,16 @@ namespace SkyrimPoE::Runtime
             return autoSaveOk && g_session.baselineCaptured;
         }
 
-        bool RequestSessionSave(const std::string& stem)
+        bool RequestSessionSave(const std::string& stem, bool requireVacant = false)
         {
             auto* mgr = RE::BGSSaveLoadManager::GetSingleton();
             auto* player = RE::PlayerCharacter::GetSingleton();
             const fs::path stemPath{ std::u8string(stem.begin(), stem.end()) };
             g_session.pendingSaveFiles = ObserveSaveFiles(stemPath);
             if (!mgr || !player || !g_session.pendingSaveFiles || !g_session.engineSavingWasDisabled) {
+                return false;
+            }
+            if (requireVacant && (g_session.pendingSaveFiles->essBefore || g_session.pendingSaveFiles->cosaveBefore)) {
                 return false;
             }
             {
@@ -12938,6 +12955,9 @@ namespace SkyrimPoE::Runtime
 #include "AutoTestGems2.inl"
 #include "AutoTestTooltip.inl"
 #include "AutoTestNamesProbe.inl"
+#include "AutoTestNames.inl"
+#include "AutoTestNamesSave.inl"
+#include "AutoTestNamesTrade.inl"
 
         void TickWeaponProbe()
         {
@@ -12968,7 +12988,8 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.namesProbeWriteOnly ? "namesprobe-write" : g_cfg.namesProbeVerifyOnly ? "namesprobe-verify" :
+            const auto* mode = g_cfg.NamesExtra() ? g_cfg.namesExtraMode.c_str() : g_cfg.namesOnly ? "names" :
+                g_cfg.namesProbeWriteOnly ? "namesprobe-write" : g_cfg.namesProbeVerifyOnly ? "namesprobe-verify" :
                 g_cfg.tooltipOnly ? "tooltip" : g_cfg.tooltipProbeOnly ? "tooltipprobe" : g_cfg.gridOnly ? "grid" :
                 g_cfg.gems2Only ? "gems2" : g_cfg.passive4Only ? "passive4" :
                 g_cfg.passive3Only ? "passive3" : g_cfg.passive2Only ? "passive2" :
@@ -13037,7 +13058,7 @@ namespace SkyrimPoE::Runtime
                 if (!sessionOk) {
                     const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
                         pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
-                    if (g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesProbeScene()) {
+                    if (g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene()) {
                         fail(detail);
                         break;
                     }
@@ -13047,6 +13068,10 @@ namespace SkyrimPoE::Runtime
                         CheckMelee(MeleeCheck::LoadAndScene, false, detail);
                     }
                     fail(detail);
+                    break;
+                }
+                if (g_cfg.NamesExtra() && !PrepareNamesExtraSession()) {
+                    fail("시험 슬롯 또는 기대치 파일 준비에 실패했습니다.");
                     break;
                 }
                 NextWeaponProbe(Step::Menu);
@@ -13082,6 +13107,16 @@ namespace SkyrimPoE::Runtime
                 if (g_cfg.NamesProbeScene()) {
                     NextWeaponProbe(Step::Probe);
                     BeginNamesProbe();
+                    break;
+                }
+                if (g_cfg.namesOnly) {
+                    g_namesChecked = 0;
+                    g_namesScene = {};
+                    NextWeaponProbe(Step::Probe);
+                    break;
+                }
+                if (g_cfg.NamesExtra()) {
+                    NextWeaponProbe(Step::Probe);
                     break;
                 }
                 if (g_cfg.passiveOnly) {
@@ -13128,8 +13163,19 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::Probe: {
+                if (g_cfg.namesOnly) {
+                    if (ready) TickNamesScene(*player);
+                    break;
+                }
                 if (g_cfg.NamesProbeScene()) {
                     TickNamesProbe(player, ui);
+                    break;
+                }
+                if (g_cfg.NamesExtra()) {
+                    if (player && ui) {
+                        if (g_cfg.namesExtraMode == "names-trade") TickNamesTrade(*player, *ui);
+                        else TickNamesSave(*player, ready);
+                    }
                     break;
                 }
                 if (g_cfg.TooltipScene()) {
@@ -18883,6 +18929,21 @@ namespace SkyrimPoE::Runtime
 #include "AutoTestMap.inl"
     }
 
+    void AutoTest::ObserveBeforePostLoadInit(RE::PlayerCharacter* player) noexcept
+    {
+        if (!IsEnabled() || g_cfg.namesExtraMode != "names-uninstall-verify" ||
+            !g_namesSave.ownsExpectation || g_namesSave.observed || !player) return;
+        try {
+            ObserveNamesUninstallBeforeInit(*player);
+        } catch (const std::exception& error) {
+            g_namesSave.beforeInitOk = false;
+            SKSE::log::error("AutoTest uninstall observation failed: {}", error.what());
+        } catch (...) {
+            g_namesSave.beforeInitOk = false;
+            SKSE::log::error("AutoTest uninstall observation failed");
+        }
+    }
+
     void AutoTest::Install(
         Core::CommandQueue* queue,
         Core::StatEngine* statEngine,
@@ -18968,7 +19029,7 @@ namespace SkyrimPoE::Runtime
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
             !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly &&
-            !g_cfg.mapOnly && !g_cfg.passiveOnly && !g_cfg.NamesProbeScene()) {
+            !g_cfg.mapOnly && !g_cfg.passiveOnly && !g_cfg.NamesScene()) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -18994,10 +19055,10 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesProbeScene()) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene()) {
             g_weaponProbeLoad = {};
             g_weaponProbeLoad.since = Clock::now();
-            EnterPhase((g_cfg.TooltipScene() || g_cfg.NamesProbeScene()) ? Phase::TooltipProbeOnly : g_cfg.passiveOnly ? Phase::PassiveOnly :
+            EnterPhase((g_cfg.TooltipScene() || g_cfg.NamesScene()) ? Phase::TooltipProbeOnly : g_cfg.passiveOnly ? Phase::PassiveOnly :
                 g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
@@ -19116,7 +19177,7 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
-            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesProbeScene()) {
+            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene()) {
                 g_sessionUnexpectedLoad = true;
                 inputWorldChanged = true;
             }
@@ -19219,6 +19280,7 @@ namespace SkyrimPoE::Runtime
                 if (g_cfg.UsesTestSession()) {
                     FinalizeTestSessionBeforeQuit();
                     if (g_cfg.NamesProbeScene()) FinalizeNamesProbe();
+                    if (g_cfg.NamesExtra()) FinalizeNamesExtra();
                     WriteSummaryAndCloseReport();
                 }
                 EnterPhase(Phase::Done);
@@ -19244,11 +19306,12 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesProbeScene()) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene()) {
             try {
                 TickWeaponProbe();
             } catch (const std::exception& e) {
-                FinishAndScheduleQuit(std::format("{} 시험 예외: {}", g_cfg.mapOnly ? "지도" : "무기", e.what()));
+                FinishAndScheduleQuit(std::format("{} 시험 예외: {}",
+                    g_cfg.NamesExtra() ? g_cfg.namesExtraMode : g_cfg.mapOnly ? "지도" : "무기", e.what()));
             } catch (...) {
                 FinishAndScheduleQuit(g_cfg.mapOnly ? "지도 시험에서 예상 밖의 예외가 발생했습니다." : "무기 시험에서 예상 밖의 예외가 발생했습니다.");
             }

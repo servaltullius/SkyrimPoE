@@ -5,6 +5,7 @@
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/Gen1CharmRuntime.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
@@ -594,6 +595,7 @@ namespace SkyrimPoE::Runtime
                 const auto key = ItemTracker::AddObjectWithTrackedUniqueId(player, form, extra.release(), &addedExtra,
                     ItemTracker::UntrackedAddPolicy::RemoveAgain, &untrackedLeft, true);
                 if (key.IsValid() && ItemTracker::UpsertGen1(key, form->GetFormID(), *rolled, false, true)) {
+                    ItemDisplayNameRuntime::RefreshEquipment(player, key);
                     result.ok = true;
                     result.resultBaseFormId = form->GetFormID();
                     result.resultKey = key;
@@ -798,6 +800,7 @@ namespace SkyrimPoE::Runtime
                 &added, ItemTracker::UntrackedAddPolicy::RemoveAgain, nullptr, true);
             if (key.IsValid()) {
                 if (ItemTracker::InsertPreparedGen1(key, std::move(*entry))) {
+                    ItemDisplayNameRuntime::RefreshEquipment(owner, key);
                     success.action.resultKey = key;
                     return success;
                 }
@@ -1664,6 +1667,8 @@ namespace SkyrimPoE::Runtime
                                        : "장비 기록 저장에 실패했고 화폐를 돌려주지 못했습니다.";
                 return;
             }
+            ItemDisplayNameRuntime::RefreshEquipment(player, finalKey);
+            GridProvider::Invalidate();
             const auto* base = g_gen1ItemPack->FindBase(working->baseId);
             res.ok = true;
             res.resultBaseFormId = baseFormId;

@@ -135,6 +135,7 @@ namespace SkyrimPoE::Runtime
         static constexpr char kGearPending[] = "세이브의 장비 기록을 아직 적용하는 중입니다.";
         [[nodiscard]] static bool HasPendingGen1Equipment();
         static bool RunSerializedTransaction(const std::function<void()>& txFn, bool requireAppliedGear = false);
+        [[nodiscard]] static std::size_t CountPreservedGen1AppliedNames();
         static void SetGen1SocketedJewels(std::vector<Core::Gen1GearRecord::SocketedJewel>& sockets);
         static void AddRevertCallback(std::function<void()> cb);
         static void SyncStateToStatEngine();

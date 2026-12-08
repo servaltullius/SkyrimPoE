@@ -138,7 +138,7 @@ POE_TEST("ContentFeatures: charm equip follows charms and identification follows
     static_assert(AllowsGearCommand(ContentFeaturesFor(1), "gearIdentifyToken"));
 }
 
-POE_TEST("ItemData: accepts generation-1 v4 metadata and leaves contents to Gen1ItemPack")
+POE_TEST("ItemData: accepts generation-1 v5 metadata and leaves contents to Gen1ItemPack")
 {
     ItemData items;
     std::string error;
@@ -147,10 +147,10 @@ POE_TEST("ItemData: accepts generation-1 v4 metadata and leaves contents to Gen1
     POE_CHECK(items.AllAffixes().empty() && items.AllCurrencies().empty() && items.AllUniques().empty());
 
     for (const auto* invalid : {
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":3,"game":"poe2","contentGeneration":1}})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":4,"game":"poe2","contentGeneration":1}})",
              R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":2,"game":"poe2","contentGeneration":1}})",
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":4.0,"game":"poe2","contentGeneration":1}})",
-             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":4,"game":"poe1","contentGeneration":1}})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":5.0,"game":"poe2","contentGeneration":1}})",
+             R"({"meta":{"schema":"skyrimpoe.items","schemaVersion":5,"game":"poe1","contentGeneration":1}})",
          }) {
         ItemData other;
         error.clear();

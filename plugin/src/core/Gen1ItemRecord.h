@@ -53,6 +53,7 @@ namespace SkyrimPoE::Core
         std::vector<double> implicitValues;
         std::vector<Gen1RolledAffix> affixes;
         std::uint8_t charmSlots = 0;
+        std::string rareName{};
 
         bool operator==(const Gen1ItemRecord&) const = default;
     };
@@ -90,6 +91,7 @@ namespace SkyrimPoE::Core
             bool isWorld = false;
             BaseForm baseForm;
             Gen1ItemRecord item;
+            std::string appliedName{};
 
             bool operator==(const Entry&) const = default;
         };
@@ -168,12 +170,17 @@ namespace SkyrimPoE::Core
         if (wisdom <= 0) return JewelIdentification::NoWisdom;
         if (changeWisdom(-1) != -1) return JewelIdentification::RefundIncomplete;
 
-        const auto jewelDelta = changePlain(-1);
-        bool jewelRestored = jewelDelta == 0;
-        if (jewelDelta == -1) {
+        bool jewelRestored = false;
+        switch (changePlain(-1)) {
+        case -1: {
             const auto output = deliver();
             if (output == JewelDelivery::Tracked) return JewelIdentification::Identified;
             jewelRestored = output == JewelDelivery::Untracked || changePlain(1) == 1;
+            break;
+        }
+        case 0:
+            jewelRestored = true;
+            break;
         }
         // Only the verified one-scroll debit is refundable when the jewel delta is unexpected.
         const bool scrollRestored = changeWisdom(1) == 1;
@@ -217,7 +224,7 @@ namespace SkyrimPoE::Core
     [[nodiscard]] bool WriteGen1ItemRecord(const Gen1ItemRecord& item, std::vector<std::uint8_t>& out);
     [[nodiscard]] bool ReadGen1ItemRecord(std::span<const std::uint8_t> bytes, Gen1ItemRecord& out);
     [[nodiscard]] bool WriteGen1ItemsRecord(const Gen1ItemsRecord& items, std::vector<std::uint8_t>& out);
-    [[nodiscard]] bool ReadGen1ItemsRecord(std::span<const std::uint8_t> bytes, Gen1ItemsRecord& out);
+    [[nodiscard]] bool ReadGen1ItemsRecord(std::span<const std::uint8_t> bytes, Gen1ItemsRecord& out, bool hasNames = true);
     [[nodiscard]] bool WriteGen1GearRecord(const Gen1GearRecord& gear, std::vector<std::uint8_t>& out);
-    [[nodiscard]] bool ReadGen1GearRecord(std::span<const std::uint8_t> bytes, Gen1GearRecord& out);
+    [[nodiscard]] bool ReadGen1GearRecord(std::span<const std::uint8_t> bytes, Gen1GearRecord& out, bool hasNames = true);
 }

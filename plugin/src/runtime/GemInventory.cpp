@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/GemInventory.h"
 #include "runtime/GridProvider.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
@@ -212,11 +213,13 @@ namespace SkyrimPoE::Runtime
             std::uint64_t instanceId,
             std::uint16_t stampUid,
             const std::string& expectedGemId,
-            Core::InventoryItemKey priorKey)
+            Core::InventoryItemKey priorKey,
+            std::uint64_t generation)
         {
             if (refFormId == 0 || !kGemStampBand.Contains(stampUid) || expectedGemId.empty()) {
                 return false;
             }
+            bool named = false;
             {
                 std::scoped_lock lock(g_mutex);
                 bool stillExpected = false;
@@ -224,6 +227,7 @@ namespace SkyrimPoE::Runtime
                     if (entry.gem.instanceId == instanceId &&
                         WorldStampLink::MatchesWorldEntry(entry.key, entry.isWorld, refFormId, stampUid, kGemStampBand)) {
                         stillExpected = true;
+                        named = !entry.appliedName.empty();
                         break;
                     }
                 }
@@ -271,6 +275,10 @@ namespace SkyrimPoE::Runtime
                 existing->uniqueID = stampUid;
             } else {
                 refr->extraList.Add(new RE::ExtraUniqueID(refFormId, stampUid));
+            }
+            if (named && g_queue) {
+                ItemDisplayNameRuntime::ScheduleDroppedName(*g_queue, generation, ItemDisplayNameRuntime::Kind::Gem,
+                    { refFormId, stampUid });
             }
             return true;
         }
@@ -442,6 +450,14 @@ namespace SkyrimPoE::Runtime
                     }
                     void OnLinked(const WorldStampLink::PlannedRelink& p, const Core::InventoryItemKey& newKey) override
                     {
+                        const auto* player = RE::PlayerCharacter::GetSingleton();
+                        if (g_queue && player && newKey.ownerFormId == player->GetFormID()) {
+                            const auto entry = GemInventory::FindTrackedGemNameEntry(newKey);
+                            if (entry && entry->appliedName.empty()) {
+                                ItemDisplayNameRuntime::Schedule(*g_queue, g_queue->CurrentGeneration(Core::CommandQueue::Kind::Tracking),
+                                    ItemDisplayNameRuntime::Kind::Gem, newKey);
+                            }
+                        }
                         // 재검수 R-4: 정확 대조(바닥 참조:스탬프)인지 로드 직후 소유자 정규화 대조인지 남긴다.
                         // 젬의 정규화는 2026-11-21 자동 시험(G2)에서 owner-normalized로 확인됐다. 아이템은 exact만 관측됐다.
                         SKSE::log::info("GemInventory: relinked picked-up gem instance {} {:08X}:{:04X} -> {:08X}:{:04X} (match={}, observed {:08X}:{:04X}).",
@@ -515,6 +531,9 @@ namespace SkyrimPoE::Runtime
                 RE::FormID droppedRefId = 0;
                 std::uint16_t stampUid = 0;
                 std::string droppedGemId;
+                Core::InventoryItemKey nameKey;
+                const auto* player = RE::PlayerCharacter::GetSingleton();
+                const auto playerId = player ? player->GetFormID() : 0;
                 const Core::InventoryItemKey priorKey{ event->oldBaseID, event->oldUniqueID };
 
                 {
@@ -550,6 +569,7 @@ namespace SkyrimPoE::Runtime
                                 it->key.ownerFormId = event->newBaseID;
                                 it->key.uniqueId = event->newUniqueID;
                                 it->isWorld = false;
+                                if (event->newBaseID == playerId && it->appliedName.empty()) nameKey = it->key;
                             }
                             break;
                         }
@@ -559,13 +579,16 @@ namespace SkyrimPoE::Runtime
                 // 결정 123: 버릴 때 바닥 참조 번호 남기기는 결정 119의 예외로 이벤트 안에서(뮤텍스 해제 후) 즉시 수행한다.
                 // 참조가 아직 조회되지 않을 때만 주 갱신 큐로 1회 보완을 예약한다.
                 if (droppedInstanceId != 0 && droppedRefId != 0 && stampUid != 0) {
-                    if (!TryStampDroppedWorldRef(droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey) && g_queue) {
-                        g_queue->EnqueueForGeneration(generation, Core::CommandQueue::Kind::Tracking, [droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey]() {
-                            (void)TryStampDroppedWorldRef(droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey);
+                    if (!TryStampDroppedWorldRef(droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey, generation) && g_queue) {
+                        g_queue->EnqueueForGeneration(generation, Core::CommandQueue::Kind::Tracking, [droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey, generation]() {
+                            (void)TryStampDroppedWorldRef(droppedRefId, droppedInstanceId, stampUid, droppedGemId, priorKey, generation);
                         });
                     }
                 }
 
+                if (g_queue && nameKey.IsValid()) {
+                    ItemDisplayNameRuntime::Schedule(*g_queue, generation, ItemDisplayNameRuntime::Kind::Gem, nameKey);
+                }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
@@ -1035,6 +1058,9 @@ namespace SkyrimPoE::Runtime
             });
             return std::nullopt;
         }
+        if (gemGeneration >= 1 && !recovering && !MapDeviceRuntime::IsUninstallCleanupActive()) {
+            ItemDisplayNameRuntime::RefreshGem(player, finalKey);
+        }
         return finalKey;
     }
 
@@ -1197,17 +1223,21 @@ namespace SkyrimPoE::Runtime
         if (!entry) {
             return false;
         }
-        // 확인과 바꾸기 사이에 이벤트가 키를 바꿨을 수 있으므로 불변 instanceId로 고친다.
-        std::scoped_lock lock(g_mutex);
-        for (auto& current : g_entries) {
-            if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
-                current.gem.level = level;
-                GridProvider::Invalidate();
-                current.gem.xp = 0;  // 칸·메타 소켓 대상과 같게(세대 1 젬 경험치 없음, 결정 268)
-                return true;
-            }
+        Core::InventoryItemKey currentKey;
+        {
+            // 확인과 바꾸기 사이에 이벤트가 키를 바꿨을 수 있으므로 불변 instanceId로 찾고, 이름은 지금 키로 맞춘다.
+            std::scoped_lock lock(g_mutex);
+            const auto current = std::ranges::find_if(g_entries, [&](const auto& candidate) {
+                return !candidate.isWorld && candidate.gem.instanceId == entry->gem.instanceId;
+            });
+            if (current == g_entries.end()) return false;
+            current->gem.level = level;
+            current->gem.xp = 0;  // 칸·메타 소켓 대상과 같게(세대 1 젬 경험치 없음, 결정 268)
+            currentKey = current->key;
         }
-        return false;
+        ItemDisplayNameRuntime::RefreshGem(player, currentKey);
+        GridProvider::Invalidate();
+        return true;
     }
 
     bool GemInventory::SetPlayerTrackedGemSockets(
@@ -1217,16 +1247,20 @@ namespace SkyrimPoE::Runtime
         if (!entry) {
             return false;
         }
-        // 확인과 바꾸기 사이에 이벤트가 키를 바꿨을 수 있으므로 불변 instanceId로 고친다(레벨 변경과 같음).
-        std::scoped_lock lock(g_mutex);
-        for (auto& current : g_entries) {
-            if (!current.isWorld && current.gem.instanceId == entry->gem.instanceId) {
-                current.gem.socketCount = sockets;
-                GridProvider::Invalidate();
-                return true;
-            }
+        Core::InventoryItemKey currentKey;
+        {
+            // 레벨 변경과 같이 불변 instanceId로 찾는다.
+            std::scoped_lock lock(g_mutex);
+            const auto current = std::ranges::find_if(g_entries, [&](const auto& candidate) {
+                return !candidate.isWorld && candidate.gem.instanceId == entry->gem.instanceId;
+            });
+            if (current == g_entries.end()) return false;
+            current->gem.socketCount = sockets;
+            currentKey = current->key;
         }
-        return false;
+        ItemDisplayNameRuntime::RefreshGem(player, currentKey);
+        GridProvider::Invalidate();
+        return true;
     }
 
     bool GemInventory::SocketIntoBagGem(const Core::InventoryItemKey& key, std::uint64_t instanceId,
@@ -1234,21 +1268,60 @@ namespace SkyrimPoE::Runtime
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || key.ownerFormId != player->GetFormID()) return false;
-        std::scoped_lock lock(g_mutex);
-        for (auto& current : g_entries) {
-            if (!current.isWorld && current.key.ownerFormId == key.ownerFormId && current.gem.instanceId == instanceId) {
-                auto& gem = current.gem;
-                if (gem.socketedGems.size() >= std::min(gem.socketCount, maxSockets)) return false;
-                gem.socketedGems.push_back(child);
-                auto& added = gem.socketedGems.back();
-                added.level = 1;
-                added.xp = 0;
-                added.socketCount = 0;
-                GridProvider::Invalidate();
-                return true;
-            }
+        Core::InventoryItemKey currentKey;
+        {
+            std::scoped_lock lock(g_mutex);
+            const auto current = std::ranges::find_if(g_entries, [&](const auto& candidate) {
+                return !candidate.isWorld && candidate.key.ownerFormId == key.ownerFormId && candidate.gem.instanceId == instanceId;
+            });
+            if (current == g_entries.end()) return false;
+            auto& gem = current->gem;
+            if (gem.socketedGems.size() >= std::min(gem.socketCount, maxSockets)) return false;
+            gem.socketedGems.push_back(child);
+            auto& added = gem.socketedGems.back();
+            added.level = 1;
+            added.xp = 0;
+            added.socketCount = 0;
+            currentKey = current->key;
         }
-        return false;
+        ItemDisplayNameRuntime::RefreshGem(player, currentKey);
+        GridProvider::Invalidate();
+        return true;
+    }
+
+    namespace
+    {
+        auto FindMatchingGemNameEntryLocked(const TrackedGemEntry& expected)
+        {
+            return std::ranges::find_if(g_entries, [&](const auto& entry) {
+                return entry.key == expected.key && entry.isWorld == expected.isWorld &&
+                    entry.baseFormId == expected.baseFormId && entry.gem.instanceId == expected.gem.instanceId &&
+                    entry.gem.gemId == expected.gem.gemId && entry.gem.level == expected.gem.level &&
+                    entry.appliedName == expected.appliedName;
+            });
+        }
+    }
+
+    std::optional<TrackedGemEntry> GemInventory::FindTrackedGemNameEntry(const Core::InventoryItemKey& key, bool isWorld)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = std::ranges::find_if(g_entries, [&](const auto& entry) {
+            return entry.isWorld == isWorld && entry.key == key;
+        });
+        return it != g_entries.end() ? std::optional{ *it } : std::nullopt;
+    }
+
+    bool GemInventory::MatchesTrackedGemNameEntry(const TrackedGemEntry& expected)
+    {
+        std::scoped_lock lock(g_mutex);
+        return FindMatchingGemNameEntryLocked(expected) != g_entries.end();
+    }
+
+    void GemInventory::SetTrackedGemAppliedName(const Core::InventoryItemKey& key, const TrackedGemEntry& expected, std::string name)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = FindMatchingGemNameEntryLocked(expected);
+        if (it != g_entries.end() && it->key == key) it->appliedName = std::move(name);
     }
 
     std::vector<TrackedGemEntry> GemInventory::TakeSnapshotForSave()

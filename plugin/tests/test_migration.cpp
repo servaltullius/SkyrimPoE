@@ -321,7 +321,7 @@ POE_TEST("GEAR sockets from another tree generation preserve the original record
     snapshot.gen1Equipment.gear.jewels.push_back({ 42, jewel });
     auto gen1 = Encode(snapshot, kPoE2Pack);
     auto& gear = FindRecord(gen1, kRecordGear);
-    POE_CHECK(gear.version == kGearV3Version);
+    POE_CHECK(gear.version == kGearV4Version);
     Gen1GearRecord decoded;
     POE_CHECK(ReadGen1GearRecord(gear.bytes, decoded));
     POE_CHECK(decoded == snapshot.gen1Equipment.gear);

@@ -492,17 +492,23 @@ def summarize_mods(rows: list[tuple[str, dict, dict]]) -> dict:
             "crossTypeGroupCount": len(cross_type)}
 
 
-def compile_affixes(equipment: list, jewels: list) -> list[dict]:
+def compile_affixes(equipment: list, jewels: list, game: GameBases) -> list[dict]:
+    korean_mods = {row["Id"]: row["Name"] for row in game.sources.table("korean/mods")}
     affixes = []
     for domain, mods in (("equipment", equipment), ("jewel", jewels)):
         for name, raw, row in mods:
+            name_en = (row.get("affix") or "").strip()
+            if not name_en or name_en != (game.mods[name]["Name"] or "").strip():
+                raise ValueError(f"PoB affix name differs from the English game table: {name}")
+            name_ko = (korean_mods[name] or "").strip() or name_en
             lines = [stat_line(text) for text in table_array(raw)]
             if not lines or sum(len(line["ranges"]) for line in lines) > 32:
                 raise ValueError(f"Invalid affix lines on {name}")
             for line in lines:
                 line["scope"] = affix_line_scope(row["group"], line["template"])
             affixes.append({
-                "id": content_id("affix", name), "domain": domain, "type": MOD_TYPES[row["type"]],
+                "id": content_id("affix", name), "nameKo": name_ko, "nameEn": name_en,
+                "domain": domain, "type": MOD_TYPES[row["type"]],
                 "group": row["group"], "level": row["level"], "weightKey": table_array(row["weightKey"]),
                 "weightVal": table_array(row["weightVal"]), "addTags": table_array(row["tags"]) if "tags" in row else [],
                 "lines": lines,
@@ -515,6 +521,44 @@ def compile_affixes(equipment: list, jewels: list) -> list[dict]:
         tier[key] += 1
         row["tier"] = tier[key]
     return sorted(affixes, key=lambda row: row["id"])
+
+
+def compile_names(sources: Sources, bases: list[dict]) -> dict:
+    active_tags = {tag for base in bases for tag in base["tags"]} | {"default"}
+    wordlists = {"ITEM_PREFIX": "rarePrefixes", "ITEM_SUFFIX": "rareSuffixes"}
+    names = {key: [] for key in wordlists.values()}
+    korean_words = {(row["Wordlist"]["Id"], row["HASH32"]): row["Text2"]
+                    for row in sources.table("korean/words")
+                    if row.get("Wordlist") and row["Wordlist"]["Id"] in wordlists}
+    for row in sources.table("words"):
+        wordlist = (row.get("Wordlist") or {}).get("Id")
+        if wordlist not in wordlists or not row.get("SpawnWeight_Tags"):
+            continue
+        weights = dict(zip(row["SpawnWeight_Tags"]["Ids"], row["SpawnWeight_Values"], strict=True))
+        # Decision 442. Preserve a word's native crossbow weight when one exists.
+        if wordlist == "ITEM_SUFFIX" and weights.get("bow", 0) > 0:
+            weights.setdefault("crossbow", weights["bow"])
+        weights = {tag: weight for tag, weight in weights.items() if tag in active_tags and weight > 0}
+        if not weights:
+            continue
+        text_en = row["Text"].strip()
+        text_ko = korean_words[wordlist, row["HASH32"]].strip()
+        if not text_en or not text_ko:
+            raise ValueError(f"Empty rare name word: {wordlist} {row['HASH32']}")
+        names[wordlists[wordlist]].append({"textKo": text_ko, "textEn": text_en, "spawnWeights": weights})
+
+    format_ids = {"magicPrefix": "MagicNamePrefix", "magicSuffix": "MagicNameSuffix",
+                  "magicPrefixSuffix": "MagicNamePrefixSuffix", "rareTwoWord": "RareNameFormat2Words"}
+    names["formats"] = {}
+    tables = [{row["Id"]: row["Text"].strip() for row in sources.table(table) if row["Id"] in format_ids.values()}
+              for table in ("korean/clientstrings", "clientstrings")]
+    for key, source_id in format_ids.items():
+        ko, en = (table[source_id] for table in tables)
+        if key == "rareTwoWord":
+            # D1: words in the pack no longer carry the source's leading spaces.
+            ko = en = "{0} {1}"
+        names["formats"][key] = {"textKo": ko, "textEn": en}
+    return names
 
 
 def read_selection(selection: dict) -> dict[tuple[str, str], dict]:
@@ -727,7 +771,8 @@ def compile_items(
     broad_tags = {remove_genesis(base.tags) for base in source_bases
                   if base.kind not in NON_EQUIPMENT and not visibility_exclusion(base)}
     broad_equipment = candidate_rows(mods["ModItem"], broad_tags)
-    affixes = compile_affixes(equipment, jewels)
+    affixes = compile_affixes(equipment, jewels, game)
+    names = compile_names(sources, bases)
     mod_tables = {"ModItem": summarize_mods(equipment), "ModJewel": summarize_mods(jewels),
                   "broadModItem": summarize_mods(broad_equipment), "combinedAffixes": summarize_mods(equipment + jewels)}
 
@@ -772,13 +817,13 @@ def compile_items(
         row["rollable"] = (row["group"], row["type"], row["domain"]) in rollable_groups
 
     meta = {
-        "schema": "skyrimpoe.items", "schemaVersion": 4, "game": "poe2", "gameVersion": "0.5",
+        "schema": "skyrimpoe.items", "schemaVersion": 5, "game": "poe2", "gameVersion": "0.5",
         "pobVersion": raw_meta["pobVersion"], "contentGeneration": 1, "extractorVersion": "compile_items_poe2/1",
         "sourceSha256": {**sources.pob.sha256, **sources.hashes},
         "pobManifestSha1": {name: manifest_hashes[name] for name in sources.pob.sha256 if name in manifest_hashes},
     }
     pack = {"meta": meta, "bases": bases, "curves": curves, "affixes": affixes, "currencies": currencies,
-            "charms": charms, "rules": rules}
+            "charms": charms, "rules": rules, "names": names}
     report = {
         "modCandidates": mod_tables,
         "baseCountsByFamily": dict(Counter(row["family"] for row in bases)),

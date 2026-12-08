@@ -3,11 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 
 namespace SkyrimPoE::Core
 {
+    class Gen1ItemPack;
+    struct Gen1ItemBase;
+    struct Gen1ItemRecord;
+    enum class GemKind : std::uint8_t;
+
     inline constexpr std::size_t kMaxGen1NameBytes = 256;
 
     bool IsValidUtf8DisplayName(std::string_view text);
@@ -23,6 +29,13 @@ namespace SkyrimPoE::Core
 
     CalamityMarkerSlices SplitCalamityMarkers(std::string_view name);
     std::string ReattachCalamityMarkers(const CalamityMarkerSlices& slices, std::string_view newCore);
+    std::string FitDisplayNameCore(const CalamityMarkerSlices& slices, std::string_view core);
+
+    std::string RollGen1RareName(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::mt19937_64& rng);
+    std::string Gen1EquipmentDisplayName(const Gen1ItemPack& pack, const Gen1ItemRecord& item,
+        std::string_view baseFormName);
+    std::string Gen1GemDisplayName(std::string_view baseFormName, std::uint32_t generation,
+        GemKind kind, std::uint8_t level, bool recovering, bool retired);
 
     struct NameOwnershipInput
     {
@@ -38,6 +51,9 @@ namespace SkyrimPoE::Core
 
     bool CanOverwriteName(const NameOwnershipInput& in);
     bool CanStripNameForUninstall(const NameOwnershipInput& in);
+    // True when a name we applied was visibly replaced by someone else, so the ledger should forget it.
+    // A shadowing original reference hides the local text without proving it changed, so it keeps ownership.
+    bool ShouldReleaseNameOwnership(const NameOwnershipInput& in);
 
     std::optional<std::string> ShouldCopyCustomNameOnSplit(bool isPlayerSet, bool hasDisplayNameText, bool hasOwnerQuest,
         std::string_view displayName, std::uint16_t customNameLength);

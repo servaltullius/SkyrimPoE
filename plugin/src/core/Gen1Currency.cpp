@@ -1,4 +1,5 @@
 #include "core/Gen1Currency.h"
+#include "core/ItemDisplayName.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -207,6 +208,17 @@ namespace SkyrimPoE::Core
         auto nextRng = rng;
         const auto result = TryCurrency(pack, currency, next, nextRng, options, dryRun);
         if (!dryRun && result == Result::Applied) {
+            if (next.rarity != Gen1Rarity::Rare) {
+                next.rareName.clear();
+            } else if (next.rareName.empty() || currency.action == Action::Chaos ||
+                currency.action == Action::Regal || currency.action == Action::Alchemy) {
+                if (const auto* base = pack.FindBase(next.baseId)) {
+                    // Name draws must leave the existing affix and currency sequence intact.
+                    auto seedSource = nextRng;
+                    std::mt19937_64 nameRng{ seedSource() };
+                    next.rareName = RollGen1RareName(pack, *base, nameRng);
+                }
+            }
             item = std::move(next);
         }
         if (!dryRun && (result == Result::Applied || result == Result::Destroyed)) {

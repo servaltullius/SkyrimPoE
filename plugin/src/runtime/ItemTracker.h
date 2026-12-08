@@ -65,6 +65,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::optional<Core::PoEItemRecord> FindByKey(const Core::InventoryItemKey& key);
         [[nodiscard]] static std::optional<Core::Gen1ItemRecord> FindGen1ByKey(const Core::InventoryItemKey& key,
             RE::FormID expectedBaseFormId = 0);
+        [[nodiscard]] static std::optional<TrackedItemEntry> FindGen1NameEntry(const Core::InventoryItemKey& key, bool isWorld = false);
+        [[nodiscard]] static bool MatchesGen1NameEntry(const TrackedItemEntry& expected);
+        static bool SetGen1RareName(const TrackedItemEntry& expected, std::string rareName);
+        static void SetGen1AppliedName(const Core::InventoryItemKey& key, const TrackedItemEntry& expected, std::string name);
         static void Upsert(const Core::InventoryItemKey& key, const Core::PoEItemRecord& record, bool isWorld = false);
         // 폼 조회는 장부 잠금 밖에서 한다. UpsertGen1은 추적 성공 여부를 반환한다.
         [[nodiscard]] static bool CanTrackGen1BaseForm(RE::FormID baseFormId);

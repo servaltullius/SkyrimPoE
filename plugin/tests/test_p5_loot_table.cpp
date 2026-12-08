@@ -258,6 +258,7 @@ POE_TEST("P5 bag jewel currency previews match apply across all eight crafting a
     apply("currency.Annulment", Result::Applied);
     POE_CHECK(item.affixes.size() == 3);
     item.affixes.clear();
+    item.rareName.clear();
     item.rarity = Gen1Rarity::Normal;
     apply("currency.Alchemy", Result::Applied);
     POE_CHECK(item.rarity == Gen1Rarity::Rare && item.affixes.size() == 4);

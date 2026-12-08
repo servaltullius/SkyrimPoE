@@ -32,8 +32,10 @@
             std::uint64_t worldEpoch = 0;
             std::uint64_t saveSequence = 0;
             std::uint64_t firstGem = 0;
+            std::size_t gemCount = 0;
             std::vector<TooltipFixture> tracked{ TooltipFixture{ "A" }, TooltipFixture{ "B" }, TooltipFixture{ "D" },
-                TooltipFixture{ "G1" }, TooltipFixture{ "G2" }, TooltipFixture{ "F" }, TooltipFixture{ "G3" } };
+                TooltipFixture{ "G1" }, TooltipFixture{ "G2" }, TooltipFixture{ "F" }, TooltipFixture{ "G3" },
+                TooltipFixture{ "G4" } };
             std::map<RE::FormID, int> counts;
             std::map<RE::FormID, int> additions;
             std::vector<TooltipFixture> displacedArmor;
@@ -193,12 +195,12 @@
             if (g_tooltip.firstGem) {
                 gems = GemInventory::TakeSnapshotForSave();
                 std::erase_if(gems, [](const auto& entry) {
-                    return entry.gem.instanceId >= g_tooltip.firstGem && entry.gem.instanceId - g_tooltip.firstGem < 3;
+                    return entry.gem.instanceId >= g_tooltip.firstGem && entry.gem.instanceId - g_tooltip.firstGem < g_tooltip.gemCount;
                 });
                 GemInventory::RestoreFromSave(std::move(gems), 1);
                 if (clean) {
                     SaveLoad::UpdateState([](auto& state) {
-                        if (state.nextGemInstanceId == g_tooltip.firstGem + 3) state.nextGemInstanceId = g_tooltip.firstGem;
+                        if (state.nextGemInstanceId == g_tooltip.firstGem + g_tooltip.gemCount) state.nextGemInstanceId = g_tooltip.firstGem;
                     });
                 }
             }
@@ -281,7 +283,7 @@
             for (auto* object : std::array<RE::TESBoundObject*, 5>{ weapon, armor, spark, support, currency }) {
                 scene.counts[object->GetFormID()] = player.GetItemCount(object);
             }
-            scene.additions = { { weapon->GetFormID(), 3 }, { armor->GetFormID(), 2 }, { spark->GetFormID(), 2 },
+            scene.additions = { { weapon->GetFormID(), 3 }, { armor->GetFormID(), 2 }, { spark->GetFormID(), g_cfg.tooltipOnly ? 3 : 2 },
                 { support->GetFormID(), 3 }, { currency->GetFormID(), 4 } };
             scene.currency = currency->GetFormID();
             const auto chest = player.PlaceObjectAtMe(chestBase, true);
@@ -324,7 +326,7 @@
                 scene.emptyChest = empty->CreateRefHandle();
                 const auto playerId = player.GetFormID();
                 scene.cards = {{weapon->GetFormID(),playerId,2,1}, {armor->GetFormID(),playerId,1,0},
-                    {spark->GetFormID(),playerId,2,0,true}};
+                    {spark->GetFormID(),playerId,1,0,true}};
                 constexpr std::array counts{2u,3u,5u,6u,0u};
                 std::size_t group = 0;
                 for (auto id : kItemsTempOneHandIds) {
@@ -376,15 +378,18 @@
             if (!worn) return false;
             scene.equipAttempted = true;
             equip->EquipObject(&player, armor, worn, 1, nullptr, false, true, false, true);
-            if (!saved.nextGemInstanceId || saved.nextGemInstanceId > std::numeric_limits<std::uint64_t>::max() - 3) return false;
+            constexpr std::array<std::size_t, 4> gemSlots{ 3, 4, 6, 7 };
+            constexpr std::array<std::uint8_t, 4> tooltipLevels{ 2, 2, 3, 1 };
+            scene.gemCount = g_cfg.tooltipOnly ? gemSlots.size() : gemSlots.size() - 1;
+            if (!saved.nextGemInstanceId || saved.nextGemInstanceId > std::numeric_limits<std::uint64_t>::max() - scene.gemCount)
+                return false;
             scene.firstGem = saved.nextGemInstanceId;
-            SaveLoad::UpdateState([](auto& state) { state.nextGemInstanceId += 3; });
-            constexpr std::array<std::size_t, 3> gemSlots{ 3, 4, 6 };
-            for (std::size_t i = 0; i < gemSlots.size(); ++i) {
+            SaveLoad::UpdateState([&](auto& state) { state.nextGemInstanceId += scene.gemCount; });
+            for (std::size_t i = 0; i < scene.gemCount; ++i) {
                 Core::GemInstance gem;
                 gem.instanceId = scene.firstGem + i;
                 gem.gemId = kProbeSpark;
-                gem.level = static_cast<std::uint8_t>(1 + i);
+                gem.level = g_cfg.tooltipOnly ? tooltipLevels[i] : static_cast<std::uint8_t>(1 + i);
                 gem.socketCount = static_cast<std::uint8_t>(i == 1 ? 3 : 2);
                 auto& fixture = scene.tracked[gemSlots[i]];
                 fixture.form = spark->GetFormID();

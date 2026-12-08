@@ -120,6 +120,30 @@ namespace SkyrimPoE::Core
         std::vector<Gen1ItemLine> lines;
         std::uint32_t tier;
         bool rollable;
+        std::string nameKo;
+        std::string nameEn;
+    };
+
+    struct Gen1LocalizedName
+    {
+        std::string textKo;
+        std::string textEn;
+    };
+
+    struct Gen1RareNameWord
+    {
+        Gen1LocalizedName text;
+        std::map<std::string, std::uint32_t, std::less<>> spawnWeights;
+    };
+
+    struct Gen1NameData
+    {
+        Gen1LocalizedName magicPrefix;
+        Gen1LocalizedName magicSuffix;
+        Gen1LocalizedName magicPrefixSuffix;
+        Gen1LocalizedName rareTwoWord;
+        std::vector<Gen1RareNameWord> rarePrefixes;
+        std::vector<Gen1RareNameWord> rareSuffixes;
     };
 
     struct Gen1CurrencyDefinition
@@ -218,6 +242,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] const auto& Currencies() const noexcept { return currencies_; }
         [[nodiscard]] const auto& Charms() const noexcept { return charms_; }
         [[nodiscard]] const Gen1ItemRules& Rules() const noexcept { return rules_; }
+        [[nodiscard]] const Gen1NameData& Names() const noexcept { return names_; }
         [[nodiscard]] const Gen1DefenceCurvePoint* DefenceAt(
             Gen1ItemFamily family, Gen1Defence defence, std::uint32_t level) const noexcept;
         [[nodiscard]] const Gen1WeaponCurvePoint* WeaponAt(
@@ -233,6 +258,7 @@ namespace SkyrimPoE::Core
             std::array<std::optional<Gen1DefenceCurvePoint>, kCurveLevels>> defence_;
         std::map<Gen1ItemFamily, std::array<std::optional<Gen1WeaponCurvePoint>, kCurveLevels>> weapons_;
         Gen1ItemRules rules_;
+        Gen1NameData names_;
     };
 
     [[nodiscard]] bool ValidateGen1ItemAgainstPack(const Gen1ItemPack& pack, const Gen1ItemRecord& item);

@@ -16,6 +16,7 @@
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/ItemTracker.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/MainUpdateHook.h"
 #include "runtime/MapPackRuntime.h"
 #include "runtime/MonsterRuntime.h"
@@ -3385,6 +3386,7 @@ namespace SkyrimPoE::Runtime
         std::size_t lostGems = 0;
         std::size_t lostJewels = 0;
         std::size_t lostCharms = 0;
+        std::size_t unreachableNames = 0;
         double appliedHpDelta = 0.0;
         double appliedMpDelta = 0.0;
         UninstallCleanupRemaining remaining;
@@ -3488,6 +3490,7 @@ namespace SkyrimPoE::Runtime
             }
             remaining = CountUninstallCleanupRemaining(st);
             if (remaining.Empty()) {
+                unreachableNames = ItemDisplayNameRuntime::StripForUninstall();
                 Gen1CharmRuntime::ResetOnRevert();
             }
             if (g_charmSystem) {
@@ -3607,12 +3610,17 @@ namespace SkyrimPoE::Runtime
             msg += std::format(" 속도 원복 대기 NPC {}명. 이 NPC들이 로드될 때 DLL이 원복하므로 지금 모드를 제거하면 속도 변경이 남을 수 있습니다.",
                 pendingSpeedReverts);
         }
+        unreachableNames += SaveLoad::CountPreservedGen1AppliedNames();
+        if (unreachableNames > 0) {
+            msg += std::format(" 개체 이름 {}개는 원복하지 못했습니다. 접근할 수 없는 물건이나 다른 이름으로 바뀐 물건에 해당합니다.",
+                unreachableNames);
+        }
         if (dropsLeftOnGround > 0) {
             msg += std::format(" 시체에 돌려주지 못한 바닥 드롭 {}개가 그 자리에 남았습니다.", dropsLeftOnGround);
         }
         RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
-        SKSE::log::info("MapDeviceRuntime: SafeUninstallCleanup armed (gems={}, jewels={}, charms={}, hpDelta={:.1f}, mpDelta={:.1f}, pendingSpeedReverts={}, dropsLeftOnGround={}).",
-            returnedGems, returnedJewels, returnedCharms, appliedHpDelta, appliedMpDelta, pendingSpeedReverts, dropsLeftOnGround);
+        SKSE::log::info("MapDeviceRuntime: SafeUninstallCleanup armed (gems={}, jewels={}, charms={}, hpDelta={:.1f}, mpDelta={:.1f}, pendingSpeedReverts={}, dropsLeftOnGround={}, unreachableNames={}).",
+            returnedGems, returnedJewels, returnedCharms, appliedHpDelta, appliedMpDelta, pendingSpeedReverts, dropsLeftOnGround, unreachableNames);
         return { true, msg };
     }
 

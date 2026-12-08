@@ -1,4 +1,7 @@
 #include "core/ItemDisplayName.h"
+#include "core/Gen1ItemRoll.h"
+#include "core/Types.h"
+#include "p5_item_test_data.h"
 #include "runtime/AutoTest.h"
 #include "test_harness.h"
 
@@ -85,6 +88,34 @@ POE_TEST("Item display name requires exact ownership for uninstall and protects 
     POE_CHECK(!CanStripNameForUninstall(input));
 }
 
+POE_TEST("Item display name keeps ownership while an original reference shadows it")
+{
+    NameOwnershipInput input{ .isPlayerSet = true, .displayName = "철검", .customNameLength = 6,
+        .baseFormName = "기본", .appliedName = "철검" };
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+    input.hasShadowingOriginalRefName = true;
+    POE_CHECK(!CanOverwriteName(input));
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+    input.hasShadowingOriginalRefName = false;
+    input.displayName = "플레이어 이름";
+    input.customNameLength = 19;
+    POE_CHECK(ShouldReleaseNameOwnership(input));
+    input.hasShadowingOriginalRefName = true;
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+    input.hasShadowingOriginalRefName = false;
+    input.displayName = "철검";
+    input.customNameLength = 6;
+    for (auto flag : { &NameOwnershipInput::hasDisplayNameText, &NameOwnershipInput::hasOwnerQuest }) {
+        input.*flag = true;
+        POE_CHECK(ShouldReleaseNameOwnership(input));
+        input.*flag = false;
+    }
+    input.appliedName = {};
+    input.displayName = "플레이어 이름";
+    input.customNameLength = 19;
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+}
+
 POE_TEST("Item display name refuses ownership from a missing base form name")
 {
     NameOwnershipInput input{ .isPlayerSet = true, .displayName = {},
@@ -109,6 +140,119 @@ POE_TEST("Item display name copies only an unprotected custom base on split")
     POE_CHECK(!ShouldCopyCustomNameOnSplit(true, false, true, "퀘스트 이름", 0));
     POE_CHECK(!ShouldCopyCustomNameOnSplit(true, false, false, "", 0));
     POE_CHECK(ShouldCopyCustomNameOnSplit(true, false, false, "★ 철검 (+1)", 10) == "★ 철검");
+}
+
+POE_TEST("Generation-one item display names use the localized prefix and suffix, independent of roll order")
+{
+    using namespace SkyrimPoE::Tests::P5;
+    auto source = EmptyPack();
+    auto prefix = FixedAffix("affix.Prefix", "prefix", "빛나는");
+    auto suffix = FixedAffix("affix.Suffix", "suffix", "of the Bear");
+    source["affixes"] = { prefix, suffix };
+    const auto pack = ParsePack(source);
+    Gen1ItemRecord item;
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검").empty());
+    item.rarity = Gen1Rarity::Magic;
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검").empty());
+    item.affixes = { { "affix.Suffix", Gen1AffixType::Suffix, { 1 } } };
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검") == "강철 검 of the Bear");
+    item.affixes.push_back({ "affix.Prefix", Gen1AffixType::Prefix, { 3 } });
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검") == "빛나는 강철 검 of the Bear");
+    item.affixes.erase(item.affixes.begin());
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검") == "빛나는 강철 검");
+
+    item.rarity = Gen1Rarity::Rare;
+    item.affixes.clear();
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검").empty());
+    item.rareName = "별의 상처";
+    POE_CHECK(Gen1EquipmentDisplayName(pack, item, "강철 검") == "별의 상처 · 강철 검");
+}
+
+POE_TEST("Generation-one rare naming selects tag-specific words before each default fallback")
+{
+    using namespace SkyrimPoE::Tests::P5;
+    auto source = EmptyPack();
+    auto bow = FixedBase("base.TestBow", "Bow");
+    bow["tags"] = { "default", "bow", "ranged" };
+    source["bases"] = { bow, FixedBase("base.TestRing") };
+    const auto word = [](const char* ko, const char* en, const char* tag, unsigned weight) -> Json {
+        return { { "textKo", ko }, { "textEn", en }, { "spawnWeights", { { tag, weight } } } };
+    };
+    source["names"]["rarePrefixes"].push_back(word("Star", "Star", "default", 1));
+    source["names"]["rareSuffixes"] = { word("시위", "String", "bow", 2), word("그림자", "Shadow", "default", 100) };
+    const auto pack = ParsePack(source);
+    std::mt19937_64 rng(442);
+    POE_CHECK(RollGen1RareName(pack, *pack.FindBase("base.TestBow"), rng) == "Star 시위");
+    POE_CHECK(RollGen1RareName(pack, *pack.FindBase("base.TestRing"), rng) == "Star 그림자");
+    source["names"]["rareSuffixes"].erase(1);
+    const auto noFallback = ParsePack(source);
+    POE_CHECK(RollGen1RareName(noFallback, *noFallback.FindBase("base.TestRing"), rng).empty());
+
+    source["names"]["rareSuffixes"][0]["spawnWeights"]["ranged"] = 7;
+    source["names"]["rareSuffixes"].push_back(word("그림자", "Shadow", "bow", 1));
+    const auto weighted = ParsePack(source);
+    const auto* weightedBow = weighted.FindBase("base.TestBow");
+    constexpr unsigned samples = 4096;
+    unsigned selected = 0;
+    for (unsigned draw = 0; draw < samples; ++draw) {
+        selected += RollGen1RareName(weighted, *weightedBow, rng) == "Star 시위";
+    }
+    CheckProbability(selected, samples, 0.9);
+
+    Gen1ItemPack realPack;
+    POE_CHECK(realPack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "items.json"));
+    const auto crossbows = realPack.FindBases(Gen1ItemFamily::Crossbow);
+    POE_CHECK(!crossbows.empty());
+    const auto& suffixes = realPack.Names().rareSuffixes;
+    POE_CHECK(std::ranges::count_if(suffixes, [](const auto& entry) {
+        return entry.spawnWeights.contains("crossbow");
+    }) == 24);
+    const auto* crossbow = crossbows.front();
+    for (unsigned draw = 0; draw < 32; ++draw) {
+        const auto name = RollGen1RareName(realPack, *crossbow, rng);
+        POE_CHECK(std::ranges::any_of(suffixes, [&](const auto& entry) {
+            return std::ranges::any_of(crossbow->tags, [&](const auto& tag) {
+                return tag != "default" && entry.spawnWeights.contains(tag);
+            }) && name.ends_with(" " + (entry.text.textKo.empty() ? entry.text.textEn : entry.text.textKo));
+        }));
+    }
+}
+
+POE_TEST("Generation-one gem names keep the physical base label and level, and preserve UTF-8 markers at 256 bytes")
+{
+    constexpr std::string_view base = "스킬 젬: 전기불꽃";
+    POE_CHECK(Gen1GemDisplayName(base, 1, GemKind::Spell, 3, false, false) == "스킬 젬: 전기불꽃 Lv.3");
+    POE_CHECK(Gen1GemDisplayName("메타 젬: 치명타 시 시전", 1, GemKind::Trigger, 12, false, false) ==
+        "메타 젬: 치명타 시 시전 Lv.12");
+    POE_CHECK(Gen1GemDisplayName(base, 1, GemKind::Support, 1, false, false).empty());
+    POE_CHECK(Gen1GemDisplayName(base, 1, GemKind::Spell, 1, false, true).empty());
+    POE_CHECK(Gen1GemDisplayName(base, 1, GemKind::Spell, 1, true, false).empty());
+    POE_CHECK(Gen1GemDisplayName(base, 0, GemKind::Spell, 1, false, false).empty());
+    POE_CHECK(Gen1GemDisplayName(base, 1, GemKind::Spell, 0, false, false).empty());
+
+    const auto slices = SplitCalamityMarkers("** 원형 이름 ★");
+    std::string longCore;
+    for (std::size_t i = 0; i < kMaxGen1NameBytes; ++i) longCore += "검";
+    const auto fitted = FitDisplayNameCore(slices, longCore);
+    const auto name = ReattachCalamityMarkers(slices, fitted);
+    POE_CHECK(name.size() <= kMaxGen1NameBytes && name.size() + 3 > kMaxGen1NameBytes);
+    POE_CHECK(IsValidUtf8DisplayName(name) && fitted.size() % 3 == 0);
+    POE_CHECK(name.starts_with(slices.leading) && name.ends_with(slices.trailing));
+}
+
+POE_TEST("Names production scene uses a protected input-only session")
+{
+    using SkyrimPoE::Runtime::AutoTestMarker::ParseMarker;
+    std::istringstream input("only=names\nsave=p4b_save\nquit=true\n");
+    const auto scene = ParseMarker(input);
+    POE_CHECK(scene && scene->namesOnly && scene->UsesTestSession() && !scene->NamesProbeScene() &&
+        scene->EffectiveOutSave().empty());
+    for (const auto invalid : { "only=names\nquit=true", "only=names\nsave=p4b_save\nquit=false",
+             "only=names\nsave=p4b_save\nquit=true\nout_save=another",
+             "only=names\nonly=namesprobe-verify\nsave=p4b_save\nquit=true" }) {
+        std::istringstream marker(invalid);
+        POE_CHECK(!ParseMarker(marker));
+    }
 }
 
 POE_TEST("Names probe markers enforce the two protected save contracts")
@@ -160,4 +304,42 @@ POE_TEST("Names probe markers accept Boolean aliases and a UTF-8 save stem")
         const auto reader = ParseMarker(verify);
         POE_CHECK(reader && reader->namesProbeVerifyOnly && reader->quitWhenDone && reader->baselineSave == "세이브_n0");
     }
+}
+
+POE_TEST("Names trade and restart markers protect baseline and deny unexpected output")
+{
+    using SkyrimPoE::Runtime::AutoTestMarker::ParseMarker;
+    const auto parse = [](std::string_view mode, std::string_view fields) {
+        std::istringstream stream("only=" + std::string(mode) + "\n" + std::string(fields));
+        return ParseMarker(stream);
+    };
+    for (const auto mode : { "names-trade", "names-uninstall-write", "names-uninstall-verify",
+             "names-legacy-write", "names-legacy-verify" }) {
+        const std::string_view name(mode);
+        const bool writes = name.ends_with("-write");
+        const bool usesBaseline = writes || name == "names-trade";
+        std::string fields = usesBaseline ? "save=P4B_SAVE.ess\n" : "save=픽스처_nospoe.ess\n";
+        if (writes) fields += "out_save=픽스처\n";
+        const auto marker = parse(mode, fields + "quit=true\n");
+        POE_CHECK(marker && marker->NamesExtra() && marker->UsesTestSession() && marker->NamesExtraWrite() == writes);
+        if (marker) {
+            const std::string_view output = writes ? "픽스처" :
+                name == "names-legacy-verify" ? "픽스처_nospoe_roundtrip" : "";
+            POE_CHECK(marker->EffectiveOutSave() == output);
+        }
+        POE_CHECK(!parse(mode, fields));
+        POE_CHECK(!parse(mode, fields + "quit=false\n"));
+        POE_CHECK(!parse(mode, fields + "quit=true\nonly=names\n"));
+        POE_CHECK(!parse(mode, "quit=true\nout_save=픽스처\n"));
+        if (writes) {
+            POE_CHECK(!parse(mode, "save=p4b_save\nquit=true\n"));
+            POE_CHECK(!parse(mode, "save=p4b_save\nout_save=P4B_SAVE.ess\nquit=true\n"));
+        } else {
+            POE_CHECK(!parse(mode, fields + "quit=true\nout_save=\n"));
+        }
+    }
+    POE_CHECK(!parse("names-uninstall-verify", "save=fixture\nquit=true\n"));
+    POE_CHECK(!parse("names-uninstall-verify", "save=fixture_noskse\nquit=true\n"));
+    POE_CHECK(!parse("names-legacy-verify", "save=p4b_save\nquit=true\n"));
+    POE_CHECK(!parse("names-trade", "save=fixture\nquit=true\n"));
 }

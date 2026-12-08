@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/GridProvider.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/FormIds.h"
@@ -67,6 +68,15 @@ namespace SkyrimPoE::Runtime
         std::function<void()> g_onEquipChanged;
         bool g_installed = false;
 
+        auto FindMatchingNameEntryLocked(const TrackedItemEntry& expected)
+        {
+            return std::ranges::find_if(g_entries, [&](const auto& entry) {
+                return entry.gen1Record && entry.key == expected.key && entry.isWorld == expected.isWorld &&
+                    entry.record.baseFormId == expected.record.baseFormId &&
+                    entry.gen1Record == expected.gen1Record && entry.appliedName == expected.appliedName;
+            });
+        }
+
         [[nodiscard]] bool IsPreservedGen1KeyLocked(const Core::InventoryItemKey& key)
         {
             return key.IsValid() && std::ranges::find(g_preservedGen1Keys, key) != g_preservedGen1Keys.end();
@@ -104,11 +114,12 @@ namespace SkyrimPoE::Runtime
         // 결정 123 + C-33/C-34: 버릴 때 바닥 참조에 ExtraUniqueID(groundRefId, stampUid)를 즉시 기록(뮤텍스 밖에서 호출)
         // priorKey: 버린 이벤트의 직전 키. 바닥 참조에 이미 붙은 번호가 이 키와 같을 때만 바꿔 쓴다(Codex 교차 검토 지적 1).
         bool TryStampDroppedWorldRef(RE::FormID refFormId, RE::FormID expectedBaseFormId, std::uint16_t stampUid,
-            Core::InventoryItemKey priorKey)
+            Core::InventoryItemKey priorKey, std::uint64_t generation)
         {
             if (refFormId == 0 || !kItemStampBand.Contains(stampUid)) {
                 return false;
             }
+            bool named = false;
             {
                 std::scoped_lock lock(g_mutex);
                 bool stillExpected = false;
@@ -116,6 +127,7 @@ namespace SkyrimPoE::Runtime
                     if (WorldStampLink::MatchesWorldEntry(e.key, e.isWorld, refFormId, stampUid, kItemStampBand) &&
                         (expectedBaseFormId == 0 || e.record.baseFormId == expectedBaseFormId)) {
                         stillExpected = true;
+                        named = e.gen1Record && !e.appliedName.empty();
                         break;
                     }
                 }
@@ -161,6 +173,10 @@ namespace SkyrimPoE::Runtime
                 existing->uniqueID = stampUid;
             } else {
                 refr->extraList.Add(new RE::ExtraUniqueID(refFormId, stampUid));
+            }
+            if (named && g_queue) {
+                ItemDisplayNameRuntime::ScheduleDroppedName(*g_queue, generation, ItemDisplayNameRuntime::Kind::Equipment,
+                    { refFormId, stampUid });
             }
             return true;
         }
@@ -341,6 +357,14 @@ namespace SkyrimPoE::Runtime
                     }
                     void OnLinked(const WorldStampLink::PlannedRelink& p, const Core::InventoryItemKey& newKey) override
                     {
+                        const auto* player = RE::PlayerCharacter::GetSingleton();
+                        if (g_queue && player && newKey.ownerFormId == player->GetFormID()) {
+                            const auto entry = ItemTracker::FindGen1NameEntry(newKey);
+                            if (entry && entry->appliedName.empty()) {
+                                ItemDisplayNameRuntime::Schedule(*g_queue, g_queue->CurrentGeneration(Core::CommandQueue::Kind::Tracking),
+                                    ItemDisplayNameRuntime::Kind::Equipment, newKey);
+                            }
+                        }
                         // 재검수 R-4: 정확 대조인지 로드 직후 소유자 정규화 대조인지 남긴다.
                         SKSE::log::info("ItemTracker: relinked picked-up item {:08X}:{:04X} -> {:08X}:{:04X} (match={}, observed {:08X}:{:04X}).",
                             p.worldKey.ownerFormId, p.worldKey.uniqueId, newKey.ownerFormId, newKey.uniqueId,
@@ -403,6 +427,7 @@ namespace SkyrimPoE::Runtime
                 RE::FormID droppedBaseId = 0;
                 std::uint16_t stampUid = 0;
                 bool touchedPlayer = false;
+                Core::InventoryItemKey nameKey;
                 const Core::InventoryItemKey priorKey{ event->oldBaseID, event->oldUniqueID };
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 const RE::FormID playerId = player ? player->GetFormID() : 0;
@@ -448,6 +473,9 @@ namespace SkyrimPoE::Runtime
                                 it->key.ownerFormId = event->newBaseID;
                                 it->key.uniqueId = event->newUniqueID;
                                 it->isWorld = false;
+                                if (event->newBaseID == playerId && it->gen1Record && it->appliedName.empty()) {
+                                    nameKey = it->key;
+                                }
                             }
                             break;
                         }
@@ -456,9 +484,9 @@ namespace SkyrimPoE::Runtime
 
                 // 결정 123: 버릴 때 바닥 스탬프는 이벤트 안에서 즉시 기록, 미조회 시 주 갱신 1회 보완
                 if (droppedRefId != 0 && stampUid != 0) {
-                    if (!TryStampDroppedWorldRef(droppedRefId, droppedBaseId, stampUid, priorKey) && g_queue) {
-                        g_queue->EnqueueForGeneration(generation, Core::CommandQueue::Kind::Tracking, [droppedRefId, droppedBaseId, stampUid, priorKey]() {
-                            (void)TryStampDroppedWorldRef(droppedRefId, droppedBaseId, stampUid, priorKey);
+                    if (!TryStampDroppedWorldRef(droppedRefId, droppedBaseId, stampUid, priorKey, generation) && g_queue) {
+                        g_queue->EnqueueForGeneration(generation, Core::CommandQueue::Kind::Tracking, [droppedRefId, droppedBaseId, stampUid, priorKey, generation]() {
+                            (void)TryStampDroppedWorldRef(droppedRefId, droppedBaseId, stampUid, priorKey, generation);
                         });
                     }
                 }
@@ -471,6 +499,9 @@ namespace SkyrimPoE::Runtime
                     });
                 }
 
+                if (g_queue && nameKey.IsValid()) {
+                    ItemDisplayNameRuntime::Schedule(*g_queue, generation, ItemDisplayNameRuntime::Kind::Equipment, nameKey);
+                }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
@@ -1026,6 +1057,37 @@ namespace SkyrimPoE::Runtime
         return std::nullopt;
     }
 
+    std::optional<TrackedItemEntry> ItemTracker::FindGen1NameEntry(const Core::InventoryItemKey& key, bool isWorld)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = std::ranges::find_if(g_entries, [&](const auto& entry) {
+            return entry.isWorld == isWorld && entry.gen1Record && entry.key == key;
+        });
+        return it != g_entries.end() ? std::optional{ *it } : std::nullopt;
+    }
+
+    bool ItemTracker::MatchesGen1NameEntry(const TrackedItemEntry& expected)
+    {
+        std::scoped_lock lock(g_mutex);
+        return FindMatchingNameEntryLocked(expected) != g_entries.end();
+    }
+
+    bool ItemTracker::SetGen1RareName(const TrackedItemEntry& expected, std::string rareName)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = FindMatchingNameEntryLocked(expected);
+        if (it == g_entries.end()) return false;
+        it->gen1Record->rareName = std::move(rareName);
+        return true;
+    }
+
+    void ItemTracker::SetGen1AppliedName(const Core::InventoryItemKey& key, const TrackedItemEntry& expected, std::string name)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = FindMatchingNameEntryLocked(expected);
+        if (it != g_entries.end() && it->key == key) it->appliedName = std::move(name);
+    }
+
     void ItemTracker::Upsert(const Core::InventoryItemKey& key, const Core::PoEItemRecord& record, bool isWorld)
     {
         if (!key.IsValid()) {
@@ -1104,13 +1166,14 @@ namespace SkyrimPoE::Runtime
                     existing.record.baseFormId != baseFormId) {
                     return false;
                 }
+                entry.appliedName = std::move(existing.appliedName);
                 existing = std::move(entry);
                 return true;
             }
             gen1Count += existing.gen1Record.has_value();
         }
         if (gen1Count >= Core::SaveRecord::kMaxItemRecords) {
-            SKSE::log::warn("ItemTracker: ITEM v3 cannot save more than {} generation-one entries.",
+            SKSE::log::warn("ItemTracker: ITEM cannot save more than {} generation-one entries.",
                 Core::SaveRecord::kMaxItemRecords);
             return false;
         }

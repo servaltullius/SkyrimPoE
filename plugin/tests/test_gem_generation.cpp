@@ -4,6 +4,7 @@
 #include "core/EspFormCheck.h"
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
+#include "core/ItemDisplayName.h"
 #include "core/KillTracker.h"
 #include "core/LootTable.h"
 #include "core/ProjectileStats.h"
@@ -523,7 +524,8 @@ POE_TEST("GKEY and CORE preserve the recursive gem records in each generation")
         const bool legacy = generation.contentGeneration == 0;
         const auto& gkey = Record(batch, kRecordGemKeys);
         const auto& core = Record(batch, kRecordCore);
-        POE_CHECK(gkey.version == (legacy ? 1u : 2u) && core.version == (legacy ? 2u : 4u));
+        POE_CHECK(gkey.version == (legacy ? kLegacyGemKeysVersion : kGemKeysV3Version) &&
+            core.version == (legacy ? 2u : 4u));
         POE_CHECK(DecideSave(batch, false, generation).disposition == SaveDisposition::Normal);
         std::vector<SkyrimPoE::Runtime::TrackedGemEntry> entries;
         POE_CHECK(ReadGemKeysRecord(gkey, entries) && entries.size() == 1);
@@ -551,7 +553,7 @@ POE_TEST("GKEY and CORE preserve the recursive gem records in each generation")
         }));
     }
 
-    // 위치 바이트(개수 u32 + 소유자 u32 + 고유 번호 u16 뒤)는 v2에서 0·1만 허용한다. v1은 예전처럼 0이 아니면 바닥으로 읽는다.
+    // 위치 바이트(개수 u32 + 소유자 u32 + 고유 번호 u16 뒤)는 v2/v3에서 0·1만 허용한다. v1은 0이 아니면 바닥이다.
     constexpr std::size_t kWorldByteOffset = 4 + 4 + 2;
     for (const auto& generation : { kGen0, kGen1 }) {
         auto batch = MakeSave(generation);
@@ -562,6 +564,67 @@ POE_TEST("GKEY and CORE preserve the recursive gem records in each generation")
         POE_CHECK(ReadGemKeysRecord(gkey, entries) == legacy);
         POE_CHECK((DecideSave(batch, false, generation).disposition == SaveDisposition::Preserve) == !legacy);
     }
+}
+
+POE_TEST("GKEY v2 converts to v3 and only GKEY stores the applied name")
+{
+    auto unnamed = MakeSave(kGen1);
+    auto legacy = unnamed;
+    auto& oldGkey = Record(legacy, kRecordGemKeys);
+    oldGkey.version = kGemKeysVersion;
+    oldGkey.bytes.resize(oldGkey.bytes.size() - sizeof(std::uint32_t));
+    POE_CHECK(DecideSave(legacy, false, kGen1).disposition == SaveDisposition::Normal);
+
+    Snapshot restored;
+    POE_CHECK(ReadCoreRecord(Record(legacy, kRecordCore), restored.state));
+    POE_CHECK(ReadGemKeysRecord(oldGkey, restored.tracked) && restored.tracked.size() == 1);
+    POE_CHECK(restored.tracked.front().appliedName.empty());
+    restored.state.tree.generation = kGen1.contentGeneration;
+    POE_CHECK(WriteSnapshot(restored, kGen1, [&](RawSaveRecord&& record) {
+        if (record.type == kRecordGemKeys) POE_CHECK(record == Record(unnamed, kRecordGemKeys));
+        return true;
+    }));
+
+    const auto rewrite = [&] {
+        SaveRecordBatch batch;
+        batch.complete = WriteSnapshot(restored, kGen1, [&](RawSaveRecord&& record) {
+            batch.records.push_back(std::move(record));
+            return true;
+        });
+        return batch;
+    };
+    auto& name = restored.tracked.front().appliedName;
+    const auto boundary = std::string(kMaxGen1NameBytes - std::string_view("젬").size(), 'A') + "젬";
+    name = boundary;
+    auto named = rewrite();
+    POE_CHECK(named.complete && DecideSave(named, false, kGen1).disposition == SaveDisposition::Normal);
+    POE_CHECK(Record(named, kRecordCore) == Record(unnamed, kRecordCore));
+    std::vector<SkyrimPoE::Runtime::TrackedGemEntry> decoded;
+    POE_CHECK(ReadGemKeysRecord(Record(named, kRecordGemKeys), decoded) && decoded.front().appliedName == boundary);
+
+    for (const auto bad : { std::uint8_t{ 0 }, std::uint8_t{ 0x1F }, std::uint8_t{ 0x7F }, std::uint8_t{ 0xFF } }) {
+        auto damaged = named;
+        auto& bytes = Record(damaged, kRecordGemKeys).bytes;
+        bytes.at(bytes.size() - boundary.size()) = bad;
+        POE_CHECK(!ReadGemKeysRecord(Record(damaged, kRecordGemKeys), decoded));
+        POE_CHECK(DecideSave(damaged, false, kGen1).disposition == SaveDisposition::Preserve);
+        POE_CHECK(decoded.front().appliedName == boundary);
+        name.assign(1, static_cast<char>(bad));
+        auto invalidWrite = rewrite();
+        POE_CHECK(!invalidWrite.complete);
+        POE_CHECK(std::ranges::find(invalidWrite.records, kRecordGeneration, &RawSaveRecord::type) == invalidWrite.records.end());
+    }
+    auto oversized = named;
+    auto& bytes = Record(oversized, kRecordGemKeys).bytes;
+    bytes.at(bytes.size() - boundary.size() - sizeof(std::uint32_t)) = 1; // 256 -> 257.
+    POE_CHECK(!ReadGemKeysRecord(Record(oversized, kRecordGemKeys), decoded));
+    POE_CHECK(DecideSave(oversized, false, kGen1).disposition == SaveDisposition::Preserve);
+
+    const std::string prefix(kMaxGen1NameBytes - 1, 'a');
+    name = prefix + "젬";
+    auto trimmed = rewrite();
+    POE_CHECK(trimmed.complete && ReadGemKeysRecord(Record(trimmed, kRecordGemKeys), decoded));
+    POE_CHECK(decoded.front().appliedName == prefix);
 }
 
 POE_TEST("Generation-one GKEY omits legacy entries before applying the save cap")
@@ -649,6 +712,8 @@ POE_TEST("Gem keys with the wrong generation preserve the original CORE and GKEY
     }
     auto wrongVersion = current;
     Record(wrongVersion, kRecordGemKeys).version = 1;
+    preserve(wrongVersion, kGen1);
+    Record(wrongVersion, kRecordGemKeys).version = kGemKeysV3Version + 1;
     preserve(wrongVersion, kGen1);
     std::erase_if(legacy.records, [](const auto& record) { return record.type == kRecordGeneration; });
     std::erase_if(current.records, [](const auto& record) { return record.type == kRecordGeneration; });

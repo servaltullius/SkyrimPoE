@@ -1,4 +1,5 @@
 #include "core/Gen1ItemRecord.h"
+#include "core/SaveAffixList.h"
 #include "core/SaveRecordFormat.h"
 
 #include <algorithm>
@@ -68,6 +69,14 @@ namespace SkyrimPoE::Core
             {
                 Pod(static_cast<std::uint32_t>(value.size()));
                 Append(value.data(), value.size());
+            }
+
+            void Name(std::string_view value)
+            {
+                fits = WriteGen1SaveName([this](const void* data, std::size_t size) {
+                    Append(data, size);
+                    return fits;
+                }, value);
             }
 
             void Values(const std::vector<double>& values)
@@ -163,9 +172,10 @@ namespace SkyrimPoE::Core
                 writer.Values(affix.values);
             }
             writer.Pod(item.charmSlots);
+            writer.Name(item.rareName);
         }
 
-        bool ReadItem(Reader& reader, Gen1ItemRecord& item)
+        bool ReadItem(Reader& reader, Gen1ItemRecord& item, bool hasNames)
         {
             std::uint8_t itemClass = 0;
             std::uint8_t rarity = 0;
@@ -187,7 +197,7 @@ namespace SkyrimPoE::Core
                 }
                 affix.type = static_cast<Gen1AffixType>(type);
             }
-            return reader.Pod(item.charmSlots);
+            return reader.Pod(item.charmSlots) && (!hasNames || reader.String(item.rareName, kMaxGen1NameBytes));
         }
     }
 
@@ -205,7 +215,7 @@ namespace SkyrimPoE::Core
         });
     }
 
-    bool ValidateGen1ItemRecord(const Gen1ItemRecord& item, std::string* error)
+    static bool ValidateItem(const Gen1ItemRecord& item, std::string* error, bool forWrite)
     {
         const auto reject = [error](const char* message) {
             if (error) *error = message;
@@ -217,6 +227,10 @@ namespace SkyrimPoE::Core
         }
         if (item.itemClass > Gen1ItemClass::Jewel || item.rarity > Gen1Rarity::Unique) {
             return reject("Invalid item class or rarity.");
+        }
+        if ((!forWrite && !IsValidGen1SaveName(item.rareName)) ||
+            (item.rarity != Gen1Rarity::Rare && !item.rareName.empty())) {
+            return reject("Invalid rare name for the item.");
         }
         if (item.itemLevel == 0 || !ValidValues(item.implicitValues, kMaxGen1ImplicitValues) ||
             item.charmSlots > kMaxGen1CharmSlots || (item.itemClass == Gen1ItemClass::Jewel && item.charmSlots != 0)) {
@@ -247,17 +261,28 @@ namespace SkyrimPoE::Core
         return true;
     }
 
-    bool ValidateGen1ItemsRecord(const Gen1ItemsRecord& items)
+    bool ValidateGen1ItemRecord(const Gen1ItemRecord& item, std::string* error)
+    {
+        return ValidateItem(item, error, false);
+    }
+
+    static bool ValidateItems(const Gen1ItemsRecord& items, bool forWrite)
     {
         if (items.starterCurrencyGiven || items.items.size() > SaveRecord::kMaxItemRecords) {
             return false;
         }
         std::unordered_set<std::uint64_t> keys;
         keys.reserve(items.items.size());
-        return std::ranges::all_of(items.items, [&keys](const auto& entry) {
+        return std::ranges::all_of(items.items, [&keys, forWrite](const auto& entry) {
             const auto key = (static_cast<std::uint64_t>(entry.key.ownerFormId) << 16u) | entry.key.uniqueId;
-            return keys.insert(key).second && ValidBaseForm(entry.baseForm) && ValidateGen1ItemRecord(entry.item);
+            return keys.insert(key).second && ValidBaseForm(entry.baseForm) && ValidateItem(entry.item, nullptr, forWrite) &&
+                (forWrite || IsValidGen1SaveName(entry.appliedName));
         });
+    }
+
+    bool ValidateGen1ItemsRecord(const Gen1ItemsRecord& items)
+    {
+        return ValidateItems(items, false);
     }
 
     std::optional<Gen1ItemsRecord::BaseForm> CaptureGen1BaseForm(std::uint32_t runtimeFormId,
@@ -292,7 +317,7 @@ namespace SkyrimPoE::Core
         return (pluginIndex << 24u) | form.localFormId;
     }
 
-    bool ValidateGen1GearRecord(const Gen1GearRecord& gear)
+    static bool ValidateGear(const Gen1GearRecord& gear, bool forWrite)
     {
         if (gear.charms.size() > kMaxGen1CharmSlots || gear.jewels.size() > SaveRecord::kMaxSocketedJewels) {
             return false;
@@ -306,15 +331,20 @@ namespace SkyrimPoE::Core
             occupied[charm.slotIndex] = true;
         }
         std::unordered_set<std::uint32_t> nodes;
-        return std::ranges::all_of(gear.jewels, [&nodes](const auto& jewel) {
+        return std::ranges::all_of(gear.jewels, [&nodes, forWrite](const auto& jewel) {
             return jewel.item.itemClass == Gen1ItemClass::Jewel && nodes.insert(jewel.nodeId).second &&
-                ValidateGen1ItemRecord(jewel.item);
+                ValidateItem(jewel.item, nullptr, forWrite);
         });
+    }
+
+    bool ValidateGen1GearRecord(const Gen1GearRecord& gear)
+    {
+        return ValidateGear(gear, false);
     }
 
     bool WriteGen1ItemRecord(const Gen1ItemRecord& item, std::vector<std::uint8_t>& out)
     {
-        if (!ValidateGen1ItemRecord(item)) return false;
+        if (!ValidateItem(item, nullptr, true)) return false;
         Writer writer;
         WriteItem(writer, item);
         return writer.Finish(out);
@@ -325,14 +355,14 @@ namespace SkyrimPoE::Core
         if (bytes.size() > kMaxSaveRecordBytes) return false;
         Reader reader{ bytes };
         Gen1ItemRecord item;
-        if (!ReadItem(reader, item) || !reader.bytes.empty() || !ValidateGen1ItemRecord(item)) return false;
+        if (!ReadItem(reader, item, true) || !reader.bytes.empty() || !ValidateGen1ItemRecord(item)) return false;
         out = std::move(item);
         return true;
     }
 
     bool WriteGen1ItemsRecord(const Gen1ItemsRecord& items, std::vector<std::uint8_t>& out)
     {
-        if (!ValidateGen1ItemsRecord(items)) return false;
+        if (!ValidateItems(items, true)) return false;
         Writer writer;
         writer.Pod(static_cast<std::uint8_t>(items.starterCurrencyGiven));
         writer.Pod(static_cast<std::uint32_t>(items.items.size()));
@@ -342,12 +372,13 @@ namespace SkyrimPoE::Core
             writer.String(entry.baseForm.pluginName);
             writer.Pod(entry.baseForm.localFormId);
             WriteItem(writer, entry.item);
+            writer.Name(entry.appliedName);
             if (!writer.fits) return false;
         }
         return writer.Finish(out);
     }
 
-    bool ReadGen1ItemsRecord(std::span<const std::uint8_t> bytes, Gen1ItemsRecord& out)
+    bool ReadGen1ItemsRecord(std::span<const std::uint8_t> bytes, Gen1ItemsRecord& out, bool hasNames)
     {
         if (bytes.size() > kMaxSaveRecordBytes) return false;
         Reader reader{ bytes };
@@ -362,7 +393,8 @@ namespace SkyrimPoE::Core
             auto& entry = items.items.emplace_back();
             if (!reader.Key(entry.key) || !reader.Flag(entry.isWorld) ||
                 !reader.String(entry.baseForm.pluginName, kMaxGen1PluginNameBytes) ||
-                !reader.Pod(entry.baseForm.localFormId) || !ReadItem(reader, entry.item)) {
+                !reader.Pod(entry.baseForm.localFormId) || !ReadItem(reader, entry.item, hasNames) ||
+                (hasNames && !reader.String(entry.appliedName, kMaxGen1NameBytes))) {
                 return false;
             }
         }
@@ -373,7 +405,7 @@ namespace SkyrimPoE::Core
 
     bool WriteGen1GearRecord(const Gen1GearRecord& gear, std::vector<std::uint8_t>& out)
     {
-        if (!ValidateGen1GearRecord(gear)) return false;
+        if (!ValidateGear(gear, true)) return false;
         Writer writer;
         writer.VirtualSlot(gear.ring2);
         writer.VirtualSlot(gear.belt);
@@ -392,7 +424,7 @@ namespace SkyrimPoE::Core
         return writer.Finish(out);
     }
 
-    bool ReadGen1GearRecord(std::span<const std::uint8_t> bytes, Gen1GearRecord& out)
+    bool ReadGen1GearRecord(std::span<const std::uint8_t> bytes, Gen1GearRecord& out, bool hasNames)
     {
         if (bytes.size() > kMaxSaveRecordBytes) return false;
         Reader reader{ bytes };
@@ -412,7 +444,7 @@ namespace SkyrimPoE::Core
         }
         gear.jewels.resize(jewelCount);
         for (auto& jewel : gear.jewels) {
-            if (!reader.Pod(jewel.nodeId) || !ReadItem(reader, jewel.item)) return false;
+            if (!reader.Pod(jewel.nodeId) || !ReadItem(reader, jewel.item, hasNames)) return false;
         }
         if (!reader.bytes.empty() || !ValidateGen1GearRecord(gear)) return false;
         out = std::move(gear);

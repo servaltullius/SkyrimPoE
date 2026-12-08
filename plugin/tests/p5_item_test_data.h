@@ -31,13 +31,22 @@ namespace SkyrimPoE::Tests::P5
         rules["charmDropWeights"] = Json::object();
         return {
             { "meta", {
-                { "schema", "skyrimpoe.items" }, { "schemaVersion", 4 }, { "game", "poe2" },
+                { "schema", "skyrimpoe.items" }, { "schemaVersion", 5 }, { "game", "poe2" },
                 { "gameVersion", "0.5" }, { "pobVersion", "0.23.1" }, { "contentGeneration", 1 },
                 { "extractorVersion", "test" },
                 { "sourceSha256", { { "Data/ModItem.lua", std::string(64, '0') } } }
             } },
             { "bases", Json::array() }, { "affixes", Json::array() }, { "currencies", Json::array() },
             { "charms", Json::array() },
+            { "names", {
+                { "formats", {
+                    { "magicPrefix", { { "textKo", "{1} {0}" }, { "textEn", "{1} {0}" } } },
+                    { "magicSuffix", { { "textKo", "{0} {1}" }, { "textEn", "{0} {1}" } } },
+                    { "magicPrefixSuffix", { { "textKo", "{1} {0} {2}" }, { "textEn", "{1} {0} {2}" } } },
+                    { "rareTwoWord", { { "textKo", "{0} {1}" }, { "textEn", "{0} {1}" } } }
+                } },
+                { "rarePrefixes", Json::array() }, { "rareSuffixes", Json::array() }
+            } },
             { "curves", { { "defence", Json::object() }, { "weapons", Json::object() } } },
             { "rules", std::move(rules) }
         };
@@ -149,6 +158,7 @@ namespace SkyrimPoE::Tests::P5
     {
         return {
             { "id", id }, { "type", type }, { "domain", "equipment" }, { "group", group },
+            { "nameKo", group }, { "nameEn", group },
             { "level", 1 }, { "tier", 1 }, { "rollable", true }, { "weightKey", { "default" } },
             { "weightVal", { 1 } }, { "addTags", Json::array() },
             { "lines", Json::array({ { { "template", "+# to Strength" },

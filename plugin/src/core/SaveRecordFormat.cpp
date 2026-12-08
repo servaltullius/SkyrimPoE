@@ -3,6 +3,7 @@
 #include "core/GemForms.h"
 #include "core/Migration.h"
 #include "core/NativeBinding.h"
+#include "core/SaveAffixList.h"
 #include "core/SaveCapPolicy.h"
 
 #include <algorithm>
@@ -497,12 +498,12 @@ namespace SkyrimPoE::Core::SaveRecord
     bool ReadGemKeysRecord(const RawSaveRecord& record, std::vector<Runtime::TrackedGemEntry>& out,
         GemKeyValidation* validation)
     {
-        if (record.type != kRecordGemKeys ||
-            (record.version != kLegacyGemKeysVersion && record.version != kGemKeysVersion)) return false;
+        const bool strict = record.version == kGemKeysVersion || record.version == kGemKeysV3Version;
+        if (record.type != kRecordGemKeys || (!strict && record.version != kLegacyGemKeysVersion)) return false;
         std::span<const std::uint8_t> bytes = record.bytes;
         std::uint32_t count = 0;
         if (!ReadPod(bytes, count) || count > kMaxListLen) return false;
-        GemKeyValidation localValidation{ record.version == kGemKeysVersion ? 1u : 0u };
+        GemKeyValidation localValidation{ strict ? 1u : 0u };
         GemKeyValidation* effectiveValidation = validation ? validation : &localValidation;
         std::vector<Runtime::TrackedGemEntry> entries;
         entries.reserve(count);
@@ -511,19 +512,21 @@ namespace SkyrimPoE::Core::SaveRecord
             Runtime::TrackedGemEntry entry{};
             std::uint8_t worldByte = 0;
             if (!ReadPod(bytes, entry.key.ownerFormId) || !ReadPod(bytes, entry.key.uniqueId) ||
-                !ReadPod(bytes, worldByte) || !ReadGemTree(bytes, entry.gem, effectiveValidation)) {
+                !ReadPod(bytes, worldByte) || !ReadGemTree(bytes, entry.gem, effectiveValidation) ||
+                (record.version == kGemKeysV3Version &&
+                    (!ReadString(bytes, entry.appliedName) || !IsValidGen1SaveName(entry.appliedName)))) {
                 complete = false;
                 break;
             }
-            if (record.version == kGemKeysVersion && worldByte > 1) {
-                // v2는 0(가방)·1(바닥)만 쓴다. 다른 값은 손상으로 보고 레코드 전체를 거절한다(정상화해 다시 쓰지 않음).
+            if (strict && worldByte > 1) {
+                // 세대 1은 0(가방)·1(바닥)만 받는다.
                 complete = false;
                 break;
             }
             entry.isWorld = worldByte != 0;
             entries.push_back(std::move(entry));
         }
-        if (record.version == kGemKeysVersion && (!complete || !bytes.empty() || (!validation && !localValidation.valid))) {
+        if (strict && (!complete || !bytes.empty() || (!validation && !localValidation.valid))) {
             return false;
         }
         out = std::move(entries);
@@ -701,27 +704,27 @@ namespace SkyrimPoE::Core::SaveRecord
                     return reject("ITEM 레코드가 중복되었습니다.");
                 }
                 sawItems = true;
-                if (record.version == kItemsV3Version) {
-                    if (!ReadGen1ItemsRecord(record.bytes, equipment.items)) {
-                        return reject("ITEM v3 레코드를 온전히 읽을 수 없습니다.");
+                if (record.version == kItemsV3Version || record.version == kItemsV4Version) {
+                    if (!ReadGen1ItemsRecord(record.bytes, equipment.items, record.version == kItemsV4Version)) {
+                        return reject("ITEM v3/v4 레코드를 온전히 읽을 수 없습니다.");
                     }
                 } else if (!ReadEmptyLegacyItems(record)) {
-                    return reject("세대 1은 빈 ITEM v2 또는 온전한 ITEM v3 레코드만 받습니다.");
+                    return reject("세대 1은 빈 ITEM v2 또는 온전한 ITEM v3/v4 레코드만 받습니다.");
                 }
             } else if (record.type == kRecordGear) {
                 if (sawGear) {
                     return reject("GEAR 레코드가 중복되었습니다.");
                 }
                 sawGear = true;
-                if (record.version == kGearV3Version) {
-                    if (!ReadGen1GearRecord(record.bytes, equipment.gear)) {
-                        return reject("GEAR v3 레코드를 온전히 읽을 수 없습니다.");
+                if (record.version == kGearV3Version || record.version == kGearV4Version) {
+                    if (!ReadGen1GearRecord(record.bytes, equipment.gear, record.version == kGearV4Version)) {
+                        return reject("GEAR v3/v4 레코드를 온전히 읽을 수 없습니다.");
                     }
                     if (!equipment.gear.jewels.empty() && equipment.gear.treeGeneration != treeGeneration) {
                         return reject("GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다.");
                     }
                 } else if (!ReadEmptyLegacyGear(record)) {
-                    return reject("세대 1은 빈 GEAR v2 또는 온전한 GEAR v3 레코드만 받습니다.");
+                    return reject("세대 1은 빈 GEAR v2 또는 온전한 GEAR v3/v4 레코드만 받습니다.");
                 }
             }
         }
@@ -871,12 +874,12 @@ namespace SkyrimPoE::Core::SaveRecord
         for (const auto& record : batch.records) {
             if (!isNewGame && record.type == kRecordItems &&
                 record.version != kLegacyItemsVersion && record.version != kItemsVersion &&
-                record.version != kItemsV3Version) {
+                record.version != kItemsV3Version && record.version != kItemsV4Version) {
                 return { SaveDisposition::Preserve, "알 수 없는 ITEM 레코드 판입니다." };
             }
             if (!isNewGame && record.type == kRecordGear &&
                 record.version != kLegacyGearVersion && record.version != kGearVersion &&
-                record.version != kGearV3Version) {
+                record.version != kGearV3Version && record.version != kGearV4Version) {
                 return { SaveDisposition::Preserve, "알 수 없는 GEAR 레코드 판입니다." };
             }
             if (record.type == kRecordGeneration) {
@@ -920,11 +923,16 @@ namespace SkyrimPoE::Core::SaveRecord
             const auto generation = input.generation.status == GenerationRecordStatus::Valid
                 ? input.generation.value.contentGeneration : 0;
             GemKeyValidation keys{ generation };
-            const auto gkeyVersion = generation == 0 ? kLegacyGemKeysVersion : kGemKeysVersion;
             bool sawGemKeys = false;
             for (const auto& record : batch.records) {
+                if (generation == 0 && ((record.type == kRecordItems && record.version >= kItemsV3Version) ||
+                        (record.type == kRecordGear && record.version >= kGearV3Version))) {
+                    return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 전용 ITEM 또는 GEAR 레코드가 있습니다." };
+                }
                 if (record.type == kRecordGemKeys) {
-                    if (record.version != gkeyVersion || (generation != 0 && sawGemKeys)) {
+                    const bool supported = generation == 0 ? record.version == kLegacyGemKeysVersion :
+                        (record.version == kGemKeysVersion || record.version == kGemKeysV3Version);
+                    if (!supported || (generation != 0 && sawGemKeys)) {
                         return { SaveDisposition::Preserve, "세이브 세대와 GKEY 레코드 판 또는 개수가 맞지 않습니다." };
                     }
                     sawGemKeys = true;
@@ -945,7 +953,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 return { SaveDisposition::Preserve, "CORE 또는 GKEY의 젬 키·트리 구조가 세이브 세대 규칙과 맞지 않습니다." };
             }
             if (generation == 1 && !sawGemKeys) {
-                return { SaveDisposition::Preserve, "세대 1 세이브에 필수 GKEY v2 레코드가 없습니다." };
+                return { SaveDisposition::Preserve, "세대 1 세이브에 필수 GKEY v2/v3 레코드가 없습니다." };
             }
         }
         const bool normal = decision.disposition == SaveDisposition::Normal;
@@ -996,18 +1004,12 @@ namespace SkyrimPoE::Core::SaveRecord
                     }
                     sawTree = true;
                 } else if (!needsGenerationRecords && record.type == kRecordGear) {
-                    if (record.version == kGearV3Version) {
-                        return { SaveDisposition::Preserve, "세대 0 세이브에 GEAR v3 레코드가 있습니다." };
-                    }
                     std::span<const std::uint8_t> bytes = record.bytes;
                     GearHeader gear;
                     if (ReadGearHeader(record.version, bytes, gear) && gear.jewelCount != 0 &&
                         gear.jewelGeneration != expected) {
                         return { SaveDisposition::Preserve, "GEAR 소켓 주얼과 패시브 트리의 세대가 다릅니다." };
                     }
-                } else if (!needsGenerationRecords && record.type == kRecordItems &&
-                    record.version == kItemsV3Version) {
-                    return { SaveDisposition::Preserve, "세대 0 세이브에 ITEM v3 레코드가 있습니다." };
                 } else if (!needsGenerationRecords && record.type == kRecordCore &&
                     record.version > kLegacyCoreVersion) {
                     return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 이상의 CORE 레코드가 있습니다." };
@@ -1083,7 +1085,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 intfc->WriteRecordData(&deltas.magickaRateMult, sizeof(deltas.magickaRateMult));
         });
 
-        const auto gemKeysVersion = generation.contentGeneration == 0 ? kLegacyGemKeysVersion : kGemKeysVersion;
+        const auto gemKeysVersion = generation.contentGeneration == 0 ? kLegacyGemKeysVersion : kGemKeysV3Version;
         encode(kRecordGemKeys, gemKeysVersion, [&](RecordBuffer* intfc) {
             std::size_t candidateCount = tracked.size();
             // C-4, 재검수 R-3: 상한 초과 시 플레이어 소지품 → 바닥 → 그 밖 순으로 남긴다.
@@ -1127,6 +1129,11 @@ namespace SkyrimPoE::Core::SaveRecord
                 gkeyOk = gkeyOk && intfc->WriteRecordData(&entry.key.uniqueId, sizeof(entry.key.uniqueId));
                 gkeyOk = gkeyOk && intfc->WriteRecordData(&worldByte, sizeof(worldByte));
                 gkeyOk = gkeyOk && WriteGemInstance(intfc, entry.gem, generation.contentGeneration);
+                if (gemKeysVersion == kGemKeysV3Version) {
+                    gkeyOk = gkeyOk && WriteGen1SaveName([intfc](const void* data, std::uint32_t size) {
+                        return intfc->WriteRecordData(data, size);
+                    }, entry.appliedName);
+                }
             }
             return gkeyOk;
         });
@@ -1172,7 +1179,7 @@ namespace SkyrimPoE::Core::SaveRecord
         });
 
         const bool gen1 = generation.contentGeneration >= 1;
-        encode(kRecordItems, gen1 ? kItemsV3Version : kItemsVersion, [&](RecordBuffer* intfc) {
+        encode(kRecordItems, gen1 ? kItemsV4Version : kItemsVersion, [&](RecordBuffer* intfc) {
             if (gen1) {
                 return WriteGen1ItemsRecord(gen1Equipment.items, intfc->record.bytes);
             }
@@ -1219,7 +1226,7 @@ namespace SkyrimPoE::Core::SaveRecord
             return sprtOk;
         });
 
-        encode(kRecordGear, gen1 ? kGearV3Version : kGearVersion, [&](RecordBuffer* intfc) {
+        encode(kRecordGear, gen1 ? kGearV4Version : kGearVersion, [&](RecordBuffer* intfc) {
             if (gen1) {
                 const auto& gear = gen1Equipment.gear;
                 if (gear.treeGeneration == state.tree.generation) {

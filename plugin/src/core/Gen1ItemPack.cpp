@@ -1,4 +1,5 @@
 #include "core/Gen1ItemPack.h"
+#include "core/ItemDisplayName.h"
 #include "core/UncutGems.h"
 
 #include <nlohmann/json.hpp>
@@ -96,6 +97,21 @@ namespace SkyrimPoE::Core
                 tags.push_back(NonemptyString(tag, field));
             }
             return tags;
+        }
+
+        std::string ReadNameText(const Json& value, std::string_view field)
+        {
+            auto name = NonemptyString(value, field);
+            // Match Python strip() for whitespace code points that are valid display-name bytes.
+            constexpr std::array spaces{ " "sv, "\u0085"sv, "\u00A0"sv, "\u1680"sv, "\u2000"sv,
+                "\u2001"sv, "\u2002"sv, "\u2003"sv, "\u2004"sv, "\u2005"sv, "\u2006"sv, "\u2007"sv,
+                "\u2008"sv, "\u2009"sv, "\u200A"sv, "\u2028"sv, "\u2029"sv, "\u202F"sv, "\u205F"sv, "\u3000"sv };
+            if (!IsValidUtf8DisplayName(name) || std::ranges::any_of(spaces, [&name](std::string_view space) {
+                    return name.starts_with(space) || name.ends_with(space);
+                })) {
+                Invalid(field);
+            }
+            return name;
         }
 
         void ReadSourceHashes(const Json& value)
@@ -290,7 +306,9 @@ namespace SkyrimPoE::Core
                 ReadTags(row.at("addTags"), "addTags", true),
                 ReadLines(row.at("lines"), kMaxGen1AffixValues, true),
                 ReadUInt(row.at("tier"), "tier", 1),
-                row.at("rollable").get<bool>()
+                row.at("rollable").get<bool>(),
+                ReadNameText(row.at("nameKo"), "affix.nameKo"),
+                ReadNameText(row.at("nameEn"), "affix.nameEn")
             };
             const auto& weights = Array(row.at("weightVal"), "weightVal");
             if (weights.empty() || weights.size() != affix.weightKey.size() || affix.lines.empty()) {
@@ -300,6 +318,45 @@ namespace SkyrimPoE::Core
                 affix.weightVal.push_back(static_cast<std::uint8_t>(ReadUInt(weight, "weightVal", 0, 1)));
             }
             return affix;
+        }
+
+        Gen1LocalizedName ReadNameFormat(const Json& formats, const char* field, unsigned arguments)
+        {
+            const auto& row = formats.at(field);
+            Gen1LocalizedName format{ ReadNameText(row.at("textKo"), field), ReadNameText(row.at("textEn"), field) };
+            for (std::string_view text : { std::string_view(format.textKo), std::string_view(format.textEn) }) {
+                unsigned used = 0;
+                for (auto pos = text.find_first_of("{}"); pos != text.npos; pos = text.find_first_of("{}")) {
+                    text.remove_prefix(pos);
+                    if (text.size() < 3 || text[0] != '{' || text[2] != '}' ||
+                        text[1] < '0' || text[1] >= static_cast<char>('0' + arguments)) {
+                        Invalid(field);
+                    }
+                    const auto bit = 1u << (text[1] - '0');
+                    if (used & bit) Invalid(field);
+                    used |= bit;
+                    text.remove_prefix(3);
+                }
+                if (used != (1u << arguments) - 1) Invalid(field);
+            }
+            return format;
+        }
+
+        std::vector<Gen1RareNameWord> ReadRareWords(const Json& names, const char* field,
+            const std::unordered_set<std::string>& tags)
+        {
+            std::vector<Gen1RareNameWord> words;
+            for (const auto& row : Array(names.at(field), field)) {
+                auto& word = words.emplace_back();
+                word.text = { ReadNameText(row.at("textKo"), field), ReadNameText(row.at("textEn"), field) };
+                const auto& weights = Object(row.at("spawnWeights"), "spawnWeights");
+                if (weights.empty()) Invalid("spawnWeights");
+                for (const auto& [tag, weight] : weights.items()) {
+                    if (!tags.contains(tag)) Invalid("spawnWeights tag " + tag);
+                    word.spawnWeights.emplace(tag, ReadUInt(weight, "spawnWeights weight", 1));
+                }
+            }
+            return words;
         }
 
         Gen1CurrencyDefinition ReadCurrency(const Json& row)
@@ -516,7 +573,7 @@ namespace SkyrimPoE::Core
             const auto root = Json::parse(jsonText);
             const auto& meta = root.at("meta");
             if (meta.at("schema") != "skyrimpoe.items" || meta.at("game") != "poe2" ||
-                ReadUInt(meta.at("schemaVersion"), "schemaVersion") != 4 ||
+                ReadUInt(meta.at("schemaVersion"), "schemaVersion") != 5 ||
                 ReadUInt(meta.at("contentGeneration"), "contentGeneration") != 1) {
                 Invalid("meta");
             }
@@ -531,6 +588,20 @@ namespace SkyrimPoE::Core
             ReadRows(next.currencies_, root.at("currencies"), "currencies", ReadCurrency);
             ReadRows(next.charms_, root.at("charms"), "charms", ReadCharm);
             next.rules_ = ReadRules(root.at("rules"), next.charms_);
+            std::unordered_set<std::string> nameTags{ "default" };
+            for (const auto& [id, base] : next.bases_) {
+                nameTags.insert(base.tags.begin(), base.tags.end());
+            }
+            const auto& names = root.at("names");
+            const auto& formats = names.at("formats");
+            next.names_ = {
+                ReadNameFormat(formats, "magicPrefix", 2), ReadNameFormat(formats, "magicSuffix", 2),
+                ReadNameFormat(formats, "magicPrefixSuffix", 3), ReadNameFormat(formats, "rareTwoWord", 2),
+                ReadRareWords(names, "rarePrefixes", nameTags), ReadRareWords(names, "rareSuffixes", nameTags)
+            };
+            if (next.names_.rareTwoWord.textKo != "{0} {1}" || next.names_.rareTwoWord.textEn != "{0} {1}") {
+                Invalid("rareTwoWord");
+            }
 
             const auto& curves = root.at("curves");
             for (const auto& [name, row] : Object(curves.at("defence"), "defence").items()) {

@@ -99,6 +99,9 @@ namespace SkyrimPoE::Runtime
         static void RestoreFromSave(std::vector<TrackedGemEntry> entries, std::uint32_t generation);
         static bool SocketIntoBagGem(const Core::InventoryItemKey& key, std::uint64_t instanceId,
             const Core::GemInstance& child, std::uint8_t maxSockets);
+        [[nodiscard]] static std::optional<TrackedGemEntry> FindTrackedGemNameEntry(const Core::InventoryItemKey& key, bool isWorld = false);
+        [[nodiscard]] static bool MatchesTrackedGemNameEntry(const TrackedGemEntry& expected);
+        static void SetTrackedGemAppliedName(const Core::InventoryItemKey& key, const TrackedGemEntry& expected, std::string name);
         static void Clear();
         [[nodiscard]] static std::size_t CountTracked();
     };

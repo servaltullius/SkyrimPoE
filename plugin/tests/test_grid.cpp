@@ -9,6 +9,19 @@
 using namespace SkyrimPoE::Core;
 using namespace SkyrimPoE::Core::Grid;
 
+POE_TEST("Grid equipment fingerprints change when only the rare name changes")
+{
+    Gen1ItemRecord item{ .baseId = "base.Test", .rarity = Gen1Rarity::Rare };
+    const auto original = EquipmentFingerprint(item);
+    item.rareName = "별의 상처";
+    const auto named = EquipmentFingerprint(item);
+    POE_CHECK(original != named);
+    item.rareName = "별의 가호";
+    POE_CHECK(EquipmentFingerprint(item) != named);
+    item.rareName.clear();
+    POE_CHECK(EquipmentFingerprint(item) == original);
+}
+
 POE_TEST("Grid formatter preserves UTF-8, affixes, rarity and unmet requirements")
 {
     ItemTooltip input;

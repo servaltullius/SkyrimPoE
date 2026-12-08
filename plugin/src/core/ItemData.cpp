@@ -90,9 +90,9 @@ namespace SkyrimPoE::Core
                 const auto& meta = root["meta"];
                 const auto version = meta.value("schemaVersion", nlohmann::json());
                 if (meta.value("schema", std::string()) != "skyrimpoe.items" ||
-                    !version.is_number_integer() || version != 4 || meta.value("game", std::string()) != "poe2") {
+                    !version.is_number_integer() || version != 5 || meta.value("game", std::string()) != "poe2") {
                     if (errorOut) {
-                        *errorOut = "세대 1 items.json은 skyrimpoe.items 4 (poe2)이어야 합니다.";
+                        *errorOut = "세대 1 items.json은 skyrimpoe.items 5 (poe2)이어야 합니다.";
                     }
                     return false;
                 }

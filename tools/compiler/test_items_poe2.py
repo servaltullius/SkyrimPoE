@@ -6,16 +6,82 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
 from compile_items_poe2 import (
     AFFIXES_PATH, DEFAULT_GAME_TABLES, DEFAULT_OUT, DEFAULT_POB, DEFAULT_RAW, EXPECTED_DEFENCE, ROOT, RULES_PATH,
-    Base, GameBases, Sources, compile_bases, compile_charms, compile_items, game_path, json_bytes, lua_fields,
+    Base, GameBases, Sources, compile_affixes, compile_bases, compile_charms, compile_items, compile_names,
+    game_path, json_bytes, lua_fields,
     read_selection, stat_line,
 )
 
 ANSWER_PATH = ROOT / "data/poe2/answers/p5.json"
+
+
+def test_name_compiler_uses_localized_tables_and_trims_tokens(tmp_path):
+    words = [
+        {"Wordlist": {"Id": "ITEM_PREFIX"}, "HASH32": 1, "Text": " Bright ",
+         "SpawnWeight_Tags": {"Ids": ["weapon", "inactive", "default"]}, "SpawnWeight_Values": [4, 2, 0]},
+        {"Wordlist": {"Id": "ITEM_SUFFIX"}, "HASH32": 2, "Text": "  Heart ",
+         "SpawnWeight_Tags": {"Ids": ["bow"]}, "SpawnWeight_Values": [3]},
+        {"Wordlist": {"Id": "ITEM_SUFFIX"}, "HASH32": 3, "Text": "Wood",
+         "SpawnWeight_Tags": {"Ids": ["bow", "crossbow"]}, "SpawnWeight_Values": [4, 9]},
+    ]
+    formats = [{"Id": name, "Text": text} for name, text in (
+        ("MagicNamePrefix", " {1} {0} "), ("MagicNameSuffix", " {0} {1} "),
+        ("MagicNamePrefixSuffix", " {1} {0} {2} "), ("RareNameFormat2Words", "{0}{1}"),
+    )]
+    tables = {
+        "words": words,
+        "korean/words": [{**row, "Text2": name} for row, name in zip(words, (" 빛나는 ", " 중심부", "나무"), strict=True)],
+        "clientstrings": formats,
+        "korean/clientstrings": [{**formats[0], "Text": "{0} {1}"}, *formats[1:]],
+        "korean/mods": [{"Id": "Jewel", "Name": " 호응하는 "}, {"Id": "Gear", "Name": " "}],
+    }
+    for name, rows in tables.items():
+        path = tmp_path / game_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(json_bytes(rows))
+    sources = Sources(tmp_path, tmp_path)
+    names = compile_names(sources, [{"tags": ["weapon", "bow", "crossbow"]}])
+    assert names["formats"]["magicPrefix"] == {"textKo": "{0} {1}", "textEn": "{1} {0}"}
+    assert names["formats"]["rareTwoWord"] == {"textKo": "{0} {1}", "textEn": "{0} {1}"}
+    assert names["rarePrefixes"] == [{"textKo": "빛나는", "textEn": "Bright", "spawnWeights": {"weapon": 4}}]
+    assert names["rareSuffixes"] == [
+        {"textKo": "중심부", "textEn": "Heart", "spawnWeights": {"bow": 3, "crossbow": 3}},
+        {"textKo": "나무", "textEn": "Wood", "spawnWeights": {"bow": 4, "crossbow": 9}},
+    ]
+    game = SimpleNamespace(sources=sources, mods={"Jewel": {"Name": "Resonating"}, "Gear": {"Name": "Bright"}})
+    raw = {"$table": {"array": ["+1 to Strength"]}}
+    mod = {"group": "Strength", "type": "Suffix", "level": 1,
+           "weightKey": {"$table": {"array": ["default"]}}, "weightVal": {"$table": {"array": [1]}}}
+    affixes = compile_affixes([("Gear", raw, {**mod, "affix": " Bright "})],
+                              [("Jewel", raw, {**mod, "affix": "Resonating"})], game)
+    assert [(row["nameKo"], row["nameEn"]) for row in affixes] == [("Bright", "Bright"), ("호응하는", "Resonating")]
+    assert sources.hashes.keys() == {f"game/{game_path(name)}" for name in tables}
+    with pytest.raises(ValueError, match="differs from the English game table"):
+        compile_affixes([("Gear", raw, {**mod, "affix": "Wrong"})], [], game)
+
+
+def test_compiled_name_pools_and_provenance(pack):
+    affixes = {row["id"]: row for row in pack["affixes"]}
+    assert len(affixes) == 1235
+    assert all(row[key] and row[key] == row[key].strip() for row in affixes.values() for key in ("nameKo", "nameEn"))
+    resonating = affixes["affix.JewelArmourBreakDuration"]
+    assert (resonating["nameKo"], resonating["nameEn"]) == ("호응하는", "Resonating")
+    names = pack["names"]
+    prefixes, suffixes = names["rarePrefixes"], names["rareSuffixes"]
+    assert (len(prefixes), len(suffixes)) == (76, 213)
+    assert names["formats"]["rareTwoWord"] == {"textKo": "{0} {1}", "textEn": "{0} {1}"}
+    assert all(row[key] and row[key] == row[key].strip() for row in prefixes + suffixes for key in ("textKo", "textEn"))
+    for base in (row for row in pack["bases"] if row["family"] == "Crossbow"):
+        assert sum(bool(set(base["tags"]) & word["spawnWeights"].keys()) for word in prefixes) == 68
+    assert sum("crossbow" in word["spawnWeights"] for word in suffixes) == 24
+    hashes = pack["meta"]["sourceSha256"]
+    assert {f"game/{locale}{table}.datc64.json" for locale in ("", "korean/")
+            for table in ("mods", "words", "clientstrings")} | {"Data/ModItem.lua", "Data/ModJewel.lua"} <= hashes.keys()
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +90,8 @@ def inputs():
     paths.extend(DEFAULT_POB / name for name in ("manifest.xml", "Data/Bases/flask.lua"))
     paths.extend(DEFAULT_GAME_TABLES / game_path(name) for name in (
         "baseitemtypes", "korean/baseitemtypes", "armourtypes", "attributerequirements",
-        "mods", "rarity", "currencyitems", "tieredcurrency",
+        "mods", "korean/mods", "words", "korean/words", "clientstrings", "korean/clientstrings",
+        "rarity", "currencyitems", "tieredcurrency",
     ))
     if missing := [path.name for path in paths if not path.is_file()]:
         pytest.skip(f"Local PoE2 item sources are missing: {', '.join(missing)}")
@@ -77,7 +144,7 @@ def test_byte_identical_cli_regeneration(compiled, output_directory):
 
 def test_pack_contract_and_candidate_denominators(pack, report, compiled):
     meta = pack["meta"]
-    assert (meta["schema"], meta["schemaVersion"], meta["contentGeneration"]) == ("skyrimpoe.items", 4, 1)
+    assert (meta["schema"], meta["schemaVersion"], meta["contentGeneration"]) == ("skyrimpoe.items", 5, 1)
     assert (meta["game"], meta["gameVersion"], meta["pobVersion"]) == ("poe2", "0.5", "0.23.1")
     assert {"raw/bases.json", "raw/mods.json", "game/baseitemtypes.datc64.json"} <= meta["sourceSha256"].keys()
     assert "Data/ModCharm.lua" not in meta["sourceSha256"]

@@ -1,4 +1,5 @@
 #include "core/Gen1ItemRoll.h"
+#include "core/ItemDisplayName.h"
 
 #include <algorithm>
 #include <charconv>
@@ -237,6 +238,11 @@ namespace SkyrimPoE::Core
         }
         if (item.affixes.empty()) {
             return std::nullopt;
+        }
+        if (rarity == Gen1Rarity::Rare) {
+            auto seedSource = rng;
+            std::mt19937_64 nameRng{ seedSource() };
+            item.rareName = RollGen1RareName(pack, base, nameRng);
         }
         return item;
     }

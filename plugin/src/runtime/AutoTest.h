@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace RE { class Main; }
+namespace RE { class Main; class PlayerCharacter; }
 
 // Keep the marker parser testable without loading the game or including CommonLib.
 extern "C" __declspec(dllimport) int __stdcall CompareStringOrdinal(
@@ -92,11 +92,18 @@ namespace SkyrimPoE::Runtime
             bool namesProbeWriteOnly = false;
             bool namesProbeVerifyOnly = false;
             bool NamesProbeScene() const noexcept { return namesProbeWriteOnly || namesProbeVerifyOnly; }
+            bool namesOnly = false;
+            std::string namesExtraMode;
+            bool NamesExtra() const noexcept { return !namesExtraMode.empty(); }
+            bool NamesExtraWrite() const noexcept { return namesExtraMode.ends_with("-write"); }
+            bool NamesScene() const noexcept { return namesOnly || NamesProbeScene() || NamesExtra(); }
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
             {
-                if (namesProbeVerifyOnly) {
+                if (namesExtraMode == "names-legacy-verify") return baselineSave + "_roundtrip";
+                if (NamesExtra() && !NamesExtraWrite()) return {};
+                if (namesProbeVerifyOnly || namesOnly) {
                     return {};
                 }
                 if (!outSave.empty()) {
@@ -112,7 +119,7 @@ namespace SkyrimPoE::Runtime
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
                     newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly ||
-                    passiveOnly || TooltipScene() || NamesProbeScene();
+                    passiveOnly || TooltipScene() || NamesScene();
             }
         };
 
@@ -380,12 +387,14 @@ namespace SkyrimPoE::Runtime
                     if (mode.empty()) {
                         continue;
                     }
-                    if (mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
+                    const bool namesExtra = mode == "names-trade" || mode == "names-uninstall-write" ||
+                        mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
+                    if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
                         mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
-                        mode != "namesprobe-write" && mode != "namesprobe-verify") {
+                        mode != "namesprobe-write" && mode != "namesprobe-verify" && mode != "names") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -407,6 +416,8 @@ namespace SkyrimPoE::Runtime
                         (out.tooltipProbeOnly && mode != "tooltipprobe") || (out.tooltipOnly && mode != "tooltip") ||
                         (out.namesProbeWriteOnly && mode != "namesprobe-write") ||
                         (out.namesProbeVerifyOnly && mode != "namesprobe-verify") ||
+                        (out.namesOnly && mode != "names") ||
+                        (out.NamesExtra() && out.namesExtraMode != mode) ||
                         (out.passiveOnly && mode != (out.gridOnly ? "grid" : out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
                             out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
                     if (anyOther) {
@@ -436,6 +447,8 @@ namespace SkyrimPoE::Runtime
                     out.tooltipProbeOnly = mode == "tooltipprobe";
                     out.namesProbeWriteOnly = mode == "namesprobe-write";
                     out.namesProbeVerifyOnly = mode == "namesprobe-verify";
+                    out.namesOnly = mode == "names";
+                    if (namesExtra) out.namesExtraMode = mode;
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
@@ -458,9 +471,10 @@ namespace SkyrimPoE::Runtime
             }
             if (out.tooltipOnly && !out.outSave.empty()) return std::nullopt;
             if (out.tooltipProbeOnly && out.outSave.empty()) return std::nullopt;
-            if (out.NamesProbeScene() && !explicitQuit) return std::nullopt;
+            if (out.NamesScene() && !explicitQuit) return std::nullopt;
             if (out.namesProbeWriteOnly && out.outSave.empty()) return std::nullopt;
-            if (out.namesProbeVerifyOnly && hasOutSave) return std::nullopt;
+            if ((out.namesProbeVerifyOnly || out.namesOnly) && hasOutSave) return std::nullopt;
+            if (out.NamesExtra() && (out.NamesExtraWrite() ? out.outSave.empty() : hasOutSave)) return std::nullopt;
             if (out.newGameOnly) {
                 if (!out.baselineSave.empty() || out.outSave.empty() || !out.preserveSaves.empty()) {
                     return std::nullopt;
@@ -474,6 +488,12 @@ namespace SkyrimPoE::Runtime
                 return std::nullopt;
             }
             try {
+                if (out.NamesExtra()) {
+                    const bool baseline = SameSaveStem(out.baselineSave, "p4b_save");
+                    if ((out.NamesExtraWrite() || out.namesExtraMode == "names-trade") != baseline) return std::nullopt;
+                    if (out.namesExtraMode == "names-uninstall-verify" &&
+                        !ToLowerAscii(out.baselineSave).ends_with("_nospoe")) return std::nullopt;
+                }
                 if (needsP4bSave && !SameSaveStem(out.baselineSave, "p4b_save")) return std::nullopt;
                 if (!out.baselineSave.empty()) {
                     (void)SameSaveStem(out.baselineSave, out.baselineSave);
@@ -502,7 +522,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 if (!out.baselineSave.empty()) {
-                    if (!out.NamesProbeScene() && !out.tempSave.empty() && SameSaveStem(out.baselineSave, out.tempSave)) {
+                    if (!out.NamesScene() && !out.tempSave.empty() && SameSaveStem(out.baselineSave, out.tempSave)) {
                         return std::nullopt;
                     }
                     if (!out.outSave.empty() && SameSaveStem(out.baselineSave, out.outSave)) {
@@ -512,7 +532,7 @@ namespace SkyrimPoE::Runtime
                         SameSaveStem(out.baselineSave, out.EffectiveOutSave())) {
                         return std::nullopt;
                     }
-                    if (!out.NamesProbeScene() && !out.tempSave.empty() && IsCheckpointStem(out.baselineSave, out.tempSave)) {
+                    if (!out.NamesScene() && !out.tempSave.empty() && IsCheckpointStem(out.baselineSave, out.tempSave)) {
                         return std::nullopt;
                     }
                 }
@@ -530,6 +550,7 @@ namespace SkyrimPoE::Runtime
     class AutoTest
     {
     public:
+        static void ObserveBeforePostLoadInit(RE::PlayerCharacter* player) noexcept;
         static void Install(
             Core::CommandQueue* queue,
             Core::StatEngine* statEngine,

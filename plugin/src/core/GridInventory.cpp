@@ -35,6 +35,7 @@ namespace SkyrimPoE::Core::Grid
         byte(static_cast<std::uint8_t>(record.rarity));
         number(record.itemLevel);
         string(record.uniqueId);
+        string(record.rareName);
         rolls(record.implicitValues);
         byte(record.charmSlots);
         number(record.affixes.size());

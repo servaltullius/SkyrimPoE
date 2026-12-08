@@ -1,4 +1,5 @@
 #include "core/Gen1ItemRecord.h"
+#include "core/ItemDisplayName.h"
 #include "core/SaveRecordFormat.h"
 #include "test_harness.h"
 
@@ -60,7 +61,7 @@ namespace
     }
 }
 
-POE_TEST("P5 ITEM v3 item codec uses the documented little-endian widths")
+POE_TEST("P5 ITEM v4 item codec uses the documented little-endian widths")
 {
     auto item = MakeItem(Gen1ItemClass::Equipment, Gen1Rarity::Magic);
     item.baseId = "base.A";
@@ -77,7 +78,7 @@ POE_TEST("P5 ITEM v3 item codec uses the documented little-endian widths")
         7, 0, 0, 0, 'a', 'f', 'f', 'i', 'x', '.', 'B',
         1,                                       // suffix
         1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F, // affix value 1
-        3
+        3, 0, 0, 0, 0                            // charm slots, no rare name
     };
     std::vector<std::uint8_t> bytes;
     POE_CHECK(WriteGen1ItemRecord(item, bytes));
@@ -220,7 +221,7 @@ POE_TEST("P5 item validation requires rarity-consistent unique IDs and rejects z
     POE_CHECK(!ReadGen1ItemRecord(bytes, decoded));
 }
 
-POE_TEST("P5 ITEM v3 body preserves item keys, base forms, flags and the 8192-entry boundary")
+POE_TEST("P5 ITEM v4 body preserves item keys, base forms, flags and the 8192-entry boundary")
 {
     Gen1ItemsRecord items;
     const Gen1ItemsRecord::BaseForm form{ "A.esl", 0x00ABCDEF };
@@ -235,7 +236,8 @@ POE_TEST("P5 ITEM v3 body preserves item keys, base forms, flags and the 8192-en
     Gen1ItemsRecord decoded;
     POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
     POE_CHECK(decoded == items);
-    RejectTruncationAndTrailingBytes(bytes, Gen1ItemsRecord{}, ReadGen1ItemsRecord);
+    RejectTruncationAndTrailingBytes(bytes, Gen1ItemsRecord{},
+        [](auto data, auto& out) { return ReadGen1ItemsRecord(data, out); });
     for (const auto& [offset, byte] : { std::pair{ 0u, 1u }, std::pair{ 0u, 2u }, std::pair{ 11u, 2u } }) {
         auto damaged = bytes;
         damaged.at(offset) = static_cast<std::uint8_t>(byte);
@@ -259,7 +261,7 @@ POE_TEST("P5 ITEM v3 body preserves item keys, base forms, flags and the 8192-en
     RejectWrite(items, WriteGen1ItemsRecord);
 }
 
-POE_TEST("P5 ITEM v3 base forms require a bounded plugin filename and a local FormID")
+POE_TEST("P5 ITEM v4 base forms require a bounded plugin filename and a local FormID")
 {
     Gen1ItemsRecord items;
     auto& entry = items.items.emplace_back(Gen1ItemsRecord::Entry{ { 0x14, 7 }, false,
@@ -295,7 +297,7 @@ POE_TEST("P5 ITEM v3 base forms require a bounded plugin filename and a local Fo
     RejectWrite(items, WriteGen1ItemsRecord);
 }
 
-POE_TEST("P5 ITEM v3 rejects repeated owner and UID keys across world and inventory entries")
+POE_TEST("P5 ITEM v4 rejects repeated owner and UID keys across world and inventory entries")
 {
     const Gen1ItemsRecord::BaseForm form{ "Example.esp", 0x800 };
     Gen1ItemsRecord items;
@@ -317,14 +319,15 @@ POE_TEST("P5 ITEM v3 rejects repeated owner and UID keys across world and invent
     RejectWrite(items, WriteGen1ItemsRecord);
 }
 
-POE_TEST("P5 retained ITEM v3 entries resave all bytes except a remapped owner")
+POE_TEST("P5 retained ITEM v4 entries resave both names and remap only the owner")
 {
     auto item = MakeItem(Gen1ItemClass::Equipment, Gen1Rarity::Rare);
     item.baseId = "base.RetiredBody";
     item.implicitValues = { 1.5 };
     item.affixes.push_back({ "affix.RetiredStat", Gen1AffixType::Suffix, { 7.25 } });
+    item.rareName = "악몽의 중심부";
     const Gen1ItemsRecord::Entry source{
-        { 0x03124567, 0xC002 }, true, { "Missing Equipment.esp", 0x812 }, item
+        { 0x03124567, 0xC002 }, true, { "Missing Equipment.esp", 0x812 }, item, "악몽의 중심부 장비"
     };
     Gen1ItemsRecord retained{ false, { source } };
     std::vector<std::uint8_t> original;
@@ -364,14 +367,15 @@ POE_TEST("P5 base forms survive load-order changes for full and light plugins")
     POE_CHECK(CaptureGen1BaseForm(0x00001234, "Skyrim.esm", 0, false).has_value());
 }
 
-POE_TEST("P5 GEAR v3 body preserves virtual keys, charm charges and socketed jewels")
+POE_TEST("P5 GEAR v4 body preserves virtual keys, charm charges and socketed jewel names")
 {
     Gen1GearRecord gear;
     gear.ring2 = { { 0x12345678, 0x1234 }, 0x90ABCDEF };
     gear.belt = { { 0x14, 7 }, 0x01ABCDEF };
     gear.charms = { { 2, "charm.Stone", 0.0 }, { 0, "charm.Ruby", 3.75 }, { 1, "charm.Sapphire", 40.0 } };
     gear.treeGeneration = 42;
-    const auto jewel = MakeItem(Gen1ItemClass::Jewel, Gen1Rarity::Rare);
+    auto jewel = MakeItem(Gen1ItemClass::Jewel, Gen1Rarity::Rare);
+    jewel.rareName = "진홍빛 가호";
     gear.jewels.push_back({ 12345, jewel });
     std::vector<std::uint8_t> bytes;
     POE_CHECK(WriteGen1GearRecord(gear, bytes));
@@ -382,10 +386,16 @@ POE_TEST("P5 GEAR v3 body preserves virtual keys, charm charges and socketed jew
     };
     POE_CHECK(std::ranges::equal(std::span(bytes).first(header.size()), header));
     POE_CHECK(bytes.at(header.size()) == 2);
-    RejectTruncationAndTrailingBytes(bytes, Gen1GearRecord{}, ReadGen1GearRecord);
+    RejectTruncationAndTrailingBytes(bytes, Gen1GearRecord{},
+        [](auto data, auto& out) { return ReadGen1GearRecord(data, out); });
     Gen1GearRecord decoded;
     POE_CHECK(ReadGen1GearRecord(bytes, decoded));
     POE_CHECK(decoded == gear);
+    auto returningJewels = decoded.jewels;
+    POE_CHECK(ReturnGen1SocketedJewels(returningJewels, [](auto) { return true; }, [&](const auto& socket) {
+        POE_CHECK(socket.item.rareName == jewel.rareName);
+        return JewelDelivery::Tracked;
+    }) == 1);
     auto damaged = bytes;
     damaged.at(20) = 4;
     POE_CHECK(!ReadGen1GearRecord(damaged, decoded));
@@ -437,4 +447,52 @@ POE_TEST("P5 GEAR v3 body preserves virtual keys, charm charges and socketed jew
     POE_CHECK(decoded == gear);
     gear.jewels.push_back({ 65536, jewel });
     RejectWrite(gear, WriteGen1GearRecord);
+}
+
+POE_TEST("P5 ITEM v4 validates names and truncates only at a UTF-8 character boundary")
+{
+    auto item = MakeItem(Gen1ItemClass::Equipment, Gen1Rarity::Rare);
+    POE_CHECK(ValidateGen1ItemRecord(item));
+    const auto boundary = std::string(kMaxGen1NameBytes - std::string_view("빛").size(), 'A') + "빛";
+    item.rareName = boundary;
+    POE_CHECK(ValidateGen1ItemRecord(item));
+    Gen1ItemsRecord items{ false, { { { 0x14, 1 }, false, { "Test.esp", 1 }, item, boundary } } };
+    std::vector<std::uint8_t> bytes;
+    POE_CHECK(WriteGen1ItemsRecord(items, bytes));
+    Gen1ItemsRecord decoded;
+    POE_CHECK(ReadGen1ItemsRecord(bytes, decoded) && decoded == items);
+    const auto appliedNameOffset = bytes.size() - boundary.size() - sizeof(std::uint32_t);
+    const auto rareNameOffset = appliedNameOffset - boundary.size() - sizeof(std::uint32_t);
+    for (auto offset : { rareNameOffset, appliedNameOffset }) {
+        for (std::uint8_t bad : { std::uint8_t{ 0 }, std::uint8_t{ 0x1F }, std::uint8_t{ 0x7F }, std::uint8_t{ 0xFF } }) {
+            auto damaged = bytes;
+            damaged.at(offset + sizeof(std::uint32_t)) = bad;
+            POE_CHECK(!ReadGen1ItemsRecord(damaged, decoded) && decoded == items);
+        }
+        auto damaged = bytes;
+        PutU32(damaged, offset, static_cast<std::uint32_t>(kMaxGen1NameBytes + 1));
+        POE_CHECK(!ReadGen1ItemsRecord(damaged, decoded) && decoded == items);
+    }
+
+    auto overlong = items;
+    const std::string prefix(kMaxGen1NameBytes - 1, 'a');
+    overlong.items[0].item.rareName = prefix + "빛";
+    overlong.items[0].appliedName = prefix + "빛";
+    POE_CHECK(!ValidateGen1ItemsRecord(overlong));
+    POE_CHECK(WriteGen1ItemsRecord(overlong, bytes));
+    POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
+    POE_CHECK(decoded.items[0].item.rareName == prefix && decoded.items[0].appliedName == prefix);
+
+    item.rarity = Gen1Rarity::Magic;
+    POE_CHECK(!ValidateGen1ItemRecord(item));
+    RejectWrite(item, WriteGen1ItemRecord);
+    item.rarity = Gen1Rarity::Rare;
+    POE_CHECK(WriteGen1ItemRecord(item, bytes));
+    bytes.at(sizeof(std::uint32_t) + item.baseId.size() + 1) = static_cast<std::uint8_t>(Gen1Rarity::Magic);
+    POE_CHECK(!ReadGen1ItemRecord(bytes, item));
+    for (char bad : { '\0', '\t', '\x7F', '\xFF' }) {
+        item.rareName = std::string(1, bad);
+        POE_CHECK(!ValidateGen1ItemRecord(item));
+        RejectWrite(item, WriteGen1ItemRecord);
+    }
 }

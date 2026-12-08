@@ -103,6 +103,7 @@ namespace SkyrimPoE::Runtime
         Core::GemInstance gem;
         // C-35: TESUniqueIDChangeEvent 싱크에서 폼 조회 없이 event->objectID를 대조하기 위한 런타임 베이스 폼 ID 캐시
         std::uint32_t baseFormId = 0;
+        std::string appliedName{};
     };
 
     struct TrackedItemEntry
@@ -112,6 +113,7 @@ namespace SkyrimPoE::Runtime
         Core::PoEItemRecord record;
         std::optional<Core::Gen1ItemRecord> gen1Record = std::nullopt;
         Core::Gen1ItemsRecord::BaseForm gen1BaseForm{};
+        std::string appliedName{};
     };
 
     struct SavedWorldDropEntry

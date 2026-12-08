@@ -1,6 +1,7 @@
 #include "p5_item_test_data.h"
 
 #include "core/Gen1Currency.h"
+#include "core/ItemDisplayName.h"
 
 #include <algorithm>
 
@@ -116,6 +117,73 @@ POE_TEST("P5 currency transitions, all refusals and dry runs match the independe
                 row.at("name").get<std::string>() + ": " + error.what());
         }
     }
+}
+
+POE_TEST("Generation-one identification and currency name or retain rare records only on commit")
+{
+    auto source = EmptyPack();
+    source["bases"].push_back(FixedBase("base.Test"));
+    source["names"]["rarePrefixes"].push_back(
+        { { "textKo", "별의" }, { "textEn", "Star" }, { "spawnWeights", { { "default", 1 } } } });
+    source["names"]["rareSuffixes"].push_back(
+        { { "textKo", "상처" }, { "textEn", "Scar" }, { "spawnWeights", { { "default", 1 } } } });
+    source["affixes"] = {
+        FixedAffix("affix.PrefixA", "prefix", "PrefixA"),
+        FixedAffix("affix.PrefixB", "prefix", "PrefixB"),
+        FixedAffix("affix.PrefixC", "prefix", "PrefixC"),
+        FixedAffix("affix.SuffixA", "suffix", "SuffixA"),
+        FixedAffix("affix.SuffixB", "suffix", "SuffixB"),
+        FixedAffix("affix.SuffixC", "suffix", "SuffixC")
+    };
+    const auto pack = ParsePack(source);
+    std::mt19937_64 rng(433);
+    constexpr std::string_view rolledName = "별의 상처";
+    constexpr std::string_view existingName = "기존 이름";
+    const auto apply = [&](Gen1CurrencyAction action, Gen1ItemRecord& item, bool preview = false) {
+        Gen1CurrencyDefinition currency{};
+        currency.action = action;
+        return ApplyGen1Currency(pack, currency, item, rng, {}, preview);
+    };
+    const auto rare = IdentifyGen1Item(pack, Gen1ItemFamily::Ring, {}, 1, Gen1Rarity::Rare, rng);
+    POE_CHECK(rare && rare->rareName == rolledName);
+    Gen1ItemRecord normal{ .baseId = "base.Test" };
+    auto alchemy = normal;
+    POE_CHECK(apply(Gen1CurrencyAction::Alchemy, alchemy) == Result::Applied && alchemy.rareName == rolledName);
+
+    auto magic = normal;
+    POE_CHECK(apply(Gen1CurrencyAction::Transmute, magic) == Result::Applied && magic.rareName.empty());
+    auto beforePreview = magic;
+    const auto rngBefore = rng;
+    POE_CHECK(apply(Gen1CurrencyAction::Regal, magic, true) == Result::Applied);
+    POE_CHECK(magic == beforePreview && rng == rngBefore);
+    POE_CHECK(apply(Gen1CurrencyAction::Regal, magic) == Result::Applied && magic.rareName == rolledName);
+    magic.rareName = existingName;
+    POE_CHECK(apply(Gen1CurrencyAction::Chaos, magic) == Result::Applied && magic.rareName == rolledName);
+
+    auto retained = magic;
+    retained.rareName = existingName;
+    POE_CHECK(apply(Gen1CurrencyAction::Exalt, retained) == Result::Applied && retained.rareName == existingName);
+    POE_CHECK(apply(Gen1CurrencyAction::Divine, retained) == Result::Applied && retained.rareName == existingName);
+    while (!retained.affixes.empty()) {
+        POE_CHECK(apply(Gen1CurrencyAction::Annul, retained) == Result::Applied && retained.rareName == existingName);
+    }
+    POE_CHECK(retained.rarity == Gen1Rarity::Rare);
+
+    auto legacy = magic;
+    legacy.rareName.clear();
+    POE_CHECK(apply(Gen1CurrencyAction::Divine, legacy, true) == Result::Applied && legacy.rareName.empty());
+    POE_CHECK(apply(Gen1CurrencyAction::Divine, legacy) == Result::Applied && legacy.rareName == rolledName);
+    auto namedCopy = legacy;
+    const auto rngAfterFill = rng;
+    POE_CHECK(apply(Gen1CurrencyAction::Annul, legacy) == Result::Applied);
+    const auto rngAfterAnnul = rng;
+    rng = rngAfterFill;
+    POE_CHECK(apply(Gen1CurrencyAction::Annul, namedCopy) == Result::Applied);
+    POE_CHECK(legacy == namedCopy && legacy.rareName == rolledName && rng == rngAfterAnnul);
+
+    POE_CHECK(apply(Gen1CurrencyAction::Annul, beforePreview) == Result::Applied &&
+        beforePreview.rarity == Gen1Rarity::Magic && beforePreview.affixes.empty() && beforePreview.rareName.empty());
+    POE_CHECK(Gen1EquipmentDisplayName(pack, beforePreview, "검").empty());
 }
 
 POE_TEST("P5 alchemy can fill four when one candidate's dynamic tags would strand a roll")

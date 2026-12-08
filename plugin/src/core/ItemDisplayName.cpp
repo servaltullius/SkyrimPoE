@@ -1,6 +1,10 @@
 #include "ItemDisplayName.h"
 
+#include "Gen1ItemPack.h"
+#include "Types.h"
+
 #include <algorithm>
+#include <array>
 
 namespace SkyrimPoE::Core
 {
@@ -68,6 +72,62 @@ namespace SkyrimPoE::Core
         {
             return SplitCalamityMarkers(ExtractCustomBaseName(in.displayName, in.isPlayerSet, in.customNameLength)).core;
         }
+
+        std::string_view Localized(std::string_view ko, std::string_view en)
+        {
+            return ko.empty() ? en : ko;
+        }
+
+        std::string FormatName(const Gen1LocalizedName& format, const std::array<std::string_view, 3>& arguments)
+        {
+            const auto pattern = Localized(format.textKo, format.textEn);
+            std::string result;
+            for (std::size_t i = 0; i < pattern.size(); ++i) {
+                if (pattern[i] == '{' && i + 2 < pattern.size() && pattern[i + 2] == '}' &&
+                    pattern[i + 1] >= '0' && pattern[i + 1] <= '2') {
+                    result.append(arguments[pattern[i + 1] - '0']);
+                    i += 2;
+                } else {
+                    result.push_back(pattern[i]);
+                }
+            }
+            return TruncateUtf8Bytes(result, kMaxGen1NameBytes);
+        }
+
+        std::string_view RollNameWord(const std::vector<Gen1RareNameWord>& words,
+            const Gen1ItemBase& base, std::mt19937_64& rng)
+        {
+            std::vector<std::uint64_t> weights;
+            weights.reserve(words.size());
+            std::uint64_t total = 0;
+            for (const auto& word : words) {
+                std::uint64_t weight = 0;
+                for (const auto& [tag, value] : word.spawnWeights) {
+                    if (tag != "default" && std::ranges::find(base.tags, tag) != base.tags.end()) {
+                        weight += value;
+                    }
+                }
+                weights.push_back(weight);
+                total += weight;
+            }
+            if (total == 0) {
+                for (std::size_t i = 0; i < words.size(); ++i) {
+                    const auto& spawn = words[i].spawnWeights;
+                    const auto fallback = spawn.find("default");
+                    if (fallback != spawn.end()) {
+                        weights[i] = fallback->second;
+                        total += weights[i];
+                    }
+                }
+            }
+            if (total == 0) return {};
+            auto draw = std::uniform_int_distribution<std::uint64_t>(0, total - 1)(rng);
+            for (std::size_t i = 0; i < weights.size(); ++i) {
+                if (draw < weights[i]) return Localized(words[i].text.textKo, words[i].text.textEn);
+                draw -= weights[i];
+            }
+            return {};
+        }
     }
 
     bool IsValidUtf8DisplayName(std::string_view text)
@@ -126,6 +186,53 @@ namespace SkyrimPoE::Core
         return name;
     }
 
+    std::string FitDisplayNameCore(const CalamityMarkerSlices& slices, std::string_view core)
+    {
+        const auto markerBytes = slices.leading.size() + slices.trailing.size();
+        return markerBytes < kMaxGen1NameBytes ? TruncateUtf8Bytes(core, kMaxGen1NameBytes - markerBytes) : std::string{};
+    }
+
+    std::string RollGen1RareName(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::mt19937_64& rng)
+    {
+        const auto& names = pack.Names();
+        const auto prefix = RollNameWord(names.rarePrefixes, base, rng);
+        const auto suffix = RollNameWord(names.rareSuffixes, base, rng);
+        if (prefix.empty() || suffix.empty()) return {};
+        return FormatName(names.rareTwoWord, { prefix, suffix, {} });
+    }
+
+    std::string Gen1EquipmentDisplayName(const Gen1ItemPack& pack, const Gen1ItemRecord& item,
+        std::string_view baseFormName)
+    {
+        if (baseFormName.empty() || !IsValidUtf8DisplayName(baseFormName)) return {};
+        if (item.rarity == Gen1Rarity::Rare && !item.rareName.empty()) {
+            return TruncateUtf8Bytes(item.rareName + " · " + std::string(baseFormName), kMaxGen1NameBytes);
+        }
+        if (item.rarity != Gen1Rarity::Magic) return {};
+        std::string_view prefix;
+        std::string_view suffix;
+        for (const auto& rolled : item.affixes) {
+            if (const auto* affix = pack.FindAffix(rolled.affixId)) {
+                auto& name = rolled.type == Gen1AffixType::Prefix ? prefix : suffix;
+                name = Localized(affix->nameKo, affix->nameEn);
+            }
+        }
+        const auto& names = pack.Names();
+        if (!prefix.empty() && !suffix.empty()) return FormatName(names.magicPrefixSuffix, { baseFormName, prefix, suffix });
+        if (!prefix.empty()) return FormatName(names.magicPrefix, { baseFormName, prefix, {} });
+        if (!suffix.empty()) return FormatName(names.magicSuffix, { baseFormName, suffix, {} });
+        return {};
+    }
+
+    std::string Gen1GemDisplayName(std::string_view baseFormName, std::uint32_t generation,
+        GemKind kind, std::uint8_t level, bool recovering, bool retired)
+    {
+        if (generation == 0 || recovering || retired || kind == GemKind::Support || kind == GemKind::Unknown ||
+            level == 0 || baseFormName.empty() || !IsValidUtf8DisplayName(baseFormName)) return {};
+        const auto suffix = " Lv." + std::to_string(level);
+        return TruncateUtf8Bytes(baseFormName, kMaxGen1NameBytes - suffix.size()) + suffix;
+    }
+
     bool CanOverwriteName(const NameOwnershipInput& in)
     {
         if (IsProtectedName(in)) return false;
@@ -140,6 +247,11 @@ namespace SkyrimPoE::Core
     {
         return !IsProtectedName(in) && in.isPlayerSet && IsValidUtf8DisplayName(in.displayName) &&
             !in.appliedName.empty() && NameCore(in) == in.appliedName;
+    }
+
+    bool ShouldReleaseNameOwnership(const NameOwnershipInput& in)
+    {
+        return !in.appliedName.empty() && !in.hasShadowingOriginalRefName && !CanOverwriteName(in);
     }
 
     std::optional<std::string> ShouldCopyCustomNameOnSplit(bool isPlayerSet, bool hasDisplayNameText, bool hasOwnerQuest,

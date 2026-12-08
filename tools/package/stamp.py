@@ -45,7 +45,7 @@ SUPPORTED_CONTENTS = {
     }},
     ("poe2", 1): {"gameVersion": "0.5", "schemas": {
         "core": ("skyrimpoe.core", 2), "tree": ("skyrimpoe.tree", 2),
-        "items": ("skyrimpoe.items", 4), "rules": ("skyrimpoe.rules", 1),
+        "items": ("skyrimpoe.items", 5), "rules": ("skyrimpoe.rules", 1),
     }},
 }
 # 결정 246: 세대마다 패키지에 넣는 원천(팩 폴더와 ESP).
@@ -338,6 +338,59 @@ def same_json(left: Any, right: Any) -> bool:
     return left == right
 
 
+def check_item_names(items: dict, problems: list[str]) -> None:
+    def name_text(text):
+        return (isinstance(text, str) and bool(text) and text == text.strip()
+                and not re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", text))
+
+    def localized(row, fields):
+        return isinstance(row, dict) and all(name_text(row.get(field)) for field in fields)
+
+    affixes = items.get("affixes")
+    if isinstance(affixes, list) and not all(localized(row, ("nameKo", "nameEn")) for row in affixes):
+        problems.append("items.json: affixes의 nameKo·nameEn 형식이 다릅니다")
+    names = items.get("names")
+    if not isinstance(names, dict):
+        problems.append("items.json: 세대 1 items v5에 names 객체가 필요합니다")
+        return
+    hashes = items["meta"].get("sourceSha256")
+    name_sources = {"Data/ModItem.lua", "Data/ModJewel.lua"} | {
+        f"game/{locale}{table}.datc64.json" for locale in ("", "korean/")
+        for table in ("mods", "words", "clientstrings")
+    }
+    if not isinstance(hashes, dict) or not all(isinstance(hashes.get(key), str) and
+            re.fullmatch(r"[0-9a-f]{64}", hashes[key]) for key in name_sources):
+        problems.append("items.json: 이름 원천의 sourceSha256이 빠졌거나 형식이 다릅니다")
+    formats = names.get("formats")
+    for field, count in (("magicPrefix", 2), ("magicSuffix", 2), ("magicPrefixSuffix", 3), ("rareTwoWord", 2)):
+        row = formats.get(field) if isinstance(formats, dict) else None
+        if not localized(row, ("textKo", "textEn")):
+            problems.append(f"items.json: names.formats.{field}의 형식이 다릅니다")
+            continue
+        for text in (row["textKo"], row["textEn"]):
+            tokens = re.findall(r"\{[0-2]\}|[{}]", text)
+            if sorted(tokens) != [f"{{{i}}}" for i in range(count)] or (field == "rareTwoWord" and text != "{0} {1}"):
+                problems.append(f"items.json: names.formats.{field}의 이름 결합 서식이 다릅니다")
+                break
+    bases = items.get("bases")
+    tags = {"default"}
+    for base in bases if isinstance(bases, list) else []:
+        if isinstance(base, dict) and isinstance(base.get("tags"), list):
+            tags.update(tag for tag in base["tags"] if isinstance(tag, str))
+    for field in ("rarePrefixes", "rareSuffixes"):
+        words = names.get(field)
+        if not isinstance(words, list) or not words:
+            problems.append(f"items.json: names.{field}가 비었거나 형식이 다릅니다")
+            continue
+        for word in words:
+            weights = word.get("spawnWeights") if isinstance(word, dict) else None
+            if (not localized(word, ("textKo", "textEn")) or not isinstance(weights, dict) or not weights
+                    or not all(tag in tags and type(weight) is int and 0 < weight <= 0xFFFFFFFF
+                               for tag, weight in weights.items())):
+                problems.append(f"items.json: names.{field}의 단어 또는 spawnWeights 형식이 다릅니다")
+                break
+
+
 def check_generation_content(generation: int, sources: dict[str, tuple[bytes, Any]], problems: list[str]) -> None:
     """원천 팩 내용이 그 세대의 것인지 본다(G1 계획 C2). 젬 카탈로그·기대 방어표를 PoB에서 다시 뽑는 대조는
     PoB가 있어야 해서 CTest(tools/compiler·tools/poe2의 --check 시험)가 맡는다."""
@@ -354,7 +407,8 @@ def check_generation_content(generation: int, sources: dict[str, tuple[bytes, An
     for field, kind in (("bases", list), ("affixes", list), ("currencies", list),
                         ("curves", dict), ("rules", dict)):
         if not isinstance(items.get(field), kind) or not items[field]:
-            problems.append(f"items.json: 세대 1 items v4의 {field}가 비었거나 형식이 다릅니다")
+            problems.append(f"items.json: 세대 1 items v5의 {field}가 비었거나 형식이 다릅니다")
+    check_item_names(items, problems)
     tree = sources["tree"][1]
     try:
         baseline = json.loads(BASELINE_PATH.read_bytes())

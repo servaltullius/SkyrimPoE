@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/ItemTypes.h"
+#include "core/ItemDisplayName.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,20 @@ namespace SkyrimPoE::Core
             return false;
         }
         return true;
+    }
+
+    inline bool IsValidGen1SaveName(std::string_view name)
+    {
+        return name.size() <= kMaxGen1NameBytes && IsValidUtf8DisplayName(name);
+    }
+
+    template <class Write>
+    bool WriteGen1SaveName(Write&& write, std::string_view name)
+    {
+        if (!IsValidUtf8DisplayName(name)) return false;
+        static_assert(kMaxGen1NameBytes == kMaxSaveStringBytes);
+        if (name.size() <= kMaxGen1NameBytes) return WriteSaveString(write, name);
+        return WriteSaveString(write, TruncateUtf8Bytes(name, kMaxGen1NameBytes));
     }
 
     template <class Write>

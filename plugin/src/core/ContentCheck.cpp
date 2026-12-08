@@ -82,10 +82,10 @@ namespace SkyrimPoE::Core
                 { "skyrimpoe.core", 1 }, { "skyrimpoe.tree", 1 },
                 { "skyrimpoe.items", 2 }, { "skyrimpoe.rules", 1 },
             }} },
-            // 세대 1 core v2 (결정 250), 트리 v2 (P3), items v4 (P5).
+            // 세대 1 core v2 (결정 250), 트리 v2 (P3), items v5 (결정 434·442).
             { "poe2", 1, "0.5", {{
                 { "skyrimpoe.core", 2 }, { "skyrimpoe.tree", 2 },
-                { "skyrimpoe.items", 4 }, { "skyrimpoe.rules", 1 },
+                { "skyrimpoe.items", 5 }, { "skyrimpoe.rules", 1 },
             }} },
         };
 

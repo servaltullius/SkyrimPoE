@@ -10,6 +10,7 @@
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
 #include "runtime/MainUpdateHook.h"
+#include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MapPackRuntime.h"
@@ -413,6 +414,7 @@ namespace SkyrimPoE::Runtime
             if (g_queue) {
                 (void)g_queue->BumpGenerationAndClear();
             }
+            ItemDisplayNameRuntime::ResetWorld();
             {
                 std::scoped_lock lock(g_stateMutex);
                 g_state = PersistentState{};
@@ -586,7 +588,7 @@ namespace SkyrimPoE::Runtime
                     if (!entry.gen1Record || !entry.key.IsValid()) {
                         continue;
                     }
-                    // A retained (unresolved) entry with the same key would make ITEM v3 invalid and drop the whole
+                    // A retained (unresolved) entry with the same key would make ITEM invalid and drop the whole
                     // record on write. The live entry describes the item in the world now, so it wins.
                     const auto retained = std::erase_if(savedItems, [&](const auto& saved) {
                         return saved.key.ownerFormId == entry.key.ownerFormId &&
@@ -598,7 +600,7 @@ namespace SkyrimPoE::Runtime
                     }
                     savedItems.push_back({
                         { entry.key.ownerFormId, entry.key.uniqueId }, entry.isWorld,
-                        std::move(entry.gen1BaseForm), std::move(*entry.gen1Record)
+                        std::move(entry.gen1BaseForm), std::move(*entry.gen1Record), std::move(entry.appliedName)
                     });
                 }
                 trackedItems.clear();
@@ -769,31 +771,31 @@ namespace SkyrimPoE::Runtime
                 const bool validStamp = !entry.isWorld ||
                     (uniqueId >= UniqueIdUtil::kItemWorldStampMin && uniqueId <= UniqueIdUtil::kItemWorldStampMax);
                 if (!validStamp || uniqueId == 0 || owner == 0) {
-                    SKSE::log::warn("SaveLoad: retained ITEM v3 with unresolved owner or invalid key {:08X}:{:04X}.",
+                    SKSE::log::warn("SaveLoad: retained ITEM with unresolved owner or invalid key {:08X}:{:04X}.",
                         rawOwner, uniqueId);
                     retain();
                     continue;
                 }
                 const auto base = ItemTracker::ResolveGen1BaseForm(entry.baseForm);
                 if (base == 0) {
-                    SKSE::log::warn("SaveLoad: retained ITEM v3 {:08X}:{:04X} with missing base {}:{:08X}.",
+                    SKSE::log::warn("SaveLoad: retained ITEM {:08X}:{:04X} with missing base {}:{:08X}.",
                         rawOwner, uniqueId, entry.baseForm.pluginName, entry.baseForm.localFormId);
                     retain();
                     continue;
                 }
                 if (!g_gen1ItemPack || !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, entry.item)) {
-                    SKSE::log::warn("SaveLoad: retained ITEM v3 {:08X}:{:04X} with incompatible pack record '{}'.",
+                    SKSE::log::warn("SaveLoad: retained ITEM {:08X}:{:04X} with incompatible pack record '{}'.",
                         rawOwner, uniqueId, entry.item.baseId);
                     retain();
                     continue;
                 }
                 if (!usedKeys.insert(keyBits(owner, uniqueId)).second) {
-                    SKSE::log::warn("SaveLoad: retained ITEM v3 with duplicate resolved key {:08X}:{:04X}.", owner, uniqueId);
+                    SKSE::log::warn("SaveLoad: retained ITEM with duplicate resolved key {:08X}:{:04X}.", owner, uniqueId);
                     retain();
                     continue;
                 }
                 auto& tracked = loaded.emplace_back(TrackedItemEntry{
-                    { owner, uniqueId }, entry.isWorld, Core::PoEItemRecord{}, entry.item, entry.baseForm });
+                    { owner, uniqueId }, entry.isWorld, Core::PoEItemRecord{}, entry.item, entry.baseForm, entry.appliedName });
                 tracked.record.baseFormId = base;
             }
         }
@@ -813,7 +815,7 @@ namespace SkyrimPoE::Runtime
                 if (owner == 0 || uniqueId == 0 || mapped.baseFormId == 0 ||
                     !RE::TESForm::LookupByID<RE::TESBoundObject>(mapped.baseFormId)) {
                     saved = RemappedGen1SlotForSave(source, mapped);
-                    SKSE::log::warn("SaveLoad: retained GEAR v3 {} with unresolved key {:08X}:{:04X} or base {:08X}.",
+                    SKSE::log::warn("SaveLoad: retained GEAR {} with unresolved key {:08X}:{:04X} or base {:08X}.",
                         name, source.key.ownerFormId, uniqueId, source.baseFormId);
                     return;
                 }
@@ -864,7 +866,7 @@ namespace SkyrimPoE::Runtime
             g_preservedGen1Equipment = std::move(preserved);
             const auto itemCount = pending.source.items.items.size();
             g_pendingGen1Equipment.reset();
-            SKSE::log::info("SaveLoad::PostLoadInit: applied {} of {} ITEM v3 entries.",
+            SKSE::log::info("SaveLoad::PostLoadInit: applied {} of {} ITEM entries.",
                 itemCount - g_preservedGen1Equipment.items.items.size(), itemCount);
         }
 
@@ -1539,6 +1541,7 @@ namespace SkyrimPoE::Runtime
         g_itemData = itemData;
         g_charmSystem = charmSystem;
         g_gen1ItemPack = gen1ItemPack;
+        ItemDisplayNameRuntime::Initialize(dataPack);
 
         const auto* serialization = SKSE::GetSerializationInterface();
         if (!serialization) {
@@ -1765,6 +1768,7 @@ namespace SkyrimPoE::Runtime
 
     void SaveLoad::OnGameLoadStarted()
     {
+        ItemDisplayNameRuntime::ResetWorld();
         g_starterGrantOnPanelPending.store(false, std::memory_order_release);
         std::scoped_lock lock(g_cosaveMutex);
         g_pendingLoadGeneration.reset();
@@ -1969,6 +1973,7 @@ namespace SkyrimPoE::Runtime
                 SKSE::log::warn("SaveLoad::PostLoadInit: PlayerCharacter unavailable.");
                 return;
             }
+            AutoTest::ObserveBeforePostLoadInit(player);
 
             // 결정 150 ④: 로드 직후 OAR 게이트(Variable09)를 0으로 강제 초기화해 직전 세이브의 채널링 잔상을 제거한다.
             if (auto* avOwner = player->AsActorValueOwner()) {
@@ -1985,10 +1990,10 @@ namespace SkyrimPoE::Runtime
                     try {
                         RestorePendingGen1Equipment();
                     } catch (const std::exception& error) {
-                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR v3 for the next save: {}.",
+                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR for the next save: {}.",
                             error.what());
                     } catch (...) {
-                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR v3 for the next save.");
+                        SKSE::log::error("SaveLoad::PostLoadInit: kept unapplied ITEM/GEAR for the next save.");
                     }
                 }
             }
@@ -2143,8 +2148,12 @@ namespace SkyrimPoE::Runtime
                         });
                     }
                 }, true)) {
-                    SKSE::log::warn("SaveLoad: deferred orphan jewel returns while GEAR v3 is pending.");
+                    SKSE::log::warn("SaveLoad: deferred orphan jewel returns while GEAR is pending.");
                 }
+            }
+
+            if (worldGeneration >= 1) {
+                SaveLoad::RunSerializedTransaction([&] { ItemDisplayNameRuntime::RefreshPlayerInventory(player); }, true);
             }
 
             // 검수 M3 & C4 & 6단계 C-3: 로드 직후 착용 장비 스캔, 고아 빛기둥 스윕, 활성 지도/결투장 보스 재바인딩
@@ -2296,6 +2305,13 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_cosaveMutex);
         return g_pendingGen1Equipment.has_value();
+    }
+
+    std::size_t SaveLoad::CountPreservedGen1AppliedNames()
+    {
+        std::scoped_lock lock(g_cosaveMutex);
+        return static_cast<std::size_t>(std::ranges::count_if(g_preservedGen1Equipment.items.items,
+            [](const auto& entry) { return !entry.appliedName.empty(); }));
     }
 
     bool SaveLoad::RunSerializedTransaction(const std::function<void()>& txFn, bool requireAppliedGear)

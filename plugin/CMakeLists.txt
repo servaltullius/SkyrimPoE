@@ -170,6 +170,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/GemInventory.cpp
         src/runtime/UncutGemRuntime.cpp
         src/runtime/ItemTracker.cpp
+        src/runtime/ItemDisplayNameRuntime.cpp
         src/runtime/EquipmentSync.cpp
         src/runtime/CraftingRuntime.cpp
         src/runtime/WorldDropTracker.cpp

@@ -89,6 +89,7 @@ def modifiers(files: InputFiles, module: str, domain: str) -> dict[str, dict]:
         item_id = f"affix.{key}"
         result[item_id] = {
             "id": item_id,
+            "nameEn": (field(value, "affix") or "").strip(),
             "domain": domain,
             "type": kind.lower(),
             "group": field(value, "group"),
@@ -725,12 +726,19 @@ def generate_answers(pob: Path, game_tables: Path, rules_path: Path) -> dict:
         bases[label] = build_base(base_id_for(name, game, repeated), family, name, value, game, korean_names)
     local_cases = local_stat_cases(bases, rows, rules)
     affix_ids.update(row["affixId"] for case in local_cases for row in case["record"]["affixes"])
+    mod_names_ko = {f"affix.{row['Id']}": (row["Name"] or "").strip() for row in game_table("korean/mods")}
+    fixture_affixes = {}
+    for key in affix_ids:
+        row = rows[key]
+        if not row["nameEn"]:
+            raise ValueError(f"Empty PoB name for {key}")
+        fixture_affixes[key] = {**row, "nameKo": mod_names_ko[key] or row["nameEn"]}
     return {
         "meta": {"schema": "skyrimpoe.answersP5", "schemaVersion": 2, "game": "poe2",
                  "gameVersion": "0.5", "pobVersion": POB_VERSION, "sourceSha256": files.sha256},
         "rules": rules,
         "bases": {**curve_bases, **{base["id"]: base for base in bases.values()}},
-        "affixes": {key: rows[key] for key in affix_ids},
+        "affixes": fixture_affixes,
         "candidateCases": candidate_cases,
         "probabilityCases": probabilities(candidate_cases, rows, rules["tierWeightBase"]),
         "countDistributions": count_distributions(rules),

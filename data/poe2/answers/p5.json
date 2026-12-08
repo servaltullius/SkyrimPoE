@@ -22,6 +22,8 @@
           "text": "Adds 1 to (2-3) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Frosted",
+      "nameKo": "서리 내린",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -60,6 +62,8 @@
           "text": "Adds (3-4) to (5-8) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Chilled",
+      "nameKo": "냉각된",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -98,6 +102,8 @@
           "text": "Adds (5-6) to (9-11) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Icy",
+      "nameKo": "얼음 같은",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -136,6 +142,8 @@
           "text": "Adds (7-8) to (12-14) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Frigid",
+      "nameKo": "차디찬",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -174,6 +182,8 @@
           "text": "Adds (9-10) to (15-17) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Freezing",
+      "nameKo": "동결의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -212,6 +222,8 @@
           "text": "Adds (11-13) to (18-21) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Frozen",
+      "nameKo": "얼어붙은",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -250,6 +262,8 @@
           "text": "Adds (14-15) to (22-24) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Glaciated",
+      "nameKo": "빙하의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -288,6 +302,8 @@
           "text": "Adds (16-20) to (25-31) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Polar",
+      "nameKo": "극지의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -326,6 +342,8 @@
           "text": "Adds (21-24) to (32-37) Cold damage to Attacks"
         }
       ],
+      "nameEn": "Entombing",
+      "nameKo": "얼음 무덤의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -364,6 +382,8 @@
           "text": "Adds (1-2) to 3 Fire damage to Attacks"
         }
       ],
+      "nameEn": "Heated",
+      "nameKo": "달궈진",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -402,6 +422,8 @@
           "text": "Adds (3-5) to (6-9) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Smouldering",
+      "nameKo": "그을린",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -440,6 +462,8 @@
           "text": "Adds (6-8) to (10-13) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Smoking",
+      "nameKo": "연기 나는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -478,6 +502,8 @@
           "text": "Adds (9-11) to (14-17) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Burning",
+      "nameKo": "불타는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -516,6 +542,8 @@
           "text": "Adds (12-13) to (18-20) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Flaming",
+      "nameKo": "불을 뿜는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -554,6 +582,8 @@
           "text": "Adds (11-16) to (21-26) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Scorching",
+      "nameKo": "작열하는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -592,6 +622,8 @@
           "text": "Adds (13-19) to (27-32) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Incinerating",
+      "nameKo": "소각하는",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -630,6 +662,8 @@
           "text": "Adds (20-24) to (33-36) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Blasting",
+      "nameKo": "폭발하는",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -668,6 +702,8 @@
           "text": "Adds (25-29) to (37-45) Fire damage to Attacks"
         }
       ],
+      "nameEn": "Cremating",
+      "nameKo": "화장하는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -706,6 +742,8 @@
           "text": "Adds 1 to (4-6) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Humming",
+      "nameKo": "윙윙대는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -744,6 +782,8 @@
           "text": "Adds 1 to (10-15) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Buzzing",
+      "nameKo": "웅웅대는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -782,6 +822,8 @@
           "text": "Adds 1 to (16-22) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Snapping",
+      "nameKo": "타닥대는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -820,6 +862,8 @@
           "text": "Adds 1 to (23-27) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Crackling",
+      "nameKo": "치직대는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -858,6 +902,8 @@
           "text": "Adds 1 to (28-32) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Sparking",
+      "nameKo": "전기불꽃의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -896,6 +942,8 @@
           "text": "Adds (1-2) to (33-40) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Arcing",
+      "nameKo": "전호의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -934,6 +982,8 @@
           "text": "Adds (1-2) to (41-47) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Shocking",
+      "nameKo": "감전의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -972,6 +1022,8 @@
           "text": "Adds (1-3) to (48-59) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Discharging",
+      "nameKo": "방전의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -1010,6 +1062,8 @@
           "text": "Adds (1-4) to (60-71) Lightning damage to Attacks"
         }
       ],
+      "nameEn": "Electrocuting",
+      "nameKo": "전기 처형의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -1048,6 +1102,8 @@
           "text": "Adds (1-2) to 3 Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Glinting",
+      "nameKo": "미광의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -1086,6 +1142,8 @@
           "text": "Adds (2-3) to (4-6) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Burnished",
+      "nameKo": "윤이 나는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -1124,6 +1182,8 @@
           "text": "Adds (2-4) to (5-8) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Polished",
+      "nameKo": "광택 나는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -1162,6 +1222,8 @@
           "text": "Adds (4-6) to (8-11) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Honed",
+      "nameKo": "연마한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -1200,6 +1262,8 @@
           "text": "Adds (5-7) to (9-13) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Gleaming",
+      "nameKo": "번뜩이는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -1238,6 +1302,8 @@
           "text": "Adds (6-10) to (12-17) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Annealed",
+      "nameKo": "담금질한",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -1276,6 +1342,8 @@
           "text": "Adds (7-11) to (14-20) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Razor-sharp",
+      "nameKo": "날이 선",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -1314,6 +1382,8 @@
           "text": "Adds (10-15) to (18-26) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Tempered",
+      "nameKo": "단조한",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -1352,6 +1422,8 @@
           "text": "Adds (12-19) to (22-32) Physical Damage to Attacks"
         }
       ],
+      "nameEn": "Flaring",
+      "nameKo": "빛을 뿜는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -1386,6 +1458,8 @@
           "text": "+(25-50)% Surpassing chance to fire an additional Arrow"
         }
       ],
+      "nameEn": "of Surplus",
+      "nameKo": "- 잉여",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -1416,6 +1490,8 @@
           "text": "+(75-100)% Surpassing chance to fire an additional Arrow"
         }
       ],
+      "nameEn": "of Splintering",
+      "nameKo": "- 파편화",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -1446,6 +1522,8 @@
           "text": "+(125-150)% Surpassing chance to fire an additional Arrow"
         }
       ],
+      "nameEn": "of Shards",
+      "nameKo": "- 쇄편",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -1476,6 +1554,8 @@
           "text": "+(175-200)% Surpassing chance to fire an additional Arrow"
         }
       ],
+      "nameEn": "of Many",
+      "nameKo": "- 다수",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -1506,6 +1586,8 @@
           "text": "+(2-4) to all Attributes"
         }
       ],
+      "nameEn": "of the Clouds",
+      "nameKo": "- 구름",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -1538,6 +1620,8 @@
           "text": "+(5-7) to all Attributes"
         }
       ],
+      "nameEn": "of the Sky",
+      "nameKo": "- 하늘",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -1570,6 +1654,8 @@
           "text": "+(8-10) to all Attributes"
         }
       ],
+      "nameEn": "of the Meteor",
+      "nameKo": "- 유성",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -1602,6 +1688,8 @@
           "text": "+(11-13) to all Attributes"
         }
       ],
+      "nameEn": "of the Comet",
+      "nameKo": "- 혜성",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -1634,6 +1722,8 @@
           "text": "+(3-5)% to all Elemental Resistances"
         }
       ],
+      "nameEn": "of the Crystal",
+      "nameKo": "- 결정",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -1668,6 +1758,8 @@
           "text": "+(6-8)% to all Elemental Resistances"
         }
       ],
+      "nameEn": "of the Prism",
+      "nameKo": "- 분광기",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -1702,6 +1794,8 @@
           "text": "+(9-11)% to all Elemental Resistances"
         }
       ],
+      "nameEn": "of the Kaleidoscope",
+      "nameKo": "- 만화경",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -1736,6 +1830,8 @@
           "text": "+(12-14)% to all Elemental Resistances"
         }
       ],
+      "nameEn": "of Variegation",
+      "nameKo": "- 얼룩무늬",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -1770,6 +1866,8 @@
           "text": "+(15-16)% to all Elemental Resistances"
         }
       ],
+      "nameEn": "of the Rainbow",
+      "nameKo": "- 무지개",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -1804,6 +1902,8 @@
           "text": "+(14-19)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Covering",
+      "nameKo": "- 덮개",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -1840,6 +1940,8 @@
           "text": "+(20-25)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Sheathing",
+      "nameKo": "- 칼집",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -1876,6 +1978,8 @@
           "text": "+(26-31)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Lining",
+      "nameKo": "- 안감",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -1912,6 +2016,8 @@
           "text": "+(32-37)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Padding",
+      "nameKo": "- 속",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -1948,6 +2054,8 @@
           "text": "+(38-43)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Furring",
+      "nameKo": "- 모피",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -1984,6 +2092,8 @@
           "text": "+(44-50)% of Armour also applies to Elemental Damage"
         }
       ],
+      "nameEn": "of Thermokryptance",
+      "nameKo": "- 열 차단",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -2030,6 +2140,8 @@
           "text": "(1-2) to (3-4) Physical Thorns damage"
         }
       ],
+      "nameEn": "Thorny",
+      "nameKo": "가시 있는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -2068,6 +2180,8 @@
           "text": "(5-7) to (7-10) Physical Thorns damage"
         }
       ],
+      "nameEn": "Spiny",
+      "nameKo": "가시투성이",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -2106,6 +2220,8 @@
           "text": "(11-16) to (17-23) Physical Thorns damage"
         }
       ],
+      "nameEn": "Barbed",
+      "nameKo": "가시 돋친",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -2144,6 +2260,8 @@
           "text": "(24-35) to (36-53) Physical Thorns damage"
         }
       ],
+      "nameEn": "Pointed",
+      "nameKo": "뾰족한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -2182,6 +2300,8 @@
           "text": "(40-60) to (61-92) Physical Thorns damage"
         }
       ],
+      "nameEn": "Spiked",
+      "nameKo": "가시 난",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -2220,6 +2340,8 @@
           "text": "(64-97) to (98-145) Physical Thorns damage"
         }
       ],
+      "nameEn": "Edged",
+      "nameKo": "칼날의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -2258,6 +2380,8 @@
           "text": "(101-151) to (152-220) Physical Thorns damage"
         }
       ],
+      "nameEn": "Jagged",
+      "nameKo": "삐죽삐죽한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -2292,6 +2416,8 @@
           "text": "(5-10)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Restoring",
+      "nameKo": "회생하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -2322,6 +2448,8 @@
           "text": "(11-16)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Recovering",
+      "nameKo": "회복하는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -2352,6 +2480,8 @@
           "text": "(17-22)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Renewing",
+      "nameKo": "소생하는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -2382,6 +2512,8 @@
           "text": "(23-28)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Refreshing",
+      "nameKo": "상쾌한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -2412,6 +2544,8 @@
           "text": "(29-34)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Rejuvenating",
+      "nameKo": "회춘하는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -2442,6 +2576,8 @@
           "text": "(35-40)% increased Flask Life Recovery rate"
         }
       ],
+      "nameEn": "Regenerating",
+      "nameKo": "재생하는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -2472,6 +2608,8 @@
           "text": "(5-10)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Affecting",
+      "nameKo": "영향 있는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -2502,6 +2640,8 @@
           "text": "(11-16)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Stirring",
+      "nameKo": "휘젓는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -2532,6 +2672,8 @@
           "text": "(17-22)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Heartening",
+      "nameKo": "기운을 불어넣는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -2562,6 +2704,8 @@
           "text": "(23-28)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Exciting",
+      "nameKo": "신나는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -2592,6 +2736,8 @@
           "text": "(29-34)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Galvanizing",
+      "nameKo": "자극하는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -2622,6 +2768,8 @@
           "text": "(35-40)% increased Flask Mana Recovery rate"
         }
       ],
+      "nameEn": "Inspiring",
+      "nameKo": "기운 나는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -2652,6 +2800,8 @@
           "text": "(5-10)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of Plenty",
+      "nameKo": "- 풍요함",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -2682,6 +2832,8 @@
           "text": "(11-16)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of Surplus",
+      "nameKo": "- 잉여",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -2712,6 +2864,8 @@
           "text": "(17-22)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of Fertility",
+      "nameKo": "- 다산",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -2742,6 +2896,8 @@
           "text": "(23-28)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of Bounty",
+      "nameKo": "- 하사품",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -2772,6 +2928,8 @@
           "text": "(29-34)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of the Harvest",
+      "nameKo": "- 수확",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -2802,6 +2960,8 @@
           "text": "(35-40)% increased Charm Charges gained"
         }
       ],
+      "nameEn": "of Abundance",
+      "nameKo": "- 풍부함",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -2832,6 +2992,8 @@
           "text": "(4-9)% increased Charm Effect Duration"
         }
       ],
+      "nameEn": "Conservative",
+      "nameKo": "보수적인",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -2862,6 +3024,8 @@
           "text": "(10-15)% increased Charm Effect Duration"
         }
       ],
+      "nameEn": "Transformative",
+      "nameKo": "변화의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -2892,6 +3056,8 @@
           "text": "(16-21)% increased Charm Effect Duration"
         }
       ],
+      "nameEn": "Progressive",
+      "nameKo": "진보적인",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -2922,6 +3088,8 @@
           "text": "(22-27)% increased Charm Effect Duration"
         }
       ],
+      "nameEn": "Innovative",
+      "nameKo": "혁신적인",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -2952,6 +3120,8 @@
           "text": "(28-33)% increased Charm Effect Duration"
         }
       ],
+      "nameEn": "Revolutionary",
+      "nameKo": "혁명적인",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -2982,6 +3152,8 @@
           "text": "(5-10)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Refilling",
+      "nameKo": "- 보충",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -3012,6 +3184,8 @@
           "text": "(11-16)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Restocking",
+      "nameKo": "- 재고 보충",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -3042,6 +3216,8 @@
           "text": "(17-22)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Replenishing",
+      "nameKo": "- 차오름",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -3072,6 +3248,8 @@
           "text": "(23-28)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Pouring",
+      "nameKo": "- 퍼부음",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -3102,6 +3280,8 @@
           "text": "(29-34)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Brimming",
+      "nameKo": "- 충만",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -3132,6 +3312,8 @@
           "text": "(35-40)% increased Flask Charges gained"
         }
       ],
+      "nameEn": "of Overflowing",
+      "nameKo": "- 범람",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -3162,6 +3344,8 @@
           "text": "(8-10)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Austerity",
+      "nameKo": "- 검소",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -3192,6 +3376,8 @@
           "text": "(11-13)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Frugality",
+      "nameKo": "- 절약",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -3222,6 +3408,8 @@
           "text": "(14-16)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Temperance",
+      "nameKo": "- 자제",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -3252,6 +3440,8 @@
           "text": "(17-19)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Restraint",
+      "nameKo": "- 제약",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -3282,6 +3472,8 @@
           "text": "(20-22)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Economy",
+      "nameKo": "- 경제",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -3312,6 +3504,8 @@
           "text": "(23-25)% reduced Charm Charges used"
         }
       ],
+      "nameEn": "of Scarcity",
+      "nameKo": "- 희소",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -3342,6 +3536,8 @@
           "text": "(8-10)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Sipping",
+      "nameKo": "- 음미",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -3372,6 +3568,8 @@
           "text": "(11-13)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Imbibing",
+      "nameKo": "- 섭취",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -3402,6 +3600,8 @@
           "text": "(14-16)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Relishing",
+      "nameKo": "- 감미",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -3432,6 +3632,8 @@
           "text": "(17-19)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Savouring",
+      "nameKo": "- 풍미",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -3462,6 +3664,8 @@
           "text": "(20-22)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Reveling",
+      "nameKo": "- 감상",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -3492,6 +3696,8 @@
           "text": "(23-25)% reduced Flask Charges used"
         }
       ],
+      "nameEn": "of Nourishing",
+      "nameKo": "- 영양가",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -3522,6 +3728,8 @@
           "text": "(9-12)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Talent",
+      "nameKo": "- 재능",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -3554,6 +3762,8 @@
           "text": "(13-15)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Nimbleness",
+      "nameKo": "- 기민함",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -3586,6 +3796,8 @@
           "text": "(16-18)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Expertise",
+      "nameKo": "- 전문 지식",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -3618,6 +3830,8 @@
           "text": "(19-21)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Sortilege",
+      "nameKo": "- 마술",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -3650,6 +3864,8 @@
           "text": "(22-24)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Legerdemain",
+      "nameKo": "- 빠른 손재주",
       "rollable": true,
       "tier": 10,
       "type": "suffix",
@@ -3682,6 +3898,8 @@
           "text": "(3-7)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Impure",
+      "nameKo": "불순한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -3712,6 +3930,8 @@
           "text": "(8-12)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Tainted",
+      "nameKo": "더럽혀진",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -3742,6 +3962,8 @@
           "text": "(13-17)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Clouded",
+      "nameKo": "흐릿한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -3772,6 +3994,8 @@
           "text": "(18-22)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Darkened",
+      "nameKo": "음침한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -3802,6 +4026,8 @@
           "text": "(23-26)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Malignant",
+      "nameKo": "불길한",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -3832,6 +4058,8 @@
           "text": "(27-30)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Vile",
+      "nameKo": "끔찍한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -3867,6 +4095,8 @@
           "text": "(50-68)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Impure",
+      "nameKo": "불순한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -3904,6 +4134,8 @@
           "text": "(69-88)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Tainted",
+      "nameKo": "더럽혀진",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -3941,6 +4173,8 @@
           "text": "(89-108)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Clouded",
+      "nameKo": "흐릿한",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -3978,6 +4212,8 @@
           "text": "(109-128)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Darkened",
+      "nameKo": "음침한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -4015,6 +4251,8 @@
           "text": "(129-148)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Malignant",
+      "nameKo": "불길한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -4052,6 +4290,8 @@
           "text": "(149-188)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Vile",
+      "nameKo": "끔찍한",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -4089,6 +4329,8 @@
           "text": "(189-208)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Twisted",
+      "nameKo": "뒤틀린",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -4126,6 +4368,8 @@
           "text": "(209-238)% increased Chaos Damage"
         }
       ],
+      "nameEn": "Malevolent",
+      "nameKo": "심술궂은",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -4158,6 +4402,8 @@
           "text": "+(4-7)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of the Lost",
+      "nameKo": "- 상실",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -4194,6 +4440,8 @@
           "text": "+(8-11)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of Banishment",
+      "nameKo": "- 추방",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -4230,6 +4478,8 @@
           "text": "+(12-15)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of Eviction",
+      "nameKo": "- 퇴거",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -4266,6 +4516,8 @@
           "text": "+(16-19)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of Expulsion",
+      "nameKo": "- 축출",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -4302,6 +4554,8 @@
           "text": "+(20-23)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of Exile",
+      "nameKo": "- 유배자",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -4338,6 +4592,8 @@
           "text": "+(24-27)% to Chaos Resistance"
         }
       ],
+      "nameEn": "of Bameth",
+      "nameKo": "- 바메스",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -4374,6 +4630,8 @@
           "text": "(3-7)% increased Cold Damage"
         }
       ],
+      "nameEn": "Bitter",
+      "nameKo": "쓰라린",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -4404,6 +4662,8 @@
           "text": "(8-12)% increased Cold Damage"
         }
       ],
+      "nameEn": "Biting",
+      "nameKo": "통렬한",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -4434,6 +4694,8 @@
           "text": "(13-17)% increased Cold Damage"
         }
       ],
+      "nameEn": "Alpine",
+      "nameKo": "높은 산의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -4464,6 +4726,8 @@
           "text": "(18-22)% increased Cold Damage"
         }
       ],
+      "nameEn": "Snowy",
+      "nameKo": "눈 덮인",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -4494,6 +4758,8 @@
           "text": "(23-26)% increased Cold Damage"
         }
       ],
+      "nameEn": "Hailing",
+      "nameKo": "우박의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -4524,6 +4790,8 @@
           "text": "(27-30)% increased Cold Damage"
         }
       ],
+      "nameEn": "Crystalline",
+      "nameKo": "결정체의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -4559,6 +4827,8 @@
           "text": "(50-68)% increased Cold Damage"
         }
       ],
+      "nameEn": "Bitter",
+      "nameKo": "쓰라린",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -4596,6 +4866,8 @@
           "text": "(69-88)% increased Cold Damage"
         }
       ],
+      "nameEn": "Biting",
+      "nameKo": "통렬한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -4633,6 +4905,8 @@
           "text": "(89-108)% increased Cold Damage"
         }
       ],
+      "nameEn": "Alpine",
+      "nameKo": "높은 산의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -4670,6 +4944,8 @@
           "text": "(109-128)% increased Cold Damage"
         }
       ],
+      "nameEn": "Snowy",
+      "nameKo": "눈 덮인",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -4707,6 +4983,8 @@
           "text": "(129-148)% increased Cold Damage"
         }
       ],
+      "nameEn": "Hailing",
+      "nameKo": "우박의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -4744,6 +5022,8 @@
           "text": "(149-188)% increased Cold Damage"
         }
       ],
+      "nameEn": "Arctic",
+      "nameKo": "한기의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -4781,6 +5061,8 @@
           "text": "(189-208)% increased Cold Damage"
         }
       ],
+      "nameEn": "Crystalline",
+      "nameKo": "결정체의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -4818,6 +5100,8 @@
           "text": "(209-238)% increased Cold Damage"
         }
       ],
+      "nameEn": "Cryomancer's",
+      "nameKo": "동결술사의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -4850,6 +5134,8 @@
           "text": "+(6-10)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Seal",
+      "nameKo": "- 봉인",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -4886,6 +5172,8 @@
           "text": "+(11-15)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Penguin",
+      "nameKo": "- 펭귄",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -4922,6 +5210,8 @@
           "text": "+(16-20)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Narwhal",
+      "nameKo": "- 일각고래",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -4958,6 +5248,8 @@
           "text": "+(21-25)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Yeti",
+      "nameKo": "- 설인",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -4994,6 +5286,8 @@
           "text": "+(26-30)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Walrus",
+      "nameKo": "- 바다코끼리",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -5030,6 +5324,8 @@
           "text": "+(31-35)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Polar Bear",
+      "nameKo": "- 북극곰",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -5066,6 +5362,8 @@
           "text": "+(36-40)% to Cold Resistance"
         }
       ],
+      "nameEn": "of the Ice",
+      "nameKo": "- 얼음판",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -5102,6 +5400,8 @@
           "text": "+(41-45)% to Cold Resistance"
         }
       ],
+      "nameEn": "of Haast",
+      "nameKo": "- 하스트",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -5138,6 +5438,8 @@
           "text": "(10-14)% increased Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Ire",
+      "nameKo": "- 노여움",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -5170,6 +5472,8 @@
           "text": "(15-19)% increased Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Anger",
+      "nameKo": "- 분노",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -5202,6 +5506,8 @@
           "text": "(20-24)% increased Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Rage",
+      "nameKo": "- 격노",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -5234,6 +5540,8 @@
           "text": "(25-29)% increased Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Fury",
+      "nameKo": "- 광분",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -5266,6 +5574,8 @@
           "text": "(30-34)% increased Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Ferocity",
+      "nameKo": "- 흉포함",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -5298,6 +5608,8 @@
           "text": "+(5-8) to Dexterity"
         }
       ],
+      "nameEn": "of the Mongoose",
+      "nameKo": "- 몽구스",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -5358,6 +5670,8 @@
           "text": "+(9-12) to Dexterity"
         }
       ],
+      "nameEn": "of the Lynx",
+      "nameKo": "- 스라소니",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -5418,6 +5732,8 @@
           "text": "+(13-16) to Dexterity"
         }
       ],
+      "nameEn": "of the Fox",
+      "nameKo": "- 여우",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -5478,6 +5794,8 @@
           "text": "+(17-20) to Dexterity"
         }
       ],
+      "nameEn": "of the Falcon",
+      "nameKo": "- 매",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -5538,6 +5856,8 @@
           "text": "+(21-24) to Dexterity"
         }
       ],
+      "nameEn": "of the Panther",
+      "nameKo": "- 흑표",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -5598,6 +5918,8 @@
           "text": "+(25-27) to Dexterity"
         }
       ],
+      "nameEn": "of the Leopard",
+      "nameKo": "- 표범",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -5658,6 +5980,8 @@
           "text": "+(28-30) to Dexterity"
         }
       ],
+      "nameEn": "of the Jaguar",
+      "nameKo": "- 재규어",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -5718,6 +6042,8 @@
           "text": "+(31-33) to Dexterity"
         }
       ],
+      "nameEn": "of the Phantom",
+      "nameKo": "- 유령",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -5778,6 +6104,8 @@
           "text": "+(34-36) to Dexterity"
         }
       ],
+      "nameEn": "of the Wind",
+      "nameKo": "- 바람",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -5808,6 +6136,8 @@
           "text": "(16-19)% increased Energy Shield Recharge Rate"
         }
       ],
+      "nameEn": "of Buffering",
+      "nameKo": "- 완충",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -5846,6 +6176,8 @@
           "text": "(20-23)% increased Energy Shield Recharge Rate"
         }
       ],
+      "nameEn": "of Ardour",
+      "nameKo": "- 열의",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -5890,6 +6222,8 @@
           "text": "(24-27)% increased Energy Shield Recharge Rate"
         }
       ],
+      "nameEn": "of Suffusion",
+      "nameKo": "- 확산",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -5934,6 +6268,8 @@
           "text": "Gain Deflection Rating equal to (8-11)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Deflecting",
+      "nameKo": "- 튕겨내기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -5970,6 +6306,8 @@
           "text": "Gain Deflection Rating equal to (12-14)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Bending",
+      "nameKo": "- 굴곡",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -6006,6 +6344,8 @@
           "text": "Gain Deflection Rating equal to (15-17)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Curvation",
+      "nameKo": "- 만곡",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -6042,6 +6382,8 @@
           "text": "Gain Deflection Rating equal to (18-20)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Diversion",
+      "nameKo": "- 우회",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -6078,6 +6420,8 @@
           "text": "Gain Deflection Rating equal to (21-23)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Flexure",
+      "nameKo": "- 요곡",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -6114,6 +6458,8 @@
           "text": "Gain Deflection Rating equal to (24-26)% of Evasion Rating"
         }
       ],
+      "nameEn": "of Warping",
+      "nameKo": "- 왜곡",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -6156,6 +6502,8 @@
           "text": "(3-7)% increased Fire Damage"
         }
       ],
+      "nameEn": "Searing",
+      "nameKo": "이글거리는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -6186,6 +6534,8 @@
           "text": "(8-12)% increased Fire Damage"
         }
       ],
+      "nameEn": "Sizzling",
+      "nameKo": "지글거리는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -6216,6 +6566,8 @@
           "text": "(13-17)% increased Fire Damage"
         }
       ],
+      "nameEn": "Blistering",
+      "nameKo": "물집이 생기는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -6246,6 +6598,8 @@
           "text": "(18-22)% increased Fire Damage"
         }
       ],
+      "nameEn": "Cauterising",
+      "nameKo": "지지는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -6276,6 +6630,8 @@
           "text": "(23-26)% increased Fire Damage"
         }
       ],
+      "nameEn": "Volcanic",
+      "nameKo": "화산의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -6306,6 +6662,8 @@
           "text": "(27-30)% increased Fire Damage"
         }
       ],
+      "nameEn": "Magmatic",
+      "nameKo": "마그마의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -6341,6 +6699,8 @@
           "text": "(50-68)% increased Fire Damage"
         }
       ],
+      "nameEn": "Searing",
+      "nameKo": "이글거리는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -6378,6 +6738,8 @@
           "text": "(69-88)% increased Fire Damage"
         }
       ],
+      "nameEn": "Sizzling",
+      "nameKo": "지글거리는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -6415,6 +6777,8 @@
           "text": "(89-108)% increased Fire Damage"
         }
       ],
+      "nameEn": "Blistering",
+      "nameKo": "물집이 생기는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -6452,6 +6816,8 @@
           "text": "(109-128)% increased Fire Damage"
         }
       ],
+      "nameEn": "Cauterising",
+      "nameKo": "지지는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -6489,6 +6855,8 @@
           "text": "(129-148)% increased Fire Damage"
         }
       ],
+      "nameEn": "Smoldering",
+      "nameKo": "그을린",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -6526,6 +6894,8 @@
           "text": "(149-188)% increased Fire Damage"
         }
       ],
+      "nameEn": "Magmatic",
+      "nameKo": "마그마의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -6563,6 +6933,8 @@
           "text": "(189-208)% increased Fire Damage"
         }
       ],
+      "nameEn": "Volcanic",
+      "nameKo": "화산의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -6600,6 +6972,8 @@
           "text": "(209-238)% increased Fire Damage"
         }
       ],
+      "nameEn": "Pyromancer's",
+      "nameKo": "화염술사의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -6632,6 +7006,8 @@
           "text": "+(6-10)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Whelpling",
+      "nameKo": "- 새끼용",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -6668,6 +7044,8 @@
           "text": "+(11-15)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Salamander",
+      "nameKo": "- 불도마뱀",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -6704,6 +7082,8 @@
           "text": "+(16-20)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Drake",
+      "nameKo": "- 비룡",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -6740,6 +7120,8 @@
           "text": "+(21-25)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Kiln",
+      "nameKo": "- 가마",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -6776,6 +7158,8 @@
           "text": "+(26-30)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Furnace",
+      "nameKo": "- 용광로",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -6812,6 +7196,8 @@
           "text": "+(31-35)% to Fire Resistance"
         }
       ],
+      "nameEn": "of the Volcano",
+      "nameKo": "- 화산",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -6848,6 +7234,8 @@
           "text": "+(36-40)% to Fire Resistance"
         }
       ],
+      "nameEn": "of Magma",
+      "nameKo": "- 마그마",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -6884,6 +7272,8 @@
           "text": "+(41-45)% to Fire Resistance"
         }
       ],
+      "nameEn": "of Tzteosh",
+      "nameKo": "- 체오쉬",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -6924,6 +7314,8 @@
           "text": "(31-40)% increased Freeze Buildup"
         }
       ],
+      "nameEn": "of Freezing",
+      "nameKo": "- 동결",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -6964,6 +7356,8 @@
           "text": "(41-50)% increased Freeze Buildup"
         }
       ],
+      "nameEn": "of Bleakness",
+      "nameKo": "- 음산",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -7004,6 +7398,8 @@
           "text": "(51-60)% increased Freeze Buildup"
         }
       ],
+      "nameEn": "of the Glacier",
+      "nameKo": "- 빙하",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7044,6 +7440,8 @@
           "text": "(61-70)% increased Freeze Buildup"
         }
       ],
+      "nameEn": "of the Hyperboreal",
+      "nameKo": "- 극북",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -7084,6 +7482,8 @@
           "text": "(71-80)% increased Freeze Buildup"
         }
       ],
+      "nameEn": "of the Arctic",
+      "nameKo": "- 한기",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -7125,6 +7525,8 @@
           "text": "+1 to Level of all Chaos Spell Skills"
         }
       ],
+      "nameEn": "of Anarchy",
+      "nameKo": "- 무정부",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7162,6 +7564,8 @@
           "text": "+2 to Level of all Chaos Spell Skills"
         }
       ],
+      "nameEn": "of Turmoil",
+      "nameKo": "- 소동",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -7199,6 +7603,8 @@
           "text": "+(3-4) to Level of all Chaos Spell Skills"
         }
       ],
+      "nameEn": "of Ruin",
+      "nameKo": "- 폐허",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -7236,6 +7642,8 @@
           "text": "+(5-6) to Level of all Chaos Spell Skills"
         }
       ],
+      "nameEn": "of Havoc",
+      "nameKo": "- 혼란",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7273,6 +7681,8 @@
           "text": "+7 to Level of all Chaos Spell Skills"
         }
       ],
+      "nameEn": "of Armageddon",
+      "nameKo": "- 아마겟돈",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -7310,6 +7720,8 @@
           "text": "+1 to Level of all Cold Spell Skills"
         }
       ],
+      "nameEn": "of Snow",
+      "nameKo": "- 눈",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7347,6 +7759,8 @@
           "text": "+2 to Level of all Cold Spell Skills"
         }
       ],
+      "nameEn": "of Sleet",
+      "nameKo": "- 진눈깨비",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -7384,6 +7798,8 @@
           "text": "+(3-4) to Level of all Cold Spell Skills"
         }
       ],
+      "nameEn": "of Ice",
+      "nameKo": "- 얼음",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -7421,6 +7837,8 @@
           "text": "+(5-6) to Level of all Cold Spell Skills"
         }
       ],
+      "nameEn": "of Rime",
+      "nameKo": "- 흰서리",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7458,6 +7876,8 @@
           "text": "+7 to Level of all Cold Spell Skills"
         }
       ],
+      "nameEn": "of Frostbite",
+      "nameKo": "- 동상",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -7495,6 +7915,8 @@
           "text": "+1 to Level of all Fire Spell Skills"
         }
       ],
+      "nameEn": "of Coals",
+      "nameKo": "- 석탄",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7532,6 +7954,8 @@
           "text": "+2 to Level of all Fire Spell Skills"
         }
       ],
+      "nameEn": "of Cinders",
+      "nameKo": "- 재투성이",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -7569,6 +7993,8 @@
           "text": "+(3-4) to Level of all Fire Spell Skills"
         }
       ],
+      "nameEn": "of Flames",
+      "nameKo": "- 화염",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -7606,6 +8032,8 @@
           "text": "+(5-6) to Level of all Fire Spell Skills"
         }
       ],
+      "nameEn": "of Immolation",
+      "nameKo": "- 제물",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7643,6 +8071,8 @@
           "text": "+7 to Level of all Fire Spell Skills"
         }
       ],
+      "nameEn": "of Inferno",
+      "nameKo": "- 지옥불",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -7680,6 +8110,8 @@
           "text": "+1 to Level of all Lightning Spell Skills"
         }
       ],
+      "nameEn": "of Sparks",
+      "nameKo": "- 전기불꽃",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7717,6 +8149,8 @@
           "text": "+2 to Level of all Lightning Spell Skills"
         }
       ],
+      "nameEn": "of Static",
+      "nameKo": "- 정전기",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -7754,6 +8188,8 @@
           "text": "+(3-4) to Level of all Lightning Spell Skills"
         }
       ],
+      "nameEn": "of Electricity",
+      "nameKo": "- 전기",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -7791,6 +8227,8 @@
           "text": "+(5-6) to Level of all Lightning Spell Skills"
         }
       ],
+      "nameEn": "of Voltage",
+      "nameKo": "- 전압",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7828,6 +8266,8 @@
           "text": "+7 to Level of all Lightning Spell Skills"
         }
       ],
+      "nameEn": "of Thunder",
+      "nameKo": "- 천둥",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -7860,6 +8300,8 @@
           "text": "+1 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Combat",
+      "nameKo": "- 전투",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7892,6 +8334,8 @@
           "text": "+2 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Dueling",
+      "nameKo": "- 결투",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -7924,6 +8368,8 @@
           "text": "+2 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Dueling",
+      "nameKo": "- 결투",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -7956,6 +8402,8 @@
           "text": "+3 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Conflict",
+      "nameKo": "- 갈등",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -7988,6 +8436,8 @@
           "text": "+4 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Battle",
+      "nameKo": "- 전투",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -8020,6 +8470,8 @@
           "text": "+5 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of War",
+      "nameKo": "- 전쟁",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -8052,6 +8504,8 @@
           "text": "+1 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Dueling",
+      "nameKo": "- 결투",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -8086,6 +8540,8 @@
           "text": "+2 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Conflict",
+      "nameKo": "- 갈등",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -8120,6 +8576,8 @@
           "text": "+3 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of Battle",
+      "nameKo": "- 전투",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -8154,6 +8612,8 @@
           "text": "+4 to Level of all Melee Skills"
         }
       ],
+      "nameEn": "of War",
+      "nameKo": "- 전쟁",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -8193,6 +8653,8 @@
           "text": "+1 to Level of all Physical Spell Skills"
         }
       ],
+      "nameEn": "of Agony",
+      "nameKo": "- 괴로움",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -8230,6 +8692,8 @@
           "text": "+2 to Level of all Physical Spell Skills"
         }
       ],
+      "nameEn": "of Suffering",
+      "nameKo": "- 고통",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -8267,6 +8731,8 @@
           "text": "+(3-4) to Level of all Physical Spell Skills"
         }
       ],
+      "nameEn": "of Torment",
+      "nameKo": "- 고뇌",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -8304,6 +8770,8 @@
           "text": "+(5-6) to Level of all Physical Spell Skills"
         }
       ],
+      "nameEn": "of Desolation",
+      "nameKo": "- 황량함",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -8341,6 +8809,8 @@
           "text": "+7 to Level of all Physical Spell Skills"
         }
       ],
+      "nameEn": "of Grief",
+      "nameKo": "- 슬픔",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -8373,6 +8843,8 @@
           "text": "+1 to Level of all Projectile Skills"
         }
       ],
+      "nameEn": "of the Fletcher",
+      "nameKo": "- 화살 제조자",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -8405,6 +8877,8 @@
           "text": "+2 to Level of all Projectile Skills"
         }
       ],
+      "nameEn": "of the Sharpshooter",
+      "nameKo": "- 저격수",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -8437,6 +8911,8 @@
           "text": "+3 to Level of all Projectile Skills"
         }
       ],
+      "nameEn": "of the Marksman",
+      "nameKo": "- 지정사수",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -8469,6 +8945,8 @@
           "text": "+4 to Level of all Projectile Skills"
         }
       ],
+      "nameEn": "of the Sniper",
+      "nameKo": "- 저격수",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -8501,6 +8979,8 @@
           "text": "+2 to Level of all Spell Skills"
         }
       ],
+      "nameEn": "of the Mage",
+      "nameKo": "- 마법사",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -8531,6 +9011,8 @@
           "text": "+3 to Level of all Spell Skills"
         }
       ],
+      "nameEn": "of the Enchanter",
+      "nameKo": "- 마술사",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -8561,6 +9043,8 @@
           "text": "+4 to Level of all Spell Skills"
         }
       ],
+      "nameEn": "of the Evoker",
+      "nameKo": "- 기원사",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -8591,6 +9075,8 @@
           "text": "+(5-6) to Level of all Spell Skills"
         }
       ],
+      "nameEn": "of the Sorcerer",
+      "nameKo": "- 악령술사",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -8625,6 +9111,8 @@
           "text": "(51-60)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Ignition",
+      "nameKo": "- 점화",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -8665,6 +9153,8 @@
           "text": "(61-70)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Scorching",
+      "nameKo": "- 작열",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -8705,6 +9195,8 @@
           "text": "(71-80)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Incineration",
+      "nameKo": "- 소각",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -8745,6 +9237,8 @@
           "text": "(81-90)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Combustion",
+      "nameKo": "- 연소",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -8785,6 +9279,8 @@
           "text": "(91-100)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Conflagration",
+      "nameKo": "- 맹화",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -8821,6 +9317,8 @@
           "text": "+(11-32) to Accuracy Rating"
         }
       ],
+      "nameEn": "Precise",
+      "nameKo": "정확한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -8859,6 +9357,8 @@
           "text": "+(33-60) to Accuracy Rating"
         }
       ],
+      "nameEn": "Reliable",
+      "nameKo": "믿음직한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -8897,6 +9397,8 @@
           "text": "+(61-84) to Accuracy Rating"
         }
       ],
+      "nameEn": "Focused",
+      "nameKo": "집중",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -8935,6 +9437,8 @@
           "text": "+(85-123) to Accuracy Rating"
         }
       ],
+      "nameEn": "Deliberate",
+      "nameKo": "치밀한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -8973,6 +9477,8 @@
           "text": "+(124-167) to Accuracy Rating"
         }
       ],
+      "nameEn": "Consistent",
+      "nameKo": "일관된",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -9011,6 +9517,8 @@
           "text": "+(168-236) to Accuracy Rating"
         }
       ],
+      "nameEn": "Steady",
+      "nameKo": "안정적인",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -9049,6 +9557,8 @@
           "text": "+(237-346) to Accuracy Rating"
         }
       ],
+      "nameEn": "Hunter's",
+      "nameKo": "사냥꾼의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -9087,6 +9597,8 @@
           "text": "+(347-450) to Accuracy Rating"
         }
       ],
+      "nameEn": "Ranger's",
+      "nameKo": "레인저의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -9125,6 +9637,8 @@
           "text": "+(451-550) to Accuracy Rating"
         }
       ],
+      "nameEn": "Amazon's",
+      "nameKo": "아마존의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -9159,6 +9673,8 @@
           "text": "(5-7)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Skill",
+      "nameKo": "- 스킬",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -9191,6 +9707,8 @@
           "text": "(8-10)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Ease",
+      "nameKo": "- 쉬움",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -9223,6 +9741,8 @@
           "text": "(11-13)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Mastery",
+      "nameKo": "- 숙련",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -9255,6 +9775,8 @@
           "text": "(14-16)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Renown",
+      "nameKo": "- 명성",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -9287,6 +9809,8 @@
           "text": "(14-19)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Talent",
+      "nameKo": "- 재능",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -9317,6 +9841,8 @@
           "text": "(20-25)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Nimbleness",
+      "nameKo": "- 기민함",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -9347,6 +9873,8 @@
           "text": "(26-31)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Expertise",
+      "nameKo": "- 전문 지식",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -9377,6 +9905,8 @@
           "text": "(32-37)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Sortilege",
+      "nameKo": "- 마술",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -9407,6 +9937,8 @@
           "text": "(38-43)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Legerdemain",
+      "nameKo": "- 빠른 손재주",
       "rollable": true,
       "tier": 11,
       "type": "suffix",
@@ -9437,6 +9969,8 @@
           "text": "(44-49)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Prestidigitation",
+      "nameKo": "- 요술",
       "rollable": true,
       "tier": 13,
       "type": "suffix",
@@ -9467,6 +10001,8 @@
           "text": "(50-52)% increased Cast Speed"
         }
       ],
+      "nameEn": "of Finesse",
+      "nameKo": "- 수완",
       "rollable": true,
       "tier": 14,
       "type": "suffix",
@@ -9497,6 +10033,8 @@
           "text": "+(8-17) to Evasion Rating"
         }
       ],
+      "nameEn": "Agile",
+      "nameKo": "날렵한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -9529,6 +10067,8 @@
           "text": "+(18-38) to Evasion Rating"
         }
       ],
+      "nameEn": "Dancer's",
+      "nameKo": "춤꾼의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -9561,6 +10101,8 @@
           "text": "+(39-51) to Evasion Rating"
         }
       ],
+      "nameEn": "Acrobat's",
+      "nameKo": "곡예사의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -9593,6 +10135,8 @@
           "text": "+(52-79) to Evasion Rating"
         }
       ],
+      "nameEn": "Fleet",
+      "nameKo": "쾌속의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -9625,6 +10169,8 @@
           "text": "+(80-107) to Evasion Rating"
         }
       ],
+      "nameEn": "Blurred",
+      "nameKo": "희미한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -9657,6 +10203,8 @@
           "text": "+(108-141) to Evasion Rating"
         }
       ],
+      "nameEn": "Phased",
+      "nameKo": "차원의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -9689,6 +10237,8 @@
           "text": "+(142-174) to Evasion Rating"
         }
       ],
+      "nameEn": "Vaporous",
+      "nameKo": "증기 가득한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -9721,6 +10271,8 @@
           "text": "+(175-202) to Evasion Rating"
         }
       ],
+      "nameEn": "Elusory",
+      "nameKo": "회피적인",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -9753,6 +10305,8 @@
           "text": "+(203-233) to Evasion Rating"
         }
       ],
+      "nameEn": "Adroit",
+      "nameKo": "날랜",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -9785,6 +10339,8 @@
           "text": "+(10-19) to maximum Life"
         }
       ],
+      "nameEn": "Hale",
+      "nameKo": "정정한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -9829,6 +10385,8 @@
           "text": "+(150-174) to maximum Life"
         }
       ],
+      "nameEn": "Fecund",
+      "nameKo": "다산의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -9865,6 +10423,8 @@
           "text": "+(175-189) to maximum Life"
         }
       ],
+      "nameEn": "Vigorous",
+      "nameKo": "정력적인",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -9897,6 +10457,8 @@
           "text": "+(190-199) to maximum Life"
         }
       ],
+      "nameEn": "Rapturous",
+      "nameKo": "열광적인",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -9927,6 +10489,8 @@
           "text": "+(200-214) to maximum Life"
         }
       ],
+      "nameEn": "Prime",
+      "nameKo": "최종형",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -9957,6 +10521,8 @@
           "text": "+(20-29) to maximum Life"
         }
       ],
+      "nameEn": "Healthy",
+      "nameKo": "건강한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -10001,6 +10567,8 @@
           "text": "+(30-39) to maximum Life"
         }
       ],
+      "nameEn": "Sanguine",
+      "nameKo": "혈액 과다의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -10045,6 +10613,8 @@
           "text": "+(40-59) to maximum Life"
         }
       ],
+      "nameEn": "Stalwart",
+      "nameKo": "건장한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -10089,6 +10659,8 @@
           "text": "+(60-69) to maximum Life"
         }
       ],
+      "nameEn": "Stout",
+      "nameKo": "완강한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -10133,6 +10705,8 @@
           "text": "+(70-84) to maximum Life"
         }
       ],
+      "nameEn": "Robust",
+      "nameKo": "왕성함",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -10177,6 +10751,8 @@
           "text": "+(85-99) to maximum Life"
         }
       ],
+      "nameEn": "Rotund",
+      "nameKo": "퉁퉁한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -10221,6 +10797,8 @@
           "text": "+(100-119) to maximum Life"
         }
       ],
+      "nameEn": "Virile",
+      "nameKo": "강건한",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -10265,6 +10843,8 @@
           "text": "+(120-149) to maximum Life"
         }
       ],
+      "nameEn": "Athlete's",
+      "nameKo": "늠름한",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -10307,6 +10887,8 @@
           "text": "+(10-14) to maximum Mana"
         }
       ],
+      "nameEn": "Beryl",
+      "nameKo": "녹주색",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -10355,6 +10937,8 @@
           "text": "+(125-149) to maximum Mana"
         }
       ],
+      "nameEn": "Mazarine",
+      "nameKo": "쪽빛",
       "rollable": true,
       "tier": 19,
       "type": "prefix",
@@ -10397,6 +10981,8 @@
           "text": "+(150-164) to maximum Mana"
         }
       ],
+      "nameEn": "Blue",
+      "nameKo": "파란색",
       "rollable": true,
       "tier": 21,
       "type": "prefix",
@@ -10437,6 +11023,8 @@
           "text": "+(165-179) to maximum Mana"
         }
       ],
+      "nameEn": "Zaffre",
+      "nameKo": "화감청",
       "rollable": true,
       "tier": 23,
       "type": "prefix",
@@ -10469,6 +11057,8 @@
           "text": "+(15-24) to maximum Mana"
         }
       ],
+      "nameEn": "Cobalt",
+      "nameKo": "코발트색",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -10517,6 +11107,8 @@
           "text": "+(25-34) to maximum Mana"
         }
       ],
+      "nameEn": "Azure",
+      "nameKo": "담청색",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -10565,6 +11157,8 @@
           "text": "+(35-54) to maximum Mana"
         }
       ],
+      "nameEn": "Teal",
+      "nameKo": "청록빛",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -10613,6 +11207,8 @@
           "text": "+(55-64) to maximum Mana"
         }
       ],
+      "nameEn": "Cerulean",
+      "nameKo": "진청색",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -10661,6 +11257,8 @@
           "text": "+(65-79) to maximum Mana"
         }
       ],
+      "nameEn": "Aqua",
+      "nameKo": "물색",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -10709,6 +11307,8 @@
           "text": "+(80-89) to maximum Mana"
         }
       ],
+      "nameEn": "Opalescent",
+      "nameKo": "오팔색",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -10757,6 +11357,8 @@
           "text": "+(90-104) to maximum Mana"
         }
       ],
+      "nameEn": "Gentian",
+      "nameKo": "용담색",
       "rollable": true,
       "tier": 15,
       "type": "prefix",
@@ -10805,6 +11407,8 @@
           "text": "+(105-124) to maximum Mana"
         }
       ],
+      "nameEn": "Chalybeous",
+      "nameKo": "연철청색",
       "rollable": true,
       "tier": 17,
       "type": "prefix",
@@ -10853,6 +11457,8 @@
           "text": "+(20-28) to maximum Mana"
         }
       ],
+      "nameEn": "Beryl",
+      "nameKo": "녹주색",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -10883,6 +11489,8 @@
           "text": "+(249-298) to maximum Mana"
         }
       ],
+      "nameEn": "Mazarine",
+      "nameKo": "쪽빛",
       "rollable": true,
       "tier": 20,
       "type": "prefix",
@@ -10913,6 +11521,8 @@
           "text": "+(299-328) to maximum Mana"
         }
       ],
+      "nameEn": "Blue",
+      "nameKo": "파란색",
       "rollable": true,
       "tier": 22,
       "type": "prefix",
@@ -10943,6 +11553,8 @@
           "text": "+(29-48) to maximum Mana"
         }
       ],
+      "nameEn": "Cobalt",
+      "nameKo": "코발트색",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -10973,6 +11585,8 @@
           "text": "+(49-68) to maximum Mana"
         }
       ],
+      "nameEn": "Azure",
+      "nameKo": "담청색",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -11003,6 +11617,8 @@
           "text": "+(69-108) to maximum Mana"
         }
       ],
+      "nameEn": "Sapphire",
+      "nameKo": "사파이어",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -11033,6 +11649,8 @@
           "text": "+(109-128) to maximum Mana"
         }
       ],
+      "nameEn": "Cerulean",
+      "nameKo": "진청색",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -11063,6 +11681,8 @@
           "text": "+(129-158) to maximum Mana"
         }
       ],
+      "nameEn": "Aqua",
+      "nameKo": "물색",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -11093,6 +11713,8 @@
           "text": "+(159-178) to maximum Mana"
         }
       ],
+      "nameEn": "Opalescent",
+      "nameKo": "오팔색",
       "rollable": true,
       "tier": 14,
       "type": "prefix",
@@ -11123,6 +11745,8 @@
           "text": "+(179-208) to maximum Mana"
         }
       ],
+      "nameEn": "Gentian",
+      "nameKo": "용담색",
       "rollable": true,
       "tier": 16,
       "type": "prefix",
@@ -11153,6 +11777,8 @@
           "text": "+(209-248) to maximum Mana"
         }
       ],
+      "nameEn": "Chalybeous",
+      "nameKo": "연철청색",
       "rollable": true,
       "tier": 18,
       "type": "prefix",
@@ -11183,6 +11809,8 @@
           "text": "+(12-22) to Armour"
         }
       ],
+      "nameEn": "Lacquered",
+      "nameKo": "옻칠한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -11213,6 +11841,8 @@
           "text": "+(312-351) to Armour"
         }
       ],
+      "nameEn": "Unmoving",
+      "nameKo": "부동의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -11243,6 +11873,8 @@
           "text": "+(23-51) to Armour"
         }
       ],
+      "nameEn": "Studded",
+      "nameKo": "징 박힌",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -11273,6 +11905,8 @@
           "text": "+(52-68) to Armour"
         }
       ],
+      "nameEn": "Ribbed",
+      "nameKo": "가로 덧댄",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -11303,6 +11937,8 @@
           "text": "+(69-107) to Armour"
         }
       ],
+      "nameEn": "Fortified",
+      "nameKo": "강화된",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -11333,6 +11969,8 @@
           "text": "+(108-140) to Armour"
         }
       ],
+      "nameEn": "Plated",
+      "nameKo": "판금의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -11363,6 +12001,8 @@
           "text": "+(141-186) to Armour"
         }
       ],
+      "nameEn": "Carapaced",
+      "nameKo": "등딱지의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -11393,6 +12033,8 @@
           "text": "+(187-225) to Armour"
         }
       ],
+      "nameEn": "Encased",
+      "nameKo": "뒤덮인",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -11423,6 +12065,8 @@
           "text": "+(226-267) to Armour"
         }
       ],
+      "nameEn": "Enveloped",
+      "nameKo": "봉해진",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -11453,6 +12097,8 @@
           "text": "+(268-311) to Armour"
         }
       ],
+      "nameEn": "Abating",
+      "nameKo": "경감하는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -11483,6 +12129,8 @@
           "text": "+(30-33) to Spirit"
         }
       ],
+      "nameEn": "Lady's",
+      "nameKo": "여성의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -11515,6 +12163,8 @@
           "text": "+(34-37) to Spirit"
         }
       ],
+      "nameEn": "Baronness'",
+      "nameKo": "여남작의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -11547,6 +12197,8 @@
           "text": "+(38-42) to Spirit"
         }
       ],
+      "nameEn": "Viscountess'",
+      "nameKo": "여자작의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -11579,6 +12231,8 @@
           "text": "+(43-46) to Spirit"
         }
       ],
+      "nameEn": "Marchioness'",
+      "nameKo": "여후작의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -11611,6 +12265,8 @@
           "text": "+(47-50) to Spirit"
         }
       ],
+      "nameEn": "Countess'",
+      "nameKo": "여백작의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -11643,6 +12299,8 @@
           "text": "+(51-53) to Spirit"
         }
       ],
+      "nameEn": "Duchess'",
+      "nameKo": "여공작의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -11673,6 +12331,8 @@
           "text": "+(54-56) to Spirit"
         }
       ],
+      "nameEn": "Princess'",
+      "nameKo": "공주의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -11703,6 +12363,8 @@
           "text": "+(57-61) to Spirit"
         }
       ],
+      "nameEn": "Queen's",
+      "nameKo": "여왕의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -11733,6 +12395,8 @@
           "text": "+(5-8) to Intelligence"
         }
       ],
+      "nameEn": "of the Pupil",
+      "nameKo": "- 제자",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -11791,6 +12455,8 @@
           "text": "+(9-12) to Intelligence"
         }
       ],
+      "nameEn": "of the Student",
+      "nameKo": "- 학생",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -11849,6 +12515,8 @@
           "text": "+(13-16) to Intelligence"
         }
       ],
+      "nameEn": "of the Prodigy",
+      "nameKo": "- 영재",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -11907,6 +12575,8 @@
           "text": "+(17-20) to Intelligence"
         }
       ],
+      "nameEn": "of the Augur",
+      "nameKo": "- 점술가",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -11965,6 +12635,8 @@
           "text": "+(21-24) to Intelligence"
         }
       ],
+      "nameEn": "of the Philosopher",
+      "nameKo": "- 철학자",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -12023,6 +12695,8 @@
           "text": "+(25-27) to Intelligence"
         }
       ],
+      "nameEn": "of the Sage",
+      "nameKo": "- 현자",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -12081,6 +12755,8 @@
           "text": "+(28-30) to Intelligence"
         }
       ],
+      "nameEn": "of the Savant",
+      "nameKo": "- 학자",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -12139,6 +12815,8 @@
           "text": "+(31-33) to Intelligence"
         }
       ],
+      "nameEn": "of the Virtuoso",
+      "nameKo": "- 거장",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -12197,6 +12875,8 @@
           "text": "(6-10)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "of Plunder",
+      "nameKo": "- 약탈",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12235,6 +12915,8 @@
           "text": "(11-14)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "of Raiding",
+      "nameKo": "- 습격",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -12273,6 +12955,8 @@
           "text": "(15-18)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "of Archaeology",
+      "nameKo": "- 고고학",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -12311,6 +12995,8 @@
           "text": "(8-11)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "Magpie's",
+      "nameKo": "까치의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12345,6 +13031,8 @@
           "text": "(12-15)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "Collector's",
+      "nameKo": "수집가의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -12379,6 +13067,8 @@
           "text": "(16-19)% increased Rarity of Items found"
         }
       ],
+      "nameEn": "Hoarder's",
+      "nameKo": "비축가의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -12413,6 +13103,8 @@
           "text": "(4-6)% increased Area of Effect"
         }
       ],
+      "nameEn": "Blasting",
+      "nameKo": "폭발하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12445,6 +13137,8 @@
           "text": "(10-20)% increased Armour"
         }
       ],
+      "nameEn": "Armoured",
+      "nameKo": "장갑을 두른",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12475,6 +13169,8 @@
           "text": "Break (5-15)% increased Armour"
         }
       ],
+      "nameEn": "Shattering",
+      "nameKo": "산산조각의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12505,6 +13201,8 @@
           "text": "(10-20)% increased Armour Break Duration"
         }
       ],
+      "nameEn": "Resonating",
+      "nameKo": "호응하는",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12535,6 +13233,8 @@
           "text": "(5-15)% increased Attack Damage"
         }
       ],
+      "nameEn": "Combat",
+      "nameKo": "전투",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12567,6 +13267,8 @@
           "text": "Banner Skills have (6-16)% increased Area of Effect"
         }
       ],
+      "nameEn": "Rallying",
+      "nameKo": "재집결의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12597,6 +13299,8 @@
           "text": "Banner Skills have (15-25)% increased Duration"
         }
       ],
+      "nameEn": "of Inspiring",
+      "nameKo": "- 의욕 고취",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12627,6 +13331,8 @@
           "text": "(15-20)% increased Glory generation for Banner Skills"
         }
       ],
+      "nameEn": "of Valour",
+      "nameKo": "- 기백",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12657,6 +13363,8 @@
           "text": "(3-7)% chance to inflict Bleeding on Hit"
         }
       ],
+      "nameEn": "Bleeding",
+      "nameKo": "출혈",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12687,6 +13395,8 @@
           "text": "(5-10)% increased Bleeding Duration"
         }
       ],
+      "nameEn": "of Haemophilia",
+      "nameKo": "- 혈우병",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12717,6 +13427,8 @@
           "text": "(5-15)% increased Magnitude of Bleeding you inflict"
         }
       ],
+      "nameEn": "Haemorrhaging",
+      "nameKo": "대량 출혈하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12747,6 +13459,8 @@
           "text": "(3-7)% increased Block chance"
         }
       ],
+      "nameEn": "Protecting",
+      "nameKo": "보호하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12777,6 +13491,8 @@
           "text": "(15-25)% increased Damage against Enemies with Fully Broken Armour"
         }
       ],
+      "nameEn": "Exploiting",
+      "nameKo": "악용하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12807,6 +13523,8 @@
           "text": "(5-15)% increased Elemental Damage"
         }
       ],
+      "nameEn": "Prismatic",
+      "nameKo": "분광",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12841,6 +13559,8 @@
           "text": "Empowered Attacks deal (10-20)% increased Damage"
         }
       ],
+      "nameEn": "Empowering",
+      "nameKo": "강화하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12871,6 +13591,8 @@
           "text": "(5-15)% increased Fire Damage"
         }
       ],
+      "nameEn": "Flaming",
+      "nameKo": "불을 뿜는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12901,6 +13623,8 @@
           "text": "Damage Penetrates (5-10)% Fire Resistance"
         }
       ],
+      "nameEn": "Searing",
+      "nameKo": "이글거리는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12935,6 +13659,8 @@
           "text": "(10-20)% increased Flammability Magnitude"
         }
       ],
+      "nameEn": "of Ignition",
+      "nameKo": "- 점화",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -12967,6 +13693,8 @@
           "text": "(5-15)% increased Ignite Magnitude"
         }
       ],
+      "nameEn": "Burning",
+      "nameKo": "화상",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -12999,6 +13727,8 @@
           "text": "(15-25)% chance for Attack Hits to apply Incision"
         }
       ],
+      "nameEn": "Incise",
+      "nameKo": "절개",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13029,6 +13759,8 @@
           "text": "(5-10)% increased Skill Effect Duration"
         }
       ],
+      "nameEn": "of Lengthening",
+      "nameKo": "- 늘이기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13061,6 +13793,8 @@
           "text": "(5-15)% increased Knockback Distance"
         }
       ],
+      "nameEn": "of Fending",
+      "nameKo": "- 밀치기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13091,6 +13825,8 @@
           "text": "(4-6)% of Skill Mana Costs Converted to Life Costs"
         }
       ],
+      "nameEn": "of Sacrifice",
+      "nameKo": "- 희생",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13121,6 +13857,8 @@
           "text": "(5-15)% increased amount of Life Leeched"
         }
       ],
+      "nameEn": "of Frenzy",
+      "nameKo": "- 격분",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13151,6 +13889,8 @@
           "text": "(5-10)% increased Life Regeneration rate"
         }
       ],
+      "nameEn": "of Regeneration",
+      "nameKo": "- 재생",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13181,6 +13921,8 @@
           "text": "(6-16)% increased Damage with Maces"
         }
       ],
+      "nameEn": "Beating",
+      "nameKo": "두들기는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13211,6 +13953,8 @@
           "text": "(15-25)% increased Stun Buildup with Maces"
         }
       ],
+      "nameEn": "of Thumping",
+      "nameKo": "- 두드림",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13241,6 +13985,8 @@
           "text": "+1% to Maximum Fire Resistance"
         }
       ],
+      "nameEn": "of the Phoenix",
+      "nameKo": "- 불사조",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13271,6 +14017,8 @@
           "text": "+(1-2) to Maximum Rage"
         }
       ],
+      "nameEn": "Angry",
+      "nameKo": "분노한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13301,6 +14049,8 @@
           "text": "(5-15)% increased Melee Damage"
         }
       ],
+      "nameEn": "Clashing",
+      "nameKo": "부딪히는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13331,6 +14081,8 @@
           "text": "Minions have (5-8)% increased Area of Effect"
         }
       ],
+      "nameEn": "Companion",
+      "nameKo": "동반",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13361,6 +14113,8 @@
           "text": "Minions have (5-15)% increased maximum Life"
         }
       ],
+      "nameEn": "Fortuitous",
+      "nameKo": "천운이 따르는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13391,6 +14145,8 @@
           "text": "Minions have (6-16)% additional Physical Damage Reduction"
         }
       ],
+      "nameEn": "of Confidence",
+      "nameKo": "- 확신",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13421,6 +14177,8 @@
           "text": "(5-15)% increased Global Physical Damage"
         }
       ],
+      "nameEn": "Sharpened",
+      "nameKo": "날카로운",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13451,6 +14209,8 @@
           "text": "(5-15)% increased Damage with Plant Skills"
         }
       ],
+      "nameEn": "Overgrown",
+      "nameKo": "웃자란",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13485,6 +14245,8 @@
           "text": "(15-25)% increased Presence Area of Effect"
         }
       ],
+      "nameEn": "Iconic",
+      "nameKo": "우상의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13517,6 +14279,8 @@
           "text": "Gain 1 Rage on Melee Hit"
         }
       ],
+      "nameEn": "of Raging",
+      "nameKo": "- 격노",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13547,6 +14311,8 @@
           "text": "Gain (1-3) Rage when Hit by an Enemy"
         }
       ],
+      "nameEn": "of Retribution",
+      "nameKo": "- 응보",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13577,6 +14343,8 @@
           "text": "(5-15)% increased Damage while Shapeshifted"
         }
       ],
+      "nameEn": "Bestial",
+      "nameKo": "야성적인",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13609,6 +14377,8 @@
           "text": "(2-4)% increased Skill Speed while Shapeshifted"
         }
       ],
+      "nameEn": "of the Wild",
+      "nameKo": "- 황야",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13641,6 +14411,8 @@
           "text": "(18-32)% increased Armour, Evasion and Energy Shield from Equipped Shield"
         }
       ],
+      "nameEn": "Shielding",
+      "nameKo": "방어하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13671,6 +14443,8 @@
           "text": "(10-20)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of Stunning",
+      "nameKo": "- 기절",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13701,6 +14475,8 @@
           "text": "(6-16)% increased Stun Threshold"
         }
       ],
+      "nameEn": "of Withstanding",
+      "nameKo": "- 저항",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13731,6 +14507,8 @@
           "text": "(10-20)% increased Thorns damage"
         }
       ],
+      "nameEn": "Retaliating",
+      "nameKo": "보복하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13761,6 +14539,8 @@
           "text": "(10-18)% increased Totem Damage"
         }
       ],
+      "nameEn": "Shaman's",
+      "nameKo": "주술사의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13791,6 +14571,8 @@
           "text": "(10-20)% increased Totem Life"
         }
       ],
+      "nameEn": "Carved",
+      "nameKo": "조각된",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13821,6 +14603,8 @@
           "text": "(10-20)% increased Totem Placement speed"
         }
       ],
+      "nameEn": "of Ancestry",
+      "nameKo": "- 선대",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13851,6 +14635,8 @@
           "text": "(5-15)% increased Warcry Cooldown Recovery Rate"
         }
       ],
+      "nameEn": "of Rallying",
+      "nameKo": "- 재집결",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13881,6 +14667,8 @@
           "text": "(10-20)% increased Damage with Warcries"
         }
       ],
+      "nameEn": "Yelling",
+      "nameKo": "고함",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -13911,6 +14699,8 @@
           "text": "(10-20)% increased Warcry Speed"
         }
       ],
+      "nameEn": "of Lungs",
+      "nameKo": "- 폐",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13941,6 +14731,8 @@
           "text": "Gain 2 Life per Enemy Hit with Attacks"
         }
       ],
+      "nameEn": "of Rejuvenation",
+      "nameKo": "- 회춘",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -13971,6 +14763,8 @@
           "text": "Gain 3 Life per Enemy Hit with Attacks"
         }
       ],
+      "nameEn": "of Restoration",
+      "nameKo": "- 재생",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14001,6 +14795,8 @@
           "text": "Gain 4 Life per Enemy Hit with Attacks"
         }
       ],
+      "nameEn": "of Regrowth",
+      "nameKo": "- 재성장",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14031,6 +14827,8 @@
           "text": "Gain 5 Life per Enemy Hit with Attacks"
         }
       ],
+      "nameEn": "of Nourishment",
+      "nameKo": "- 자양분",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14061,6 +14859,8 @@
           "text": "Grants 2 Life per Enemy Hit"
         }
       ],
+      "nameEn": "of Rejuvenation",
+      "nameKo": "- 회춘",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -14091,6 +14891,8 @@
           "text": "Grants 3 Life per Enemy Hit"
         }
       ],
+      "nameEn": "of Restoration",
+      "nameKo": "- 재생",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14121,6 +14923,8 @@
           "text": "Grants 4 Life per Enemy Hit"
         }
       ],
+      "nameEn": "of Regrowth",
+      "nameKo": "- 재성장",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14151,6 +14955,8 @@
           "text": "Grants 5 Life per Enemy Hit"
         }
       ],
+      "nameEn": "of Nourishment",
+      "nameKo": "- 자양분",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14181,6 +14987,8 @@
           "text": "Gain (4-6) Life per enemy killed"
         }
       ],
+      "nameEn": "of Success",
+      "nameKo": "- 성공",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -14223,6 +15031,8 @@
           "text": "Gain (7-9) Life per enemy killed"
         }
       ],
+      "nameEn": "of Victory",
+      "nameKo": "- 승리",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14265,6 +15075,8 @@
           "text": "Gain (10-18) Life per enemy killed"
         }
       ],
+      "nameEn": "of Triumph",
+      "nameKo": "- 대성공",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14307,6 +15119,8 @@
           "text": "Gain (19-28) Life per enemy killed"
         }
       ],
+      "nameEn": "of Conquest",
+      "nameKo": "- 정복",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14349,6 +15163,8 @@
           "text": "Gain (29-40) Life per enemy killed"
         }
       ],
+      "nameEn": "of Vanquishing",
+      "nameKo": "- 격파",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -14391,6 +15207,8 @@
           "text": "Gain (41-53) Life per enemy killed"
         }
       ],
+      "nameEn": "of Valour",
+      "nameKo": "- 기백",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -14433,6 +15251,8 @@
           "text": "Gain (54-68) Life per enemy killed"
         }
       ],
+      "nameEn": "of Glory",
+      "nameKo": "- 영광",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -14471,6 +15291,8 @@
           "text": "Gain (69-84) Life per enemy killed"
         }
       ],
+      "nameEn": "of Legend",
+      "nameKo": "- 전설",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -14509,6 +15331,8 @@
           "text": "Leech (6-6.9)% of Physical Attack Damage as Life"
         }
       ],
+      "nameEn": "of the Locust",
+      "nameKo": "- 메뚜기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -14541,6 +15365,8 @@
           "text": "Leech (7-7.9)% of Physical Attack Damage as Life"
         }
       ],
+      "nameEn": "of the Remora",
+      "nameKo": "- 빨판상어",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14573,6 +15399,8 @@
           "text": "Leech (8-8.9)% of Physical Attack Damage as Life"
         }
       ],
+      "nameEn": "of the Lamprey",
+      "nameKo": "- 칠성장어",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14603,6 +15431,8 @@
           "text": "Leech (9-9.9)% of Physical Attack Damage as Life"
         }
       ],
+      "nameEn": "of the Vampire",
+      "nameKo": "- 뱀파이어",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14633,6 +15463,8 @@
           "text": "Leeches (6-6.9)% of Physical Damage as Life"
         }
       ],
+      "nameEn": "of the Locust",
+      "nameKo": "- 메뚜기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -14663,6 +15495,8 @@
           "text": "Leeches (7-7.9)% of Physical Damage as Life"
         }
       ],
+      "nameEn": "of the Remora",
+      "nameKo": "- 빨판상어",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14693,6 +15527,8 @@
           "text": "Leeches (8-8.9)% of Physical Damage as Life"
         }
       ],
+      "nameEn": "of the Lamprey",
+      "nameKo": "- 칠성장어",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14723,6 +15559,8 @@
           "text": "Leeches (9-9.9)% of Physical Damage as Life"
         }
       ],
+      "nameEn": "of the Vampire",
+      "nameKo": "- 뱀파이어",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14753,6 +15591,8 @@
           "text": "(1-2) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Newt",
+      "nameKo": "- 도롱뇽",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -14793,6 +15633,8 @@
           "text": "(29.1-33) Life Regeneration per second"
         }
       ],
+      "nameEn": "of Immortality",
+      "nameKo": "- 불멸",
       "rollable": true,
       "tier": 10,
       "type": "suffix",
@@ -14825,6 +15667,8 @@
           "text": "(33.1-36) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Phoenix",
+      "nameKo": "- 불사조",
       "rollable": true,
       "tier": 11,
       "type": "suffix",
@@ -14855,6 +15699,8 @@
           "text": "(2.1-3) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Lizard",
+      "nameKo": "- 도마뱀",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -14895,6 +15741,8 @@
           "text": "(3.1-4) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Flatworm",
+      "nameKo": "- 편형동물",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -14935,6 +15783,8 @@
           "text": "(4.1-6) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Starfish",
+      "nameKo": "- 불가사리",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -14975,6 +15825,8 @@
           "text": "(6.1-9) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Hydra",
+      "nameKo": "- 히드라",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -15015,6 +15867,8 @@
           "text": "(9.1-13) Life Regeneration per second"
         }
       ],
+      "nameEn": "of the Troll",
+      "nameKo": "- 트롤",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -15055,6 +15909,8 @@
           "text": "(13.1-18) Life Regeneration per second"
         }
       ],
+      "nameEn": "of Convalescence",
+      "nameKo": "- 요양",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -15095,6 +15951,8 @@
           "text": "(18.1-23) Life Regeneration per second"
         }
       ],
+      "nameEn": "of Recuperation",
+      "nameKo": "- 회생",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -15133,6 +15991,8 @@
           "text": "(23.1-29) Life Regeneration per second"
         }
       ],
+      "nameEn": "of Resurgence",
+      "nameKo": "- 재기",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -15177,6 +16037,8 @@
           "text": "5% increased Light Radius"
         }
       ],
+      "nameEn": "of Warmth",
+      "nameKo": "- 온난",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -15223,6 +16085,8 @@
           "text": "10% increased Light Radius"
         }
       ],
+      "nameEn": "of Kindling",
+      "nameKo": "- 불쏘시개",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -15269,6 +16133,8 @@
           "text": "15% increased Light Radius"
         }
       ],
+      "nameEn": "of the Hearth",
+      "nameKo": "- 난로",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -15305,6 +16171,8 @@
           "text": "(3-7)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Charged",
+      "nameKo": "충전된",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -15335,6 +16203,8 @@
           "text": "(8-12)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Hissing",
+      "nameKo": "쉬쉿대는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -15365,6 +16235,8 @@
           "text": "(13-17)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Bolting",
+      "nameKo": "번갯불의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -15395,6 +16267,8 @@
           "text": "(18-22)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Coursing",
+      "nameKo": "세차게 흐르는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -15425,6 +16299,8 @@
           "text": "(23-26)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Striking",
+      "nameKo": "타격하는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -15455,6 +16331,8 @@
           "text": "(27-30)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Smiting",
+      "nameKo": "강타하는",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -15490,6 +16368,8 @@
           "text": "(50-68)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Charged",
+      "nameKo": "충전된",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -15527,6 +16407,8 @@
           "text": "(69-88)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Hissing",
+      "nameKo": "쉬쉿대는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -15564,6 +16446,8 @@
           "text": "(89-108)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Bolting",
+      "nameKo": "번갯불의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -15601,6 +16485,8 @@
           "text": "(109-128)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Coursing",
+      "nameKo": "세차게 흐르는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -15638,6 +16524,8 @@
           "text": "(129-148)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Striking",
+      "nameKo": "타격하는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -15675,6 +16563,8 @@
           "text": "(149-188)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Smiting",
+      "nameKo": "강타하는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -15712,6 +16602,8 @@
           "text": "(189-208)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Ionising",
+      "nameKo": "전리되는",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -15749,6 +16641,8 @@
           "text": "(209-238)% increased Lightning Damage"
         }
       ],
+      "nameEn": "Electromancer's",
+      "nameKo": "전기술사의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -15781,6 +16675,8 @@
           "text": "+(6-10)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Cloud",
+      "nameKo": "- 구름",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -15817,6 +16713,8 @@
           "text": "+(11-15)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Squall",
+      "nameKo": "- 돌풍",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -15853,6 +16751,8 @@
           "text": "+(16-20)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Storm",
+      "nameKo": "- 태풍",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -15889,6 +16789,8 @@
           "text": "+(21-25)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Thunderhead",
+      "nameKo": "- 뇌운",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -15925,6 +16827,8 @@
           "text": "+(26-30)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Tempest",
+      "nameKo": "- 폭풍",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -15961,6 +16865,8 @@
           "text": "+(31-35)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Maelstrom",
+      "nameKo": "- 큰 소용돌이",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -15997,6 +16903,8 @@
           "text": "+(36-40)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of the Lightning",
+      "nameKo": "- 번개",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -16033,6 +16941,8 @@
           "text": "+(41-45)% to Lightning Resistance"
         }
       ],
+      "nameEn": "of Ephij",
+      "nameKo": "- 에피즈",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -16073,6 +16983,8 @@
           "text": "Adds (1-2) to (3-4) Cold Damage"
         }
       ],
+      "nameEn": "Frosted",
+      "nameKo": "서리 내린",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -16123,6 +17035,8 @@
           "text": "Adds (72-81) to (110-123) Cold Damage"
         }
       ],
+      "nameEn": "Crystalising",
+      "nameKo": "결정화하는",
       "rollable": true,
       "tier": 19,
       "type": "prefix",
@@ -16173,6 +17087,8 @@
           "text": "Adds (3-5) to (6-9) Cold Damage"
         }
       ],
+      "nameEn": "Chilled",
+      "nameKo": "냉각된",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -16223,6 +17139,8 @@
           "text": "Adds (6-9) to (10-16) Cold Damage"
         }
       ],
+      "nameEn": "Icy",
+      "nameKo": "얼음 같은",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -16273,6 +17191,8 @@
           "text": "Adds (11-15) to (17-24) Cold Damage"
         }
       ],
+      "nameEn": "Frigid",
+      "nameKo": "차디찬",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -16323,6 +17243,8 @@
           "text": "Adds (17-20) to (26-32) Cold Damage"
         }
       ],
+      "nameEn": "Freezing",
+      "nameKo": "동결의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -16373,6 +17295,8 @@
           "text": "Adds (22-29) to (34-44) Cold Damage"
         }
       ],
+      "nameEn": "Frozen",
+      "nameKo": "얼어붙은",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -16423,6 +17347,8 @@
           "text": "Adds (31-38) to (47-59) Cold Damage"
         }
       ],
+      "nameEn": "Glaciated",
+      "nameKo": "빙하의",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -16473,6 +17399,8 @@
           "text": "Adds (40-53) to (62-80) Cold Damage"
         }
       ],
+      "nameEn": "Polar",
+      "nameKo": "극지의",
       "rollable": true,
       "tier": 15,
       "type": "prefix",
@@ -16523,6 +17451,8 @@
           "text": "Adds (55-69) to (83-106) Cold Damage"
         }
       ],
+      "nameEn": "Entombing",
+      "nameKo": "얼음 무덤의",
       "rollable": true,
       "tier": 17,
       "type": "prefix",
@@ -16573,6 +17503,8 @@
           "text": "Adds (2-3) to (4-6) Cold Damage"
         }
       ],
+      "nameEn": "Frosted",
+      "nameKo": "서리 내린",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -16619,6 +17551,8 @@
           "text": "Adds (112-124) to (168-189) Cold Damage"
         }
       ],
+      "nameEn": "Crystalising",
+      "nameKo": "결정화하는",
       "rollable": true,
       "tier": 20,
       "type": "prefix",
@@ -16665,6 +17599,8 @@
           "text": "Adds (5-8) to (9-14) Cold Damage"
         }
       ],
+      "nameEn": "Chilled",
+      "nameKo": "냉각된",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -16711,6 +17647,8 @@
           "text": "Adds (10-14) to (15-23) Cold Damage"
         }
       ],
+      "nameEn": "Icy",
+      "nameKo": "얼음 같은",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -16757,6 +17695,8 @@
           "text": "Adds (16-23) to (25-35) Cold Damage"
         }
       ],
+      "nameEn": "Frigid",
+      "nameKo": "차디찬",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -16803,6 +17743,8 @@
           "text": "Adds (25-30) to (38-46) Cold Damage"
         }
       ],
+      "nameEn": "Freezing",
+      "nameKo": "동결의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -16849,6 +17791,8 @@
           "text": "Adds (32-43) to (49-66) Cold Damage"
         }
       ],
+      "nameEn": "Frozen",
+      "nameKo": "얼어붙은",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -16895,6 +17839,8 @@
           "text": "Adds (46-57) to (70-88) Cold Damage"
         }
       ],
+      "nameEn": "Glaciated",
+      "nameKo": "빙하의",
       "rollable": true,
       "tier": 14,
       "type": "prefix",
@@ -16941,6 +17887,8 @@
           "text": "Adds (60-80) to (92-121) Cold Damage"
         }
       ],
+      "nameEn": "Polar",
+      "nameKo": "극지의",
       "rollable": true,
       "tier": 16,
       "type": "prefix",
@@ -16987,6 +17935,8 @@
           "text": "Adds (84-107) to (126-161) Cold Damage"
         }
       ],
+      "nameEn": "Entombing",
+      "nameKo": "얼음 무덤의",
       "rollable": true,
       "tier": 18,
       "type": "prefix",
@@ -17033,6 +17983,8 @@
           "text": "Adds (1-2) to (3-5) Fire Damage"
         }
       ],
+      "nameEn": "Heated",
+      "nameKo": "달궈진",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -17083,6 +18035,8 @@
           "text": "Adds (88-101) to (133-154) Fire Damage"
         }
       ],
+      "nameEn": "Carbonising",
+      "nameKo": "탄화한",
       "rollable": true,
       "tier": 19,
       "type": "prefix",
@@ -17133,6 +18087,8 @@
           "text": "Adds (4-6) to (7-10) Fire Damage"
         }
       ],
+      "nameEn": "Smouldering",
+      "nameKo": "그을린",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -17183,6 +18139,8 @@
           "text": "Adds (7-11) to (13-19) Fire Damage"
         }
       ],
+      "nameEn": "Smoking",
+      "nameKo": "연기 나는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -17233,6 +18191,8 @@
           "text": "Adds (13-19) to (21-29) Fire Damage"
         }
       ],
+      "nameEn": "Burning",
+      "nameKo": "불타는",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -17283,6 +18243,8 @@
           "text": "Adds (20-24) to (32-37) Fire Damage"
         }
       ],
+      "nameEn": "Flaming",
+      "nameKo": "불을 뿜는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -17333,6 +18295,8 @@
           "text": "Adds (25-33) to (38-54) Fire Damage"
         }
       ],
+      "nameEn": "Scorching",
+      "nameKo": "작열하는",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -17383,6 +18347,8 @@
           "text": "Adds (35-44) to (56-71) Fire Damage"
         }
       ],
+      "nameEn": "Incinerating",
+      "nameKo": "소각하는",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -17433,6 +18399,8 @@
           "text": "Adds (47-59) to (74-97) Fire Damage"
         }
       ],
+      "nameEn": "Blasting",
+      "nameKo": "폭발하는",
       "rollable": true,
       "tier": 15,
       "type": "prefix",
@@ -17483,6 +18451,8 @@
           "text": "Adds (62-85) to (101-129) Fire Damage"
         }
       ],
+      "nameEn": "Cremating",
+      "nameKo": "화장하는",
       "rollable": true,
       "tier": 17,
       "type": "prefix",
@@ -17533,6 +18503,8 @@
           "text": "Adds (2-4) to (5-7) Fire Damage"
         }
       ],
+      "nameEn": "Heated",
+      "nameKo": "달궈진",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -17579,6 +18551,8 @@
           "text": "Adds (135-156) to (205-236) Fire Damage"
         }
       ],
+      "nameEn": "Carbonising",
+      "nameKo": "탄화한",
       "rollable": true,
       "tier": 20,
       "type": "prefix",
@@ -17625,6 +18599,8 @@
           "text": "Adds (6-9) to (10-16) Fire Damage"
         }
       ],
+      "nameEn": "Smouldering",
+      "nameKo": "그을린",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -17671,6 +18647,8 @@
           "text": "Adds (11-17) to (19-28) Fire Damage"
         }
       ],
+      "nameEn": "Smoking",
+      "nameKo": "연기 나는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -17717,6 +18695,8 @@
           "text": "Adds (19-27) to (30-42) Fire Damage"
         }
       ],
+      "nameEn": "Burning",
+      "nameKo": "불타는",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -17763,6 +18743,8 @@
           "text": "Adds (30-37) to (45-56) Fire Damage"
         }
       ],
+      "nameEn": "Flaming",
+      "nameKo": "불을 뿜는",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -17809,6 +18791,8 @@
           "text": "Adds (39-53) to (59-80) Fire Damage"
         }
       ],
+      "nameEn": "Scorching",
+      "nameKo": "작열하는",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -17855,6 +18839,8 @@
           "text": "Adds (56-70) to (84-107) Fire Damage"
         }
       ],
+      "nameEn": "Incinerating",
+      "nameKo": "소각하는",
       "rollable": true,
       "tier": 14,
       "type": "prefix",
@@ -17901,6 +18887,8 @@
           "text": "Adds (73-97) to (112-149) Fire Damage"
         }
       ],
+      "nameEn": "Blasting",
+      "nameKo": "폭발하는",
       "rollable": true,
       "tier": 16,
       "type": "prefix",
@@ -17947,6 +18935,8 @@
           "text": "Adds (102-130) to (155-198) Fire Damage"
         }
       ],
+      "nameEn": "Cremating",
+      "nameKo": "화장하는",
       "rollable": true,
       "tier": 18,
       "type": "prefix",
@@ -17993,6 +18983,8 @@
           "text": "Adds 1 to (4-6) Lightning Damage"
         }
       ],
+      "nameEn": "Humming",
+      "nameKo": "윙윙대는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -18043,6 +19035,8 @@
           "text": "Adds (1-12) to (202-234) Lightning Damage"
         }
       ],
+      "nameEn": "Vapourising",
+      "nameKo": "증발의",
       "rollable": true,
       "tier": 19,
       "type": "prefix",
@@ -18093,6 +19087,8 @@
           "text": "Adds 1 to (13-19) Lightning Damage"
         }
       ],
+      "nameEn": "Buzzing",
+      "nameKo": "웅웅대는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -18143,6 +19139,8 @@
           "text": "Adds (1-2) to (20-30) Lightning Damage"
         }
       ],
+      "nameEn": "Snapping",
+      "nameKo": "타닥대는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -18193,6 +19191,8 @@
           "text": "Adds (1-2) to (36-52) Lightning Damage"
         }
       ],
+      "nameEn": "Crackling",
+      "nameKo": "치직대는",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -18243,6 +19243,8 @@
           "text": "Adds (1-3) to (55-60) Lightning Damage"
         }
       ],
+      "nameEn": "Sparking",
+      "nameKo": "전기불꽃의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -18293,6 +19295,8 @@
           "text": "Adds (1-4) to (63-82) Lightning Damage"
         }
       ],
+      "nameEn": "Arcing",
+      "nameKo": "전호의",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -18343,6 +19347,8 @@
           "text": "Adds (1-6) to (85-107) Lightning Damage"
         }
       ],
+      "nameEn": "Shocking",
+      "nameKo": "감전의",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -18393,6 +19399,8 @@
           "text": "Adds (1-8) to (111-152) Lightning Damage"
         }
       ],
+      "nameEn": "Discharging",
+      "nameKo": "방전의",
       "rollable": true,
       "tier": 15,
       "type": "prefix",
@@ -18443,6 +19451,8 @@
           "text": "Adds (1-10) to (157-196) Lightning Damage"
         }
       ],
+      "nameEn": "Electrocuting",
+      "nameKo": "전기 처형의",
       "rollable": true,
       "tier": 17,
       "type": "prefix",
@@ -18493,6 +19503,8 @@
           "text": "Adds (1-19) to (310-358) Lightning Damage"
         }
       ],
+      "nameEn": "Vapourising",
+      "nameKo": "증발의",
       "rollable": true,
       "tier": 20,
       "type": "prefix",
@@ -18539,6 +19551,8 @@
           "text": "Adds 1 to (7-10) Lightning Damage"
         }
       ],
+      "nameEn": "Humming",
+      "nameKo": "윙윙대는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -18585,6 +19599,8 @@
           "text": "Adds (1-2) to (19-27) Lightning Damage"
         }
       ],
+      "nameEn": "Buzzing",
+      "nameKo": "웅웅대는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -18631,6 +19647,8 @@
           "text": "Adds (1-3) to (31-43) Lightning Damage"
         }
       ],
+      "nameEn": "Snapping",
+      "nameKo": "타닥대는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -18677,6 +19695,8 @@
           "text": "Adds (1-4) to (53-76) Lightning Damage"
         }
       ],
+      "nameEn": "Crackling",
+      "nameKo": "치직대는",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -18723,6 +19743,8 @@
           "text": "Adds (1-4) to (80-88) Lightning Damage"
         }
       ],
+      "nameEn": "Sparking",
+      "nameKo": "전기불꽃의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -18769,6 +19791,8 @@
           "text": "Adds (1-6) to (93-122) Lightning Damage"
         }
       ],
+      "nameEn": "Arcing",
+      "nameKo": "전호의",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -18815,6 +19839,8 @@
           "text": "Adds (1-8) to (128-162) Lightning Damage"
         }
       ],
+      "nameEn": "Shocking",
+      "nameKo": "감전의",
       "rollable": true,
       "tier": 14,
       "type": "prefix",
@@ -18861,6 +19887,8 @@
           "text": "Adds (1-13) to (168-231) Lightning Damage"
         }
       ],
+      "nameEn": "Discharging",
+      "nameKo": "방전의",
       "rollable": true,
       "tier": 16,
       "type": "prefix",
@@ -18907,6 +19935,8 @@
           "text": "Adds (1-16) to (239-300) Lightning Damage"
         }
       ],
+      "nameEn": "Electrocuting",
+      "nameKo": "전기 처형의",
       "rollable": true,
       "tier": 18,
       "type": "prefix",
@@ -18953,6 +19983,8 @@
           "text": "Adds (1-2) to (4-5) Physical Damage"
         }
       ],
+      "nameEn": "Glinting",
+      "nameKo": "미광의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -18989,6 +20021,8 @@
           "text": "Adds (4-6) to (7-11) Physical Damage"
         }
       ],
+      "nameEn": "Burnished",
+      "nameKo": "윤이 나는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -19025,6 +20059,8 @@
           "text": "Adds (6-9) to (11-16) Physical Damage"
         }
       ],
+      "nameEn": "Polished",
+      "nameKo": "광택 나는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -19061,6 +20097,8 @@
           "text": "Adds (8-12) to (14-21) Physical Damage"
         }
       ],
+      "nameEn": "Honed",
+      "nameKo": "연마한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -19097,6 +20135,8 @@
           "text": "Adds (10-15) to (18-26) Physical Damage"
         }
       ],
+      "nameEn": "Gleaming",
+      "nameKo": "번뜩이는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -19133,6 +20173,8 @@
           "text": "Adds (13-20) to (23-35) Physical Damage"
         }
       ],
+      "nameEn": "Annealed",
+      "nameKo": "담금질한",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -19169,6 +20211,8 @@
           "text": "Adds (16-24) to (28-42) Physical Damage"
         }
       ],
+      "nameEn": "Razor-sharp",
+      "nameKo": "날이 선",
       "rollable": true,
       "tier": 13,
       "type": "prefix",
@@ -19205,6 +20249,8 @@
           "text": "Adds (21-31) to (36-53) Physical Damage"
         }
       ],
+      "nameEn": "Tempered",
+      "nameKo": "단조한",
       "rollable": true,
       "tier": 15,
       "type": "prefix",
@@ -19241,6 +20287,8 @@
           "text": "Adds (26-39) to (44-66) Physical Damage"
         }
       ],
+      "nameEn": "Flaring",
+      "nameKo": "빛을 뿜는",
       "rollable": true,
       "tier": 17,
       "type": "prefix",
@@ -19277,6 +20325,8 @@
           "text": "Adds (2-3) to (5-7) Physical Damage"
         }
       ],
+      "nameEn": "Glinting",
+      "nameKo": "미광의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -19313,6 +20363,8 @@
           "text": "Adds (5-8) to (10-15) Physical Damage"
         }
       ],
+      "nameEn": "Burnished",
+      "nameKo": "윤이 나는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -19349,6 +20401,8 @@
           "text": "Adds (8-12) to (15-22) Physical Damage"
         }
       ],
+      "nameEn": "Polished",
+      "nameKo": "광택 나는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -19385,6 +20439,8 @@
           "text": "Adds (11-17) to (20-30) Physical Damage"
         }
       ],
+      "nameEn": "Honed",
+      "nameKo": "연마한",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -19421,6 +20477,8 @@
           "text": "Adds (14-21) to (25-37) Physical Damage"
         }
       ],
+      "nameEn": "Gleaming",
+      "nameKo": "번뜩이는",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -19457,6 +20515,8 @@
           "text": "Adds (19-29) to (33-49) Physical Damage"
         }
       ],
+      "nameEn": "Annealed",
+      "nameKo": "담금질한",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -19493,6 +20553,8 @@
           "text": "Adds (23-35) to (39-59) Physical Damage"
         }
       ],
+      "nameEn": "Razor-sharp",
+      "nameKo": "날이 선",
       "rollable": true,
       "tier": 14,
       "type": "prefix",
@@ -19529,6 +20591,8 @@
           "text": "Adds (29-44) to (50-75) Physical Damage"
         }
       ],
+      "nameEn": "Tempered",
+      "nameKo": "단조한",
       "rollable": true,
       "tier": 16,
       "type": "prefix",
@@ -19565,6 +20629,8 @@
           "text": "Adds (37-55) to (63-94) Physical Damage"
         }
       ],
+      "nameEn": "Flaring",
+      "nameKo": "빛을 뿜는",
       "rollable": true,
       "tier": 18,
       "type": "prefix",
@@ -19607,6 +20673,8 @@
           "text": "+(8-13) to Stun Threshold"
         }
       ],
+      "nameEn": "Beetle's",
+      "nameKo": "딱정벌레의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -19653,6 +20721,8 @@
           "text": "+(14-24) to Stun Threshold"
         }
       ],
+      "nameEn": "Crab's",
+      "nameKo": "게의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -19699,6 +20769,8 @@
           "text": "+(25-40) to Stun Threshold"
         }
       ],
+      "nameEn": "Armadillo's",
+      "nameKo": "아르마딜로의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -19745,6 +20817,8 @@
           "text": "+(41-63) to Stun Threshold"
         }
       ],
+      "nameEn": "Rhino's",
+      "nameKo": "코뿔소의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -19791,6 +20865,8 @@
           "text": "+(64-94) to Stun Threshold"
         }
       ],
+      "nameEn": "Elephant's",
+      "nameKo": "코끼리의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -19837,6 +20913,8 @@
           "text": "+(95-136) to Stun Threshold"
         }
       ],
+      "nameEn": "Mammoth's",
+      "nameKo": "매머드의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -19883,6 +20961,8 @@
           "text": "+(5-8) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Will-o-wisp's",
+      "nameKo": "도깨비불의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -19925,6 +21005,8 @@
           "text": "+(9-15) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Nymph's",
+      "nameKo": "님프의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -19967,6 +21049,8 @@
           "text": "+(16-21) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Sylph's",
+      "nameKo": "실프의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -20009,6 +21093,8 @@
           "text": "+(22-25) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Cherub's",
+      "nameKo": "아기천사의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -20051,6 +21137,8 @@
           "text": "+(26-29) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Spirit's",
+      "nameKo": "혼백의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -20097,6 +21185,8 @@
           "text": "+(30-36) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Eidolon's",
+      "nameKo": "허깨비의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -20145,6 +21235,8 @@
           "text": "+(37-42) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Apparition's",
+      "nameKo": "유령의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -20193,6 +21285,8 @@
           "text": "+(43-48) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Banshee's",
+      "nameKo": "밴시의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -20233,6 +21327,8 @@
           "text": "(15-19)% increased Block chance"
         }
       ],
+      "nameEn": "Steadfast",
+      "nameKo": "요지부동의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -20263,6 +21359,8 @@
           "text": "(20-24)% increased Block chance"
         }
       ],
+      "nameEn": "Unrelenting",
+      "nameKo": "가차없는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -20293,6 +21391,8 @@
           "text": "(25-30)% increased Block chance"
         }
       ],
+      "nameEn": "Adamant",
+      "nameKo": "견고한",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -20323,6 +21423,8 @@
           "text": "+(10-11)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Ire",
+      "nameKo": "- 노여움",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -20353,6 +21455,8 @@
           "text": "+(12-13)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Anger",
+      "nameKo": "- 분노",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -20383,6 +21487,8 @@
           "text": "+(14-16)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Rage",
+      "nameKo": "- 격노",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -20413,6 +21519,8 @@
           "text": "+(17-19)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Fury",
+      "nameKo": "- 광분",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -20443,6 +21551,8 @@
           "text": "+(20-22)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Ferocity",
+      "nameKo": "- 흉포함",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -20473,6 +21583,8 @@
           "text": "+(23-25)% to Critical Damage Bonus"
         }
       ],
+      "nameEn": "of Destruction",
+      "nameKo": "- 파괴",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -20503,6 +21615,8 @@
           "text": "+(1.01-1.5)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Menace",
+      "nameKo": "- 위험",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -20533,6 +21647,8 @@
           "text": "+(1.51-2.1)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Havoc",
+      "nameKo": "- 혼란",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -20563,6 +21679,8 @@
           "text": "+(2.11-2.7)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Disaster",
+      "nameKo": "- 재난",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -20593,6 +21711,8 @@
           "text": "+(3.11-3.8)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Calamity",
+      "nameKo": "- 대재난",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -20623,6 +21743,8 @@
           "text": "+(3.81-4.4)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Ruin",
+      "nameKo": "- 폐허",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -20653,6 +21775,8 @@
           "text": "+(4.41-5)% to Critical Hit Chance"
         }
       ],
+      "nameEn": "of Unmaking",
+      "nameKo": "- 멸망",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -20693,6 +21817,8 @@
           "text": "+(8-13) to Stun Threshold"
         }
       ],
+      "nameEn": "Intuitive",
+      "nameKo": "직관의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -20739,6 +21865,8 @@
           "text": "+(14-24) to Stun Threshold"
         }
       ],
+      "nameEn": "Psychic",
+      "nameKo": "심령의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -20785,6 +21913,8 @@
           "text": "+(25-40) to Stun Threshold"
         }
       ],
+      "nameEn": "Telepath's",
+      "nameKo": "정신 감응의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -20831,6 +21961,8 @@
           "text": "+(41-63) to Stun Threshold"
         }
       ],
+      "nameEn": "Illusionist's",
+      "nameKo": "환상술사의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -20877,6 +22009,8 @@
           "text": "+(64-94) to Stun Threshold"
         }
       ],
+      "nameEn": "Mentalist's",
+      "nameKo": "유심론자의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -20923,6 +22057,8 @@
           "text": "+(95-136) to Stun Threshold"
         }
       ],
+      "nameEn": "Trickster's",
+      "nameKo": "트릭스터의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -20969,6 +22105,8 @@
           "text": "+(8-13) to Stun Threshold"
         }
       ],
+      "nameEn": "Mosquito's",
+      "nameKo": "모기의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -21015,6 +22153,8 @@
           "text": "+(14-24) to Stun Threshold"
         }
       ],
+      "nameEn": "Moth's",
+      "nameKo": "나방의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -21061,6 +22201,8 @@
           "text": "+(25-40) to Stun Threshold"
         }
       ],
+      "nameEn": "Butterfly's",
+      "nameKo": "나비의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -21107,6 +22249,8 @@
           "text": "+(41-63) to Stun Threshold"
         }
       ],
+      "nameEn": "Wasp's",
+      "nameKo": "말벌의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -21153,6 +22297,8 @@
           "text": "+(64-94) to Stun Threshold"
         }
       ],
+      "nameEn": "Dragonfly's",
+      "nameKo": "잠자리의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -21199,6 +22345,8 @@
           "text": "+(95-136) to Stun Threshold"
         }
       ],
+      "nameEn": "Hummingbird's",
+      "nameKo": "벌새의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -21235,6 +22383,8 @@
           "text": "+(11-32) to Accuracy Rating"
         }
       ],
+      "nameEn": "Precise",
+      "nameKo": "정확한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -21265,6 +22415,8 @@
           "text": "+(551-650) to Accuracy Rating"
         }
       ],
+      "nameEn": "Valkyrie's",
+      "nameKo": "발키리의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -21295,6 +22447,8 @@
           "text": "+(33-60) to Accuracy Rating"
         }
       ],
+      "nameEn": "Reliable",
+      "nameKo": "믿음직한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -21325,6 +22479,8 @@
           "text": "+(61-84) to Accuracy Rating"
         }
       ],
+      "nameEn": "Focused",
+      "nameKo": "집중",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -21355,6 +22511,8 @@
           "text": "+(85-123) to Accuracy Rating"
         }
       ],
+      "nameEn": "Deliberate",
+      "nameKo": "치밀한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -21385,6 +22543,8 @@
           "text": "+(124-167) to Accuracy Rating"
         }
       ],
+      "nameEn": "Consistent",
+      "nameKo": "일관된",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -21415,6 +22575,8 @@
           "text": "+(168-236) to Accuracy Rating"
         }
       ],
+      "nameEn": "Steady",
+      "nameKo": "안정적인",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -21445,6 +22607,8 @@
           "text": "+(237-346) to Accuracy Rating"
         }
       ],
+      "nameEn": "Hunter's",
+      "nameKo": "사냥꾼의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -21475,6 +22639,8 @@
           "text": "+(347-450) to Accuracy Rating"
         }
       ],
+      "nameEn": "Ranger's",
+      "nameKo": "레인저의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -21505,6 +22671,8 @@
           "text": "+(451-550) to Accuracy Rating"
         }
       ],
+      "nameEn": "Amazon's",
+      "nameKo": "아마존의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -21545,6 +22713,8 @@
           "text": "(6-13)% increased Armour"
         }
       ],
+      "nameEn": "Abalone's",
+      "nameKo": "전복의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -21593,6 +22763,8 @@
           "text": "(14-20)% increased Armour"
         }
       ],
+      "nameEn": "Snail's",
+      "nameKo": "달팽이의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -21641,6 +22813,8 @@
           "text": "(21-26)% increased Armour"
         }
       ],
+      "nameEn": "Tortoise's",
+      "nameKo": "거북이의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -21689,6 +22863,8 @@
           "text": "(27-32)% increased Armour"
         }
       ],
+      "nameEn": "Pangolin's",
+      "nameKo": "천산갑의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -21737,6 +22913,8 @@
           "text": "(33-38)% increased Armour"
         }
       ],
+      "nameEn": "Shelled",
+      "nameKo": "껍질의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -21785,6 +22963,8 @@
           "text": "(39-42)% increased Armour"
         }
       ],
+      "nameEn": "Hardened",
+      "nameKo": "굳어진",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -21823,6 +23003,8 @@
           "text": "(15-26)% increased Armour and Energy Shield"
         }
       ],
+      "nameEn": "Infixed",
+      "nameKo": "스며든",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -21853,6 +23035,8 @@
           "text": "(101-110)% increased Armour and Energy Shield"
         }
       ],
+      "nameEn": "Interpermeated",
+      "nameKo": "널리 퍼진",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -21897,6 +23081,8 @@
           "text": "(15-26)% increased Armour and Evasion"
         }
       ],
+      "nameEn": "Scrapper's",
+      "nameKo": "난동꾼의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -21927,6 +23113,8 @@
           "text": "(101-110)% increased Armour and Evasion"
         }
       ],
+      "nameEn": "Victor's",
+      "nameKo": "승리자의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -21971,6 +23159,8 @@
           "text": "(15-26)% increased Armour, Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Shadowy",
+      "nameKo": "아련한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22011,6 +23201,8 @@
           "text": "+(7-10) to maximum Life"
         }
       ],
+      "nameEn": "Oyster's",
+      "nameKo": "굴의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22055,6 +23247,8 @@
           "text": "+(11-19) to maximum Life"
         }
       ],
+      "nameEn": "Lobster's",
+      "nameKo": "바닷가재의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -22099,6 +23293,8 @@
           "text": "+(20-25) to maximum Life"
         }
       ],
+      "nameEn": "Urchin's",
+      "nameKo": "성게의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -22143,6 +23339,8 @@
           "text": "+(26-32) to maximum Life"
         }
       ],
+      "nameEn": "Nautilus'",
+      "nameKo": "앵무조개의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -22187,6 +23385,8 @@
           "text": "+(33-41) to maximum Life"
         }
       ],
+      "nameEn": "Octopus'",
+      "nameKo": "문어의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -22231,6 +23431,8 @@
           "text": "+(42-49) to maximum Life"
         }
       ],
+      "nameEn": "Crocodile's",
+      "nameKo": "악어의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -22275,6 +23477,8 @@
           "text": "+(6-8) to maximum Mana"
         }
       ],
+      "nameEn": "Imposing",
+      "nameKo": "인상적인",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22323,6 +23527,8 @@
           "text": "+(9-16) to maximum Mana"
         }
       ],
+      "nameEn": "Venerable",
+      "nameKo": "덕망 있는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -22371,6 +23577,8 @@
           "text": "+(17-20) to maximum Mana"
         }
       ],
+      "nameEn": "Regal",
+      "nameKo": "왕실",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -22419,6 +23627,8 @@
           "text": "+(21-26) to maximum Mana"
         }
       ],
+      "nameEn": "Colossal",
+      "nameKo": "초대형",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -22467,6 +23677,8 @@
           "text": "+(27-32) to maximum Mana"
         }
       ],
+      "nameEn": "Chieftain's",
+      "nameKo": "치프틴의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -22515,6 +23727,8 @@
           "text": "+(33-39) to maximum Mana"
         }
       ],
+      "nameEn": "Ancestral",
+      "nameKo": "선대의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -22553,6 +23767,8 @@
           "text": "(5-7)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Skill",
+      "nameKo": "- 스킬",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -22583,6 +23799,8 @@
           "text": "(8-10)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Ease",
+      "nameKo": "- 쉬움",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -22613,6 +23831,8 @@
           "text": "(11-13)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Mastery",
+      "nameKo": "- 숙련",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -22643,6 +23863,8 @@
           "text": "(14-16)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Renown",
+      "nameKo": "- 명성",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -22675,6 +23897,8 @@
           "text": "(17-19)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Acclaim",
+      "nameKo": "- 갈채",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -22707,6 +23931,8 @@
           "text": "(20-22)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Fame",
+      "nameKo": "- 명망",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -22739,6 +23965,8 @@
           "text": "(23-25)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Infamy",
+      "nameKo": "- 악명",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -22771,6 +23999,8 @@
           "text": "(26-28)% increased Attack Speed"
         }
       ],
+      "nameEn": "of Celebration",
+      "nameKo": "- 축제",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -22803,6 +24033,8 @@
           "text": "+(10-17) to maximum Energy Shield"
         }
       ],
+      "nameEn": "Shining",
+      "nameKo": "반짝이는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22835,6 +24067,8 @@
           "text": "(15-26)% increased Energy Shield"
         }
       ],
+      "nameEn": "Protective",
+      "nameKo": "보호하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22865,6 +24099,8 @@
           "text": "(101-110)% increased Energy Shield"
         }
       ],
+      "nameEn": "Unfaltering",
+      "nameKo": "흔들림 없는",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -22919,6 +24155,8 @@
           "text": "(6-13)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Impala's",
+      "nameKo": "임팔라의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -22967,6 +24205,8 @@
           "text": "(14-20)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Buck's",
+      "nameKo": "수토끼의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -23015,6 +24255,8 @@
           "text": "(21-26)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Moose's",
+      "nameKo": "무스의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -23063,6 +24305,8 @@
           "text": "(27-32)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Deer's",
+      "nameKo": "사슴의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -23111,6 +24355,8 @@
           "text": "(33-38)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Caribou's",
+      "nameKo": "카리부의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -23159,6 +24405,8 @@
           "text": "(39-42)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Antelope's",
+      "nameKo": "영양의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -23197,6 +24445,8 @@
           "text": "(15-26)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Shadowy",
+      "nameKo": "아련한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -23227,6 +24477,8 @@
           "text": "(27-42)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Ethereal",
+      "nameKo": "천상의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -23257,6 +24509,8 @@
           "text": "(43-55)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Unworldly",
+      "nameKo": "탈속의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -23287,6 +24541,8 @@
           "text": "(56-67)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Ephemeral",
+      "nameKo": "덧없는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -23317,6 +24573,8 @@
           "text": "(68-79)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Evanescent",
+      "nameKo": "무상한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -23347,6 +24605,8 @@
           "text": "(80-91)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Unreal",
+      "nameKo": "허위의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -23377,6 +24637,8 @@
           "text": "(92-100)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Illusory",
+      "nameKo": "환상의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -23407,6 +24669,8 @@
           "text": "(101-110)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Incorporeal",
+      "nameKo": "무형의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -23471,6 +24735,8 @@
           "text": "(6-13)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Pursuer's",
+      "nameKo": "추구자의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -23529,6 +24795,8 @@
           "text": "(14-20)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Tracker's",
+      "nameKo": "추적자의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -23587,6 +24855,8 @@
           "text": "(21-26)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Chaser's",
+      "nameKo": "추격자의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -23645,6 +24915,8 @@
           "text": "(27-32)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Phantom's",
+      "nameKo": "혼령의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -23703,6 +24975,8 @@
           "text": "(33-38)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Rogue's",
+      "nameKo": "부랑자의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -23761,6 +25035,8 @@
           "text": "(39-42)% increased Evasion and Energy Shield"
         }
       ],
+      "nameEn": "Stalker's",
+      "nameKo": "미행자의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -23809,6 +25085,8 @@
           "text": "+(7-10) to maximum Life"
         }
       ],
+      "nameEn": "Poet's",
+      "nameKo": "시인의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -23853,6 +25131,8 @@
           "text": "+(11-19) to maximum Life"
         }
       ],
+      "nameEn": "Musician's",
+      "nameKo": "음악가의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -23897,6 +25177,8 @@
           "text": "+(20-25) to maximum Life"
         }
       ],
+      "nameEn": "Troubadour's",
+      "nameKo": "재담가의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -23941,6 +25223,8 @@
           "text": "+(26-32) to maximum Life"
         }
       ],
+      "nameEn": "Bard's",
+      "nameKo": "음유시인의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -23985,6 +25269,8 @@
           "text": "+(33-41) to maximum Life"
         }
       ],
+      "nameEn": "Minstrel's",
+      "nameKo": "민스트럴의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -24029,6 +25315,8 @@
           "text": "+(42-49) to maximum Life"
         }
       ],
+      "nameEn": "Maestro's",
+      "nameKo": "숙원의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -24073,6 +25361,8 @@
           "text": "+(6-8) to maximum Mana"
         }
       ],
+      "nameEn": "Vulture's",
+      "nameKo": "시체매의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -24121,6 +25411,8 @@
           "text": "+(9-16) to maximum Mana"
         }
       ],
+      "nameEn": "Kingfisher's",
+      "nameKo": "물총새의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -24169,6 +25461,8 @@
           "text": "+(17-20) to maximum Mana"
         }
       ],
+      "nameEn": "Owl's",
+      "nameKo": "올빼미의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -24217,6 +25511,8 @@
           "text": "+(21-26) to maximum Mana"
         }
       ],
+      "nameEn": "Hawk's",
+      "nameKo": "사냥매의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -24265,6 +25561,8 @@
           "text": "+(27-32) to maximum Mana"
         }
       ],
+      "nameEn": "Eagle's",
+      "nameKo": "독수리의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -24313,6 +25611,8 @@
           "text": "+(33-39) to maximum Mana"
         }
       ],
+      "nameEn": "Falcon's",
+      "nameKo": "매의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -24361,6 +25661,8 @@
           "text": "+(7-10) to maximum Life"
         }
       ],
+      "nameEn": "Flea's",
+      "nameKo": "벼룩의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -24405,6 +25707,8 @@
           "text": "+(11-19) to maximum Life"
         }
       ],
+      "nameEn": "Fawn's",
+      "nameKo": "새끼 사슴의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -24449,6 +25753,8 @@
           "text": "+(20-25) to maximum Life"
         }
       ],
+      "nameEn": "Mouflon's",
+      "nameKo": "무플론의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -24493,6 +25799,8 @@
           "text": "+(26-32) to maximum Life"
         }
       ],
+      "nameEn": "Ram's",
+      "nameKo": "숫양의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -24537,6 +25845,8 @@
           "text": "+(33-41) to maximum Life"
         }
       ],
+      "nameEn": "Ibex's",
+      "nameKo": "큰뿔염소의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -24581,6 +25891,8 @@
           "text": "+(42-49) to maximum Life"
         }
       ],
+      "nameEn": "Stag's",
+      "nameKo": "수사슴의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -24625,6 +25937,8 @@
           "text": "+(6-8) to maximum Mana"
         }
       ],
+      "nameEn": "Nomad's",
+      "nameKo": "유목민의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -24673,6 +25987,8 @@
           "text": "+(9-16) to maximum Mana"
         }
       ],
+      "nameEn": "Drifter's",
+      "nameKo": "떠돌이의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -24721,6 +26037,8 @@
           "text": "+(17-20) to maximum Mana"
         }
       ],
+      "nameEn": "Traveller's",
+      "nameKo": "여행자의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -24769,6 +26087,8 @@
           "text": "+(21-26) to maximum Mana"
         }
       ],
+      "nameEn": "Explorer's",
+      "nameKo": "탐험가의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -24817,6 +26137,8 @@
           "text": "+(27-32) to maximum Mana"
         }
       ],
+      "nameEn": "Wayfarer's",
+      "nameKo": "나그네의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -24865,6 +26187,8 @@
           "text": "+(33-39) to maximum Mana"
         }
       ],
+      "nameEn": "Wanderer's",
+      "nameKo": "방랑자의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -24903,6 +26227,8 @@
           "text": "+(11-18) to Evasion Rating"
         }
       ],
+      "nameEn": "Agile",
+      "nameKo": "날렵한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -24935,6 +26261,8 @@
           "text": "+(235-261) to Evasion Rating"
         }
       ],
+      "nameEn": "Lissome",
+      "nameKo": "호리호리한",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -24973,6 +26301,8 @@
           "text": "+(262-300) to Evasion Rating"
         }
       ],
+      "nameEn": "Fugitive",
+      "nameKo": "도주하는",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -25013,6 +26343,8 @@
           "text": "+(19-46) to Evasion Rating"
         }
       ],
+      "nameEn": "Dancer's",
+      "nameKo": "춤꾼의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -25045,6 +26377,8 @@
           "text": "+(47-66) to Evasion Rating"
         }
       ],
+      "nameEn": "Acrobat's",
+      "nameKo": "곡예사의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -25077,6 +26411,8 @@
           "text": "+(67-87) to Evasion Rating"
         }
       ],
+      "nameEn": "Fleet",
+      "nameKo": "쾌속의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -25109,6 +26445,8 @@
           "text": "+(88-116) to Evasion Rating"
         }
       ],
+      "nameEn": "Blurred",
+      "nameKo": "희미한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -25141,6 +26479,8 @@
           "text": "+(117-146) to Evasion Rating"
         }
       ],
+      "nameEn": "Phased",
+      "nameKo": "차원의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -25173,6 +26513,8 @@
           "text": "+(147-176) to Evasion Rating"
         }
       ],
+      "nameEn": "Vaporous",
+      "nameKo": "증기 가득한",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -25205,6 +26547,8 @@
           "text": "+(177-207) to Evasion Rating"
         }
       ],
+      "nameEn": "Elusory",
+      "nameKo": "회피적인",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -25241,6 +26585,8 @@
           "text": "+(208-234) to Evasion Rating"
         }
       ],
+      "nameEn": "Adroit",
+      "nameKo": "날랜",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -25279,6 +26625,8 @@
           "text": "(15-26)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Shade's",
+      "nameKo": "그림자의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -25309,6 +26657,8 @@
           "text": "(27-42)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Ghost's",
+      "nameKo": "혼의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -25339,6 +26689,8 @@
           "text": "(43-55)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Spectre's",
+      "nameKo": "망령의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -25369,6 +26721,8 @@
           "text": "(56-67)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Wraith's",
+      "nameKo": "악령의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -25399,6 +26753,8 @@
           "text": "(68-79)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Phantasm's",
+      "nameKo": "환영의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -25429,6 +26785,8 @@
           "text": "(80-91)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Nightmare's",
+      "nameKo": "악몽의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -25459,6 +26817,8 @@
           "text": "(92-100)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Mirage's",
+      "nameKo": "신기루의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -25489,6 +26849,8 @@
           "text": "(101-110)% increased Evasion Rating"
         }
       ],
+      "nameEn": "Illusion's",
+      "nameKo": "환상의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -25533,6 +26895,8 @@
           "text": "(40-49)% increased Physical Damage"
         }
       ],
+      "nameEn": "Heavy",
+      "nameKo": "무거운",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -25563,6 +26927,8 @@
           "text": "(50-64)% increased Physical Damage"
         }
       ],
+      "nameEn": "Serrated",
+      "nameKo": "톱니의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -25593,6 +26959,8 @@
           "text": "(65-84)% increased Physical Damage"
         }
       ],
+      "nameEn": "Wicked",
+      "nameKo": "사악한",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -25623,6 +26991,8 @@
           "text": "(85-109)% increased Physical Damage"
         }
       ],
+      "nameEn": "Vicious",
+      "nameKo": "포악한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -25653,6 +27023,8 @@
           "text": "(110-134)% increased Physical Damage"
         }
       ],
+      "nameEn": "Bloodthirsty",
+      "nameKo": "피에 목마른",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -25683,6 +27055,8 @@
           "text": "(135-154)% increased Physical Damage"
         }
       ],
+      "nameEn": "Cruel",
+      "nameKo": "잔혹한",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -25713,6 +27087,8 @@
           "text": "(155-169)% increased Physical Damage"
         }
       ],
+      "nameEn": "Tyrannical",
+      "nameKo": "압제적인",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -25743,6 +27119,8 @@
           "text": "(170-179)% increased Physical Damage"
         }
       ],
+      "nameEn": "Merciless",
+      "nameKo": "무자비한",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -25783,6 +27161,8 @@
           "text": "+(16-20) to Accuracy Rating"
         }
       ],
+      "nameEn": "Squire's",
+      "nameKo": "종자의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -25823,6 +27203,8 @@
           "text": "+(21-46) to Accuracy Rating"
         }
       ],
+      "nameEn": "Journeyman's",
+      "nameKo": "숙련공의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -25863,6 +27245,8 @@
           "text": "+(47-72) to Accuracy Rating"
         }
       ],
+      "nameEn": "Reaver's",
+      "nameKo": "강탈자의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -25903,6 +27287,8 @@
           "text": "+(73-97) to Accuracy Rating"
         }
       ],
+      "nameEn": "Mercenary's",
+      "nameKo": "용병의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -25943,6 +27329,8 @@
           "text": "+(98-123) to Accuracy Rating"
         }
       ],
+      "nameEn": "Champion's",
+      "nameKo": "용사의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -25983,6 +27371,8 @@
           "text": "+(124-149) to Accuracy Rating"
         }
       ],
+      "nameEn": "Conqueror's",
+      "nameKo": "정복자의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -26023,6 +27413,8 @@
           "text": "+(150-174) to Accuracy Rating"
         }
       ],
+      "nameEn": "Emperor's",
+      "nameKo": "황제의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -26063,6 +27455,8 @@
           "text": "+(175-200) to Accuracy Rating"
         }
       ],
+      "nameEn": "Dictator's",
+      "nameKo": "독재자의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -26093,6 +27487,8 @@
           "text": "+(16-27) to Armour"
         }
       ],
+      "nameEn": "Lacquered",
+      "nameKo": "옻칠한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -26125,6 +27521,8 @@
           "text": "+(249-277) to Armour"
         }
       ],
+      "nameEn": "Unmoving",
+      "nameKo": "부동의",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -26163,6 +27561,8 @@
           "text": "+(278-310) to Armour"
         }
       ],
+      "nameEn": "Impervious",
+      "nameKo": "뚫리지 않는",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -26203,6 +27603,8 @@
           "text": "+(28-56) to Armour"
         }
       ],
+      "nameEn": "Studded",
+      "nameKo": "징 박힌",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -26235,6 +27637,8 @@
           "text": "+(57-77) to Armour"
         }
       ],
+      "nameEn": "Ribbed",
+      "nameKo": "가로 덧댄",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -26267,6 +27671,8 @@
           "text": "+(78-98) to Armour"
         }
       ],
+      "nameEn": "Fortified",
+      "nameKo": "강화된",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -26299,6 +27705,8 @@
           "text": "+(99-127) to Armour"
         }
       ],
+      "nameEn": "Plated",
+      "nameKo": "판금의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -26331,6 +27739,8 @@
           "text": "+(128-159) to Armour"
         }
       ],
+      "nameEn": "Carapaced",
+      "nameKo": "등딱지의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -26363,6 +27773,8 @@
           "text": "+(160-190) to Armour"
         }
       ],
+      "nameEn": "Encased",
+      "nameKo": "뒤덮인",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -26395,6 +27807,8 @@
           "text": "+(191-221) to Armour"
         }
       ],
+      "nameEn": "Enveloped",
+      "nameKo": "봉해진",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -26431,6 +27845,8 @@
           "text": "+(222-248) to Armour"
         }
       ],
+      "nameEn": "Abating",
+      "nameKo": "경감하는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -26469,6 +27885,8 @@
           "text": "(15-26)% increased Armour"
         }
       ],
+      "nameEn": "Reinforced",
+      "nameKo": "보강된",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -26499,6 +27917,8 @@
           "text": "(27-42)% increased Armour"
         }
       ],
+      "nameEn": "Layered",
+      "nameKo": "겹겹의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -26529,6 +27949,8 @@
           "text": "(43-55)% increased Armour"
         }
       ],
+      "nameEn": "Lobstered",
+      "nameKo": "갑각의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -26559,6 +27981,8 @@
           "text": "(56-67)% increased Armour"
         }
       ],
+      "nameEn": "Buttressed",
+      "nameKo": "지탱의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -26589,6 +28013,8 @@
           "text": "(68-79)% increased Armour"
         }
       ],
+      "nameEn": "Thickened",
+      "nameKo": "두터움의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -26619,6 +28045,8 @@
           "text": "(80-91)% increased Armour"
         }
       ],
+      "nameEn": "Girded",
+      "nameKo": "둘러싼",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -26649,6 +28077,8 @@
           "text": "(92-100)% increased Armour"
         }
       ],
+      "nameEn": "Impregnable",
+      "nameKo": "철벽의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -26679,6 +28109,8 @@
           "text": "(101-110)% increased Armour"
         }
       ],
+      "nameEn": "Impenetrable",
+      "nameKo": "중갑의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -26733,6 +28165,8 @@
           "text": "5% increased Light Radius"
         }
       ],
+      "nameEn": "of Shining",
+      "nameKo": "- 반짝임",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -26773,6 +28207,8 @@
           "text": "10% increased Light Radius"
         }
       ],
+      "nameEn": "of Light",
+      "nameKo": "- 빛",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -26813,6 +28249,8 @@
           "text": "15% increased Light Radius"
         }
       ],
+      "nameEn": "of Radiance",
+      "nameKo": "- 광휘",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -26843,6 +28281,8 @@
           "text": "Gain (2-3) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Absorption",
+      "nameKo": "- 흡수",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -26885,6 +28325,8 @@
           "text": "Gain (4-5) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Osmosis",
+      "nameKo": "- 삼투",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -26927,6 +28369,8 @@
           "text": "Gain (6-9) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Infusion",
+      "nameKo": "- 주입",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -26969,6 +28413,8 @@
           "text": "Gain (10-14) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Enveloping",
+      "nameKo": "- 에움",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -27011,6 +28457,8 @@
           "text": "Gain (15-20) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Consumption",
+      "nameKo": "- 소모",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -27053,6 +28501,8 @@
           "text": "Gain (21-27) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Siphoning",
+      "nameKo": "- 착취",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -27095,6 +28545,8 @@
           "text": "Gain (28-35) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Devouring",
+      "nameKo": "- 포식",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -27133,6 +28585,8 @@
           "text": "Gain (36-45) Mana per enemy killed"
         }
       ],
+      "nameEn": "of Assimilation",
+      "nameKo": "- 동화",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -27171,6 +28625,8 @@
           "text": "Leech (5-5.9)% of Physical Attack Damage as Mana"
         }
       ],
+      "nameEn": "of the Parched",
+      "nameKo": "- 바짝 마른 자",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -27203,6 +28659,8 @@
           "text": "Leech (6-6.9)% of Physical Attack Damage as Mana"
         }
       ],
+      "nameEn": "of the Arid",
+      "nameKo": "- 메마름",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -27235,6 +28693,8 @@
           "text": "Leech (7-7.9)% of Physical Attack Damage as Mana"
         }
       ],
+      "nameEn": "of the Drought",
+      "nameKo": "- 가뭄",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -27265,6 +28725,8 @@
           "text": "Leech (8-8.9)% of Physical Attack Damage as Mana"
         }
       ],
+      "nameEn": "of the Desperate",
+      "nameKo": "- 절박한 자",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -27295,6 +28757,8 @@
           "text": "Leeches (5-5.9)% of Physical Damage as Mana"
         }
       ],
+      "nameEn": "of the Parched",
+      "nameKo": "- 바짝 마른 자",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -27325,6 +28789,8 @@
           "text": "Leeches (6-6.9)% of Physical Damage as Mana"
         }
       ],
+      "nameEn": "of the Arid",
+      "nameKo": "- 메마름",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -27355,6 +28821,8 @@
           "text": "Leeches (7-7.9)% of Physical Damage as Mana"
         }
       ],
+      "nameEn": "of the Drought",
+      "nameKo": "- 가뭄",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -27385,6 +28853,8 @@
           "text": "Leeches (8-8.9)% of Physical Damage as Mana"
         }
       ],
+      "nameEn": "of the Desperate",
+      "nameKo": "- 절박한 자",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -27415,6 +28885,8 @@
           "text": "(10-19)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Excitement",
+      "nameKo": "- 흥분",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -27457,6 +28929,8 @@
           "text": "(20-29)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Joy",
+      "nameKo": "- 기쁨",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -27499,6 +28973,8 @@
           "text": "(30-39)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Elation",
+      "nameKo": "- 원기왕성",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -27541,6 +29017,8 @@
           "text": "(40-49)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Bliss",
+      "nameKo": "- 지복",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -27583,6 +29061,8 @@
           "text": "(50-59)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Euphoria",
+      "nameKo": "- 환희",
       "rollable": true,
       "tier": 10,
       "type": "suffix",
@@ -27625,6 +29105,8 @@
           "text": "(60-69)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Nirvana",
+      "nameKo": "- 열반",
       "rollable": true,
       "tier": 12,
       "type": "suffix",
@@ -27667,6 +29149,8 @@
           "text": "(15-29)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Excitement",
+      "nameKo": "- 흥분",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -27697,6 +29181,8 @@
           "text": "(30-44)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Joy",
+      "nameKo": "- 기쁨",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -27727,6 +29213,8 @@
           "text": "(45-59)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Elation",
+      "nameKo": "- 원기왕성",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -27757,6 +29245,8 @@
           "text": "(60-74)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Bliss",
+      "nameKo": "- 지복",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -27787,6 +29277,8 @@
           "text": "(75-89)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Euphoria",
+      "nameKo": "- 환희",
       "rollable": true,
       "tier": 11,
       "type": "suffix",
@@ -27817,6 +29309,8 @@
           "text": "(90-104)% increased Mana Regeneration Rate"
         }
       ],
+      "nameEn": "of Nirvana",
+      "nameKo": "- 열반",
       "rollable": true,
       "tier": 13,
       "type": "suffix",
@@ -27847,6 +29341,8 @@
           "text": "+1% to Maximum Chaos Resistance"
         }
       ],
+      "nameEn": "of Regularity",
+      "nameKo": "- 규칙성",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -27877,6 +29373,8 @@
           "text": "+2% to Maximum Chaos Resistance"
         }
       ],
+      "nameEn": "of Concord",
+      "nameKo": "- 화합",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -27907,6 +29405,8 @@
           "text": "+3% to Maximum Chaos Resistance"
         }
       ],
+      "nameEn": "of Harmony",
+      "nameKo": "- 조화",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -27937,6 +29437,8 @@
           "text": "+1% to Maximum Cold Resistance"
         }
       ],
+      "nameEn": "of Furs",
+      "nameKo": "- 털가죽",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -27967,6 +29469,8 @@
           "text": "+2% to Maximum Cold Resistance"
         }
       ],
+      "nameEn": "of the Tundra",
+      "nameKo": "- 동토",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -27997,6 +29501,8 @@
           "text": "+3% to Maximum Cold Resistance"
         }
       ],
+      "nameEn": "of the Mammoth",
+      "nameKo": "- 매머드",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -28027,6 +29533,8 @@
           "text": "+1% to all Maximum Elemental Resistances"
         }
       ],
+      "nameEn": "of the Deathless",
+      "nameKo": "- 불사",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -28057,6 +29565,8 @@
           "text": "+2% to all Maximum Elemental Resistances"
         }
       ],
+      "nameEn": "of the Everlasting",
+      "nameKo": "- 영속하는 자",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -28087,6 +29597,8 @@
           "text": "+1% to Maximum Fire Resistance"
         }
       ],
+      "nameEn": "of the Bushfire",
+      "nameKo": "- 산불",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -28117,6 +29629,8 @@
           "text": "+2% to Maximum Fire Resistance"
         }
       ],
+      "nameEn": "of the Molten Core",
+      "nameKo": "- 녹아내린 핵",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -28147,6 +29661,8 @@
           "text": "+3% to Maximum Fire Resistance"
         }
       ],
+      "nameEn": "of the Solar Storm",
+      "nameKo": "- 태양 폭풍",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -28177,6 +29693,8 @@
           "text": "+1% to Maximum Lightning Resistance"
         }
       ],
+      "nameEn": "of Impedance",
+      "nameKo": "- 저해",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -28207,6 +29725,8 @@
           "text": "+2% to Maximum Lightning Resistance"
         }
       ],
+      "nameEn": "of Shockproofing",
+      "nameKo": "- 감전 방지",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -28237,6 +29757,8 @@
           "text": "+3% to Maximum Lightning Resistance"
         }
       ],
+      "nameEn": "of the Lightning Rod",
+      "nameKo": "- 피뢰침",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -28267,6 +29789,8 @@
           "text": "Minions have (21-25)% increased maximum Life"
         }
       ],
+      "nameEn": "of the Mentor",
+      "nameKo": "- 모범",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -28297,6 +29821,8 @@
           "text": "Minions have (7-10)% increased maximum Life"
         }
       ],
+      "nameEn": "Bearing",
+      "nameKo": "견디는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -28332,6 +29858,8 @@
           "text": "(50-68)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Punishing",
+      "nameKo": "응징하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -28369,6 +29897,8 @@
           "text": "(69-88)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Unforgiving",
+      "nameKo": "용서하지 않는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -28406,6 +29936,8 @@
           "text": "(89-108)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Vengeful",
+      "nameKo": "복수의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -28443,6 +29975,8 @@
           "text": "(109-128)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Sadistic",
+      "nameKo": "가학적인",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -28480,6 +30014,8 @@
           "text": "(129-148)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Pitiless",
+      "nameKo": "무자비한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -28517,6 +30053,8 @@
           "text": "(149-188)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Agonising",
+      "nameKo": "고통스러운",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -28554,6 +30092,8 @@
           "text": "(189-208)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Oppressor's",
+      "nameKo": "억압자의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -28591,6 +30131,8 @@
           "text": "(209-238)% increased Spell Physical Damage"
         }
       ],
+      "nameEn": "Torturer's",
+      "nameKo": "고문자의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -28623,6 +30165,8 @@
           "text": "(36-40)% reduced Duration of Bleeding on You"
         }
       ],
+      "nameEn": "of Sealing",
+      "nameKo": "- 봉인",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -28653,6 +30197,8 @@
           "text": "(41-45)% reduced Duration of Bleeding on You"
         }
       ],
+      "nameEn": "of Alleviation",
+      "nameKo": "- 완화",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -28683,6 +30229,8 @@
           "text": "(46-50)% reduced Duration of Bleeding on You"
         }
       ],
+      "nameEn": "of Allaying",
+      "nameKo": "- 누그러뜨림",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -28713,6 +30261,8 @@
           "text": "(51-55)% reduced Duration of Bleeding on You"
         }
       ],
+      "nameEn": "of Assuaging",
+      "nameKo": "- 속풀이",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -28743,6 +30293,8 @@
           "text": "(56-60)% reduced Duration of Bleeding on You"
         }
       ],
+      "nameEn": "of Staunching",
+      "nameKo": "- 출혈 면역",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -28773,6 +30325,8 @@
           "text": "(36-40)% reduced Ignite Duration on you"
         }
       ],
+      "nameEn": "of Damping",
+      "nameKo": "- 적시기",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -28803,6 +30357,8 @@
           "text": "(41-45)% reduced Ignite Duration on you"
         }
       ],
+      "nameEn": "of Quashing",
+      "nameKo": "- 짓누르기",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -28833,6 +30389,8 @@
           "text": "(46-50)% reduced Ignite Duration on you"
         }
       ],
+      "nameEn": "of Quelling",
+      "nameKo": "- 진압",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -28863,6 +30421,8 @@
           "text": "(51-55)% reduced Ignite Duration on you"
         }
       ],
+      "nameEn": "of Quenching",
+      "nameKo": "- 불 끄기",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -28893,6 +30453,8 @@
           "text": "(56-60)% reduced Ignite Duration on you"
         }
       ],
+      "nameEn": "of Dousing",
+      "nameKo": "- 소화",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -28923,6 +30485,8 @@
           "text": "15% reduced Attribute Requirements"
         }
       ],
+      "nameEn": "of the Worthy",
+      "nameKo": "- 자격자",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -28971,6 +30535,8 @@
           "text": "20% reduced Attribute Requirements"
         }
       ],
+      "nameEn": "of the Apt",
+      "nameKo": "- 적격자",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -29019,6 +30585,8 @@
           "text": "25% reduced Attribute Requirements"
         }
       ],
+      "nameEn": "of the Talented",
+      "nameKo": "- 재능",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -29067,6 +30635,8 @@
           "text": "30% reduced Attribute Requirements"
         }
       ],
+      "nameEn": "of the Skilled",
+      "nameKo": "- 실력",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -29115,6 +30685,8 @@
           "text": "35% reduced Attribute Requirements"
         }
       ],
+      "nameEn": "of the Proficient",
+      "nameKo": "- 능숙",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -29163,6 +30735,8 @@
           "text": "(36-40)% reduced Poison Duration on you"
         }
       ],
+      "nameEn": "of the Antitoxin",
+      "nameKo": "- 항독소",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -29193,6 +30767,8 @@
           "text": "(41-45)% reduced Poison Duration on you"
         }
       ],
+      "nameEn": "of the Remedy",
+      "nameKo": "- 요법",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -29223,6 +30799,8 @@
           "text": "(46-50)% reduced Poison Duration on you"
         }
       ],
+      "nameEn": "of the Cure",
+      "nameKo": "- 치료제",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -29253,6 +30831,8 @@
           "text": "(51-55)% reduced Poison Duration on you"
         }
       ],
+      "nameEn": "of the Panacea",
+      "nameKo": "- 만병통치약",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -29283,6 +30863,8 @@
           "text": "(56-60)% reduced Poison Duration on you"
         }
       ],
+      "nameEn": "of the Antidote",
+      "nameKo": "- 해독제",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -29317,6 +30899,8 @@
           "text": "(51-60)% increased chance to Shock"
         }
       ],
+      "nameEn": "of Shocking",
+      "nameKo": "- 감전",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -29357,6 +30941,8 @@
           "text": "(61-70)% increased chance to Shock"
         }
       ],
+      "nameEn": "of Zapping",
+      "nameKo": "- 전류",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -29397,6 +30983,8 @@
           "text": "(71-80)% increased chance to Shock"
         }
       ],
+      "nameEn": "of Electrocution",
+      "nameKo": "- 전기 처형",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -29437,6 +31025,8 @@
           "text": "(81-90)% increased chance to Shock"
         }
       ],
+      "nameEn": "of Voltages",
+      "nameKo": "- 전압",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -29477,6 +31067,8 @@
           "text": "(91-100)% increased chance to Shock"
         }
       ],
+      "nameEn": "of the Thunderbolt",
+      "nameKo": "- 벼락불",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -29513,6 +31105,8 @@
           "text": "(40-49)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Menace",
+      "nameKo": "- 위험",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -29543,6 +31137,8 @@
           "text": "(50-59)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Havoc",
+      "nameKo": "- 혼란",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -29573,6 +31169,8 @@
           "text": "(60-69)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Disaster",
+      "nameKo": "- 재난",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -29603,6 +31201,8 @@
           "text": "(70-79)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Calamity",
+      "nameKo": "- 대재난",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -29633,6 +31233,8 @@
           "text": "(80-89)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Ruin",
+      "nameKo": "- 폐허",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -29663,6 +31265,8 @@
           "text": "(90-109)% increased Critical Hit Chance for Spells"
         }
       ],
+      "nameEn": "of Unmaking",
+      "nameKo": "- 멸망",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -29693,6 +31297,8 @@
           "text": "(15-21)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Ire",
+      "nameKo": "- 노여움",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -29723,6 +31329,8 @@
           "text": "(23-29)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Anger",
+      "nameKo": "- 분노",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -29753,6 +31361,8 @@
           "text": "(30-36)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Rage",
+      "nameKo": "- 격노",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -29783,6 +31393,8 @@
           "text": "(38-44)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Fury",
+      "nameKo": "- 광분",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -29813,6 +31425,8 @@
           "text": "(45-51)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Ferocity",
+      "nameKo": "- 흉포함",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -29843,6 +31457,8 @@
           "text": "(53-59)% increased Critical Spell Damage Bonus"
         }
       ],
+      "nameEn": "of Destruction",
+      "nameKo": "- 파괴",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -29883,6 +31499,8 @@
           "text": "+(34-40) to maximum Mana"
         }
       ],
+      "nameEn": "Caster's",
+      "nameKo": "시전자의",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -29923,6 +31541,8 @@
           "text": "+(41-48) to maximum Mana"
         }
       ],
+      "nameEn": "Conjuror's",
+      "nameKo": "요술사의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -29963,6 +31583,8 @@
           "text": "+(49-56) to maximum Mana"
         }
       ],
+      "nameEn": "Wizard's",
+      "nameKo": "마술사의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -30003,6 +31625,8 @@
           "text": "+(57-66) to maximum Mana"
         }
       ],
+      "nameEn": "Warlock's",
+      "nameKo": "흑마법사의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -30043,6 +31667,8 @@
           "text": "+(67-74) to maximum Mana"
         }
       ],
+      "nameEn": "Mage's",
+      "nameKo": "마법사의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -30083,6 +31709,8 @@
           "text": "+(75-82) to maximum Mana"
         }
       ],
+      "nameEn": "Archmage's",
+      "nameKo": "대마법사의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -30123,6 +31751,8 @@
           "text": "+(83-90) to maximum Mana"
         }
       ],
+      "nameEn": "Lich's",
+      "nameKo": "리치의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -30153,6 +31783,8 @@
           "text": "Gain (26-30)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Malignant",
+      "nameKo": "불길한",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -30183,6 +31815,8 @@
           "text": "Gain (31-36)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Pernicious",
+      "nameKo": "유해한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -30213,6 +31847,8 @@
           "text": "Gain (37-42)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Destructive",
+      "nameKo": "파멸적인",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -30243,6 +31879,8 @@
           "text": "Gain (43-48)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Malicious",
+      "nameKo": "악의적인",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -30273,6 +31911,8 @@
           "text": "Gain (49-54)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Ruthless",
+      "nameKo": "무자비",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -30303,6 +31943,8 @@
           "text": "Gain (55-60)% of Damage as Extra Cold Damage"
         }
       ],
+      "nameEn": "Frostbound",
+      "nameKo": "서리결속",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -30333,6 +31975,8 @@
           "text": "Gain (26-30)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Fervent",
+      "nameKo": "열광하는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -30363,6 +32007,8 @@
           "text": "Gain (31-36)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Ardent",
+      "nameKo": "간절한",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -30393,6 +32039,8 @@
           "text": "Gain (37-42)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Fanatic's",
+      "nameKo": "광신도의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -30423,6 +32071,8 @@
           "text": "Gain (43-48)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Zealot's",
+      "nameKo": "맹신자의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -30453,6 +32103,8 @@
           "text": "Gain (49-54)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Infernal",
+      "nameKo": "지옥불",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -30483,6 +32135,8 @@
           "text": "Gain (55-60)% of Damage as Extra Fire Damage"
         }
       ],
+      "nameEn": "Flamebound",
+      "nameKo": "화염결속",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -30513,6 +32167,8 @@
           "text": "Gain (26-30)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Deadly",
+      "nameKo": "치명적인",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -30543,6 +32199,8 @@
           "text": "Gain (31-36)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Lethal",
+      "nameKo": "치명상의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -30573,6 +32231,8 @@
           "text": "Gain (37-42)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Fatal",
+      "nameKo": "죽음을 부르는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -30603,6 +32263,8 @@
           "text": "Gain (43-48)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Vorpal",
+      "nameKo": "서늘한",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -30633,6 +32295,8 @@
           "text": "Gain (49-54)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Electrifying",
+      "nameKo": "짜릿한",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -30663,6 +32327,8 @@
           "text": "Gain (55-60)% of Damage as Extra Lightning Damage"
         }
       ],
+      "nameEn": "Stormbound",
+      "nameKo": "폭풍결속",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -30693,6 +32359,8 @@
           "text": "(50-68)% increased Spell Damage"
         }
       ],
+      "nameEn": "Apprentice's",
+      "nameKo": "수습생의",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -30723,6 +32391,8 @@
           "text": "(69-88)% increased Spell Damage"
         }
       ],
+      "nameEn": "Adept's",
+      "nameKo": "숙련자의",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -30753,6 +32423,8 @@
           "text": "(89-108)% increased Spell Damage"
         }
       ],
+      "nameEn": "Scholar's",
+      "nameKo": "학자의",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -30783,6 +32455,8 @@
           "text": "(109-128)% increased Spell Damage"
         }
       ],
+      "nameEn": "Professor's",
+      "nameKo": "교수의",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -30813,6 +32487,8 @@
           "text": "(129-148)% increased Spell Damage"
         }
       ],
+      "nameEn": "Occultist's",
+      "nameKo": "오컬티스트의",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -30843,6 +32519,8 @@
           "text": "(149-188)% increased Spell Damage"
         }
       ],
+      "nameEn": "Incanter's",
+      "nameKo": "주문술사의",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -30873,6 +32551,8 @@
           "text": "(189-208)% increased Spell Damage"
         }
       ],
+      "nameEn": "Glyphic",
+      "nameKo": "상형 문자의",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -30903,6 +32583,8 @@
           "text": "(209-238)% increased Spell Damage"
         }
       ],
+      "nameEn": "Runic",
+      "nameKo": "룬의",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -30933,6 +32615,8 @@
           "text": "+(5-8) to Strength"
         }
       ],
+      "nameEn": "of the Brute",
+      "nameKo": "- 짐승",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -30991,6 +32675,8 @@
           "text": "+(9-12) to Strength"
         }
       ],
+      "nameEn": "of the Wrestler",
+      "nameKo": "- 씨름꾼",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -31049,6 +32735,8 @@
           "text": "+(13-16) to Strength"
         }
       ],
+      "nameEn": "of the Bear",
+      "nameKo": "- 곰",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -31107,6 +32795,8 @@
           "text": "+(17-20) to Strength"
         }
       ],
+      "nameEn": "of the Lion",
+      "nameKo": "- 사자",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -31165,6 +32855,8 @@
           "text": "+(21-24) to Strength"
         }
       ],
+      "nameEn": "of the Gorilla",
+      "nameKo": "- 고릴라",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -31223,6 +32915,8 @@
           "text": "+(25-27) to Strength"
         }
       ],
+      "nameEn": "of the Goliath",
+      "nameKo": "- 골리앗",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -31281,6 +32975,8 @@
           "text": "+(28-30) to Strength"
         }
       ],
+      "nameEn": "of the Leviathan",
+      "nameKo": "- 레비아탄",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -31339,6 +33035,8 @@
           "text": "+(31-33) to Strength"
         }
       ],
+      "nameEn": "of the Titan",
+      "nameKo": "- 거신",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -31397,6 +33095,8 @@
           "text": "+(34-36) to Strength"
         }
       ],
+      "nameEn": "of the Gods",
+      "nameKo": "- 신들",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -31427,6 +33127,8 @@
           "text": "Causes (21-30)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Pugilist",
+      "nameKo": "- 권투가",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -31459,6 +33161,8 @@
           "text": "Causes (31-40)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Brawler",
+      "nameKo": "- 싸움꾼",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -31491,6 +33195,8 @@
           "text": "Causes (41-50)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Boxer",
+      "nameKo": "- 권투선수",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -31523,6 +33229,8 @@
           "text": "Causes (51-60)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Combatant",
+      "nameKo": "- 전투원",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -31555,6 +33263,8 @@
           "text": "Causes (61-70)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Gladiator",
+      "nameKo": "- 검투사",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -31587,6 +33297,8 @@
           "text": "Causes (71-80)% increased Stun Buildup"
         }
       ],
+      "nameEn": "of the Champion",
+      "nameKo": "- 챔피언",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -31619,6 +33331,8 @@
           "text": "(11-13)% increased Stun Duration"
         }
       ],
+      "nameEn": "of Impact",
+      "nameKo": "- 충격",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -31651,6 +33365,8 @@
           "text": "(14-16)% increased Stun Duration"
         }
       ],
+      "nameEn": "of Dazing",
+      "nameKo": "- 혼미",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -31683,6 +33399,8 @@
           "text": "(17-19)% increased Stun Duration"
         }
       ],
+      "nameEn": "of Stunning",
+      "nameKo": "- 기절",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -31715,6 +33433,8 @@
           "text": "(20-22)% increased Stun Duration"
         }
       ],
+      "nameEn": "of Slamming",
+      "nameKo": "- 강타",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -31747,6 +33467,8 @@
           "text": "(23-26)% increased Stun Duration"
         }
       ],
+      "nameEn": "of Staggering",
+      "nameKo": "- 비틀거림",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -31779,6 +33501,8 @@
           "text": "(27-30)% increased Stun Duration"
         }
       ],
+      "nameEn": "of the Concussion",
+      "nameKo": "- 뇌진탕",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -31811,6 +33535,8 @@
           "text": "+(6-11) to Stun Threshold"
         }
       ],
+      "nameEn": "of Thick Skin",
+      "nameKo": "- 두꺼운 가죽",
       "rollable": true,
       "tier": 1,
       "type": "suffix",
@@ -31847,6 +33573,8 @@
           "text": "+(254-304) to Stun Threshold"
         }
       ],
+      "nameEn": "of Obsidian Skin",
+      "nameKo": "- 흑요석 피부",
       "rollable": true,
       "tier": 10,
       "type": "suffix",
@@ -31883,6 +33611,8 @@
           "text": "+(12-29) to Stun Threshold"
         }
       ],
+      "nameEn": "of Reinforced Skin",
+      "nameKo": "- 보강 피부",
       "rollable": true,
       "tier": 2,
       "type": "suffix",
@@ -31919,6 +33649,8 @@
           "text": "+(30-49) to Stun Threshold"
         }
       ],
+      "nameEn": "of Stone Skin",
+      "nameKo": "- 돌 가죽",
       "rollable": true,
       "tier": 3,
       "type": "suffix",
@@ -31955,6 +33687,8 @@
           "text": "+(50-72) to Stun Threshold"
         }
       ],
+      "nameEn": "of Iron Skin",
+      "nameKo": "- 쇠 가죽",
       "rollable": true,
       "tier": 4,
       "type": "suffix",
@@ -31991,6 +33725,8 @@
           "text": "+(73-97) to Stun Threshold"
         }
       ],
+      "nameEn": "of Steel Skin",
+      "nameKo": "- 강철 가죽",
       "rollable": true,
       "tier": 5,
       "type": "suffix",
@@ -32027,6 +33763,8 @@
           "text": "+(98-124) to Stun Threshold"
         }
       ],
+      "nameEn": "of Granite Skin",
+      "nameKo": "- 화강암 피부",
       "rollable": true,
       "tier": 6,
       "type": "suffix",
@@ -32063,6 +33801,8 @@
           "text": "+(125-163) to Stun Threshold"
         }
       ],
+      "nameEn": "of Platinum Skin",
+      "nameKo": "- 백금 피부",
       "rollable": true,
       "tier": 7,
       "type": "suffix",
@@ -32099,6 +33839,8 @@
           "text": "+(164-206) to Stun Threshold"
         }
       ],
+      "nameEn": "of Adamantite Skin",
+      "nameKo": "- 아다만타이트 가죽",
       "rollable": true,
       "tier": 8,
       "type": "suffix",
@@ -32135,6 +33877,8 @@
           "text": "+(207-253) to Stun Threshold"
         }
       ],
+      "nameEn": "of Corundum Skin",
+      "nameKo": "- 강옥 가죽",
       "rollable": true,
       "tier": 9,
       "type": "suffix",
@@ -32171,6 +33915,8 @@
           "text": "(19-35)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Catalysing",
+      "nameKo": "촉진시키는",
       "rollable": true,
       "tier": 1,
       "type": "prefix",
@@ -32203,6 +33949,8 @@
           "text": "(36-52)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Infusing",
+      "nameKo": "주입하는",
       "rollable": true,
       "tier": 3,
       "type": "prefix",
@@ -32235,6 +33983,8 @@
           "text": "(53-62)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Empowering",
+      "nameKo": "강화하는",
       "rollable": true,
       "tier": 5,
       "type": "prefix",
@@ -32267,6 +34017,8 @@
           "text": "(63-72)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Unleashed",
+      "nameKo": "방출된",
       "rollable": true,
       "tier": 7,
       "type": "prefix",
@@ -32299,6 +34051,8 @@
           "text": "(73-86)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Overpowering",
+      "nameKo": "압도하는",
       "rollable": true,
       "tier": 9,
       "type": "prefix",
@@ -32331,6 +34085,8 @@
           "text": "(87-100)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Devastating",
+      "nameKo": "파괴적인",
       "rollable": true,
       "tier": 11,
       "type": "prefix",
@@ -32363,6 +34119,8 @@
           "text": "(34-47)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Catalysing",
+      "nameKo": "촉진시키는",
       "rollable": true,
       "tier": 2,
       "type": "prefix",
@@ -32395,6 +34153,8 @@
           "text": "(48-71)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Infusing",
+      "nameKo": "주입하는",
       "rollable": true,
       "tier": 4,
       "type": "prefix",
@@ -32427,6 +34187,8 @@
           "text": "(72-85)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Empowering",
+      "nameKo": "강화하는",
       "rollable": true,
       "tier": 6,
       "type": "prefix",
@@ -32459,6 +34221,8 @@
           "text": "(86-99)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Unleashed",
+      "nameKo": "방출된",
       "rollable": true,
       "tier": 8,
       "type": "prefix",
@@ -32491,6 +34255,8 @@
           "text": "(100-119)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Overpowering",
+      "nameKo": "압도하는",
       "rollable": true,
       "tier": 10,
       "type": "prefix",
@@ -32523,6 +34289,8 @@
           "text": "(120-139)% increased Elemental Damage with Attacks"
         }
       ],
+      "nameEn": "Devastating",
+      "nameKo": "파괴적인",
       "rollable": true,
       "tier": 12,
       "type": "prefix",
@@ -46739,6 +48507,7 @@
       "Modules/Common.lua": "9b58f9ec04b38c81018e28302d22ea6e95d7590ff3aef8dfe52a16b9b0d399a6",
       "game/baseitemtypes.datc64.json": "e93ef7df64184f1248d4054e2bc09a3c1fe796cdffe880de1b11053417f242a1",
       "game/korean/baseitemtypes.datc64.json": "c1d7db8a6febfc22981726f0c44565768622b0252ed8bad3ded4d9db24d15efa",
+      "game/korean/mods.datc64.json": "9181293122cd5a2d923b427cf74ef8d5e487dfacdbf8a9c6a49363e317021b97",
       "game/rarity.datc64.json": "860834dfded25713ae6a7ac8c0db764d9fc860cb0fad5b31767f757fb2d9e6f9",
       "game/tieredcurrency.datc64.json": "dca5a8ac5958df5b971e68ef41e74a0b721e5be011e51d1da09ef3eab7cf9717",
       "manifest.xml": "850a36ad315ca510fa7a6cdc64a6b50a3d17eef0789c1e0f5c2ce3c95282f184",

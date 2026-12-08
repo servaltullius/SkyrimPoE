@@ -36,6 +36,25 @@
             auto select = [&](const CardCase& target) {
                 auto sample = Tip::Capture(menu,true);
                 if (!sample.ready) return false;
+                if (target.gem && target.tracked == 1 && target.owner == player->GetFormID()) {
+                    const auto first = Tip::FindRow(sample, scene.tracked[3].key, target.form);
+                    const auto second = Tip::FindRow(sample, scene.tracked[4].key, target.form);
+                    const auto differentLevel = Tip::FindRow(sample, scene.tracked[7].key, target.form);
+                    if (!first || !second || !differentLevel) return false;
+                    // Real AE 1.6.1170 + SkyUI splits distinct ExtraTextDisplayData instances onto separate rows
+                    // even when two Lv.2 gems share the exact same display name.
+                    if (first == second || first == differentLevel || second == differentLevel) {
+                        record("젬 레벨별 줄", { {"Lv.2 (2소켓)", *first}, {"Lv.2 (3소켓)", *second},
+                            {"Lv.1", *differentLevel} });
+                        fail("개명된 스킬 젬 줄 분할 불일치");
+                        return false;
+                    }
+                    record("젬 레벨별 줄", { {"Lv.2 (2소켓)", *first}, {"Lv.2 (3소켓)", *second},
+                        {"Lv.1", *differentLevel} });
+                    if (!Tip::Select(menu, *first)) return false;
+                    scene.expectedIndex = *first;
+                    return true;
+                }
                 const auto& rows = sample.data.at("rows");
                 for (const auto& row : rows) {
                     if (!row.contains("form") || row["form"] != target.form || row["owner"]["form"] != target.owner) continue;
@@ -104,15 +123,11 @@
                             text.starts_with(name + "\n보조 젬\n젬 레벨 1\n" + description + "\n");
                     } else if (test.gem) {
                         correct &= text.contains("젬 레벨") && text.contains("보조 소켓");
-                        if (!owned) {
-                            const auto* def = g_dataPack ? g_dataPack->FindGem(std::string(kProbeSpark),1) : nullptr;
-                            const auto description = def ? Core::BuildGemHelpText(*def,3) : std::string{};
-                            correct &= text.starts_with(name + "\n스킬 젬 · 주문\n젬 레벨 3\n보조 소켓 2칸\n") &&
-                                !description.empty() && text.contains("\n" + description);
-                        } else {
-                            correct &= text.contains("젬 레벨 1") && text.contains("젬 레벨 2") &&
-                                text.contains("보조 소켓 2칸") && text.contains("보조 소켓 3칸");
-                        }
+                        const auto* def = g_dataPack ? g_dataPack->FindGem(std::string(kProbeSpark), 1) : nullptr;
+                        const std::uint8_t level = owned ? 2 : 3;
+                        const auto description = def ? Core::BuildGemHelpText(*def, level) : std::string{};
+                        correct &= text.starts_with(std::format("{}\n스킬 젬 · 주문\n젬 레벨 {}\n보조 소켓 2칸\n", name, level)) &&
+                            !description.empty() && text.contains("\n" + description);
                     } else if (test.tracked) {
                         unsigned examples = 0;
                         constexpr std::string_view heading = "\n[매직] ";
