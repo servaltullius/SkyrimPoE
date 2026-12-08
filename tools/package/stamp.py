@@ -384,9 +384,12 @@ def check_item_names(items: dict, problems: list[str]) -> None:
             continue
         for word in words:
             weights = word.get("spawnWeights") if isinstance(word, dict) else None
-            if (not localized(word, ("textKo", "textEn")) or not isinstance(weights, dict) or not weights
-                    or not all(tag in tags and type(weight) is int and 0 < weight <= 0xFFFFFFFF
-                               for tag, weight in weights.items())):
+            pairs = weights if isinstance(weights, list) and all(
+                isinstance(pair, list) and len(pair) == 2 for pair in weights) else []
+            if (not localized(word, ("textKo", "textEn")) or not pairs
+                    or not all(isinstance(tag, str) and tag in tags and type(weight) is int and 0 <= weight <= 0xFFFFFFFF
+                               for tag, weight in pairs)
+                    or len({tag for tag, _ in pairs}) != len(pairs) or not any(weight > 0 for _, weight in pairs)):
                 problems.append(f"items.json: names.{field}의 단어 또는 spawnWeights 형식이 다릅니다")
                 break
 

@@ -176,7 +176,7 @@ POE_TEST("Generation-one rare naming selects tag-specific words before each defa
     bow["tags"] = { "default", "bow", "ranged" };
     source["bases"] = { bow, FixedBase("base.TestRing") };
     const auto word = [](const char* ko, const char* en, const char* tag, unsigned weight) -> Json {
-        return { { "textKo", ko }, { "textEn", en }, { "spawnWeights", { { tag, weight } } } };
+        return { { "textKo", ko }, { "textEn", en }, { "spawnWeights", Json::array({ Json::array({ tag, weight }) }) } };
     };
     source["names"]["rarePrefixes"].push_back(word("Star", "Star", "default", 1));
     source["names"]["rareSuffixes"] = { word("시위", "String", "bow", 2), word("그림자", "Shadow", "default", 100) };
@@ -188,16 +188,25 @@ POE_TEST("Generation-one rare naming selects tag-specific words before each defa
     const auto noFallback = ParsePack(source);
     POE_CHECK(RollGen1RareName(noFallback, *noFallback.FindBase("base.TestRing"), rng).empty());
 
-    source["names"]["rareSuffixes"][0]["spawnWeights"]["ranged"] = 7;
+    // The first matching tag decides: bow 2 before ranged 7 gives 2 against 1, not the summed 9 against 1.
+    source["names"]["rareSuffixes"][0]["spawnWeights"].push_back(Json::array({ "ranged", 7 }));
     source["names"]["rareSuffixes"].push_back(word("그림자", "Shadow", "bow", 1));
     const auto weighted = ParsePack(source);
     const auto* weightedBow = weighted.FindBase("base.TestBow");
+    POE_CHECK(Gen1RareWordTagWeight(weighted.Names().rareSuffixes.at(0), *weightedBow) == 2u);
     constexpr unsigned samples = 4096;
     unsigned selected = 0;
     for (unsigned draw = 0; draw < samples; ++draw) {
         selected += RollGen1RareName(weighted, *weightedBow, rng) == "Star 시위";
     }
-    CheckProbability(selected, samples, 0.9);
+    CheckProbability(selected, samples, 2.0 / 3.0);
+
+    const Gen1RareNameWord zeroFirst{ { "x", "x" }, { { "ranged", 0 }, { "bow", 5 } } };
+    const Gen1RareNameWord bowFirst{ { "x", "x" }, { { "bow", 5 }, { "ranged", 0 } } };
+    const Gen1RareNameWord defaultOnly{ { "x", "x" }, { { "default", 9 } } };
+    POE_CHECK(Gen1RareWordTagWeight(zeroFirst, *weightedBow) == 0u);
+    POE_CHECK(Gen1RareWordTagWeight(bowFirst, *weightedBow) == 5u);
+    POE_CHECK(!Gen1RareWordTagWeight(defaultOnly, *weightedBow));
 
     Gen1ItemPack realPack;
     POE_CHECK(realPack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "items.json"));
@@ -205,17 +214,27 @@ POE_TEST("Generation-one rare naming selects tag-specific words before each defa
     POE_CHECK(!crossbows.empty());
     const auto& suffixes = realPack.Names().rareSuffixes;
     POE_CHECK(std::ranges::count_if(suffixes, [](const auto& entry) {
-        return entry.spawnWeights.contains("crossbow");
+        return entry.WeightFor("crossbow").has_value();
     }) == 24);
     const auto* crossbow = crossbows.front();
     for (unsigned draw = 0; draw < 32; ++draw) {
         const auto name = RollGen1RareName(realPack, *crossbow, rng);
         POE_CHECK(std::ranges::any_of(suffixes, [&](const auto& entry) {
-            return std::ranges::any_of(crossbow->tags, [&](const auto& tag) {
-                return tag != "default" && entry.spawnWeights.contains(tag);
-            }) && name.ends_with(" " + (entry.text.textKo.empty() ? entry.text.textEn : entry.text.textKo));
+            return Gen1RareWordTagWeight(entry, *crossbow).value_or(0) > 0 && name.ends_with(" " + (entry.text.textKo.empty() ? entry.text.textEn : entry.text.textKo));
         }));
     }
+}
+
+POE_TEST("Generation-one rare name stream leaves the shared generator and never reuses its next draw")
+{
+    std::mt19937_64 shared(442);
+    const auto before = shared;
+    auto names = Gen1RareNameRng(shared);
+    POE_CHECK(shared == before);
+    auto next = shared;
+    std::mt19937_64 reused{ next() };
+    POE_CHECK(names() != shared());
+    POE_CHECK(Gen1RareNameRng(before)() != reused());
 }
 
 POE_TEST("Generation-one gem names keep the physical base label and level, and preserve UTF-8 markers at 256 bytes")

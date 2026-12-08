@@ -87594,2458 +87594,5778 @@
     },
     "rarePrefixes": [
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dire",
         "textKo": "지독한"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Agony",
         "textKo": "괴로운"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blood",
         "textKo": "피의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pain",
         "textKo": "고통의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Grim",
         "textKo": "으스스한"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dread",
         "textKo": "불안의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hate",
         "textKo": "증오의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Horror",
         "textKo": "경악의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Morbid",
         "textKo": "소름 끼치는"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Vortex",
         "textKo": "소용돌이의"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ambush",
         "textKo": "매복"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Anarchy",
         "textKo": "혼란"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Apocalypse",
         "textKo": "종말의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Armageddon",
         "textKo": "아마겟돈의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Beast",
         "textKo": "야수의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Behemoth",
         "textKo": "거대한"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blight",
         "textKo": "역병"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bramble",
         "textKo": "가시나무"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Brimstone",
         "textKo": "유황"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Brood",
         "textKo": "영충"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Carrion",
         "textKo": "부패하는"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cataclysm",
         "textKo": "대재앙"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Chimeric",
         "textKo": "키메라의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Corpse",
         "textKo": "시신의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Corruption",
         "textKo": "타락한"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Damnation",
         "textKo": "지옥"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Domination",
         "textKo": "지배"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Demon",
         "textKo": "악마"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Doom",
         "textKo": "파멸"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dragon",
         "textKo": "용의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dusk",
         "textKo": "황혼"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Eagle",
         "textKo": "독수리의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Empyrean",
         "textKo": "천공인"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Entropy",
         "textKo": "엔트로피"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fate",
         "textKo": "운명의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Foe",
         "textKo": "적의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Gale",
         "textKo": "강풍의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ghoul",
         "textKo": "구울의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Gloom",
         "textKo": "침울한"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Glyph",
         "textKo": "상형 문자의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Golem",
         "textKo": "골렘"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            0
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Havoc",
         "textKo": "혼란스러운"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Honour",
         "textKo": "명예의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hypnotic",
         "textKo": "최면의"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Invasion",
         "textKo": "침략"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Kraken",
         "textKo": "크라켄의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Loath",
         "textKo": "혐오스러운"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Maelstrom",
         "textKo": "마엘스트롬"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mind",
         "textKo": "마음의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Miracle",
         "textKo": "기적의"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Nemesis",
         "textKo": "천벌"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Oblivion",
         "textKo": "망각"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Onslaught",
         "textKo": "맹공"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pandemonium",
         "textKo": "혼란 유발의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Phoenix",
         "textKo": "불사조"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Plague",
         "textKo": "역병"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rage",
         "textKo": "격노"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rapture",
         "textKo": "휴거"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rift",
         "textKo": "균열"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rune",
         "textKo": "룬 문자"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Skull",
         "textKo": "해골"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Sol",
         "textKo": "솔"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Sorrow",
         "textKo": "슬픔의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Soul",
         "textKo": "영혼"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spirit",
         "textKo": "혼백"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Storm",
         "textKo": "태풍"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Tempest",
         "textKo": "폭풍"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Torment",
         "textKo": "고통"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Vengeance",
         "textKo": "복수의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Victory",
         "textKo": "승리자의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "jewel": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Viper",
         "textKo": "독사의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Woe",
         "textKo": "비애의"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "armour": 1000,
-          "belt": 1000,
-          "ring": 1000,
-          "staff": 1000,
-          "weapon": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "weapon",
+            1000
+          ],
+          [
+            "armour",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wrath",
         "textKo": "진노의"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Luminous",
         "textKo": "빛나는"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Vivid",
         "textKo": "선명한"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fulcent",
         "textKo": "찬란한"
       }
     ],
     "rareSuffixes": [
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bind",
         "textKo": "묶음"
       },
       {
-        "spawnWeights": {
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Core",
         "textKo": "중심부"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Crest",
         "textKo": "문양"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Keep",
         "textKo": "감옥"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Refuge",
         "textKo": "피난처"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shard",
         "textKo": "파편"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Trap",
         "textKo": "덫"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Aegis",
         "textKo": "비호"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Arch",
         "textKo": "활"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Badge",
         "textKo": "배지"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Band",
         "textKo": "띠"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "mace": 1000,
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bane",
         "textKo": "파멸"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Barrage",
         "textKo": "연발 사격"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Barrier",
         "textKo": "방어막"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bastion",
         "textKo": "보루"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Batter",
         "textKo": "구타"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Beads",
         "textKo": "구슬"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Beam",
         "textKo": "광선"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blast",
         "textKo": "폭발"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blow",
         "textKo": "일격"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blunt",
         "textKo": "둔기"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bond",
         "textKo": "유대"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Braid",
         "textKo": "끈"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Branch",
         "textKo": "나뭇가지"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Brand",
         "textKo": "낙인"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Breaker",
         "textKo": "분쇄기"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Breeze",
         "textKo": "바람"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Brow",
         "textKo": "이마"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Buckle",
         "textKo": "버클"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bulwark",
         "textKo": "방벽"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Burst",
         "textKo": "격발"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Call",
         "textKo": "소환"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Carapace",
         "textKo": "등딱지"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Caress",
         "textKo": "손길"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Chant",
         "textKo": "노래"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Charm",
         "textKo": "부적"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Choker",
         "textKo": "목줄"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Circle",
         "textKo": "고리"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Clasp",
         "textKo": "거머쥠"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Claw",
         "textKo": "클로"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cloak",
         "textKo": "망토"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Clutches",
         "textKo": "손아귀"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Coat",
         "textKo": "외투"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Coil",
         "textKo": "감개"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Collar",
         "textKo": "목걸이"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cord",
         "textKo": "줄"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Corona",
         "textKo": "광환"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cowl",
         "textKo": "고깔"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Crack",
         "textKo": "균열"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Crown",
         "textKo": "왕관"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Crusher",
         "textKo": "타쇄자"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cry",
         "textKo": "함성"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Curtain",
         "textKo": "장막"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dash",
         "textKo": "질주"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dome",
         "textKo": "돔"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Duty",
         "textKo": "의무"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Emblem",
         "textKo": "상징"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000,
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Eye",
         "textKo": "눈"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fend",
         "textKo": "방어"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Finger",
         "textKo": "손가락"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fingers",
         "textKo": "손가락"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fist",
         "textKo": "주먹"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Fletch",
         "textKo": "화살깃"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Girdle",
         "textKo": "허리띠"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Glance",
         "textKo": "곁눈질"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Gnarl",
         "textKo": "마디"
       },
       {
-        "spawnWeights": {
-          "boots": 1000,
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Goad",
         "textKo": "몰이 막대"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Gorget",
         "textKo": "목가리개"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000,
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Grasp",
         "textKo": "장악"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Grinder",
         "textKo": "갈이개"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000,
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Grip",
         "textKo": "손아귀"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Guard",
         "textKo": "가호"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Guardian",
         "textKo": "가디언"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Guide",
         "textKo": "안내"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Gyre",
         "textKo": "선회"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Halo",
         "textKo": "후광"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hand",
         "textKo": "손"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Harness",
         "textKo": "고삐"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Heart",
         "textKo": "심장"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hide",
         "textKo": "가죽"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000,
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hold",
         "textKo": "유지"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hoof",
         "textKo": "발굽"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Horn",
         "textKo": "뿔"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Idol",
         "textKo": "우상"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Jack",
         "textKo": "상인"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Knell",
         "textKo": "전조"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Knot",
         "textKo": "매듭"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000,
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Knuckle",
         "textKo": "관절"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Lash",
         "textKo": "채찍"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "League",
         "textKo": "리그"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Leash",
         "textKo": "가죽끈"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Lock",
         "textKo": "잠금"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000,
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Locket",
         "textKo": "갑 목걸이"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Loop",
         "textKo": "고리"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mangler",
         "textKo": "파괴자"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mantle",
         "textKo": "외투"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "March",
         "textKo": "행진"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mark",
         "textKo": "징표"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mast",
         "textKo": "돛대"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Medallion",
         "textKo": "메달리온"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Mitts",
         "textKo": "미트"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Nail",
         "textKo": "손톱"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Nails",
         "textKo": "손톱"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Nock",
         "textKo": "활시위"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Noose",
         "textKo": "올가미"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pace",
         "textKo": "보조"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Palm",
         "textKo": "손바닥"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Paw",
         "textKo": "발"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Peak",
         "textKo": "앞챙"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pelt",
         "textKo": "가죽모"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pendant",
         "textKo": "펜던트"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pile",
         "textKo": "더미"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pillar",
         "textKo": "기둥"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pole",
         "textKo": "기둥"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Post",
         "textKo": "말뚝"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rain",
         "textKo": "비"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ram",
         "textKo": "충격"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Reach",
         "textKo": "역량"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Road",
         "textKo": "길"
       },
       {
-        "spawnWeights": {
-          "mace": 1000,
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Roar",
         "textKo": "포효"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rock",
         "textKo": "바위"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rook",
         "textKo": "성"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Rosary",
         "textKo": "묵주"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000,
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ruin",
         "textKo": "유적"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Salvation",
         "textKo": "구원"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Sanctuary",
         "textKo": "성역"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Scarab",
         "textKo": "갑충석"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shackle",
         "textKo": "족쇄"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shatter",
         "textKo": "산산조각"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shell",
         "textKo": "껍질"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shelter",
         "textKo": "대피소"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shroud",
         "textKo": "연막"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Siege",
         "textKo": "공성"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Skin",
         "textKo": "피부"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Slippers",
         "textKo": "슬리퍼"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Smasher",
         "textKo": "파쇄기"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Snare",
         "textKo": "올가미"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Sole",
         "textKo": "밑창"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Song",
         "textKo": "노래"
       },
       {
-        "spawnWeights": {
-          "boots": 1000,
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Span",
         "textKo": "발"
       },
       {
-        "spawnWeights": {
-          "boots": 1000,
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spark",
         "textKo": "불꽃"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spell",
         "textKo": "주문"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spiral",
         "textKo": "소용돌이"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spire",
         "textKo": "첨탑"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Spur",
         "textKo": "박차"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000,
-          "jewel": 1000,
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Star",
         "textKo": "별"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Stinger",
         "textKo": "쐐기털"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Strap",
         "textKo": "혁대"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Stride",
         "textKo": "질주"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Strike",
         "textKo": "일격"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Suit",
         "textKo": "복장"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Talons",
         "textKo": "발톱"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Tether",
         "textKo": "밧줄"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Thirst",
         "textKo": "갈증"
       },
       {
-        "spawnWeights": {
-          "belt": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Thread",
         "textKo": "실타래"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Thresher",
         "textKo": "도리깨"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Thunder",
         "textKo": "천둥"
       },
       {
-        "spawnWeights": {
-          "amulet": 1000
-        },
+        "spawnWeights": [
+          [
+            "amulet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Torc",
         "textKo": "목걸이 사슬"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Touch",
         "textKo": "손길"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Tower",
         "textKo": "탑"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Track",
         "textKo": "통로"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Trail",
         "textKo": "발자취"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Tread",
         "textKo": "발걸음"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Turn",
         "textKo": "선회"
       },
       {
-        "spawnWeights": {
-          "belt": 1000,
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "belt",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Twine",
         "textKo": "꼬임"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Twirl",
         "textKo": "회전"
       },
       {
-        "spawnWeights": {
-          "boots": 1000
-        },
+        "spawnWeights": [
+          [
+            "boots",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Urge",
         "textKo": "열망"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Veil",
         "textKo": "장막"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Visage",
         "textKo": "얼굴"
       },
       {
-        "spawnWeights": {
-          "gloves": 1000
-        },
+        "spawnWeights": [
+          [
+            "gloves",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Vise",
         "textKo": "조임쇠"
       },
       {
-        "spawnWeights": {
-          "helmet": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Visor",
         "textKo": "차양"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Volley",
         "textKo": "사격 공세"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000,
-          "helmet": 1000,
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "helmet",
+            1000
+          ],
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ward",
         "textKo": "수호"
       },
       {
-        "spawnWeights": {
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Watch",
         "textKo": "감시"
       },
       {
-        "spawnWeights": {
-          "staff": 1000
-        },
+        "spawnWeights": [
+          [
+            "staff",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Weaver",
         "textKo": "직공"
       },
       {
-        "spawnWeights": {
-          "ring": 1000
-        },
+        "spawnWeights": [
+          [
+            "ring",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Whorl",
         "textKo": "나사선"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000
-        },
+        "spawnWeights": [
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wind",
         "textKo": "바람"
       },
       {
-        "spawnWeights": {
-          "bow": 1000,
-          "crossbow": 1000,
-          "shield": 1000
-        },
+        "spawnWeights": [
+          [
+            "shield",
+            1000
+          ],
+          [
+            "bow",
+            1000
+          ],
+          [
+            "crossbow",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wing",
         "textKo": "부속 건물"
       },
       {
-        "spawnWeights": {
-          "body_armour": 1000
-        },
+        "spawnWeights": [
+          [
+            "body_armour",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wrap",
         "textKo": "겉옷"
       },
       {
-        "spawnWeights": {
-          "mace": 1000
-        },
+        "spawnWeights": [
+          [
+            "mace",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wreck",
         "textKo": "붕괴"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Prism",
         "textKo": "분광기"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Hope",
         "textKo": "희망"
       },
       {
-        "spawnWeights": {
-          "dexjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "dexjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dream",
         "textKo": "꿈"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bliss",
         "textKo": "지복"
       },
       {
-        "spawnWeights": {
-          "dexjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "dexjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Delirium",
         "textKo": "섬망"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Solace",
         "textKo": "위안"
       },
       {
-        "spawnWeights": {
-          "intjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "intjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wisdom",
         "textKo": "지혜"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Desire",
         "textKo": "갈망"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Creed",
         "textKo": "신념"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Wound",
         "textKo": "상처"
       },
       {
-        "spawnWeights": {
-          "strjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "strjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Blood",
         "textKo": "피의"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Scar",
         "textKo": "흉터"
       },
       {
-        "spawnWeights": {
-          "intjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "intjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Drop",
         "textKo": "방울"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Essence",
         "textKo": "에센스"
       },
       {
-        "spawnWeights": {
-          "intjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "intjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Dew",
         "textKo": "이슬"
       },
       {
-        "spawnWeights": {
-          "dexjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "dexjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ichor",
         "textKo": "영액"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Lagniappe",
         "textKo": "돌"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Sliver",
         "textKo": "편린"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Splinter",
         "textKo": "파편"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Vessel",
         "textKo": "그릇"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Joy",
         "textKo": "기쁨"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Cut",
         "textKo": "조각"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Glimmer",
         "textKo": "미광"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Glisten",
         "textKo": "반짝임"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Shine",
         "textKo": "광채"
       },
       {
-        "spawnWeights": {
-          "strjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "strjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ember",
         "textKo": "잉걸불"
       },
       {
-        "spawnWeights": {
-          "intjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "intjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Lens",
         "textKo": "시점"
       },
       {
-        "spawnWeights": {
-          "dexjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "dexjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Bloom",
         "textKo": "꽃"
       },
       {
-        "spawnWeights": {
-          "intjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "intjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Breath",
         "textKo": "숨결"
       },
       {
-        "spawnWeights": {
-          "dexjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "dexjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Pause",
         "textKo": "중지"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Ornament",
         "textKo": "장신구"
       },
       {
-        "spawnWeights": {
-          "jewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "jewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Curio",
         "textKo": "골동품"
       },
       {
-        "spawnWeights": {
-          "strjewel": 1000
-        },
+        "spawnWeights": [
+          [
+            "strjewel",
+            1000
+          ],
+          [
+            "default",
+            0
+          ]
+        ],
         "textEn": "Flame",
         "textKo": "화염"
       }

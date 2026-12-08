@@ -124,9 +124,9 @@ POE_TEST("Generation-one identification and currency name or retain rare records
     auto source = EmptyPack();
     source["bases"].push_back(FixedBase("base.Test"));
     source["names"]["rarePrefixes"].push_back(
-        { { "textKo", "별의" }, { "textEn", "Star" }, { "spawnWeights", { { "default", 1 } } } });
+        { { "textKo", "별의" }, { "textEn", "Star" }, { "spawnWeights", Json::array({ Json::array({ "default", 1 }) }) } });
     source["names"]["rareSuffixes"].push_back(
-        { { "textKo", "상처" }, { "textEn", "Scar" }, { "spawnWeights", { { "default", 1 } } } });
+        { { "textKo", "상처" }, { "textEn", "Scar" }, { "spawnWeights", Json::array({ Json::array({ "default", 1 }) }) } });
     source["affixes"] = {
         FixedAffix("affix.PrefixA", "prefix", "PrefixA"),
         FixedAffix("affix.PrefixB", "prefix", "PrefixB"),

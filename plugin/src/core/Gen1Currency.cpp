@@ -214,8 +214,7 @@ namespace SkyrimPoE::Core
                 currency.action == Action::Regal || currency.action == Action::Alchemy) {
                 if (const auto* base = pack.FindBase(next.baseId)) {
                     // Name draws must leave the existing affix and currency sequence intact.
-                    auto seedSource = nextRng;
-                    std::mt19937_64 nameRng{ seedSource() };
+                    auto nameRng = Gen1RareNameRng(nextRng);
                     next.rareName = RollGen1RareName(pack, *base, nameRng);
                 }
             }

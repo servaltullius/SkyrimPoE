@@ -28,6 +28,10 @@ def test_name_compiler_uses_localized_tables_and_trims_tokens(tmp_path):
          "SpawnWeight_Tags": {"Ids": ["bow"]}, "SpawnWeight_Values": [3]},
         {"Wordlist": {"Id": "ITEM_SUFFIX"}, "HASH32": 3, "Text": "Wood",
          "SpawnWeight_Tags": {"Ids": ["bow", "crossbow"]}, "SpawnWeight_Values": [4, 9]},
+        {"Wordlist": {"Id": "ITEM_SUFFIX"}, "HASH32": 4, "Text": "Ward",
+         "SpawnWeight_Tags": {"Ids": ["weapon", "bow", "weapon", "default"]}, "SpawnWeight_Values": [0, 5, 7, 0]},
+        {"Wordlist": {"Id": "ITEM_SUFFIX"}, "HASH32": 5, "Text": "Void",
+         "SpawnWeight_Tags": {"Ids": ["weapon", "default"]}, "SpawnWeight_Values": [0, 0]},
     ]
     formats = [{"Id": name, "Text": text} for name, text in (
         ("MagicNamePrefix", " {1} {0} "), ("MagicNameSuffix", " {0} {1} "),
@@ -35,7 +39,7 @@ def test_name_compiler_uses_localized_tables_and_trims_tokens(tmp_path):
     )]
     tables = {
         "words": words,
-        "korean/words": [{**row, "Text2": name} for row, name in zip(words, (" 빛나는 ", " 중심부", "나무"), strict=True)],
+        "korean/words": [{**row, "Text2": name} for row, name in zip(words, (" 빛나는 ", " 중심부", "나무", "수호", "공허"), strict=True)],
         "clientstrings": formats,
         "korean/clientstrings": [{**formats[0], "Text": "{0} {1}"}, *formats[1:]],
         "korean/mods": [{"Id": "Jewel", "Name": " 호응하는 "}, {"Id": "Gear", "Name": " "}],
@@ -48,10 +52,14 @@ def test_name_compiler_uses_localized_tables_and_trims_tokens(tmp_path):
     names = compile_names(sources, [{"tags": ["weapon", "bow", "crossbow"]}])
     assert names["formats"]["magicPrefix"] == {"textKo": "{0} {1}", "textEn": "{1} {0}"}
     assert names["formats"]["rareTwoWord"] == {"textKo": "{0} {1}", "textEn": "{0} {1}"}
-    assert names["rarePrefixes"] == [{"textKo": "빛나는", "textEn": "Bright", "spawnWeights": {"weapon": 4}}]
+    # Source order and zero weights survive; a repeated tag and a word with no positive weight do not.
+    assert names["rarePrefixes"] == [
+        {"textKo": "빛나는", "textEn": "Bright", "spawnWeights": [["weapon", 4], ["default", 0]]}]
     assert names["rareSuffixes"] == [
-        {"textKo": "중심부", "textEn": "Heart", "spawnWeights": {"bow": 3, "crossbow": 3}},
-        {"textKo": "나무", "textEn": "Wood", "spawnWeights": {"bow": 4, "crossbow": 9}},
+        {"textKo": "중심부", "textEn": "Heart", "spawnWeights": [["bow", 3], ["crossbow", 3]]},
+        {"textKo": "나무", "textEn": "Wood", "spawnWeights": [["bow", 4], ["crossbow", 9]]},
+        {"textKo": "수호", "textEn": "Ward",
+         "spawnWeights": [["weapon", 0], ["bow", 5], ["crossbow", 5], ["default", 0]]},
     ]
     game = SimpleNamespace(sources=sources, mods={"Jewel": {"Name": "Resonating"}, "Gear": {"Name": "Bright"}})
     raw = {"$table": {"array": ["+1 to Strength"]}}
@@ -76,9 +84,16 @@ def test_compiled_name_pools_and_provenance(pack):
     assert (len(prefixes), len(suffixes)) == (76, 213)
     assert names["formats"]["rareTwoWord"] == {"textKo": "{0} {1}", "textEn": "{0} {1}"}
     assert all(row[key] and row[key] == row[key].strip() for row in prefixes + suffixes for key in ("textKo", "textEn"))
+    def tag_weight(word, base):
+        return next((weight for tag, weight in word["spawnWeights"] if tag != "default" and tag in base["tags"]), 0)
+
+    for word in prefixes + suffixes:
+        tags = [tag for tag, _ in word["spawnWeights"]]
+        assert len(set(tags)) == len(tags) and any(weight > 0 for _, weight in word["spawnWeights"])
     for base in (row for row in pack["bases"] if row["family"] == "Crossbow"):
-        assert sum(bool(set(base["tags"]) & word["spawnWeights"].keys()) for word in prefixes) == 68
-    assert sum("crossbow" in word["spawnWeights"] for word in suffixes) == 24
+        assert sum(tag_weight(word, base) > 0 for word in prefixes) == 68
+        assert sum(tag_weight(word, base) > 0 for word in suffixes) == 24
+    assert sum(any(tag == "crossbow" for tag, _ in word["spawnWeights"]) for word in suffixes) == 24
     hashes = pack["meta"]["sourceSha256"]
     assert {f"game/{locale}{table}.datc64.json" for locale in ("", "korean/")
             for table in ("mods", "words", "clientstrings")} | {"Data/ModItem.lua", "Data/ModJewel.lua"} <= hashes.keys()

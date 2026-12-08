@@ -25,7 +25,7 @@ namespace
         source["bases"].push_back(std::move(light));
         source["affixes"].push_back(FixedAffix("affix.Prefix", "prefix", "Group"));
         source["names"]["rarePrefixes"].push_back({ { "textKo", "빛나는" }, { "textEn", "Bright" },
-            { "spawnWeights", { { "default", 1000 } } } });
+            { "spawnWeights", Json::array({ Json::array({ "default", 1000 }) }) } });
         source["currencies"].push_back(Currency("augment", 44));
         auto jeweller = Currency("jeweller");
         jeweller["id"] = "currency.Jeweller";
@@ -65,7 +65,7 @@ POE_TEST("P5 item pack loads rows, families, defence and weapon curves, and proj
     POE_CHECK(pack.FindAffix("affix.Prefix") && !pack.FindAffix("affix.NoSuchMod"));
     POE_CHECK(pack.FindAffix("affix.Prefix")->nameEn == "Group");
     POE_CHECK(pack.Names().rarePrefixes.at(0).text.textKo == "빛나는");
-    POE_CHECK(pack.Names().rarePrefixes.at(0).spawnWeights.at("default") == 1000);
+    POE_CHECK(pack.Names().rarePrefixes.at(0).WeightFor("default") == 1000u);
     POE_CHECK(pack.Names().rareSuffixes.empty());
     POE_CHECK(pack.Names().rareTwoWord.textKo == "{0} {1}");
     const auto* currency = pack.FindCurrency("currency.Fixture");
@@ -103,7 +103,7 @@ POE_TEST("P5 item pack loads the twelve PoE2 charms and their drop weights")
     POE_CHECK(pack.FindAffix("affix.JewelArmourBreakDuration")->nameEn == "Resonating");
     POE_CHECK(pack.Names().rarePrefixes.size() == 76 && pack.Names().rareSuffixes.size() == 213);
     POE_CHECK(std::ranges::count_if(pack.Names().rareSuffixes, [](const auto& word) {
-        return word.spawnWeights.contains("crossbow");
+        return word.WeightFor("crossbow").has_value();
     }) == 24);
     POE_CHECK(pack.Rules().charmDropWeights.size() == pack.Charms().size());
     for (const auto& [id, charm] : pack.Charms()) {
@@ -215,8 +215,10 @@ POE_TEST("P5 item pack rejects malformed fields and preserves the previous pack"
         [](Json& j) { j["names"]["formats"]["magicPrefixSuffix"]["textEn"] = "{1} {0} {3}"; },
         [](Json& j) { j["names"]["formats"]["rareTwoWord"]["textKo"] = "{0}{1}"; },
         [](Json& j) { j["names"]["rarePrefixes"][0]["textKo"] = "\u3000빛나는"; },
-        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"]["default"] = 0; },
-        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"]["invalidTag"] = 1000; },
+        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"][0][1] = 0; },
+        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"].push_back(Json::array({ "invalidTag", 1000 })); },
+        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"].push_back(Json::array({ "default", 5 })); },
+        [](Json& j) { j["names"]["rarePrefixes"][0]["spawnWeights"] = Json::object({ { "default", 1000 } }); },
         [](Json& j) { j["currencies"][0]["action"] = "other"; },
         [](Json& j) { j["currencies"][0]["stackSize"] = 0; },
         [](Json& j) { j["currencies"][1].erase("targetSockets"); },

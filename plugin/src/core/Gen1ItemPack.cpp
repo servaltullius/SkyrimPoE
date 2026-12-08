@@ -349,12 +349,16 @@ namespace SkyrimPoE::Core
             for (const auto& row : Array(names.at(field), field)) {
                 auto& word = words.emplace_back();
                 word.text = { ReadNameText(row.at("textKo"), field), ReadNameText(row.at("textEn"), field) };
-                const auto& weights = Object(row.at("spawnWeights"), "spawnWeights");
-                if (weights.empty()) Invalid("spawnWeights");
-                for (const auto& [tag, weight] : weights.items()) {
-                    if (!tags.contains(tag)) Invalid("spawnWeights tag " + tag);
-                    word.spawnWeights.emplace(tag, ReadUInt(weight, "spawnWeights weight", 1));
+                bool positive = false;
+                for (const auto& pair : Array(row.at("spawnWeights"), "spawnWeights")) {
+                    if (!pair.is_array() || pair.size() != 2) Invalid("spawnWeights");
+                    auto tag = NonemptyString(pair[0], "spawnWeights tag");
+                    if (!tags.contains(tag) || word.WeightFor(tag)) Invalid("spawnWeights tag " + tag);
+                    const auto weight = ReadUInt(pair[1], "spawnWeights weight");
+                    positive = positive || weight > 0;
+                    word.spawnWeights.emplace_back(std::move(tag), weight);
                 }
+                if (!positive) Invalid("spawnWeights");
             }
             return words;
         }

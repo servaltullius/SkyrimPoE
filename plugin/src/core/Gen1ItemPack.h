@@ -133,7 +133,16 @@ namespace SkyrimPoE::Core
     struct Gen1RareNameWord
     {
         Gen1LocalizedName text;
-        std::map<std::string, std::uint32_t, std::less<>> spawnWeights;
+        // Source order matters: PoE uses the weight of the first tag the base has, and a zero excludes the word.
+        std::vector<std::pair<std::string, std::uint32_t>> spawnWeights;
+
+        std::optional<std::uint32_t> WeightFor(std::string_view tag) const
+        {
+            for (const auto& [name, weight] : spawnWeights) {
+                if (name == tag) return weight;
+            }
+            return std::nullopt;
+        }
     };
 
     struct Gen1NameData

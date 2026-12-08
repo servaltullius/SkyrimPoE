@@ -240,8 +240,7 @@ namespace SkyrimPoE::Core
             return std::nullopt;
         }
         if (rarity == Gen1Rarity::Rare) {
-            auto seedSource = rng;
-            std::mt19937_64 nameRng{ seedSource() };
+            auto nameRng = Gen1RareNameRng(rng);
             item.rareName = RollGen1RareName(pack, base, nameRng);
         }
         return item;

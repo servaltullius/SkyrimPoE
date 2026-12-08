@@ -153,7 +153,10 @@ def test_rejects_generation_one_items_without_affixes(packages, tmp_path, source
     (lambda data: data["names"]["formats"]["rareTwoWord"].update(textKo="{0}{1}"), "rareTwoWord"),
     (lambda data: data["names"]["formats"]["magicPrefix"].update(textEn="{0} {2}"), "magicPrefix"),
     (lambda data: data["names"]["rareSuffixes"][0].update(textKo=" 토큰"), "rareSuffixes"),
-    (lambda data: data["names"]["rarePrefixes"][0].update(spawnWeights={"default": True}), "rarePrefixes"),
+    (lambda data: data["names"]["rarePrefixes"][0].update(spawnWeights=[["default", True]]), "rarePrefixes"),
+    (lambda data: data["names"]["rarePrefixes"][0].update(spawnWeights={"default": 1000}), "rarePrefixes"),
+    (lambda data: data["names"]["rarePrefixes"][0].update(spawnWeights=[["default", 0]]), "rarePrefixes"),
+    (lambda data: data["names"]["rarePrefixes"][0].update(spawnWeights=[["weapon", 5], ["weapon", 5]]), "rarePrefixes"),
     (lambda data: data["meta"]["sourceSha256"].pop("game/korean/words.datc64.json"), "sourceSha256"),
 ])
 def test_rejects_invalid_names_even_if_package_and_source_match(packages, tmp_path, source_copy, monkeypatch, edit, field):

@@ -426,6 +426,7 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
   - 희귀 이름 단어: `words.datc64.json`의 `ITEM_PREFIX`(세대 1 활성 76개)·`ITEM_SUFFIX`(활성 213개)마다 한국어(`Text2`)·영어(`Text`)와 활성 장비·주얼 태그 가중치(`SpawnWeight_Tags/Values`).
     - **단어·서식 공백 단일 계약**: 원천 `RareNameFormat2Words="{0}{1}"`은 접미 선행 공백에 의존하므로(`가호`·`불꽃` 2건 누락), 팩에 싣는 모든 희귀 단어는 **`strip()`된 순수 토큰**으로 정규화하고, 2단어 결합 서식을 한·영 모두 **`"{0} {1}"`로 고정**한다(`RareNameFormat2Words`의 공백 없는 `"{0}{1}"`을 그대로 쓰지 않음). 매직 서식(`MagicNamePrefix="{1} {0}"`, `MagicNameSuffix="{0} {1}"`, `MagicNamePrefixSuffix="{1} {0} {2}"`)은 `clientstrings.datc64.json`에서 읽고 단어 양끝 공백을 정규화한다.
     - **석궁 희귀 접미 보완(결정 442)**: `words.datc64.json`에 `crossbow` 전용 접미 단어가 `" 중심부"` 1개뿐이므로, `crossbow` 접미 풀에 `bow` 태그 접미 단어(23개)를 합류시켜 접두 68 × 접미 24 조합을 확보한다.
+    - **가중치 규칙(2026-12-08 검수 수정)**: 단어마다 원천 순서의 `[태그, 가중치]` 배열(활성 태그만, 0 가중치 유지, 원천 중복 태그는 첫 번째만)을 싣고, 베이스가 가진 첫 비-`default` 태그의 가중치를 쓴다(0이면 그 단어 제외, 여러 태그를 더하지 않음).
     - **태그 미매칭 폴백**: 향후 1.0 새 태그나 최소 시험 팩에서 태그 가중치 일치 단어가 0건이면 `default` 풀로 폴백하고, 그래도 0건이면 감정·제작을 실패시키지 않고 `rareName=""`을 허용한다.
 - **`schemaVersion == 5` 동시 갱신 대상(코드 5곳 + 테스트·픽스처 7곳)**:
   - 코드 5곳: `tools/compiler/compile_items_poe2.py:775`, `tools/package/stamp.py:48,354`(v5 신규 필드 검사 포함), `plugin/src/core/ContentCheck.cpp:88`, `plugin/src/core/Gen1ItemPack.cpp:519`, **`plugin/src/core/ItemData.cpp:93`**.

@@ -101,23 +101,14 @@ namespace SkyrimPoE::Core
             weights.reserve(words.size());
             std::uint64_t total = 0;
             for (const auto& word : words) {
-                std::uint64_t weight = 0;
-                for (const auto& [tag, value] : word.spawnWeights) {
-                    if (tag != "default" && std::ranges::find(base.tags, tag) != base.tags.end()) {
-                        weight += value;
-                    }
-                }
+                const std::uint64_t weight = Gen1RareWordTagWeight(word, base).value_or(0);
                 weights.push_back(weight);
                 total += weight;
             }
             if (total == 0) {
                 for (std::size_t i = 0; i < words.size(); ++i) {
-                    const auto& spawn = words[i].spawnWeights;
-                    const auto fallback = spawn.find("default");
-                    if (fallback != spawn.end()) {
-                        weights[i] = fallback->second;
-                        total += weights[i];
-                    }
+                    weights[i] = words[i].WeightFor("default").value_or(0);
+                    total += weights[i];
                 }
             }
             if (total == 0) return {};
@@ -190,6 +181,23 @@ namespace SkyrimPoE::Core
     {
         const auto markerBytes = slices.leading.size() + slices.trailing.size();
         return markerBytes < kMaxGen1NameBytes ? TruncateUtf8Bytes(core, kMaxGen1NameBytes - markerBytes) : std::string{};
+    }
+
+    std::optional<std::uint32_t> Gen1RareWordTagWeight(const Gen1RareNameWord& word, const Gen1ItemBase& base)
+    {
+        for (const auto& [tag, weight] : word.spawnWeights) {
+            if (tag != "default" && std::ranges::find(base.tags, tag) != base.tags.end()) return weight;
+        }
+        return std::nullopt;
+    }
+
+    std::mt19937_64 Gen1RareNameRng(std::mt19937_64 source)
+    {
+        // SplitMix64 finalizer over a salted draw: the copy's first output is the shared generator's next one.
+        auto seed = source() ^ 0x5265'6E61'6D65'4E61ull;
+        seed = (seed ^ (seed >> 30)) * 0xBF58'476D'1CE4'E5B9ull;
+        seed = (seed ^ (seed >> 27)) * 0x94D0'49BB'1331'11EBull;
+        return std::mt19937_64{ seed ^ (seed >> 31) };
     }
 
     std::string RollGen1RareName(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::mt19937_64& rng)

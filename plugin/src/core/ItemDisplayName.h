@@ -12,6 +12,7 @@ namespace SkyrimPoE::Core
     class Gen1ItemPack;
     struct Gen1ItemBase;
     struct Gen1ItemRecord;
+    struct Gen1RareNameWord;
     enum class GemKind : std::uint8_t;
 
     inline constexpr std::size_t kMaxGen1NameBytes = 256;
@@ -31,6 +32,11 @@ namespace SkyrimPoE::Core
     std::string ReattachCalamityMarkers(const CalamityMarkerSlices& slices, std::string_view newCore);
     std::string FitDisplayNameCore(const CalamityMarkerSlices& slices, std::string_view core);
 
+    // The weight of the first non-default tag the base has, in the word's source order (zero excludes the word).
+    // Nothing when no such tag matches; RollGen1RareName then falls back to the default weights.
+    std::optional<std::uint32_t> Gen1RareWordTagWeight(const Gen1RareNameWord& word, const Gen1ItemBase& base);
+    // A name stream seeded from a copy of the shared generator, mixed so it never repeats that generator's next output.
+    std::mt19937_64 Gen1RareNameRng(std::mt19937_64 source);
     std::string RollGen1RareName(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::mt19937_64& rng);
     std::string Gen1EquipmentDisplayName(const Gen1ItemPack& pack, const Gen1ItemRecord& item,
         std::string_view baseFormName);

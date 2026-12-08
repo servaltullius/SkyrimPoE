@@ -534,12 +534,20 @@ def compile_names(sources: Sources, bases: list[dict]) -> dict:
         wordlist = (row.get("Wordlist") or {}).get("Id")
         if wordlist not in wordlists or not row.get("SpawnWeight_Tags"):
             continue
-        weights = dict(zip(row["SpawnWeight_Tags"]["Ids"], row["SpawnWeight_Values"], strict=True))
-        # Decision 442. Preserve a word's native crossbow weight when one exists.
-        if wordlist == "ITEM_SUFFIX" and weights.get("bow", 0) > 0:
-            weights.setdefault("crossbow", weights["bow"])
-        weights = {tag: weight for tag, weight in weights.items() if tag in active_tags and weight > 0}
-        if not weights:
+        # PoE takes the weight of the first tag an item has, so keep the source order and its zero weights.
+        # A repeated tag (the source lists trinket twice in some words) can never be reached, so drop it.
+        pairs = []
+        for tag, weight in zip(row["SpawnWeight_Tags"]["Ids"], row["SpawnWeight_Values"], strict=True):
+            if all(tag != seen for seen, _ in pairs):
+                pairs.append((tag, weight))
+        tags = [tag for tag, _ in pairs]
+        # Decision 442. Crossbows share bow suffixes right after the bow tag; a native crossbow weight wins.
+        if wordlist == "ITEM_SUFFIX" and "crossbow" not in tags:
+            bow = next((index for index, (tag, weight) in enumerate(pairs) if tag == "bow" and weight > 0), None)
+            if bow is not None:
+                pairs.insert(bow + 1, ("crossbow", pairs[bow][1]))
+        weights = [[tag, weight] for tag, weight in pairs if tag in active_tags]
+        if not any(weight > 0 for _, weight in weights):
             continue
         text_en = row["Text"].strip()
         text_ko = korean_words[wordlist, row["HASH32"]].strip()
