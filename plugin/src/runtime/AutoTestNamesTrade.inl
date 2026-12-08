@@ -20,6 +20,8 @@
             NamesTradeTask{ Tip::Menu::Barter, 1, 1, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Barter, 0, 1, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Barter, 1, 1, NamesTradeAction::Check },
+            NamesTradeTask{ Tip::Menu::Barter, 1, 2, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, 0, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, 1, 1, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, 1, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, 0, 1, NamesTradeAction::Transfer },
@@ -30,13 +32,17 @@
 
         struct NamesTradeScene
         {
-            enum class Step { Travel, Prepare, Menus, DeferPrepare, DeferOpen, DeferWait, DeferClosed, Drop, Pickup };
+            enum class Step { Travel, Prepare, Menus, DeferPrepare, DeferOpen, DeferWait, DeferClosed, Drop, Pickup,
+                GemPrepare, GemDrop, GemPickup };
             Step step = Step::Travel;
             Clock::time_point since;
             Clock::time_point switchedAt;
             std::array<NamesTradePiece, 3> pieces;
             std::array<NamesTradePiece, 2> deferred;
             NamesTradePiece picked;
+            // Floor gems run one at a time: [0] keeps its applied name, [1] is dropped unnamed.
+            std::array<NamesTradePiece, 2> floorGems;
+            std::size_t floorGem = 0;
             RE::ObjectRefHandle chest, floor;
             std::optional<Tip::Menu> open;
             std::size_t task = 0;
@@ -339,6 +345,26 @@
             return CheckNamedGear(player, result, piece.gear->rarity).has_value();
         }
 
+        bool NamesFloorGemFixture(RE::PlayerCharacter& player, NamesTradePiece& piece, bool named)
+        {
+            if (!NamesTradeGem(player, piece)) return false;
+            if (named) return true;
+            const auto gem = GemInventory::FindTrackedGemNameEntry(piece.item.key);
+            auto* extra = NamesExtra(player, piece.item);
+            if (!gem || !extra || !extra->RemoveByType(RE::ExtraDataType::kTextDisplayData)) return false;
+            GemInventory::SetTrackedGemAppliedName(piece.item.key, *gem, {});
+            return NamesUnapplied(player, piece);
+        }
+
+        bool NamesFloorGemState(RE::TESObjectREFR& floor, const NamesTradePiece& piece, const TrackedGemEntry& entry, bool named)
+        {
+            if (entry.gem.instanceId != piece.gem) return false;
+            if (!named) return entry.appliedName.empty() && !floor.extraList.HasType<RE::ExtraTextDisplayData>();
+            // The engine copies the inventory name onto the dropped reference; the ledger keeps the same applied name.
+            return entry.appliedName == piece.item.name && floor.extraList.HasType<RE::ExtraTextDisplayData>() &&
+                NamesString(floor.extraList.GetDisplayName(piece.item.base)) == piece.item.name;
+        }
+
         void TickNamesTrade(RE::PlayerCharacter& player, RE::UI& ui)
         {
             auto& scene = g_namesTrade;
@@ -352,8 +378,8 @@
                 return;
             }
             if (scene.since != Clock::time_point{} && Clock::now() - scene.since > std::chrono::seconds(18)) {
-                FinishAndScheduleQuit(std::format("거래·지연 보정 단계 {} / 선택 {} 시간 초과.",
-                    static_cast<unsigned>(scene.step), scene.task));
+                FinishAndScheduleQuit(std::format("거래·지연 보정 단계 {} / 선택 {} / 바닥 젬 {} 시간 초과.",
+                    static_cast<unsigned>(scene.step), scene.task, scene.floorGem));
                 return;
             }
             if (scene.step == Travel) {
@@ -468,8 +494,60 @@
                 if (NamesRefreshObserved(player, picked)) {
                     NamesObserve("floor relink and naming", { { "worldUid", scene.picked.item.key.uniqueId },
                         { "playerUid", key->uniqueId } });
-                    CompleteNamesExtra();
+                    NamesTradeStep(GemPrepare);
                 }
+                break;
+            }
+            case GemPrepare: {
+                auto& piece = scene.floorGems[scene.floorGem];
+                const bool named = scene.floorGem == 0;
+                if (!NamesFloorGemFixture(player, piece, named)) {
+                    FinishAndScheduleQuit(named ? "이름 붙은 바닥 젬 픽스처 준비 실패." : "미개명 바닥 젬 픽스처 준비 실패.");
+                    break;
+                }
+                scene.floor = player.DropObject(piece.item.base, NamesExtra(player, piece.item), 1);
+                if (!scene.floor) FinishAndScheduleQuit("젬 바닥 투하 실패.");
+                else NamesTradeStep(GemDrop);
+                break;
+            }
+            case GemDrop: {
+                auto& piece = scene.floorGems[scene.floorGem];
+                const auto floor = scene.floor.get();
+                if (!floor) {
+                    FinishAndScheduleQuit(std::format("바닥 젬 {} 참조가 줍기 전에 사라졌습니다.", scene.floorGem));
+                    break;
+                }
+                if (MainUpdateHook::EngineFrameCount() <= scene.frame) break;
+                const auto stamp = NamesKey(floor->extraList);
+                const auto entry = GemInventory::FindTrackedGemNameEntry(stamp, true);
+                if (!entry) break;
+                if (!NamesFloorGemState(*floor, piece, *entry, scene.floorGem == 0)) {
+                    FinishAndScheduleQuit(std::format("바닥 젬 {}의 이름 실물·추적 기록 불일치.", scene.floorGem));
+                    break;
+                }
+                piece.item.key = stamp;
+                player.PickUpObject(floor.get(), 1, false, false);
+                NamesTradeStep(GemPickup);
+                break;
+            }
+            case GemPickup: {
+                auto& piece = scene.floorGems[scene.floorGem];
+                const auto key = NamesDestination(piece, player);
+                if (!key || GemInventory::FindTrackedGemNameEntry(piece.item.key, true)) break;
+                auto picked = piece;
+                picked.item.key = *key;
+                if (!NamesGemMatches(player, picked.item, 2)) {
+                    // Relink only schedules naming for an empty applied name, so a named gem cannot recover later.
+                    if (scene.floorGem == 0) FinishAndScheduleQuit("이름 붙은 바닥 젬이 줍기 재연결 뒤 이름을 잃었습니다.");
+                    break;
+                }
+                const auto entry = GemInventory::FindTrackedGemNameEntry(*key);
+                NamesObserve(scene.floorGem == 0 ? "floor named gem relink" : "floor gem relink and naming",
+                    { { "worldUid", piece.item.key.uniqueId }, { "playerUid", key->uniqueId },
+                        { "name", entry ? entry->appliedName : std::string{} } });
+                piece = picked;
+                if (++scene.floorGem < scene.floorGems.size()) NamesTradeStep(GemPrepare);
+                else CompleteNamesExtra();
                 break;
             }
             default: break;
