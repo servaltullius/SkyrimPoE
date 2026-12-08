@@ -29,7 +29,8 @@ param(
     # grid는 세대 1 입력에서 가짜 Grid 호스트로 툴팁·배지·놓기 거래와 원복을 확인한다.
     # tooltip은 지정한 -Save에서 세대 1 툴팁을 실제 선택해 검사하고 저장하지 않습니다.
     # tooltipprobe는 SkyUI 인벤토리와 상자 양쪽을 기록하고 진단 시험물을 저장한다(세대 1, -Save와 -OutSave 필수).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip")]
+    # namesprobe-write는 N0 시험물을 별도 슬롯에 저장하고, namesprobe-verify는 그 슬롯을 불러 검증한다.
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -56,9 +57,9 @@ function Assert-AutoTestSaveSlots([string]$Baseline, [string]$Temporary, [string
     $checkpointPattern = '^' + [regex]::Escape($Temporary) + '_h_restore(?:_[0-9]+_[0-9]+)?$'
     $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid"
     $effectiveOut = if (-not [string]::IsNullOrWhiteSpace($Out)) { $Out } elseif ($usesFinalSlot) { $Temporary + '_final' } else { "" }
-    if ($Temporary.Equals($Baseline, $comparison) -or
-        (-not [string]::IsNullOrWhiteSpace($effectiveOut) -and $effectiveOut.Equals($Baseline, $comparison)) -or
-        $Baseline -match $checkpointPattern) {
+    $usesTempSlot = $Mode -notin "namesprobe-write", "namesprobe-verify"
+    if (($usesTempSlot -and ($Temporary.Equals($Baseline, $comparison) -or $Baseline -match $checkpointPattern)) -or
+        (-not [string]::IsNullOrWhiteSpace($effectiveOut) -and $effectiveOut.Equals($Baseline, $comparison))) {
         throw "Refusing to arm AutoTest: -TempSave, -OutSave and derived save names must differ from -Save."
     }
 }
@@ -90,6 +91,12 @@ switch ($Action) {
         if ($Only -eq "tooltipprobe" -and -not $cleanOut) {
             throw "Refusing to arm AutoTest: -Only tooltipprobe requires -OutSave <save_stem>."
         }
+        if ($Only -eq "namesprobe-write" -and (-not $cleanSave -or -not $cleanOut)) {
+            throw "AutoTest namesprobe-write requires -Save and -OutSave."
+        }
+        if ($Only -eq "namesprobe-verify" -and (-not $cleanSave -or $PSBoundParameters.ContainsKey("OutSave"))) {
+            throw "AutoTest namesprobe-verify requires -Save and does not accept -OutSave."
+        }
         $cleanPreserve = @()
         foreach ($rawItem in $PreserveSaves) {
             if ($null -eq $rawItem) { continue }
@@ -101,7 +108,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

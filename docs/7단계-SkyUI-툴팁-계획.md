@@ -1,6 +1,6 @@
 # 7단계 SkyUI PoE 툴팁 계획
 
-2026-12-06 작성, 2026-12-07 4판(결정 424, 423, 426~436). **상태: A부(1~7장, 툴팁)는 4판으로 확정하고 본 구현에 들어감(3.8이 3판 검토를 반영한 최종 규칙이며, 3.4·3.5의 앞선 서술과 다르면 3.8이 앞섬). B부(10장, 개체 이름)는 결정 433~435로 다시 설계할 때까지 보류.** 3판 검토는 11장, 2판 검토는 9장, T0 관측은 8장.
+2026-12-06 작성, 2026-12-08 B부 2판 재설계 + 독립 검수 반영(결정 423~424, 426~443). **상태: A부(1~7장, 툴팁)는 본 구현·교차 검토·상인 메뉴 확장(결정 439 확정)까지 완료(커밋 `e64e31d`). B부(10장, 개체 이름)는 3판 검토(11장)·결정 433~435·440~443·독립 검수(13장, 결함 10건 전량 반영)를 마쳐 관문 N0 착수 준비 완료.** 3판 검토는 11장, A부 구현 검토는 12장, B부 2판 검토는 13장, 2판 검토는 9장, T0·A부 관측은 8장.
 
 순정·SkyUI 인벤토리, 상자, 상인, 선물 화면에서 플레이어가 고른 아이템을 읽어, 그 아이템의 PoE 정보(희귀도 색 제목, 아이템 레벨, 요구치, 고정·접두·접미 옵션 등)를 우리 Magelight UI 화면에 툴팁으로 띄웁니다. 툴팁 내용은 Grid 제공자와 같은 core 설명기·포맷터에서 나옵니다. Grid는 선택 연동으로 남고(결정 423), 이 툴팁이 Grid 없는 기본 환경의 표시 수단입니다. 결정 26의 LoreBox·DTF 글 상자 안은 쓰지 않습니다(결정 424).
 
@@ -84,20 +84,21 @@
 | U8 | t0h 기록의 채택 응답 11건: 측정 왕복 6.38~22.05ms, 적용까지 109.25~116.81ms. 내용이 바뀐 뒤 온 응답 2건은 버림 | 3.5 그대로 |
 | 그 밖 | 표시 판정: 인벤토리 위에 입력기·HUD 위젯 오버레이 메뉴(`SimpleImeMenu`, `CastingBar`, `TrueHUD` 등)가 쌓임 → 이름 목록 대신 플래그(게임 정지·모달·메뉴 입력 플래그가 없거나 항상 열린 메뉴는 오버레이)로 판정. 같은 SWF의 수량·거래 확인 창은 메뉴 쌓임을 바꾸지 않고 아이템 카드 상태(`modal`)로 감지 | 3.4 표시 판정, ST13 |
 
-### 1.8 개체 이름에 쓰는 사실 (2026-12-07 확인, B부의 근거)
+### 1.8 개체 이름에 쓰는 사실 (2026-12-07 확인, 2026-12-08 코드·데이터 대조 보완, B부의 근거)
 
 - **이름의 수명(프로토타입 05, 2026-11-13 실행)**: 인벤토리 묶음에 붙인 표시 이름(`ExtraTextDisplayData`)은 상자 왕복, 판매 이유의 이동, 버렸다 줍기, 저장·불러오기(README 401·412~416행)와 실제 메뉴의 상인 판매·되사기, 동료 주고받기, 시체에서 꺼내기, 마법 부여에서 모두 남고 값이 같았음(9차, 81줄 `맞음`). 단련하면 엔진이 이름 뒤에 `(+1)` 같은 품질 글자를 붙임(같은 묶음, 고유 ID 그대로). 결정 59가 이름을 식별 수단으로 쓰지 않은 까닭은 "플레이어에게 보이는 이름"이라는 점이었음(수명 문제는 아님).
-- **NG `ExtraTextDisplayData`**(`external/CommonLibSSE-NG/include/RE/E/ExtraTextDisplayData.h`): `displayName`, `ownerInstance`(사용자 지정 이름이면 `kCustomName`), `temperFactor`, `customNameLength`(단련 글자를 뺀 길이), `SetName`, `IsPlayerSet`. 시험 장면이 `ExtraTextDisplayData(const char*)`로 붙인 이름이 저장·불러오기 뒤 SkyUI에 따로 줄로 보임(1.7 U1).
-- **보호 목록 규칙**: `UniqueIdUtil::IsProtectedExtraList`는 `ExtraTextDisplayData`가 있는 묶음을 보호로 봄. 쓰는 곳은 일반 물건을 꺼내 쓰는 길뿐(`UniqueIdUtil.cpp` 176·230·271행의 일반 수량 세기·제거, `GemInventory.cpp` 191행의 번호 없는 젬 찾기). 이름을 붙일 대상은 모두 고유 번호가 있는 개체라 이 길과 겹치지 않음(B부 N0에서 회귀 확인). `ItemTracker.cpp` 688행은 묶음을 새로 만들 때 이름을 옮겨 붙임.
-- **Calamity 2의 이름 바꾸기**(쓰는 프로필 `affixes.json`의 `"renameItem": true`): 옵션 수만큼 이름 뒤에 `*`를 붙임(예: "강철 특대검*"). 지금 붙은 사용자 지정 이름에서 자기 표지를 뺀 것을 바탕 이름으로 삼음(`ResolveStoredLootDisplayBaseName`, `EventBridge.Loot*.cpp` 575~613행). 즉 우리 이름이 먼저 있으면 그 뒤에 `*`가 붙고, 우리가 나중에 이름을 바꾸면 그 표지를 지울 수 있음.
-- **한국어 이름 데이터**(사용자의 PoE2 카카오판에서 2026-11-24 뽑아 둔 표, `G:\poe\ggpk\out\tables\data\balance\korean\`): `mods.datc64.json`의 `Name`(예: `LocalAddedFireDamage1` 접두 "달궈진", `Strength1` 접미 "- 짐승", `IncreasedMana1` "녹주색", `FireResist1` "- 새끼용"), `words.datc64.json`의 희귀 이름 단어(`ITEM_PREFIX` 179개, `ITEM_SUFFIX` 431개, 아이템 종류 태그별 가중치 `SpawnWeight_Tags/Values`, 한국어는 `Text2`), `clientstrings.datc64.json`의 서식(`MagicNamePrefix` `{1} {0}`, `MagicNameSuffix` `{0} {1}`, `MagicNamePrefixSuffix` `{1} {0} {2}`, `RareNameFormat2Words` `{0}{1}`). 영어는 PoB `Data/ModItem.lua`의 `affix`(2,550개)와 영어 표.
-- **공개 저장소**: 한국어 옵션 문구는 이미 클라이언트 `stat_descriptions.csd`에서 가져와 팩에 넣고 있음(`tools/poe2/stat_text.py`). 옵션 이름과 희귀 이름 단어는 같은 클라이언트 데이터의 새 종류. 권리 문제는 4장의 PoB 데이터와 같은 성격으로 미해결.
+- **NG `ExtraTextDisplayData`**(`external/CommonLibSSE-NG/include/RE/E/ExtraTextDisplayData.h`, `src/RE/E/ExtraTextDisplayData.cpp:5-76`, `ExtraDataList.cpp:208-256, 402-413`): `IsPlayerSet()`은 `ownerInstance == kCustomName(-2)`만 참. **`SetName(const char*)`은 `if (displayNameText) return;`으로 BGSMessage 기반 동적 이름을 조용히 무시**하고, 그 외에는 `displayName`, `customNameLength`, `ownerInstance = kCustomName`, `temperFactor = 1.0F`를 설정함. `ExtraDataList::SetOverrideName`은 `!displayNameText && !ownerQuest`를 함께 검사. `ExtraDataList::GetDisplayName`은 `ExtraHealth`에서 단련 접미를 붙이고, `GetExtraTextDisplayData()`는 `ExtraReferenceHandle`의 원본 참조를 먼저 조회하므로 `GetByType<RE::ExtraTextDisplayData>()`와 구별해야 함.
+- **보호 목록 규칙과 `ItemTracker.cpp:688-692` 기존 결함**: `UniqueIdUtil::IsProtectedExtraList`는 `ExtraTextDisplayData`를 보호 대상으로 보며 일반 수량 세기·차감(`UniqueIdUtil.cpp:176, 230, 271`, `GemInventory.cpp:191`)에 쓰임. 장부 추적품은 이미 `IsTrackedExtraList == true`이나, 거래 실패·롤백할 미등록 실물에 이름을 먼저 쓰면 `RemovePlainItem` 회수가 막힘. 또한 `ItemTracker.cpp:688-692`의 스택 분리 경로가 `!text->displayName.empty()`만으로 `new ExtraTextDisplayData(displayName.c_str())`를 복사해 ① 비커스텀 단련품을 커스텀 이름으로 굳히고, ② `customNameLength` 절단 없이 단련 접미 이중 부착 위험을 만들며, ③ `displayNameText`/`ownerQuest` 이름을 훼손할 수 있음(코드 확인, 실행 미확인).
+- **Calamity 2의 이름 바꾸기**(`G:\skyrim-build\_ref\calamity` 실소스 `EventBridge.Config.LootRuntime.cpp`, `EventBridge.Loot.Assign.cpp`, `EventBridge.Loot.Runeword.Reforge.cpp`, `EventBridge.Loot.Service.cpp`, `LootUiGuards.h` 및 `affixes.json:15-16, 40`): ① `loot.nameMarkerPosition`으로 뒤(`baseName + marker`)뿐 아니라 앞(`marker + " " + baseName`, 공백 1칸) 표지도 지원하고, ASCII `*`(1..3) 외 UTF-8 `★`(1..3)도 앞·뒤 최대 4회 반복 인식·제거함. ② `BuildLootNameMarker`는 어픽스 3개 이상을 `"***"`로 상한. ③ 구 대괄호 라벨(`{base}[{affix}]`) 코드가 남아 있으나 스카이림 장비 기본 이름 자체에 `[U] 농부의 신발`처럼 `[...]`가 쓰이므로 임의 대괄호는 벗기면 안 됨. ④ 감정·재련·정련·룬워드 변경 시 표지를 재부착하고 리셋 시 표지를 벗긴 뒤 `SetName` 호출.
+- **한국어·영어 이름 데이터와 결함 4건**(2026-12-08 실측, `G:\poe\ggpk\out\tables\data\balance\korean\`): `mods.datc64.json`(44.9MB, 세대 1 어픽스 1,235개 한국어 `Name` 누락 0건), `words.datc64.json`(1.28MB, `ITEM_PREFIX` 179·`ITEM_SUFFIX` 431 중 세대 1 활성 태그 매칭 접두 76·접미 213), `clientstrings.datc64.json`(2.32MB, `MagicNamePrefix="{1} {0}"`, `MagicNameSuffix="{0} {1}"`, `MagicNamePrefixSuffix="{1} {0} {2}"`, `RareNameFormat2Words="{0}{1}"`). 확인된 데이터 결함 4건: ① 석궁(`crossbow`) 희귀 접미 단어가 `HASH32 1280313164`(" 중심부") 1개뿐(결정 442로 `bow` 23개 합류), ② 한국어 활성 희귀 접미 중 선행 공백 누락 2건(`HASH32 3362305661` "가호", `3425528736` "불꽃"), ③ 주얼 접미 `affix.JewelArmourBreakDuration`("호응하는"/"Resonating") 1건에 원 게임 표 자체에 `"- "`/`"of "` 없음, ④ 영어 `ModItem.lua`만 읽으면 주얼 어픽스 160개 누락(`ModJewel.lua` 함께 읽어야 1,235개 완비).
+- **세이브·팩 생성기 구조**(2026-12-08 실측): 소켓 주얼은 `GEAR` v3(`Gen1ItemRecord.cpp:390, 415`)가 `Gen1ItemRecord`를 직접 직렬화하고, 가방 추적 젬은 `GKEY` v2(`SaveRecordFormat.cpp:497-531`)가 별도 저장(이름 필드 없음). 세대 1 `items.json` 생성기는 `tools/compiler/compile_items_poe2.py`이며 `schemaVersion == 4` 검사는 5곳(`compile_items_poe2.py:775`, `stamp.py:48,354`, `ContentCheck.cpp:88`, `Gen1ItemPack.cpp:519`, `ItemData.cpp:93`) + 테스트 5파일.
+- **공개 저장소**: 한국어 옵션 문구는 이미 클라이언트 `stat_descriptions.csd`에서 가져와 팩에 넣고 있음(`tools/poe2/stat_text.py`). 옵션 이름과 희귀 이름 단어는 결정 434로 공개 팩(`data/packs/gen1/items.json`)에 넣되, 권리 문제는 4장의 PoB 데이터와 같은 성격으로 미해결.
 
 ## 2. 범위
 
 - **넣는 것**
   - 대상 메뉴: 인벤토리, 상자(동료 거래 포함, 훔치기·소매치기 모드 포함), 상인, 선물. 순정과 SkyUI 계열 모두 같은 `ItemList` 길.
-  - 대상 아이템: Grid 계획 2장 표의 종류(장비, 주얼, 봉인 토큰, 화폐, 스킬·보조 젬, 미가공 젬, 호신부, 허리띠). 옵션 없는 스카이림 장비에도 띄움(결정 427). 다만 장식 전용 슬롯처럼 장비로 분류되지 않는 것은 띄우지 않고, 대응 베이스가 없는 것은 "PoE 옵션 없음"만, 퀘스트 물건처럼 제작이 막힌 것은 "화폐로 제작 가능"을 쓰지 않음. 착용 중인 장비와 남의 물건(상인·상자)에서도 "화폐로 제작 가능"을 쓰지 않음(착용품은 화폐를 쓸 수 없고, 남의 물건은 지금 할 수 있는 동작이 아님). 이 예외들은 결정 427을 좁히는 Claude의 세부(결정 429, 잠정).
+  - 대상 아이템: Grid 계획 2장 표의 종류(장비, 주얼, 봉인 토큰, 화폐, 스킬·보조 젬, 미가공 젬, 호신부, 허리띠). 옵션 없는 스카이림 장비에도 띄움(결정 427). 다만 장식 전용 슬롯처럼 장비로 분류되지 않는 것은 띄우지 않고, 대응 베이스가 없는 것은 "PoE 옵션 없음"만, 착용 중인 장비·퀘스트 물건·남의 물건(상인·상자)에서는 "화폐로 제작 가능"을 쓰지 않음(그 자리에서 할 수 있는 동작인지 툴팁이 판단할 수 없음, 3.8 9). 이 예외들은 결정 427을 좁히는 Claude의 세부(결정 429, 잠정).
   - 세대 1에서만 켬(세대 0은 끔, Grid 제공자와 같음).
   - 새 Magelight 뷰 하나(툴팁 전용), 페이지 `tooltip.html`·`tooltip.js`(스타일은 패널 `style.css`의 색·글꼴 값).
   - 공용 설명기(3.2), 포맷터 두 단(3.3), 배치 함수(3.5).
@@ -269,19 +270,20 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
 사용자에게 물은 것(2026-12-06):
 - Q1 툴팁 자리: **카드 옆 자동**(결정 428). 처음 답은 "인벤 UI마다 디자인이 조금씩 달라서 한쪽에 정해 놓기보다 고민이나 조사를 해 봐야 될 것 같다", 이어서 "선택된 템에 따라 툴팁 창을 따로 띄워야 할지 그것도 고민". 1.5의 조사 뒤 세 안을 다시 물어 정함.
 - Q2 옵션 없는 스카이림 장비: **띄움**(결정 427). 2장의 예외(장식 슬롯, 베이스 없음, 제작 금지, 남의 물건)는 기존 규칙을 따른 Claude의 세부.
-- Q3 묶인 줄: **PoE 이름 붙이기**(추천안, 결정 430, 2026-12-07). T0에서 U1이 "묶임"으로 확인됨(8장). 옵션이 있는 장비와 데이터 있는 가방 젬에 패널과 같은 PoE 이름을 표시 이름으로 붙여 개체마다 줄을 나눔. 이름 데이터의 수명·보호 목록 규칙·Calamity 이름과의 겹침은 3판에서 정함.
+- Q3 묶인 줄: **PoE 이름 붙이기**(추천안, 결정 430, 2026-12-07). T0에서 U1이 "묶임"으로 확인됨(8장). 옵션이 있는 장비와 데이터 있는 가방 젬에 개체마다 다른 표시 이름을 붙여 줄을 나눔(이름 방식은 아래 결정 431).
 
 - 개체 이름 방식: **PoE식 매직·희귀 이름**(추천안, 결정 431, 2026-12-07). 결정 430을 물을 때 Claude가 기본형 이름을 개체 이름처럼 설명한 것을 바로잡고 다시 물음. B부(10장).
 
 - 3판 검토 뒤(2026-12-07): 이름을 장부에 저장(결정 433, ITEM v4), 한국어 단어를 공개 팩에(434), 흔한 이름 충돌은 요약 목록(435, 432 ①을 확정), A부 먼저·요약은 임시(436).
+- B부 2판 재설계(2026-12-08): 안전 제거는 조회 가능한 모든 장부 컨테이너 best-effort 정리 + 미도달 개수·한계 안내(결정 440), 세이브는 `ITEM` v4·`GEAR` v4·`GKEY` v3 동시 승격(결정 441), 석궁 희귀 접미 풀에 활(`bow`) 합류(결정 442), 10장 세부 규칙은 Gemini 정리(결정 443, 잠정).
 
-Claude가 정한 것(잠정): 결정 432(3.4의 "여러 개체" 표시, B부의 희귀 이름을 저장하지 않고 옵션에서 정하기, 젬 이름 형식, 다른 이름과의 공존 규칙), 결정 429(결정 427의 예외, 꼬리말 문구, 표시 이름 제목), 결정 426(세 번째 뷰, 공용 설명기와 증명 수준, 포맷터 두 단, 네 메뉴, 세대 1만, 100ms 확인, 툴팁 전용 표시 판정, 요청 번호 왕복, 관문 T0 먼저).
+잠정 결정 요약: 결정 426(A부 구조), 결정 429(결정 427 예외·꼬리말·표시 이름 제목), 결정 432 중 ③(희귀 표시 형식)·④(젬 이름 형식 — ①은 435 확정, ②·⑤는 433·441·443으로 대체), 결정 437·438(A부 다듬기·검토 반영), 결정 443(B부 10장 2판 세부).
 
 ## 6. 맡을 쪽
 
 - T0 진단 빌드는 Astra 워커로 만들어 합침(2026-12-06, 게임에서 찾은 버그는 지휘자가 고침).
-- 3판 확정 뒤 A부(툴팁)와 B부(개체 이름)는 고치는 파일이 대부분 달라 워커 둘로 나눠 맡길 수 있다. A부: `UiHost`·`UiBridge`·`TooltipProbe` 계열·`GridProvider`·`ItemTooltipLines`·`ui/tooltip.*`. B부: `tools/poe2` 추출기·`data/packs/gen1/items.json`·이름 core 함수·`ItemTracker`·`CraftingRuntime`·`GemInventory`·`SaveLoad`·안전 제거. 겹치는 곳(설명기의 제목 이름)은 A부가 줄의 표시 이름을 그대로 쓰므로 B부에 기대지 않는다. 합치는 순서는 A부 → B부.
-- 게임 실행(AutoTest), 스크린샷 요청, 검수, 문서는 지휘 세션. 커밋 전에 Astra 교차 검토. 뷰 격리·수명 부분(A부)과 세이브에 남는 이름 데이터(B부)는 되돌리기 어려운 변경이라 Neon 검토도 함께.
+- A부(툴팁)는 본 구현·교차 검토·상인 메뉴 확장(결정 439 확정)까지 완료. B부(개체 이름)는 관문 N0 → 본 구현(`tools/compiler/compile_items_poe2.py`·`data/packs/gen1/items.json`·이름/공존 core 함수·`ItemTracker`·`CraftingRuntime`·`GemInventory`·`UncutGemRuntime`·`SaveRecordFormat`/`SaveLoad`·`MapDeviceRuntime` 안전 제거) 순으로 진행하며, 코드 구현은 Sol 워커(`gpt-6.2-sol`, `xhigh`)가 맡고 검수는 지휘자 + 새 컨텍스트 Neon(`adversarial-review`)이 맡는다.
+- 게임 실행(AutoTest), 스크린샷 요청, 검수, 문서는 지휘 세션. 세이브 포맷(`ITEM` v4·`GEAR` v4·`GKEY` v3)과 엔진 쓰기 경로는 새 컨텍스트 독립 검수를 반드시 거친다.
 
 ## 7. 위험과 대응
 
@@ -296,7 +298,7 @@ Claude가 정한 것(잠정): 결정 432(3.4의 "여러 개체" 표시, B부의 
 | Calamity 툴팁과 겹침 | 알 수 없음. INI 고정, README 안내, ST10 |
 | Grid 화면 위에 이전 선택이 보임 | 지금 조작 중인 화면으로 판정(3.4) |
 | 개체 이름이 세이브에 남아 모드를 지워도 남음 | 안전 제거에 이름 지우기를 넣음(10.6) |
-| 다른 모드·플레이어가 붙인 이름을 덮어씀 | 공존 규칙(10.5): 우리가 붙인 이름일 때만 바꾸고 Calamity 표지는 남김 |
+| 다른 모드·플레이어가 붙인 이름을 덮어씀 | 소유권·공존 규칙(10.4): 장부 `appliedName`·비접촉 가드·Calamity 표지 원형 보존 |
 | 게임 데이터(이름 단어) 재배포 | 권리 문제는 PoB 데이터와 같은 성격으로 미해결. 사용자에게 알림(10.1) |
 
 ## 8. 진행
@@ -406,70 +408,144 @@ Claude가 정한 것(잠정): 결정 432(3.4의 "여러 개체" 표시, B부의 
 
 검토 원문은 저장소 밖(세션 임시 폴더)에 있어 여기에 경로를 적지 않음.
 
-## 10. B부: 개체 이름 (결정 430·431)
+## 10. B부: 개체 이름 (2판 재설계 + 독립 검수 반영 — 2026-12-08, 결정 430·431·433~435·440~443)
 
-같은 기본형 개체가 SkyUI 한 줄로 묶이는 문제(1.7 U1)를 풀려고, 옵션이 있는 세대 1 장비와 데이터 있는 가방 젬에 개체마다 다른 표시 이름을 붙인다. 근거 사실은 1.8.
+같은 기본형 개체가 SkyUI 한 줄로 묶이는 문제(1.7 U1)를 풀려고, 옵션이 있는 세대 1 장비·주얼과 데이터 있는 가방 젬에 개체마다 다른 표시 이름을 붙인다. 3판 교차 검토(11장 B부), 2026-12-08 코드·데이터 대조(1.8), B부 2판 독립 검수(13장)를 모두 반영한 설계다. B부의 범위는 **SkyUI/엔진 표시 이름**이며, A부 툴팁 구조(`GemContent` 레벨 줄·장비 부제)와 자체 패널(`장비·제작` 탭)의 표시 형식은 바꾸지 않는다(제목·부제 일부 중복은 허용).
 
-### 10.1 이름 데이터 (팩)
+### 10.1 이름 데이터와 팩 스키마 v5 (결정 434·442·443 ②)
 
-- `tools/poe2`의 팩 추출기를 넓혀 `data/packs/gen1/items.json`에 넣는다:
-  - 옵션마다 `nameKo`(한국어 `mods.datc64.json`의 `Name`), `nameEn`(PoB `affix`). 한국어가 비면 영어.
-  - 희귀 이름 단어: `ITEM_PREFIX`·`ITEM_SUFFIX` 단어마다 한국어(`Text2`)·영어(`Text`)와 태그별 가중치(`SpawnWeight_Tags/Values`). 세대 1 장비가 쓰는 태그(무기·방어구·반지·목걸이·허리띠 등)에 가중치가 있는 단어만 싣는다.
-  - 서식: `MagicNamePrefix`·`MagicNameSuffix`·`MagicNamePrefixSuffix`·`RareNameFormat2Words`(한국어 `clientstrings.datc64.json`).
-- 원천(카카오판 추출 표의 경로·SHA-256)을 팩 `meta`와 설계-현황 4장에 적는다. 팩 검사(`stamp.py`, 원천 대조)에 새 필드를 넣는다.
-- 공개 저장소에 클라이언트 단어 목록이 새로 들어간다는 점을 사용자에게 알리고(10장 작성 때 알림), 권리 문제는 PoB 데이터와 같은 미해결로 둔다.
+- 생성기는 **`tools/compiler/compile_items_poe2.py`**다(`tools/poe2` 아님). 세대 1 `data/packs/gen1/items.json`에 이름 데이터를 싣고 **`schemaVersion`을 `4 → 5`**로 올린다(세대 0 `items.json` v2는 무변경):
+  - 어픽스 1,235개 전원: `nameKo`(한국어 `mods.datc64.json`의 `Name`), `nameEn`(PoB `Data/ModItem.lua` + **`Data/ModJewel.lua`** — 주얼 160개 포함, 영문 `mods.datc64.json` 대조). 한국어가 비면 영어. `affix.JewelArmourBreakDuration`("호응하는"/"Resonating")은 원 게임 표대로 `"- "` 없이 유지(`{0} {1}` 서식에서 공백 1칸으로 연결).
+  - 희귀 이름 단어: `words.datc64.json`의 `ITEM_PREFIX`(세대 1 활성 76개)·`ITEM_SUFFIX`(활성 213개)마다 한국어(`Text2`)·영어(`Text`)와 활성 장비·주얼 태그 가중치(`SpawnWeight_Tags/Values`).
+    - **단어·서식 공백 단일 계약**: 원천 `RareNameFormat2Words="{0}{1}"`은 접미 선행 공백에 의존하므로(`가호`·`불꽃` 2건 누락), 팩에 싣는 모든 희귀 단어는 **`strip()`된 순수 토큰**으로 정규화하고, 2단어 결합 서식을 한·영 모두 **`"{0} {1}"`로 고정**한다(`RareNameFormat2Words`의 공백 없는 `"{0}{1}"`을 그대로 쓰지 않음). 매직 서식(`MagicNamePrefix="{1} {0}"`, `MagicNameSuffix="{0} {1}"`, `MagicNamePrefixSuffix="{1} {0} {2}"`)은 `clientstrings.datc64.json`에서 읽고 단어 양끝 공백을 정규화한다.
+    - **석궁 희귀 접미 보완(결정 442)**: `words.datc64.json`에 `crossbow` 전용 접미 단어가 `" 중심부"` 1개뿐이므로, `crossbow` 접미 풀에 `bow` 태그 접미 단어(23개)를 합류시켜 접두 68 × 접미 24 조합을 확보한다.
+    - **태그 미매칭 폴백**: 향후 1.0 새 태그나 최소 시험 팩에서 태그 가중치 일치 단어가 0건이면 `default` 풀로 폴백하고, 그래도 0건이면 감정·제작을 실패시키지 않고 `rareName=""`을 허용한다.
+- **`schemaVersion == 5` 동시 갱신 대상(코드 5곳 + 테스트·픽스처 7곳)**:
+  - 코드 5곳: `tools/compiler/compile_items_poe2.py:775`, `tools/package/stamp.py:48,354`(v5 신규 필드 검사 포함), `plugin/src/core/ContentCheck.cpp:88`, `plugin/src/core/Gen1ItemPack.cpp:519`, **`plugin/src/core/ItemData.cpp:93`**.
+  - 테스트·픽스처 7곳: `tools/compiler/test_items_poe2.py`(한국어 표 픽스처 추가), `tools/package/test_stamp_sources.py`, `plugin/tests/test_content_check.cpp`, `plugin/tests/test_content_features.cpp`, `plugin/tests/test_p5_item_pack.cpp`, **`plugin/tests/p5_item_test_data.h`**(P5 테스트 8파일 공용 `EmptyPack`/`CasePack`), **`tools/poe2/answers_p5.py`**(+ `data/poe2/answers/p5.json` 재생성 또는 `CasePack` 이름 기본값 보완).
+- 원천(카카오판 `G:\poe\ggpk\out\tables\data\balance\korean\` 표 경로·SHA-256)을 팩 `meta`와 설계-현황 4장에 적고, 팩 검사(`stamp.py`, 원천 대조)에 새 필드를 넣는다. 공개 팩 포함은 결정 434 확정(재배포 권리는 4장 미해결 그대로).
 
-### 10.2 이름 규칙 (core 순수 함수, 단위 시험)
+### 10.2 세이브 계약: `ITEM` v4 · `GEAR` v4 · `GKEY` v3 (결정 433·441·443 ①)
 
-- **일반**(옵션 없음): 이름을 붙이지 않는다(엔진 이름 그대로, 지금처럼 묶임).
-- **매직**: 접두 옵션 하나·접미 옵션 하나의 이름으로 서식(`{1} {0} {2}` 등)을 채운다. `{0}`은 스카이림 아이템 이름(기본 폼 이름). 예: "달궈진 강철 단검 - 짐승".
-- **희귀**: 희귀 이름 단어(접두 + 접미)를 그 장비 종류의 태그 가중치로 고르고 `RareNameFormat2Words`로 잇는다. 그 뒤에 스카이림 아이템 이름을 붙인다(형식 "희귀 이름 · 스카이림 이름", 결정 432 ③ 잠정, 게임 화면을 보고 조정). 단어 선택은 **저장하지 않고 레코드에서 정한다**: 기본형·아이템 레벨·옵션 목록(종류와 굴린 값)의 안정된 해시로 고른다. 옵션이 바뀌면 이름도 바뀐다(결정 431, PoE의 카오스 오브와 같음). 세이브 형식(ITEM v3)은 바꾸지 않는다(결정 432 ②, 잠정).
-- **젬**(데이터 있는 가방 젬): "젬 이름 Lv.N"(결정 432 ④, 잠정). 같은 레벨의 같은 젬은 계속 묶일 수 있고 3.4의 "여러 개체" 표시가 맡는다.
-- 이름 길이는 엔진 한도 안으로 자르고, UTF-8 글자 중간을 자르지 않는다.
+구현 전에 **`docs/7단계-P0-계약.md` 4.1·4.2**를 먼저 개정한다.
 
-### 10.3 붙이는 때
+- **문자열 직접 저장 및 검증 규칙**:
+  - 상한은 `kMaxGen1NameBytes = 256`(고정)으로 두고, 유효 UTF-8이며 제어문자(`0x00~0x1F`, `0x7F`)·NUL을 거부한다. 쓰기 전에 반드시 UTF-8 글자 경계로 상한 안으로 잘라(`SaveAffixList.h:18` `WriteSaveString`의 묵시 바이트 절단으로 인한 깨진 UTF-8 방지) 저장한다.
+  - 희귀 이름(`rareName`)과 마지막 적용 본문 이름(`appliedName`, 단련·Calamity 표지 제외)을 팩 단어 ID가 아닌 **확정된 UTF-8 문자열**로 저장해 팩 단어 변경·미해소 보존 항목(`g_preservedGen1Equipment`, 결정 378)에서도 이름·소유권이 깨지지 않게 한다.
+  - `ValidateGen1ItemRecord`: **`rarity != Rare`에서 `!rareName.empty()`이면 손상**으로 거부하되, **`rarity == Rare`에서 `rareName.empty()`는 반드시 허용**한다(구 v3 세이브의 상자·동료·바닥·`g_preservedGen1Equipment` 희귀 장비와 `GEAR` v3 소켓 희귀 주얼이 보정 전 다음 저장에 들어갈 때 `GENR` 저장 실패를 막기 위함).
+- **레코드별 추가 필드**:
+  - `Gen1ItemRecord`: `rareName` 추가 → **`ITEM` v4**와 **`GEAR` v4(`gen1SocketedJewels`)**가 함께 직렬화해 트리 소켓 주얼 탈착 후에도 희귀 이름 유지.
+  - `ITEM` v4 Entry: `appliedName` 추가(`SaveLoad.cpp:599-602, 795-797` 및 `g_preservedGen1Equipment` 경유 경로까지 전달).
+  - `GKEY` v3 Entry(`TrackedGemEntry`): 가방 추적 젬 항목마다 `appliedName` 추가(`GemInstance` 자체가 아니라 `TrackedGemEntry`에만 두어 `CORE` v4 장착 젬 직렬화 무영향).
+- **변환·차단·기존 테스트 갱신(`SaveRecordFormat.cpp`)**:
+  - 세대 1 읽기: `ITEM` v3/v4(`:704`), `GEAR` v3/v4(`:716`), `GKEY` v2/v3(`:501,505,518,526`) 모두 수용(구판은 `rareName=""`, `appliedName=""` 자동 변환). `DecideSave`의 미지원 판 검사(`:872-881`)에 `kItemsV4Version`·`kGearV4Version` 허용 추가, `:923-949`의 단일 `gkeyVersion` 비교를 세대 1에서 v2·v3 둘 다 허용하도록 변경. 저장은 항상 `ITEM` v4(`:1175`)·`GEAR` v4(`:1222`)·`GKEY` v3(`:1086,1129`).
+  - **세대 0 차단**: `SaveRecordFormat.cpp:999, 1008, 923`에서 세대 0은 `ITEM`≥v3, `GEAR`≥v3, `GKEY`≥v2를 모두 `Preserve`로 거부. 구 DLL도 미지원 판 v4/v3를 `Preserve`로 보존(P0 계약 4.2·4.7).
+  - **기존 테스트 동시 갱신**: `plugin/tests/test_save_records.cpp:1387`(미지원 판 시험 `4u → 5u`, `:1403-1404,1422-1423,1531`), `test_migration.cpp:324`, `test_gem_generation.cpp:526`.
 
-- 레코드가 생기거나 바뀔 때: 감정(봉인 토큰·주얼), 드롭 생성, 화폐 사용(옵션 변경), 젬 레벨·소켓 변경, 가방 젬 생성.
-- 불러오기 뒤(`PostLoadInit`): 플레이어 인벤토리의 추적 개체를 한 번 맞춘다(이름이 없거나 우리가 붙였던 이름과 다르면, 10.5 규칙 안에서 다시 붙임). 상자·상인 쪽은 그 개체가 플레이어 쪽으로 오거나 메뉴에서 보일 때 맞춘다(전체 순회는 하지 않음).
-- 이름은 묶음과 함께 움직이므로(1.8) 이동·판매·버리기 때 따로 할 일은 없다. `ItemTracker`가 묶음을 새로 만들 때 이름을 옮기는 길(688행)은 그대로 쓴다.
+### 10.3 이름 규칙 (core 순수 함수, 단위 시험, 결정 431·435·443 ④)
 
-### 10.4 엔진 쪽 쓰기
+- **일반(0옵션)**: 이름을 붙이지 않는다(`rareName=""`, `appliedName=""`).
+- **매직**: 접두·접미 옵션 이름으로 서식(`{1} {0}`, `{0} {1}`, `{1} {0} {2}`)을 채운다(`{0}` = 스카이림 기본 폼 이름). **소멸(Annul) 오브로 0옵션이 된 매직(`affixes.empty()`)은 이름을 제거해 기본 폼 이름으로 복원한다(`appliedName=""`).**
+- **희귀**:
+  - **재추첨 시점(결정 433)**: 최초 희귀 감정, 제왕(`Regal`), 연금술(`Alchemy`), 카오스(`Chaos`) 오브로 새로 희귀가 되거나 다시 굴릴 때만 태그 가중치로 접두+접미 2단어를 무작위 추첨해 `"{0} {1}"`로 `rareName`에 저장한다.
+  - **유지 시점**: 엑잘티드(`Exalt`), 신성(`Divine`), 소멸(`Annul`, 0옵션 희귀 포함) 오브에서는 기존 `rareName`을 유지한다(구 v3 세이브에서 넘어와 `rareName`이 비어 있던 희귀만 첫 갱신 시 1회 추첨해 저장).
+  - 표시 형식: `"희귀 이름 · 스카이림 이름"`(결정 432 ③ 잠정, N0 게임 화면을 보고 조정).
+- **가방 추적 젬**:
+  - **대상 제한**: `SaveLoad::WorldGemGeneration() >= 1`이고 `!recovering`이며 **보조 젬(`GemKind::Support`)과 은퇴 젬을 제외**한 데이터 있는 스킬·메타 젬만 대상(PoE2 보조 젬은 레벨이 없으므로 결정 267, 일반 보조 젬과 쪼개지 않음).
+  - **형식**: `baseObj->GetName() + " Lv." + level` (예: `"스킬 젬: 전기불꽃 Lv.3"` — `DataPack` 짧은 이름이 아닌 ESP 폼 이름을 써 SkyUI `"스킬 젬: ..."` 정렬과 10.4 규칙 ②를 일치시킴, 소켓 수는 넣지 않음 결정 435).
+- **흔한 이름 충돌(결정 435)**: 같은 접미 하나만 붙은 매직(수치만 다름), 같은 레벨의 같은 젬, 보조 젬처럼 규칙대로 붙여도 이름이 같아지는 개체는 억지로 구분 표지를 붙이지 않고 A부 3.8 4의 요약 목록으로 처리한다.
+- **길이 제한**: `kMaxGen1NameBytes = 256`(엔진 표시 한도는 N0 실측 후 더 짧으면 그 한도로 하향) 안으로 자르되 UTF-8 멀티바이트 글자 중간을 자르지 않는다.
 
-- 이름은 주 스레드에서 그 개체의 묶음(`ExtraUniqueID`가 있는 목록)에 `ExtraTextDisplayData`로 쓴다. 단련 글자(`temperFactor`·`customNameLength`)가 유지되는지는 N0에서 확인한다.
-- 이름이 바뀌면 SkyUI 목록·Grid 표시가 다시 그려지는지(메뉴가 열려 있을 때) 확인하고, 필요하면 목록 갱신을 요청한다.
+### 10.4 소유권 증명 · 단련 · Calamity 표지 공존 · 기존 결함 수정 (결정 433·443 ③)
 
-### 10.5 다른 이름과의 공존 (결정 432 ⑤, 잠정)
+- **비접촉 가드(`ExtraReferenceHandle` 가림 포함)**:
+  1. 대상 `ExtraDataList`의 `ExtraReferenceHandle`을 확인해 살아 있는(`!IsDeleted()`) 원본 참조에 `ExtraTextDisplayData`가 존재하면(`ExtraDataList.cpp:246-256`이 `this->extraList`보다 먼저 읽어 가림) **무조건 비접촉**(읽기·쓰기·제거 모두 거부, `appliedName=""`).
+  2. 대상 `ExtraDataList` 자체의 `GetByType<RE::ExtraTextDisplayData>()`에 `displayNameText != nullptr || ownerQuest != nullptr`(BGSMessage·퀘스트 별칭 이름)가 있으면 **무조건 비접촉**(`ExtraDataList::SetOverrideName`과 동일).
+- **단련 접미 분리**: 현재 표시 이름을 읽을 때는 `IsPlayerSet() == true`일 때만 `customNameLength`(길이 범위 체크) 앞부분을 잘라 단련 접미(`(+1)`, `(고급)` 등)를 뺀 본문만 비교한다. `!IsPlayerSet()`(단련만 된 비커스텀)은 "커스텀 이름 없음"으로 본다. `SetName` 호출 시 NG가 `temperFactor = 1.0F`로 초기화한 뒤 엔진이 `ExtraHealth`에서 단련 접미를 재부착하는지 N0에서 실측한다.
+- **Calamity 표지 원형 슬라이스 분리·재부착(1.8 실소스 기준)**:
+  - 앞 표지(`*` 1..3 + 뒤 공백 1칸, 또는 `★` 1개 이상 + 인접 공백)와 뒤 표지(인접 공백 + `*`/`★` 1..3, 최대 4회 반복)를 core 순수 함수로 **원형 앞/뒤 문자열 슬라이스 그대로** 분리·캡처해 본문만 추출한다(재부착 시 임의 공백을 넣지 않아 Calamity `storedCustomName` 비교와 일치).
+  - **대괄호 `[...]`는 스카이림 기본 이름(`[U] 농부의 신발`)과 충돌하므로 절대 벗기지 않는다.**
+- **소유권 증명(결정 433)**:
+  - **개명(쓰기·갱신) 시**: 비접촉 가드를 통과하고, Calamity 표지를 떼어낸 본문이 ① `ExtraTextDisplayData` 없음 또는 `!IsPlayerSet()`, ② 기본 폼 이름(`baseObj->GetName()`), ③ `!appliedName.empty() && 본문 == appliedName` 중 하나일 때만 허용. 그 외(플레이어 마법 부여·외부 모드 이름)는 절대 덮어쓰지 않고 `appliedName=""`으로 둔다.
+  - **안전 제거(지우기) 시**: 규칙 **③ 단독(`!appliedName.empty() && 본문 == appliedName`)**일 때만 지운다(미개명 품목·세대 0·단련만 된 품목·Calamity 단독 표지 품목 비접촉).
+- **쓰기 전 실물 증명(A4)과 재부착**: 주 스레드에서 `FindExtraListByKey`로 다시 찾은 뒤 ① 목록 수량 1, ② `ExtraUniqueID` 유일·소유자 일치, ③ 기본 폼 일치, ④ 장부 레코드 현행 일치를 모두 확인한 뒤에만 `SetName`을 부른다. 캡처한 원형 Calamity 표지를 같은 위치·형식으로 재부착하고, **실제 쓰기/제거 성공 직후에만** 장부 `appliedName`(표지 뺀 본문)을 갱신한다.
+- **`ItemTracker.cpp:688-692` 기존 스택 분리 결함 동시 수정(11장 N2·N3·A5·A6)**:
+  - `EnsureUniqueId`가 `count > 1` 스택에서 1개 분리 시 `ExtraTextDisplayData`를 복사할 때 ① `displayNameText || ownerQuest`는 복사하지 않고(퀘스트 이름 보호), ② `!IsPlayerSet()`(단련만 된 비커스텀)은 `ExtraHealth`만 복사해 커스텀화·이중 단련 접미를 막고, ③ `IsPlayerSet()`일 때만 `customNameLength`로 단련 접미를 떼고 복사한다.
 
-- 우리가 이름을 쓰는 것은 지금 이름이 **엔진 기본 이름이거나, 그 레코드의 바뀌기 전 상태로 우리가 만들었을 이름**일 때뿐이다(단련 글자와 끝의 Calamity 표지 `*`들은 비교에서 뺀다). 그 밖의 사용자 지정 이름(플레이어가 마법 부여로 붙인 이름, 다른 모드의 이름)은 덮어쓰지 않는다. 덮어쓰지 않은 개체는 3.4의 해석(UID)으로 툴팁이 나오고, 이름이 겹치면 "여러 개체" 표시가 맡는다.
-- 이름을 바꿀 때 끝의 Calamity 표지(`*`가 이어진 꼬리)는 새 이름 뒤에 그대로 남긴다. Calamity는 지금 이름에서 자기 표지를 뺀 것을 바탕으로 삼으므로 우리 이름 뒤에 표지를 붙인다(1.8).
+### 10.5 적용·갱신 전 경로 (실패·환불 개명 0회, 결정 443 ④)
 
-### 10.6 지우기와 회귀
+처치 드롭은 전부 미감정 토큰·화폐·미가공 젬·미감정 주얼·호신부·웨이스톤 일반 폼이므로 별도 "드롭 생성" 개명 경로는 없다. 모든 개명은 **장부 등록·UID 확정 성공 직후**에만 실행해 실패·환불 경로에서 개명 0회를 보장한다.
 
-- 안전 제거(설정 메뉴의 정리)에 "우리가 붙인 이름 지우기"를 넣는다(10.5와 같은 판정으로 우리 이름일 때만).
-- 보호 목록 규칙(1.8): 이름이 붙는 개체는 모두 고유 번호가 있어 일반 물건 꺼내기 길과 겹치지 않음을 회귀 시험으로 확인한다(화폐·보조 젬 일반 스택 차감, 번호 없는 젬 찾기).
-- Grid 제공자: 타일 이름은 Grid가 엔진 이름을 쓰므로 우리 이름이 보인다. Grid 툴팁 제목(`ItemTooltip.name`)은 기본 폼 이름이므로 표시 이름으로 바꿀지는 A부 공용 설명기에서 함께 정한다(같은 이름 원천).
+- **세대 1 장비·주얼**:
+  1. **`ItemTracker::UpsertGen1` `appliedName` 보존**: 기존 항목 갱신(`existing.key == key`, `ItemTracker.cpp:1104`) 시 `existing.appliedName`을 유지한다(덮어쓰면 2회차 오브·소멸 복원이 전부 소유권 불일치로 실패). 실제 개명/복원 성공 뒤 별도 `ItemTracker::SetGen1AppliedName(key, name)`으로 갱신한다.
+  2. 봉인 토큰 감정: `CraftingRuntime::IdentifyGen1Token`(`:596` `UpsertGen1` 확정 직후).
+  3. 주얼 가방 실물 생성 6경로 단일 수렴점: `CraftingRuntime::GiveGen1Jewel`(`:800` `InsertPreparedGen1` 확정 직후 — 감정·소켓 교체·회수·노드 환불·전체 환불·고아 반환 모두 포함; 안전 제거 중 제외).
+  4. 화폐 적용: `CraftingRuntime::ApplyGen1CurrencyToItem`(`dryRun == false`이고 `:1658` `UpsertGen1` 성공 직후; `ApplyGen1Currency` 결과로 희귀 이름 재추첨·유지 및 0옵션 매직 복원 수행).
+- **가방 추적 젬**:
+  1. 가방 젬 생성 단일 수렴점: `GemInventory::ReturnGemToPlayerInventory`(`:1029-1038` 실물·UID 검증 통과 후, `WorldGemGeneration() >= 1 && !recovering && !IsUninstallCleanupActive()` 및 비보조 젬일 때만).
+  2. **추적 가방 젬 제자리 레벨업**: `UncutGems` → `GemInventory::SetPlayerTrackedGemLevel`(`:1193-1211`)은 `g_mutex` 해제 뒤(`UncutGemRuntime`의 `g_txMutex` 안, 결정 118/137 잠금 순서 준수) 실물 개명 후 짧은 잠금으로 `appliedName`을 갱신한다.
+  3. 쥬얼러 소켓 변경(`SetPlayerTrackedGemSockets`)·Grid 보조 끼우기(`SocketIntoBagGem`): 소켓 수를 이름에 넣지 않으므로(결정 435) 이미 이름이 맞으면 무변경, 미명명 구판 젬이면 보정.
+- **`PostLoadInit` 및 타 컨테이너·바닥 지연 보정(`SaveLoad.cpp:1978-2166`)**:
+  - `RestorePendingGen1Equipment` → `RelinkPickedUpGems/Items` → `NormalizeWaystoneStamps/OrphanGems` → 고아 주얼 반환 → **플레이어 인벤토리 이름 보정(구 v3/v2 변환분·미명명 개체)** → `EquipmentSync::RefreshFromPlayerNow` → `GridProvider/SkyUiTooltip::WorldReady`.
+  - **타 컨테이너·바닥 구판 개체 지연 보정 훅**: `ItemUniqueIdSink`(`ItemTracker.cpp:423-473`)와 `UniqueIdEventSink`(`GemInventory.cpp:525-569`)에서 세대 1 항목이 플레이어로 이동(`newBaseID == playerId`)하고 `appliedName.empty()`인 경우, 그리고 `RelinkPickedUpItems`/`RelinkPickedUpGems` 성공 항목 중 `appliedName.empty()`인 경우에 `CommandQueue::Kind::Tracking`으로 주 스레드 이름 보정 작업을 예약한다(메뉴가 닫힌 뒤 틱에서 실행되어 열린 메뉴 강제 재분할을 피함).
+  - 장착 중인 스킬 젬·트리 소켓 주얼은 실물이 삭제됐다가 탈착 시 새로 생성되므로, 장착 전 외부 커스텀 이름은 탈착 시 복원되지 않고 우리 규칙 이름으로 새 실물에 붙는다(알려진 구조 한계).
+- **변경 감지·화면 갱신**: `Core::Grid::EquipmentFingerprint`(`GridInventory.cpp:18-47`)에 `record.rareName`을 포함해 희귀 이름 변경이 툴팁·Grid 변경 감지에 반영되게 하고, 제자리 개명(화폐 적용·추적 젬 레벨업) 시 `GridProvider` 사본 무효화를 함께 알린다.
 
-### 10.7 관문 N0 (본 구현 전, 게임 확인)
+### 10.6 안전 제거와 회귀 (결정 440·443 ③④)
 
-T0처럼 작은 진단 빌드로 먼저 본다. 자동 장면(`namesprobe`)과 사용자 확인:
-- 매직·희귀 이름을 붙인 장비와 이름 붙은 젬이 SkyUI에서 따로 줄이 되는지, Grid 타일에 보이는지.
-- 이름이 상자 왕복·상인 판매·되사기·동료·버렸다 줍기·저장·불러오기·단련(품질 글자)·마법 부여 뒤에 남고 값이 같은지(프로토타입 05의 사용자 지정 이름과 같은 결과인지).
-- Calamity가 켜진 프로필에서 Calamity 표지가 우리 이름 뒤에 붙고, 우리가 이름을 바꿔도 표지가 남는지.
-- 플레이어가 마법 부여로 이름을 바꾼 개체를 우리가 덮어쓰지 않는지.
+- **안전 제거(`MapDeviceRuntime::RunSafeUninstallCleanup`, 결정 440)**:
+  - `IsUninstallCleanupActive() == true`인 동안 `ReturnGemToPlayerInventory`·`GiveGen1Jewel`은 개명을 건너뛴다(부분 실패 `!remaining.Empty()`로 롤백·종료된 뒤 남은 미명명 반환품은 다음 로드 `PostLoadInit`에서 자동 보정).
+  - `remaining.Empty()`가 확정된 직후 같은 직렬 트랜잭션 안에서 세대 1 장부(`ItemTracker` + `GemInventory`) 중 **`!appliedName.empty()`인 항목만** 순회하며 ① 플레이어 인벤토리, ② `RE::TESForm::LookupByID<RE::TESObjectREFR>(ownerFormId)` + `refr->GetInventoryChanges(true)`로 조회 가능한 영구/로드된 상자·동료·상인 상자, ③ 조회 가능한 바닥 참조(`isWorld`)를 **best-effort로 정리**한다.
+  - **실물 검증**: 컨테이너 항목은 10.4 A4 검증, 바닥 참조(`isWorld`)는 `!refr->IsDeleted()`, `refr->GetBaseObject()->GetFormID() == expectedBaseFormId`, `refr->extraList`의 `ExtraUniqueID`가 장부 바닥 스탬프 키와 일치, 수량 1을 모두 확인한 뒤에만 수정한다.
+  - **정리 방법**: 10.4 **규칙 ③ 단독(`본문 == appliedName`)** + 비접촉 가드 통과 시 Calamity 표지가 없으면 `extra->RemoveByType(RE::ExtraDataType::kTextDisplayData)`(단련품은 `ExtraHealth`에서 자동 복원), 원형 Calamity 표지가 있으면 `원형 표지 + 기본 폼 이름`으로 복원한다. **바닥 참조(`isWorld`)는 `refr->extraList`를 고친 직후 반드시 `refr->AddChange(RE::TESObjectREFR::ChangeFlags::kItemExtraData)`(`1 << 10`, `0x400`)를 호출**해야 `TESObjectREFR::SaveGame`이 변경을 `.ess`에 기록한다(관문 N0-5 실측 확인). 정리한 항목은 장부 `appliedName=""`으로 비워, 정리 후 모드를 지우지 않고 저장해도 `.ess`/`.skse`가 어긋나지 않게 한다.
+  - 언로드된 동적(`0xFF...`) 참조·미해소 `g_preservedGen1Equipment`·미재연결 항목 등 닿지 못한 개수는 `SPDM` 안내(`MapDeviceRuntime.cpp:3606-3609`)처럼 완료 메시지에 명시하고, README에도 한계를 안내한다.
+- **보호 목록 회귀**: 이름 부여 대상은 모두 고유 번호·장부 등록이 완료된 개체뿐이며, `RemovePlainItem` 회귀 시험에서 총수량뿐 아니라 **혼합 스택 차감 뒤 추적 개체의 UID·이름·장부 보존**을 직접 검증한다.
+- **기존 `AutoTest -Only tooltip` 정합**: `AutoTestTooltip.inl:382-394`의 플레이어 묶인 젬 픽스처(`gem.Spark` Lv.1·Lv.2)는 개명 후 두 줄로 갈라지므로, 묶인 젬 요약 시험은 같은 레벨(예: Lv.2 2소켓 + Lv.2 3소켓, 결정 435 충돌 요약 대상)로 맞추고 분할 줄 시험을 별도 검증한다.
+- **Grid 제공자**: 타일 이름은 Grid가 엔진 이름을 쓰므로 우리 이름이 그대로 보이고, Grid 툴팁 제목은 A부 계약대로 바이트 보존을 유지한다.
+
+### 10.7 관문 N0 (본 구현 전 순수 엔진·UI 관문 — 세이브 포맷 v3/v2 유지)
+
+관문 N0는 세이브 포맷(`ITEM` v4·`GEAR` v4·`GKEY` v3)을 올리기 **전에** 순수 엔진·SkyUI·단련·Calamity·외부 컨테이너 동작만 가르는 작은 진단 빌드(`namesprobe`)다. 세이브 포맷 v4/v3 왕복은 본 구현(NT2·NT5)에서 검증한다.
+
+- **2단계 프로세스 재시작 절차** (AutoTest가 끝에 게임을 종료하므로 2회 실행):
+  - **1차(`namesprobe-write`)**: 기준 세이브에서 시험물 생성·개명·단련·이동·외부 영구 상자·바닥 대조군/제거군 저장 후 같은 세션 안에서 임시 슬롯(`namesprobe_tmp`)을 한 번 재로드해 언로드 상태의 단독 `RemoveByType(kTextDisplayData)` 제거를 다시 저장하고 원본 세이브 불변 검증 뒤 종료.
+  - **2차(`namesprobe-verify`, 새 게임 프로세스)**: `namesprobe_tmp`를 불러 이름·UID·단련·외부 영구 상자(안전 표식 셀 방문 포함)·바닥 대조군/제거군이 프로세스 재시작을 넘어 살아 있는지 검증하고, 완료 후 기대치 파일(`namesprobe_expect.json`)을 자동 정리(임시 세이브 `.ess`/`.skse` 삭제는 세이브 삭제 규칙에 따라 사용자 확인 후 정리; 1차 쓰기 실패·중단 시에만 열었던 메뉴 닫기 및 새 임시 슬롯 원복).
+- **항목별 관측·판정표·실패 갈래**:
+
+| # | 관측 항목 | 통과 기준(Pass) | 실패(Fail) 시 갈래 |
+|---|---|---|---|
+| N0-1 | SkyUI 줄 분할 및 실제 거래 개체 일치(A16) | 같은 기본형 매직·희귀 장비와 `"스킬 젬: ... Lv.N"` 젬이 각각 따로 줄이 되고, 특정 줄을 선택해 장착·상자 보관·상인 판매 시 **선택한 UID 개체**가 정확히 이동 | 줄 분할은 되나 다른 UID가 이동하면 SkyUI 선택·거래 전제 재검토 |
+| N0-2 | 프로세스 재시작 수명(A16) | 1차 저장 → 프로세스 재시작 → 2차 로드에서 상자 왕복·상인 판매/되사기·동료·바닥 줍기 거친 이름·UID 100% 일치 | 손실 경로가 있으면 해당 경로의 `PostLoadInit`/이벤트 보정 설계 추가 |
+| N0-3 | 단련 `ExtraHealth` 및 스택 분리(N2·N3·A5·A6) | 단련품에 `SetName` → 재단련/재조회 시 단련 접미 1회 유지(이중 부착 0), `RemoveByType(kTextDisplayData)` 뒤 단련 복원, `ItemTracker.cpp:688` 수정 후 비커스텀 단련 스택 분리 시 `!IsPlayerSet()` 유지 | `SetName`이 단련 접미를 중복/소실시키면 단련품 `SetName` 절차 변경 또는 단련품 개명 예외 |
+| N0-4 | `ExtraReferenceHandle` 원본 참조 가림 | 원본 참조에 `ExtraTextDisplayData`가 있는 항목에서 `GetExtraTextDisplayData()` 우선순위 실측 및 비접촉 가드 동작 확인 | 가림이 없으면 가드 단순화, 있으면 10.4 비접촉 가드 유지 |
+| N0-5 | 외부 영구 상자·동료·바닥 이름 제거 영속성(결정 440) | 다른 실내 셀의 언로드된 영구 상자와 동료·바닥 참조에 `GetInventoryChanges(true)` / `refr->extraList`로 이름 제거 → 1차 저장 → 2차 프로세스 재시작·셀 이동 후 이름이 실제로 사라짐 | 언로드 영구 상자 수정이 `.ess`에 안 남으면 로드된 셀만 대상으로 축소하고 안내 문구 조정 |
+| N0-6 | Calamity 2 양방향 공존(A9·N8·A17) 및 보호 목록(A13·A14·N11) | 앞/뒤 `*`·`★` 표지가 우리 개명·Calamity 재련·안전 제거 복원에서 보존, 사용자 마법 부여·퀘스트 이름 비접촉, 혼합 스택(`이름 붙은 추적품 + 일반품`) 차감 뒤 추적 개체 UID·이름·장부 보존, 한글 256바이트 표시 한도 실측 | Calamity 표지 어긋남 시 10.4 슬라이스 규칙 수정, 길이 잘림 시 상한 하향 |
+
+#### 관문 N0 실측 결과 (2026-12-08, AE 1.6.1170, 세대 1 빌드 `24570fe78e7ad88f`, `p4b_save` → `namesprobe_tmp2`)
+
+- **실행 결과**: 1단계 `namesprobe-write` **`PASS=7/7 FAIL=0 WARN=0 RESULT=PASS`**, 새 게임 프로세스 2단계 `namesprobe-verify` **`PASS=5/5 FAIL=0 WARN=0 RESULT=PASS`** (`SkyrimPoE.log` 경고·오류 0건, 크래시 0건, 입력 세이브 SHA-256 불변 검증 통과, `namesprobe_expect.json` 자동 삭제 완료).
+- **항목별 실측 확인**:
+  - **N0-1**: 동일 기본형 강철 단검 3종(`"N0 매직 단검"`·`"N0 희귀 단검"`·일반 `"강철 단검"`)과 Spark 2종(`Lv.2`·`Lv.3`)이 SkyUI에서 별도 줄로 분할됨. `ContainerMenu` 선택 보관 시 선택한 UID(`52`) 1개만 이동하고 비선택 UID(`53`)는 보존, 제자리 개명(`"N0 제자리 개명 단검"`) 메뉴 재오픈 갱신 확인. (모드팩 환경에서 일반 무기도 장부 외 `ExtraUniqueID`가 자동 부여됨을 확인.)
+  - **N0-2**: 상자 왕복·바닥 투하(`worldUid=49152` → `00000014:7001` 재연결)·줍기 후 새 프로세스 재시작까지 실물 이름·UID·장부(단검 2종, Spark `Lv.2`/`Lv.3`) 전부 일치.
+  - **N0-3**: `AddObjectToContainer(base, stack, 2)`는 `stack`에 `ExtraCount(2)`를 넣어야 2개 전체에 붙으며 엔진·모드가 비사용자 `ExtraTextDisplayData`(`"강철 단검 (+2)"`)를 즉시 채움. 비커스텀 단련 스택 분리 `!IsPlayerSet()` 유지, 개명(`"N0 단련 단검 (+2)"`) → 재단련 `1.2f→1.5f`(`"N0 단련 단검 (+5)"`, `customNameLength=16`, 접미 이중 부착 0회) → `RemoveByType` 복원(`"강철 단검 (+5)"`), `ItemTracker.cpp:689-695` 수정 후 커스텀 단련 스택 분리(`"N0 커스텀 단련 스택 (+2)"`) 및 새 프로세스 재시작 보존 모두 통과.
+  - **N0-4**: 자연 줍기(`PlaceObjectAtMe` → `PickUpObject`)는 원본 참조가 삭제 상태(`originalAlive=false`)가 되며 로컬 이름이 복사됨. 인위적 생존 `ExtraReferenceHandle`(`"N0 원본 참조 이름"`) + 로컬 이름(`"N0 로컬 이름"`) 픽스처에서 CommonLib `GetExtraTextDisplayData()`/`GetDisplayName()`은 원본 참조 이름을 반환(`commonLibShadow=true`, 비접촉 가드 정상 차단)했으나, 실제 SkyrimSE 1.6.1170 SkyUI `InventoryMenu`는 로컬 이름(`rowName="N0 로컬 이름"`, `selectedText="N0 로컬 이름"`, `uiLocal=true, uiShadowed=false`)을 표시함을 실측. CommonLib 호출·일관성 보호를 위해 10.4 비접촉 가드는 유지.
+  - **N0-5**: 언로드된 다른 셀 영구 상자(`0x000539EF` `MQ201PlayerGearContainer`, `kInventory=0x20`)는 중간 재로드(`ReloadForStrip`) 뒤 단독 `RemoveByType(kTextDisplayData)`만으로 `.ess`에 반영되어 새 프로세스 언로드 조회(`attached=false, has3D=false`)와 여관 셀 이동(`0x000ADE4E`, `attached=true, has3D=true`) 모두 대조군 유지·제거군 삭제 통과. 반면 바닥 `TESObjectREFR::extraList`는 **`AddChange(RE::TESObjectREFR::ChangeFlags::kItemExtraData)`(`0x400`)를 호출하지 않으면 `TESObjectREFR::SaveGame`이 `ExtraTextDisplayData`를 `.ess`에 전혀 쓰지 않음**을 1차 실패(`.ess` ChangeForm `cflags=0x7`)로 발견(CommonLib `TESObjectREFR::SetDisplayName`도 누락). 쓰기·제거 모두에 `AddChange(kItemExtraData)`를 넣은 뒤 `.ess` 바이너리(`floorControl` `0x407` 97B 대조군 1건, `floorRemoved` `0x407` 65B 제거군 0건)와 새 프로세스 2단계 검증(`floorControl=true, floorRemoved=true`) 모두 통과.
+  - **N0-6**: Calamity 표지 4종(`*`/`**`/`★`/`★★` 앞·뒤) 왕복·재시작 보존, 사용자 마법 부여 이름 비접촉, `RemovePlainItem` 혼합 스택 차감 뒤 추적 개체 보존, 256바이트 UTF-8 한글 이름의 엔진(`observed=256`)·SkyUI(`selectedEntry.text bytes=256`)·재시작 보존 모두 통과.
+- **미확인(본 구현 NT7 수동 확인 잔여)**: `BarterMenu` 상인 매매·되사기, 동료/마네킹 거래, 실제 Calamity 2 재련/어픽스 동시 구동.
 
 ### 10.8 완료 조건과 확인 (B부)
 
 | # | 조건 | 확인 |
 |---|---|---|
-| NT0 | 관문 N0: 10.7의 관측을 기록하고, 결과로 10장을 고쳐 다시 검토 | AutoTest `namesprobe` 로그, 사용자 확인 |
-| NT1 | 팩: 옵션 이름(한·영)·희귀 단어·서식이 들어가고 원천 대조·팩 검사를 통과. 세대 0 팩은 그대로 | 추출기 시험(pytest), 빌드의 팩 검사 |
-| NT2 | 이름 규칙: 매직(접두만·접미만·둘 다), 희귀(같은 레코드 → 같은 이름, 옵션이 바뀌면 바뀜, 태그 가중치 0인 단어는 안 나옴), 젬, 길이 자르기, 한국어 없을 때 영어 | core 단위 시험 |
-| NT3 | 붙이는 때: 감정·드롭·화폐·젬 변경·불러오기 뒤에 이름이 맞음. 같은 레코드는 다시 써도 바뀌지 않음 | AutoTest(`items`·`gems2` 확장 또는 `names` 장면) |
-| NT4 | 공존: 엔진 기본 이름·우리 이름만 바꾸고, 그 밖의 이름은 그대로. Calamity 표지 꼬리를 남김. 단련 글자 유지 | core 단위 시험(판정 함수), AutoTest, N0 |
-| NT5 | 지우기: 안전 제거가 우리 이름만 지움 | AutoTest `cleanup` 확장 |
-| NT6 | 회귀: 화폐·보조 젬 일반 스택 차감, 번호 없는 젬 찾기, Grid 제공자, 세이브 왕복(ITEM v3 그대로) | 단위 시험, AutoTest `items`·`grid`·`save`·`gems2` |
-| NT7 | 게임 확인(사용자): SkyUI에서 이름이 읽히고 줄이 나뉨, 툴팁이 그 개체를 보임 | 사용자 스크린샷. 그 전까지 미확인 |
-| NT8 | 문서: 설계-현황 2·4·7장(원천), 통합 설계서 12.3, README(이름이 세이브에 남음, 안전 제거) | 문서 확인 |
+| NT0 | 관문 N0: 10.7 판정표 N0-1~N0-6(2단계 프로세스 재시작·원복 포함)을 기록하고, 결과로 10장을 확정 | AutoTest `namesprobe-write`/`namesprobe-verify` 로그, 사용자 확인 |
+| NT1 | 팩 v5: `compile_items_poe2.py`가 어픽스 1,235개(한·영, `ModJewel.lua` 포함)·희귀 단어(단어 `strip`·`"{0} {1}"` 결합·석궁 `bow` 합류·태그 미매칭 폴백)·서식을 싣고 코드 5곳 + 테스트·픽스처 7곳(`p5_item_test_data.h`·`answers_p5.py` 포함)·원천 대조·팩 검사 통과. 세대 0 v2 무변경 | `pytest`, 세대 1·0 빌드·`package_mod` |
+| NT2 | 세이브 계약: P0 계약 4.1·4.2 선행 개정. `ITEM` v4·`GEAR` v4·`GKEY` v3(`TrackedGemEntry` 전용 `appliedName`, `CORE` v4 무영향) 읽기/쓰기·v3/v2 자동 변환·UTF-8/256B/비희귀 `rareName` 금지/희귀 빈 `rareName` 허용·미해소 보존(결정 378)·세대 0 `Preserve` 차단·소켓 주얼 탈착 후 희귀 이름 유지·기존 테스트 3파일 갱신 | core 단위 시험(`test_save_records`, `test_p5_item_record`, `test_migration`, `test_gem_generation`), AutoTest `save` |
+| NT3 | 이름 규칙·소유권·Calamity: 매직(접두·접미·둘 다·소멸 0옵션 복원), 희귀(제왕·연금·카오스 재추첨, 엑잘·신성·소멸 유지), 젬 `baseObj->GetName() + " Lv." + level`(보조·은퇴·세대 0 제외), UTF-8 길이 자르기, 단련 `customNameLength`, `ExtraReferenceHandle` 가림 비접촉, Calamity 원형 슬라이스 앞/뒤 `*`·`★` 보존, `[U]` 비훼손, 외부/퀘스트 이름 비접촉, `EquipmentFingerprint` `rareName` 반영 | core 단위 시험 |
+| NT4 | 적용 전 경로·실패 무개명: `UpsertGen1` `appliedName` 보존 + `SetGen1AppliedName` 분리, 토큰 감정·주얼 6경로(`GiveGen1Jewel`)·화폐 적용(2회차·소멸 복원 포함)·가방 젬 생성(`ReturnGemToPlayerInventory`)·추적 젬 레벨업(`SetPlayerTrackedGemLevel`, 잠금 해제 후 개명)·`PostLoadInit`·타 컨테이너/바닥 지연 보정 훅(`ItemUniqueIdSink`/`UniqueIdEventSink`/`RelinkPickedUp*`) 일치, 실패·환불 개명 0회 | AutoTest(`items`·`gems`·`names` 장면), `ItemTracker.cpp:688` 분리 회귀 |
+| NT5 | 안전 제거(결정 440): `IsUninstallCleanupActive()` 중 반환 비개명, 세대 1 + 규칙 ③ 단독(`!appliedName.empty() && 본문 == appliedName`) + 플레이어·영구/로드 컨테이너·바닥 실물 검증 통과분만 정리(Calamity 표지 원형 보존·장부 `appliedName` 비움), 도달 불가 개수 안내 | 전용 `RunSafeUninstallCleanup` AutoTest 장면(`-Only names` 확장, `-Only cleanup` 아님) |
+| NT6 | 회귀: 혼합 스택(`이름 붙은 추적품 + 일반품`) 차감 뒤 추적 개체 UID·이름·장부 보존, `AutoTestTooltip` 묶인 젬 픽스처 정합 갱신 후 `tooltip` 통과, 세대 0 빌드·CTest 6/6, `grid`·`items`·`save`·`gems` 통과 | 단위 시험, 세대 0·1 빌드, AutoTest |
+| NT7 | 게임 확인(사용자): SkyUI에서 매직·희귀 장비와 젬 이름이 읽히고 줄이 나뉘며, 고른 개체와 툴팁·실제 거래 개체가 일치 | 사용자 스크린샷·조작. 그 전까지 미확인 |
+| NT8 | 문서: P0 계약 4.1·4.2, 설계-현황 2·4·7장(원천 SHA-256 포함), 통합 설계서 12.3·13장, README(이름 저장·안전 제거 best-effort 한계) | 문서 확인 |
 
 ## 11. 3판 교차 검토 (2026-12-07, Astra `gpt-6.2-astra` max 30건, Neon `gemini-4-neon` high 22건)
 
@@ -562,3 +638,21 @@ F1~F9 반영분(약 700줄, 새 실행 경로)만 따로 받아 검토. 지휘�
 | 기한 직전에 받은 응답이 큐에 늦게 들어가 시간 초과(7) | 반대: 결과는 재시도 한 번, 해가 없음 |
 | 가림을 풀 때 옛 텍스처가 한 프레임 보일 수 있음(8) | 반대(추정): 깨울 때 페이지 내용을 먼저 지움 |
 | 지연 계측의 정의(16), 좁은 화면의 시험 판정(19) | 나중 |
+
+## 13. B부 2판 재설계 독립 검수 (2026-12-08, 새 컨텍스트 Neon `adversarial-review`, 결함 10건 전량 반영)
+
+재설계 직후 새 컨텍스트 감사가 실제 코드·세이브 포맷·팩 파이프라인과 대조해 찾아낸 결함 10건(높음 8·중간 2)과 문서 불일치 7건을 모두 원문 대조(`ItemTracker.cpp:1104`, `AutoTestTooltip.inl:383-391`, `test_save_records.cpp:1387`, `ExtraDataList.cpp:246-256`) 후 10장·5~7장·설계-현황·통합-설계서에 일괄 반영함.
+
+| # | 지적 요지 | 반영 |
+|---|---|---|
+| D1 | `RareNameFormat2Words="{0}{1}"` + 단어 공백 정규화 충돌(붙여쓰기) | 10.1: 단어 `strip()` + `"{0} {1}"` 결합 고정, 태그 미매칭 `default`→`""` 폴백 |
+| D2 | `ItemTracker::UpsertGen1`이 `appliedName`을 덮어써 2회차 오브·소멸 복원 영구 실패 | 10.5: `UpsertGen1` 갱신 시 `appliedName` 보존 + `SetGen1AppliedName` 분리 |
+| D3 | `ExtraReferenceHandle` 원본 참조 `ExtraTextDisplayData`가 `this->extraList`를 가림 | 10.4: 살아 있는 원본 참조 `ExtraTextDisplayData` 존재 시 비접촉 가드 추가 |
+| D4 | 안전 제거가 10.4 규칙 ①②까지 허용해 미개명·세대 0·Calamity 단독 표지 품목 건드림 + 바닥 실물 검증 누락 | 10.4·10.6: 안전 제거는 세대 1 + 규칙 ③ 단독(`!appliedName.empty() && 본문 == appliedName`), 바닥 참조 4중 검증 명시 |
+| D5 | 세이브 검증(`rareName` 빈 희귀 허용·UTF-8/256B·`GKEY` 절단 방지·`SaveRecordFormat.cpp` 전 분기·`test_save_records.cpp:1387` 충돌) 누락 | 10.2·NT2: 검증 계약·전 분기·기존 테스트 3파일 갱신 명시 |
+| D6 | 팩 스키마 v5 갱신 목록에서 `p5_item_test_data.h`(8테스트 공용)·`answers_p5.py` 누락 | 10.1·NT1: 테스트·픽스처 7곳 전수 명시 |
+| D7 | `AutoTestTooltip.inl:382-394` 묶인 젬(Lv.1·Lv.2) 확정 깨짐 + NT5 `-Only cleanup` 오지정 | 10.6·NT5·NT6: 묶인 젬 픽스처 같은 레벨 정합 + 전용 안전 제거 시험 지정 |
+| D8 | 관문 N0 판정표·원복·2단계 재시작 절차 부재 및 본 구현(v4/v3)과 순환 모순 | 10.7: 세이브 v3/v2 유지 순수 엔진/UI 관문 분리, 2단계 재시작 절차 및 N0-1~N0-6 판정표 작성 |
+| D9 | 가방 젬 기본 이름 출처(`baseObj->GetName()`), 보조·은퇴·세대 0 제외, `SetPlayerTrackedGemLevel` 잠금 순서 누락 | 10.3·10.5: 4항목 모두 명시 |
+| D10 | 타 컨테이너·바닥 지연 보정 훅(`ItemUniqueIdSink`/`UniqueIdEventSink`/`RelinkPickedUp*`) 및 `EquipmentFingerprint` `rareName` 누락 | 10.5·NT3·NT4: 지연 보정 예약과 지문 포함 명시 |
+| 문서 | 2·5·6·7장 및 통합-설계서 구문장 7건 불일치 | 일괄 정정 |

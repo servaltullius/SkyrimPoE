@@ -89,10 +89,16 @@ namespace SkyrimPoE::Runtime
             bool tooltipProbeOnly = false;
             bool tooltipOnly = false;
             bool TooltipScene() const noexcept { return tooltipOnly || tooltipProbeOnly; }
+            bool namesProbeWriteOnly = false;
+            bool namesProbeVerifyOnly = false;
+            bool NamesProbeScene() const noexcept { return namesProbeWriteOnly || namesProbeVerifyOnly; }
             std::vector<std::string> preserveSaves;
 
             [[nodiscard]] std::string EffectiveOutSave() const
             {
+                if (namesProbeVerifyOnly) {
+                    return {};
+                }
                 if (!outSave.empty()) {
                     return outSave;
                 }
@@ -106,7 +112,7 @@ namespace SkyrimPoE::Runtime
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
                     newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly ||
-                    passiveOnly || TooltipScene();
+                    passiveOnly || TooltipScene() || NamesProbeScene();
             }
         };
 
@@ -299,6 +305,8 @@ namespace SkyrimPoE::Runtime
             AutoTestConfig out;
             std::string line;
             bool firstLine = true;
+            bool explicitQuit = false;
+            bool hasOutSave = false;
             while (std::getline(input, line)) {
                 if (firstLine) {
                     firstLine = false;
@@ -334,6 +342,7 @@ namespace SkyrimPoE::Runtime
                         out.tempSave = stripped;
                     }
                 } else if (key == "out_save") {
+                    hasOutSave = true;
                     if (HasInvalidSaveStemChars(val)) {
                         return std::nullopt;
                     }
@@ -362,6 +371,7 @@ namespace SkyrimPoE::Runtime
                         start = comma + 1;
                     }
                 } else if (key == "quit") {
+                    explicitQuit = ParseBool(val, false);
                     out.quitWhenDone = ParseBool(val, out.quitWhenDone);
                 } else if (key == "consume_marker") {
                     out.consumeMarker = ParseBool(val, out.consumeMarker);
@@ -374,7 +384,8 @@ namespace SkyrimPoE::Runtime
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
-                        mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip") {
+                        mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
+                        mode != "namesprobe-write" && mode != "namesprobe-verify") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -394,6 +405,8 @@ namespace SkyrimPoE::Runtime
                         (out.bowOnly && mode != "bow") ||
                         (out.mapOnly && mode != "map") ||
                         (out.tooltipProbeOnly && mode != "tooltipprobe") || (out.tooltipOnly && mode != "tooltip") ||
+                        (out.namesProbeWriteOnly && mode != "namesprobe-write") ||
+                        (out.namesProbeVerifyOnly && mode != "namesprobe-verify") ||
                         (out.passiveOnly && mode != (out.gridOnly ? "grid" : out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
                             out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
                     if (anyOther) {
@@ -421,6 +434,8 @@ namespace SkyrimPoE::Runtime
                     out.gridOnly = mode == "grid";
                     out.tooltipOnly = mode == "tooltip";
                     out.tooltipProbeOnly = mode == "tooltipprobe";
+                    out.namesProbeWriteOnly = mode == "namesprobe-write";
+                    out.namesProbeVerifyOnly = mode == "namesprobe-verify";
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
@@ -443,6 +458,9 @@ namespace SkyrimPoE::Runtime
             }
             if (out.tooltipOnly && !out.outSave.empty()) return std::nullopt;
             if (out.tooltipProbeOnly && out.outSave.empty()) return std::nullopt;
+            if (out.NamesProbeScene() && !explicitQuit) return std::nullopt;
+            if (out.namesProbeWriteOnly && out.outSave.empty()) return std::nullopt;
+            if (out.namesProbeVerifyOnly && hasOutSave) return std::nullopt;
             if (out.newGameOnly) {
                 if (!out.baselineSave.empty() || out.outSave.empty() || !out.preserveSaves.empty()) {
                     return std::nullopt;
@@ -484,7 +502,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 if (!out.baselineSave.empty()) {
-                    if (!out.tempSave.empty() && SameSaveStem(out.baselineSave, out.tempSave)) {
+                    if (!out.NamesProbeScene() && !out.tempSave.empty() && SameSaveStem(out.baselineSave, out.tempSave)) {
                         return std::nullopt;
                     }
                     if (!out.outSave.empty() && SameSaveStem(out.baselineSave, out.outSave)) {
@@ -494,7 +512,7 @@ namespace SkyrimPoE::Runtime
                         SameSaveStem(out.baselineSave, out.EffectiveOutSave())) {
                         return std::nullopt;
                     }
-                    if (!out.tempSave.empty() && IsCheckpointStem(out.baselineSave, out.tempSave)) {
+                    if (!out.NamesProbeScene() && !out.tempSave.empty() && IsCheckpointStem(out.baselineSave, out.tempSave)) {
                         return std::nullopt;
                     }
                 }

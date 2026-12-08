@@ -6,6 +6,7 @@
 #include "runtime/FormIds.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
+#include "core/ItemDisplayName.h"
 #include "core/WorldStampLink.h"
 
 #include <memory>
@@ -686,8 +687,10 @@ namespace SkyrimPoE::Runtime
                 freshExtra->Add(new RE::ExtraOwnership(own->owner));
             }
             if (const auto* text = extraList->GetByType<RE::ExtraTextDisplayData>()) {
-                if (!text->displayName.empty()) {
-                    freshExtra->Add(new RE::ExtraTextDisplayData(text->displayName.c_str()));
+                const auto name = Core::ShouldCopyCustomNameOnSplit(text->IsPlayerSet(), text->displayNameText != nullptr,
+                    text->ownerQuest != nullptr, text->displayName, text->customNameLength);
+                if (name) {
+                    freshExtra->Add(new RE::ExtraTextDisplayData(name->c_str()));
                 }
             }
         }

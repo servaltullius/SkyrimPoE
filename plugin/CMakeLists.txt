@@ -106,6 +106,7 @@ add_library(skyrimpoe_core STATIC
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/ItemData.cpp
+    src/core/ItemDisplayName.cpp
     src/core/Gen1ItemPack.cpp
     src/core/Gen1ItemRoll.cpp
     src/core/Gen1Currency.cpp
@@ -225,6 +226,7 @@ add_executable(skyrimpoe_tests
     tests/test_migration_runtime.cpp
     tests/test_legacy_run_refund.cpp
     tests/test_save_records.cpp
+    tests/test_item_display_name.cpp
     tests/test_conversion.cpp
     tests/test_command_queue.cpp
     tests/test_tooltip_probe.cpp
