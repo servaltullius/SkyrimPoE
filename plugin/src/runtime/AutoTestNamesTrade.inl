@@ -128,7 +128,7 @@
             bool rowsConfirmed = false;
             bool bounceLeft = false;
             bool bounceMessage = false;
-            bool equipCalled = false;     // the companion settle has made its one equip call
+            bool equipCalled = false;     // the companion settle has passed its equip step (called or skipped)
             bool wornBeforeCall = false;  // she already wore the dagger when the settle came to equip it
             int modalStage = 0;
             int modalIndex = -1;  // the plain steel dagger stack's row on the barter sell tab
@@ -470,13 +470,15 @@
 
         // FollowerEquipControl, in the test profile, blocks weapon equips on followers that it did not make, outside
         // combat. On 2026-12-10 the same ActorEquipManager call only unequipped her sword with it on, and with it off put
-        // the dagger in her right hand at once with its name and ledger kept. So her wear is required only without it.
+        // the dagger in her right hand at once with its name and ledger kept. So the call and her wear are made and
+        // required only without it; with it the call would leave her empty-handed, in the NT7 save too.
         bool NamesFollowerEquipControlLoaded()
         {
             return REX::W32::GetModuleHandleW(L"FollowerEquipControl.dll") != nullptr;
         }
 
-        // Equips the dagger on the companion once, unless she already wears it, and checks her wear one gap later.
+        // Equips the dagger on the companion once, unless she already wears it or FollowerEquipControl would block it,
+        // and checks her wear one gap later.
         void TickNamesCompanionEquip(RE::Actor& holder, NamesTradePiece& target, const json& held)
         {
             auto& scene = g_namesTrade;
@@ -489,7 +491,8 @@
                 }
                 scene.equipCalled = true;
                 scene.wornBeforeCall = NamesWorn(holder, target);
-                if (!scene.wornBeforeCall) equip->EquipObject(&holder, target.item.base, extra, 1, nullptr, false, true, false, true);
+                if (!scene.wornBeforeCall && !NamesFollowerEquipControlLoaded())
+                    equip->EquipObject(&holder, target.item.base, extra, 1, nullptr, false, true, false, true);
                 return;
             }
             if (Clock::now() - scene.since < kNamesEquipGap) return;
@@ -503,12 +506,13 @@
             NamesObserve("companion settled", { { "holder", holder.GetFormID() }, { "held", held },
                 { "frames", MainUpdateHook::EngineFrameCount() - scene.settleFrame }, { "worn", worn },
                 { "wornBeforeCall", scene.wornBeforeCall }, { "followerEquipControl", blocker },
+                { "equipCalled", !scene.wornBeforeCall && !blocker },
                 { "equip", NamesEquipState(holder, target) } });
             NamesTradeNext();
         }
 
         // With the menu closed the mannequin script equips the armour, and that wear is required. The companion gets the
-        // dagger from the equip call above. Every item the partner holds must keep its name and ledger entry throughout.
+        // dagger from the equip step above. Every item the partner holds must keep its name and ledger entry throughout.
         void TickNamesTradeSettle(RE::UI& ui, const NamesTradeTask& task, RE::Actor& holder)
         {
             auto& scene = g_namesTrade;
