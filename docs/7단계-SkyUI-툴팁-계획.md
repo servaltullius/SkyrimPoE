@@ -392,6 +392,14 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
       - 시험 뒤 MO2 선택 프로필이 Grid 프로필로 바뀌어 있어 `ModOrganizer.ini`의 `selected_profile`만 원래대로 되돌림(백업 `ModOrganizer.ini.bak-20261209-st12`).
       - 세대 0 빌드 `62415da28b8d9be9`, 둘 다 경고 0·CTest 6/6(표지 해석 시험에 `tooltip-grid` 포함).
       - 함께 고친 계획의 가정: 동료 거래도 Grid가 가져가고, 바닐라로 남는 것은 선물 메뉴임(Grid 원본 `main.cpp`의 가로채기 함수).
+      - **검수 반영 (같은 날, `/code-review` high 4건, 모두 nit)**:
+        ① 위 네 화면만으로는 툴팁의 Grid 판정(`ScreenOpen`)을 거치지 않음(바닐라 아이템 메뉴가 Grid 화면과 함께 열린 순간이 없어서, 판정을 지워도 통과). 그래서 `overlay` 경우를 더함: Grid 인벤토리 화면을 연 채 그 위에 선물 메뉴를 열고 단검을 골라 2초 동안 툴팁이 뜨지 않는지 봄. Grid는 저널·지도·스탯 메뉴가 열릴 때만 자기 화면을 닫으므로(`HandleMenuHopClose`) 이 겹친 상태가 만들어짐. 바로 앞 `gift` 경우가 같은 선택을 Grid 없이 하는 대조군임.
+        ② Grid 화면을 `kForceHide`로 닫는 것은 Grid가 스스로 닫을 때(`UIRoot::Close`)와 같은 길이라 고칠 것 없음(`GridInventoryMenu::OnHide` → `CloseSession`). 근거를 코드 주석으로 남김.
+        ③ MO2를 `-p`로 다른 프로필에서 띄우면 선택 프로필이 바뀌므로, 새 도구 `tools/launch-mo2-profile.ps1`이 지정 프로필로 실행하고 게임·MO2 종료 뒤 `selected_profile`을 되돌림. `tooltip-grid` 표지를 걸 때 이 도구를 안내함.
+        ④ 강철 단검 FormID를 상수 `kSteelDaggerId`로 바꿔 세 곳에서 씀.
+        - 세대 1 빌드 `15985c0186774afe`(MO2 배치)로 새 도구를 써서 다시 돌려 `PASS=1/1`. `overlay`는 Grid 화면 181프레임·그 위 선물 메뉴 120프레임·단검 선택 상태에서 툴팁 0프레임이었고, 대조군 `gift`는 툴팁이 뜸. 네 화면 결과는 앞과 같음. 도구가 선택 프로필을 스스로 되돌렸고, 입력 불변·SkyrimPoE 로그 경고·오류 0.
+        - 미확인: 판정을 실제로 지운 빌드로 돌려 `overlay`가 실패하는지는 확인하지 않았음(대조군으로 갈음).
+        - 세대 0 빌드 `538c3a4ece77df4c`, 둘 다 경고 0·CTest 6/6.
   - 미확인: NPC 무기 강제 장착(`ActorEquipManager`로 리디아 손에 단검이 들리지 않음, 원인 미확인). Grid 시험 프로필(ST12)은 2026-12-09 자동 시험으로 통과(위 항목). NT7은 2026-12-09 사용자 스크린샷으로 통과(Vel'dun SkyUI 가독성과 마우스 매매. 패드 조작은 결정 445로 제외, 10.8 "NT7 확인 순서"의 결과. 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 대상에서 제외).
 - 2026-12-07: 결정 430(묶인 줄은 개체 이름으로 나눔), 431(PoE식 매직·희귀 이름, 한국어는 카카오판 데이터)을 정함. 3판 초안(1.7·1.8, 3.4·3.5의 3판 변경, ST13·ST14, B부 10장).
 - 2026-12-07: AutoTest `tooltipprobe` 통과(표본 32, 크기 왕복 11, 출력 세이브 `tooltipprobe_out`). 관측 결과:

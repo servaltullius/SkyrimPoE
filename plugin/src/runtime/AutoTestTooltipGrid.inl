@@ -3,12 +3,19 @@
         // still show in a vanilla menu Grid leaves alone. Grid 1.6.7 takes InventoryMenu, every ContainerMenu mode and
         // BarterMenu (main.cpp HandleInventoryMenuIntercept, HandleContainerMenuIntercept, HandleBarterMenuIntercept)
         // and leaves GiftMenu to the engine, so each of those is opened here and the tooltip is watched every frame.
-        enum class TooltipGridCase { Inventory, Chest, Companion, Barter, Gift };
+        //
+        // Grid's screens alone never put a vanilla item menu in front of the tooltip, so they cannot show whether the
+        // tooltip honours GridProvider::ScreenOpen(). Overlay does: Grid keeps its session open under a gift menu
+        // (it closes only for the journal, map and stats menus, HandleMenuHopClose), so the gift menu is opened over
+        // the Grid inventory and the dagger selected there. Gift, just before it, is the same selection without Grid
+        // and must show the tooltip; Overlay must not.
+        enum class TooltipGridCase { Inventory, Chest, Companion, Barter, Gift, Overlay };
         constexpr std::array kTooltipGridCases{ TooltipGridCase::Inventory, TooltipGridCase::Chest,
-            TooltipGridCase::Companion, TooltipGridCase::Barter, TooltipGridCase::Gift };
+            TooltipGridCase::Companion, TooltipGridCase::Barter, TooltipGridCase::Gift, TooltipGridCase::Overlay };
         constexpr std::string_view kGridMenuName = "GridInventoryMenu";
         constexpr std::uint64_t kTooltipGridHoldFrames = 60;    // keep a screen Grid took open this long
         constexpr std::uint64_t kTooltipGridSettleFrames = 30;  // and keep watching this long after it closes
+        constexpr auto kTooltipGridOverlayWait = std::chrono::seconds(2);  // many tooltip refreshes after the select
         constexpr auto kTooltipGridStepLimit = std::chrono::seconds(15);
 
         struct TooltipGridScene
@@ -23,8 +30,10 @@
             std::optional<std::uint32_t> startControls;
             std::uint64_t gridFrame = 0;  // first frame of this case with the Grid screen up
             unsigned vanillaFrames = 0, gridFrames = 0, screenFrames = 0, shownFrames = 0;
-            Clock::time_point selectedAt;
+            Clock::time_point selectedAt;  // last select request
+            Clock::time_point selectedTime;  // Overlay: when the dagger row became the selection
             bool tooltipSeen = false;
+            bool giftRequested = false;
         } g_tooltipGrid;
 
         const char* TooltipGridCaseName(TooltipGridCase kind)
@@ -34,7 +43,8 @@
             case TooltipGridCase::Chest: return "chest";
             case TooltipGridCase::Companion: return "companion";
             case TooltipGridCase::Barter: return "barter";
-            default: return "gift";
+            case TooltipGridCase::Gift: return "gift";
+            default: return "overlay";
             }
         }
 
@@ -45,7 +55,7 @@
             case TooltipGridCase::Chest:
             case TooltipGridCase::Companion: return RE::ContainerMenu::MENU_NAME;
             case TooltipGridCase::Barter: return RE::BarterMenu::MENU_NAME;
-            default: return RE::GiftMenu::MENU_NAME;
+            default: return RE::GiftMenu::MENU_NAME;  // Gift and Overlay
             }
         }
 
@@ -56,6 +66,8 @@
             g_tooltipGrid.frame = MainUpdateHook::EngineFrameCount();
         }
 
+        // kForceHide is also how Grid closes its own screen (UIRoot::Close), and GridInventoryMenu::OnHide runs the full
+        // session close (CloseSession) on it; kHide would only suppress the Grid screen, not close it.
         void HideTooltipGridMenu(std::string_view name)
         {
             if (auto* queue = RE::UIMessageQueue::GetSingleton())
@@ -78,6 +90,7 @@
         {
             switch (kind) {
             case TooltipGridCase::Inventory:
+            case TooltipGridCase::Overlay:  // the gift menu goes over it once Grid has taken the inventory
                 if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
                     queue->AddMessage(RE::InventoryMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
                     return true;
@@ -90,21 +103,27 @@
             }
         }
 
-        // The gift menu is left to the engine, so selecting the dagger there must raise our tooltip for it.
-        bool TooltipGridGiftShown(RE::PlayerCharacter& player)
+        // Selects the dagger's row in the open gift menu; true once it is the selection.
+        bool TooltipGridDaggerSelected()
         {
             auto& scene = g_tooltipGrid;
             const auto sample = Tip::Capture(Tip::Menu::Gift, true);
             if (!sample.ready || sample.modal) return false;
             const auto row = NamesProbeRow(sample, scene.piece.item);
             if (!row) return false;
-            if (!sample.selected || sample.data.at("selectedIndex") != *row) {
-                if (Clock::now() - scene.selectedAt >= std::chrono::milliseconds(400)) {
-                    scene.selectedAt = Clock::now();
-                    (void)Tip::Select(Tip::Menu::Gift, *row);
-                }
-                return false;
+            if (sample.selected && sample.data.at("selectedIndex") == *row) return true;
+            if (Clock::now() - scene.selectedAt >= std::chrono::milliseconds(400)) {
+                scene.selectedAt = Clock::now();
+                (void)Tip::Select(Tip::Menu::Gift, *row);
             }
+            return false;
+        }
+
+        // The gift menu is left to the engine, so selecting the dagger there must raise our tooltip for it.
+        bool TooltipGridGiftShown(RE::PlayerCharacter& player)
+        {
+            auto& scene = g_tooltipGrid;
+            if (!TooltipGridDaggerSelected()) return false;
             const auto applied = SkyUiTooltip::Applied();
             if (!SkyUiTooltip::Shown() || !applied.is_object() || applied.at("holder") != player.GetFormID() ||
                 applied.at("form") != scene.piece.item.base->GetFormID()) return false;
@@ -146,7 +165,7 @@
             }
             if (scene.step == Prepare) {
                 if (player.GetParentCell() != vendor->GetParentCell() || !vendor->Is3DLoaded() || !IsPlayerReadyInWorld()) return;
-                auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(0x00013986);
+                auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kSteelDaggerId);
                 auto* chestBase = RE::TESForm::LookupByID<RE::TESObjectCONT>(kProbeChestBase);
                 if (!dagger || !chestBase || !NamesTradeGear(player, scene.piece, dagger, Core::Gen1Rarity::Magic, 430, true)) {
                     FinishAndScheduleQuit("Grid 공존 시험용 개명 매직 단검 준비 실패.");
@@ -200,8 +219,8 @@
                 if (!NamesNpcNear(player, *follower)) follower->MoveTo(&player);
                 scene.vanillaFrames = scene.gridFrames = scene.screenFrames = scene.shownFrames = 0;
                 scene.gridFrame = 0;
-                scene.tooltipSeen = false;
-                scene.selectedAt = {};
+                scene.tooltipSeen = scene.giftRequested = false;
+                scene.selectedAt = scene.selectedTime = {};
                 if (!OpenTooltipGridCase(kind, *vendor, *follower, *chest)) {
                     FinishAndScheduleQuit(std::format("{} 메뉴 열기 요청 실패.", TooltipGridCaseName(kind)));
                     return;
@@ -209,6 +228,28 @@
                 TooltipGridStep(Watch);
                 break;
             case Watch:
+                if (kind == TooltipGridCase::Overlay) {
+                    if (!scene.gridFrame || frame < scene.gridFrame + kTooltipGridHoldFrames) return;
+                    if (!scene.giftRequested) {
+                        RE::GiftMenu::OpenMenuAsGifter(follower);
+                        scene.giftRequested = true;
+                        return;
+                    }
+                    if (!gridOpen) {
+                        FinishAndScheduleQuit("선물 메뉴를 여는 사이 Grid 화면이 닫혔습니다(겹친 상태를 만들지 못함).");
+                        return;
+                    }
+                    if (!vanillaOpen) return;
+                    if (scene.selectedTime == Clock::time_point{}) {
+                        if (TooltipGridDaggerSelected()) scene.selectedTime = Clock::now();
+                        return;
+                    }
+                    if (Clock::now() - scene.selectedTime < kTooltipGridOverlayWait) return;
+                    HideTooltipGridMenu(RE::GiftMenu::MENU_NAME);
+                    HideTooltipGridMenu(kGridMenuName);
+                    TooltipGridStep(Close);
+                    return;
+                }
                 if (gift) {
                     if (gridOpen) {
                         FinishAndScheduleQuit("Grid가 선물 메뉴를 가져갔습니다(이 시험의 전제와 다름).");
@@ -230,15 +271,18 @@
                 break;
             case Settle: {
                 if (frame < scene.frame + kTooltipGridSettleFrames) return;
+                const bool overlay = kind == TooltipGridCase::Overlay;
+                const bool gridHeld = scene.gridFrames > 0 && scene.screenFrames > 0 && scene.shownFrames == 0;
                 const bool ok = gift ? scene.tooltipSeen && scene.gridFrames == 0 :
-                    scene.gridFrames > 0 && scene.screenFrames > 0 && scene.shownFrames == 0;
+                    overlay ? gridHeld && scene.vanillaFrames > 0 && scene.selectedTime != Clock::time_point{} : gridHeld;
                 NamesObserve("tooltip grid case", { { "case", TooltipGridCaseName(kind) }, { "ok", ok },
                     { "vanillaFrames", scene.vanillaFrames }, { "gridFrames", scene.gridFrames },
                     { "screenOpenFrames", scene.screenFrames }, { "tooltipShownFrames", scene.shownFrames },
-                    { "tooltipSeen", scene.tooltipSeen } });
+                    { "tooltipSeen", scene.tooltipSeen }, { "daggerSelected", scene.selectedTime != Clock::time_point{} } });
                 if (!ok) {
-                    FinishAndScheduleQuit(gift ?
-                        "Grid가 넘긴 선물 메뉴에서 툴팁이 뜨지 않았습니다." :
+                    FinishAndScheduleQuit(gift ? std::string("Grid가 넘긴 선물 메뉴에서 툴팁이 뜨지 않았습니다.") :
+                        overlay ? std::format("Grid 화면 위 선물 메뉴에서 단검을 고른 뒤 툴팁이 {}프레임 보였거나 겹친 상태를 확인하지 못했습니다.",
+                                      scene.shownFrames) :
                         std::format("Grid가 맡은 {} 화면에서 툴팁이 {}프레임 보였거나 Grid 화면을 확인하지 못했습니다.",
                             TooltipGridCaseName(kind), scene.shownFrames));
                     return;

@@ -765,7 +765,7 @@
             }
             if (scene.step == Prepare) {
                 if (player.GetParentCell() != vendor->GetParentCell() || !vendor->Is3DLoaded() || !IsPlayerReadyInWorld()) return;
-                auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(0x00013986);
+                auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kSteelDaggerId);
                 auto* armour = RE::TESForm::LookupByID<RE::TESObjectARMO>(kNamesArmour);
                 auto* chestBase = RE::TESForm::LookupByID<RE::TESObjectCONT>(kProbeChestBase);
                 auto* mannequinBase = RE::TESForm::LookupByID<RE::TESNPC>(kNamesMannequin);

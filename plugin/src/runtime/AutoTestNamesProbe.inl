@@ -225,7 +225,7 @@
         {
             auto& probe = g_namesProbe;
             RE::TESBoundObject* dagger = nullptr;
-            for (const auto id : { 0x00013986u, kIronDaggerId }) {
+            for (const auto id : { kSteelDaggerId, kIronDaggerId }) {
                 auto* candidate = RE::TESForm::LookupByID<RE::TESObjectWEAP>(id);
                 if (candidate && !player.GetItemCount(candidate) && EquipmentSync::ClassifyGen1Equipment(candidate).has_value()) {
                     dagger = candidate;

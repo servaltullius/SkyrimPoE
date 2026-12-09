@@ -219,6 +219,9 @@ switch ($Action) {
             $outDisplay = if ($cleanOut) { ", out_save=$cleanOut" } else { "" }
             Write-Host "Target save: $cleanSave (temp_save=$cleanTemp$outDisplay, quit=$Quit, timeout=$timeoutDisplay, only=$onlyDisplay)"
             Write-Host "Note: Skyrim is NOT launched by this script. Launch SKSE via MO2 when ready."
+            if ($Only -eq "tooltip-grid") {
+                Write-Host "tooltip-grid needs the Grid test profile. Launch it with tools/launch-mo2-profile.ps1 -Mo2Root <MO2 folder> -ProfileName <Grid test profile>, which restores MO2's selected profile afterwards."
+            }
         }
     }
     "disarm" {

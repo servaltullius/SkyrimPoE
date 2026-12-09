@@ -137,6 +137,7 @@ namespace SkyrimPoE::Runtime
         constexpr RE::FormID kFrostSwordId = 0x0004602B;     // EnchIronSwordFrost03 (melee 마법부여 무기)
         constexpr RE::FormID kShockSwordId = 0x00046050;     // EnchIronSwordShock03
         constexpr RE::FormID kIronDaggerId = 0x0001397E;     // IronDagger (E3 오브 왕복·gen1gate 쌍수용)
+        constexpr RE::FormID kSteelDaggerId = 0x00013986;    // SteelDagger (이름 시험·Grid 공존 시험 단검)
         constexpr RE::FormID kIronShieldId = 0x00012EB6;     // ArmorIronShield (gen1gate 방패, 슬롯 39)
         constexpr RE::FormID kRightHandSlotId = 0x00013F42;  // Skyrim.esm RightHand BGSEquipSlot
         constexpr RE::FormID kLeftHandSlotId = 0x00013F43;   // Skyrim.esm LeftHand BGSEquipSlot
