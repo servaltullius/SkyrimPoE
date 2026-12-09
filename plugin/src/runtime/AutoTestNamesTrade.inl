@@ -7,8 +7,9 @@
 
         enum class NamesTradePartner { Vendor, Chest, Follower, Mannequin };
         // Bounce: the partner hands the item straight back. Settle: close the menu and let the partner's AI or
-        // script act on what it holds, then check the names again.
-        enum class NamesTradeAction { Check, Transfer, Bounce, Settle };
+        // script act on what it holds, then check the names again. Modal: raise the item card's quantity slider and
+        // confirmation box in the barter menu and check that the tooltip steps aside and comes back.
+        enum class NamesTradeAction { Check, Transfer, Bounce, Settle, Modal };
         struct NamesTradeTask
         {
             Tip::Menu menu;
@@ -26,6 +27,7 @@
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 1, 1, NamesTradeAction::Check },
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 1, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 0, 2, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 1, 0, NamesTradeAction::Modal },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 1, 1, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 1, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 0, 1, NamesTradeAction::Transfer },
@@ -77,6 +79,10 @@
             bool followerAiOff = false;
             int equipAttempts = 0;
             int wornAttempt = 0;  // 0 not yet worn, -1 worn without our equip call, else the call that took
+            int modalStage = 0;
+            int modalIndex = -1;  // the plain steel dagger stack's row on the barter sell tab
+            int modalCount = 0;
+            Clock::time_point modalSelectAt;
             int sourceCount = 0;
             int targetCount = 0;
             int playerGold = 0;
@@ -342,6 +348,8 @@
             auto& scene = g_namesTrade;
             scene.transferring = scene.bounceLeft = scene.bounceMessage = false;
             scene.equipAttempts = scene.wornAttempt = 0;
+            scene.modalStage = scene.modalCount = 0;
+            scene.modalIndex = -1;
             scene.settleFrame = scene.bounceBackFrame = scene.readyFrame = 0;
             ++scene.task;
             NamesTradeStep(NamesTradeScene::Step::Menus);
@@ -476,6 +484,88 @@
             NamesTradeNext();
         }
 
+        // SkyUI's item card raises the quantity slider and the confirmation box inside the barter menu itself, and the
+        // tooltip must step aside for both and come back once they close (plan 3.4). The tooltip test checks this in
+        // the inventory and container menus; this does it for barter, on the sell tab's stack of plain steel daggers,
+        // which shows a "PoE 옵션 없음" tooltip so its hiding means something.
+        void TickNamesTradeModal(const Tip::Sample& sample, RE::PlayerCharacter& player)
+        {
+            auto& scene = g_namesTrade;
+            const auto applied = SkyUiTooltip::Applied();
+            const bool shownOnRow = SkyUiTooltip::Shown() && applied.is_object() && applied.at("row") == scene.modalIndex;
+            const auto selectRow = [&] {
+                if (sample.selected && sample.data.at("selectedIndex") == scene.modalIndex) return true;
+                if (Clock::now() - scene.modalSelectAt >= std::chrono::milliseconds(400)) {
+                    scene.modalSelectAt = Clock::now();
+                    (void)Tip::Select(Tip::Menu::Barter, scene.modalIndex);
+                }
+                return false;
+            };
+            const auto advance = [&](int stage) {
+                scene.modalStage = stage;
+                NamesTradeStep(NamesTradeScene::Step::Menus);
+            };
+            switch (scene.modalStage) {
+            case 0: {
+                if (scene.modalIndex < 0) {
+                    auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kSteelDaggerId);
+                    const auto plain = dagger ? NamesString(dagger->GetName()) : std::string{};
+                    for (const auto& row : sample.data.at("rows")) {
+                        if (!row.contains("form") || row.at("form") != kSteelDaggerId ||
+                            row.at("owner").at("form") != player.GetFormID() || row.value("count", 0) < 2 ||
+                            row.value("name", std::string{}) != plain) continue;
+                        scene.modalIndex = row.at("index").get<int>();
+                        scene.modalCount = row.at("count").get<int>();
+                        break;
+                    }
+                    if (scene.modalIndex < 0) {
+                        FinishAndScheduleQuit("상인 판매 목록에서 이름 없는 강철 단검 묶음(2개 이상)을 찾지 못했습니다.");
+                        return;
+                    }
+                }
+                if (sample.modal || !selectRow() || !shownOnRow) return;
+                if (!Tip::TryQuantityMenu(Tip::Menu::Barter, scene.modalCount)) {
+                    FinishAndScheduleQuit("상인 메뉴 수량 창 열기 실패.");
+                    return;
+                }
+                advance(1);
+                return;
+            }
+            case 1:
+                if (!sample.modal || SkyUiTooltip::Shown()) return;
+                NamesObserve("barter quantity box", { { "row", scene.modalIndex }, { "count", scene.modalCount },
+                    { "tooltipShown", false } });
+                if (!Tip::CloseQuantityMenu(Tip::Menu::Barter)) {
+                    FinishAndScheduleQuit("상인 메뉴 수량 창 닫기 실패.");
+                    return;
+                }
+                advance(2);
+                return;
+            case 2:
+                if (sample.modal || !selectRow() || !shownOnRow) return;
+                if (!Tip::SetConfirmation(Tip::Menu::Barter, true)) {
+                    FinishAndScheduleQuit("상인 메뉴 거래 확인 창 열기 실패.");
+                    return;
+                }
+                advance(3);
+                return;
+            case 3:
+                if (!sample.modal || SkyUiTooltip::Shown()) return;
+                NamesObserve("barter confirmation box", { { "row", scene.modalIndex }, { "tooltipShown", false } });
+                if (!Tip::SetConfirmation(Tip::Menu::Barter, false)) {
+                    FinishAndScheduleQuit("상인 메뉴 거래 확인 창 닫기 실패.");
+                    return;
+                }
+                advance(4);
+                return;
+            default:
+                if (sample.modal || !selectRow() || !shownOnRow) return;
+                NamesObserve("barter modal tooltip back", { { "row", scene.modalIndex } });
+                NamesTradeNext();
+                return;
+            }
+        }
+
         void TickNamesTradeMenus(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradePartners& partners)
         {
             auto& scene = g_namesTrade;
@@ -546,7 +636,8 @@
                 return;
             }
             const auto sample = Tip::Capture(task.menu, true);
-            if (!sample.ready || sample.modal) return;
+            // The Modal task opens the card's boxes itself, so only it reads a modal sample.
+            if (!sample.ready || (sample.modal && task.action != NamesTradeAction::Modal)) return;
             if (task.menu == Tip::Menu::Barter &&
                 (sample.data.at("partner").at("target").at("form") != partners.vendor.GetFormID() ||
                     sample.data.at("partner").at("merchantChest") != partners.vendorChest.GetFormID())) return;
@@ -573,6 +664,10 @@
                     }
                     return;
                 }
+            }
+            if (task.action == NamesTradeAction::Modal) {
+                TickNamesTradeModal(sample, player);
+                return;
             }
             if (!scene.rowsConfirmed) {
                 const auto a = NamesProbeRow(sample, scene.pieces[0].item);
@@ -800,6 +895,7 @@
                 scene.chest = chest->CreateRefHandle();
                 scene.mannequin = mannequin->CreateRefHandle();
                 player.AddObjectToContainer(gold, nullptr, 1000, nullptr);  // 단검 되사기 예산
+                player.AddObjectToContainer(dagger, nullptr, 2, nullptr);   // Modal 과제의 이름 없는 묶음
                 NamesTradeStep(Gather);
                 return;
             }
