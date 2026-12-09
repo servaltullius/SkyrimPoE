@@ -11,6 +11,7 @@
             std::uint64_t initSequence = 0;
             std::uint64_t saveSequence = 0;
             std::uint64_t movedFrame = 0;
+            std::uint64_t droppedFrame = 0;
             Clock::time_point readySince;
             bool ownsExpectation = false;
             bool observed = false;
@@ -18,8 +19,10 @@
             bool passed = false;
             CraftActionResult chestGear;
             RE::ObjectRefHandle floor;
+            RE::ObjectRefHandle floorGem;
             std::optional<Core::Gen1ItemRecord> jewel;
             std::uint64_t slottedGem = 0;
+            std::uint64_t floorGemInstance = 0;
             std::map<RE::FormID, int> gemCounts, gemTextCounts;
         } g_namesSave;
 
@@ -215,11 +218,14 @@
             expected["items"]["foreign"] = NamesIdentity(externalItem);
             expected["items"]["foreign"]["name"] = kNamesForeignEnchantment;
 
-            NamesProbeItem bag;
+            NamesProbeItem bag, floorGemItem;
             const auto bagGem = NamesNewGem(player, kProbeSpark, 2, false, &bag);
             const auto slotted = NamesNewGem(player, kProbeSpark, 2, true);
-            if (!bagGem || !slotted || !NamesGemMatches(player, bag, 2) || !NamesPrepareSocket(player)) return false;
+            const auto floorGem = NamesNewGem(player, kProbeSpark, 2, false, &floorGemItem);
+            if (!bagGem || !slotted || !floorGem || !NamesGemMatches(player, bag, 2) ||
+                !NamesGemMatches(player, floorGemItem, 2) || !NamesPrepareSocket(player)) return false;
             scene.slottedGem = slotted->instanceId;
+            scene.floorGemInstance = floorGem->instanceId;
             expected["items"]["bagGem"] = NamesIdentity(bag);
             RE::TESObjectREFR* chest = nullptr;
             for (const auto& candidate : kNamesProbePermanentChests) {
@@ -234,12 +240,57 @@
             }
             if (!chest) return false;
             player.RemoveItem(chestItem.base, 1, RE::ITEM_REMOVE_REASON::kStoreInContainer, NamesExtra(player, chestItem), chest);
-            scene.floor = player.DropObject(floorItem.base, NamesExtra(player, floorItem), 1);
-            if (!scene.floor) return false;
+            // A missing extra list would make DropObject pick any matching stack, including the bag gem.
+            auto* floorExtra = NamesExtra(player, floorItem);
+            auto* floorGemExtra = NamesExtra(player, floorGemItem);
+            if (!floorExtra || !floorGemExtra) return false;
+            scene.floor = player.DropObject(floorItem.base, floorExtra, 1);
+            scene.floorGem = player.DropObject(floorGemItem.base, floorGemExtra, 1);
+            if (!scene.floor || !scene.floorGem) return false;
             expected["floorName"] = floorItem.name;
-            scene.movedFrame = MainUpdateHook::EngineFrameCount();
+            expected["floorGemName"] = floorGemItem.name;
+            scene.movedFrame = scene.droppedFrame = MainUpdateHook::EngineFrameCount();
             scene.step = NamesSaveScene::Step::Moved;
             return true;
+        }
+
+        bool NamesFloorRef(RE::TESObjectREFR* floor, const NamesProbeItem& item)
+        {
+            return floor && !floor->IsDeleted() && !floor->IsDisabled() && item.base &&
+                floor->GetBaseObject() == item.base && NamesKey(floor->extraList) == item.key &&
+                floor->extraList.GetCount() == 1;
+        }
+
+        std::optional<TrackedGemEntry> NamesFloorGemEntry()
+        {
+            const auto floor = g_namesSave.floorGem.get();
+            const auto stamp = floor ? NamesKey(floor->extraList) : Core::InventoryItemKey{};
+            const auto entry = stamp.IsValid() ? GemInventory::FindTrackedGemNameEntry(stamp, true) : std::nullopt;
+            return entry && entry->gem.instanceId == g_namesSave.floorGemInstance ? entry : std::nullopt;
+        }
+
+        json NamesFloorState(RE::TESObjectREFR* floor, const NamesProbeItem& item, std::string_view appliedName)
+        {
+            return { { "found", floor != nullptr }, { "ref", NamesFloorRef(floor, item) },
+                { "key", floor ? json{ NamesKey(floor->extraList).ownerFormId, NamesKey(floor->extraList).uniqueId } : json{} },
+                { "text", floor ? NamesCustomText(&floor->extraList) : std::string{} },
+                { "applied", std::string(appliedName) } };
+        }
+
+        // After the pre-cleanup save is on disk, drop the in-memory floor names without marking a change. If
+        // the reload shows them again, they came back from the .ess rather than from a reference the load kept.
+        bool ClearNamesFloorMemory()
+        {
+            bool ok = true;
+            for (const auto& [role, handle] : { std::pair{ "floor", &g_namesSave.floor },
+                     std::pair{ "floorGem", &g_namesSave.floorGem } }) {
+                const auto floor = handle->get();
+                const bool cleared = floor && floor->extraList.RemoveByType(RE::ExtraDataType::kTextDisplayData) &&
+                    !floor->extraList.HasType<RE::ExtraTextDisplayData>();
+                NamesObserve("uninstall floor memory cleared", { { "fixture", role }, { "ok", cleared } });
+                ok &= cleared;
+            }
+            return ok;
         }
 
         bool NamesUninstallPhysical(RE::PlayerCharacter& player, bool attached, bool chestOnly = false)
@@ -264,14 +315,15 @@
                 NamesObserve("uninstall inventory", { { "fixture", id }, { "identity", items.at(id) }, { "ok", ok } });
                 allOk &= ok;
             }
-            const auto& floor = expected.at("floor");
-            const auto item = ReadNamesIdentity(floor);
-            auto* dropped = RE::TESForm::LookupByID<RE::TESObjectREFR>(item.key.ownerFormId);
-            const bool floorOk = dropped && !dropped->IsDeleted() && dropped->GetBaseObject() == item.base &&
-                NamesKey(dropped->extraList) == item.key && dropped->extraList.GetCount() == 1 &&
-                !dropped->extraList.HasType<RE::ExtraTextDisplayData>();
-            NamesObserve("uninstall floor", { { "identity", floor }, { "ok", floorOk } });
-            return allOk && floorOk;
+            for (const auto* role : { "floor", "floorGem" }) {
+                const auto& floor = expected.at(role);
+                const auto item = ReadNamesIdentity(floor);
+                auto* dropped = RE::TESForm::LookupByID<RE::TESObjectREFR>(item.key.ownerFormId);
+                const bool floorOk = NamesFloorRef(dropped, item) && !dropped->extraList.HasType<RE::ExtraTextDisplayData>();
+                NamesObserve("uninstall floor", { { "fixture", role }, { "identity", floor }, { "ok", floorOk } });
+                allOk &= floorOk;
+            }
+            return allOk;
         }
 
         bool RecordNamesUninstallLocations()
@@ -286,14 +338,24 @@
             });
             const auto floor = scene.floor.get();
             const auto floorEntry = floor ? ItemTracker::FindGen1NameEntry(NamesKey(floor->extraList), true) : std::nullopt;
+            const auto floorGem = scene.floorGem.get();
+            const auto floorGemEntry = NamesFloorGemEntry();
+            const bool floorGemOk = floorGem && floorGemEntry && scene.expected.at("floorGemName") == floorGemEntry->appliedName &&
+                NamesCustomText(&floorGem->extraList) == floorGemEntry->appliedName;
+            NamesObserve("uninstall floor gem before save", { { "ok", floorGemOk },
+                { "expected", scene.expected.at("floorGemName") },
+                { "applied", floorGemEntry ? floorGemEntry->appliedName : std::string{} },
+                { "text", floorGem ? NamesCustomText(&floorGem->extraList) : std::string{} } });
             if (chestEntry == items.end() || !floorEntry || scene.expected.at("floorName") != floorEntry->appliedName ||
-                NamesCustomText(&floor->extraList) != floorEntry->appliedName) return false;
+                NamesCustomText(&floor->extraList) != floorEntry->appliedName || !floorGemOk) return false;
             const NamesProbeItem chestItem{ RE::TESForm::LookupByID<RE::TESBoundObject>(chestEntry->record.baseFormId),
                 chestEntry->key, chestEntry->appliedName };
             if (!NamesNamedFixture(*chest, chestItem)) return false;
             scene.expected["items"]["chest"] = NamesIdentity(chestItem);
             scene.expected["items"]["chest"]["name"] = chestItem.name;
             scene.expected["floor"] = NamesIdentity({ floor->GetBaseObject(), floorEntry->key, {} });
+            scene.expected["floorGem"] = NamesIdentity({ floorGem->GetBaseObject(), floorGemEntry->key, {} });
+            scene.expected["floorGem"]["instance"] = scene.floorGemInstance;
             return true;
         }
 
@@ -311,15 +373,29 @@
             const bool chestOk = cell && !cell->IsAttached() && cell != player.GetParentCell() &&
                 chestEntry && chestEntry->gen1Record == scene.chestGear.resultGen1Record &&
                 chestEntry->appliedName == chestItem.name && NamesNamedFixture(*chest, chestItem);
-            const bool floorOk = floor && !floor->IsDeleted() && !floor->IsDisabled() && floorItem.base &&
-                floor->GetBaseObject() == floorItem.base && NamesKey(floor->extraList) == floorItem.key &&
-                floor->extraList.GetCount() == 1 && floorEntry && !floorEntry->appliedName.empty() &&
+            const bool floorOk = NamesFloorRef(floor, floorItem) && floorEntry && !floorEntry->appliedName.empty() &&
                 scene.expected.at("floorName") == floorEntry->appliedName &&
                 NamesCustomText(&floor->extraList) == floorEntry->appliedName;
-            NamesObserve("uninstall pre-cleanup reload", { { "unloadedChest", chestOk }, { "savedFloorName", floorOk } });
-            if (!chestOk || !floorOk) return false;
+            // The reloaded gem reference and its ledger entry must both come back from the save with the dropped name.
+            const auto& savedFloorGem = scene.expected.at("floorGem");
+            const auto floorGemItem = ReadNamesIdentity(savedFloorGem);
+            const auto floorGemEntry = GemInventory::FindTrackedGemNameEntry(floorGemItem.key, true);
+            auto* floorGem = RE::TESForm::LookupByID<RE::TESObjectREFR>(floorGemItem.key.ownerFormId);
+            const bool floorGemOk = NamesFloorRef(floorGem, floorGemItem) && floorGemEntry &&
+                floorGemEntry->gem.instanceId == savedFloorGem.at("instance").get<std::uint64_t>() &&
+                !floorGemEntry->appliedName.empty() && scene.expected.at("floorGemName") == floorGemEntry->appliedName &&
+                NamesCustomText(&floorGem->extraList) == floorGemEntry->appliedName;
+            NamesObserve("uninstall pre-cleanup reload", { { "unloadedChest", chestOk }, { "savedFloorName", floorOk },
+                { "savedFloorGemName", floorGemOk },
+                { "staleHandles", { { "floor", static_cast<bool>(scene.floor.get()) },
+                    { "floorGem", static_cast<bool>(scene.floorGem.get()) } } },
+                { "floor", NamesFloorState(floor, floorItem, floorEntry ? floorEntry->appliedName : std::string{}) },
+                { "floorGem", NamesFloorState(floorGem, floorGemItem, floorGemEntry ? floorGemEntry->appliedName : std::string{}) },
+                { "floorGemInstance", floorGemEntry ? floorGemEntry->gem.instanceId : 0 } });
+            if (!chestOk || !floorOk || !floorGemOk) return false;
             savedChest.erase("name");
             scene.expected.erase("floorName");
+            scene.expected.erase("floorGemName");
 
             const auto cleanup = MapDeviceRuntime::RunSafeUninstallCleanup(&player);
             LogInfo(cleanup.message);
@@ -330,7 +406,9 @@
             const auto jewel = std::ranges::find_if(after, [&](const auto& item) {
                 return item.key.ownerFormId == player.GetFormID() && item.gen1Record == scene.jewel;
             });
-            if (!gem || jewel == after.end() || !gem->appliedName.empty() || !jewel->appliedName.empty()) return false;
+            const auto strippedFloorGem = GemInventory::FindTrackedGemNameEntry(floorGemItem.key, true);
+            if (!gem || jewel == after.end() || !gem->appliedName.empty() || !jewel->appliedName.empty() ||
+                !strippedFloorGem || !strippedFloorGem->appliedName.empty()) return false;
             scene.expected["items"]["returnedGem"] = NamesIdentity(NamesFixture(*gem));
             scene.expected["items"]["jewel"] = NamesIdentity({ RE::TESForm::LookupByID<RE::TESBoundObject>(jewel->record.baseFormId),
                 jewel->key, {} });
@@ -575,12 +653,27 @@
                     FinishAndScheduleQuit("구판 이름 변환, 주얼 탈착 또는 왕복 저장 요청 실패.");
                 }
                 break;
-            case Moved:
-                // Allow the delayed world stamp and the subsequent name-persistence task to drain.
-                if (MainUpdateHook::EngineFrameCount() < scene.movedFrame + 3) break;
+            case Moved: {
+                // Allow the delayed world stamp and the subsequent name-persistence task to drain. The
+                // dropped gem schedules that task only once stamped, so restart the wait until it is. The
+                // tracking queue drains on a per-frame budget, so leave it a generous margin before saving.
+                const auto frame = MainUpdateHook::EngineFrameCount();
+                if (!NamesFloorGemEntry()) {
+                    if (frame < scene.droppedFrame + 600) {
+                        scene.movedFrame = frame;
+                    } else {
+                        const auto floorGem = scene.floorGem.get();
+                        const auto key = floorGem ? NamesKey(floorGem->extraList) : Core::InventoryItemKey{};
+                        FinishAndScheduleQuit(std::format("바닥 젬이 600프레임 안에 바닥 장부와 연결되지 않았습니다(참조 {}, 키 {:08X}:{:04X}).",
+                            floorGem ? "있음" : "없음", key.ownerFormId, key.uniqueId));
+                    }
+                    break;
+                }
+                if (frame < scene.movedFrame + 30) break;
                 if (!RecordNamesUninstallLocations() || !RequestNamesSave(/*beforeCleanup=*/true))
                     FinishAndScheduleQuit("개명 상태의 장소 대조 또는 안전 제거 전 중간 저장 요청 실패.");
                 break;
+            }
             case WaitPreCleanupSave:
             case WaitSave: {
                 const bool beforeCleanup = scene.step == WaitPreCleanupSave;
@@ -609,6 +702,10 @@
                 }
                 if (g_cfg.NamesExtraWrite() && !beforeCleanup) {
                     CompleteNamesExtra();
+                    break;
+                }
+                if (beforeCleanup && !ClearNamesFloorMemory()) {
+                    FinishAndScheduleQuit("중간 저장 뒤 재로드 전 바닥 이름 메모리 제거 실패.");
                     break;
                 }
                 scene.initSequence = SaveLoad::GetLastPostLoadInitDiagnostics().sequence;
