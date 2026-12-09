@@ -964,8 +964,14 @@
             }
         }
 
+        void FinishTooltipGrid(const std::string& reason);  // AutoTestTooltipGrid.inl
+
         void FinishNamesExtra(const std::string& reason)
         {
+            if (TooltipGridMode()) {
+                FinishTooltipGrid(reason);
+                return;
+            }
             const bool trade = NamesTradeMode();
             // The showcase run reports the save step once it has handed over to it.
             const bool tradeStep = trade && g_namesSave.step == NamesSaveScene::Step::Prepare;

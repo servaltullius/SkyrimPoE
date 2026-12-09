@@ -43,6 +43,12 @@
             return g_cfg.namesExtraMode == "names-trade" || NamesShowcaseMode();
         }
 
+        // tooltip-grid (ST12) borrows this scene plumbing; its own steps live in AutoTestTooltipGrid.inl.
+        bool TooltipGridMode()
+        {
+            return g_cfg.namesExtraMode == "tooltip-grid";
+        }
+
         bool NamesShowcaseRestored(RE::PlayerCharacter& player);  // AutoTestNamesTrade.inl
         bool NamesShowcaseControlsRestored();                     // AutoTestNamesTrade.inl
 
@@ -183,7 +189,7 @@
                 return !scene.output.empty() && !SameSaveStem(g_cfg.baselineSave, scene.output) &&
                     NamesSaveVacant(scene.output);
             }
-            if (NamesTradeMode()) return true;
+            if (NamesTradeMode() || TooltipGridMode()) return true;
             const auto* mode = NamesUninstallMode() ? "names-uninstall" : "names-legacy";
             scene.expectation = g_reportPath.parent_path() /
                 (NamesUninstallMode() ? "SkyrimPoE.names_uninstall_expect.json" : "SkyrimPoE.names_legacy_expect.json");

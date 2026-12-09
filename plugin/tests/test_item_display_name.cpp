@@ -332,11 +332,11 @@ POE_TEST("Names trade and restart markers protect baseline and deny unexpected o
         std::istringstream stream("only=" + std::string(mode) + "\n" + std::string(fields));
         return ParseMarker(stream);
     };
-    for (const auto mode : { "names-trade", "names-showcase-write", "names-uninstall-write", "names-uninstall-verify",
-             "names-legacy-write", "names-legacy-verify" }) {
+    for (const auto mode : { "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write",
+             "names-uninstall-verify", "names-legacy-write", "names-legacy-verify" }) {
         const std::string_view name(mode);
         const bool writes = name.ends_with("-write");
-        const bool usesBaseline = writes || name == "names-trade";
+        const bool usesBaseline = writes || name == "names-trade" || name == "tooltip-grid";
         std::string fields = usesBaseline ? "save=P4B_SAVE.ess\n" : "save=픽스처_nospoe.ess\n";
         if (writes) fields += "out_save=픽스처\n";
         const auto marker = parse(mode, fields + "quit=true\n");
@@ -361,4 +361,5 @@ POE_TEST("Names trade and restart markers protect baseline and deny unexpected o
     POE_CHECK(!parse("names-uninstall-verify", "save=fixture_noskse\nquit=true\n"));
     POE_CHECK(!parse("names-legacy-verify", "save=p4b_save\nquit=true\n"));
     POE_CHECK(!parse("names-trade", "save=fixture\nquit=true\n"));
+    POE_CHECK(!parse("tooltip-grid", "save=fixture\nquit=true\n"));
 }

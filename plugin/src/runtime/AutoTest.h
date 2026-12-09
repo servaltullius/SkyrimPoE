@@ -387,7 +387,9 @@ namespace SkyrimPoE::Runtime
                     if (mode.empty()) {
                         continue;
                     }
-                    const bool namesExtra = mode == "names-trade" || mode == "names-showcase-write" || mode == "names-uninstall-write" ||
+                    // tooltip-grid (ST12) reuses the names-trade scene plumbing: p4b_save in, nothing saved.
+                    const bool namesExtra = mode == "names-trade" || mode == "names-showcase-write" || mode == "tooltip-grid" ||
+                        mode == "names-uninstall-write" ||
                         mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
                     if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
@@ -490,7 +492,9 @@ namespace SkyrimPoE::Runtime
             try {
                 if (out.NamesExtra()) {
                     const bool baseline = SameSaveStem(out.baselineSave, "p4b_save");
-                    if ((out.NamesExtraWrite() || out.namesExtraMode == "names-trade") != baseline) return std::nullopt;
+                    const bool baselineMode = out.NamesExtraWrite() || out.namesExtraMode == "names-trade" ||
+                        out.namesExtraMode == "tooltip-grid";
+                    if (baselineMode != baseline) return std::nullopt;
                     if (out.namesExtraMode == "names-uninstall-verify" &&
                         !ToLowerAscii(out.baselineSave).ends_with("_nospoe")) return std::nullopt;
                 }

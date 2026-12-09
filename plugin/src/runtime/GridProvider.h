@@ -15,6 +15,8 @@ namespace SkyrimPoE::Runtime::GridProvider
     void ResetWorld() noexcept;
     void Tick();
     bool ScreenOpen();
+    // A Grid Inventory host announced itself and its services passed the ABI check.
+    bool HostDetected();
     bool UsesEngineRings() noexcept;
     std::string_view IdentifyJewelDisabledReason(RE::PlayerCharacter* player, RE::FormID formId);
     // All source IDs come from positive-count player inventory rows in the same scan.

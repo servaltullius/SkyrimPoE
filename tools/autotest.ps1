@@ -32,7 +32,8 @@ param(
     # namesprobe-write는 N0 시험물을 별도 슬롯에 저장하고, namesprobe-verify는 그 슬롯을 불러 검증한다.
     # names는 세대 1 이름 부여·갱신·안전 제거를 검사하고 저장하지 않는다(-Save 필수).
     # names-showcase-write는 names-trade 장면을 모두 통과한 뒤 그 상태를 -OutSave 슬롯에 저장한다(NT7 사용자 화면 확인용, p4b_save 필수).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify")]
+    # tooltip-grid는 Grid 시험 프로필에서 Grid가 맡는 화면 위에 툴팁이 뜨지 않고 선물 메뉴에서는 뜨는지 본다(ST12, p4b_save 필수, 저장 없음).
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -101,6 +102,9 @@ switch ($Action) {
         }
         if ($Only -eq "names" -and (-not $cleanSave -or $PSBoundParameters.ContainsKey("OutSave"))) {
             throw "AutoTest names requires -Save and does not accept -OutSave."
+        }
+        if ($Only -eq "tooltip-grid" -and ($cleanSave -ine 'p4b_save' -or $PSBoundParameters.ContainsKey("OutSave") -or -not $Quit)) {
+            throw "AutoTest tooltip-grid requires -Save p4b_save and -Quit:`$true, and does not accept -OutSave."
         }
         if ($Only -like 'names-*') {
             $writes = $Only -like '*-write'

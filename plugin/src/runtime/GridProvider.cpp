@@ -439,6 +439,7 @@ namespace SkyrimPoE::Runtime::GridProvider
         RegisterProvider();
     }
     bool ScreenOpen() { return detectedHost && detectedHost->IsMenuOpen(); }
+    bool HostDetected() { return detectedHost != nullptr; }
     void Invalidate() noexcept { dirty.store(true); }
     void InventoryChanged(std::uint32_t a, std::uint32_t b) noexcept
     {
