@@ -5,7 +5,26 @@
             std::uint64_t gem = 0;
         };
 
-        enum class NamesTradePartner { Vendor, Chest, Follower, Mannequin };
+        enum class NamesTradePartner { Vendor, Adrianne, Risaad, Chest, Follower, Mannequin };
+        struct NamesExtraMerchant
+        {
+            std::string_view name;
+            RE::FormID reference;
+            RE::FormID chest;
+        };
+
+        constexpr NamesExtraMerchant kNamesAdrianne{ "에이드리안 아베니치", 0x0001A67C, 0x0009CAFE };
+        constexpr NamesExtraMerchant kNamesRisaad{ "리'사드", 0x00074340, 0x0007434C };
+
+        constexpr const NamesExtraMerchant* NamesExtraMerchantFor(NamesTradePartner partner)
+        {
+            switch (partner) {
+            case NamesTradePartner::Adrianne: return &kNamesAdrianne;
+            case NamesTradePartner::Risaad: return &kNamesRisaad;
+            default: return nullptr;
+            }
+        }
+
         // Bounce: the partner hands the item straight back. Settle: close the menu and let the partner's AI or
         // script act on what it holds, then check the names again. Modal: raise the item card's quantity slider and
         // confirmation box in the barter menu and check that the tooltip steps aside and comes back.
@@ -49,10 +68,19 @@
             NamesTradeTask{ Tip::Menu::Inventory, NamesTradePartner::Chest, 1, 3, NamesTradeAction::Check }
         };
 
+        constexpr std::array kNamesExtraMerchantTasks{
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Adrianne, 1, 1, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Adrianne, 0, 1, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Risaad, 1, 1, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Risaad, 0, 1, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Risaad, 1, 2, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Risaad, 0, 2, NamesTradeAction::Transfer }
+        };
+
         struct NamesTradeScene
         {
             enum class Step { Travel, Prepare, Gather, Menus, DeferPrepare, DeferOpen, DeferWait, DeferClosed, Drop, Pickup,
-                GemPrepare, GemDrop, GemPickup };
+                GemPrepare, GemDrop, GemPickup, MerchantTravel, MerchantPrepare, MerchantMenus };
             Step step = Step::Travel;
             Clock::time_point since;
             Clock::time_point switchedAt;
@@ -84,6 +112,9 @@
             int modalCount = 0;
             int modalHiddenFrames = 0;
             Clock::time_point modalSelectAt;
+            std::string partnerMismatch;  // the last barter sample whose partner or chest did not match yet
+            int merchantMoves = 0;        // extra moves to a merchant who walked on after the first one
+            Clock::time_point merchantMoveAt;
             int sourceCount = 0;
             int targetCount = 0;
             int playerGold = 0;
@@ -98,12 +129,14 @@
         constexpr RE::FormID kNamesMerchant = 0x0001A672;  // Belethor's placed reference
         constexpr RE::FormID kNamesMerchantFaction = 0x0009CAF5;
         constexpr RE::FormID kNamesMerchantChest = 0x0009CAF9;
+        constexpr RE::FormID kNamesGold = 0x0000000F;
         constexpr RE::FormID kNamesFollower = 0x000A2C94;   // Lydia's placed reference (HousecarlWhiterunRef)
         constexpr RE::FormID kNamesMannequin = 0x00089A85;  // PlayerHouseMannequin, MannequinActivatorSCRIPT
         constexpr RE::FormID kNamesArmour = 0x00012E49;     // ArmorIronCuirass
         constexpr std::uint64_t kNamesSettleFrames = 120;
         constexpr std::uint64_t kNamesNpcReadyFrames = 600;
         constexpr std::uint64_t kNamesBounceRelinkFrames = 30;
+        constexpr int kNamesMerchantMoves = 5;  // extra moves to a merchant who is loaded but too far away
         // A box counts as hiding the tooltip only after this many frames in a row with no card shown or applied, so
         // a one-frame gap while the tooltip re-measures cannot pass for it.
         constexpr int kNamesModalHiddenFrames = 10;
@@ -245,7 +278,37 @@
             scene.barterControls.reset();
         }
 
-        bool NamesTradeMenu(RE::UI& ui, Tip::Menu menu, NamesTradePartner partner, const NamesTradePartners& partners)
+        bool PrepareNamesExtraMerchant(RE::Actor& vendor, RE::TESObjectREFR& vendorChest, const NamesExtraMerchant& merchant)
+        {
+            // In NG v16.4.0 the first GetVendorFaction() can compute the faction and still return null.
+            (void)vendor.GetVendorFaction();
+            const auto* faction = vendor.GetActorRuntimeData().vendorFaction;
+            const auto* chest = faction ? faction->vendorData.merchantContainer : nullptr;
+            const auto chestId = chest ? chest->GetFormID() : 0;
+            const auto factionId = faction ? faction->GetFormID() : 0;
+            const auto* cell = vendor.GetParentCell();
+            const auto cellId = cell ? cell->GetFormID() : 0;
+            const auto* calendar = RE::Calendar::GetSingleton();
+            const auto gameHour = calendar ? json(calendar->GetHour()) : json{};
+            if (chestId != merchant.chest) {
+                FinishAndScheduleQuit(std::format(
+                    "{}의 상인 세력 {:08X} 물건 상자 불일치(기대 {:08X}, 실제 {:08X}, GameHour {}, 부모 셀 {:08X}).",
+                    merchant.name, factionId, merchant.chest, chestId, gameHour.dump(), cellId));
+                return false;
+            }
+            auto* gold = RE::TESForm::LookupByID<RE::TESObjectMISC>(kNamesGold);
+            if (!gold) {
+                FinishAndScheduleQuit(std::format("{}의 거래를 준비할 골드 기본형을 찾지 못했습니다.", merchant.name));
+                return false;
+            }
+            NamesObserve("merchant ready", { { "vendor", merchant.reference }, { "vendorFaction", factionId },
+                { "merchantChest", chestId }, { "gameHour", gameHour }, { "parentCell", cellId },
+                { "chestGold", NamesItemCount(vendorChest, gold) } });
+            vendorChest.AddObjectToContainer(gold, nullptr, 500, nullptr);
+            return true;
+        }
+
+        bool NamesTradeMenu(RE::UI& ui, Tip::Menu menu, NamesTradePartner partner, RE::TESObjectREFR& holder, RE::Actor& vendor)
         {
             auto& scene = g_namesTrade;
             if (scene.open && (*scene.open != menu || scene.openPartner != partner)) {
@@ -263,10 +326,10 @@
                 case Tip::Menu::Barter:
                     // Opening it outside dialogue turns kMainFour off, and the force-hide close never turns it back.
                     if (!scene.barterControls) scene.barterControls = NamesPlayerControls();
-                    RE::BarterMenu::OpenMenu(&partners.vendor);
+                    RE::BarterMenu::OpenMenu(&vendor);
                     break;
                 case Tip::Menu::Container:
-                    RE::ContainerMenu::OpenMenu(&partners.Holder(partner), NamesTradePartners::Npc(partner) ?
+                    RE::ContainerMenu::OpenMenu(&holder, NamesTradePartners::Npc(partner) ?
                         RE::ContainerMenu::ContainerMode::kNPCMode : RE::ContainerMenu::ContainerMode::kLoot);
                     break;
                 case Tip::Menu::Inventory:
@@ -354,9 +417,10 @@
             scene.equipAttempts = scene.wornAttempt = 0;
             scene.modalStage = scene.modalCount = scene.modalHiddenFrames = 0;
             scene.modalIndex = -1;
+            scene.partnerMismatch.clear();
             scene.settleFrame = scene.bounceBackFrame = scene.readyFrame = 0;
             ++scene.task;
-            NamesTradeStep(NamesTradeScene::Step::Menus);
+            NamesTradeStep(scene.step);
         }
 
         // With the menu closed the mannequin script equips the armour, and that wear is required. The companion's AI
@@ -579,54 +643,15 @@
             }
         }
 
-        void TickNamesTradeMenus(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradePartners& partners)
+        void TickNamesTradeTask(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradeTask& task,
+            RE::TESObjectREFR& partner, RE::Actor& vendor, const NamesExtraMerchant* merchant = nullptr)
         {
             auto& scene = g_namesTrade;
-            if (scene.task == kNamesTradeTasks.size()) {
-                if (scene.open && ui.IsMenuOpen(Tip::MenuName(*scene.open))) {
-                    CloseNamesTradeMenu(*scene.open);
-                    return;
-                }
-                scene.open.reset();
-                if (scene.followerAiOff) {
-                    partners.follower->EnableAI(true);
-                    scene.followerAiOff = false;
-                }
-                NamesTradeStep(NamesTradeScene::Step::DeferPrepare);
-                return;
-            }
-            const auto& task = kNamesTradeTasks[scene.task];
             auto& piece = scene.pieces[task.piece];
-            auto& partner = partners.Holder(task.partner);
             auto& from = task.side == 1 ? static_cast<RE::TESObjectREFR&>(player) : partner;
             auto& to = task.side == 1 ? partner : static_cast<RE::TESObjectREFR&>(player);
-            if (task.action == NamesTradeAction::Settle) {
-                TickNamesTradeSettle(ui, task, partners.NpcRef(task.partner));
-                return;
-            }
-            const bool opened = scene.open && *scene.open == task.menu && scene.openPartner == task.partner;
-            if (!opened && task.menu == Tip::Menu::Container && NamesTradePartners::Npc(task.partner)) {
-                // Close the previous menu first so any wait below runs with the game unpaused.
-                if (scene.open && ui.IsMenuOpen(Tip::MenuName(*scene.open))) {
-                    CloseNamesTradeMenu(*scene.open);
-                    return;
-                }
-                auto& actor = partners.NpcRef(task.partner);
-                const bool nearby = NamesNpcNear(player, actor);
-                if (!nearby || !actor.Is3DLoaded()) {
-                    const auto frame = MainUpdateHook::EngineFrameCount();
-                    if (!scene.readyFrame) scene.readyFrame = frame;
-                    // The companion's own packages may walk her home while the menus are closed.
-                    if (!nearby) actor.MoveTo(&player);
-                    if (frame > scene.readyFrame + kNamesNpcReadyFrames)
-                        FinishAndScheduleQuit(std::format("{:08X}가 {}프레임 안에 곁에 오거나 3D를 불러오지 않았습니다.",
-                            actor.GetFormID(), kNamesNpcReadyFrames));
-                    return;
-                }
-                scene.readyFrame = 0;
-            }
-            if (!NamesTradeMenu(ui, task.menu, task.partner, partners)) return;
-            auto* gold = task.menu == Tip::Menu::Barter ? RE::TESForm::LookupByID<RE::TESObjectMISC>(0x0000000F) : nullptr;
+            if (!NamesTradeMenu(ui, task.menu, task.partner, partner, vendor)) return;
+            auto* gold = task.menu == Tip::Menu::Barter ? RE::TESForm::LookupByID<RE::TESObjectMISC>(kNamesGold) : nullptr;
             if (scene.transferring && task.action == NamesTradeAction::Bounce) {
                 TickNamesTradeBounce(player, ui, piece, from, to);
                 return;
@@ -636,13 +661,14 @@
                 const bool otherOk = NamesTradeLedger(scene.pieces[0], player);
                 const bool goldOk = !gold || (task.side == 1 ? player.GetItemCount(gold) > scene.playerGold :
                     player.GetItemCount(gold) < scene.playerGold);
+                const auto where = merchant ? std::format("{}: ", merchant->name) : std::string{};
                 if (!otherOk || !goldOk || NamesItemCount(from, piece.item.base) != scene.sourceCount - 1) {
-                    FinishAndScheduleQuit("거래 수량·골드 또는 같은 기본형 비선택품 불일치.");
+                    FinishAndScheduleQuit(where + "거래 수량·골드 또는 같은 기본형 비선택품 불일치.");
                     return;
                 }
                 if (!NamesTradeMove(piece, from, to)) return;
                 if (!NamesTradeLedger(piece, to)) {
-                    FinishAndScheduleQuit("선택한 UID의 이동 후 이름 또는 추적 기록 불일치.");
+                    FinishAndScheduleQuit(where + "선택한 UID의 이동 후 이름 또는 추적 기록 불일치.");
                     return;
                 }
                 NamesTradeNext();
@@ -651,9 +677,16 @@
             const auto sample = Tip::Capture(task.menu, true);
             // The Modal task opens the card's boxes itself, so only it reads a modal sample.
             if (!sample.ready || (sample.modal && task.action != NamesTradeAction::Modal)) return;
-            if (task.menu == Tip::Menu::Barter &&
-                (sample.data.at("partner").at("target").at("form") != partners.vendor.GetFormID() ||
-                    sample.data.at("partner").at("merchantChest") != partners.vendorChest.GetFormID())) return;
+            if (task.menu == Tip::Menu::Barter) {
+                const auto& shown = sample.data.at("partner");
+                const auto expectedChest = merchant ? merchant->chest : partner.GetFormID();
+                if (shown.at("target").at("form") != vendor.GetFormID() || shown.at("merchantChest") != expectedChest) {
+                    // The first samples of a fresh menu may not show the partner yet, so wait like Belethor's tasks;
+                    // the step limit reports the last mismatch if it never settles.
+                    if (merchant) scene.partnerMismatch = std::format("기대 상자 {:08X}, 표본 {}", expectedChest, shown.dump());
+                    return;
+                }
+            }
             if (task.menu == Tip::Menu::Container) {
                 const auto& shown = sample.data.at("partner");
                 if (shown.at("target").at("form") != partner.GetFormID()) return;
@@ -697,9 +730,21 @@
                 return;
             }
             if (!NamesTradePage(sample, piece, *index, &from == &player) || !NamesTradeLedger(piece, from)) return;
-            NamesObserve("trade selection", { { "menu", Tip::MenuName(task.menu) },
+            json selection{ { "menu", Tip::MenuName(task.menu) },
                 { "partner", task.menu == Tip::Menu::Inventory ? RE::FormID{ 0 } : partner.GetFormID() },
-                { "side", task.side }, { "item", NamesIdentity(piece.item) }, { "text", SkyUiTooltip::Applied().at("text") } });
+                { "side", task.side }, { "item", NamesIdentity(piece.item) }, { "text", SkyUiTooltip::Applied().at("text") } };
+            if (merchant) {
+                const auto& owner = sample.data.at("row").at("owner");
+                const bool ownerOk = task.side == 1 ? owner.at("handle") != 0 && owner.at("form") == player.GetFormID() :
+                    owner.at("handle") == 0;
+                if (!ownerOk) {
+                    FinishAndScheduleQuit(std::format("{}의 {} 탭 줄 소유자 핸들 불일치({}).", merchant->name,
+                        task.side == 1 ? "판매" : "구매", owner.dump()));
+                    return;
+                }
+                selection["rowOwner"] = owner;
+            }
+            NamesObserve("trade selection", selection);
             if (task.action == NamesTradeAction::Transfer || task.action == NamesTradeAction::Bounce) {
                 scene.sourceCount = NamesItemCount(from, piece.item.base);
                 scene.targetCount = NamesItemCount(to, piece.item.base);
@@ -712,7 +757,52 @@
             } else {
                 ++scene.task;
             }
-            NamesTradeStep(NamesTradeScene::Step::Menus);
+            NamesTradeStep(scene.step);
+        }
+
+        void TickNamesTradeMenus(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradePartners& partners)
+        {
+            auto& scene = g_namesTrade;
+            if (scene.task == kNamesTradeTasks.size()) {
+                if (scene.open && ui.IsMenuOpen(Tip::MenuName(*scene.open))) {
+                    CloseNamesTradeMenu(*scene.open);
+                    return;
+                }
+                scene.open.reset();
+                if (scene.followerAiOff) {
+                    partners.follower->EnableAI(true);
+                    scene.followerAiOff = false;
+                }
+                NamesTradeStep(NamesTradeScene::Step::DeferPrepare);
+                return;
+            }
+            const auto& task = kNamesTradeTasks[scene.task];
+            if (task.action == NamesTradeAction::Settle) {
+                TickNamesTradeSettle(ui, task, partners.NpcRef(task.partner));
+                return;
+            }
+            const bool opened = scene.open && *scene.open == task.menu && scene.openPartner == task.partner;
+            if (!opened && task.menu == Tip::Menu::Container && NamesTradePartners::Npc(task.partner)) {
+                // Close the previous menu first so any wait below runs with the game unpaused.
+                if (scene.open && ui.IsMenuOpen(Tip::MenuName(*scene.open))) {
+                    CloseNamesTradeMenu(*scene.open);
+                    return;
+                }
+                auto& actor = partners.NpcRef(task.partner);
+                const bool nearby = NamesNpcNear(player, actor);
+                if (!nearby || !actor.Is3DLoaded()) {
+                    const auto frame = MainUpdateHook::EngineFrameCount();
+                    if (!scene.readyFrame) scene.readyFrame = frame;
+                    // The companion's own packages may walk her home while the menus are closed.
+                    if (!nearby) actor.MoveTo(&player);
+                    if (frame > scene.readyFrame + kNamesNpcReadyFrames)
+                        FinishAndScheduleQuit(std::format("{:08X}가 {}프레임 안에 곁에 오거나 3D를 불러오지 않았습니다.",
+                            actor.GetFormID(), kNamesNpcReadyFrames));
+                    return;
+                }
+                scene.readyFrame = 0;
+            }
+            TickNamesTradeTask(player, ui, task, partners.Holder(task.partner), partners.vendor);
         }
 
         bool NamesUnapplied(RE::TESObjectREFR& owner, const NamesTradePiece& piece)
@@ -836,6 +926,124 @@
             return pieces && NamesGemMatches(player, scene.showcaseGem.item, 3);
         }
 
+        bool PrepareNamesMerchantPieces(RE::PlayerCharacter& player)
+        {
+            auto& scene = g_namesTrade;
+            const auto held = [&](const NamesTradePiece& piece) {
+                return piece.item.base && piece.item.key.ownerFormId == player.GetFormID() && NamesTradeLedger(piece, player);
+            };
+            // The rare dagger (piece 1) and the gem (piece 2) end the earlier tasks back with the player, after the
+            // inventory checks; the merchants trade exactly these, so a missing one fails rather than being swapped.
+            for (const std::size_t index : { std::size_t{ 1 }, std::size_t{ 2 } }) {
+                if (held(scene.pieces[index])) continue;
+                FinishAndScheduleQuit(std::format("상인 방문 전에 조각 {}({})이 플레이어 장부·이름과 맞지 않습니다.",
+                    index, scene.pieces[index].item.name));
+                return false;
+            }
+            return true;
+        }
+
+        void TickNamesExtraMerchants(RE::PlayerCharacter& player, RE::UI& ui)
+        {
+            auto& scene = g_namesTrade;
+            using enum NamesTradeScene::Step;
+            const bool finished = scene.task == kNamesExtraMerchantTasks.size();
+            const auto& task = kNamesExtraMerchantTasks[std::min(scene.task, kNamesExtraMerchantTasks.size() - 1)];
+            const auto& merchant = *NamesExtraMerchantFor(task.partner);
+            auto* vendor = RE::TESForm::LookupByID<RE::Actor>(merchant.reference);
+            // Arrived once the player stands within 400 units of the merchant in the same cell, or in the same
+            // worldspace (the move can land across an exterior cell border), with both ready in the world.
+            struct Arrival
+            {
+                bool loaded = false;  // same cell or worldspace, merchant 3D and player ready
+                bool within = false;
+                std::string state;
+            };
+            const auto arrival = [&] {
+                const auto* playerCell = player.GetParentCell();
+                const auto* vendorCell = vendor->GetParentCell();
+                const auto* space = player.GetWorldspace();
+                const bool sameSpace = playerCell && (playerCell == vendorCell || (space && space == vendor->GetWorldspace()));
+                const float distance = player.GetPosition().GetDistance(vendor->GetPosition());
+                const bool loaded = vendor->Is3DLoaded();
+                const bool ready = IsPlayerReadyInWorld();
+                return Arrival{ sameSpace && loaded && ready, distance <= 400.0f,
+                    std::format("플레이어 셀 {:08X}, 상인 셀 {:08X}, 거리 {:.0f}, 상인 3D {}, 플레이어 준비 {}, 다시 이동 {}회",
+                        playerCell ? playerCell->GetFormID() : 0, vendorCell ? vendorCell->GetFormID() : 0, distance, loaded, ready,
+                        scene.merchantMoves) };
+            };
+            // Travelling out of Belethor's shop loads another cell or worldspace behind a loading screen, which can
+            // take longer than a trade step; the frame limit below does not run while the loading screen is up.
+            const auto limit = scene.step == MerchantMenus ? std::chrono::seconds(18) : std::chrono::seconds(60);
+            if (Clock::now() - scene.since > limit) {
+                auto detail = std::format("{} 거래 단계 {} / 선택 {} 시간 초과.",
+                    merchant.name, static_cast<unsigned>(scene.step), scene.task);
+                if (scene.step == MerchantPrepare && vendor) detail += std::format(" 도착 상태({}).", arrival().state);
+                if (!scene.partnerMismatch.empty())
+                    detail += std::format(" 거래 메뉴의 마지막 상대 또는 물건 상자 불일치({}).", scene.partnerMismatch);
+                FinishAndScheduleQuit(detail);
+                return;
+            }
+            if (finished || (scene.open && scene.openPartner != task.partner)) {
+                if (ui.IsMenuOpen(RE::BarterMenu::MENU_NAME)) {
+                    CloseNamesTradeMenu(Tip::Menu::Barter);
+                    return;
+                }
+                RestoreNamesBarterControls();
+                scene.open.reset();
+                if (finished) CompleteNamesExtra();
+                else NamesTradeStep(MerchantTravel);
+                return;
+            }
+
+            if (!vendor || vendor->IsDeleted() || vendor->IsDisabled() || vendor->IsDead()) {
+                FinishAndScheduleQuit(std::format("{}의 유효한 상인 참조를 확인하지 못했습니다.", merchant.name));
+                return;
+            }
+            if (scene.step == MerchantTravel) {
+                if (!vendor->GetParentCell()) {
+                    FinishAndScheduleQuit(std::format("{}의 이동 대상 셀을 확인하지 못했습니다.", merchant.name));
+                    return;
+                }
+                // VendorLocation can require the actor's own shop or forge.
+                player.MoveTo(vendor);
+                scene.merchantMoves = 0;
+                scene.merchantMoveAt = Clock::now();
+                NamesTradeStep(MerchantPrepare);
+                return;
+            }
+            if (scene.step == MerchantPrepare) {
+                if (const auto state = arrival(); !state.loaded || !state.within) {
+                    // A travelling merchant (the caravan) can have walked on from the spot the move read while he was
+                    // unloaded; once he is loaded his position is current, so move the player to him again.
+                    const auto now = Clock::now();
+                    if (state.loaded && scene.merchantMoves < kNamesMerchantMoves &&
+                        now - scene.merchantMoveAt >= std::chrono::seconds(1)) {
+                        player.MoveTo(vendor);
+                        ++scene.merchantMoves;
+                        scene.merchantMoveAt = now;
+                    }
+                    if (MainUpdateHook::EngineFrameCount() > scene.frame + kNamesNpcReadyFrames)
+                        FinishAndScheduleQuit(std::format("{}에게 이동한 뒤 {}프레임 안에 거래를 준비하지 못했습니다({}).",
+                            merchant.name, kNamesNpcReadyFrames, state.state));
+                    return;
+                }
+                if (scene.merchantMoves)
+                    NamesObserve("merchant reached again", { { "vendor", merchant.reference }, { "moves", scene.merchantMoves } });
+            }
+
+            auto* chest = RE::TESForm::LookupByID<RE::TESObjectREFR>(merchant.chest);
+            if (!chest || chest->IsDeleted()) {
+                FinishAndScheduleQuit(std::format("{}의 물건 상자 {:08X}를 확인하지 못했습니다.", merchant.name, merchant.chest));
+                return;
+            }
+            if (scene.step == MerchantPrepare) {
+                if (!PrepareNamesExtraMerchant(*vendor, *chest, merchant)) return;
+                NamesTradeStep(MerchantMenus);
+            }
+            TickNamesTradeTask(player, ui, task, *chest, *vendor, &merchant);
+        }
+
         void TickNamesTrade(RE::PlayerCharacter& player, RE::UI& ui)
         {
             auto& scene = g_namesTrade;
@@ -849,6 +1057,10 @@
                     { "menu", scene.open ? std::string(Tip::MenuName(*scene.open)) : std::string{} } });
                 scene.controls = controls;
                 if (!scene.startControls) scene.startControls = controls;
+            }
+            if (scene.step == MerchantTravel || scene.step == MerchantPrepare || scene.step == MerchantMenus) {
+                TickNamesExtraMerchants(player, ui);
+                return;
             }
             auto* vendor = RE::TESForm::LookupByID<RE::Actor>(kNamesMerchant);
             auto* faction = RE::TESForm::LookupByID<RE::TESFaction>(kNamesMerchantFaction);
@@ -879,7 +1091,7 @@
                 auto* armour = RE::TESForm::LookupByID<RE::TESObjectARMO>(kNamesArmour);
                 auto* chestBase = RE::TESForm::LookupByID<RE::TESObjectCONT>(kProbeChestBase);
                 auto* mannequinBase = RE::TESForm::LookupByID<RE::TESNPC>(kNamesMannequin);
-                auto* gold = RE::TESForm::LookupByID<RE::TESObjectMISC>(0x0000000F);
+                auto* gold = RE::TESForm::LookupByID<RE::TESObjectMISC>(kNamesGold);
                 if (!dagger || !armour || !chestBase || !mannequinBase || !gold ||
                     !NamesTradeGear(player, scene.pieces[0], dagger, Core::Gen1Rarity::Magic, 430, true) ||
                     !NamesTradeGear(player, scene.pieces[1], dagger, Core::Gen1Rarity::Rare, 431, true) ||
@@ -952,7 +1164,7 @@
                 break;
             case DeferOpen:
                 if (!NamesWaitDeferred(player, *chest) ||
-                    !NamesTradeMenu(ui, Tip::Menu::Container, NamesTradePartner::Chest, partners)) break;
+                    !NamesTradeMenu(ui, Tip::Menu::Container, NamesTradePartner::Chest, *chest, *vendor)) break;
                 for (const auto& piece : scene.deferred)
                     chest->RemoveItem(piece.item.base, 1, RE::ITEM_REMOVE_REASON::kStoreInContainer,
                         NamesExtra(*chest, piece.item), &player);
@@ -1068,7 +1280,10 @@
                 piece = picked;
                 if (++scene.floorGem < scene.floorGems.size()) NamesTradeStep(GemPrepare);
                 else if (NamesShowcaseMode()) SaveNamesShowcase(player);
-                else CompleteNamesExtra();
+                else if (PrepareNamesMerchantPieces(player)) {
+                    scene.task = 0;
+                    NamesTradeStep(MerchantTravel);
+                }
                 break;
             }
             default: break;
