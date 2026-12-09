@@ -756,7 +756,12 @@
                     (void)display.release();
                 }
                 scene.saveSequence = SaveLoad::GetLastSaveDiagnostics().sequence;
-                if (!RequestSessionSave(g_cfg.outSave)) { fail("출력 세이브 요청 실패."); break; }
+                // The output must be a new slot: the probe world (test armour worn, the chest, the A·B daggers) must
+                // never overwrite a save that already exists.
+                if (!RequestSessionSave(g_cfg.outSave, true)) {
+                    fail("출력 세이브 요청 실패(같은 이름의 세이브가 이미 있으면 덮어쓰지 않습니다).");
+                    break;
+                }
                 NextTooltip(Step::WaitSave);
                 break;
             }

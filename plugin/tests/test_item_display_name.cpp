@@ -116,6 +116,48 @@ POE_TEST("Item display name keeps ownership while an original reference shadows 
     POE_CHECK(!ShouldReleaseNameOwnership(input));
 }
 
+POE_TEST("Item display name keeps ownership of names composed from a marked base form name")
+{
+    POE_CHECK(BaseNameCore("검★") == "검");
+    POE_CHECK(BaseNameCore("★ 엘프 갑옷") == "엘프 갑옷");
+    POE_CHECK(BaseNameCore("** 성검") == "성검");
+    POE_CHECK(BaseNameCore("강철 단검**") == "강철 단검");
+    POE_CHECK(BaseNameCore("강철 단검") == "강철 단검");
+    POE_CHECK(BaseNameCore("★").empty());
+    POE_CHECK(BaseNameCore("").empty());
+    // Composed from the core, our name has no marker for the next check to split off, so it stays ours.
+    const auto base = BaseNameCore("검★");
+    const std::string applied = "거대한 타쇄자 · " + std::string(base);
+    NameOwnershipInput input{ .isPlayerSet = true, .displayName = applied, .customNameLength = 0,
+        .baseFormName = base, .appliedName = applied };
+    POE_CHECK(CanOverwriteName(input));
+    POE_CHECK(CanStripNameForUninstall(input));
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+    // The raw marked base, which the old composition used, loses the name on the next check.
+    const std::string raw = "거대한 타쇄자 · 검★";
+    input.displayName = raw;
+    input.appliedName = raw;
+    input.baseFormName = "검★";
+    POE_CHECK(!CanOverwriteName(input));
+}
+
+POE_TEST("Item display name compares names with ASCII case folded like the engine's string pool")
+{
+    POE_CHECK(SameDisplayName("스킬 젬: 전기불꽃 Lv.3", "스킬 젬: 전기불꽃 LV.3"));
+    POE_CHECK(SameDisplayName("", ""));
+    POE_CHECK(!SameDisplayName("스킬 젬: 전기불꽃 Lv.3", "스킬 젬: 전기불꽃 Lv.4"));
+    POE_CHECK(!SameDisplayName("검", "검 "));
+    POE_CHECK(!SameDisplayName("é", "É"));
+    NameOwnershipInput input{ .isPlayerSet = true, .displayName = "[u] 농부의 신발", .customNameLength = 0,
+        .baseFormName = "기본", .appliedName = "[U] 농부의 신발" };
+    POE_CHECK(CanOverwriteName(input));
+    POE_CHECK(CanStripNameForUninstall(input));
+    POE_CHECK(!ShouldReleaseNameOwnership(input));
+    input.displayName = "[U] 다른 신발";
+    POE_CHECK(!CanOverwriteName(input));
+    POE_CHECK(ShouldReleaseNameOwnership(input));
+}
+
 POE_TEST("Item display name refuses ownership from a missing base form name")
 {
     NameOwnershipInput input{ .isPlayerSet = true, .displayName = {},

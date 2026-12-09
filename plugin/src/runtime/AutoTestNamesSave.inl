@@ -858,9 +858,15 @@
                     if (!ok) {
                         detail = "기대치 JSON 게시 실패.";
                     }
-                } else if (scene.ownsExpectation && !fs::remove(scene.expectation)) {
-                    ok = false;
-                    detail = "기대치 JSON 삭제 실패.";
+                } else if (scene.ownsExpectation) {
+                    // Only a passed verify uses the expectation up; after a failure (a load that broke on a changed
+                    // mod list, an occupied output slot) it stays so the verify can run again.
+                    if (!ok) {
+                        detail += " 기대치 JSON은 다시 검증할 수 있게 남겨 둠.";
+                    } else if (!fs::remove(scene.expectation)) {
+                        ok = false;
+                        detail = "기대치 JSON 삭제 실패.";
+                    }
                 }
             } catch (const std::exception& error) {
                 ok = false;

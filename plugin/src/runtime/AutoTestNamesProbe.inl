@@ -943,9 +943,12 @@
             auto& probe = g_namesProbe;
             std::error_code ec;
             if (g_cfg.namesProbeVerifyOnly) {
-                if (probe.ownsExpectation) {
+                // A failed verify keeps the expectation so it can run again once the cause is fixed.
+                if (probe.ownsExpectation && !g_runError && !g_failCount && !g_warnCount) {
                     const bool removed = fs::remove(probe.path, ec);
                     Check("N0-Expectation", removed && !ec, ec ? ec.message() : "기대치 파일 삭제.");
+                } else if (probe.ownsExpectation) {
+                    WriteLine("INFO", "N0 기대치 파일은 다시 검증할 수 있게 남겨 둠.");
                 }
                 return;
             }

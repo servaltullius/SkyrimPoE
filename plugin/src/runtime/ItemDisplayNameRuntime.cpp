@@ -69,10 +69,11 @@ namespace SkyrimPoE::Runtime::ItemDisplayNameRuntime
             return matches == 1 ? extra : nullptr;
         }
 
+        // The marker-free core of the base form's name: what our names are composed from and compared against.
         std::string_view BaseName(RE::TESBoundObject& base)
         {
             const auto* name = base.GetName();
-            return name ? std::string_view(name) : std::string_view{};
+            return name ? Core::BaseNameCore(name) : std::string_view{};
         }
 
         Core::NameOwnershipInput ReadName(RE::ExtraDataList& extra, std::string_view base, std::string_view applied)
@@ -122,11 +123,12 @@ namespace SkyrimPoE::Runtime::ItemDisplayNameRuntime
             if (core.empty() || !Core::IsValidUtf8DisplayName(core)) return std::nullopt;
             const auto name = Core::ReattachCalamityMarkers(slices, core);
             // A matching existing name needs no write, and could already belong to someone else.
-            if (!restore && previous == name) return std::nullopt;
+            if (!restore && Core::SameDisplayName(previous, name)) return std::nullopt;
 
             extra.SetOverrideName(name.c_str());
             const auto* text = extra.GetByType<RE::ExtraTextDisplayData>();
-            if (!text || !text->IsPlayerSet() || std::string_view(text->displayName) != name ||
+            // The string pool may store an earlier spelling that differs only in ASCII case; that is still our name.
+            if (!text || !text->IsPlayerSet() || !Core::SameDisplayName(std::string_view(text->displayName), name) ||
                 text->customNameLength != name.size()) {
                 return std::nullopt;
             }

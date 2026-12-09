@@ -469,8 +469,10 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             reply.cssWidth = Positive(data, "cssWidth");
             reply.cssHeight = Positive(data, "cssHeight");
             if (data.contains("lineHeights") && data["lineHeights"].is_array()) {
+                // A line with empty text (a socketed gem with no name) measures zero, which is still a valid card;
+                // only a negative or missing height is a broken reply.
                 for (const auto& height : data["lineHeights"]) {
-                    if (!height.is_number() || !(height.get<double>() > 0)) return;
+                    if (!height.is_number() || !(height.get<double>() >= 0)) return;
                     reply.lineHeights.push_back(height.get<double>());
                 }
             }

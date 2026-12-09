@@ -183,6 +183,18 @@ namespace SkyrimPoE::Core
         return markerBytes < kMaxGen1NameBytes ? TruncateUtf8Bytes(core, kMaxGen1NameBytes - markerBytes) : std::string{};
     }
 
+    std::string_view BaseNameCore(std::string_view baseFormName)
+    {
+        const auto slices = SplitCalamityMarkers(baseFormName);
+        return baseFormName.substr(slices.leading.size(), slices.core.size());
+    }
+
+    bool SameDisplayName(std::string_view lhs, std::string_view rhs)
+    {
+        const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        return lhs.size() == rhs.size() && std::ranges::equal(lhs, rhs, {}, fold, fold);
+    }
+
     std::optional<std::uint32_t> Gen1RareWordTagWeight(const Gen1RareNameWord& word, const Gen1ItemBase& base)
     {
         for (const auto& [tag, weight] : word.spawnWeights) {
@@ -247,14 +259,14 @@ namespace SkyrimPoE::Core
         if (!in.isPlayerSet) return true;
         if (!IsValidUtf8DisplayName(in.displayName)) return false;
         const auto core = NameCore(in);
-        return (!in.baseFormName.empty() && core == in.baseFormName) ||
-            (!in.appliedName.empty() && core == in.appliedName);
+        return (!in.baseFormName.empty() && SameDisplayName(core, in.baseFormName)) ||
+            (!in.appliedName.empty() && SameDisplayName(core, in.appliedName));
     }
 
     bool CanStripNameForUninstall(const NameOwnershipInput& in)
     {
         return !IsProtectedName(in) && in.isPlayerSet && IsValidUtf8DisplayName(in.displayName) &&
-            !in.appliedName.empty() && NameCore(in) == in.appliedName;
+            !in.appliedName.empty() && SameDisplayName(NameCore(in), in.appliedName);
     }
 
     bool ShouldReleaseNameOwnership(const NameOwnershipInput& in)

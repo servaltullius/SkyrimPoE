@@ -31,6 +31,13 @@ namespace SkyrimPoE::Core
     CalamityMarkerSlices SplitCalamityMarkers(std::string_view name);
     std::string ReattachCalamityMarkers(const CalamityMarkerSlices& slices, std::string_view newCore);
     std::string FitDisplayNameCore(const CalamityMarkerSlices& slices, std::string_view core);
+    // The base form's name without Calamity-style markers, as a view into it. Names we compose start from this core,
+    // so a marked base name ("검★", "* 성검") leaves no marker that a later ownership check would split off our own
+    // name and so lose it.
+    std::string_view BaseNameCore(std::string_view baseFormName);
+    // Skyrim keeps display names in its case-insensitive string pool, which can hand back an earlier spelling that
+    // differs only in ASCII case, so display names compare with ASCII case folded the same way.
+    bool SameDisplayName(std::string_view lhs, std::string_view rhs);
 
     // The weight of the first non-default tag the base has, in the word's source order (zero excludes the word).
     // Nothing when no such tag matches; RollGen1RareName then falls back to the default weights.

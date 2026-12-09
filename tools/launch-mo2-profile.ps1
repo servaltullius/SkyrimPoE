@@ -55,9 +55,15 @@ try {
     $mo2Deadline = (Get-Date).AddSeconds(60)
     while ((Get-Process ModOrganizer -ErrorAction SilentlyContinue) -and (Get-Date) -lt $mo2Deadline) { Start-Sleep -Seconds 2 }
     if (Get-Process ModOrganizer -ErrorAction SilentlyContinue) {
-        throw "MO2 is still open; close it and restore selected_profile ($original) by hand."
+        throw "MO2 is still open 60 s after the game exited."
     }
 }
 finally {
-    if (-not (Get-Process ModOrganizer -ErrorAction SilentlyContinue)) { Restore-SelectedProfile }
+    # Every way out (game never started, game still running, MO2 left open, Ctrl+C) ends here. As on the normal path,
+    # the ini is put back only once MO2 has closed; otherwise say what to put back.
+    if (Get-Process ModOrganizer -ErrorAction SilentlyContinue) {
+        Write-Warning "MO2 is still open, so selected_profile was not restored. Close MO2, then set '$original' back in $ini."
+    } else {
+        Restore-SelectedProfile
+    }
 }
