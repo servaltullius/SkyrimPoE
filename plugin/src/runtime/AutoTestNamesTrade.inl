@@ -82,6 +82,7 @@
             int modalStage = 0;
             int modalIndex = -1;  // the plain steel dagger stack's row on the barter sell tab
             int modalCount = 0;
+            int modalHiddenFrames = 0;
             Clock::time_point modalSelectAt;
             int sourceCount = 0;
             int targetCount = 0;
@@ -103,6 +104,9 @@
         constexpr std::uint64_t kNamesSettleFrames = 120;
         constexpr std::uint64_t kNamesNpcReadyFrames = 600;
         constexpr std::uint64_t kNamesBounceRelinkFrames = 30;
+        // A box counts as hiding the tooltip only after this many frames in a row with no card shown or applied, so
+        // a one-frame gap while the tooltip re-measures cannot pass for it.
+        constexpr int kNamesModalHiddenFrames = 10;
         constexpr auto kNamesWearWait = std::chrono::seconds(12);
         // The companion gets an equip call every gap while unworn, three at most, and the settle ends four gaps in;
         // time rather than frames keeps it under the 18 s step limit on a slow machine.
@@ -348,7 +352,7 @@
             auto& scene = g_namesTrade;
             scene.transferring = scene.bounceLeft = scene.bounceMessage = false;
             scene.equipAttempts = scene.wornAttempt = 0;
-            scene.modalStage = scene.modalCount = 0;
+            scene.modalStage = scene.modalCount = scene.modalHiddenFrames = 0;
             scene.modalIndex = -1;
             scene.settleFrame = scene.bounceBackFrame = scene.readyFrame = 0;
             ++scene.task;
@@ -503,11 +507,22 @@
             };
             const auto advance = [&](int stage) {
                 scene.modalStage = stage;
+                scene.modalHiddenFrames = 0;
                 NamesTradeStep(NamesTradeScene::Step::Menus);
+            };
+            // True once the box has kept the tooltip hidden, with no card applied, for kNamesModalHiddenFrames frames.
+            const auto hiddenLongEnough = [&] {
+                if (!sample.modal || SkyUiTooltip::Shown() || !applied.is_null()) {
+                    scene.modalHiddenFrames = 0;
+                    return false;
+                }
+                return ++scene.modalHiddenFrames >= kNamesModalHiddenFrames;
             };
             switch (scene.modalStage) {
             case 0: {
                 if (scene.modalIndex < 0) {
+                    // The sell tab's rows can trail the tab switch by a frame, so a missing row waits for the next
+                    // sample; the step limit reports it if it never appears.
                     auto* dagger = RE::TESForm::LookupByID<RE::TESObjectWEAP>(kSteelDaggerId);
                     const auto plain = dagger ? NamesString(dagger->GetName()) : std::string{};
                     for (const auto& row : sample.data.at("rows")) {
@@ -518,10 +533,7 @@
                         scene.modalCount = row.at("count").get<int>();
                         break;
                     }
-                    if (scene.modalIndex < 0) {
-                        FinishAndScheduleQuit("상인 판매 목록에서 이름 없는 강철 단검 묶음(2개 이상)을 찾지 못했습니다.");
-                        return;
-                    }
+                    if (scene.modalIndex < 0) return;
                 }
                 if (sample.modal || !selectRow() || !shownOnRow) return;
                 if (!Tip::TryQuantityMenu(Tip::Menu::Barter, scene.modalCount)) {
@@ -532,9 +544,9 @@
                 return;
             }
             case 1:
-                if (!sample.modal || SkyUiTooltip::Shown()) return;
+                if (!hiddenLongEnough()) return;
                 NamesObserve("barter quantity box", { { "row", scene.modalIndex }, { "count", scene.modalCount },
-                    { "tooltipShown", false } });
+                    { "hiddenFrames", scene.modalHiddenFrames } });
                 if (!Tip::CloseQuantityMenu(Tip::Menu::Barter)) {
                     FinishAndScheduleQuit("상인 메뉴 수량 창 닫기 실패.");
                     return;
@@ -550,8 +562,9 @@
                 advance(3);
                 return;
             case 3:
-                if (!sample.modal || SkyUiTooltip::Shown()) return;
-                NamesObserve("barter confirmation box", { { "row", scene.modalIndex }, { "tooltipShown", false } });
+                if (!hiddenLongEnough()) return;
+                NamesObserve("barter confirmation box", { { "row", scene.modalIndex },
+                    { "hiddenFrames", scene.modalHiddenFrames } });
                 if (!Tip::SetConfirmation(Tip::Menu::Barter, false)) {
                     FinishAndScheduleQuit("상인 메뉴 거래 확인 창 닫기 실패.");
                     return;
@@ -787,6 +800,8 @@
                 return;
             }
             scene.showcaseGem.gem = gem->instanceId;
+            // One more plain dagger for the NT7 check. It joins the plain stack of two that Prepare gave for the Modal
+            // task, so the save holds a single plain row of three.
             player.AddObjectToContainer(scene.pieces[0].item.base, nullptr, 1, nullptr);
             // The slot keeps whatever the controls are now. The barter close already gives back what BarterMenu took;
             // as a backstop give back anything else the scene turned off, but nothing that was off when it started.
@@ -844,8 +859,8 @@
                 return;
             }
             if (scene.since != Clock::time_point{} && Clock::now() - scene.since > std::chrono::seconds(18)) {
-                FinishAndScheduleQuit(std::format("거래·지연 보정 단계 {} / 선택 {} / 바닥 젬 {} 시간 초과.",
-                    static_cast<unsigned>(scene.step), scene.task, scene.floorGem));
+                FinishAndScheduleQuit(std::format("거래·지연 보정 단계 {} / 선택 {} / 바닥 젬 {} / 수량·확인 창 단계 {}(줄 {}) 시간 초과.",
+                    static_cast<unsigned>(scene.step), scene.task, scene.floorGem, scene.modalStage, scene.modalIndex));
                 return;
             }
             if (scene.step == Travel) {
