@@ -5,7 +5,7 @@
             std::uint64_t gem = 0;
         };
 
-        enum class NamesTradePartner { Vendor, Adrianne, Risaad, Chest, Follower, Mannequin };
+        enum class NamesTradePartner { Vendor, VendorInventory, Adrianne, Risaad, Chest, Follower, Mannequin };
         struct NamesExtraMerchant
         {
             std::string_view name;
@@ -28,7 +28,7 @@
         // Bounce: the partner hands the item straight back. Settle: close the menu and let the partner's AI or
         // script act on what it holds, then check the names again. Modal: raise the item card's quantity slider and
         // confirmation box in the barter menu and check that the tooltip steps aside and comes back.
-        enum class NamesTradeAction { Check, Transfer, Bounce, Settle, Modal };
+        enum class NamesTradeAction { Check, Transfer, Bounce, Settle, Modal, StockVendorInventory };
         struct NamesTradeTask
         {
             Tip::Menu menu;
@@ -47,6 +47,13 @@
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 1, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 0, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::Vendor, 1, 0, NamesTradeAction::Modal },
+            // Stock the actor with both pieces and check both buy rows before buying either piece back.
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 1, 1, NamesTradeAction::StockVendorInventory },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 1, 2, NamesTradeAction::StockVendorInventory },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 0, 1, NamesTradeAction::Check },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 0, 2, NamesTradeAction::Check },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 0, 1, NamesTradeAction::Transfer },
+            NamesTradeTask{ Tip::Menu::Barter, NamesTradePartner::VendorInventory, 0, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 1, 1, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 1, 2, NamesTradeAction::Transfer },
             NamesTradeTask{ Tip::Menu::Container, NamesTradePartner::Chest, 0, 1, NamesTradeAction::Transfer },
@@ -112,6 +119,8 @@
             int modalCount = 0;
             int modalHiddenFrames = 0;
             Clock::time_point modalSelectAt;
+            std::string_view vendorInventoryWait;
+            json vendorInventoryObservation;
             std::string partnerMismatch;  // the last barter sample whose partner or chest did not match yet
             int merchantMoves = 0;        // extra moves to a merchant who walked on after the first one
             Clock::time_point merchantMoveAt;
@@ -140,6 +149,7 @@
         // A box counts as hiding the tooltip only after this many frames in a row with no card shown or applied, so
         // a one-frame gap while the tooltip re-measures cannot pass for it.
         constexpr int kNamesModalHiddenFrames = 10;
+        constexpr std::string_view kNamesVendorInventoryMissingRow = "상인 액터 자기 인벤토리 물건이 구매 탭에 없음";
         constexpr auto kNamesWearWait = std::chrono::seconds(12);
         // The companion gets an equip call every gap while unworn, three at most, and the settle ends four gaps in;
         // time rather than frames keeps it under the 18 s step limit on a slow machine.
@@ -173,10 +183,11 @@
                 return partner == NamesTradePartner::Follower ? *follower : *mannequin;
             }
 
-            // The barter partner's goods sit in the merchant chest, not in the vendor.
+            // The ordinary barter tasks trade with the merchant chest.
             RE::TESObjectREFR& Holder(NamesTradePartner partner) const
             {
                 if (partner == NamesTradePartner::Vendor) return vendorChest;
+                if (partner == NamesTradePartner::VendorInventory) return vendor;
                 return Npc(partner) ? static_cast<RE::TESObjectREFR&>(NpcRef(partner)) : chest;
             }
         };
@@ -417,6 +428,8 @@
             scene.equipAttempts = scene.wornAttempt = 0;
             scene.modalStage = scene.modalCount = scene.modalHiddenFrames = 0;
             scene.modalIndex = -1;
+            scene.vendorInventoryWait = {};
+            scene.vendorInventoryObservation = nullptr;
             scene.partnerMismatch.clear();
             scene.settleFrame = scene.bounceBackFrame = scene.readyFrame = 0;
             ++scene.task;
@@ -643,6 +656,96 @@
             }
         }
 
+        std::string NamesVendorInventoryLabel(const NamesTradePiece& piece)
+        {
+            return std::format("벨레쏘어 자기 인벤토리 — {}({})", piece.gear ? "희귀 단검" : "젬", piece.item.name);
+        }
+
+        void TickNamesStockVendorInventory(RE::PlayerCharacter& player, RE::UI& ui, NamesTradePiece& piece, RE::Actor& vendor)
+        {
+            auto& scene = g_namesTrade;
+            if (ui.IsMenuOpen(RE::BarterMenu::MENU_NAME)) {
+                scene.vendorInventoryWait = "상인 메뉴 닫기";
+                CloseNamesTradeMenu(Tip::Menu::Barter);
+                return;
+            }
+            RestoreNamesBarterControls();
+            scene.open.reset();
+            if (!scene.transferring) {
+                auto* extra = NamesExtra(player, piece.item);
+                if (!extra || !NamesTradeLedger(piece, player)) {
+                    FinishAndScheduleQuit(NamesVendorInventoryLabel(piece) + " 옮기기 전 플레이어 UID·장부·이름 불일치.");
+                    return;
+                }
+                player.RemoveItem(piece.item.base, 1, RE::ITEM_REMOVE_REASON::kStoreInContainer, extra, &vendor);
+                scene.transferring = true;
+                scene.vendorInventoryWait = "액터로 옮긴 뒤 UID 장부 이동 확인";
+                NamesTradeStep(scene.step);
+                return;
+            }
+            if (!NamesTradeMove(piece, player, vendor)) return;
+            if (!NamesTradeLedger(piece, vendor)) {
+                FinishAndScheduleQuit(NamesVendorInventoryLabel(piece) + " 액터로 옮긴 뒤 UID·장부·이름 불일치.");
+                return;
+            }
+            json stocked{ { "vendor", vendor.GetFormID() }, { "item", NamesIdentity(piece.item) } };
+            if (piece.gear) {
+                stocked["worn"] = NamesWorn(vendor, piece);
+                stocked["equipState"] = NamesEquipState(vendor, piece);
+            }
+            NamesObserve("vendor inventory stocked", stocked);
+            NamesTradeNext();
+        }
+
+        std::optional<int> NamesVendorInventoryRow(const Tip::Sample& sample, const NamesProbeItem& item)
+        {
+            const auto base = item.base->GetFormID();
+            if (const auto index = Tip::FindRow(sample, item.key, base)) return index;
+            // A named row with missing or changed UID data still needs to be reported and checked.
+            const auto& rows = sample.data.at("rows");
+            const auto named = std::ranges::find_if(rows, [&](const json& row) {
+                return row.contains("form") && row.at("form") == base && row.at("name") == item.name;
+            });
+            if (named == rows.end()) return {};
+            return named->at("index").get<int>();
+        }
+
+        bool NamesVendorInventoryPage(const Tip::Sample& sample, const NamesTradePiece& piece, int index, RE::Actor& vendor)
+        {
+            auto& scene = g_namesTrade;
+            if (sample.data.at("marker").at("match") != true) return false;
+            const auto& row = sample.data.at("row");
+            const auto& name = row.at("name").get_ref<const std::string&>();
+            const bool uidOk = std::ranges::count_if(row.at("extras"), [&](const json& extra) {
+                return extra.at("uid") == piece.item.key.uniqueId && extra.at("baseID") == vendor.GetFormID();
+            }) == 1;
+            // Decision 439 still uses the chest as the tooltip holder for the actor's buy row.
+            const bool rowOk = uidOk && row.at("owner").at("handle") == 0 && row.at("holder") == kNamesMerchantChest &&
+                row.at("count") == 1 && name == piece.item.name && sample.data.at("selectedEntry").at("text") == name;
+            auto& observation = scene.vendorInventoryObservation;
+            observation = { { "item", NamesIdentity(piece.item) }, { "row", row }, { "rowOk", rowOk } };
+            if (piece.gear) observation["worn"] = NamesWorn(vendor, piece);
+            if (!rowOk || !NamesTradeLedger(piece, vendor)) {
+                NamesObserve("vendor inventory purchase row", observation);
+                FinishAndScheduleQuit(NamesVendorInventoryLabel(piece) + (rowOk ?
+                    " 구매 전 액터 UID·장부·이름 불일치." : " 구매 탭 줄의 소유자 핸들·보유자·UID baseID·수량·이름 불일치."));
+                return false;
+            }
+
+            const auto applied = SkyUiTooltip::Applied();
+            observation["applied"] = applied;
+            scene.vendorInventoryWait = "구매 탭에서 고른 줄의 툴팁 표시 확인";
+            if (!SkyUiTooltip::Shown() || !applied.is_object() || applied.at("row") != index ||
+                applied.at("form") != piece.item.base->GetFormID() || applied.at("holder") != kNamesMerchantChest ||
+                applied.at("visible") != true) return false;
+            const auto& text = applied.at("text").get_ref<const std::string&>();
+            // The fallback is exactly two lines. Any option, gem description or footer fails this check.
+            const bool tooltipOk = text == name + "\nPoE 정보를 확인하지 못함";
+            observation["tooltipOk"] = tooltipOk;
+            scene.vendorInventoryWait = "구매 툴팁의 제목·미확인 안내·추가 문구 없음 확인";
+            return tooltipOk;
+        }
+
         void TickNamesTradeTask(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradeTask& task,
             RE::TESObjectREFR& partner, RE::Actor& vendor, const NamesExtraMerchant* merchant = nullptr)
         {
@@ -650,36 +753,49 @@
             auto& piece = scene.pieces[task.piece];
             auto& from = task.side == 1 ? static_cast<RE::TESObjectREFR&>(player) : partner;
             auto& to = task.side == 1 ? partner : static_cast<RE::TESObjectREFR&>(player);
+            const bool vendorInventory = task.partner == NamesTradePartner::VendorInventory;
+            const auto where = [&] {
+                if (vendorInventory) return NamesVendorInventoryLabel(piece) + " 되사기 — ";
+                return merchant ? std::format("{}: ", merchant->name) : std::string{};
+            };
+            if (vendorInventory) scene.vendorInventoryWait = "상인 메뉴 다시 열기";
             if (!NamesTradeMenu(ui, task.menu, task.partner, partner, vendor)) return;
             auto* gold = task.menu == Tip::Menu::Barter ? RE::TESForm::LookupByID<RE::TESObjectMISC>(kNamesGold) : nullptr;
+            if (vendorInventory && task.action == NamesTradeAction::Transfer && !gold) {
+                FinishAndScheduleQuit(where() + "수량·골드 확인에 필요한 골드 기본형을 찾지 못했습니다.");
+                return;
+            }
             if (scene.transferring && task.action == NamesTradeAction::Bounce) {
                 TickNamesTradeBounce(player, ui, piece, from, to);
                 return;
             }
             if (scene.transferring) {
+                if (vendorInventory) scene.vendorInventoryWait = "되사기 수량·골드 확인";
                 if (NamesItemCount(to, piece.item.base) != scene.targetCount + 1) return;
                 const bool otherOk = NamesTradeLedger(scene.pieces[0], player);
                 const bool goldOk = !gold || (task.side == 1 ? player.GetItemCount(gold) > scene.playerGold :
                     player.GetItemCount(gold) < scene.playerGold);
-                const auto where = merchant ? std::format("{}: ", merchant->name) : std::string{};
                 if (!otherOk || !goldOk || NamesItemCount(from, piece.item.base) != scene.sourceCount - 1) {
-                    FinishAndScheduleQuit(where + "거래 수량·골드 또는 같은 기본형 비선택품 불일치.");
+                    FinishAndScheduleQuit(where() + "거래 수량·골드 또는 같은 기본형 비선택품 불일치.");
                     return;
                 }
+                if (vendorInventory) scene.vendorInventoryWait = "되산 뒤 플레이어 UID 장부 복귀 확인";
                 if (!NamesTradeMove(piece, from, to)) return;
                 if (!NamesTradeLedger(piece, to)) {
-                    FinishAndScheduleQuit(where + "선택한 UID의 이동 후 이름 또는 추적 기록 불일치.");
+                    FinishAndScheduleQuit(where() + "선택한 UID의 이동 후 이름 또는 추적 기록 불일치.");
                     return;
                 }
                 NamesTradeNext();
                 return;
             }
+            if (vendorInventory) scene.vendorInventoryWait = "상인 메뉴 목록 준비 확인";
             const auto sample = Tip::Capture(task.menu, true);
             // The Modal task opens the card's boxes itself, so only it reads a modal sample.
             if (!sample.ready || (sample.modal && task.action != NamesTradeAction::Modal)) return;
             if (task.menu == Tip::Menu::Barter) {
                 const auto& shown = sample.data.at("partner");
-                const auto expectedChest = merchant ? merchant->chest : partner.GetFormID();
+                if (vendorInventory) scene.vendorInventoryWait = "상인 액터와 물건 상자 확인";
+                const auto expectedChest = vendorInventory ? kNamesMerchantChest : merchant ? merchant->chest : partner.GetFormID();
                 if (shown.at("target").at("form") != vendor.GetFormID() || shown.at("merchantChest") != expectedChest) {
                     // The first samples of a fresh menu may not show the partner yet, so wait like Belethor's tasks;
                     // the step limit reports the last mismatch if it never settles.
@@ -699,6 +815,7 @@
                 }
             }
             if (task.menu != Tip::Menu::Inventory) {
+                if (vendorInventory) scene.vendorInventoryWait = "구매 탭 전환 확인";
                 const auto& side = task.menu == Tip::Menu::Barter ? sample.data.at("tab").at("activeTab") :
                     sample.data.at("category").at("activeSegment");
                 if (!side.is_number()) return;
@@ -723,13 +840,29 @@
                 scene.rowsConfirmed = true;
                 NamesObserve("barter sell rows", { { "magic", *a }, { "rare", *b }, { "gem", *gem } });
             }
-            const auto index = NamesProbeRow(sample, piece.item);
+            const auto index = vendorInventory ? NamesVendorInventoryRow(sample, piece.item) : NamesProbeRow(sample, piece.item);
+            if (vendorInventory) {
+                auto& observation = scene.vendorInventoryObservation;
+                if (index) {
+                    scene.vendorInventoryWait = "구매 탭 줄 선택과 SkyUI 대응 확인";
+                    if (observation.is_null()) observation["row"] = sample.data.at("rows").at(static_cast<std::size_t>(*index));
+                } else {
+                    scene.vendorInventoryWait = observation.is_null() ? kNamesVendorInventoryMissingRow : "구매 탭에서 찾은 줄이 사라짐";
+                }
+            }
             if (!index) return;
             if (!sample.selected || sample.data.at("selectedIndex") != *index) {
                 (void)Tip::Select(task.menu, *index);
                 return;
             }
-            if (!NamesTradePage(sample, piece, *index, &from == &player) || !NamesTradeLedger(piece, from)) return;
+            if (vendorInventory) {
+                if (!NamesVendorInventoryPage(sample, piece, *index, vendor)) return;
+                if (task.action == NamesTradeAction::Check) {
+                    NamesObserve("vendor inventory purchase row", scene.vendorInventoryObservation);
+                    NamesTradeNext();
+                    return;
+                }
+            } else if (!NamesTradePage(sample, piece, *index, &from == &player) || !NamesTradeLedger(piece, from)) return;
             json selection{ { "menu", Tip::MenuName(task.menu) },
                 { "partner", task.menu == Tip::Menu::Inventory ? RE::FormID{ 0 } : partner.GetFormID() },
                 { "side", task.side }, { "item", NamesIdentity(piece.item) }, { "text", SkyUiTooltip::Applied().at("text") } };
@@ -750,7 +883,7 @@
                 scene.targetCount = NamesItemCount(to, piece.item.base);
                 if (gold) scene.playerGold = player.GetItemCount(gold);
                 if (!NamesTradeTransfer(ui, task.menu)) {
-                    FinishAndScheduleQuit("선택한 줄의 SkyUI 거래 호출 실패.");
+                    FinishAndScheduleQuit((vendorInventory ? where() : std::string{}) + "선택한 줄의 SkyUI 거래 호출 실패.");
                     return;
                 }
                 scene.transferring = true;
@@ -763,6 +896,10 @@
         void TickNamesTradeMenus(RE::PlayerCharacter& player, RE::UI& ui, const NamesTradePartners& partners)
         {
             auto& scene = g_namesTrade;
+            while (scene.task < kNamesTradeTasks.size() && kNamesTradeTasks[scene.task].partner == NamesTradePartner::VendorInventory &&
+                NamesShowcaseMode()) {
+                ++scene.task;
+            }
             if (scene.task == kNamesTradeTasks.size()) {
                 if (scene.open && ui.IsMenuOpen(Tip::MenuName(*scene.open))) {
                     CloseNamesTradeMenu(*scene.open);
@@ -777,6 +914,10 @@
                 return;
             }
             const auto& task = kNamesTradeTasks[scene.task];
+            if (task.action == NamesTradeAction::StockVendorInventory) {
+                TickNamesStockVendorInventory(player, ui, scene.pieces[task.piece], partners.vendor);
+                return;
+            }
             if (task.action == NamesTradeAction::Settle) {
                 TickNamesTradeSettle(ui, task, partners.NpcRef(task.partner));
                 return;
@@ -1071,6 +1212,20 @@
                 return;
             }
             if (scene.since != Clock::time_point{} && Clock::now() - scene.since > std::chrono::seconds(18)) {
+                if (scene.step == Menus && scene.task < kNamesTradeTasks.size() &&
+                    kNamesTradeTasks[scene.task].partner == NamesTradePartner::VendorInventory) {
+                    const auto& piece = scene.pieces[kNamesTradeTasks[scene.task].piece];
+                    const auto check = scene.vendorInventoryWait.empty() ? "과제 시작" : scene.vendorInventoryWait;
+                    auto observation = scene.vendorInventoryObservation;
+                    observation["item"] = NamesIdentity(piece.item);
+                    observation["check"] = check;
+                    const bool worn = piece.gear && NamesWorn(*vendor, piece);
+                    if (piece.gear) observation["worn"] = worn;
+                    NamesObserve("vendor inventory timeout", observation);
+                    const auto wear = check == kNamesVendorInventoryMissingRow && worn ? " (벨레쏘어가 단검을 착용 중)" : "";
+                    FinishAndScheduleQuit(std::format("{} — {}{} (시간 초과).", NamesVendorInventoryLabel(piece), check, wear));
+                    return;
+                }
                 FinishAndScheduleQuit(std::format("거래·지연 보정 단계 {} / 선택 {} / 바닥 젬 {} / 수량·확인 창 단계 {}(줄 {}) 시간 초과.",
                     static_cast<unsigned>(scene.step), scene.task, scene.floorGem, scene.modalStage, scene.modalIndex));
                 return;
