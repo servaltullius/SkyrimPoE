@@ -64,6 +64,8 @@
             std::size_t floorGem = 0;
             NamesTradePiece showcaseGem;  // names-showcase-write only: a Lv.3 gem beside the Lv.2 ones
             std::optional<std::uint32_t> controls;  // last seen player control flags, logged when they change
+            std::optional<std::uint32_t> startControls;  // the flags the scene started with
+            std::optional<std::uint32_t> barterControls;  // the flags before the scene opened BarterMenu
             RE::ObjectRefHandle chest, floor, mannequin;
             std::optional<Tip::Menu> open;
             NamesTradePartner openPartner = NamesTradePartner::Chest;
@@ -96,6 +98,18 @@
         constexpr std::uint64_t kNamesNpcReadyFrames = 600;
         constexpr std::uint64_t kNamesBounceRelinkFrames = 30;
         constexpr auto kNamesWearWait = std::chrono::seconds(12);
+        // The companion gets an equip call every gap while unworn, three at most, and the settle ends four gaps in;
+        // time rather than frames keeps it under the 18 s step limit on a slow machine.
+        constexpr auto kNamesEquipGap = std::chrono::seconds(2);
+
+        // Turn back on the player controls that were on in `before` and are off now, and say which.
+        std::uint32_t RestoreNamesControls(std::uint32_t before)
+        {
+            const auto lost = before & ~NamesPlayerControls();
+            auto* map = RE::ControlMap::GetSingleton();
+            if (lost && map) map->ToggleControls(static_cast<RE::ControlMap::UEFlag>(lost), true, false);
+            return lost;
+        }
 
         struct NamesTradePartners
         {
@@ -210,6 +224,17 @@
                 queue->AddMessage(RE::BSFixedString(Tip::MenuName(menu)), RE::UI_MESSAGE_TYPE::kForceHide, nullptr);
         }
 
+        // Once the scene's BarterMenu has closed, give back the controls it took (kMainFour on 2026-12-09).
+        void RestoreNamesBarterControls()
+        {
+            auto& scene = g_namesTrade;
+            if (!scene.barterControls || scene.open != Tip::Menu::Barter) return;
+            const auto lost = RestoreNamesControls(*scene.barterControls);
+            NamesObserve("barter controls", { { "before", std::format("{:08X}", *scene.barterControls) },
+                { "lost", std::format("{:08X}", lost) }, { "after", std::format("{:08X}", NamesPlayerControls()) } });
+            scene.barterControls.reset();
+        }
+
         bool NamesTradeMenu(RE::UI& ui, Tip::Menu menu, NamesTradePartner partner, const NamesTradePartners& partners)
         {
             auto& scene = g_namesTrade;
@@ -218,13 +243,18 @@
                     CloseNamesTradeMenu(*scene.open);
                     return false;
                 }
+                RestoreNamesBarterControls();
                 scene.open.reset();
             }
             if (!scene.open) {
                 scene.open = menu;
                 scene.openPartner = partner;
                 switch (menu) {
-                case Tip::Menu::Barter: RE::BarterMenu::OpenMenu(&partners.vendor); break;
+                case Tip::Menu::Barter:
+                    // Opening it outside dialogue turns kMainFour off, and the force-hide close never turns it back.
+                    if (!scene.barterControls) scene.barterControls = NamesPlayerControls();
+                    RE::BarterMenu::OpenMenu(&partners.vendor);
+                    break;
                 case Tip::Menu::Container:
                     RE::ContainerMenu::OpenMenu(&partners.Holder(partner), NamesTradePartners::Npc(partner) ?
                         RE::ContainerMenu::ContainerMode::kNPCMode : RE::ContainerMenu::ContainerMode::kLoot);
@@ -317,9 +347,9 @@
             NamesTradeStep(NamesTradeScene::Step::Menus);
         }
 
-        // With the menu closed the mannequin script equips the armour, and the companion's AI may equip the dagger;
-        // if it has not after kNamesSettleFrames we equip it ourselves. Either way the task's piece must end up
-        // worn, and every item the partner holds must keep its name and ledger entry through the equip.
+        // With the menu closed the mannequin script equips the armour, and that wear is required. The companion's AI
+        // may equip the dagger; if it has not we try to equip it ourselves, but her wear is only recorded. Every
+        // item the partner holds must keep its name and ledger entry throughout.
         void TickNamesTradeSettle(RE::UI& ui, const NamesTradeTask& task, RE::Actor& holder)
         {
             auto& scene = g_namesTrade;
@@ -369,8 +399,8 @@
             // Her AI may never pick the dagger, and two runs on 2026-12-09 never saw it worn after ActorEquipManager
             // (AI on, then off with both hands empty; cause unknown). Try three call shapes in turn and record which
             // took. The mannequin above is the required equip check; hers is observed.
-            if (!worn && scene.equipAttempts < 3 &&
-                frame >= scene.settleFrame + kNamesSettleFrames * static_cast<std::uint64_t>(scene.equipAttempts + 1)) {
+            const auto waited = Clock::now() - scene.since;
+            if (!worn && scene.equipAttempts < 3 && waited >= kNamesEquipGap * (scene.equipAttempts + 1)) {
                 auto* extra = NamesExtra(holder, target.item);
                 auto* equip = RE::ActorEquipManager::GetSingleton();
                 auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
@@ -391,8 +421,7 @@
                 return;
             }
             if (worn && !scene.wornAttempt) scene.wornAttempt = scene.equipAttempts ? scene.equipAttempts : -1;
-            const auto doneAt = scene.settleFrame + kNamesSettleFrames * static_cast<std::uint64_t>(worn ? 1 : 4);
-            if (frame < doneAt) return;
+            if (worn ? frame < scene.settleFrame + kNamesSettleFrames : waited < kNamesEquipGap * 4) return;
             NamesObserve(mannequin ? "mannequin settled" : "companion settled",
                 { { "holder", holder.GetFormID() }, { "held", held }, { "frames", frame - scene.settleFrame },
                     { "worn", worn }, { "equipAttempts", scene.equipAttempts }, { "wornAfterAttempt", scene.wornAttempt },
@@ -407,12 +436,16 @@
             auto& scene = g_namesTrade;
             const auto toCount = NamesItemCount(to, piece.item.base);
             const auto fromCount = NamesItemCount(from, piece.item.base);
-            if (toCount == scene.targetCount + 1 && fromCount == scene.sourceCount - 1) scene.bounceLeft = true;
+            const bool held = toCount == scene.targetCount + 1 && fromCount == scene.sourceCount - 1;
+            if (held) scene.bounceLeft = true;
             if (ui.IsMenuOpen(RE::MessageBoxMenu::MENU_NAME)) {
                 const auto now = Clock::now();
                 if (now - scene.dismissedAt >= std::chrono::milliseconds(400)) {
                     scene.dismissedAt = now;
-                    scene.bounceMessage = true;
+                    // The script's Show() keeps the gem on the mannequin until the box closes, so only a box seen
+                    // while the mannequin still holds it counts as that message; any other box is just dismissed.
+                    if (held) scene.bounceMessage = true;
+                    NamesObserve("bounce message box", { { "mannequinHoldsGem", held } });
                     RE::MessageBoxMenu::SelectOption(0);
                 }
                 return;
@@ -660,19 +693,28 @@
             }
             scene.showcaseGem.gem = gem->instanceId;
             player.AddObjectToContainer(scene.pieces[0].item.base, nullptr, 1, nullptr);
-            // Something in the scene can leave the player's controls off, and the slot then keeps them off. Turn them
-            // back on before saving; the reload step checks that the slot really carries them on.
-            const auto before = NamesPlayerControls();
-            if (!NamesPlayerControlsEnabled()) {
-                if (auto* map = RE::ControlMap::GetSingleton()) map->ToggleControls(RE::ControlMap::UEFlag::kAll, true, false);
+            // The slot keeps whatever the controls are now. The barter close already gives back what BarterMenu took;
+            // as a backstop give back anything else the scene turned off, but nothing that was off when it started.
+            if (!scene.startControls) {
+                FinishAndScheduleQuit("NT7 세이브 전에 장면 시작 때의 플레이어 조작 상태가 기록되지 않았습니다.");
+                return;
             }
-            NamesObserve("showcase controls", { { "before", std::format("{:08X}", before) },
+            const auto before = NamesPlayerControls();
+            const auto lost = RestoreNamesControls(*scene.startControls);
+            NamesObserve("showcase controls", { { "start", std::format("{:08X}", *scene.startControls) },
+                { "before", std::format("{:08X}", before) }, { "lost", std::format("{:08X}", lost) },
                 { "after", std::format("{:08X}", NamesPlayerControls()) } });
-            if (!NamesPlayerControlsEnabled()) {
+            if (!NamesShowcaseControlsRestored()) {
                 FinishAndScheduleQuit("NT7 세이브 전에 꺼진 플레이어 조작을 다시 켜지 못했습니다.");
                 return;
             }
             if (!RequestNamesSave()) FinishAndScheduleQuit("NT7 세이브 저장 요청 실패.");
+        }
+
+        bool NamesShowcaseControlsRestored()
+        {
+            const auto& start = g_namesTrade.startControls;
+            return start && (NamesPlayerControls() & kNamesPlayerControls) == (*start & kNamesPlayerControls);
         }
 
         bool NamesShowcaseRestored(RE::PlayerCharacter& player)
@@ -696,6 +738,7 @@
                     { "task", scene.task }, { "floorGem", scene.floorGem },
                     { "menu", scene.open ? std::string(Tip::MenuName(*scene.open)) : std::string{} } });
                 scene.controls = controls;
+                if (!scene.startControls) scene.startControls = controls;
             }
             auto* vendor = RE::TESForm::LookupByID<RE::Actor>(kNamesMerchant);
             auto* faction = RE::TESForm::LookupByID<RE::TESFaction>(kNamesMerchantFaction);

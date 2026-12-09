@@ -44,6 +44,7 @@
         }
 
         bool NamesShowcaseRestored(RE::PlayerCharacter& player);  // AutoTestNamesTrade.inl
+        bool NamesShowcaseControlsRestored();                     // AutoTestNamesTrade.inl
 
         // The player's own controls, movement through VATS. The first nt7_showcase (2026-12-09) loaded with Tab and
         // the inventory dead until the console's EnablePlayerControls, so the showcase run watches these flags.
@@ -53,11 +54,6 @@
         {
             const auto* map = RE::ControlMap::GetSingleton();
             return map ? map->GetRuntimeData().enabledControls.underlying() : 0;
-        }
-
-        bool NamesPlayerControlsEnabled()
-        {
-            return (NamesPlayerControls() & kNamesPlayerControls) == kNamesPlayerControls;
         }
 
         NamesProbeItem NamesFixture(const CraftActionResult& item)
@@ -785,9 +781,10 @@
                         scene.readySince = now;
                         break;
                     }
-                    // Load-time scripts may still change the controls, so judge them a moment after the load.
+                    // Load-time scripts may still change the controls, so judge them a moment after the load. The slot
+                    // must carry the player's controls as the scene found them in the baseline save.
                     if (now - scene.readySince < std::chrono::seconds(2)) break;
-                    const bool controls = NamesPlayerControlsEnabled();
+                    const bool controls = NamesShowcaseControlsRestored();
                     NamesObserve("showcase reload", { { "save", scene.output }, { "savingDisabled", scene.showcaseSavingDisabled },
                         { "controls", std::format("{:08X}", NamesPlayerControls()) }, { "controlsEnabled", controls } });
                     if (!scene.showcaseSavingDisabled && controls && NamesNormalLoad() && NamesShowcaseRestored(player))
