@@ -1,15 +1,15 @@
 # 7단계 SkyUI PoE 툴팁 계획
 
-2026-12-06 작성, 2026-12-09 갱신(결정 423~424, 426~446).
+2026-12-06 작성, 2026-12-10 갱신(결정 423~424, 426~446).
 
-**상태(2026-12-09)**
+**상태(2026-12-10)**
 - **A부(1~7장, 툴팁)**:
   - 확인한 것: 본 구현과 교차 검토, 상인 메뉴 확장(결정 439)과 그 뒤 `tooltipprobe` 재실행, 상인 메뉴 수량·거래 확인 창 숨김(AutoTest `names-trade`의 `Modal` 과제), 벨레쏘어 외 상인(대장장이 에이드리안·카짓 상단 리'사드, `names-trade` 마지막 단계), 상인 자기 인벤토리의 UID 물건(구매 탭에서 "PoE 정보를 확인하지 못함"), 물건 상자 없는 상인(구매 탭 장비·젬 모두 같은 문구), 선물 메뉴 표시, Grid 공존 ST12(결정 446, AutoTest `tooltip-grid`).
   - 남은 것: 패드 조작(사용자에게 패드 없음).
 - **B부(10장, 개체 이름)**:
   - 확인한 것: NT0~NT8 완료. NT7은 2026-12-09 사용자 스크린샷으로 통과했고, 패드는 결정 445로 제외. 상인·상자·동료·마네킹 교환, 바닥 줍기 재연결, 바닥 젬 세이브 보존, 안전 제거 2단계, 구판 변환까지 실게임 AutoTest로 통과.
-  - 남은 것: NPC 무기 강제 장착(`ActorEquipManager`로 동료 손에 단검이 들리지 않음, 원인 미확인).
-- **마지막 빌드와 시험 세이브**: 세대 1 `834464aee8eda40d`(MO2 배치), 세대 0 `830d1cd86163d6a8`(둘 다 CTest 6/6). NT7 확인용 세이브는 시험 프로필의 `nt7_showcase`.
+  - 남은 것: 없음. NPC 무기 강제 장착은 2026-12-10에 원인을 찾음. 시험 프로필의 Follower Equip Control SKSE가 동료의 무기 장착을 막았고, 이 모드를 끄면 단검이 바로 들리며 이름·장부도 그대로임(8장).
+- **마지막 빌드와 시험 세이브**: 세대 1 `66d0f3b6e9bc4b90`(MO2 배치), 세대 0 `e2ba71fa53c54160`(둘 다 CTest 6/6). NT7 확인용 세이브는 시험 프로필의 `nt7_showcase`.
 - **찾아보기**: 관측·진행 기록 8장, 2판 검토 9장, 3판 검토 11장, A부 구현 검토 12장, B부 2판 검토 13장.
 
 순정·SkyUI 인벤토리, 상자, 상인, 선물 화면에서 플레이어가 고른 아이템을 읽어, 그 아이템의 PoE 정보(희귀도 색 제목, 아이템 레벨, 요구치, 고정·접두·접미 옵션 등)를 우리 Magelight UI 화면에 툴팁으로 띄웁니다. 툴팁 내용은 Grid 제공자와 같은 core 설명기·포맷터에서 나옵니다. Grid는 선택 연동으로 남고(결정 423), 이 툴팁이 Grid 없는 기본 환경의 표시 수단입니다. 결정 26의 LoreBox·DTF 글 상자 안은 쓰지 않습니다(결정 424).
@@ -368,7 +368,7 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
     - **바닥 젬 이름의 세이브 보존 (2026-12-09, 축 3 `names-uninstall-write`/`verify` 확장, 세대 1 빌드 `9fcb3e45a8b0e5ca` 84파일·세대 0 빌드 `c44fe2042e5434c0` 83파일 경고 0, CTest 6/6 둘 다, `names_uninstall_20261209_1018[_nospoe]`)**: 준비 단계에서 개명 Lv.2 젬(전기불꽃)을 하나 더 만들어 바닥 장비 옆에 떨어뜨리고, 바닥 장부와 연결(`FF003701:7F00`, `instanceId` 7)될 때까지 기다린 뒤 중간 저장 전에 바닥 참조 이름·장부 `appliedName`·기대 이름이 모두 `스킬 젬: 전기불꽃 Lv.2`로 일치함을 확인. 중간 `_precleanup` 저장이 디스크에 쓰인 뒤, 바닥 장비와 바닥 젬 참조의 메모리 속 이름(`ExtraTextDisplayData`)을 변경 표시(`AddChange`) 없이 지우는 대조군을 넣고 같은 프로세스에서 재로드함. 두 이름이 모두 다시 나타났고, 바닥 참조에 이름을 다시 붙이는 런타임 경로는 없으므로(`RefreshEquipment`·`RefreshGem`·`DrainNames`는 플레이어 인벤토리 항목만, `ScheduleDroppedName`은 `AddChange`만) 이름은 `.ess`의 `kItemExtraData` 변경에서 돌아온 것임. 이로써 앞 축 3 실행에서 같은 프로세스 재로드만으로 판정하던 바닥 장비 이름 보존도 같은 대조군으로 뒷받침됨. 재로드 뒤 옛 핸들도 두 참조 모두 다시 풀렸음(`staleHandles`, 같은 개체를 다시 쓴 것인지 같은 자리에 새로 만든 것인지는 미확인). 이어서 안전 제거가 바닥 젬 이름을 떼고 장부를 비움 → 오프라인 `verify-uninstall`·`strip-spoe` PASS → 새 프로세스 `names-uninstall-verify` `PASS=1/1`(`PostLoadInit` 직전 바닥 장비·바닥 젬 둘 다 이름 없음과 젬 `instanceId` 7 유지, `FirstInstall` 뒤 `loadOk/countsOk/gemsOk/itemsOk=true`·시작 젬 50개, 영구 상자 셀 이동 `attached=true`). 두 실행 모두 입력 세이브 SHA-256 불변(`p4b_save`·`_nospoe`), SkyrimPoE 로그 경고·오류 0, 기대치 JSON 자동 삭제. 두 실행 모두 시작 때 CrashLogger 프리즈 덤프와 `resource deadlock would occur` 예외 로그가 1건씩 남았고 SkyrimPoE 프레임은 0, KID가 덤프에 나옴(앞 실행들과 같은 양상, 시험은 끝까지 감).
     - **동료·마네킹 교환 (2026-12-09, `names-trade` 확장, 최종 세대 1 빌드 `7db0f1927aa1d62b` 84파일·세대 0 빌드 `9011c63c14450060` 83파일 경고 0, CTest 6/6 둘 다)**: 최종 빌드와 그 앞 빌드 `43ba624f14189f53`(주석 한 곳만 다름)에서 모두 `PASS=1/1`, 입력 `p4b_save` SHA-256 불변, SkyrimPoE 로그 경고·오류 0. 두 실행 모두 시작 때 CrashLogger 프리즈 덤프가 1건씩 남았고(KID 27회·SkyrimPoE 0회), 앞 실행에는 `resource deadlock` 예외 로그도 남아 앞 실행들과 같은 양상. 앞의 판매·상자 과제 뒤에 다음을 더함.
       - **동료(`kNPCMode`)**: 리디아의 배치 참조 `000A2C94`를 곁으로 옮겨 `ContainerMenu`를 `kNPCMode`(3)로 엶. SkyUI `startItemTransfer`로 개명 희귀 단검과 Lv.2 젬을 건넴(`20:53→000A2C94:3`, `20:54→000A2C94:4`). 동료 쪽 줄 툴팁(보유자 리디아, "가져온 뒤" 꼬리말)과 장부·이름이 일치했고, 메뉴를 닫고 480프레임 동안 키 재지정 없이 유지됨. 되찾기(`→20:53`, `→20:54`)에서도 이름·장부가 일치함.
-      - **동료 강제 장착은 미확인**: 리디아의 AI가 단검을 들지 않아 `ActorEquipManager::EquipObject`로 입혀 봤으나 세 실행 모두 착용 표시가 붙지 않음. 첫 실행(AI 켬, 슬롯 없이 즉시 1회)은 손 상태를 남기지 않았고, 둘째(AI 끔, 같은 1회)와 셋째(AI 끔, 슬롯 없이 즉시·오른손 슬롯 즉시·오른손 슬롯 대기열 차례로)는 양손이 비어 있었음(`right=0`, `left=0`). 원인은 미확인. 그래서 동료 쪽 착용은 관측으로만 남기고, 장착을 거친 이름 보존은 마네킹으로 확인함.
+      - **동료 강제 장착은 미확인**: 리디아의 AI가 단검을 들지 않아 `ActorEquipManager::EquipObject`로 입혀 봤으나 세 실행 모두 착용 표시가 붙지 않음. 첫 실행(AI 켬, 슬롯 없이 즉시 1회)은 손 상태를 남기지 않았고, 둘째(AI 끔, 같은 1회)와 셋째(AI 끔, 슬롯 없이 즉시·오른손 슬롯 즉시·오른손 슬롯 대기열 차례로)는 양손이 비어 있었음(`right=0`, `left=0`). 원인은 미확인. 그래서 동료 쪽 착용은 관측으로만 남기고, 장착을 거친 이름 보존은 마네킹으로 확인함. (2026-12-10에 원인을 찾음: 아래 "동료 무기 장착" 항목.)
       - **마네킹**: `PlayerHouseMannequin`(`00089A85`, 실제 적용 스크립트는 "Another Mannequin Script Fix"판 `MannequinActivatorSCRIPT`)을 생성해 `kNPCMode`로 엶. 개명 매직 방어구(`ArmorIronCuirass`, "정정한 [U] 북부 철 방어구 - 구름")를 건네자 스크립트의 `EquipItem`이 입힘(`worn=true`, 생성 참조마다 달라지는 키 `FF003707:1`·`FF003709:1` 유지, 이름·장부 일치). 입힌 채로 되찾아도(`→20:55`) 이름·장부가 일치함.
       - **마네킹 젬 반송**: 젬을 건네자 스크립트가 방어구 전용 메시지 상자를 띄웠고(시험이 `MessageBoxMenu::SelectOption(0)`으로 닫음), 그 뒤 기본형 `RemoveItem(..., player)`으로 젬을 돌려줌. 돌아온 젬은 장부 키 `20:54`(보내기 전과 같음)·`instanceId`·이름이 그대로임.
       - **함께 드러난 사실**: 벨레쏘어 가게 안에 생성한 교환 상자는 소유된 셀이라, 엔진이 `kLoot` 대신 `kSteal`(1)로 엶(CommonLib `ContainerMenu::OpenMenu` 주석과 같음). 앞의 상자 왕복 과제도 이 모드였음.
@@ -459,7 +459,14 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
       - 첫 실행은 시험 쪽 문제로 실패: SkyUI 상인 목록은 두 탭의 줄을 한 목록에 두는데, 이름으로 줄을 찾는 대체 경로가 플레이어 쪽의 같은 이름 줄(Modal 과제용 이름 없는 단검 2개)을 먼저 집어 구매 탭에서 고르지 못함. 이름으로 찾을 때 줄 소유자 핸들 0인 상인 쪽 줄만 보게 고침. 이 실패에서도 상자 연결은 복구됨.
       - 결과: 세대 1 빌드 `834464aee8eda40d`(세대 0 `830d1cd86163d6a8`, 둘 다 CTest 6/6), `p4b_save`에서 `PASS=1/1`. 입력 불변, 로그 경고·오류 0, 시작 때 프리즈 덤프 1건(SkyrimPoE 0회).
       - 한계: 실제로 상자가 없는 상인(다른 모드의 상인 등)은 보지 않았고, 세력 데이터를 실행 중에 비운 경우로 대신함.
-  - 미확인: NPC 무기 강제 장착(`ActorEquipManager`로 리디아 손에 단검이 들리지 않음, 원인 미확인). Grid 시험 프로필(ST12)은 2026-12-09 자동 시험으로 통과(위 항목). NT7은 2026-12-09 사용자 스크린샷으로 통과(Vel'dun SkyUI 가독성과 마우스 매매. 패드 조작은 결정 445로 제외, 10.8 "NT7 확인 순서"의 결과. 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 대상에서 제외).
+    - **동료 무기 장착 (2026-12-10)**: 2026-12-09에 미확인으로 남은 리디아의 단검 장착. Claude가 진단 시험을 넣어 원인을 찾고 시험을 정리함.
+      - 진단: 동료 장착 대기에서 다섯 가지를 2초 간격으로 차례로 해 보고, 호출 직후와 2초 뒤의 리디아 상태(3D, AI 처리 단계, 앉음, 무기 뽑음, 동료 여부, 양손, 가진 무기와 착용 수)와 그녀의 장착·해제 이벤트를 기록함. 다섯 가지는 호출 없음, 단검 즉시 장착, Papyrus `EquipItem`과 같은 대기열 장착, 자기 강철 검 장착, AI를 끈 오른손 즉시 장착.
+      - 결과: 리디아는 3D 적재, high 처리, 이 세이브에서 이미 동료(`teammate=true`), 강철 검을 뽑아 든 상태였음. 첫 단검 호출에서 검만 해제되고(해제 이벤트 1건) 단검 장착 이벤트는 없었고, 그 뒤 네 호출(자기 검 포함)은 아무 이벤트도 없었음. 앞 실행들에서 본 "양손 빔"은 이 첫 호출이 검을 뺀 결과였음.
+      - 원인: 시험 프로필의 SKSE 플러그인 Follower Equip Control SKSE 1.2.4(`FollowerEquipControl.dll`)가 `EquipObject`를 가로챔(그 로그: `EquipGate: installed EquipObject detour`). 이 모드를 MO2에서 끄고 같은 시험을 돌리자 첫 단검 호출에서 바로 장착 이벤트가 오고 오른손이 단검(`80262`)이 됐으며, 2초 뒤에도 착용이 유지되고 장부 키 `{000A2C94, 3}`·이름·장부가 그대로였음. 되찾기 과제도 통과. 모드는 바로 다시 켬(`modlist.txt`가 백업과 해시까지 같음). 그 모드의 어느 설정이 막는지는 가르지 않음. 설정 설명으로는 `EnableNonCombatEquipBlocker=true`(전투 밖 동료의 무기 장착 차단)가 가장 가까움(미확인).
+      - 시험 정리: 동료 대기는 단검 장착을 한 번 부르고 2초 뒤에 착용을 봄. Follower Equip Control이 로드돼 있지 않으면 착용이 필수이고(못 들면 실패), 로드돼 있으면 관측만 남김(`followerEquipControl` 필드). AI를 끄던 시도는 뺌. 어느 쪽이든 동료가 가진 물건의 이름·장부 일치는 대기 내내 필수.
+      - 결과: 정리한 세대 1 빌드 `66d0f3b6e9bc4b90`(세대 0 `e2ba71fa53c54160`, 둘 다 경고 0·CTest 6/6)를 평소 프로필에서 돌려 `PASS=1/1`(단검 미착용, `followerEquipControl:true`, 장부·이름 일치). 진단 빌드는 모드를 켰을 때와 끈 때 모두 `PASS=1/1`. 세 실행 모두 입력 `p4b_save` 불변, SkyrimPoE 로그 경고·오류 0, 시작 때 프리즈 덤프 1건(앞과 같은 양상).
+      - 한계: 정리한 코드의 필수 경로(모드 없음)는 따로 돌리지 않음. 같은 호출·같은 판정을 진단 빌드의 모드 끈 실행으로 확인함.
+  - Grid 시험 프로필(ST12)은 2026-12-09 자동 시험으로 통과(위 항목). NT7은 2026-12-09 사용자 스크린샷으로 통과(Vel'dun SkyUI 가독성과 마우스 매매. 패드 조작은 결정 445로 제외, 10.8 "NT7 확인 순서"의 결과. 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 대상에서 제외).
 - 2026-12-07: 결정 430(묶인 줄은 개체 이름으로 나눔), 431(PoE식 매직·희귀 이름, 한국어는 카카오판 데이터)을 정함. 3판 초안(1.7·1.8, 3.4·3.5의 3판 변경, ST13·ST14, B부 10장).
 - 2026-12-07: AutoTest `tooltipprobe` 통과(표본 32, 크기 왕복 11, 출력 세이브 `tooltipprobe_out`). 관측 결과:
   - **U1 묶임**: 같은 기본형·같은 표시 이름의 미착용 개체는 UID·옵션이 달라도 한 줄. 인벤토리 "강철 단검" 한 줄(개수 3)에 추적 A(uid 52)·추적 B(uid 53)·옵션 없는 C(uid 55). 가방 젬도 G1·G2와 원래 있던 전기불꽃 젬(레벨 5)이 한 줄(개수 4). 착용품과 미착용품은 따로 줄. 즉 줄만으로는 개체를 알 수 없음. SkyUI에서 장착·판매·버리기할 때 플레이어가 개체를 고를 수 없다는 것은 추정(엔진이 줄 안에서 하나를 고른다고 봄, 관측하지 않음). → Q3. 착용품·미착용품이 따로 줄이라는 것은 t0h 기록으로 확인(착용 D 줄의 목록에 `ExtraWorn`, SkyUI `equipState 1`; t0g 기록에서 둘 다 미착용으로 찍힌 것은 착용 반영 전으로 보임).
@@ -644,7 +651,7 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
   - **N0-4**: 자연 줍기(`PlaceObjectAtMe` → `PickUpObject`)는 원본 참조가 삭제 상태(`originalAlive=false`)가 되며 로컬 이름이 복사됨. 인위적 생존 `ExtraReferenceHandle`(`"N0 원본 참조 이름"`) + 로컬 이름(`"N0 로컬 이름"`) 픽스처에서 CommonLib `GetExtraTextDisplayData()`/`GetDisplayName()`은 원본 참조 이름을 반환(`commonLibShadow=true`, 비접촉 가드 정상 차단)했으나, 실제 SkyrimSE 1.6.1170 SkyUI `InventoryMenu`는 로컬 이름(`rowName="N0 로컬 이름"`, `selectedText="N0 로컬 이름"`, `uiLocal=true, uiShadowed=false`)을 표시함을 실측. CommonLib 호출·일관성 보호를 위해 10.4 비접촉 가드는 유지.
   - **N0-5**: 언로드된 다른 셀 영구 상자(`0x000539EF` `MQ201PlayerGearContainer`, `kInventory=0x20`)는 중간 재로드(`ReloadForStrip`) 뒤 단독 `RemoveByType(kTextDisplayData)`만으로 `.ess`에 반영되어 새 프로세스 언로드 조회(`attached=false, has3D=false`)와 여관 셀 이동(`0x000ADE4E`, `attached=true, has3D=true`) 모두 대조군 유지·제거군 삭제 통과. 반면 바닥 `TESObjectREFR::extraList`는 **`AddChange(RE::TESObjectREFR::ChangeFlags::kItemExtraData)`(`0x400`)를 호출하지 않으면 `TESObjectREFR::SaveGame`이 `ExtraTextDisplayData`를 `.ess`에 전혀 쓰지 않음**을 1차 실패(`.ess` ChangeForm `cflags=0x7`)로 발견(CommonLib `TESObjectREFR::SetDisplayName`도 누락). 쓰기·제거 모두에 `AddChange(kItemExtraData)`를 넣은 뒤 `.ess` 바이너리(`floorControl` `0x407` 97B 대조군 1건, `floorRemoved` `0x407` 65B 제거군 0건)와 새 프로세스 2단계 검증(`floorControl=true, floorRemoved=true`) 모두 통과.
   - **N0-6**: Calamity 표지 4종(`*`/`**`/`★`/`★★` 앞·뒤) 왕복·재시작 보존, 사용자 마법 부여 이름 비접촉, `RemovePlainItem` 혼합 스택 차감 뒤 추적 개체 보존, 256바이트 UTF-8 한글 이름의 엔진(`observed=256`)·SkyUI(`selectedEntry.text bytes=256`)·재시작 보존 모두 통과.
-- **미확인(관문 N0 기준 잔여 → 8장 확장 AutoTest 반영)**: `BarterMenu` 개명 장비 판매·되사기·구매 탭 툴팁은 8장의 `names-trade` AutoTest로 실게임 검증 완료. `BarterMenu` 젬 매매·되사기와 바닥 젬 줍기 재연결도 2026-12-09 `names-trade` 확장으로 실게임 검증 완료. 동료(`kNPCMode`)/마네킹 교환도 같은 날 `names-trade` 확장으로 실게임 검증 완료(동료의 무기 강제 장착은 미확인). 수동 확인·미확인 잔여는 Vel'dun 실화면 가독성 및 수동 클릭 조작(NT7; 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 제외).
+- **미확인(관문 N0 기준 잔여 → 8장 확장 AutoTest 반영)**: `BarterMenu` 개명 장비 판매·되사기·구매 탭 툴팁은 8장의 `names-trade` AutoTest로 실게임 검증 완료. `BarterMenu` 젬 매매·되사기와 바닥 젬 줍기 재연결도 2026-12-09 `names-trade` 확장으로 실게임 검증 완료. 동료(`kNPCMode`)/마네킹 교환도 같은 날 `names-trade` 확장으로 실게임 검증 완료(동료의 무기 장착은 2026-12-10에 원인 확인: 시험 프로필의 Follower Equip Control SKSE가 막음, 8장). 수동 확인·미확인 잔여는 Vel'dun 실화면 가독성 및 수동 클릭 조작(NT7; 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 제외).
 
 ### 10.8 완료 조건과 확인 (B부)
 

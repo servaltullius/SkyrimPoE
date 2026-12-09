@@ -128,9 +128,8 @@
             bool rowsConfirmed = false;
             bool bounceLeft = false;
             bool bounceMessage = false;
-            bool followerAiOff = false;
-            int equipAttempts = 0;
-            int wornAttempt = 0;  // 0 not yet worn, -1 worn without our equip call, else the call that took
+            bool equipCalled = false;     // the companion settle has made its one equip call
+            bool wornBeforeCall = false;  // she already wore the dagger when the settle came to equip it
             int modalStage = 0;
             int modalIndex = -1;  // the plain steel dagger stack's row on the barter sell tab
             int modalCount = 0;
@@ -170,8 +169,8 @@
         constexpr int kNamesModalHiddenFrames = 10;
         constexpr std::string_view kNamesVendorInventoryMissingRow = "상인 액터 자기 인벤토리 물건이 구매 탭에 없음";
         constexpr auto kNamesWearWait = std::chrono::seconds(12);
-        // The companion gets an equip call every gap while unworn, three at most, and the settle ends four gaps in;
-        // time rather than frames keeps it under the 18 s step limit on a slow machine.
+        // The companion's wear is checked this long after the equip call; time rather than frames keeps it under the
+        // 18 s step limit on a slow machine.
         constexpr auto kNamesEquipGap = std::chrono::seconds(2);
 
         // Turn back on the player controls that were on in `before` and are off now, and say which.
@@ -458,7 +457,7 @@
         {
             auto& scene = g_namesTrade;
             scene.transferring = scene.bounceLeft = scene.bounceMessage = false;
-            scene.equipAttempts = scene.wornAttempt = 0;
+            scene.equipCalled = scene.wornBeforeCall = false;
             scene.modalStage = scene.modalCount = scene.modalHiddenFrames = 0;
             scene.modalIndex = -1;
             scene.vendorInventoryWait = {};
@@ -469,9 +468,47 @@
             NamesTradeStep(scene.step);
         }
 
-        // With the menu closed the mannequin script equips the armour, and that wear is required. The companion's AI
-        // may equip the dagger; if it has not we try to equip it ourselves, but her wear is only recorded. Every
-        // item the partner holds must keep its name and ledger entry throughout.
+        // FollowerEquipControl, in the test profile, blocks weapon equips on followers that it did not make, outside
+        // combat. On 2026-12-10 the same ActorEquipManager call only unequipped her sword with it on, and with it off put
+        // the dagger in her right hand at once with its name and ledger kept. So her wear is required only without it.
+        bool NamesFollowerEquipControlLoaded()
+        {
+            return REX::W32::GetModuleHandleW(L"FollowerEquipControl.dll") != nullptr;
+        }
+
+        // Equips the dagger on the companion once, unless she already wears it, and checks her wear one gap later.
+        void TickNamesCompanionEquip(RE::Actor& holder, NamesTradePiece& target, const json& held)
+        {
+            auto& scene = g_namesTrade;
+            if (!scene.equipCalled) {
+                auto* equip = RE::ActorEquipManager::GetSingleton();
+                auto* extra = NamesExtra(holder, target.item);
+                if (!equip || !extra) {
+                    FinishAndScheduleQuit("동료에게 단검을 입힐 장비 관리자 또는 단검 실물을 찾지 못했습니다.");
+                    return;
+                }
+                scene.equipCalled = true;
+                scene.wornBeforeCall = NamesWorn(holder, target);
+                if (!scene.wornBeforeCall) equip->EquipObject(&holder, target.item.base, extra, 1, nullptr, false, true, false, true);
+                return;
+            }
+            if (Clock::now() - scene.since < kNamesEquipGap) return;
+            const bool worn = NamesWorn(holder, target);
+            const bool blocker = NamesFollowerEquipControlLoaded();
+            if (!worn && !blocker) {
+                FinishAndScheduleQuit(std::format("동료가 단검을 {}초 안에 들지 않았습니다: {}", kNamesEquipGap.count(),
+                    NamesEquipState(holder, target).dump()));
+                return;
+            }
+            NamesObserve("companion settled", { { "holder", holder.GetFormID() }, { "held", held },
+                { "frames", MainUpdateHook::EngineFrameCount() - scene.settleFrame }, { "worn", worn },
+                { "wornBeforeCall", scene.wornBeforeCall }, { "followerEquipControl", blocker },
+                { "equip", NamesEquipState(holder, target) } });
+            NamesTradeNext();
+        }
+
+        // With the menu closed the mannequin script equips the armour, and that wear is required. The companion gets the
+        // dagger from the equip call above. Every item the partner holds must keep its name and ledger entry throughout.
         void TickNamesTradeSettle(RE::UI& ui, const NamesTradeTask& task, RE::Actor& holder)
         {
             auto& scene = g_namesTrade;
@@ -509,45 +546,20 @@
                 FinishAndScheduleQuit(std::format("{:08X}가 가진 시험물이 없습니다.", holder.GetFormID()));
                 return;
             }
-            const bool mannequin = task.partner == NamesTradePartner::Mannequin;
             auto& target = scene.pieces[task.piece];
-            const bool worn = NamesWorn(holder, target);
-            if (!worn && mannequin) {
+            if (task.partner != NamesTradePartner::Mannequin) {
+                TickNamesCompanionEquip(holder, target, held);
+                return;
+            }
+            if (!NamesWorn(holder, target)) {
                 if (Clock::now() - scene.since > kNamesWearWait)
                     FinishAndScheduleQuit(std::format("마네킹이 방어구를 {}초 안에 입지 않았습니다: {}", kNamesWearWait.count(),
                         NamesEquipState(holder, target).dump()));
                 return;
             }
-            // Her AI may never pick the dagger, and two runs on 2026-12-09 never saw it worn after ActorEquipManager
-            // (AI on, then off with both hands empty; cause unknown). Try three call shapes in turn and record which
-            // took. The mannequin above is the required equip check; hers is observed.
-            const auto waited = Clock::now() - scene.since;
-            if (!worn && scene.equipAttempts < 3 && waited >= kNamesEquipGap * (scene.equipAttempts + 1)) {
-                auto* extra = NamesExtra(holder, target.item);
-                auto* equip = RE::ActorEquipManager::GetSingleton();
-                auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
-                auto* right = defaults ? defaults->GetObject<RE::BGSEquipSlot>(RE::DEFAULT_OBJECT::kRightHandEquip) : nullptr;
-                if (!extra || !equip || !right) {
-                    FinishAndScheduleQuit("동료에게 단검을 입힐 장비 관리자, 오른손 슬롯 또는 실물을 찾지 못했습니다.");
-                    return;
-                }
-                if (!scene.followerAiOff) {
-                    holder.EnableAI(false);  // hold her still so her weapon choice cannot undo the equip
-                    scene.followerAiOff = true;
-                }
-                switch (scene.equipAttempts++) {
-                case 0: equip->EquipObject(&holder, target.item.base, extra, 1, nullptr, false, true, false, true); break;
-                case 1: equip->EquipObject(&holder, target.item.base, extra, 1, right, false, true, false, true); break;
-                default: equip->EquipObject(&holder, target.item.base, extra, 1, right); break;
-                }
-                return;
-            }
-            if (worn && !scene.wornAttempt) scene.wornAttempt = scene.equipAttempts ? scene.equipAttempts : -1;
-            if (worn ? frame < scene.settleFrame + kNamesSettleFrames : waited < kNamesEquipGap * 4) return;
-            NamesObserve(mannequin ? "mannequin settled" : "companion settled",
-                { { "holder", holder.GetFormID() }, { "held", held }, { "frames", frame - scene.settleFrame },
-                    { "worn", worn }, { "equipAttempts", scene.equipAttempts }, { "wornAfterAttempt", scene.wornAttempt },
-                    { "equip", NamesEquipState(holder, target) } });
+            if (frame < scene.settleFrame + kNamesSettleFrames) return;
+            NamesObserve("mannequin settled", { { "holder", holder.GetFormID() }, { "held", held },
+                { "frames", frame - scene.settleFrame }, { "worn", true }, { "equip", NamesEquipState(holder, target) } });
             NamesTradeNext();
         }
 
@@ -984,10 +996,6 @@
                     return;
                 }
                 scene.open.reset();
-                if (scene.followerAiOff) {
-                    partners.follower->EnableAI(true);
-                    scene.followerAiOff = false;
-                }
                 NamesTradeStep(NamesTradeScene::Step::DeferPrepare);
                 return;
             }
