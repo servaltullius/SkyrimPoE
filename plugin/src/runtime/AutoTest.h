@@ -387,7 +387,7 @@ namespace SkyrimPoE::Runtime
                     if (mode.empty()) {
                         continue;
                     }
-                    const bool namesExtra = mode == "names-trade" || mode == "names-uninstall-write" ||
+                    const bool namesExtra = mode == "names-trade" || mode == "names-showcase-write" || mode == "names-uninstall-write" ||
                         mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
                     if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
                         mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&

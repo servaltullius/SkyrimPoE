@@ -31,6 +31,19 @@
             return g_cfg.namesExtraMode.starts_with("names-uninstall-");
         }
 
+        // names-showcase-write runs the whole names-trade scene and then keeps it as a save for the NT7 screen check.
+        bool NamesShowcaseMode()
+        {
+            return g_cfg.namesExtraMode == "names-showcase-write";
+        }
+
+        bool NamesTradeMode()
+        {
+            return g_cfg.namesExtraMode == "names-trade" || NamesShowcaseMode();
+        }
+
+        bool NamesShowcaseRestored(RE::PlayerCharacter& player);  // AutoTestNamesTrade.inl
+
         NamesProbeItem NamesFixture(const CraftActionResult& item)
         {
             const auto entry = ItemTracker::FindGen1NameEntry(item.resultKey);
@@ -151,8 +164,14 @@
         bool PrepareNamesExtraSession()
         {
             g_namesSave = {};
-            if (g_cfg.namesExtraMode == "names-trade") return true;
             auto& scene = g_namesSave;
+            if (NamesShowcaseMode()) {
+                // No expectation JSON: the user loads this slot by hand, no later AutoTest reads it.
+                scene.output = g_cfg.EffectiveOutSave();
+                return !scene.output.empty() && !SameSaveStem(g_cfg.baselineSave, scene.output) &&
+                    NamesSaveVacant(scene.output);
+            }
+            if (NamesTradeMode()) return true;
             const auto* mode = NamesUninstallMode() ? "names-uninstall" : "names-legacy";
             scene.expectation = g_reportPath.parent_path() /
                 (NamesUninstallMode() ? "SkyrimPoE.names_uninstall_expect.json" : "SkyrimPoE.names_legacy_expect.json");
@@ -700,7 +719,8 @@
                     FinishAndScheduleQuit("저장된 ITEM/GEAR/GKEY/CORE 버전 불일치.");
                     break;
                 }
-                if (g_cfg.NamesExtraWrite() && !beforeCleanup) {
+                // The showcase slot is reloaded once more so the run proves it loads with saving allowed.
+                if (g_cfg.NamesExtraWrite() && !beforeCleanup && !NamesShowcaseMode()) {
                     CompleteNamesExtra();
                     break;
                 }
@@ -737,6 +757,17 @@
                 {
                     std::scoped_lock lock(g_msgMutex);
                     if (!g_postLoadSignaled || !g_postLoadSucceeded) break;
+                }
+                if (NamesShowcaseMode()) {
+                    // The session only sets the saving guard again below, so this is the flag the slot carries.
+                    // RequestSessionSave clears it around the save; a slot that kept it would refuse the user's saves.
+                    const bool savingDisabled =
+                        player.GetGameStatsData().byCharGenFlag.any(SaveDisableFlag::kDisableSaving);
+                    BlockSessionManualSaves(player);
+                    NamesObserve("showcase reload", { { "save", scene.output }, { "savingDisabled", savingDisabled } });
+                    if (!savingDisabled && NamesNormalLoad() && NamesShowcaseRestored(player)) CompleteNamesExtra();
+                    else FinishAndScheduleQuit("NT7 세이브를 다시 불러온 뒤 저장 금지 표시가 남았거나 시험물 이름이 맞지 않습니다.");
+                    break;
                 }
                 BlockSessionManualSaves(player);
                 if (NamesNormalLoad() && NamesLegacyRestored(player, true)) CompleteNamesExtra();
@@ -781,7 +812,7 @@
             temporary += ".write";
             bool hasTemporary = false;
             try {
-                if (ok && g_cfg.NamesExtraWrite()) {
+                if (ok && g_cfg.NamesExtraWrite() && !NamesShowcaseMode()) {
                     std::error_code error;
                     if (fs::exists(temporary)) {
                         ok = false;

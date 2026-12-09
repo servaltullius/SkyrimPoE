@@ -31,7 +31,8 @@ param(
     # tooltipprobe는 SkyUI 인벤토리와 상자 양쪽을 기록하고 진단 시험물을 저장한다(세대 1, -Save와 -OutSave 필수).
     # namesprobe-write는 N0 시험물을 별도 슬롯에 저장하고, namesprobe-verify는 그 슬롯을 불러 검증한다.
     # names는 세대 1 이름 부여·갱신·안전 제거를 검사하고 저장하지 않는다(-Save 필수).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify")]
+    # names-showcase-write는 names-trade 장면을 모두 통과한 뒤 그 상태를 -OutSave 슬롯에 저장한다(NT7 사용자 화면 확인용, p4b_save 필수).
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()

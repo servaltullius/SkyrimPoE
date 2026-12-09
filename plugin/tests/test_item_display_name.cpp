@@ -332,7 +332,7 @@ POE_TEST("Names trade and restart markers protect baseline and deny unexpected o
         std::istringstream stream("only=" + std::string(mode) + "\n" + std::string(fields));
         return ParseMarker(stream);
     };
-    for (const auto mode : { "names-trade", "names-uninstall-write", "names-uninstall-verify",
+    for (const auto mode : { "names-trade", "names-showcase-write", "names-uninstall-write", "names-uninstall-verify",
              "names-legacy-write", "names-legacy-verify" }) {
         const std::string_view name(mode);
         const bool writes = name.ends_with("-write");

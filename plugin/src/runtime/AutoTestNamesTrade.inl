@@ -62,6 +62,7 @@
             // Floor gems run one at a time: [0] keeps its applied name, [1] is dropped unnamed.
             std::array<NamesTradePiece, 2> floorGems;
             std::size_t floorGem = 0;
+            NamesTradePiece showcaseGem;  // names-showcase-write only: a Lv.3 gem beside the Lv.2 ones
             RE::ObjectRefHandle chest, floor, mannequin;
             std::optional<Tip::Menu> open;
             NamesTradePartner openPartner = NamesTradePartner::Chest;
@@ -643,6 +644,33 @@
                 NamesString(floor.extraList.GetDisplayName(piece.item.base)) == piece.item.name;
         }
 
+        // The whole names-trade scene passed: keep it as the NT7 slot. The player stands at Belethor's counter with
+        // the chest, the mannequin and Lydia beside, and the bag gains a Lv.3 gem and an unnamed steel dagger so the
+        // rows can be compared with the named ones.
+        void SaveNamesShowcase(RE::PlayerCharacter& player)
+        {
+            auto& scene = g_namesTrade;
+            if (auto* follower = RE::TESForm::LookupByID<RE::Actor>(kNamesFollower);
+                follower && !NamesNpcNear(player, *follower)) follower->MoveTo(&player);
+            const auto gem = NamesNewGem(player, kProbeSpark, 3, false, &scene.showcaseGem.item);
+            if (!gem || !NamesGemMatches(player, scene.showcaseGem.item, 3)) {
+                FinishAndScheduleQuit("NT7 세이브용 Lv.3 젬 준비 실패.");
+                return;
+            }
+            scene.showcaseGem.gem = gem->instanceId;
+            player.AddObjectToContainer(scene.pieces[0].item.base, nullptr, 1, nullptr);
+            if (!RequestNamesSave()) FinishAndScheduleQuit("NT7 세이브 저장 요청 실패.");
+        }
+
+        bool NamesShowcaseRestored(RE::PlayerCharacter& player)
+        {
+            const auto& scene = g_namesTrade;
+            const bool pieces = std::ranges::all_of(scene.pieces, [&](const auto& piece) {
+                return piece.item.key.ownerFormId == player.GetFormID() && NamesTradeLedger(piece, player);
+            });
+            return pieces && NamesGemMatches(player, scene.showcaseGem.item, 3);
+        }
+
         void TickNamesTrade(RE::PlayerCharacter& player, RE::UI& ui)
         {
             auto& scene = g_namesTrade;
@@ -863,6 +891,7 @@
                         { "name", entry ? entry->appliedName : std::string{} } });
                 piece = picked;
                 if (++scene.floorGem < scene.floorGems.size()) NamesTradeStep(GemPrepare);
+                else if (NamesShowcaseMode()) SaveNamesShowcase(player);
                 else CompleteNamesExtra();
                 break;
             }
@@ -872,8 +901,10 @@
 
         void FinishNamesExtra(const std::string& reason)
         {
-            const bool trade = g_cfg.namesExtraMode == "names-trade";
-            const auto step = trade ? static_cast<unsigned>(g_namesTrade.step) : static_cast<unsigned>(g_namesSave.step);
+            const bool trade = NamesTradeMode();
+            // The showcase run reports the save step once it has handed over to it.
+            const bool tradeStep = trade && g_namesSave.step == NamesSaveScene::Step::Prepare;
+            const auto step = tradeStep ? static_cast<unsigned>(g_namesTrade.step) : static_cast<unsigned>(g_namesSave.step);
             if (!g_namesSave.passed) LogInfo(std::format("{} 실패 단계 {}: {}", g_cfg.namesExtraMode, step, reason));
             if (!trade) return;
             CloseTooltipMenus(true);

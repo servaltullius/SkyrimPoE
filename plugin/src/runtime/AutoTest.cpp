@@ -13173,7 +13173,8 @@ namespace SkyrimPoE::Runtime
                 }
                 if (g_cfg.NamesExtra()) {
                     if (player && ui) {
-                        if (g_cfg.namesExtraMode == "names-trade") TickNamesTrade(*player, *ui);
+                        // names-showcase-write hands over to the save steps once it has requested its slot.
+                        if (NamesTradeMode() && g_namesSave.step == NamesSaveScene::Step::Prepare) TickNamesTrade(*player, *ui);
                         else TickNamesSave(*player, ready);
                     }
                     break;
