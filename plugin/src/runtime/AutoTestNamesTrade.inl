@@ -63,6 +63,7 @@
             std::array<NamesTradePiece, 2> floorGems;
             std::size_t floorGem = 0;
             NamesTradePiece showcaseGem;  // names-showcase-write only: a Lv.3 gem beside the Lv.2 ones
+            std::optional<std::uint32_t> controls;  // last seen player control flags, logged when they change
             RE::ObjectRefHandle chest, floor, mannequin;
             std::optional<Tip::Menu> open;
             NamesTradePartner openPartner = NamesTradePartner::Chest;
@@ -659,6 +660,18 @@
             }
             scene.showcaseGem.gem = gem->instanceId;
             player.AddObjectToContainer(scene.pieces[0].item.base, nullptr, 1, nullptr);
+            // Something in the scene can leave the player's controls off, and the slot then keeps them off. Turn them
+            // back on before saving; the reload step checks that the slot really carries them on.
+            const auto before = NamesPlayerControls();
+            if (!NamesPlayerControlsEnabled()) {
+                if (auto* map = RE::ControlMap::GetSingleton()) map->ToggleControls(RE::ControlMap::UEFlag::kAll, true, false);
+            }
+            NamesObserve("showcase controls", { { "before", std::format("{:08X}", before) },
+                { "after", std::format("{:08X}", NamesPlayerControls()) } });
+            if (!NamesPlayerControlsEnabled()) {
+                FinishAndScheduleQuit("NT7 세이브 전에 꺼진 플레이어 조작을 다시 켜지 못했습니다.");
+                return;
+            }
             if (!RequestNamesSave()) FinishAndScheduleQuit("NT7 세이브 저장 요청 실패.");
         }
 
@@ -675,6 +688,15 @@
         {
             auto& scene = g_namesTrade;
             using enum NamesTradeScene::Step;
+            // Record every change of the player's control flags with where the scene stood, to find what turns them
+            // off (the first nt7_showcase kept them off).
+            if (const auto controls = NamesPlayerControls(); scene.controls != controls) {
+                NamesObserve("player controls", { { "from", scene.controls ? std::format("{:08X}", *scene.controls) : "-" },
+                    { "to", std::format("{:08X}", controls) }, { "step", static_cast<unsigned>(scene.step) },
+                    { "task", scene.task }, { "floorGem", scene.floorGem },
+                    { "menu", scene.open ? std::string(Tip::MenuName(*scene.open)) : std::string{} } });
+                scene.controls = controls;
+            }
             auto* vendor = RE::TESForm::LookupByID<RE::Actor>(kNamesMerchant);
             auto* faction = RE::TESForm::LookupByID<RE::TESFaction>(kNamesMerchantFaction);
             auto* vendorChest = faction ? faction->vendorData.merchantContainer : nullptr;

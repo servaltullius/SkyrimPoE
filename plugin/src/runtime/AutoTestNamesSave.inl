@@ -14,6 +14,7 @@
             std::uint64_t droppedFrame = 0;
             Clock::time_point readySince;
             bool ownsExpectation = false;
+            bool showcaseSavingDisabled = false;
             bool observed = false;
             bool beforeInitOk = false;
             bool passed = false;
@@ -43,6 +44,21 @@
         }
 
         bool NamesShowcaseRestored(RE::PlayerCharacter& player);  // AutoTestNamesTrade.inl
+
+        // The player's own controls, movement through VATS. The first nt7_showcase (2026-12-09) loaded with Tab and
+        // the inventory dead until the console's EnablePlayerControls, so the showcase run watches these flags.
+        constexpr std::uint32_t kNamesPlayerControls = 0xFFF;
+
+        std::uint32_t NamesPlayerControls()
+        {
+            const auto* map = RE::ControlMap::GetSingleton();
+            return map ? map->GetRuntimeData().enabledControls.underlying() : 0;
+        }
+
+        bool NamesPlayerControlsEnabled()
+        {
+            return (NamesPlayerControls() & kNamesPlayerControls) == kNamesPlayerControls;
+        }
 
         NamesProbeItem NamesFixture(const CraftActionResult& item)
         {
@@ -759,14 +775,25 @@
                     if (!g_postLoadSignaled || !g_postLoadSucceeded) break;
                 }
                 if (NamesShowcaseMode()) {
-                    // The session only sets the saving guard again below, so this is the flag the slot carries.
-                    // RequestSessionSave clears it around the save; a slot that kept it would refuse the user's saves.
-                    const bool savingDisabled =
-                        player.GetGameStatsData().byCharGenFlag.any(SaveDisableFlag::kDisableSaving);
-                    BlockSessionManualSaves(player);
-                    NamesObserve("showcase reload", { { "save", scene.output }, { "savingDisabled", savingDisabled } });
-                    if (!savingDisabled && NamesNormalLoad() && NamesShowcaseRestored(player)) CompleteNamesExtra();
-                    else FinishAndScheduleQuit("NT7 세이브를 다시 불러온 뒤 저장 금지 표시가 남았거나 시험물 이름이 맞지 않습니다.");
+                    const auto now = Clock::now();
+                    if (scene.readySince == Clock::time_point{}) {
+                        // The session only sets the saving guard again below, so this is the flag the slot carries.
+                        // RequestSessionSave clears it around the save; a slot that kept it would refuse the user's saves.
+                        scene.showcaseSavingDisabled =
+                            player.GetGameStatsData().byCharGenFlag.any(SaveDisableFlag::kDisableSaving);
+                        BlockSessionManualSaves(player);
+                        scene.readySince = now;
+                        break;
+                    }
+                    // Load-time scripts may still change the controls, so judge them a moment after the load.
+                    if (now - scene.readySince < std::chrono::seconds(2)) break;
+                    const bool controls = NamesPlayerControlsEnabled();
+                    NamesObserve("showcase reload", { { "save", scene.output }, { "savingDisabled", scene.showcaseSavingDisabled },
+                        { "controls", std::format("{:08X}", NamesPlayerControls()) }, { "controlsEnabled", controls } });
+                    if (!scene.showcaseSavingDisabled && controls && NamesNormalLoad() && NamesShowcaseRestored(player))
+                        CompleteNamesExtra();
+                    else
+                        FinishAndScheduleQuit("NT7 세이브를 다시 불러온 뒤 저장 금지 표시나 꺼진 조작이 남았거나 시험물 이름이 맞지 않습니다.");
                     break;
                 }
                 BlockSessionManualSaves(player);

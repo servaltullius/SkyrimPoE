@@ -363,7 +363,13 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
       - **마네킹 젬 반송**: 젬을 건네자 스크립트가 방어구 전용 메시지 상자를 띄웠고(시험이 `MessageBoxMenu::SelectOption(0)`으로 닫음), 그 뒤 기본형 `RemoveItem(..., player)`으로 젬을 돌려줌. 돌아온 젬은 장부 키 `20:54`(보내기 전과 같음)·`instanceId`·이름이 그대로임.
       - **함께 드러난 사실**: 벨레쏘어 가게 안에 생성한 교환 상자는 소유된 셀이라, 엔진이 `kLoot` 대신 `kSteal`(1)로 엶(CommonLib `ContainerMenu::OpenMenu` 주석과 같음). 앞의 상자 왕복 과제도 이 모드였음.
       - 새 컨텍스트 검토(Claude 하위 에이전트) 지적 7건 모두 반영(상자 모드 검사 1건은 실게임 첫 실행에서 먼저 드러나 이미 고친 상태). 나머지 반영 내용: 앞 메뉴를 닫은 뒤 동료·마네킹 준비를 기다리는 `Gather` 단계와 600프레임 명시 실패, 반송 젬이 장부와 다시 연결되지 않거나 메시지 상자 없이 돌아오면 바로 실패, 착용 대기를 따로 12초로 잼, 재키 비교는 대기 시작 때 찍은 키로, 인벤토리 과제 로그에서 상자 번호 제거.
-    - **NT7 준비 (2026-12-09, AutoTest `names-showcase-write` 추가)**: `names-trade` 장면을 모두 통과한 뒤 `-OutSave` 슬롯에 저장하고, 같은 세션에서 다시 불러와 저장 금지 표시가 없는지와 시험물 이름을 확인하는 모드. 기대치 JSON은 만들지 않음. 세대 1 빌드 `84e64d7f7c214514`로 `nt7_showcase`를 만들었고 `PASS=1/1`(입력 `p4b_save` SHA-256 불변, SkyrimPoE 로그 경고·오류 0, 시작 때 프리즈 덤프 1건으로 앞과 같은 양상), 오프라인 `verify-current` 통과. 잘못된 인자 조합(`-OutSave` 없음, `p4b_save`가 아닌 입력, `-Quit:$false`)은 `autotest.ps1`이 거부함을 확인. 확인 순서는 10.8의 "NT7 확인 순서". 그 뒤 실패 로그의 단계 번호 표기만 고친 최종 세대 1 빌드 `45002dfc69c75d01`(MO2 배치)·세대 0 빌드 `89fe916d6fa94eaa` 경고 0, CTest 6/6 둘 다(이 수정은 실게임에서 다시 돌리지 않음).
+    - **NT7 준비 (2026-12-09, AutoTest `names-showcase-write` 추가)**: `names-trade` 장면을 모두 통과한 뒤 `-OutSave` 슬롯에 저장하고, 같은 세션에서 다시 불러와 저장 금지 표시가 없는지와 시험물 이름을 확인하는 모드. 기대치 JSON은 만들지 않음. 세대 1 빌드 `84e64d7f7c214514`로 `nt7_showcase`를 만들었고 `PASS=1/1`(입력 `p4b_save` SHA-256 불변, SkyrimPoE 로그 경고·오류 0, 시작 때 프리즈 덤프 1건으로 앞과 같은 양상), 오프라인 `verify-current` 통과. 잘못된 인자 조합(`-OutSave` 없음, `p4b_save`가 아닌 입력, `-Quit:$false`)은 `autotest.ps1`이 거부함을 확인. 확인 순서는 10.8의 "NT7 확인 순서".
+      - **첫 세이브의 조작 막힘과 수정 (같은 날)**: 사용자가 첫 `nt7_showcase`를 불러오자 Tab 메뉴와 인벤토리가 열리지 않았음. ESC는 열렸고, 콘솔 `EnablePlayerControls`를 치자 Tab이 열림(사용자 확인).
+        - 세이브의 전역 데이터 `PlayerControls`(110)·`MenuControls`(113)·`MenuTopicManager`(114)·`Interface`(102)는 원본 `p4b_save`와 같았음. 꺼진 상태가 세이브의 어디에 들어가는지는 미확인.
+        - 시험 장면에 `ControlMap` `enabledControls` 변화 기록을 넣고 다시 돌림. 첫 판매 과제에서 시험이 대화 없이 `BarterMenu::OpenMenu`로 거래 창을 연 순간 `FFFFFFFF→FFFFFEFF`가 됨. 꺼진 것은 `kMainFour`(0x100, 인벤토리·마법·지도·Tab 메뉴)이고, 거래 창을 `kForceHide`로 닫은 뒤에도 돌아오지 않음. 시험은 메뉴를 코드로 열어 이 영향을 받지 않았음.
+        - 고친 내용: 저장 직전에 꺼진 조작을 다시 켬(`ControlMap::ToggleControls(kAll)`). 다시 불러온 뒤에는 2초 기다려 플레이어 조작(0xFFF)이 모두 켜져 있는지 필수로 확인함.
+        - 세대 1 빌드 `a302d03e08df6a62`(MO2 배치)로 다시 만든 `nt7_showcase`는 `PASS=1/1`. 저장 직전 `FFFFFEFF→FFFFFFFF`, 재로드 `controls=FFFFFFFF`, `savingDisabled=false`, 입력 `p4b_save` 불변, SkyrimPoE 로그 경고·오류 0. `verify-current`도 통과. 첫 세이브는 휴지통으로 옮김.
+        - 최종 세대 1 빌드 `a302d03e08df6a62`·세대 0 빌드 `a008696a71362b35` 경고 0, CTest 6/6 둘 다.
   - 미확인: Grid 시험 프로필(ST12), NPC 무기 강제 장착(`ActorEquipManager`로 리디아 손에 단검이 들리지 않음, 원인 미확인), NT7 사용자 실화면 확인(Vel'dun SkyUI 가독성·수동 마우스/패드 클릭 매매. 실제 Calamity 2 재련 동시 구동은 결정 444로 호환·검증 대상에서 제외).
 - 2026-12-07: 결정 430(묶인 줄은 개체 이름으로 나눔), 431(PoE식 매직·희귀 이름, 한국어는 카카오판 데이터)을 정함. 3판 초안(1.7·1.8, 3.4·3.5의 3판 변경, ST13·ST14, B부 10장).
 - 2026-12-07: AutoTest `tooltipprobe` 통과(표본 32, 크기 왕복 11, 출력 세이브 `tooltipprobe_out`). 관측 결과:
@@ -568,8 +574,9 @@ Grid 계획 2장 표와 같은 내용을 같은 core 함수에서 만듭니다. 
 #### NT7 확인 순서 (2026-12-09 준비)
 
 - **세이브**: 시험 프로필 "TKL - MUNG ADDON - SPS Test"의 `nt7_showcase`.
-  - AutoTest `names-showcase-write`(세대 1 빌드 `84e64d7f7c214514`, 시작 세이브 `p4b_save`)가 `names-trade` 전 과정을 통과한 장면을 그대로 저장한 것.
-  - 만든 실행에서 다시 불러와 확인함: 저장 금지 표시 없음(`savingDisabled=false`), 시험물 이름·장부 일치. 오프라인 `names_cosave.py verify-current`도 통과.
+  - AutoTest `names-showcase-write`(세대 1 빌드 `a302d03e08df6a62`, 시작 세이브 `p4b_save`)가 `names-trade` 전 과정을 통과한 장면을 그대로 저장한 것(2026-12-09 14:38).
+  - 만든 실행에서 다시 불러와 2초 뒤 확인함: 저장 금지 표시 없음(`savingDisabled=false`), 플레이어 조작 모두 켜짐(`controls=FFFFFFFF`), 시험물 이름·장부 일치. 오프라인 `names_cosave.py verify-current`도 통과.
+  - 같은 날 처음 만든 세이브(빌드 `84e64d7f7c214514`)는 Tab·인벤토리가 열리지 않아 휴지통으로 옮김(8장의 "NT7 준비" 참고).
   - 다시 만들 때: `pwsh -NoProfile -File tools/autotest.ps1 -Action arm -Only names-showcase-write -Save p4b_save -OutSave <새 이름>`. 같은 이름의 세이브가 이미 있으면 시작하지 않음.
 - **시작 전**: MO2에서 SKSE로 실행. AutoTest 표지가 걸려 있지 않아야 함(`-Action status`로 확인). 실제 Calamity 2 재련 동시 구동은 결정 444로 확인 대상이 아님.
 - **장면**: 화이트런 벨레쏘어 잡화점 계산대 앞.
