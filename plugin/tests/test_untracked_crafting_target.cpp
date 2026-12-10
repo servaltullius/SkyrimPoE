@@ -8,6 +8,24 @@
 using namespace SkyrimPoE::Core;
 using Target = UntrackedCraftingTarget;
 
+POE_TEST("Gen1 equipped currency treats a missing or zero UID as a candidate")
+{
+    POE_CHECK(IsGen1CurrencyUidZeroCandidate(0, false, false));  // ExtraUniqueID 없음
+    POE_CHECK(IsGen1CurrencyUidZeroCandidate(0, true, false));   // 플레이어 소유 ExtraUniqueID의 번호가 0
+}
+
+POE_TEST("Gen1 equipped currency excludes player UIDs even without a tracking record")
+{
+    POE_CHECK(!IsGen1CurrencyUidZeroCandidate(1, true, false));
+    POE_CHECK(!IsGen1CurrencyUidZeroCandidate(1, true, true));
+}
+
+POE_TEST("Gen1 equipped currency accepts foreign UIDs only when untracked")
+{
+    POE_CHECK(IsGen1CurrencyUidZeroCandidate(1, false, false));
+    POE_CHECK(!IsGen1CurrencyUidZeroCandidate(1, false, true));
+}
+
 POE_TEST("Gen1 currency selects the requested hand of an untracked weapon")
 {
     const UntrackedCraftingItems items{
@@ -29,13 +47,31 @@ POE_TEST("Gen1 currency rejects a missing untracked hand without falling back")
     POE_CHECK(SelectUntrackedCraftingTarget({}, true, true, EquipSlot::OffHand) == Target::MissingHand);
 }
 
-POE_TEST("Gen1 currency keeps worn preference for slotless commands and ignores slots for armor")
+POE_TEST("Gen1 currency keeps the slotless worn preference and selects worn armor for a slot")
 {
     const UntrackedCraftingItems items{ .any = true, .plainStack = true, .bagExtra = true, .worn = true };
     POE_CHECK(SelectUntrackedCraftingTarget(items, true, true, std::nullopt) == Target::Worn);
     POE_CHECK(SelectUntrackedCraftingTarget(items, true, false, EquipSlot::OffHand) == Target::Worn);
-    POE_CHECK(SelectUntrackedCraftingTarget(items, false, false, EquipSlot::Body) == Target::PlainStack);
+    POE_CHECK(SelectUntrackedCraftingTarget(items, false, false, EquipSlot::Body) == Target::Worn);
     POE_CHECK(SelectUntrackedCraftingTarget(items, true, true, EquipSlot::Body) == Target::Worn);
+}
+
+POE_TEST("Gen1 currency rejects missing worn armor for a slot without falling back")
+{
+    const UntrackedCraftingItems items{ .any = true, .plainStack = true, .bagExtra = true };
+    POE_CHECK(SelectUntrackedCraftingTarget(items, true, false, EquipSlot::Helmet) == Target::MissingSlot);
+    POE_CHECK(SelectUntrackedCraftingTarget({}, true, false, EquipSlot::Helmet) == Target::MissingSlot);
+}
+
+POE_TEST("Gen1 currency keeps the slotless armor search order")
+{
+    UntrackedCraftingItems items{ .any = true, .plainStack = true, .bagExtra = true, .worn = true };
+    POE_CHECK(SelectUntrackedCraftingTarget(items, true, false, std::nullopt) == Target::Worn);
+    POE_CHECK(SelectUntrackedCraftingTarget(items, false, false, std::nullopt) == Target::PlainStack);
+    items.worn = false;
+    POE_CHECK(SelectUntrackedCraftingTarget(items, true, false, std::nullopt) == Target::PlainStack);
+    items.plainStack = false;
+    POE_CHECK(SelectUntrackedCraftingTarget(items, true, false, std::nullopt) == Target::BagExtra);
 }
 
 POE_TEST("Gen1 bag currency prefers a plain stack then a bag extra then a worn extra")

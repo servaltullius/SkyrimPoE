@@ -138,7 +138,8 @@ namespace SkyrimPoE::Runtime
 
         // P5-3(결정 350·358, P5 계획 4.7·12.3 D1~D3): 세대 1 화폐(콘텐츠 ID)를 장비 한 개에 쓴다.
         // uniqueId 0이면 미추적 장비(처음 쓰면 곡선 베이스·유배자 레벨로 기록을 만듦), preferEquipped는 세대 0과 같은 뜻.
-        // equippedSlot이 미추적 무기의 착용 손을 가리키면 그 손의 개체만 대상으로 삼는다.
+        // equippedSlot이 있으면 착용 개체만 대상으로 삼는다(무기는 그 손). 없으면 가방으로 넘어가지 않고 거절한다(결정 450·451).
+        // preferEquipped 요청은 주인이 플레이어가 아니고 장부에 없는 고유 번호를 단 개체도 미추적으로 본다(결정 451).
         // dryRun이면 판정만 하고 화폐·장비·기록을 바꾸지 않는다(UI 미리 보기). 적용과 같은 판정 함수를 쓴다.
         [[nodiscard]] static CraftActionResult ApplyGen1CurrencyToItem(
             std::string_view currencyId,

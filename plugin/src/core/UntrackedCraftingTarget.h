@@ -2,10 +2,17 @@
 
 #include "core/ItemTypes.h"
 
+#include <cstdint>
 #include <optional>
 
 namespace SkyrimPoE::Core
 {
+    [[nodiscard]] constexpr bool IsGen1CurrencyUidZeroCandidate(
+        std::uint16_t uniqueId, bool ownedByPlayer, bool tracked) noexcept
+    {
+        return uniqueId == 0 || (!ownedByPlayer && !tracked);
+    }
+
     struct UntrackedCraftingItems
     {
         bool any = false;
@@ -20,6 +27,7 @@ namespace SkyrimPoE::Core
     {
         Missing,
         MissingHand,
+        MissingSlot,
         PlainStack,
         BagExtra,
         Worn,
@@ -36,6 +44,9 @@ namespace SkyrimPoE::Core
         }
         if (isWeapon && equippedSlot == EquipSlot::OffHand) {
             return items.any && items.offHand ? OffHand : MissingHand;
+        }
+        if (equippedSlot) {
+            return items.any && items.worn ? Worn : MissingSlot;
         }
         if (!items.any) return Missing;
         if (preferEquipped && items.worn) return Worn;

@@ -214,7 +214,7 @@ namespace SkyrimPoE::Runtime
             return false;
         }
 
-        // 검수 C1: ExtraUniqueID가 없는 미추적(일반) 수량만 정확히 집계해 추적 희귀 장비 오삭제를 차단한다.
+        // 검수 C1: 후보 수량을 정확히 집계해 추적 희귀 장비 오삭제를 차단한다.
         struct UntrackedSearchResult
         {
             std::int32_t untrackedTotal = 0;
@@ -225,7 +225,8 @@ namespace SkyrimPoE::Runtime
             bool hasPlainStack = false;
         };
 
-        [[nodiscard]] UntrackedSearchResult InspectUntrackedItems(RE::TESObjectREFR* owner, RE::TESBoundObject* obj)
+        [[nodiscard]] UntrackedSearchResult InspectUntrackedItems(RE::TESObjectREFR* owner, RE::TESBoundObject* obj,
+            bool useGen1PanelUidRule = false)
         {
             UntrackedSearchResult out;
             if (!owner || !obj) {
@@ -235,7 +236,7 @@ namespace SkyrimPoE::Runtime
             if (totalOwned <= 0) {
                 return out;
             }
-            std::int32_t trackedCount = 0;
+            std::int32_t excludedCount = 0;
             std::int32_t extraListTotal = 0;
             if (auto* changes = owner->GetInventoryChanges(true); changes && changes->entryList) {
                 for (auto* entry : *changes->entryList) {
@@ -244,8 +245,18 @@ namespace SkyrimPoE::Runtime
                         if (!extra) continue;
                         const std::int32_t cnt = std::max<std::int32_t>(1, extra->GetCount());
                         extraListTotal += cnt;
-                        if (extra->HasType<RE::ExtraUniqueID>()) {
-                            trackedCount += cnt;
+                        bool candidate;
+                        if (useGen1PanelUidRule) {
+                            const auto* unique = extra->GetByType<RE::ExtraUniqueID>();
+                            const auto uid = unique ? unique->uniqueID : std::uint16_t{0};
+                            const bool ownedByPlayer = unique && unique->baseID == owner->GetFormID();
+                            const bool tracked = uid != 0 && !ownedByPlayer && UniqueIdUtil::IsTrackedExtraList(extra);
+                            candidate = Core::IsGen1CurrencyUidZeroCandidate(uid, ownedByPlayer, tracked);
+                        } else {
+                            candidate = !extra->HasType<RE::ExtraUniqueID>();
+                        }
+                        if (!candidate) {
+                            excludedCount += cnt;
                         } else {
                             const bool mainHand = extra->HasType<RE::ExtraWorn>();
                             const bool offHand = extra->HasType<RE::ExtraWornLeft>();
@@ -261,7 +272,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             }
-            out.untrackedTotal = std::max<std::int32_t>(0, totalOwned - trackedCount);
+            out.untrackedTotal = std::max<std::int32_t>(0, totalOwned - excludedCount);
             out.hasPlainStack = (totalOwned > extraListTotal);
             return out;
         }
@@ -1431,7 +1442,7 @@ namespace SkyrimPoE::Runtime
         {
             const auto baseFormId = baseObj->GetFormID();
             const bool jewel = category.family == Core::Gen1ItemFamily::Jewel;
-            // 추적 장비는 키로 고르고 미추적 무기는 요청에 착용 손이 있으면 그 손으로 한정한다.
+            // 추적 장비는 키로 고르고 미추적 장비는 요청에 착용 칸이 있으면 착용 후보로 한정한다.
             RE::ExtraDataList* targetExtra = nullptr;
             Core::InventoryItemKey existingKey{};
             if (uniqueId != 0) {
@@ -1442,8 +1453,8 @@ namespace SkyrimPoE::Runtime
                     return std::nullopt;
                 }
             } else {
-                // 검수 C1(세대 0): 미추적 수량만 보고 골라 추적 장비를 잘못 고르지 않는다.
-                const auto untracked = InspectUntrackedItems(player, baseObj);
+                // 장비 탭의 착용 요청은 EquipmentSync가 UID 0으로 보낸 개체를 찾는다.
+                const auto untracked = InspectUntrackedItems(player, baseObj, preferEquipped);
                 const auto target = Core::SelectUntrackedCraftingTarget({
                     .any = untracked.untrackedTotal > 0,
                     .plainStack = untracked.hasPlainStack,
@@ -1455,6 +1466,9 @@ namespace SkyrimPoE::Runtime
                 switch (target) {
                 case Core::UntrackedCraftingTarget::MissingHand:
                     reason = "고른 손에서 기록 없는 장비를 찾지 못했습니다.";
+                    return std::nullopt;
+                case Core::UntrackedCraftingTarget::MissingSlot:
+                    reason = "고른 칸에서 기록 없는 장비를 찾지 못했습니다.";
                     return std::nullopt;
                 case Core::UntrackedCraftingTarget::Missing:
                     reason = "가방에서 기록 없는 대상 장비를 찾지 못했습니다.";

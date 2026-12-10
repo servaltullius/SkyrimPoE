@@ -34,7 +34,9 @@ param(
     # names-showcase-write는 names-trade 장면을 모두 통과한 뒤 그 상태를 -OutSave 슬롯에 저장한다(NT7 사용자 화면 확인용, p4b_save 필수).
     # tooltip-grid는 Grid 시험 프로필에서 Grid가 맡는 화면 위에 툴팁이 뜨지 않고 선물 메뉴에서는 뜨는지 본다(ST12, p4b_save 필수, 저장 없음).
     # gear-dualwield는 쌍수 단검에 패널이 보낸 UID와 UID 0의 손 지정·거절을 시험하고 입력 세이브로 원복한다(-Save 필수, 저장 없음).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield")]
+    # gear-foreign-uid는 NPC에게서 옮긴 단검과 다른 주인의 UID를 붙인 장비에서 미리 보기·착용 대상 적용·오브 1개 차감을 검증한다.
+    # 보호 UID를 단 착용 투구는 미리 보기·사용 모두 거절하고 오브와 두 투구를 보존하는지도 확인한다(-Save p4b_save, 저장 없음).
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -107,8 +109,8 @@ switch ($Action) {
         if ($Only -eq "tooltip-grid" -and ($cleanSave -ine 'p4b_save' -or $PSBoundParameters.ContainsKey("OutSave") -or -not $Quit)) {
             throw "AutoTest tooltip-grid requires -Save p4b_save and -Quit:`$true, and does not accept -OutSave."
         }
-        if ($Only -eq "gear-dualwield" -and (-not $cleanSave -or $PSBoundParameters.ContainsKey("OutSave") -or -not $Quit)) {
-            throw "AutoTest gear-dualwield requires -Save and -Quit:`$true, and does not accept -OutSave."
+        if ($Only -in "gear-dualwield", "gear-foreign-uid" -and (-not $cleanSave -or $PSBoundParameters.ContainsKey("OutSave") -or -not $Quit)) {
+            throw "AutoTest $Only requires -Save and -Quit:`$true, and does not accept -OutSave."
         }
         if ($Only -like 'names-*') {
             $writes = $Only -like '*-write'

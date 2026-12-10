@@ -124,6 +124,11 @@ namespace SkyrimPoE::Runtime
             "GearDualWield-ZeroUidTarget", "GearDualWield-ZeroUidMissingHand", "GearDualWield-Restore" };
         std::size_t g_gearDualWieldChecked = 0;
         int g_gearDualWieldUidWarnings = 0;
+        constexpr std::array kGearForeignUidChecks{
+            "ForeignUidNatural", "ForeignUidWeapon", "ForeignUidArmorBag", "ForeignUidProtectedArmor", "ForeignUidRestore"
+        };
+        constexpr std::array kGearForeignUidStages{ "N", "S1", "S2", "S3", "Restore" };
+        std::size_t g_gearForeignUidChecked = 0;
         constexpr auto kReportFilename = "SkyrimPoE.autotest.log";
         constexpr auto kPrevReportFilename = "SkyrimPoE.autotest.previous.log";
         using AutoTestMarker::AutoTestConfig;
@@ -2663,6 +2668,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.namesProbeWriteOnly ? kNamesProbeWriteChecks :
                 g_cfg.namesProbeVerifyOnly ? kNamesProbeVerifyChecks :
                 g_cfg.namesOnly ? static_cast<int>(kNamesChecks.size()) :
+                g_cfg.gearForeignUidOnly ? static_cast<int>(kGearForeignUidChecks.size()) :
                 g_cfg.gearDualWieldOnly ? static_cast<int>(kGearDualWieldChecks.size()) :
                 g_cfg.NamesExtra() ? 1 :
                 g_cfg.TooltipScene() ? 1 :
@@ -2689,6 +2695,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.namesProbeWriteOnly ? " (namesprobe-write)" :
                 g_cfg.namesProbeVerifyOnly ? " (namesprobe-verify)" :
                 g_cfg.namesOnly ? " (names)" :
+                g_cfg.gearForeignUidOnly ? " (gear-foreign-uid)" :
                 g_cfg.gearDualWieldOnly ? " (gear-dualwield)" :
                 g_cfg.NamesExtra() ? std::format(" ({})", g_cfg.namesExtraMode) :
                 g_cfg.tooltipOnly ? " (SkyUI 툴팁)" : g_cfg.tooltipProbeOnly ? " (SkyUI 툴팁 진단)" :
@@ -2791,6 +2798,11 @@ namespace SkyrimPoE::Runtime
                 while (g_namesChecked < kNamesChecks.size()) Check(kNamesChecks[g_namesChecked++], false, reason);
             } else if (g_cfg.gearDualWieldOnly) {
                 while (g_gearDualWieldChecked < kGearDualWieldChecks.size()) Check(kGearDualWieldChecks[g_gearDualWieldChecked++], false, reason);
+            } else if (g_cfg.gearForeignUidOnly) {
+                while (g_gearForeignUidChecked < kGearForeignUidChecks.size()) {
+                    LogInfo(std::format("[gear-foreign-uid] OBS {} error={}", kGearForeignUidStages[g_gearForeignUidChecked], json(reason).dump()));
+                    Check(kGearForeignUidChecks[g_gearForeignUidChecked++], false, reason);
+                }
             } else if (g_cfg.NamesProbeScene()) {
                 if (!AbortNamesProbe(reason)) return;
             } else if (g_cfg.NamesExtra()) {
@@ -12972,6 +12984,7 @@ namespace SkyrimPoE::Runtime
 #include "AutoTestNamesTrade.inl"
 #include "AutoTestTooltipGrid.inl"
 #include "AutoTestGearDualWield.inl"
+#include "AutoTestGearForeignUid.inl"
 
         void TickWeaponProbe()
         {
@@ -13002,7 +13015,8 @@ namespace SkyrimPoE::Runtime
             const auto elapsed = std::chrono::duration<double>(now - g_weaponProbeLoad.since).count();
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
-            const auto* mode = g_cfg.gearDualWieldOnly ? "gear-dualwield" :
+            const auto* mode = g_cfg.gearForeignUidOnly ? "gear-foreign-uid" :
+                g_cfg.gearDualWieldOnly ? "gear-dualwield" :
                 g_cfg.NamesExtra() ? g_cfg.namesExtraMode.c_str() : g_cfg.namesOnly ? "names" :
                 g_cfg.namesProbeWriteOnly ? "namesprobe-write" : g_cfg.namesProbeVerifyOnly ? "namesprobe-verify" :
                 g_cfg.tooltipOnly ? "tooltip" : g_cfg.tooltipProbeOnly ? "tooltipprobe" : g_cfg.gridOnly ? "grid" :
@@ -13073,7 +13087,7 @@ namespace SkyrimPoE::Runtime
                 if (!sessionOk) {
                     const auto detail = std::format("팩 있음 {}, 세대 {}, 보호 세션 시작 {}. {}는 세대 1 전용.",
                         pack.has_value(), pack ? pack->contentGeneration : 0u, sessionOk, mode);
-                    if (g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.gearDualWieldOnly) {
+                    if (g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) {
                         fail(detail);
                         break;
                     }
@@ -13106,6 +13120,10 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::Scene: {
+                if (g_cfg.gearForeignUidOnly && player && elapsed >= 2.0) {
+                    RunGearForeignUidScene(*player, ready);
+                    break;
+                }
                 if (g_cfg.gearDualWieldOnly && player && elapsed >= 2.0) {
                     RunGearDualWieldScene(*player, ready);
                     break;
@@ -19050,7 +19068,7 @@ namespace SkyrimPoE::Runtime
         // gems 모드는 요구치 강제(true) 상태에서 시험하고, save/cleanup/firstinstall/newgame/preserve/gen1gate는 INI를 건드리지 않는다.
         if (g_config && !g_cfg.saveOnly && !g_cfg.cleanupOnly && !g_cfg.firstInstall &&
             !g_cfg.newGameOnly && !g_cfg.preserveOnly && !g_cfg.gen1GateOnly && !g_cfg.itemsOnly && !g_cfg.meleeOnly && !g_cfg.bowOnly &&
-            !g_cfg.mapOnly && !g_cfg.passiveOnly && !g_cfg.NamesScene() && !g_cfg.gearDualWieldOnly) {
+            !g_cfg.mapOnly && !g_cfg.passiveOnly && !g_cfg.NamesScene() && !g_cfg.GearScene()) {
             g_savedEnforceGemReq = g_config->enforceGemRequirements;
             g_hasSavedEnforceGemReq = true;
             // spells 모드도 요구치를 강제한 채 시험한다(계획 5장 C6·C13: 요구치 끄기 예외 없음).
@@ -19076,10 +19094,10 @@ namespace SkyrimPoE::Runtime
             EnterPhase(Phase::ItemsOnly);
             return;
         }
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.gearDualWieldOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) {
             g_weaponProbeLoad = {};
             g_weaponProbeLoad.since = Clock::now();
-            EnterPhase((g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.gearDualWieldOnly) ? Phase::TooltipProbeOnly : g_cfg.passiveOnly ? Phase::PassiveOnly :
+            EnterPhase((g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) ? Phase::TooltipProbeOnly : g_cfg.passiveOnly ? Phase::PassiveOnly :
                 g_cfg.mapOnly ? Phase::MapOnly : g_cfg.bowOnly ? Phase::BowOnly : Phase::MeleeOnly);
             return;
         }
@@ -19198,7 +19216,7 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
-            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.gearDualWieldOnly) {
+            } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) {
                 g_sessionUnexpectedLoad = true;
                 inputWorldChanged = true;
             }
@@ -19327,7 +19345,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.gearDualWieldOnly) {
+        if (g_cfg.meleeOnly || g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) {
             try {
                 TickWeaponProbe();
             } catch (const std::exception& e) {

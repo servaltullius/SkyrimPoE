@@ -12,32 +12,32 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
         std::mutex g_collectorMutex;
         std::vector<std::function<void(std::unordered_set<std::uint16_t>&)>> g_collectors;
         std::vector<std::function<bool(RE::FormID, std::uint16_t)>> g_trackedCheckers;
+    }
 
-        [[nodiscard]] bool IsTrackedExtraList(const RE::ExtraDataList* extra)
-        {
-            if (!extra) {
-                return false;
-            }
-            const auto* unique = extra->GetByType<RE::ExtraUniqueID>();
-            if (!unique || unique->uniqueID == 0) {
-                return false;
-            }
-            // 바닥 스탬프 대역(0x7F00..0xFFFD)은 미재연결 추적품일 수 있으므로 항상 보호한다.
-            if (unique->uniqueID >= kGemWorldStampMin && unique->uniqueID <= kItemWorldStampMax) {
-                return true;
-            }
-            std::vector<std::function<bool(RE::FormID, std::uint16_t)>> checkers;
-            {
-                std::scoped_lock lock(g_collectorMutex);
-                checkers = g_trackedCheckers;
-            }
-            for (const auto& fn : checkers) {
-                if (fn && fn(unique->baseID, unique->uniqueID)) {
-                    return true;
-                }
-            }
+    bool IsTrackedExtraList(const RE::ExtraDataList* extra)
+    {
+        if (!extra) {
             return false;
         }
+        const auto* unique = extra->GetByType<RE::ExtraUniqueID>();
+        if (!unique || unique->uniqueID == 0) {
+            return false;
+        }
+        // 바닥 스탬프 대역(0x7F00..0xFFFD)은 미재연결 추적품일 수 있으므로 항상 보호한다.
+        if (unique->uniqueID >= kGemWorldStampMin && unique->uniqueID <= kItemWorldStampMax) {
+            return true;
+        }
+        std::vector<std::function<bool(RE::FormID, std::uint16_t)>> checkers;
+        {
+            std::scoped_lock lock(g_collectorMutex);
+            checkers = g_trackedCheckers;
+        }
+        for (const auto& fn : checkers) {
+            if (fn && fn(unique->baseID, unique->uniqueID)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool IsProtectedExtraList(const RE::ExtraDataList* extra)

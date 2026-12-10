@@ -2619,7 +2619,7 @@ namespace SkyrimPoE::Runtime
 
         // ---- JS -> C++ 명령 처리(Magelight 페이지 스레드에서 오므로 반드시 CommandQueue로 이연) ----
         void ExecuteCommandOnMainThread(const std::string& rawJson, std::uint64_t mapRunId,
-            std::pair<bool, std::string>* gemResult = nullptr)
+            std::pair<bool, std::string>* testResult = nullptr)
         {
             if (!g_dataPack || !g_config || !g_statEngine) {
                 return;
@@ -2673,8 +2673,8 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                     if (UiBuildCheck::ClassifyOperation(op) == UiBuildCheck::OperationKind::StateChanging) {
-                        if (gemResult) {
-                            *gemResult = { false, "UI 판이 모드 DLL과 맞지 않습니다." };
+                        if (testResult) {
+                            *testResult = { false, "UI 판이 모드 DLL과 맞지 않습니다." };
                         }
                         PushToastToJs(false, "UI 판이 모드 DLL과 맞지 않습니다. 모드를 다시 설치하거나 게임을 다시 시작하세요.");
                         // 일반 명령과 같은 토스트·패널 갱신으로 거부 결과를 돌려준다.
@@ -2709,8 +2709,8 @@ namespace SkyrimPoE::Runtime
                 }
 
                 if (!ModState::AllowsGameplay()) {
-                    if (gemResult) {
-                        *gemResult = { false, "모드가 보존 모드라 상태를 바꿀 수 없습니다." };
+                    if (testResult) {
+                        *testResult = { false, "모드가 보존 모드라 상태를 바꿀 수 없습니다." };
                     }
                     return;
                 }
@@ -2730,15 +2730,15 @@ namespace SkyrimPoE::Runtime
 
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 if (!player || !player->Is3DLoaded() || player->IsDead()) {
-                    if (gemResult) {
-                        *gemResult = { false, "지금은 변경할 수 없습니다." };
+                    if (testResult) {
+                        *testResult = { false, "지금은 변경할 수 없습니다." };
                     }
                     PushToastToJs(false, "지금은 변경할 수 없습니다.");
                     return;
                 }
                 if (MapDeviceRuntime::IsUninstallCleanupArmed() && op != "mapSafeEscape") {
-                    if (gemResult) {
-                        *gemResult = { false, "안전 제거 정리 완료 상태입니다." };
+                    if (testResult) {
+                        *testResult = { false, "안전 제거 정리 완료 상태입니다." };
                     }
                     PushToastToJs(false, "안전 제거 정리 완료 상태입니다. 저장 후 게임을 종료하세요.");
                     PushPanelStateToJs();
@@ -2757,8 +2757,8 @@ namespace SkyrimPoE::Runtime
                             (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
                         }
                     }
-                    if (gemResult) {
-                        *gemResult = { auraRes.ok, auraRes.message };
+                    if (testResult) {
+                        *testResult = { auraRes.ok, auraRes.message };
                     }
                     PushToastToJs(auraRes.ok, auraRes.message);
                     PushPanelStateToJs();
@@ -2858,8 +2858,8 @@ namespace SkyrimPoE::Runtime
                     if (uncutRes.message.empty()) {
                         uncutRes.message = "미가공 젬을 쓰지 못했습니다.";
                     }
-                    if (gemResult) {
-                        *gemResult = { uncutRes.ok, uncutRes.message };
+                    if (testResult) {
+                        *testResult = { uncutRes.ok, uncutRes.message };
                     }
                     PushToastToJs(uncutRes.ok, uncutRes.message);
                     PushPanelStateToJs();
@@ -3241,6 +3241,9 @@ namespace SkyrimPoE::Runtime
                                     static_cast<std::uint8_t>(std::max<std::int64_t>(0, slotVal)), childId, bagKey, preview);
                             }
                         }
+                        if (testResult && op == "gearApplyGen1Currency") {
+                            *testResult = { craftRes.ok, craftRes.message };
+                        }
                         if (preview) {
                             // 미리 보기는 상태를 바꾸지 않으므로 알림만 보내고(장비 탭이 행에 붙임) 패널 자료는 다시 보내지 않는다.
                             toastContext.extra["preview"] = true;
@@ -3558,8 +3561,8 @@ namespace SkyrimPoE::Runtime
                     ProxySpellRuntime::SyncProxySpellsFromState();
                     NativeSpellRuntime::SyncBoundSpells();
                 }
-                if (gemResult) {
-                    *gemResult = { txRes.ok, txRes.message };
+                if (testResult) {
+                    *testResult = { txRes.ok, txRes.message };
                 }
                 PushToastToJs(txRes.ok, txRes.message);
                 PushPanelStateToJs();
@@ -4174,6 +4177,11 @@ namespace SkyrimPoE::Runtime
     void UiBridge::ExecuteCommandForTestOnMainThread(std::string_view rawJson)
     {
         ExecuteCommandOnMainThread(std::string(rawJson), MapDeviceRuntime::GetActiveRunId());
+    }
+
+    void UiBridge::ExecuteCommandForTestOnMainThread(std::string_view rawJson, std::pair<bool, std::string>& result)
+    {
+        ExecuteCommandOnMainThread(std::string(rawJson), MapDeviceRuntime::GetActiveRunId(), &result);
     }
 
     std::pair<bool, std::string> UiBridge::ExecuteGemCommandForTestOnMainThread(std::string_view rawJson)

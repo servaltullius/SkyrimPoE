@@ -94,6 +94,8 @@ namespace SkyrimPoE::Runtime
             bool NamesProbeScene() const noexcept { return namesProbeWriteOnly || namesProbeVerifyOnly; }
             bool namesOnly = false;
             bool gearDualWieldOnly = false;
+            bool gearForeignUidOnly = false;
+            bool GearScene() const noexcept { return gearDualWieldOnly || gearForeignUidOnly; }
             std::string namesExtraMode;
             bool NamesExtra() const noexcept { return !namesExtraMode.empty(); }
             bool NamesExtraWrite() const noexcept { return namesExtraMode.ends_with("-write"); }
@@ -104,7 +106,7 @@ namespace SkyrimPoE::Runtime
             {
                 if (namesExtraMode == "names-legacy-verify") return baselineSave + "_roundtrip";
                 if (NamesExtra() && !NamesExtraWrite()) return {};
-                if (namesProbeVerifyOnly || namesOnly || gearDualWieldOnly) {
+                if (namesProbeVerifyOnly || namesOnly || GearScene()) {
                     return {};
                 }
                 if (!outSave.empty()) {
@@ -120,7 +122,7 @@ namespace SkyrimPoE::Runtime
             {
                 return cleanupOnly || firstInstall || saveOnly || gemsOnly || enemyEsOnly || reactOnly ||
                     newGameOnly || preserveOnly || gen1GateOnly || spellsOnly || itemsOnly || meleeOnly || bowOnly || mapOnly ||
-                    passiveOnly || TooltipScene() || NamesScene() || gearDualWieldOnly;
+                    passiveOnly || TooltipScene() || NamesScene() || GearScene();
             }
         };
 
@@ -397,7 +399,8 @@ namespace SkyrimPoE::Runtime
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
                         mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
-                        mode != "namesprobe-write" && mode != "namesprobe-verify" && mode != "names" && mode != "gear-dualwield") {
+                        mode != "namesprobe-write" && mode != "namesprobe-verify" && mode != "names" &&
+                        mode != "gear-dualwield" && mode != "gear-foreign-uid") {
                         return std::nullopt;
                     }
                     const bool anyOther =
@@ -421,6 +424,7 @@ namespace SkyrimPoE::Runtime
                         (out.namesProbeVerifyOnly && mode != "namesprobe-verify") ||
                         (out.namesOnly && mode != "names") ||
                         (out.gearDualWieldOnly && mode != "gear-dualwield") ||
+                        (out.gearForeignUidOnly && mode != "gear-foreign-uid") ||
                         (out.NamesExtra() && out.namesExtraMode != mode) ||
                         (out.passiveOnly && mode != (out.gridOnly ? "grid" : out.gems2Only ? "gems2" : out.passive4Only ? "passive4" :
                             out.passive3Only ? "passive3" : out.passive2Only ? "passive2" : "passive"));
@@ -453,6 +457,7 @@ namespace SkyrimPoE::Runtime
                     out.namesProbeVerifyOnly = mode == "namesprobe-verify";
                     out.namesOnly = mode == "names";
                     out.gearDualWieldOnly = mode == "gear-dualwield";
+                    out.gearForeignUidOnly = mode == "gear-foreign-uid";
                     if (namesExtra) out.namesExtraMode = mode;
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
@@ -479,7 +484,7 @@ namespace SkyrimPoE::Runtime
             if (out.NamesScene() && !explicitQuit) return std::nullopt;
             if (out.namesProbeWriteOnly && out.outSave.empty()) return std::nullopt;
             if ((out.namesProbeVerifyOnly || out.namesOnly) && hasOutSave) return std::nullopt;
-            if (out.gearDualWieldOnly && (!explicitQuit || hasOutSave)) return std::nullopt;
+            if (out.GearScene() && (!explicitQuit || hasOutSave)) return std::nullopt;
             if (out.NamesExtra() && (out.NamesExtraWrite() ? out.outSave.empty() : hasOutSave)) return std::nullopt;
             if (out.newGameOnly) {
                 if (!out.baselineSave.empty() || out.outSave.empty() || !out.preserveSaves.empty()) {

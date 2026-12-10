@@ -27,6 +27,9 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
     // owner 인벤토리의 엔진 ExtraUniqueID + 등록된 모든 추적기의 인벤토리 UID를 피해 미사용 번호 할당
     [[nodiscard]] std::uint16_t AllocateInventoryUniqueId(RE::TESObjectREFR* owner);
 
+    // 등록된 추적 키와 아직 재연결되지 않았을 수 있는 바닥 스탬프를 확인한다.
+    [[nodiscard]] bool IsTrackedExtraList(const RE::ExtraDataList* extra);
+
     // 추적품과 강화·마법부여·명명·즐겨찾기 아이템의 ExtraDataList를 보호한다.
     [[nodiscard]] bool IsProtectedExtraList(const RE::ExtraDataList* extra);
 
