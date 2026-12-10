@@ -20,7 +20,7 @@ from luadata import field, numeric_key, parse, table_array, table_fields  # noqa
 from stat_text import csd_templates, game_display_text, korean_template  # noqa: E402
 
 
-DEFAULT_RAW = Path("G:/skyrim project/스카이림 poe 모드/data/poe2/raw/0.5")
+DEFAULT_RAW = ROOT / "data/poe2/raw/0.5"
 DEFAULT_POB = Path("G:/poe/PathOfBuilding-PoE2-0.23.1")
 DEFAULT_GAME_TABLES = Path("G:/poe/ggpk/out/tables/data/balance")
 DEFAULT_STAT_DESCRIPTIONS = Path("G:/poe/ggpk/out/stat_descriptions.csd")
