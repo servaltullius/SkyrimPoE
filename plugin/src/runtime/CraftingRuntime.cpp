@@ -20,6 +20,7 @@
 #include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/RulesPack.h"
+#include "core/UntrackedCraftingTarget.h"
 
 #include <algorithm>
 #include <array>
@@ -219,6 +220,8 @@ namespace SkyrimPoE::Runtime
             std::int32_t untrackedTotal = 0;
             RE::ExtraDataList* wornUntracked = nullptr;
             RE::ExtraDataList* bagUntracked = nullptr;
+            RE::ExtraDataList* mainHandUntracked = nullptr;
+            RE::ExtraDataList* offHandUntracked = nullptr;
             bool hasPlainStack = false;
         };
 
@@ -244,7 +247,11 @@ namespace SkyrimPoE::Runtime
                         if (extra->HasType<RE::ExtraUniqueID>()) {
                             trackedCount += cnt;
                         } else {
-                            const bool worn = extra->HasType<RE::ExtraWorn>() || extra->HasType<RE::ExtraWornLeft>();
+                            const bool mainHand = extra->HasType<RE::ExtraWorn>();
+                            const bool offHand = extra->HasType<RE::ExtraWornLeft>();
+                            const bool worn = mainHand || offHand;
+                            if (mainHand && !out.mainHandUntracked) out.mainHandUntracked = extra;
+                            if (offHand && !out.offHandUntracked) out.offHandUntracked = extra;
                             if (worn && !out.wornUntracked) {
                                 out.wornUntracked = extra;
                             } else if (!worn && !out.bagUntracked) {
@@ -1420,11 +1427,11 @@ namespace SkyrimPoE::Runtime
 
         std::optional<Gen1CurrencyTarget> PrepareGen1CurrencyTarget(RE::PlayerCharacter* player,
             RE::TESBoundObject* baseObj, Core::Gen1EquipmentCategory category, std::uint16_t uniqueId,
-            bool preferEquipped, bool dryRun, std::string& reason)
+            bool preferEquipped, bool dryRun, std::string& reason, std::optional<Core::EquipSlot> equippedSlot = std::nullopt)
         {
             const auto baseFormId = baseObj->GetFormID();
             const bool jewel = category.family == Core::Gen1ItemFamily::Jewel;
-            // 대상 개체: 추적 장비는 키로, 미추적 장비는 세대 0과 같은 순서(가방 일반 스택 → 가방 개체 → 착용 개체)로 고른다.
+            // 추적 장비는 키로 고르고 미추적 무기는 요청에 착용 손이 있으면 그 손으로 한정한다.
             RE::ExtraDataList* targetExtra = nullptr;
             Core::InventoryItemKey existingKey{};
             if (uniqueId != 0) {
@@ -1437,18 +1444,26 @@ namespace SkyrimPoE::Runtime
             } else {
                 // 검수 C1(세대 0): 미추적 수량만 보고 골라 추적 장비를 잘못 고르지 않는다.
                 const auto untracked = InspectUntrackedItems(player, baseObj);
-                if (untracked.untrackedTotal < 1) {
+                const auto target = Core::SelectUntrackedCraftingTarget({
+                    .any = untracked.untrackedTotal > 0,
+                    .plainStack = untracked.hasPlainStack,
+                    .bagExtra = untracked.bagUntracked != nullptr,
+                    .worn = untracked.wornUntracked != nullptr,
+                    .mainHand = untracked.mainHandUntracked != nullptr,
+                    .offHand = untracked.offHandUntracked != nullptr,
+                }, preferEquipped, baseObj->Is(RE::FormType::Weapon), equippedSlot);
+                switch (target) {
+                case Core::UntrackedCraftingTarget::MissingHand:
+                    reason = "고른 손에서 기록 없는 장비를 찾지 못했습니다.";
+                    return std::nullopt;
+                case Core::UntrackedCraftingTarget::Missing:
                     reason = "가방에서 기록 없는 대상 장비를 찾지 못했습니다.";
                     return std::nullopt;
-                }
-                if (preferEquipped && untracked.wornUntracked) {
-                    targetExtra = untracked.wornUntracked;
-                } else if (untracked.hasPlainStack) {
-                    targetExtra = nullptr;
-                } else if (untracked.bagUntracked) {
-                    targetExtra = untracked.bagUntracked;
-                } else {
-                    targetExtra = untracked.wornUntracked;
+                case Core::UntrackedCraftingTarget::PlainStack: break;  // nullptr로 일반 스택에서 한 개를 분리한다.
+                case Core::UntrackedCraftingTarget::BagExtra: targetExtra = untracked.bagUntracked; break;
+                case Core::UntrackedCraftingTarget::Worn: targetExtra = untracked.wornUntracked; break;
+                case Core::UntrackedCraftingTarget::MainHand: targetExtra = untracked.mainHandUntracked; break;
+                case Core::UntrackedCraftingTarget::OffHand: targetExtra = untracked.offHandUntracked; break;
                 }
             }
 
@@ -1547,7 +1562,8 @@ namespace SkyrimPoE::Runtime
         RE::FormID baseFormId,
         std::uint16_t uniqueId,
         bool preferEquipped,
-        bool dryRun)
+        bool dryRun,
+        std::optional<Core::EquipSlot> equippedSlot)
     {
         using Action = Core::Gen1CurrencyAction;
         using Result = Core::Gen1CurrencyResult;
@@ -1607,7 +1623,7 @@ namespace SkyrimPoE::Runtime
             }
 
             auto target = PrepareGen1CurrencyTarget(player, baseObj, *category, uniqueId,
-                preferEquipped, dryRun, res.message);
+                preferEquipped, dryRun, res.message, equippedSlot);
             if (!target) return;
             const auto existingKey = target->key;
             auto* targetExtra = target->extra;

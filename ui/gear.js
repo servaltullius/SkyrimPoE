@@ -1128,6 +1128,7 @@
     const cmd = kind === "item"
       ? { op, reqId, preview, currencyId, baseFormId: target.baseFormId, uniqueId: target.uniqueId, preferEquipped: target.preferEquipped }
       : { op, reqId, preview, currencyId, slotIndex: target.slotIndex, bagUniqueId: target.bagUniqueId };
+    if (kind === "item" && target.preferEquipped) cmd.slotIndex = target.slotIndex;
     renderG2(true);
     window.poeSendCommand(cmd);
   }

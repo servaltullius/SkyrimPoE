@@ -3194,14 +3194,30 @@ namespace SkyrimPoE::Runtime
                         if (op == "gearApplyGen1Currency") {
                             std::int64_t baseFormVal = 0;
                             std::int64_t uidVal = 0;
+                            std::int64_t slotVal = -1;
                             const bool preferEquipped = cmd.contains("preferEquipped") &&
                                 cmd["preferEquipped"].is_boolean() && cmd["preferEquipped"].get<bool>();
                             if (!idOk || !ReadBoundedInt(cmd, "baseFormId", 1, 0xFFFFFFFFLL, baseFormVal) ||
-                                !ReadBoundedInt(cmd, "uniqueId", 0, 0xFFFFLL, uidVal)) {
+                                !ReadBoundedInt(cmd, "uniqueId", 0, 0xFFFFLL, uidVal) ||
+                                (cmd.contains("slotIndex") && !ReadBoundedInt(cmd, "slotIndex", 0,
+                                    static_cast<std::int64_t>(Core::kEquipSlotCount - 1), slotVal))) {
                                 craftRes = { false, "잘못된 화폐 사용 요청입니다." };
                             } else {
+                                const auto baseFormId = static_cast<RE::FormID>(baseFormVal);
+                                std::optional<Core::EquipSlot> equippedSlot;
+                                if (slotVal >= 0) equippedSlot = static_cast<Core::EquipSlot>(slotVal);
+                                // 장비 표는 왼손에만 든 지팡이를 주무기로 표시한다. 선택된 폼의 실제 손을 넘긴다.
+                                if (uidVal == 0 && equippedSlot == Core::EquipSlot::MainHand) {
+                                    RE::FormID leftFormId = 0;
+                                    const auto left = EquipmentSync::ClassifyHeldWeapon(player, true, &leftFormId);
+                                    const auto right = EquipmentSync::ClassifyHeldWeapon(player, false);
+                                    if (leftFormId == baseFormId &&
+                                        Core::GetGen1HandLayout(right.kind, left.kind, false).leftWeaponSlot == Core::EquipSlot::MainHand) {
+                                        equippedSlot = Core::EquipSlot::OffHand;
+                                    }
+                                }
                                 craftRes = CraftingRuntime::ApplyGen1CurrencyToItem(currencyId,
-                                    static_cast<RE::FormID>(baseFormVal), static_cast<std::uint16_t>(uidVal), preferEquipped, preview);
+                                    baseFormId, static_cast<std::uint16_t>(uidVal), preferEquipped, preview, equippedSlot);
                             }
                         } else {
                             std::int64_t slotVal = -1;
