@@ -872,7 +872,6 @@ def rebuild(
         "extractorVersion": "compile_gems_poe2/1", "sourceSha256": dict(sorted(source_hashes.items())),
         "pobManifestSha1": {key: manifest_hashes[key] for key in sorted(source_hashes) if key in manifest_hashes},
     }
-    pack = {"meta": meta, "gems": catalog}
     report = {
         "contentGeneration": 1, "gameVersion": meta["gameVersion"], "pobVersion": meta["pobVersion"],
         "effectCounts": {status: sum(row["effectCounts"][status] for row in table) for status in STATUSES},
@@ -884,6 +883,18 @@ def rebuild(
         raise ValueError(f"{BASELINE_PATH.relative_to(ROOT)} must be the generation-1 baseline")
     accepted_changes = load_accepted_changes(accepted_changes_path)
     baseline = merge_owned(existing, GEM_KINDS, ids, accepted_changes=accepted_changes)
+    # Keep PoB skill prose available for fingerprints and compile-time evidence only.
+    pack_gems = {
+        content_id: {
+            **gem,
+            "effects": [
+                {key: value for key, value in effect.items() if key != "description"}
+                for effect in gem["effects"]
+            ],
+        }
+        for content_id, gem in catalog.items()
+    }
+    pack = {"meta": meta, "gems": pack_gems}
     return {PACK_PATH: json_bytes(pack), REPORT_PATH: json_bytes(report, indent=2),
             BASELINE_PATH: baseline_bytes(baseline)}
 

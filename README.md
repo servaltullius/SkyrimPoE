@@ -49,6 +49,12 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 - PoE1로 돌아가려면 세대 0 패키지(`build.bat gen0 deploy "<MO2의 mods 폴더>"`)를 배치하고 백업한 세이브를 쓰세요. 세대 0 패키지는 세대 1 세이브를 **보존 모드**로 엽니다(모드 기록을 그대로 두고 모드 기능은 멈춤).
 - 7단계 G1 이전에 빌드한 DLL은 세대 1 세이브의 새 기록을 알아보지 못해 보존하지 못합니다. 그 DLL로 세대 1 세이브를 열고 저장하지 마세요.
 
+### 세이브 파일(`.ess`와 `.skse`)
+
+- 모드의 기록(젬, 장비 옵션, 패시브 트리, 진행 상황)은 스카이림 세이브(`.ess`) 옆의 SKSE 세이브(`.skse`)에 있습니다. 세이브를 옮기거나 백업할 때는 **같은 이름의 두 파일을 항상 함께** 다루세요.
+- `.skse`가 없으면 모드는 그 세이브를 모드를 처음 설치한 세이브로 보고 기록 없이 시작합니다. `.skse`에 있던 기록은 되살릴 수 없으니, 그 상태로 저장하기 전에 두 파일을 함께 갖춘 백업으로 되돌리세요.
+- 세대 1 세이브의 시작 지급 기록이 없거나 손상되면, 모드는 그 세이브를 **보존 모드**로 엽니다(모드 기능을 멈춤). 기록 일부를 읽지 못했을 수 있으므로, 게임 안 안내대로 **그 슬롯에는 저장하지 말고** 다른 슬롯에 저장하거나 두 파일을 함께 갖춘 백업으로 되돌리세요.
+
 ## 폴더
 
 | 경로 | 내용 |
@@ -76,19 +82,20 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 ## 저장소에 없는 것
 
 - 다른 사람이 만든 애니메이션 파일(HKX)과 그 복사본은 넣지 않았습니다. 프로토타입 1과 3을 그대로 재현하려면 해당 파일을 따로 구해야 합니다.
-- Path of Exile의 게임 파일과 Path of Building의 데이터는 들어 있지 않습니다.
+- Path of Exile의 게임 파일과, Path of Building·게임 클라이언트에서 뽑은 원천 데이터 전체는 들어 있지 않습니다. 다만 `data/packs/`의 게임 팩에는 모드가 동작하는 데 쓰는 스탯 문장과 이름이 들어 있습니다(아래 "알림"과 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - 문서에 적힌 `G:\...` 같은 경로는 작업한 컴퓨터의 경로입니다. 사용자 이름은 `USERNAME`으로 바꿔 적었습니다.
 
 ## 라이선스
 
-소스 코드는 [GPL-3.0](LICENSE)입니다.
+소스 코드는 [GPL-3.0](LICENSE)이고, CommonLibSSE-NG와 같은 모딩 예외와 GPL-3.0 링크 예외를 붙입니다([EXCEPTIONS.md](EXCEPTIONS.md)). 다른 사람의 코드·헤더·데이터의 출처와 조건은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
 
-프로토타입 2는 엔진의 근접 타격 함수의 주소와 인자를 [Precision](https://github.com/ersh1/Precision)(ersh1, GPL-3.0)의 소스에서 확인해 씁니다. 빌드에는 [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG)(alandtse, GPL-3.0-or-later와 모딩 예외)가 필요합니다. 프로토타입 1·3·4는 v9.0.2로 빌드했고 그 판은 이 저장소에 포함하지 않았습니다. 프로토타입 2·5(2026-11-19부터)와 6 이후는 아래의 v16.4.0으로 빌드합니다. 본 모드는 v16.4.0으로 빌드하기로 했고, 그 판을 `external/CommonLibSSE-NG`에 서브모듈로 두었습니다(`git submodule update --init external/CommonLibSSE-NG`로 받습니다).
+프로토타입 2는 엔진의 근접 타격 함수의 주소와 인자를 [Precision](https://github.com/ersh1/Precision)(ersh1, GPL-3.0)의 소스에서 확인해 씁니다. 빌드에는 [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG)(alandtse, GPL-3.0-or-later와 모딩 예외·GPL-3.0 링크 예외)가 필요합니다. 프로토타입 1·3·4는 v9.0.2로 빌드했고 그 판은 이 저장소에 포함하지 않았습니다. 프로토타입 2·5(2026-11-19부터)와 6 이후는 아래의 v16.4.0으로 빌드합니다. 본 모드는 v16.4.0으로 빌드하기로 했고, 그 판을 `external/CommonLibSSE-NG`에 서브모듈로 두었습니다(`git submodule update --init external/CommonLibSSE-NG`로 받습니다).
 
 본 모드 DLL은 [Magelight UI](https://github.com/Severause/MagelightUI)의 API 헤더(MIT, `plugin/src/runtime/magelight/`의 LICENSE)를 포함합니다. Magelight UI 자체(Ultralight 런타임 포함)는 함께 배포하지 않으며, 사용자가 따로 설치하는 선행 모드입니다.
 
 ## 알림
 
 - 이 프로젝트는 팬이 만드는 비공식 모드입니다. Grinding Gear Games와 제휴하거나 승인을 받은 것이 아닙니다. Path of Exile은 Grinding Gear Games의 상표입니다.
+- 게임 팩에 든 Path of Exile의 스탯 문장과 이름은 Path of Building Community(영어)와 카카오게임즈판 Path of Exile 2 클라이언트(한국어. PoE1 회귀용 세대 0 트리는 한글판 PoB 번역)에서 가져왔으며, 그 권리는 Grinding Gear Games에 있습니다. 자세한 출처는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. 모드가 동작하는 데 쓰는 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다.
 - The Elder Scrolls V: Skyrim은 Bethesda Softworks의 상표입니다.
 - 이 프로젝트로 수익을 내지 않습니다.

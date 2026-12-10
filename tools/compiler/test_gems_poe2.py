@@ -107,6 +107,12 @@ def raw_skills():
     return {entry["key"]: entry["value"] for entry in read_json(path)["entries"]}
 
 
+def test_published_gem_effects_omit_source_descriptions(catalog):
+    for gem in catalog.values():
+        for effect in gem["effects"]:
+            assert "description" not in effect
+
+
 def test_bundle_ids_plans_inputs_and_ready(bundle, catalog):
     assert len(bundle) == 54
     assert Counter(row["form"]["plan"] for row in bundle) == {"keep": 9, "new": 45}
@@ -139,10 +145,14 @@ def test_decision_408_preserves_the_existing_gem_records(catalog):
     existing_ids = {row["contentId"] for row in frozen["entries"]
                     if row["category"] == "gem" and row.get("contentId")}
     assert len(existing_ids) == 43
-    unchanged = {content_id: catalog[content_id] for content_id in existing_ids}
+    unchanged = {content_id: deepcopy(catalog[content_id]) for content_id in existing_ids}
+    # 결정 453에 따라 공개 팩에서 빠진 원문 스킬 설명은 비교에서 제외한다.
+    for gem in unchanged.values():
+        for effect in gem["effects"]:
+            effect.pop("description", None)
     payload = json.dumps(unchanged, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     # 결정 408 직전 팩의 43종. 의미 지문과 달리 레벨별 수치와 폼·표시 필드를 함께 고정한다.
-    assert hashlib.sha256(payload).hexdigest() == "56d09c81ee0975a7650d2eabc4e28c2d3c5d33f3e151cdda67423df92d7a0a90"
+    assert hashlib.sha256(payload).hexdigest() == "90a08447d3a45d95d0ed9d5ff5a6f3d275d1909bf286ebc2a66f62bbe3c307f9"
 
 
 def test_borrowed_cyclone_keys_match_poe1(bundle):

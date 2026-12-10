@@ -358,6 +358,8 @@ if(NOT actual STREQUAL expected)
 endif()
 ]=])
 set(POE_PACKAGE_STAMP "${CMAKE_CURRENT_SOURCE_DIR}/../tools/package/stamp.py")
+include(FetchContent)
+FetchContent_GetProperties(hde64 SOURCE_DIR hde64_license_source_dir)
 if(POE_CONTENT_GENERATION STREQUAL "1")
     set(acheron_validation_path "SKSE/Acheron/Validation")
     set(acheron_package_commands
@@ -371,6 +373,11 @@ add_custom_target(package_mod
     # 이전 빌드의 팩이 섞이지 않도록 packs를 포함한 패키지 전체를 새로 만든다.
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${POE_PACKAGE_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}"
+    COMMAND "${Python3_EXECUTABLE}" -I "${POE_PACKAGE_STAMP}"
+        licenses --package "${POE_PACKAGE_DIR}"
+        --commonlib-dir "${POE_COMMONLIB_DIR}"
+        --hde64-dir "${hde64_license_source_dir}"
+        --vcpkg-share "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share"
     COMMAND ${CMAKE_COMMAND}
         "-Desp=${POE_MAPS_PACK_DIR}/SkyrimPoE_Maps.esp"
         "-Dmanifest=${POE_MAPS_PACK_DIR}/SkyrimPoE_Maps.json"

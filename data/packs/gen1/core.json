@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "3aa0062685d3c37c740480dc5491be4c7707ef914768f64be144fb1b40e999df",
+      "data/packs/gen1/gems.json": "20f2e84cf9ff3b0c04ac1affe5eefd61d2ecdf5dd7abc905c061712bc42e4b13",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -756,7 +756,6 @@
           "name": "Spark",
           "baseTypeName": "Spark",
           "color": 3,
-          "description": "Launch a spray of sparking Projectiles that travel erratically along the ground until they hit an enemy or expire. Consumes a Cold Infusion if possible to fire many sparks in a circle.",
           "skillTypes": [
             "Spell",
             "Projectile",
@@ -2954,7 +2953,6 @@
           "name": "Fireball",
           "baseTypeName": "Fireball",
           "color": 3,
-          "description": "Launch a large ball of Fire which explodes on impact. The explosion Consumes a Fire Infusion if possible to launch a ring of smaller firebolts.",
           "skillTypes": [
             "Spell",
             "Projectile",
@@ -5200,7 +5198,6 @@
           "name": "Frostbolt",
           "baseTypeName": "Frostbolt",
           "color": 3,
-          "description": "Fire a slow-moving Piercing Projectile that is effective at Chilling enemies and explodes on colliding with terrain.",
           "skillTypes": [
             "Spell",
             "Projectile",
@@ -7087,7 +7084,6 @@
           "name": "Frost Darts",
           "baseTypeName": "Frost Darts",
           "color": 3,
-          "description": "Conjures a number of icy Projectiles that launch towards the target. Projectiles that Hit a Chilled or Frozen target create chunks of ice that deal additional damage on impacting the ground. Consumes a Cold Infusion if possible to cause each Projectile to lodge into the enemy then explode.",
           "skillTypes": [
             "Spell",
             "Damage",
@@ -9495,7 +9491,6 @@
           "name": "Ball Lightning",
           "baseTypeName": "Ball Lightning",
           "color": 3,
-          "description": "Fire a slow-moving Projectile that moves through enemies. The Projectile itself does not Hit enemies, but repeatedly discharges bolts of Lightning at nearby enemies. Consumes a Fire Infusion if possible to slow down over time, create Ignited Ground as it travels, and explode dealing Fire damage in an Area after it dissipates.",
           "skillTypes": [
             "Spell",
             "Damage",
@@ -12066,7 +12061,6 @@
           "name": "Arc",
           "baseTypeName": "Arc",
           "color": 3,
-          "description": "An arc of Lightning stretches from the caster to a targeted enemy and Chains on to other nearby enemies. Consumes a Lightning Infusion if possible to deal more damage and Chain further.",
           "skillTypes": [
             "Spell",
             "Projectile",
@@ -13353,7 +13347,6 @@
           "name": "Ice Nova",
           "baseTypeName": "Ice Nova",
           "color": 3,
-          "description": "Conjure a wave of ice in all directions, Knocking Back enemies based on how close they are to you. Casting Ice Nova targeting near a Frostbolt Projectile will cause it to originate from the Frostbolt instead of you. Consumes a Cold Infusion if possible to leave a patch of Chilled Ground.",
           "skillTypes": [
             "Spell",
             "Damage",
@@ -15458,7 +15451,6 @@
           "name": "Boneshatter",
           "baseTypeName": "Boneshatter",
           "color": 1,
-          "description": "Attack enemies with a melee Strike. The Strike will cause a Heavy Stun on enemies that are Primed for Stun. Upon causing a Heavy Stun it will also create a Shockwave, dealing a large amount of damage in an area.",
           "skillTypes": [
             "Attack",
             "MeleeSingleTarget",
@@ -16547,7 +16539,6 @@
           "name": "Earthquake",
           "baseTypeName": "Earthquake",
           "color": 1,
-          "description": "Smash the ground, dealing damage in an area and leaving behind Jagged Ground that slows enemies. The Jagged Ground erupts in a powerful Aftershock after a duration. Cannot create Jagged Ground on top of an existing patch, or if you already have the maximum number of active patches.",
           "skillTypes": [
             "Attack",
             "Area",
@@ -18190,7 +18181,6 @@
           "name": "Rolling Slam",
           "baseTypeName": "Rolling Slam",
           "color": 1,
-          "description": "Slam the ground to Stun enemies and knock them away, then continue forward and perform a devastating second Slam.",
           "skillTypes": [
             "Attack",
             "Melee",
@@ -19468,7 +19458,6 @@
           "name": "Molten Blast",
           "baseTypeName": "Molten Blast",
           "color": 1,
-          "description": "Gouge molten rock from the ground and fling it at the target. The Projectile explodes on collision, damaging enemies and scattering shrapnel in a cone behind it.",
           "skillTypes": [
             "Attack",
             "Projectile",
@@ -20585,7 +20574,6 @@
           "name": "Lightning Arrow",
           "baseTypeName": "Lightning Arrow",
           "color": 2,
-          "description": "Fire a charged arrow at the target. On hitting an enemy or wall, the arrow will fire Chaining Lightning beams at nearby enemies.",
           "skillTypes": [
             "Attack",
             "RangedAttack",
@@ -22047,7 +22035,6 @@
           "name": "Ice Shot",
           "baseTypeName": "Ice Shot",
           "color": 2,
-          "description": "Fire an icy arrow that sprays a cone of ice shards when it hits a target.",
           "skillTypes": [
             "Attack",
             "RangedAttack",
@@ -23300,7 +23287,6 @@
           "name": "Poisonburst Arrow",
           "baseTypeName": "Poisonburst Arrow",
           "color": 2,
-          "description": "Fire a virulent arrow that creates a burst of Poison on hit, affecting all enemies in an area.",
           "skillTypes": [
             "Attack",
             "RangedAttack",
@@ -24522,7 +24508,6 @@
           "name": "Archmage",
           "baseTypeName": "Archmage",
           "color": 3,
-          "description": "While active, causes your Non-Channelling Spells to cost additional mana and deal extra Lightning damage, both based on your maximum Mana.",
           "skillTypes": [
             "OngoingSkill",
             "HasReservation",
@@ -25528,7 +25513,6 @@
           "name": "Iron Ward",
           "baseTypeName": "Iron Ward",
           "color": 1,
-          "description": "While active, stores a percentage of the Physical damage that is prevented by your Armour or other sources of damage reduction. Using this Skill releases the stored damage as a nova of spikes.",
           "skillTypes": [
             "Buff",
             "OngoingSkill",
@@ -27112,7 +27096,6 @@
           "name": "Arctic Armour",
           "baseTypeName": "Arctic Armour",
           "color": 3,
-          "description": "While active, conjures an icy barrier that gains stages over time. While the barrier has stages, Melee Attacks that hit you will remove a stage to cause a burst of ice that deals Cold Spell damage to the attacker.",
           "skillTypes": [
             "Spell",
             "Buff",
@@ -28308,7 +28291,6 @@
           "name": "Time of Need",
           "baseTypeName": "Time of Need",
           "color": 1,
-          "description": "While active, periodically invokes divine blessings to heal you and remove Curses and Elemental Ailments from you.",
           "skillTypes": [
             "OngoingSkill",
             "HasReservation",
@@ -29241,7 +29223,6 @@
           "name": "Herald of Ice",
           "baseTypeName": "Herald of Ice",
           "color": 3,
-          "description": "While active, Shattering an enemy with a non-Herald Attack Hit will cause an icy explosion that deals Attack damage to surrounding enemies.",
           "skillTypes": [
             "Buff",
             "HasReservation",
@@ -30185,7 +30166,6 @@
           "name": "Herald of Ash",
           "baseTypeName": "Herald of Ash",
           "color": 1,
-          "description": "While active, enemies you sufficiently Overkill with non-Herald Attacks will cause an explosion that Ignites nearby enemies based on the Overkill damage dealt.",
           "skillTypes": [
             "Buff",
             "HasReservation",
@@ -31294,7 +31274,6 @@
           "name": "Herald of Thunder",
           "baseTypeName": "Herald of Thunder",
           "color": 2,
-          "description": "While active, killing Shocked enemies with a non-Herald Attack Hit will cause subsequent Attack Hits to release lightning bolts which deals Attack damage to all surrounding enemies.",
           "skillTypes": [
             "Buff",
             "HasReservation",
@@ -32637,7 +32616,6 @@
           "name": "Cast on Critical",
           "baseTypeName": "Cast on Critical",
           "color": 3,
-          "description": "While active, gains Energy when you Critically Hit enemies and triggers socketed Spells on reaching maximum Energy.",
           "skillTypes": [
             "HasReservation",
             "OngoingSkill",
@@ -34081,7 +34059,6 @@
           "name": "Cast on Elemental Ailment",
           "baseTypeName": "Cast on Elemental Ailment",
           "color": 3,
-          "description": "While active, gains Energy when you Freeze, Shock, or Ignite enemies, and triggers socketed spells on reaching maximum Energy.",
           "skillTypes": [
             "HasReservation",
             "OngoingSkill",
@@ -36166,7 +36143,6 @@
       "effects": [
         {
           "name": "Multishot I",
-          "description": "Supports Projectile skills, making them fire extra Projectiles. Also lowers Attack and Cast speed of supported skills, as well as lessening their damage.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -36315,7 +36291,6 @@
       "effects": [
         {
           "name": "Chain I",
-          "description": "Supports Projectile skills and any other skills that Chain, causing them to Chain additional times.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -36429,7 +36404,6 @@
       "effects": [
         {
           "name": "Fork",
-          "description": "Supports Projectile skills, making their Projectiles Fork.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -36561,7 +36535,6 @@
       "effects": [
         {
           "name": "Pierce I",
-          "description": "Supports Projectile skills, making their Projectiles Pierce an enemy but deal less damage after doing so.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -36659,7 +36632,6 @@
       "effects": [
         {
           "name": "Spell Echo",
-          "description": "Supports Cascadable Spells you use yourself. Supported Spells Echo.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -36778,7 +36750,6 @@
       "effects": [
         {
           "name": "Unleash",
-          "description": "Supports Repeatable Spells you cast yourself, Sealing them over time. The Seals are broken when cast, each causing the Spell to Repeat. Cannot support skills with a Cooldown or which already gain Seals.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -36910,7 +36881,6 @@
       "effects": [
         {
           "name": "Controlled Destruction",
-          "description": "Supports Spells that Hit enemies, boosting their damage but preventing them from dealing Critical Hits.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -37019,7 +36989,6 @@
       "effects": [
         {
           "name": "Magnified Area I",
-          "description": "Supports any skill with an area of effect, making it larger.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -37116,7 +37085,6 @@
       "effects": [
         {
           "name": "Concentrated Area",
-          "description": "Supports any skill with an area of effect, causing that area to be smaller but any area damage it deals to be higher.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -37236,7 +37204,6 @@
       "effects": [
         {
           "name": "Pinpoint Critical",
-          "description": "Supports any skill that Hits Enemies, causing it to Critically Hit more often but deal less damage with Critical Hits.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -37354,7 +37321,6 @@
       "effects": [
         {
           "name": "Brutality I",
-          "description": "Supports any skill that deals damage, boosting its Physical damage at the expense of all other Damage Types.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -37465,7 +37431,6 @@
       "effects": [
         {
           "name": "Heavy Swing",
-          "description": "Supports Melee Attacks, boosting their Physical damage at the cost of Attack Speed.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -37588,7 +37553,6 @@
       "effects": [
         {
           "name": "Fire Penetration I",
-          "description": "Supports any skill that Hits enemies, making those Hits Penetrate enemy Fire resistance.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -37681,7 +37645,6 @@
       "effects": [
         {
           "name": "Cold Penetration",
-          "description": "Supports any skill that Hits enemies, making those Hits Penetrate enemy Cold resistance.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -37774,7 +37737,6 @@
       "effects": [
         {
           "name": "Lightning Penetration",
-          "description": "Supports any skill that Hits enemies, making those Hits Penetrate enemy Lightning resistance.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -37867,7 +37829,6 @@
       "effects": [
         {
           "name": "Deadly Herald",
-          "description": "Supports Herald Skills, making their triggered effects deal more damage at the expense of higher Spirit cost.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -37972,7 +37933,6 @@
       "effects": [
         {
           "name": "Aftershock I",
-          "description": "Supports Slams you use yourself, giving them a chance to create an Aftershock.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -38069,7 +38029,6 @@
       "effects": [
         {
           "name": "Fist of War I",
-          "description": "Supports Slams you use yourself, providing a powerful Ancestral Boost every few seconds.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -38169,7 +38128,6 @@
       "effects": [
         {
           "name": "Rapid Casting I",
-          "description": "Supports Spells, causing them to cast faster.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -38264,7 +38222,6 @@
       "effects": [
         {
           "name": "Multishot II",
-          "description": "Supports Projectile skills, making them fire extra Projectiles. Also lowers Attack and Cast speed of supported skills, as well as lessening their damage.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -38411,7 +38368,6 @@
       "effects": [
         {
           "name": "Pierce II",
-          "description": "Supports Projectile skills, making their Projectiles Pierce an enemy.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -38506,7 +38462,6 @@
       "effects": [
         {
           "name": "Aftershock II",
-          "description": "Supports Slams you use yourself, giving them a chance to create an Aftershock.",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -38601,7 +38556,6 @@
       "effects": [
         {
           "name": "Rapid Casting II",
-          "description": "Supports Spells, causing them to cast faster.",
           "color": 3,
           "support": true,
           "requireSkillTypes": [
@@ -38704,7 +38658,6 @@
           "name": "Stormcaller Arrow",
           "baseTypeName": "Stormcaller Arrow",
           "color": 2,
-          "description": "Fire an arrow that embeds where it lands for a short duration. At the end of the duration, a Lightning Bolt strikes the arrow, disintegrating it and damaging enemies, with a high chance to Shock. Shocking any enemy with the Bolt also applies Shock to all enemies near the impact.",
           "skillTypes": [
             "Attack",
             "RangedAttack",
@@ -40079,7 +40032,6 @@
       "effects": [
         {
           "name": "Poison I",
-          "description": "Supports any skill that Hits enemies, giving it a chance to Poison enemies.",
           "color": 2,
           "support": true,
           "requireSkillTypes": [
@@ -40178,7 +40130,6 @@
           "name": "Herald of Plague",
           "baseTypeName": "Herald of Plague",
           "color": 2,
-          "description": "While active, killing a Poisoned enemy spreads its Poison to other nearby enemies, and has a chance to also Hinder them.",
           "skillTypes": [
             "OngoingSkill",
             "HasReservation",
@@ -41117,7 +41068,6 @@
       "effects": [
         {
           "name": "Enduring Impact I",
-          "description": "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun. ",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -41212,7 +41162,6 @@
       "effects": [
         {
           "name": "Enduring Impact II",
-          "description": "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun. ",
           "color": 1,
           "support": true,
           "requireSkillTypes": [
@@ -41312,7 +41261,6 @@
           "name": "Combat Frenzy",
           "baseTypeName": "Combat Frenzy",
           "color": 2,
-          "description": "While active, grants you a Frenzy Charge when you Freeze, Electrocute or Pin an enemy. This can only occur once every few seconds.",
           "skillTypes": [
             "OngoingSkill",
             "HasReservation",
@@ -42170,7 +42118,6 @@
           "name": "Charge Regulation",
           "baseTypeName": "Charge Regulation",
           "color": 3,
-          "description": "While active, you gain powerful Buffs based on your active Charges. However, maintaining the Buff Consumes Charges every few seconds.",
           "skillTypes": [
             "OngoingSkill",
             "HasReservation",

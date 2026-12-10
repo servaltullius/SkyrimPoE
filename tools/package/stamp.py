@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Collection
 import hashlib
 import json
 import os
@@ -25,6 +26,29 @@ from id_baseline import BASELINE_PATH
 
 
 PLUGIN_DIR = "SKSE/Plugins/SkyrimPoE"
+DLL_PATH = f"{PLUGIN_DIR}.dll"
+LICENSE_DIR = f"{PLUGIN_DIR}/licenses"
+LICENSE_SOURCES = {
+    "repo": {
+        "LICENSE": "LICENSE",
+        "EXCEPTIONS.md": "EXCEPTIONS.md",
+        "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+        "MagelightUI-LICENSE": "plugin/src/runtime/magelight/LICENSE",
+        "GridInventoryAPI-README.md": "plugin/external/GridInventoryAPI/README.md",
+        # Vendored verbatim from the header revision linked in the Grid Inventory README.
+        "GridInventoryAPI-EXCEPTIONS.txt": "tools/package/licenses/GridInventoryAPI-EXCEPTIONS.txt",
+    },
+    "commonlib": {
+        "CommonLibSSE-NG-COPYING.txt": "COPYING.txt",
+        "CommonLibSSE-NG-EXCEPTIONS.md": "EXCEPTIONS.md",
+    },
+    "hde64": {"HDE64-LICENSE.txt": "LICENSE.txt"},
+    "vcpkg": {
+        f"{port}-copyright": f"{port}/copyright"
+        for port in ("spdlog", "fmt", "nlohmann-json", "directxtk", "directxmath", "rapidcsv")
+    },
+}
+LICENSE_PATHS = tuple(f"{LICENSE_DIR}/{name}" for group in LICENSE_SOURCES.values() for name in group)
 UI_DIR = "Magelight/SkyrimPoE/views/panel"
 # 결정 311 전(Prisma UI)의 화면 폴더. 예전 배치에 남은 파일을 deploy-clean이 지운다.
 LEGACY_UI_DIR = "PrismaUI/views/SkyrimPoE"
@@ -89,6 +113,33 @@ def file_entry(relative: str, path: Path) -> dict:
             digest.update(block)
             size += len(block)
     return {"path": relative, "sha256": digest.hexdigest(), "size": size}
+
+
+def copy_licenses(package: Path, commonlib: Path, hde64: Path, vcpkg_share: Path) -> None:
+    source_dirs = {"repo": ROOT, "commonlib": commonlib, "hde64": hde64, "vcpkg": vcpkg_share}
+    payloads = {}
+    for group, notices in LICENSE_SOURCES.items():
+        for name, relative in notices.items():
+            source = source_dirs[group] / relative
+            payload = source.read_bytes()
+            if not payload:
+                raise ValueError(f"라이선스 원천 파일이 비어 있습니다: {source}")
+            payloads[name] = payload
+    destination = package / LICENSE_DIR
+    destination.mkdir(parents=True, exist_ok=True)
+    for name, payload in payloads.items():
+        (destination / name).write_bytes(payload)
+    print(f"라이선스 고지 복사 완료 ({len(payloads)}개 파일)")
+
+
+def includes_dll(paths: Collection[str]) -> bool:
+    return any(path.casefold() == DLL_PATH.casefold() for path in paths)
+
+
+def missing_licenses(paths: Collection[str]) -> list[str]:
+    if not includes_dll(paths):
+        return []
+    return [f"{relative}: 필수 라이선스 파일이 없습니다" for relative in LICENSE_PATHS if relative not in paths]
 
 
 def pack_bytes(relative: str, data: dict) -> bytes:
@@ -232,7 +283,7 @@ def wrap_tree(package: Path) -> list[str]:
 
 def write_manifest(package: Path) -> list[str]:
     files = list_files(package)
-    problems: list[str] = []
+    problems = missing_licenses(files)
     _, common = read_packs(files, problems, stamped=True)
     if problems:
         return problems
@@ -276,6 +327,8 @@ def read_manifest(path: Path) -> tuple[dict, dict[str, dict], bytes]:
     for relative in PACK_PATHS:
         if relative not in entries:
             raise ValueError(f"{relative}: manifest에 필수 팩이 없습니다")
+    if problems := missing_licenses(entries):
+        raise ValueError("\n".join(problems))
     return common, entries, raw
 
 
@@ -544,6 +597,8 @@ def deploy_clean(package: Path, target: Path) -> list[str]:
         return [f"배치 대상에 manifest가 없습니다: {target_manifest}"]
 
     files = list_files(target)
+    if includes_dll(files) and not includes_dll(entries):
+        return [f"{DLL_PATH}: 배치 대상에 DLL이 있지만 manifest에 없습니다"]
     expected = {os.path.normcase(relative) for relative in entries.keys()}
     managed = tuple(os.path.normcase(f"{directory}/") for directory in (PLUGIN_DIR, UI_DIR, LEGACY_UI_DIR))
     problems: list[str] = []
@@ -576,10 +631,14 @@ def main() -> int:
         stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("stamp", "wrap-tree", "manifest", "verify", "sources", "deploy-clean"):
+    for name in ("licenses", "stamp", "wrap-tree", "manifest", "verify", "sources", "deploy-clean"):
         command = commands.add_parser(name)
         command.add_argument("--package", type=Path, required=True)
-        if name == "stamp":
+        if name == "licenses":
+            command.add_argument("--commonlib-dir", type=Path, required=True)
+            command.add_argument("--hde64-dir", required=True)
+            command.add_argument("--vcpkg-share", type=Path, required=True)
+        elif name == "stamp":
             command.add_argument("--esp-name", required=True)
         elif name == "verify":
             command.add_argument("--release", action="store_true")
@@ -588,7 +647,12 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        if args.command == "stamp":
+        if args.command == "licenses":
+            if not args.hde64_dir:
+                raise ValueError("패키지에 필요한 HDE64 라이선스의 FetchContent 원천 폴더가 없습니다")
+            copy_licenses(args.package, args.commonlib_dir, Path(args.hde64_dir), args.vcpkg_share)
+            problems = []
+        elif args.command == "stamp":
             problems = stamp(args.package, args.esp_name)
         elif args.command == "wrap-tree":
             problems = wrap_tree(args.package)
