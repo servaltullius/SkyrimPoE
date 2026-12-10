@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +18,6 @@ REPO = Path(__file__).resolve().parents[2]
 SCRATCH = REPO / "build"
 TOOLS = REPO / "tools" / "poe2"
 POB = Path("G:/poe/PathOfBuilding-PoE2-0.23.1")
-KO = Path("G:/poe/POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR")
 SKELETAL_SNIPER = "Metadata/Items/Gems/SkillGemSkeletalSniper"
 
 
@@ -85,10 +83,9 @@ class ExtractionTests(ScratchTest):
     @unittest.skipUnless(POB.is_dir(), "PoB 0.23.1 fixture is unavailable")
     def test_actual_pack_counts_hashes_and_byte_determinism(self):
         for name in ("first", "second"):
+            # 결정 35·458: 외부 번역 묶음은 읽지 않는다. --ko는 위의 가짜 CSV 시험이 맡는다.
             args = ["--pob", POB, "--tree-version", "0_5", "--out", self.scratch / name,
                     "--summary", self.scratch / f"{name}.json", "--allow-out-anywhere"]
-            if KO.is_dir():
-                args.extend(("--ko", KO))
             self.cli("extract.py", *args)
 
         first = self.scratch / "first"
@@ -97,8 +94,6 @@ class ExtractionTests(ScratchTest):
             "meta.json", "gems.json", "skills.json", "tree.json", "bases.json", "mods.json",
             "essences.json", "questRewards.json", "misc.json", "uniques.json",
         }
-        if KO.is_dir():
-            filenames.add("ko.json")
         for directory in (first, second):
             self.assertEqual({path.name for path in directory.iterdir()}, filenames)
         for filename in sorted(filenames):
@@ -143,13 +138,7 @@ class ExtractionTests(ScratchTest):
             "definitionsByFile": {f"Data/Skills/{key}.lua": count for key, count in definitions.items()},
             "functionsByFile": {f"Data/Skills/{key}.lua": count for key, count in functions.items()},
         })
-        if KO.is_dir():
-            self.assertEqual(summary["ko"], {"pairs": 43140, "parseWarnings": 145})
-            data = read_json(first / "ko.json")
-            self.assertIn({"file": "POE2 0.3.0 번역 추가.csv", "line": 1931, "reason": "strictCsvError"},
-                          data["parseWarnings"])
-        else:
-            self.assertEqual(summary["ko"], {"pairs": 0, "parseWarnings": 0})
+        self.assertEqual(summary["ko"], {"pairs": 0, "parseWarnings": 0})
 
         self.assert_public_meta(summary["meta"], read_json(first / "meta.json"))
         public_text = (self.scratch / "first.json").read_text(encoding="utf-8")
@@ -173,9 +162,6 @@ class ExtractionTests(ScratchTest):
             "Gems", "Essence", "QuestRewards", "Misc", "ModItem", "ModCharm", "ModFlask", "ModJewel",
             "ModCorrupted", "ModItemExclusive", "ModVeiled", "ModIncursionLimb", "ModRunes",
         ))
-        if KO.is_dir():
-            expected_files.update(Path(os.path.relpath(path, POB)).as_posix()
-                                  for path in KO.glob("*.csv") if path.name.lower().startswith("poe2"))
         self.assertEqual(set(meta["sourceSha256"]), expected_files)
         for filename, sha256 in meta["sourceSha256"].items():
             self.assertEqual(sha256, hashlib.sha256((POB / filename).read_bytes()).hexdigest(), filename)

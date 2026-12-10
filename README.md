@@ -96,6 +96,6 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 ## 알림
 
 - 이 프로젝트는 팬이 만드는 비공식 모드입니다. Grinding Gear Games와 제휴하거나 승인을 받은 것이 아닙니다. Path of Exile은 Grinding Gear Games의 상표입니다.
-- 게임 팩에 든 Path of Exile의 스탯 문장과 이름은 Path of Building Community(영어)와 카카오게임즈판 Path of Exile 2 클라이언트(한국어. PoE1 회귀용 세대 0 트리는 한글판 PoB 번역)에서 가져왔으며, 그 권리는 Grinding Gear Games에 있습니다. 자세한 출처는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. 모드가 동작하는 데 쓰는 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다.
-- The Elder Scrolls V: Skyrim은 Bethesda Softworks의 상표입니다.
+- 게임 팩에 든 Path of Exile의 스탯 문장과 이름은 Path of Building Community(영어)와 카카오게임즈판 Path of Exile 2 클라이언트(한국어)에서 가져왔으며(PoE1 회귀용 세대 0 트리의 한국어는 카카오판 공식 문구와 이 프로젝트의 직접 번역), 그 권리는 Grinding Gear Games에 있습니다. 자세한 출처는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. 모드가 동작하는 데 쓰는 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다.
+- The Elder Scrolls V: Skyrim은 Bethesda Softworks의 상표입니다. 이 모드는 ZeniMax Media Inc.나 그 계열사가 만든 것이 아닙니다. THIS MATERIAL IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.
 - 이 프로젝트로 수익을 내지 않습니다.

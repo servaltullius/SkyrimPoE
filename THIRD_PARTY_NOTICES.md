@@ -33,8 +33,9 @@ vcpkg 패키지 목록은 2026-12-10 세대 1 빌드의 `vcpkg_installed`에서,
 | Path of Exile 2의 한국어 스탯 문장·이름·옵션 이름·희귀 이름 단어 | `data/packs/gen1/` | 카카오게임즈판 Path of Exile 2 클라이언트(0.5.5h)의 게임 표 | Grinding Gear Games |
 | 사이클론 스킬 데이터(세대 1이 빌려 씀) | `data/packs/gen1/core.json` | Path of Building Community(PoE1) 2.68.1, Path of Exile 3.30 | Grinding Gear Games |
 | Path of Exile 3.30의 스탯 문장(영어)과 이름 | `data/packs/gen0/` (PoE1 회귀 패키지용) | Path of Building Community(PoE1) 2.68.1의 데이터 파일 | Grinding Gear Games |
-| 세대 0 패시브 트리의 한국어 문장 | `data/packs/gen0/tree.json` | 한글판 PoB 번역 CSV | Grinding Gear Games. 번역 묶음 자체의 배포 조건은 확인하지 못함 |
-| 규칙 근거로 남긴 게임 표 발췌(키워드 설명 문장 등) | `data/poe2/rules-provenance.json` | 카카오게임즈판 클라이언트 게임 표 | Grinding Gear Games |
+| 세대 0 패시브 트리의 한국어 문장과 이름 | `data/packs/gen0/tree.json` | 카카오게임즈판 Path of Exile 2 클라이언트의 스탯 설명·이름 중 같은 문장은 그 공식 문구, 나머지는 이 프로젝트가 직접 번역(결정 35·458) | 공식 문구는 Grinding Gear Games |
+
+`data/poe2/rules-provenance.json`에는 규칙 근거로 게임 표 경로·행 ID·문장 해시만 남기고 원문 문장은 넣지 않습니다(결정 459).
 
 게임 팩에는 모드가 동작하는 데 쓰는 스탯 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다(결정 453). PoB에서 뽑은 원천 팩과 게임에서 뽑은 표 전체는 저장소에 넣지 않습니다(결정 191).
 
@@ -45,7 +46,13 @@ vcpkg 패키지 목록은 2026-12-10 세대 1 빌드의 `vcpkg_installed`에서,
 | UI 장식 이미지 | `ui/img/*.png` | 직접 만듦 |
 | 스킬 이펙트 메쉬 | `data/vfx/*.nif` | `tools/vfx/build_vfx_nifs.py`로 생성. 스카이림 바닐라 텍스처는 경로로만 참조하고 파일은 넣지 않음 |
 
-## 정하지 않은 것
+## 스카이림 바닐라에서 파생된 배포물
 
-- 배포 패키지의 사이클론 회전 자세 애니메이션 클립은 `prototypes/03-cyclone-clip`의 스크립트로 로컬에서 만듭니다. 바탕 자세가 스카이림 바닐라 애니메이션의 한 프레임이라 배포 조건을 아직 확인하지 않았습니다. 저장소에는 넣지 않았습니다.
-- 배포 패키지의 지도 던전 플러그인 `SkyrimPoE_Maps.esp`는 `tools/dungeon-clone/`으로 `Skyrim.esm`의 실내 던전 셀을 복제해 로컬에서 만듭니다. 배포 조건을 아직 확인하지 않았습니다. 저장소에는 넣지 않았습니다.
+배포 패키지에는 넣고 저장소에는 넣지 않습니다(결정 457). Creation Kit EULA의 게임 모드 조건(게임과 함께 쓰는 비상업 용도, 게임을 정식으로 산 사용자에게 배포)을 따릅니다.
+
+| 내용 | 만드는 곳 | 바탕 |
+| --- | --- | --- |
+| 사이클론 회전 자세 애니메이션 클립 | `prototypes/03-cyclone-clip`의 스크립트로 로컬에서 생성 | 스카이림 바닐라 애니메이션의 한 프레임 |
+| 지도 던전 플러그인 `SkyrimPoE_Maps.esp` | `tools/dungeon-clone/`으로 로컬에서 생성 | `Skyrim.esm`의 실내 던전 셀 |
+
+THIS MATERIAL IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.

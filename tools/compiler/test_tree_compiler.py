@@ -4,6 +4,7 @@ from pathlib import Path
 
 from compile_tree import (
     BASE_ASCENDANCY_SET,
+    DEFAULT_KO_TABLE,
     KIND_CLASS_START,
     KIND_KEYSTONE,
     KIND_MASTERY,
@@ -11,22 +12,19 @@ from compile_tree import (
     compile_tree,
     is_stat_line_supported_by_cpp,
     split_stat_line_groups,
-    translate_stat_groups,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TREE_JSON = REPO_ROOT / "data" / "packs" / "gen0" / "tree.json"
 DEFAULT_POB_DIR = Path(r"G:\poe\PathOfBuilding-2.68.1")
-DEFAULT_KO_DIR = Path(r"G:\poe\POE1 한글 POB (2025.10.31)\Data\Translate\ko-KR")
 
 
 class TestTreeCompiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # T-7: PoB 원본이 있으면 compile_tree()를 메모리에서 직접 실행해 실제 컴파일러를 검증(저장소 파일 미오염)
-        if DEFAULT_POB_DIR.is_dir():
-            ko_dir = DEFAULT_KO_DIR if DEFAULT_KO_DIR.is_dir() else None
-            cls.data = compile_tree(DEFAULT_POB_DIR, ko_dir, "3_30")
+        if (DEFAULT_POB_DIR / "TreeData/3_30/tree.lua").is_file():
+            cls.data = compile_tree(DEFAULT_POB_DIR)
         elif TREE_JSON.is_file():
             cls.data = json.loads(TREE_JSON.read_text(encoding="utf-8"))
         else:
@@ -149,26 +147,28 @@ class TestTreeCompiler(unittest.TestCase):
         self.assertFalse(self.nodes_by_id[13273].get("deferred", False))  # Attacks have 15% chance to cause Bleeding
         self.assertFalse(self.nodes_by_id[15727].get("deferred", False))  # Attacks have 15% chance to Ignite
 
-    def test_translation_keeps_part_translations_after_merge(self) -> None:
-        # 재검수 R-6: 줄을 합쳐도 조각별 번역이 모두 있으면 한글 문장으로 잇고, 하나라도 없으면 영어 문장을 둔다.
+    def test_split_stat_line_groups_keeps_continuation(self) -> None:
         groups = split_stat_line_groups(["30% increased Projectile Speed\nProjectiles gain Damage\nas they travel"])
         self.assertEqual(groups, [["30% increased Projectile Speed"], ["Projectiles gain Damage", "as they travel"]])
-        sd = {"30% increased Projectile Speed": "투사체 속도 30% 증가", "Projectiles gain Damage": "투사체가 피해를 얻음",
-              "as they travel": "이동할수록"}
-        self.assertEqual(translate_stat_groups(groups, sd), ["투사체 속도 30% 증가", "투사체가 피해를 얻음 이동할수록"])
-        partial = {"Projectiles gain Damage": "투사체가 피해를 얻음"}
-        self.assertEqual(translate_stat_groups(groups, partial),
-                         ["30% increased Projectile Speed", "Projectiles gain Damage as they travel"])
-        joined = {"30% increased Projectile Speed / Projectiles gain Damage / as they travel": "가 / 나 / 다"}
-        self.assertEqual(translate_stat_groups(groups, joined), ["가", "나 다"])
-        # 실제 데이터: 합쳐진 줄에서도 번역이 살아 있는 노드(한글 사전이 있을 때만 의미가 있음)
-        if DEFAULT_KO_DIR.is_dir():
-            self.assertNotEqual(self.nodes_by_id[5430]["statsKo"][0], self.nodes_by_id[5430]["stats"][0])
+
+    def test_pack_korean_matches_translation_table(self) -> None:
+        table = json.loads(DEFAULT_KO_TABLE.read_bytes())
+        classes = self.data["classes"]
+        ascendancies = [asc for cls in classes for asc in cls["ascendancies"]]
+        for row in classes + ascendancies + self.data["nodes"]:
+            expected = table["names"][row["name"]]["ko"]
+            self.assertTrue(expected.strip(), row["name"])
+            self.assertEqual(row["nameKo"], expected, row["name"])
+        for row in self.data["nodes"] + list(self.data["masteryEffects"].values()):
+            for en, ko in zip(row.get("stats", []), row.get("statsKo", []), strict=True):
+                expected = table["stats"][en]["ko"]
+                self.assertTrue(expected.strip(), en)
+                self.assertEqual(ko, expected, en)
 
     def test_committed_tree_matches_compiler_output(self) -> None:
         # 재검수 R-27: 컴파일러를 바꾸고 데이터 재생성을 잊으면 잡는다(PoB 원본이 있을 때만).
-        if not DEFAULT_POB_DIR.is_dir() or not DEFAULT_KO_DIR.is_dir():
-            self.skipTest("PoB 원본이나 한글 사전이 없어 커밋된 팩과 같은 조건으로 컴파일할 수 없음")
+        if not (DEFAULT_POB_DIR / "TreeData/3_30/tree.lua").is_file():
+            self.skipTest("PoB 원본이 없어 커밋된 팩과 같은 조건으로 컴파일할 수 없음")
         self.assertTrue(TREE_JSON.is_file(), "data/packs/gen0/tree.json이 없음")
         committed = json.loads(TREE_JSON.read_text(encoding="utf-8"))
         self.assertEqual(committed, self.data, "data/packs/gen0/tree.json이 compile_tree.py 출력과 다름. 다시 생성하세요.")

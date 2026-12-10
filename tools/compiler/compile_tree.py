@@ -12,21 +12,22 @@ Implements Stage 3 S3-M1 (Decisions 6, 8, 10, 27, 104, 151-155):
   grantedPassivePoints (18 Ascendant nodes), and grantsClassStart (6 Path of the ... nodes).
 - Splits multiline `\n` stat strings on both nodes and masteryEffects.
 - Normalizes masteryEffects into a top-level table (unique effectId -> stats/statsKo).
-- Merges Korean display names and stat descriptions from Korean PoB CSVs when available.
+- Uses the repository's Korean display-name and stat-description table.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import math
 import re
 from collections import deque
 from pathlib import Path
 from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_KO_TABLE = REPO_ROOT / "data" / "ko" / "gen0-tree.json"
 
 # ---- Constants ----
 KIND_NORMAL = 0
@@ -53,38 +54,6 @@ BASE_ASCENDANCY_IDS = (
     "Assassin", "Trickster", "Saboteur",
 )
 BASE_ASCENDANCY_SET = frozenset(BASE_ASCENDANCY_IDS)
-
-CLASS_KO_NAMES = {
-    "Scion": "사이온",
-    "Marauder": "머라우더",
-    "Ranger": "레인저",
-    "Witch": "위치",
-    "Duelist": "듀얼리스트",
-    "Templar": "템플러",
-    "Shadow": "섀도우",
-}
-
-ASCENDANCY_KO_NAMES = {
-    "Ascendant": "어센던트",
-    "Juggernaut": "저거넛",
-    "Berserker": "버서커",
-    "Chieftain": "치프틴",
-    "Raider": "워든",
-    "Deadeye": "데드아이",
-    "Pathfinder": "패스파인더",
-    "Occultist": "오컬티스트",
-    "Elementalist": "엘리멘탈리스트",
-    "Necromancer": "네크로맨서",
-    "Slayer": "슬레이어",
-    "Gladiator": "글래디에이터",
-    "Champion": "챔피언",
-    "Inquisitor": "인퀴지터",
-    "Hierophant": "하이로펀트",
-    "Guardian": "가디언",
-    "Assassin": "어쌔신",
-    "Trickster": "트릭스터",
-    "Saboteur": "사보추어",
-}
 
 PATH_START_RE = re.compile(r"Can Allocate Passives from the (\w+)'s starting point", re.IGNORECASE)
 
@@ -290,7 +259,6 @@ def split_stat_line_groups(raw_stats: list[Any]) -> list[list[str]]:
     """PoB 원문 스탯을 논리적 문장 단위로 묶는다. 묶음 하나는 원문 줄(조각) 목록이다.
 
     C-31: 한 원문 항목 안에서 문장 중간 줄바꿈(소문자로 이어지는 줄)은 앞 줄과 한 문장으로 묶는다.
-    재검수 R-6: 한글 번역은 원문 조각 단위로도 찾아야 하므로 조각을 버리지 않고 남긴다.
     """
     groups: list[list[str]] = []
     for entry in raw_stats:
@@ -312,95 +280,25 @@ def split_stat_lines(raw_stats: list[Any]) -> list[str]:
 
 
 def load_korean_maps(
-    ko_dir: Path | None, source_sha256: dict[str, str] | None = None,
+    path: Path, source_sha256: dict[str, str],
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Load Korean node-name and stat-description dictionaries using strict csv.reader."""
-    dn_map: dict[str, str] = {}
-    sd_map: dict[str, str] = {}
-    if not ko_dir or not ko_dir.is_dir():
-        return dn_map, sd_map
+    data = path.read_bytes()
+    table = json.loads(data)
+    source_sha256.update(table["sourceSha256"])
+    path = path.resolve()
+    source_key = path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.name
+    source_sha256[source_key] = hashlib.sha256(data).hexdigest()
 
-    ko_dir = ko_dir.resolve()
-    repo_root = Path(__file__).resolve().parents[2]
-    if ko_dir.is_relative_to(repo_root):
-        ko_root = repo_root
-    elif ko_dir.parts[-3:] == ("Data", "Translate", "ko-KR"):
-        # The default dictionaries live in a separate Korean PoB distribution.
-        ko_root = ko_dir.parents[2]
-    else:
-        ko_root = ko_dir
-
-    def read_csv_into(path: Path, target: dict[str, str]) -> None:
-        if not path.is_file():
-            return
-        data = path.read_bytes()
-        if source_sha256 is not None:
-            source_sha256[path.relative_to(ko_root).as_posix()] = hashlib.sha256(data).hexdigest()
-        with io.StringIO(data.decode("utf-8-sig"), newline="") as f:
-            for row in csv.reader(f):
-                if len(row) < 2:
-                    continue
-                en = row[0].strip()
-                ko = row[1].strip()
-                if en and ko and en not in target:
-                    target[en] = ko
-
-    read_csv_into(ko_dir / "tree_dn.csv", dn_map)
-    read_csv_into(ko_dir / "tree_sd.csv", sd_map)
-    read_csv_into(ko_dir / "passiveTree.csv", sd_map)
-    read_csv_into(ko_dir / "3.26_용병리그_번역추가.csv", sd_map)
-    read_csv_into(ko_dir / "statDescriptions.csv", sd_map)
-
-    # Also split any " / "-joined entries into individual line fallbacks when lengths match
-    extras: dict[str, str] = {}
-    for en, ko in sd_map.items():
-        if " / " in en and " / " in ko:
-            en_parts = [p.strip() for p in en.split(" / ")]
-            ko_parts = [p.strip() for p in ko.split(" / ")]
-            if len(en_parts) == len(ko_parts):
-                for ep, kp in zip(en_parts, ko_parts):
-                    if ep and kp and ep not in sd_map and ep not in extras:
-                        extras[ep] = kp
-    sd_map.update(extras)
-    return dn_map, sd_map
-
-
-def translate_stat_groups(groups: list[list[str]], sd_map: dict[str, str]) -> list[str]:
-    """묶음(논리 문장)마다 한글 문장을 하나씩 돌려준다. 결과 길이는 묶음 수와 같다.
-
-    찾는 순서(재검수 R-6: 줄을 합치기 전에 있던 번역을 잃지 않기 위함):
-    1. 원문 조각 전체를 " / "로 이은 키(여러 줄 노드 통번역). 한글 조각 수가 원문 조각 수와 같으면 묶음대로 다시 잇는다.
-    2. 묶음 문장 전체.
-    3. 묶음의 조각마다 찾아 공백으로 잇는다. 하나라도 없으면 영어 문장을 그대로 둔다.
-    """
-    if not groups:
-        return []
-    flat = [part for g in groups for part in g]
-    if len(flat) > 1:
-        joined = " / ".join(flat)
-        if joined in sd_map:
-            ko_parts = [p.strip() for p in sd_map[joined].split(" / ")]
-            if len(ko_parts) == len(flat):
-                regrouped: list[str] = []
-                idx = 0
-                for g in groups:
-                    regrouped.append(" ".join(ko_parts[idx:idx + len(g)]))
-                    idx += len(g)
-                return regrouped
-    out: list[str] = []
-    for g in groups:
-        sentence = " ".join(g)
-        if sentence in sd_map:
-            out.append(sd_map[sentence])
-        elif len(g) > 1 and all(part in sd_map for part in g):
-            out.append(" ".join(sd_map[part] for part in g))
-        else:
-            out.append(sentence)
-    return out
-
-
-def translate_stats(en_lines: list[str], sd_map: dict[str, str]) -> list[str]:
-    return translate_stat_groups([[line] for line in en_lines], sd_map)
+    maps: list[dict[str, str]] = []
+    for kind in ("names", "stats"):
+        translations = {}
+        for english, entry in table[kind].items():
+            korean = entry["ko"]
+            if not korean.strip() or entry["source"] not in ("kakao-poe2", "own"):
+                raise ValueError(f"Invalid Korean {kind} entry for {english!r} in {path}")
+            translations[english] = korean
+        maps.append(translations)
+    return maps[0], maps[1]
 
 
 def classify_icon_category(kind: int, name: str, stats: list[str], asc_name: str) -> str:
@@ -585,7 +483,7 @@ def node_kind(node: dict[str, Any]) -> int:
     return KIND_NORMAL
 
 
-def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> dict[str, Any]:
+def compile_tree(pob_dir: Path, ko_table: Path = DEFAULT_KO_TABLE, version: str = "3_30") -> dict[str, Any]:
     tree_path = pob_dir / "TreeData" / version / "tree.lua"
     if not tree_path.is_file():
         raise FileNotFoundError(f"PoB tree.lua not found: {tree_path}")
@@ -594,7 +492,7 @@ def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> d
     source_sha256 = {tree_path.relative_to(pob_dir).as_posix(): hashlib.sha256(tree_source).hexdigest()}
     tree_text = tree_source.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     raw_tree = LuaTableParser(tree_text).parse()
-    dn_map, sd_map = load_korean_maps(ko_dir, source_sha256)
+    name_ko, stat_ko = load_korean_maps(ko_table, source_sha256)
 
     constants = raw_tree["constants"]
     radii = as_list(constants["orbitRadii"])
@@ -621,13 +519,13 @@ def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> d
             asc_list.append({
                 "id": aid,
                 "name": aname,
-                "nameKo": ASCENDANCY_KO_NAMES.get(aid, aname),
+                "nameKo": name_ko[aname],
                 "startNodeId": 0,
             })
         classes_out.append({
             "id": cid,
             "name": cname,
-            "nameKo": CLASS_KO_NAMES.get(cname, cname),
+            "nameKo": name_ko[cname],
             "baseStr": int(cls.get("base_str", 20)),
             "baseDex": int(cls.get("base_dex", 20)),
             "baseInt": int(cls.get("base_int", 20)),
@@ -773,18 +671,14 @@ def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> d
         if kind == KIND_CLASS_START:
             cid = int(n["classStartIndex"])
             en_name = classes_out[cid]["name"]
-            ko_name = classes_out[cid]["nameKo"]
-        elif kind == KIND_ASCEND_START and asc_id in ASCENDANCY_KO_NAMES:
-            en_name = asc_display_name.get(asc_id, en_name)
-            ko_name = ASCENDANCY_KO_NAMES[asc_id]
+        elif kind == KIND_ASCEND_START and asc_id in asc_display_name:
+            en_name = asc_display_name[asc_id]
         else:
-            ko_name = dn_map.get(en_name, en_name)
-            if en_name in dn_map:
-                ko_name_hits += 1
+            ko_name_hits += 1
 
-        stat_groups = split_stat_line_groups(as_list(n.get("stats")))
-        en_stats = [" ".join(g) for g in stat_groups]
-        ko_stats = translate_stat_groups(stat_groups, sd_map)
+        ko_name = name_ko[en_name]
+        en_stats = split_stat_lines(as_list(n.get("stats")))
+        ko_stats = [stat_ko[line] for line in en_stats]
         stat_lines_total += len(en_stats)
         stat_lines_ko += sum(1 for e, k in zip(en_stats, ko_stats) if e != k)
 
@@ -817,9 +711,8 @@ def compile_tree(pob_dir: Path, ko_dir: Path | None, version: str = "3_30") -> d
                 effect_ids.append(eid)
                 ekey = str(eid)
                 if ekey not in mastery_effects_table:
-                    e_groups = split_stat_line_groups(as_list(eff.get("stats")))
-                    e_stats = [" ".join(g) for g in e_groups]
-                    e_ko = translate_stat_groups(e_groups, sd_map)
+                    e_stats = split_stat_lines(as_list(eff.get("stats")))
+                    e_ko = [stat_ko[line] for line in e_stats]
                     mastery_effects_table[ekey] = {
                         "id": eid,
                         "stats": e_stats,
@@ -974,7 +867,7 @@ def write_tree_js_wrapper(json_path: Path, js_path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compile PoB 3.30 passive tree to SkyrimPoE JSON/JS.")
     parser.add_argument("--pob-dir", type=Path, default=Path(r"G:\poe\PathOfBuilding-2.68.1"))
-    parser.add_argument("--ko-dir", type=Path, default=Path(r"G:\poe\POE1 한글 POB (2025.10.31)\Data\Translate\ko-KR"))
+    parser.add_argument("--ko-table", type=Path, default=DEFAULT_KO_TABLE)
     parser.add_argument("--version", default="3_30")
     parser.add_argument("--out", type=Path, default=Path("data/packs/gen0/tree.json"))
     parser.add_argument("--wrap-only-from", type=Path, default=None,
@@ -990,7 +883,7 @@ def main() -> None:
         print(f"Wrapped {args.wrap_only_from} -> {args.js_out}")
         return
 
-    data = compile_tree(args.pob_dir, args.ko_dir, args.version)
+    data = compile_tree(args.pob_dir, args.ko_table, args.version)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     args.out.write_text(payload, encoding="utf-8")

@@ -9,109 +9,109 @@
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 1436,
       "id": "ArmourBreak",
-      "excerpt": "If this brings the target's [Armour|Armour] value to 0, their [Armour|Armour] is Fully Broken for 12 seconds, or 4 seconds for players."
+      "sentenceSha256": "1449be65c3b4f51f75d4d9c0e0a71ad21b656d2173ab14afdef5f58c0cc03e00"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 1436,
       "id": "ArmourBreak",
-      "excerpt": "On top of not benefitting from [Armour], non-player targets with Fully Broken [Armour] take 20% increased [Physical] damage from [Hit|Hits]."
+      "sentenceSha256": "36f89179b68c1b532f4c6a6c6ef52c5dee0f4b9fd027ab169317222c9f51e2e5"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 113,
       "id": "Bleeding",
-      "excerpt": "Bleeding deals an extra 100% damage while the target is moving, or if the Bleeding is [Aggravate|Aggravated]."
+      "sentenceSha256": "ff8eba92e923622b06676ff7f3411042a1400c018ae2408f43b3c4bf68891317"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 113,
       "id": "Bleeding",
-      "excerpt": "Damage from Bleeding bypasses [EnergyShield|Energy Shield]"
+      "sentenceSha256": "a28735beab6e0b069de53d51f27446c7ec9a3d8cf19d732bf6c4d4d1f30c8bfa"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 131,
       "id": "Chill",
-      "excerpt": "Chill [BuffMagnitude|Magnitude] depends on the Chilling damage dealt relative to the target's [AilmentThreshold|Elemental Ailment Threshold], with a minimum of 30% and a default maximum of 50%."
+      "sentenceSha256": "dccb73c389f3046447fa527ad4f9a23598d563fc7d96683a8d8929dc6dae2187"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 131,
       "id": "Chill",
-      "excerpt": "However, Chills smaller than 30% will be ignored, so small [Hit|Hits] can fail to Chill."
+      "sentenceSha256": "c4ba7b7155c926e56cd3c88000eff92f0b9704e3218f4c71abff95fbf2ba2c3c"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 797,
       "id": "EnergyShield",
-      "excerpt": "Damage from [Bleeding] and [Poison] bypasses Energy Shield to remove Life directly."
+      "sentenceSha256": "8c9071a396b77db1bc25b9e2c36f77077685c0add8849920dd6bf0c095f4867d"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 797,
       "id": "EnergyShield",
-      "excerpt": "Rapidly [ESRecharge|Recharges] if you don't lose Energy Shield for a short time."
+      "sentenceSha256": "334e6f3d9b541c316d3a3f8e12e03c88cb01f3257a99a3ee81c5481ba658db17"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 239,
       "id": "Flammability",
-      "excerpt": "Each instance of Flammability has its own independent duration, lasting 8 seconds by default."
+      "sentenceSha256": "e0ae207aa2df31536b80af0efc7bf2419e473729d16c8d3f51cb67f8cfa6c3c3"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 239,
       "id": "Flammability",
-      "excerpt": "Multiple instances of Flammability stack, raising the chance for [Hit|Hits] to [Ignite] the target up to 100%."
+      "sentenceSha256": "f1b51d816395a3c8e7fb009a33f9653e13efdbf83ee93ff95a46f420b8f1dd3c"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 239,
       "id": "Flammability",
-      "excerpt": "The base [BuffMagnitude|Magnitude] of Flammability is 1% chance to Ignite the target for every 5% of the target's [AilmentThreshold|Ailment Threshold] dealt as [Fire] damage."
+      "sentenceSha256": "d2ba39f6ea009bcd99073bcecef2cf1648fffcf523171a9b02ddcd75bf2d2d3e"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 770,
       "id": "Frozen",
-      "excerpt": "Targets become Frozen when they reach 100% [Freeze] buildup."
+      "sentenceSha256": "750f1a6761c86fcdc7753c638891f67cf63f40e97eed50dde4b1261860080f4f"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 230,
       "id": "Ignite",
-      "excerpt": "Ignite is an [Ailments|Ailment] that deals [Fire] damage over time, and lasts for 4 seconds by default."
+      "sentenceSha256": "a138df08205928c476cbd1e5614a082ca4cc4c00d29c71330e3879b53f510e62"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 230,
       "id": "Ignite",
-      "excerpt": "The chance for a [Hit] to Ignite a target is determined by the total [BuffMagnitude|Magnitude] of [Flammability] on the target, including the amount added by that [Hit]."
+      "sentenceSha256": "a7824810aa957ae09a3397d611c0f35eb71633badd5698566786d1d15f68386c"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 365,
       "id": "Poison",
-      "excerpt": "Damage from Poison bypasses [EnergyShield|Energy Shield]."
+      "sentenceSha256": "f40ccdbbae467c237cf8ac375457e7db2c7c0d131e6f7a25e13fc26d4a23c193"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 842,
       "id": "Slow",
-      "excerpt": "15% less Slow effect on Magic monsters"
+      "sentenceSha256": "41a70748965d6a3f8eca1cadfd2f8a53971c233d91a46cc75af09f85e33e9536"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 842,
       "id": "Slow",
-      "excerpt": "30% less Slow effect on Rare monsters"
+      "sentenceSha256": "06611b384268bf22b59a6c599859e048a80f81082d5608fd7b5b7b03e57fde9a"
     },
     {
       "file": "data/balance/keywordpopups.datc64.json",
       "line": 842,
       "id": "Slow",
-      "excerpt": "50% less Slow effect on Unique monsters"
+      "sentenceSha256": "686738ebf2ba160a4374ad7b25fb2e971dfbd8949f2e9bd67029f6ef84cbf5f2"
     }
   ]
 }

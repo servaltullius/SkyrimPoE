@@ -32,6 +32,12 @@ GAME_VERSION = "0.5.5h"
 NUM = r"(-?\d+(?:\.\d+)?)"
 
 
+def keyword_sentences(definition: str) -> list[str]:
+    # Split the decoded JSON Definition at CR/LF or whitespace after . ! ?.
+    # Strip outer whitespace, preserving punctuation, markup and internal spacing.
+    return [text.strip() for text in re.split(r"(?<=[.!?])[^\S\r\n]+|[\r\n]+", definition)]
+
+
 class RulesSource:
     def __init__(self, pob: Path, game_tables: Path):
         self.files = InputFiles(pob)
@@ -42,7 +48,7 @@ class RulesSource:
         raw = (game_tables / KEYWORDS).read_bytes()
         self.keyword_sha256 = hashlib.sha256(raw).hexdigest()
         self.keyword_text = raw.decode("utf-8-sig").splitlines()
-        self.keywords = {row["Id"]: row["Definition"] for row in json.loads(raw)}
+        self.keywords = {row["Id"]: row.get("Definition") for row in json.loads(raw)}
         self.game_tables = game_tables
         self.game_sha256 = {KEYWORDS: self.keyword_sha256}
         self.provenance = {}
@@ -99,17 +105,36 @@ class RulesSource:
             for name, literal in zip(keys, literals, strict=True)
         }
 
-    def compare_sentence(self, key, sentence):
-        definition = self.keywords[key]
-        sentences = re.split(r"(?<=[.!?])[^\S\r\n]+|[\r\n]+", definition)
-        if [text.strip() for text in sentences].count(sentence) != 1:
-            raise ValueError(f"{KEYWORDS}: {key}: source wording changed: {sentence!r}")
-        id_line = next(line for line, text in enumerate(self.keyword_text, 1)
-                       if text.strip() == f'"Id": "{key}",')
-        definition_line = next(line for line in range(id_line + 1, len(self.keyword_text) + 1)
-                               if self.keyword_text[line - 1].lstrip().startswith('"Definition": '))
-        reference = {"file": KEYWORDS, "line": definition_line, "id": key}
-        self.excerpts[key, sentence] = {**reference, "excerpt": sentence}
+    def keyword_sentence(self, row_id, expected_sha256):
+        """Find a pinned sentence in a keyword row and record its source reference."""
+        definition = self.keywords.get(row_id)
+        if not isinstance(definition, str):
+            raise ValueError(f"{KEYWORDS}: {row_id}: missing keyword row or text Definition")
+        id_lines = [line for line, text in enumerate(self.keyword_text, 1)
+                    if text.strip() == f'"Id": "{row_id}",']
+        if len(id_lines) != 1:
+            raise ValueError(f"{KEYWORDS}: {row_id}: expected one keyword ID line, found {len(id_lines)}")
+        id_line, = id_lines
+        definition_line = next(
+            (line for line, text in enumerate(self.keyword_text[id_line:], id_line + 1)
+             if text.lstrip().startswith(('"Definition":', '}'))),
+            None,
+        )
+        if definition_line is None or not self.keyword_text[definition_line - 1].lstrip().startswith('"Definition":'):
+            raise ValueError(f"{KEYWORDS}:{id_line}: {row_id}: missing Definition line")
+        matches = [sentence for sentence in keyword_sentences(definition)
+                   if hashlib.sha256(sentence.encode("utf-8")).hexdigest() == expected_sha256]
+        if len(matches) != 1:
+            raise ValueError(f"{KEYWORDS}:{definition_line}: {row_id}: source wording changed: "
+                             f"expected one sentence with SHA-256 {expected_sha256}, found {len(matches)}")
+        sentence, = matches
+        reference = {**self.ref(KEYWORDS, definition_line), "id": row_id}
+        # Preserve the provenance output order by row ID and decoded sentence.
+        self.excerpts[row_id, sentence] = {**reference, "sentenceSha256": expected_sha256}
+        return sentence, reference
+
+    def keyword_ref(self, row_id, expected_sha256):
+        _, reference = self.keyword_sentence(row_id, expected_sha256)
         return reference
 
     def game(self, key, value, *refs, pob_refs=()):
@@ -145,17 +170,15 @@ def defence_rules(source):
                      ("brokenEnemyHitDamageTakenPercent",), refs=(refs(PERFORM, 720, 725),))
     config = "Modules/ConfigOptions.lua"
     line, (tooltip,) = source.match(config, r'\{ var = "conditionEnemyArmourBroken", .*?tooltip = ("[^"]+"), apply = function\(val, modList, enemyModList\)')
-    expected_tooltip = (
-        "Some Skills, Items, Support Gems and other effects can Break Armour, which lowers a target's Armour by a specified amount.\n"
-        "If this brings the target's Armour value to 0, their Armour is Fully Broken for 12 seconds."
-    )
-    if source.lua_value(config, line, tooltip) != expected_tooltip:
+    tooltip_text = source.lua_value(config, line, tooltip)
+    expected_tooltip_sha256 = "2702f06323a795098b083ad69effc8865d35431f8f7541388b5e154304e8634e"
+    if hashlib.sha256(tooltip_text.encode("utf-8")).hexdigest() != expected_tooltip_sha256:
         raise ValueError(f"{config}:{line}: armour break tooltip changed")
-    enemy_duration = int(re.search(r"(\d+) seconds", expected_tooltip)[1])
-    break_text = "If this brings the target's [Armour|Armour] value to 0, their [Armour|Armour] is Fully Broken for 12 seconds, or 4 seconds for players."
-    break_sentence = source.compare_sentence("ArmourBreak", break_text)
-    broken_bonus_sentence = source.compare_sentence(
-        "ArmourBreak", "On top of not benefitting from [Armour], non-player targets with Fully Broken [Armour] take 20% increased [Physical] damage from [Hit|Hits].")
+    enemy_duration = int(re.search(r"(\d+) seconds", tooltip_text)[1])
+    break_text, break_sentence = source.keyword_sentence(
+        "ArmourBreak", "1449be65c3b4f51f75d4d9c0e0a71ad21b656d2173ab14afdef5f58c0cc03e00")
+    broken_bonus_sentence = source.keyword_ref(
+        "ArmourBreak", "36f89179b68c1b532f4c6a6c6ef52c5dee0f4b9fd027ab169317222c9f51e2e5")
     source.provenance["armour.brokenEnemyHitDamageTakenPercent"]["corroboratedBy"] = [broken_bonus_sentence]
     player_duration = int(re.search(r"(\d+) seconds for players", break_text)[1])
     armour = {
@@ -176,12 +199,12 @@ def defence_rules(source):
                   'local esDamageTypeMultiplier = damageType == "Chaos" and not modDB:Flag(nil, "ChaosNotDoubleESDamage") and {} or {}',
                   ("chaosConsumptionMultiplier", "normalConsumptionMultiplier")),
     }
-    for name, effect, sentence in (
-        ("bleedBypasses", "Bleeding", "Damage from Bleeding bypasses [EnergyShield|Energy Shield]"),
-        ("poisonBypasses", "Poison", "Damage from Poison bypasses [EnergyShield|Energy Shield]."),
+    for name, effect, sentence_sha256 in (
+        ("bleedBypasses", "Bleeding", "a28735beab6e0b069de53d51f27446c7ec9a3d8cf19d732bf6c4d4d1f30c8bfa"),
+        ("poisonBypasses", "Poison", "f40ccdbbae467c237cf8ac375457e7db2c7c0d131e6f7a25e13fc26d4a23c193"),
     ):
         energy_shield[name] = source.game(
-            f"energyShield.{name}", True, source.compare_sentence(effect, sentence),
+            f"energyShield.{name}", True, source.keyword_ref(effect, sentence_sha256),
             pob_refs=(refs(DEFENCE, 2733, 2747), refs(DEFENCE, 4075, 4094), refs(DEFENCE, 4179, 4193)))
 
     hit = {
@@ -287,9 +310,10 @@ def ailment_rules(source):
         re.escape(', "Base", 0, KeywordFlag.Bleed, { type = "ActorCondition", actor = "enemy", '
                   'varList = { "Moving", "BleedAggravated" } }, { type = "Condition", '
                   'var = "NoExtraBleedDamageToMovingEnemy", neg = true })'))
-    bleed_ref = source.compare_sentence(
-        "Bleeding", f"Bleeding deals an extra {bleed_more}% damage while the target is moving, "
-        "or if the Bleeding is [Aggravate|Aggravated].")
+    bleed_text, bleed_ref = source.keyword_sentence(
+        "Bleeding", "ff8eba92e923622b06676ff7f3411042a1400c018ae2408f43b3c4bf68891317")
+    if re.search(NUM + "%", bleed_text)[1] != bleed_more:
+        raise ValueError(f"{SETUP}:{bleed_line}: bleed bonus disagrees with {KEYWORDS}: Bleeding")
     result["bleed"]["movingOrAggravatedMultiplier"] = source.pob(
         "bleed.movingOrAggravatedMultiplier",
         1 + source.lua_number(SETUP, bleed_line, bleed_more) / 100, source.ref(SETUP, bleed_line), bleed_ref)
@@ -308,8 +332,8 @@ def ailment_rules(source):
     result["poise"].update(source.assignments(
         MISC, "poise", {"enemyDecayDelayMilliseconds": "poise_decay_delay_ms",
                         "enemyDecayPercentPerSecond": "poise_decay_%_per_second"}, start=246, end=280))
-    full_buildup_text = "Targets become Frozen when they reach 100% [Freeze] buildup."
-    full_buildup = source.compare_sentence("Frozen", full_buildup_text)
+    full_buildup_text, full_buildup = source.keyword_sentence(
+        "Frozen", "750f1a6761c86fcdc7753c638891f67cf63f40e97eed50dde4b1261860080f4f")
     result["poise"]["fullBuildupPercent"] = source.game(
         "poise.fullBuildupPercent", int(re.search(r"(\d+)%", full_buildup_text)[1]), full_buildup)
     for target, start, end in (("player", 143, 244), ("enemy", 246, 280)):
@@ -319,19 +343,21 @@ def ailment_rules(source):
     result["chill"].update(source.formula(
         "chill", DATA, '["Chill"] = { associatedType = "Cold", alt = false, default = {}, min = {}, max = data.gameConstants["ChillMaxEffect"], precision = {}, duration = data.gameConstants["BaseChillDuration"] },',
         ("defaultPercent", "minPercent", "precision")))
-    chill_gate = source.compare_sentence(
-        "Chill", "However, Chills smaller than 30% will be ignored, so small [Hit|Hits] can fail to Chill.")
-    chill_range = source.compare_sentence(
-        "Chill", "Chill [BuffMagnitude|Magnitude] depends on the Chilling damage dealt relative to the target's [AilmentThreshold|Elemental Ailment Threshold], with a minimum of 30% and a default maximum of 50%.")
+    chill_gate = source.keyword_ref(
+        "Chill", "c4ba7b7155c926e56cd3c88000eff92f0b9704e3218f4c71abff95fbf2ba2c3c")
+    chill_range = source.keyword_ref(
+        "Chill", "dccb73c389f3046447fa527ad4f9a23598d563fc7d96683a8d8929dc6dae2187")
     result["chill"]["discardBelowMinimum"] = source.game(
         "chill.discardBelowMinimum", True, chill_gate, chill_range,
         pob_refs=(source.ref(OFFENCE, 5385, 5396), source.ref(OFFENCE, 5507, 5510),
                   source.ref(OFFENCE, 5571, 5575)))
-    for rarity in ("Magic", "Rare", "Unique"):
-        line, = (line for line in source.keywords["Slow"].splitlines()
-                 if re.fullmatch(r"\d+% less Slow effect on " + rarity + " monsters", line))
-        reduction = int(line.split("%", 1)[0])
-        ref = source.compare_sentence("Slow", line)
+    for rarity, sentence_sha256 in (
+        ("Magic", "41a70748965d6a3f8eca1cadfd2f8a53971c233d91a46cc75af09f85e33e9536"),
+        ("Rare", "06611b384268bf22b59a6c599859e048a80f81082d5608fd7b5b7b03e57fde9a"),
+        ("Unique", "686738ebf2ba160a4374ad7b25fb2e971dfbd8949f2e9bd67029f6ef84cbf5f2"),
+    ):
+        slow_text, ref = source.keyword_sentence("Slow", sentence_sha256)
+        reduction = int(re.match(r"(\d+)%", slow_text)[1])
         key = f"{rarity.lower()}SlowReductionPercent"
         result["chill"][key] = source.game(f"chill.{key}", reduction, ref)
         if rarity == "Unique":
@@ -342,14 +368,14 @@ def ailment_rules(source):
             if reduction != -source.lua_number(CONFIG, pob_line, pob_slow):
                 raise ValueError("unique slow reduction disagrees between PoB and the game")
             source.provenance[f"chill.{key}"]["references"].append(source.ref(CONFIG, pob_line))
-    chance = source.compare_sentence(
-        "Ignite", "The chance for a [Hit] to Ignite a target is determined by the total [BuffMagnitude|Magnitude] of [Flammability] on the target, including the amount added by that [Hit].")
-    expiry = source.compare_sentence(
-        "Flammability", "Each instance of Flammability has its own independent duration, lasting 8 seconds by default.")
-    cap_text = "Multiple instances of Flammability stack, raising the chance for [Hit|Hits] to [Ignite] the target up to 100%."
-    cap = source.compare_sentence("Flammability", cap_text)
-    fire_ratio = source.compare_sentence(
-        "Flammability", "The base [BuffMagnitude|Magnitude] of Flammability is 1% chance to Ignite the target for every 5% of the target's [AilmentThreshold|Ailment Threshold] dealt as [Fire] damage.")
+    chance = source.keyword_ref(
+        "Ignite", "a7824810aa957ae09a3397d611c0f35eb71633badd5698566786d1d15f68386c")
+    expiry = source.keyword_ref(
+        "Flammability", "e0ae207aa2df31536b80af0efc7bf2419e473729d16c8d3f51cb67f8cfa6c3c3")
+    cap_text, cap = source.keyword_sentence(
+        "Flammability", "f1b51d816395a3c8e7fb009a33f9653e13efdbf83ee93ff95a46f420b8f1dd3c")
+    fire_ratio = source.keyword_ref(
+        "Flammability", "d2ba39f6ea009bcd99073bcecef2cf1648fffcf523171a9b02ddcd75bf2d2d3e")
     pob_refs = (source.ref(OFFENCE, 5449, 5464),)
     ignite = result["ignite"]
     ignite.update(
@@ -456,9 +482,9 @@ def build_rules(pob: Path, game_tables: Path):
         "supplementalGameData": {
             "version": GAME_VERSION,
             "igniteEnergyShield": [
-                source.compare_sentence("Ignite", "Ignite is an [Ailments|Ailment] that deals [Fire] damage over time, and lasts for 4 seconds by default."),
-                source.compare_sentence("EnergyShield", "Damage from [Bleeding] and [Poison] bypasses Energy Shield to remove Life directly."),
-                source.compare_sentence("EnergyShield", "Rapidly [ESRecharge|Recharges] if you don't lose Energy Shield for a short time."),
+                source.keyword_ref("Ignite", "a138df08205928c476cbd1e5614a082ca4cc4c00d29c71330e3879b53f510e62"),
+                source.keyword_ref("EnergyShield", "8c9071a396b77db1bc25b9e2c36f77077685c0add8849920dd6bf0c095f4867d"),
+                source.keyword_ref("EnergyShield", "334e6f3d9b541c316d3a3f8e12e03c88cb01f3257a99a3ee81c5481ba658db17"),
             ],
         },
         **result,
