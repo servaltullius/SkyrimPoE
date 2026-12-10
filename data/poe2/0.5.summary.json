@@ -98,18 +98,7 @@
       "Data/Uniques/talisman.lua": "4f682fa8dc5a6f439bb9d0d22c2c64ce4e48755c42764bd63a35c1b307f63d3c",
       "Data/Uniques/tincture.lua": "9beedf9abe062f4b514f9673bbdc760c8ec3937674e7baaa7e91c583ca8f0e43",
       "Data/Uniques/traptool.lua": "7bb703f4a3a2782102afc7dd92d890994d2c76c8dc4047279631d2b7920b93ca",
-      "Data/Uniques/wand.lua": "a94306112c1cdddb0dcef966091dfad33e45d7a13cc4dfbe0868ed0af2bdae52",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/POE2 0.2.1 번역 추가.csv": "8f381c12adf77cbf846c37ff7b203a079c50370bd58cbfaaf2d27c78f51d9c97",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/POE2 0.3.0 망령 반려수.csv": "414a39571c76f5c27910e373cc1058d7df550d183ae55e4dc951850074e4fb05",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/POE2 0.3.0 번역 추가.csv": "17f555af0c6541dd505ca10c22a23efbe2158ed100c6c64e254efa7a1a3525f4",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/POE2 0.3.0 젬.csv": "4b670c69dd6d8b708f620400deb67fbbb48462ffae1af0e1c1cd35c2ea6609d3",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2.csv": "e3081e7df7446f286c0227571e8e6279613847e03697db5f5eedc60154c356cc",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_Emerald.csv": "74f8a1446522d5a30439ee2ea05f0fc97ec4c21f16cb46f089939ab91cbe6d72",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_life_flask.csv": "339f76a2847262c5112e3ebef247da5519ce6a3afe29d3ed2cb836d438113223",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_mana_flask.csv": "ded8dad85d3498c09f9d355be058e49beecca3ebaaf5eb0464d9cce0ef497f13",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_node_Descriptions.csv": "c97c8da14ff5ee3161e90d40943600d0a64d898786224ec49a2e917dfc57bfc0",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_node_title.csv": "9b7a2fabf9f13385c0297a8859f22cf88c4103b659bd3b6a6c9f98f315f2b0d4",
-      "../POE1 한글 POB (2025.10.31)/Data/Translate/ko-KR/poe2_호신부.csv": "de99572758064da3f441e1d4de17a99f2cf80a36c6be915cb5884613dd757e8a"
+      "Data/Uniques/wand.lua": "a94306112c1cdddb0dcef966091dfad33e45d7a13cc4dfbe0868ed0af2bdae52"
     },
     "pobManifestSha1": {
       "TreeData/0_5/tree.lua": "38d916678f9362aa0520be913e431a575c7e38ad",
@@ -308,7 +297,7 @@
     "80": 31065
   },
   "ko": {
-    "pairs": 43140,
-    "parseWarnings": 145
+    "pairs": 0,
+    "parseWarnings": 0
   }
 }
