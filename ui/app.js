@@ -2511,6 +2511,7 @@
   window.poeToast = (jsonStr) => {
     try {
       const t = JSON.parse(jsonStr);
+      if (window.poeGearModule?.onCraftPreviewReply?.(Boolean(t.ok), t.message || "", t)) return;
       showToast(Boolean(t.ok), t.message || "", true, t);
     } catch (_) {
     }

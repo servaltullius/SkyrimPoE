@@ -329,7 +329,7 @@
         </section>
       </div>
 
-      <!-- 탭 3(화폐 제작 전): 장착 장비 수치와 봉인 토큰 감정(7단계-P5-계획 4.15, 결정 308). 그리기는 gear.js. -->
+      <!-- 탭 3(세대 1): 장착 장비 수치, 봉인 토큰 감정, 오브 제작. 그리기는 gear.js. -->
       <div id="tab-panel-gear2" class="g2 hidden">
         <section class="g2-col g2-left">
           <div class="g2-head">
@@ -361,10 +361,29 @@
         </section>
 
         <aside class="g2-col g2-right">
-          <div class="g2-head">
-            <h2 class="g2-title">능력치</h2>
-          </div>
+          <section id="g2-craft" class="g2-orbs hidden" aria-label="오브 제작">
+            <div class="g2-orb-switch" role="group" aria-label="오브 종류">
+              <button id="g2-mode-item" class="g2-btn is-selected" type="button" aria-pressed="true">장비 화폐</button>
+              <button id="g2-mode-gem" class="g2-btn" type="button" aria-pressed="false">쥬얼러</button>
+            </div>
+            <div class="g2-orb-target"><span>대상</span><span id="g2-craft-target" class="g2-craft-target"></span></div>
+            <div id="g2-orb-modes" class="g2-orb-modes">
+              <div id="g2-currency" class="g2-orb-mode g2-cur-grid"></div>
+              <div id="g2-gem-mode" class="g2-orb-mode is-inactive">
+                <div id="g2-gem-list" class="g2-list g2-gem-list"></div>
+                <div id="g2-jeweller" class="g2-cur-grid"></div>
+              </div>
+            </div>
+            <div id="g2-craft-result" class="g2-craft-result g2-orb-result">
+              <span id="g2-craft-message" class="g2-craft-msg" role="status"></span>
+              <button id="g2-craft-use" class="g2-btn" type="button" disabled>사용</button>
+              <button id="g2-craft-cancel" class="g2-btn" type="button" disabled>취소</button>
+            </div>
+          </section>
           <div id="g2-right-scroll" class="g2-scroll">
+            <div class="g2-head">
+              <h2 class="g2-title">능력치</h2>
+            </div>
             <div id="g2-stats" class="sk2-kv g2-kv"></div>
             <div id="g2-slots" class="g2-craft hidden">
               <div class="g2-craft-head">
@@ -379,21 +398,6 @@
               <div id="g2-charm-slots" class="g2-list"></div>
               <div id="g2-charm-bag" class="g2-list"></div>
               <div id="g2-charm-error" class="g2-craft-result hidden"></div>
-            </div>
-            <div id="g2-craft" class="g2-craft hidden">
-              <div class="g2-craft-head">
-                <span class="g2-craft-title">화폐</span>
-                <span id="g2-craft-target" class="g2-craft-target"></span>
-              </div>
-              <div id="g2-currency" class="g2-cur-grid"></div>
-              <div id="g2-craft-result" class="g2-craft-result hidden"></div>
-              <div class="g2-craft-head">
-                <span class="g2-craft-title">쥬얼러 오브</span>
-                <span id="g2-gem-target" class="g2-craft-target"></span>
-              </div>
-              <div id="g2-gem-list" class="g2-list g2-gem-list"></div>
-              <div id="g2-jeweller" class="g2-cur-grid"></div>
-              <div id="g2-jeweller-result" class="g2-craft-result hidden"></div>
             </div>
             <div id="g2-locked" class="g2-locked">
               <div class="g2-locked-title">아직 열리지 않은 기능</div>

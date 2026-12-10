@@ -1,5 +1,5 @@
 // 장비 탭(장착 장비 수치·봉인 토큰 감정·화폐 제작·반지 2·허리띠·호신부) 미리보기: ?panel=gear 일 때만 켠다.
-// 게임의 gen1Gear 모양을 그대로 흉내 내고 gearIdentifyToken을 처리해, 게임 없이 화면 흐름을 확인한다.
+// 게임의 gen1Gear 모양과 장비 명령 응답을 흉내 내, 게임 없이 화면 흐름을 확인한다.
 // 아이템 이름·수치는 예시이며 실제 팩 값과 같지 않다.
 (() => {
   "use strict";
@@ -145,7 +145,7 @@
       { id: "currency.Regal", name: "제왕의 오브", action: "regal", dropLevel: 5, count: 1 },
       { id: "currency.Alchemy", name: "연금술의 오브", action: "alchemy", dropLevel: 5, count: 0 },
       { id: "currency.Exalted", name: "엑잘티드 오브", action: "exalt", dropLevel: 5, count: 1 },
-      { id: "currency.Chaos", name: "카오스 오브", action: "chaos", dropLevel: 12, count: 2 },
+      { id: "currency.Chaos", name: "카오스 오브", action: "chaos", dropLevel: 12, count: 3 },
       { id: "currency.Chance", name: "기회의 오브", action: "chance", dropLevel: 12, count: 1 },
       { id: "currency.Annulment", name: "소멸의 오브", action: "annul", dropLevel: 35, count: 1 },
       { id: "currency.Divine", name: "신성한 오브", action: "divine", dropLevel: 35, count: jewelMode && craftMode ? 1 : 0 },
@@ -160,6 +160,12 @@
       { kind: "slot", slotIndex: 2, bagUniqueId: 0, gemId: "gem.CastOnCriticalStrike", name: "치명타 시 시전", level: 3, socketCount: 3 },
       { kind: "slot", slotIndex: 4, bagUniqueId: 0, gemId: "gem.Fork", name: "분기", level: 1, socketCount: 0, support: true },
       { kind: "bag", slotIndex: -1, bagUniqueId: 41, gemId: "gem.IceNova", name: "얼음 회오리", level: 2, socketCount: 2 },
+    ];
+    // 카오스를 연달아 쓰면 같은 ID의 값 변경과 어픽스 교체를 차례로 볼 수 있다.
+    const chaosRolls = [
+      affix("affix.LocalIncreasedPhysicalDamagePercent2", "prefix", "53% increased Physical Damage", "물리 피해 53% 증가"),
+      affix("affix.LocalAddedFireDamage2", "prefix", "Adds 4 to 7 Fire Damage", "화염 피해 4~7 추가"),
+      affix("affix.LocalAddedColdDamage2", "prefix", "Adds 3 to 8 Cold Damage", "냉기 피해 3~8 추가"),
     ];
     // canIdentify가 참인데 게임이 거절하는 토큰(석궁 후보 없음)도 하나 둔다. 행 옆 오류를 본다.
     const tokens = [
@@ -433,6 +439,7 @@
             }
             return done(cmd.preview ? `${cur.name}을(를) 쓸 수 있습니다.` : `${cur.name} 사용: ${entry.item.name}`);
           }
+          if (cur.action === "chaos" && !entry.item.affixes.length) return fail("제거할 어픽스가 없습니다.");
           if (cmd.preview) return done(`${cur.name}을(를) 쓸 수 있습니다.`);
           cur.count -= 1;
           const next = { transmute: "magic", augment: "magic", regal: "rare", alchemy: "rare" }[cur.action] || rarity;
@@ -444,7 +451,13 @@
               item: { ...entry.item, rarity: next, affixes: [affix("affix.LocalIncreasedAttackSpeed1", "suffix", "7% increased Attack Speed", "공격 속도 7% 증가")] } });
             return { ...done(`${cur.name} 사용: ${entry.item.name}`), createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
           }
-          entry.item = { ...entry.item, rarity: next };
+          const affixes = cur.action === "chaos"
+            ? [chaosRolls[chaosRolls.length - 1 - cur.count], ...entry.item.affixes.slice(1)]
+            : entry.item.affixes;
+          entry.item = { ...entry.item, rarity: next, affixes };
+          const otherList = cmd.preferEquipped ? bag : equipped;
+          const mirror = entry.uniqueId && otherList.find((b) => b.baseFormId === entry.baseFormId && b.uniqueId === entry.uniqueId);
+          if (mirror) mirror.item = entry.item;
           return done(`${cur.name} 사용: ${entry.item.name}`);
         }
         case "gearApplyGen1Jeweller": {
@@ -514,13 +527,13 @@
         push();
         return;
       }
-      const result = apply(cmd);
-      if (result === null) return;
-      // 게임처럼 응답에 명령의 op·reqId를 싣고, 알림을 먼저 보낸 뒤 패널 자료를 보낸다.
-      // 감정은 게임의 명령 대기열을 흉내 내 조금 늦게 답해, 진행 중 중복 클릭이 막히는지 볼 수 있다.
+      // 게임처럼 알림에 op·reqId를 싣고, 실제 사용이면 알림 다음에 갱신된 자료를 보낸다.
+      // 명령 대기열을 흉내 내 조금 늦게 처리해 중복 클릭과 뒤늦은 미리 보기 응답을 확인할 수 있다.
       const reply = () => {
-        window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
-        push();
+        const result = apply(cmd);
+        if (result === null) return;
+        window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId, preview: cmd.preview }));
+        if (!cmd.preview) push();
       };
       if (cmd.op.startsWith("gearIdentify") || cmd.op.startsWith("gearApplyGen1") || cmd.op.startsWith("gearEquip") ||
         cmd.op.startsWith("gearUnequip")) setTimeout(reply, RESPONSE_DELAY_MS);
