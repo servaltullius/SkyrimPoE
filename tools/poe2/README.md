@@ -19,13 +19,65 @@ python -m pytest tools/poe2 -q
 
 ## 판 비교와 1.0 반영
 
-1.0용 PoB에서 새 원천 팩을 추출한 뒤 세대 1 팩과 기준선을 넣어 비교합니다.
+### 1.0 클라이언트 갱신 당일
 
-```powershell
-python -I tools/poe2/diffraw.py --old data/poe2/raw/0.5 --new data/poe2/raw/1.0 --packs data/packs/gen1 --packs data/packs/rules.json --selection data/poe2/gem-effects.json --baseline data/poe2/id-baseline/gen1.json --out data/poe2/raw/0.5-to-1.0.json --md data/poe2/raw/0.5-to-1.0.md
-```
+1. 클라이언트 갱신 전에 형식 2 추출기로 만든 0.5.5h 스냅숏 `G:\poe\ggpk\out-0.5.5h`를 기준으로 사용합니다. 갱신을 마친 뒤 새 클라이언트용 PoE2 DAT 스키마를 확보하고 새 판 태그를 확인합니다. 아래 예에서는 `G:\poe\ggpk\dl\schema-poe2-1.0.min.json`의 SHA-256을 표시하고 추출 매니페스트에 기록합니다.
+
+   ```powershell
+   $schema = 'G:\poe\ggpk\dl\schema-poe2-1.0.min.json'
+   $game05 = 'G:\poe\ggpk\out-0.5.5h'
+   $game10 = 'G:\poe\ggpk\out-1.0'
+   $raw05 = 'data/poe2/raw/0.5'
+   $raw10 = 'data/poe2/raw/1.0'
+   $packs = @('--packs', 'data/packs/gen1', '--packs', 'data/packs/rules.json')
+   if (-not (Test-Path -LiteralPath "$game05\extract-manifest.json" -PathType Leaf)) {
+       throw '0.5.5h 추출 매니페스트를 찾을 수 없습니다.'
+   }
+   $manifest05 = Get-Content -Raw -LiteralPath "$game05\extract-manifest.json" | ConvertFrom-Json -ErrorAction Stop
+   if ($manifest05.format -ne 2) { throw '형식 2의 0.5.5h 스냅숏이 필요합니다.' }
+   $tag10 = Read-Host '확인한 새 클라이언트 판 태그 (poe2_production/tags/<판>)'
+   if ($tag10 -cnotmatch '\Apoe2_production/tags/[0-9A-Za-z._-]+\z' -or $tag10 -ceq $manifest05.tag) {
+       throw '0.5.5h와 다른 새 클라이언트의 판 태그를 입력해야 합니다.'
+   }
+   Get-FileHash -Algorithm SHA256 -LiteralPath $schema -ErrorAction Stop
+   python -I tools/poe2/extract_ggpk.py --tag $tag10 --schema $schema --old-raw $raw05 @packs --out $game10
+   if ($LASTEXITCODE -ne 0) { throw '1.0 GGPK 추출 실패' }
+   ```
+
+   추출기는 한국어 폴더를 읽도록 수정한 로컬 `poe_data_tools.exe`와 카카오 클라이언트의 `Content.ggpk`를 기본값으로 씁니다. 위치가 다르면 `--tool`과 `--ggpk`를 지정합니다. 현재 세대 1 팩이 읽는 영어·한국어 JSON 표는 `tables/data/balance/` 아래에, 각 표의 원본 DAT는 `dat/<가상 경로>`에, `stat_descriptions.csd`는 스냅숏의 맨 위에 둡니다. 마지막에 쓰는 `extract-manifest.json`에는 형식 판(`format: 2`), 도구·스키마 해시, GGPK 크기·수정 시각과 판 태그, 추출 파일과 원본 DAT의 SHA-256(`files`, `datFiles`)이 들어갑니다. 출력에는 기존 스냅숏 밖의 비어 있는 폴더나 새 폴더를 지정합니다. GGPK에서 찾지 못한 입력은 `missingFiles`에, 스키마 열 파싱 오류는 표 이름별로 `schemaErrors`에 기록합니다. 스키마 열 파싱 오류가 발생해도 얻은 JSON과 원본 DAT를 보존합니다. 목록에 있는 표의 추출이 실패하면 명령이 오류로 끝납니다.
+
+2. PoB가 0.5일 때는 게임 입력부터 비교합니다. 세대 1 팩에 기록된 옛 해시와 0.5 게임 스냅숏을 대조한 뒤, 1.0 스냅숏과 비교합니다.
+
+   ```powershell
+   python -I tools/poe2/diffinputs.py --game-only --old-raw $raw05 --old-game $game05 --new-game $game10 @packs --out data/poe2/raw/0.5-to-1.0-game-inputs.json --md data/poe2/raw/0.5-to-1.0-game-inputs.md
+   if ($LASTEXITCODE -ne 0) { throw '게임 입력 비교 실패' }
+   ```
+
+3. 1.0용 PoB가 나오면 새 원천 팩을 추출하고 두 보고서를 만듭니다. `$tree10`은 새 PoB의 `TreeData`에서 확인한 폴더명입니다. 번역 CSV가 있으면 추출 명령에 `--ko "<ko-KR 폴더>"`를 추가합니다.
+
+   ```powershell
+   $pob05 = 'G:\poe\PathOfBuilding-PoE2-0.23.1'
+   $pob10 = '<1.0용 PoB 폴더>'
+   $tree10 = '<새 TreeData 폴더명>'
+   python -I tools/poe2/extract.py --pob $pob10 --tree-version $tree10 --game-version 1.0 --out $raw10
+   if ($LASTEXITCODE -ne 0) { throw '1.0 PoB 원천 팩 추출 실패' }
+   python -I tools/poe2/diffraw.py --old $raw05 --new $raw10 @packs --selection data/poe2/gem-effects.json --baseline data/poe2/id-baseline/gen1.json --out data/poe2/raw/0.5-to-1.0.json --md data/poe2/raw/0.5-to-1.0.md
+   if ($LASTEXITCODE -ne 0) { throw '원천 팩 비교 실패' }
+   python -I tools/poe2/diffinputs.py --old-raw $raw05 --new-raw $raw10 --old-pob $pob05 --new-pob $pob10 --old-game $game05 --new-game $game10 @packs --out data/poe2/raw/0.5-to-1.0-inputs.json --md data/poe2/raw/0.5-to-1.0-inputs.md
+   if ($LASTEXITCODE -ne 0) { throw '전체 입력 비교 실패' }
+   ```
+
+### 보고서 읽기
 
 `--packs`에는 폴더(바로 아래의 `*.json`)나 JSON 파일을 지정합니다. 여러 번 지정할 수 있고 같은 파일은 한 번만 읽습니다. `--selection`과 `--baseline`은 각각 선택 사항이며 `--packs`와 함께 사용합니다. `--md`는 JSON 보고서의 한국어 요약을 별도 파일로 씁니다.
+
+`diffinputs.py`는 `diffraw.py`의 `adopted.uncoveredInputs`와 같은 목록을 사용합니다. 새 스냅숏은 형식 2 매니페스트와 모든 추출 표의 원본 DAT를 갖춰야 합니다. 옛 스냅숏은 매니페스트가 없는 예전 보존본 또는 형식 2를 지원합니다. 매니페스트가 있는 쪽은 기록된 파일과 SHA-256을 검증합니다. 서로 다른 스냅숏의 판 태그가 같거나 `missingFiles`에 적힌 파일이 스냅숏에 실제로 있으면 비교가 실패합니다. 옛 파일이 누락되거나 팩이 기록한 SHA-256과 다르면 `baselineMismatch`를 먼저 표시합니다. 옛 해시가 일치한 뒤 `missingFiles`에 기록된 입력은 `absentInGgpk`로 표시합니다. 논리 경로에 대응하는 뿌리를 찾지 못하면 `unresolved`, 나머지는 입력 상태에 따라 `unchanged`, `changed`, `missing`으로 표시합니다.
+
+양쪽에 원본 DAT가 있으면 JSON과 원본 해시를 함께 비교합니다. 원본이 바뀌고 JSON이 같거나 양쪽 중 어느 한쪽에 표의 스키마 적용 오류가 기록돼 있으면 `schemaSuspect`를 표시하고 동일한 해시여도 변경으로 집계합니다. 스키마 오류는 도구가 기록하는 표 이름을 기준으로 연결합니다. 한쪽 원본을 사용할 수 없는 표에는 `jsonOnly`를 표시합니다. `newFiles`에는 기록된 PoB 입력과 같은 폴더의 새 파일과 `Data/StatDescriptions/`의 새 하위 파일이 나옵니다. 기존 스탯 설명보다 우선 읽힐 수 있는 새 파일에는 `shadows`가 붙습니다.
+
+게임 표의 행은 빌더가 쓰는 키로 맞춥니다. 키가 정의되지 않았거나 어느 한쪽에서 키 누락·중복이 있으면 행 차이 집계에 1부터 시작하는 행 번호를 쓰고 `keyReason`에 사유를 기록합니다. `usedKoreanNameChanges`는 이 경우에도 빌더의 키를 사용하며 중복 키에는 마지막 선언의 한국어 표시값을 비교합니다. 텍스트의 줄 내용은 중복 횟수까지 세고, 한 줄 교체는 추가 1·삭제 1로 표시합니다. 스탯 설명 ID는 읽을 수 있는 CSD·Lua 설명 블록에서 뽑습니다. 보고서의 `rebuildCommands`는 입력을 읽은 팩의 재생성 명령입니다. 실제 1.0 팩 재생성에는 빌더의 판 고정과 새 데이터 구조를 함께 검토해야 합니다.
+
+#### diffraw.py JSON
 
 | JSON 필드 | 내용 |
 | --- | --- |
@@ -43,7 +95,7 @@ python -I tools/poe2/diffraw.py --old data/poe2/raw/0.5 --new data/poe2/raw/1.0 
 
 `--selection`을 주면 `adopted.selection`에 바뀐 채택 스킬의 statSet과 스탯 키를 기록합니다. 스탯 키에는 `stats`, `constantStats`와 참인 `baseFlags` 키가 포함됩니다. `addedKeys`의 키는 기본 `required`이고 기존 규칙이 있는 추가 키는 `addedKeysWithRule`에 표시됩니다. `selectedRemoved`에는 사라진 명시 선택 키와 사라진 명시 선택 statSet 번호가 들어갑니다. `statSetAdded`와 `statSetRemoved`는 statSet 단위 증감을 표시합니다.
 
-남아 있는 키는 해당 근거를 옛 팩에서 혼자 가질 때 분할 원천으로, 새 팩에서 혼자 가질 때 병합 목적지로 묶을 수 있습니다. 중복 키의 앞선 선언은 `kinds`에서 확인할 수 있고, 후보와 재검토 집계에는 마지막 선언을 반영합니다. `adopted.uncoveredInputs`에는 원천 해시가 없는 PoB `StatDescriptions`나 게임 표(`data/balance/*`, `ggpk/*` 등)가 나타납니다. 젬 스탯 설명의 변경은 젬 컴파일러를 다시 돌릴 때 ID 기준선의 의미 지문이 검출합니다. 한국어 표시명(`ggpk/ko`)은 별도로 비교합니다.
+남아 있는 키는 해당 근거를 옛 팩에서 혼자 가질 때 분할 원천으로, 새 팩에서 혼자 가질 때 병합 목적지로 묶을 수 있습니다. 중복 키의 앞선 선언은 `kinds`에서 확인할 수 있고, 후보와 재검토 집계에는 마지막 선언을 반영합니다. `adopted.uncoveredInputs`에는 원천 해시가 없는 PoB `StatDescriptions`나 게임 표(`data/balance/*`, `ggpk/*` 등)가 나타납니다. 젬 스탯 설명의 변경은 젬 컴파일러를 다시 돌릴 때 ID 기준선의 의미 지문이 검출합니다. 한국어 표시명(`ggpk/ko`)은 `diffinputs.py`에서 확인합니다.
 
 후보와 `migrationInput`을 검토해 대응을 확정하고 `data/migrations/README.md` 형식으로 대응표를 작성할 수 있습니다. 대응표 작성과 적용, 환불은 별도 절차입니다.
 

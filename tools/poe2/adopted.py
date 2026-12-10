@@ -246,6 +246,14 @@ def adopted_candidates(candidates, resolved, changes, old_gems, new_gems):
     return included
 
 
+def uncovered_source_hashes(pack, source_paths):
+    meta = pack.get("meta", {})
+    if not isinstance(meta, dict) or not isinstance(meta.get("sourceSha256", {}), dict):
+        raise ValueError("compiled pack metadata and sourceSha256 must be objects")
+    return {path: digest for path, digest in meta.get("sourceSha256", {}).items()
+            if path not in source_paths and not path.startswith(("data/packs/", "data/poe2/"))}
+
+
 def build_adopted(old_entries, new_entries, kinds, candidates, packs, selection, baseline, source_paths):
     old = {kind: {key_token(key): (key, value) for key, value in entries}
            for kind, entries in old_entries.items()}
@@ -281,13 +289,7 @@ def build_adopted(old_entries, new_entries, kinds, candidates, packs, selection,
                 if classification == "removed":
                     changes["removed"].add(source)
                 items.append({"contentIds": sorted(resolved[source]), "kind": kind, **item})
-    uncovered = set()
-    for pack in packs:
-        meta = pack.get("meta", {})
-        if not isinstance(meta, dict) or not isinstance(meta.get("sourceSha256", {}), dict):
-            raise ValueError("compiled pack metadata and sourceSha256 must be objects")
-        uncovered.update(path for path in meta.get("sourceSha256", {})
-                         if path not in source_paths and not path.startswith(("data/packs/", "data/poe2/")))
+    uncovered = {path for pack in packs for path in uncovered_source_hashes(pack, source_paths)}
     old_gems, new_gems = old.get("gems", {}), new.get("gems", {})
     return {
         "resolved": dict(Counter(kind for kind, _ in resolved)),
