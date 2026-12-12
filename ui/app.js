@@ -44,7 +44,7 @@
   const sk2SpiritNote = document.getElementById("sk2-spirit-note");
   const panelShell = document.querySelector(".panel-shell");
 
-  const UI_PROTOCOL_VERSION = 5;
+  const UI_PROTOCOL_VERSION = 6;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
@@ -63,6 +63,13 @@
 
   function applyUiScale() {
     const s = computeUiScale();
+    // 배율을 적용한 뒤 실제로 쓸 수 있는 패널의 너비와 높이에 맞춘다.
+    const width = window.innerWidth * 0.96 / s;
+    const height = window.innerHeight * 0.93 / s;
+    panelShell?.classList.toggle("sk-narrow", width < 1110);
+    panelShell?.classList.toggle("sk-compact", height < 630);
+    panelShell?.classList.toggle("sk-small", width < 900);
+    panelShell?.classList.toggle("sk-short", height < 748);
     const key = `${s}`;
     if (key === appliedUiKey) return;
     appliedUiKey = key;
@@ -144,6 +151,9 @@
   let sk2SlotError = null; // { slot, message }
   // 마지막으로 보낸 칸 명령 { slot, op, reqId }. 응답의 op·reqId가 같을 때만 그 칸에 결과를 붙인다.
   let lastCommandSlot = null;
+  let bowSelection = null;
+  let pendingBow = null;
+  let bowView = null;
   let toastTimer = 0;
   let lastLockSignature = "";
 
@@ -1337,6 +1347,7 @@
   }
 
   function sendSlotCommand(payload) {
+    if (pendingBow && payload.slot === pendingBow.slot && payload.op !== "setBowSupports") return;
     const reqId = Number.isInteger(payload.reqId) ? payload.reqId : window.poeNextReqId();
     lastCommandSlot = Number.isInteger(payload.slot) ? { slot: payload.slot, op: payload.op, reqId } : null;
     sk2SlotError = null;
@@ -1589,7 +1600,7 @@
   function sk2Row(slot, data) {
     const row = el("div", "sk2-row");
     row.dataset.slot = String(slot.slotIndex);
-    row.appendChild(el("span", "sk2-slot-num", String(slot.slotIndex + 1)));
+    row.appendChild(el("span", "sk2-slot-num", String(slot.slotIndex + 1).padStart(2, "0")));
 
     if (!slot.occupied || !slot.gem) {
       row.classList.add("is-empty");
@@ -1615,7 +1626,11 @@
     const head = el("div", "sk2-row-head");
     head.appendChild(glyph(tone));
     const names = el("div", "sk2-names");
-    const nameLine = el("div", "sk2-name");
+    const nameLine = el("button", "sk2-name");
+    nameLine.type = "button";
+    nameLine.title = gem.name;
+    nameLine.setAttribute("aria-controls", "sk2-side");
+    nameLine.setAttribute("aria-pressed", String(row.classList.contains("is-selected")));
     nameLine.appendChild(el("span", "sk2-name-text", gem.name));
     if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", gemLevelLabel(gem)));
     names.appendChild(nameLine);
@@ -1660,7 +1675,15 @@
     if (sk2SlotError && sk2SlotError.slot === slot.slotIndex) {
       row.appendChild(el("div", "sk2-row-error", sk2SlotError.message));
     }
-    row.onclick = () => selectSk2Slot(slot.slotIndex, data);
+    row.onclick = e => {
+      bowView = null;
+      selectSk2Slot(slot.slotIndex, data);
+      if (e.detail === 0) {
+        const choice = sk2SideEl.querySelector(".bow-choices [aria-pressed=true]");
+        const current = sk2Rows.querySelector(".is-selected .sk2-name");
+        (choice || current)?.focus({ preventScroll: true });
+      }
+    };
     return row;
   }
 
@@ -1918,6 +1941,7 @@
       if ((nc.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${nc.passiveDamageMult}`);
       add("치명타", nc.cannotCrit ? "불가" : `${nc.critPct}%`);
       add("마나 비용", `×${nc.manaCostMult}`);
+      if (Number.isFinite(nc.castSpeedMult)) add("시전 속도", `×${nc.castSpeedMult}`);
       if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
       if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
       if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨");
@@ -1926,7 +1950,7 @@
     if (slot.nativeAttack) {
       const na = slot.nativeAttack;
       const status = nativeAttackStatus(slot);
-      if (status) add("상태", status.text);
+      if (status && !na.comparison) add("상태", status.text);
       add("적중 피해", `×${na.hitDamageMult}`);
       if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
       if (na.input === "bowRelease") {
@@ -1973,6 +1997,201 @@
     return grid;
   }
 
+  const bowLabels = ["두 젬 제외", "다중 사격 I", "관통 I", "함께 연결"];
+  const bowHints = [
+    "다중 사격 I과 관통 I만 뺍니다. 다른 보조는 유지합니다.",
+    "흩어진 적에게 유리합니다. 한 발의 피해는 줄어듭니다.",
+    "일렬로 선 적에게 유리합니다. 관통 뒤에는 피해가 줄어듭니다.",
+    "두 소켓을 사용해 여러 갈래로 쏘고 앞줄을 꿰뚫습니다."
+  ];
+
+  // 두 젬의 역할을 나타내는 문양. 실제 발사 수와 관통 횟수는 DLL의 계산표를 따른다.
+  function bowMark(choice) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 96 72");
+    svg.setAttribute("aria-hidden", "true");
+    const path = (d, cls, angle = 0) => {
+      const node = document.createElementNS(SVG_NS, "path");
+      node.setAttribute("d", d);
+      node.setAttribute("class", cls);
+      if (angle) node.setAttribute("transform", "rotate(" + angle + " 48 63)");
+      svg.appendChild(node);
+    };
+    path("M22 52A30 30 0 1 1 74 52M18 37h7m46 0h7M29 18l-4-4m42 4 4-4M36 62l-8-4m32 4 8-4", "orbit");
+    if (choice & 2) {
+      path("M10 34 48 21 86 34 48 47Z", "plane");
+      path("M10 34 48 39 86 34M10 34 48 28 86 34", "orbit");
+    }
+    for (const angle of choice & 1 ? [-40, 40, 0] : [0]) {
+      path("M48 62V15M44 56l4 5 4-5M44 51l4 5 4-5", "flight", angle);
+      path("M48 3 42 21 48 16 54 21Z", "tip", angle);
+      if (choice & 2) path("M48 25 51 29 48 33 45 29Z", "tip", angle);
+    }
+    path("M48 61 52 65 48 69 44 65Z", "tip");
+    return svg;
+  }
+
+  function bowRecord(last) {
+    const record = el("section", "bow-last");
+    record.appendChild(el("h3", "", "최근 발사"));
+    if (!last) {
+      record.appendChild(el("p", "", "이 칸에서 발사한 뒤 결과를 확인하세요."));
+      return record;
+    }
+    const used = (last.multishot ? 1 : 0) + (last.pierce ? 2 : 0);
+    record.appendChild(el("p", "", ["두 젬 없이 발사", bowLabels[1], bowLabels[2], "다중 사격 I + 관통 I"][used]));
+    const readings = el("div", "bow-readings");
+    for (const [label, value] of [
+      ["발사", last.primary + last.extra + "발"],
+      ["관통", last.pierces + "회"],
+      ["적중", last.hits ? last.hits + "회" : "미확인"]
+    ]) {
+      const item = el("div");
+      item.appendChild(el("span", "", label));
+      item.appendChild(el("strong", "", value));
+      readings.appendChild(item);
+    }
+    record.appendChild(readings);
+    const extra = last.pending ? "추가 확인 중" : "추가 " + last.extra + "/" + last.plannedExtra + "발";
+    const note = el("p", "bow-count", "기본 " + last.primary + "발");
+    if (last.plannedExtra) note.appendChild(el("span", last.extra < last.plannedExtra ? "partial" : "", " · " + extra));
+    record.appendChild(note);
+    return record;
+  }
+
+  function bowComparison(slot, data, head) {
+    const menu = slot.nativeAttack.comparison;
+    const box = el("section", "bow-compare");
+    box.setAttribute("aria-label", "활 보조 비교");
+    box.tabIndex = -1;
+    const status = nativeAttackStatus(slot);
+    head.appendChild(el("div", "bow-state" + (status.warn ? " warn" : ""), status.text));
+    const content = el("div", "bow-content");
+    content.appendChild(head);
+    const line = el("div", "bow-compare-head");
+    line.appendChild(el("h3", "", "보조 젬 비교"));
+    const names = ["둘 다 없음", bowLabels[1], bowLabels[2], "두 젬 모두"];
+    line.appendChild(el("span", "", "현재 · " + names[menu.current]));
+    content.appendChild(line);
+    const choices = el("div", "bow-choices");
+    choices.setAttribute("role", "group");
+    choices.setAttribute("aria-label", "비교할 조합");
+    content.appendChild(choices);
+    const hint = el("p", "bow-hint");
+    hint.setAttribute("role", "status");
+    content.appendChild(hint);
+    const table = el("table", "bow-diff");
+    table.setAttribute("aria-label", "보조 효과 비교");
+    content.appendChild(table);
+    content.appendChild(el("p", "bow-footnote", "보조 젬 기준 · 패시브, 장비, 적 방어 제외"));
+    box.appendChild(content);
+    const apply = el("button", "bow-apply");
+    apply.type = "button";
+    box.appendChild(apply);
+
+    const scale = value => "×" + Number(value.toFixed(3));
+    const first = menu.options[menu.current];
+    function select(i) {
+      bowSelection = { revision: menu.revision, index: i };
+      const next = menu.options[i];
+      for (const button of choices.children) {
+        const chosen = Number(button.dataset.option) === i;
+        button.setAttribute("aria-pressed", String(chosen));
+        button.tabIndex = chosen ? 0 : -1;
+        button.disabled = Boolean(pendingBow);
+      }
+      table.textContent = "";
+      const titles = table.createTHead().insertRow();
+      for (const text of ["보조 효과", "현재", "선택 후"]) {
+        const heading = el("th", "", text);
+        heading.scope = "col";
+        titles.appendChild(heading);
+      }
+      const body = table.createTBody();
+      const diff = (label, read, format) => {
+        const row = body.insertRow();
+        const heading = el("th", "", label);
+        heading.scope = "row";
+        row.appendChild(heading);
+        const before = read(first);
+        const after = read(next);
+        const current = row.insertCell();
+        current.textContent = format(before);
+        const result = row.insertCell();
+        result.className = "bow-next";
+        result.textContent = next.reason ? "—" : format(after);
+        if (!next.reason && result.textContent !== current.textContent)
+          result.dataset.change = before == null || after == null ? "swap" : after > before ? "up" : "down";
+      };
+      diff("발사 수", v => v.arrows, n => n + "발");
+      diff("첫 대상 피해 · 한 발", v => v.first, scale);
+      diff("한 발당 관통", v => v.pierces, n => n ? n + "회" : "없음");
+      diff("관통 후 피해", v => v.pierces ? v.afterPierce : null, n => n == null ? "—" : scale(n));
+      hint.textContent = next.reason || bowHints[i];
+      hint.classList.toggle("warn", Boolean(next.reason));
+      apply.disabled = Boolean(next.reason || data.uiBuildMismatch || pendingBow || i === menu.current);
+      apply.textContent = pendingBow ? "결과 확인 중" : data.uiBuildMismatch ? "화면 판 불일치" :
+        next.reason ? "적용 불가" : i === menu.current ? (i ? names[i] + " 연결됨" : "두 젬 모두 미연결") :
+        i === 0 ? "비교 젬 빼기" :
+        i === 3 ? "두 젬 함께 연결" : bowLabels[i] + " 적용";
+    }
+    for (const i of [1, 2, 3, 0]) {
+      const b = el("button");
+      b.type = "button";
+      b.dataset.option = String(i);
+      b.appendChild(bowMark(i));
+      b.appendChild(el("span", "", bowLabels[i]));
+      if (menu.options[i].reason) {
+        b.className = "unavailable";
+        b.title = menu.options[i].reason;
+        b.setAttribute("aria-label", bowLabels[i] + " · " + b.title);
+      }
+      b.onclick = () => select(i);
+      choices.appendChild(b);
+    }
+    choices.onkeydown = e => {
+      if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || tabForKeyCode(e.code)) return;
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (!step || pendingBow) return;
+      e.preventDefault();
+      const buttons = Array.from(choices.children);
+      const target = buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length];
+      target.focus();
+      target.click();
+    };
+    select(bowSelection?.revision === menu.revision ? bowSelection.index : menu.current);
+    apply.onclick = () => {
+      if (pendingBow || apply.disabled || !box.isConnected || bowSelection?.revision !== menu.revision) return;
+      const selection = bowSelection.index;
+      const reqId = window.poeNextReqId();
+      pendingBow = { reqId, revision: menu.revision, slot: slot.slotIndex };
+      // 다른 창으로 이동한 뒤 늦게 응답한 경우에는 초점을 가져오지 않는다.
+      if (document.activeElement === apply) box.focus({ preventScroll: true });
+      select(selection);
+      sendSlotCommand({ op: "setBowSupports", slot: slot.slotIndex, reqId, selection, revision: menu.revision });
+    };
+    return box;
+  }
+
+  // 좁은 패널은 목록 옆에서 비교와 기록을 전환한다. 두 화면 모두 같은 칸과 견적을 유지한다.
+  function bowViews(side, slot) {
+    const nav = el("div", "bow-views");
+    function choose(record) {
+      bowView = { slot, record };
+      side.classList.toggle("show-record", record);
+      nav.firstElementChild.setAttribute("aria-pressed", String(!record));
+      nav.lastElementChild.setAttribute("aria-pressed", String(record));
+    }
+    for (const label of ["보조 비교", "최근 발사 · 소켓"]) {
+      const button = el("button", "", label);
+      button.type = "button";
+      button.onclick = () => choose(button === nav.lastElementChild);
+      nav.appendChild(button);
+    }
+    choose(bowView?.slot === slot && bowView.record);
+    return nav;
+  }
+
   function renderSk2Detail(data) {
     const side = sk2SideEl;
     const slot = sk2Selected !== null ? (data.slots || [])[sk2Selected] : null;
@@ -1985,9 +2204,15 @@
       t.appendChild(nm);
       t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
       head.appendChild(t);
-      side.appendChild(head);
-
+      const comparing = Boolean(slot.nativeAttack?.comparison);
       const scroll = el("div", "sk2-side-scroll");
+      if (comparing) {
+        side.classList.add("is-bow");
+        side.appendChild(bowViews(side, slot.slotIndex));
+        side.appendChild(bowComparison(slot, data, head));
+        scroll.appendChild(bowRecord(slot.nativeAttack.lastShot));
+        scroll.appendChild(el("h3", "bow-detail-label", "현재 연결"));
+      } else side.appendChild(head);
       if (gem.help) {
         // 아래 수치는 보조·패시브까지 넣은 값이라, 설명의 숫자가 젬 기본값임을 알린다.
         const base = gem.kind !== "nativeAttack" && /\d/.test(gem.help) ? " 설명의 숫자는 젬 기본값입니다." : "";
@@ -2009,7 +2234,8 @@
           ? { op: "clearInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input }
           : { op: "assignInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input });
         line.appendChild(btn);
-        scroll.appendChild(line);
+        if (na.comparison && !na.resolved) side.querySelector(".bow-content").insertBefore(line, head.nextSibling);
+        else scroll.appendChild(line);
       }
 
       if (slot.meta || slot.buff) {
@@ -2096,7 +2322,8 @@
     const grid = el("div", "sk2-kv sk2-kv-stats");
     renderStats(data, grid);
     stats.appendChild(grid);
-    sk2SideEl.appendChild(stats);
+    const scroll = sk2SideEl.classList.contains("is-bow") && sk2SideEl.querySelector(".sk2-side-scroll");
+    (scroll || sk2SideEl).appendChild(stats);
   }
 
   function sk2BackHead(title, data) {
@@ -2274,10 +2501,242 @@
     scroll.scrollTop = scrollTop;
   }
 
+  const starterText = {
+    "sup.Multishot1": ["넓게 퍼지는 사격", "투사체가 두 발 늘어납니다. 한 발의 피해와 스킬 속도는 줄어듭니다."],
+    "sup.Pierce1": ["일렬로 선 적", "투사체가 적 하나를 뚫고 나갑니다. 관통한 뒤에는 피해가 줄어듭니다."],
+    "sup.Aftershock1": ["같은 자리에 한 번 더", "강공격이 적중하면 일정 확률로 잠시 뒤 그 자리가 다시 폭발합니다."],
+    "sup.FistOfWar1": ["기다렸다가 강한 일격", "조상의 힘이 준비되면 다음 강공격의 피해와 범위가 커집니다."],
+    "sup.RapidCasting1": ["짧은 시전 준비", "주문을 더 빨리 시전합니다. 연속으로 쓰면 매지카도 더 빠르게 소모됩니다."],
+    "gem.Spark": ["무기 없이 시작", "땅을 따라 퍼지는 전기불꽃을 직접 시전합니다. 장착한 뒤 다음 선택에서 보조 젬을 더할 수 있습니다."],
+  };
+
+  function starterMark(id) {
+    if (id === "sup.Multishot1" || id === "sup.Pierce1") return bowMark(id === "sup.Multishot1" ? 1 : 2);
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 96 72");
+    svg.setAttribute("aria-hidden", "true");
+    const draw = (d, style) => {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", style);
+      svg.appendChild(path);
+    };
+    draw("M19 36a29 29 0 1 0 58 0a29 29 0 1 0-58 0M15 36h8M73 36h8M48 3v7M48 62v7", "orbit");
+    if (id === "sup.FistOfWar1") {
+      draw("M48 5 69 19 65 40 48 63 31 40 27 19ZM27 19 48 30 69 19M48 30V63", "plane");
+      draw("M17 28 23 46 42 62M79 28 73 46 54 62M36 21l12-9 12 9-12 5Z", "flight");
+    } else if (id === "sup.Aftershock1") {
+      draw("M6 46 30 39 47 52 65 39 90 46 48 64ZM26 48l22 10 22-10", "plane");
+      draw("M48 8V42M19 21l19 20M77 21 58 41M32 12l10 22M64 12 54 34", "flight");
+      draw("M48 51 40 35 48 40 56 35Z", "tip");
+    } else {
+      draw("M48 8 54 30 77 36 54 42 48 64 42 42 19 36 42 30Z", "plane");
+      if (id === "gem.Spark") draw("M54 4 35 38 47 37 39 68 63 31 51 32Z", "tip");
+      else draw("M6 36C27 11 55 9 76 21M90 36C69 61 41 63 20 51M64 9 76 21 61 23M32 63 20 51 35 49", "flight");
+    }
+    return svg;
+  }
+
+  let starterSeen = false;
+  let starterPick = null;
+  let starterPending = null;
+  let starterError = "";
+  let starterFocus = false;
+  let starterAll = false;
+  const starterEntry = document.getElementById("starter-entry");
+
+  function starterButton(parent, cls, label, handle) {
+    const button = el("button", cls, label);
+    button.type = "button";
+    button.onclick = handle;
+    parent.appendChild(button);
+    return button;
+  }
+
+  function chooseStarter(data, option, link) {
+    starterPick = { option, link };
+    starterError = "";
+    starterFocus = true;
+    sk2Mode = "starter";
+    sk2Picker = null;
+    renderSkills2(data);
+  }
+
+  function starterState(data) {
+    if (!starterEntry) return;
+    const model = data.starter;
+    const received = model?.received || [];
+    const mostRecent = received[received.length - 1];
+    const links = model?.links || [];
+    const choices = model?.options || [];
+    const available = Boolean(model && !data.uiBuildMismatch && (model.next || links.length));
+    starterEntry.classList.toggle("hidden", !available);
+    starterEntry.onclick = null;
+    if (available) {
+      starterEntry.textContent = model.next ? (model.next === 1 ? "첫 젬 선택" : "두 번째 젬 선택") : "받은 젬 연결";
+      starterEntry.onclick = () => chooseStarter(data, choices[0] || links[0], !choices.length && links.length > 0);
+    }
+    if (starterPending) {
+      const { option, link } = starterPending;
+      const claimed = !link && mostRecent?.id === option.id;
+      const slot = data.slots?.[option.slot]?.gem;
+      const linked = link && slot && (slot.gemId === option.id ||
+        (slot.gemId === option.binding && slot.socketedGems?.some(g => g.gemId === option.id)));
+      if (claimed || linked) {
+        starterPending = null;
+        if (sk2Mode === "starter") {
+          starterFocus = true;
+          if (linked) {
+            sk2Selected = option.slot;
+            sk2Mode = "detail";
+            starterPick = null;
+          } else {
+            const mine = links.filter(o => o.id === option.id);
+            starterPick = { option: mine.find(o => o.binding === option.binding) || mine[0] || option, link: true };
+          }
+        }
+      }
+    }
+    if (!starterSeen && activeTab === "skills" && model && !data.uiBuildMismatch) {
+      starterSeen = true;
+      if ((model.next || links.length) && sk2Mode === "detail") {
+        sk2Mode = "starter";
+        starterPick = { option: choices[0] || links[0], link: !choices.length && links.length > 0 };
+        starterFocus = true;
+      }
+    }
+    if (!model || data.uiBuildMismatch || (!available && !starterPick?.link)) {
+      if (sk2Mode === "starter") sk2Mode = "detail";
+      starterPick = null;
+    }
+    tabPanelSkills2.classList.toggle("starter-open", sk2Mode === "starter");
+  }
+
+  function renderStarter(data) {
+    const model = data.starter;
+    const linking = !!starterPick?.link;
+    const list = linking ? model.links : model.options;
+    const wanted = starterPick?.option;
+    const item = list.find(o => o.revision === wanted?.revision) ||
+      list.find(o => o.binding === wanted?.binding && o.id === wanted?.id) ||
+      (linking && wanted ? list.find(o => o.id === wanted.id) : list[0]);
+    const busy = !!starterPending;
+    const side = sk2SideEl;
+    const nav = el("div", "start-nav");
+    const main = el("div", "start-main");
+    side.append(nav, main);
+    nav.appendChild(el("div", "start-kicker", "시작 젬   /   " + model.received.length + "개 수령"));
+    nav.appendChild(el("h2", "start-title", linking ? "받은 젬 연결" : model.next === 2 ? "두 번째 젬 선택" : "첫 젬 선택"));
+    nav.appendChild(el("p", "start-note", linking ? "연결을 미뤄도 젬은 가방에 남습니다." :
+      model.next === 2 ? "처음 받은 젬과 다른 종류를 하나 고르세요." :
+      "원하는 기술에 쓸 젬 하나를 무료로 받습니다."));
+    const routes = el("div", "start-routes");
+    nav.appendChild(routes);
+    const targets = [...new Map(list.map(o => [o.binding, o])).values()];
+    if (targets.findIndex(o => o.binding === item?.binding) >= 3) starterAll = true;
+    for (const target of starterAll ? targets : targets.slice(0, 3)) {
+      const selected = target.binding === item?.binding;
+      const btn = starterButton(routes, "start-route", "", () =>
+        chooseStarter(data, list.find(o => o.binding === target.binding), linking));
+      btn.disabled = busy;
+      btn.setAttribute("aria-pressed", String(selected));
+      const kind = target.binding === "attack:Bow" ? "활" : target.binding === "attack:MeleeSlam" ? "근접" : "주문";
+      btn.append(el("small", "", kind), el("strong", "", target.target));
+    }
+    if (targets.length > 3 && !starterAll) {
+      starterButton(routes, "start-all", "전체 보기 · " + targets.length, () => {
+        starterAll = true;
+        renderSkills2(data);
+        sk2SideEl.querySelectorAll(".start-route")[3]?.focus();
+      });
+    }
+    if (!targets.length) routes.appendChild(el("p", "start-note", "지금 연결할 기술이 없습니다."));
+    if (linking && model.next) {
+      starterButton(nav, "start-swap", "두 번째 젬 선택으로 →", () => chooseStarter(data, model.options[0], false)).disabled = busy;
+    } else if (!linking && model.links.length) {
+      starterButton(nav, "start-swap", "받은 젬 연결로 →", () => chooseStarter(data, model.links[0], true)).disabled = busy;
+    }
+    const header = el("div", "start-head");
+    const body = el("div", "start-body");
+    const footer = el("div", "start-foot");
+    main.append(header, body, footer);
+    header.appendChild(el("h3", "", item ? item.target : linking ? "받은 젬은 가방에서 확인하세요" : "선택 기회가 남아 있습니다"));
+    if (item) header.appendChild(el("span", "", "칸 " + (item.slot + 1) + (item.newSlot ? " · 빈 칸" : " · 연결 중")));
+    const grid = el("div", "start-gems");
+    body.appendChild(grid);
+    const candidates = list.filter(o => o.binding === item?.binding);
+    for (const candidate of candidates) {
+      const selected = candidate === item;
+      const info = starterText[candidate.id];
+      const btn = starterButton(grid, "start-gem", "", () => {
+        if (!selected) chooseStarter(data, candidate, linking);
+      });
+      btn.disabled = busy;
+      btn.dataset.gem = candidate.id;
+      btn.tabIndex = selected ? 0 : -1;
+      btn.setAttribute("aria-pressed", String(selected));
+      btn.append(starterMark(candidate.id), el("strong", "", candidate.name), el("span", "", info?.[0] || ""));
+      btn.onkeydown = (e) => {
+        if (tabForKeyCode(e.code) || e.altKey || e.ctrlKey || e.metaKey || busy) return;
+        const step = { ArrowLeft:-1, ArrowUp:-1, ArrowRight:1, ArrowDown:1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        chooseStarter(data, candidates[(candidates.indexOf(candidate) + step + candidates.length) % candidates.length], linking);
+      };
+    }
+    const detail = el("div", "start-detail");
+    body.appendChild(detail);
+    if (item) {
+      detail.appendChild(el("p", "start-effect", linking ?
+        (item.newSlot ? "빈 칸에 " + item.target + " 기술을 연결합니다." : "현재 연결을 유지하고 남은 소켓에 추가합니다.") :
+        item.help || starterText[item.id]?.[1] || ""));
+    } else {
+      detail.appendChild(el("p", "start-effect", "활이나 근접 무기를 장착하거나 호환되는 투사체 주문을 익히세요. 스킬 칸과 보조 소켓에 빈자리가 있는지도 확인하세요."));
+    }
+    const progress = model.received.map(g => g.name + (g.inBag ? " · 가방" : " · 수령 완료"));
+    if (model.received.length < 2) progress.push(data.exileLevel >= 2 ?
+      (model.next === 1 ? "첫 수령 후 두 번째 선택 가능" : "두 번째 선택 가능") : "유배자 2레벨에 두 번째 선택");
+    detail.appendChild(el("p", "start-progress", progress.join("     /     ")));
+    if (starterError) detail.appendChild(el("p", "start-error", starterError)).role = "alert";
+    const later = starterButton(footer, "sk2-close start-later", "나중에", () => {
+      starterPick = null;
+      starterError = "";
+      sk2Mode = "detail";
+      renderSkills2(data);
+      if (starterEntry) starterEntry.focus();
+    });
+    const label = linking ? (item?.newSlot ? "빈 칸에 연결" : "소켓에 추가") : "가방에 받기";
+    const action = starterButton(footer, "start-action", busy ? "확인 중" : label, () => {
+      if (!item || starterPending || !action.isConnected) return;
+      const op = linking ? "linkStarter" : "claimStarter";
+      const reqId = window.poeNextReqId();
+      starterPending = { option: item, link: linking, op, reqId };
+      starterError = "";
+      action.disabled = true;
+      action.textContent = "확인 중";
+      sendCommand({ op, reqId, revision: item.revision, ownerFormId: item.ownerFormId, uniqueId: item.uniqueId });
+    });
+    action.disabled = !item || busy;
+    footer.appendChild(later);
+    if (starterFocus && activeTab === "skills") {
+      starterFocus = false;
+      const selected = grid.querySelector('[aria-pressed="true"]');
+      (selected || later).focus({ preventScroll: true });
+      routes.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block:"nearest", inline:"nearest" });
+    }
+  }
+
   function renderSkills2(data) {
     if (!tabPanelSkills2 || !data) return;
+    if (sk2Mode === "starter" && document.activeElement?.classList?.contains("start-gem")) starterFocus = true;
+    starterState(data);
     const slots = data.slots || [];
     if (sk2Selected !== null && !(slots[sk2Selected] && slots[sk2Selected].occupied)) sk2Selected = null;
+    if (sk2Selected === null && sk2Mode === "detail") {
+      const current = slots.find(s => s.nativeAttack?.resolved && !s.nativeAttack.weaponMismatch && s.nativeAttack.comparison);
+      if (current) sk2Selected = current.slotIndex;
+    }
+    if (pendingBow && !slots.some(s => s.nativeAttack?.comparison?.revision === pendingBow.revision)) pendingBow = null;
     if (sk2Picker) {
       const target = slots[sk2Picker.slot];
       const stillValid = sk2Picker.kind === "equip"
@@ -2293,15 +2752,28 @@
     const grant = renderSk2Grants(data);
     const previous = grant && sk2SideEl.querySelector(".sk2-grant-detail");
     const scrollTop = previous && previous.dataset.skillId === grant.id ? previous.scrollTop : 0;
+    const sameSlot = sk2SideEl.dataset.slot === String(sk2Selected);
+    const sideScroll = sameSlot && sk2SideEl.classList.contains("is-bow") && sk2SideEl.querySelector(".sk2-side-scroll");
+    const bowScrollTop = sideScroll ? sideScroll.scrollTop : 0;
+    const restoreChoice = sameSlot && sk2SideEl.querySelector(".bow-compare")?.contains(document.activeElement);
+    const listScroll = sk2Rows.scrollTop;
+    tabPanelSkills2.classList.toggle("has-bow", slots.some(s => s.nativeAttack?.comparison));
     sk2Rows.textContent = "";
     for (const slot of slots) sk2Rows.appendChild(sk2Row(slot, data));
+    sk2Rows.scrollTop = listScroll;
     sk2SideEl.textContent = "";
+    sk2SideEl.dataset.slot = String(sk2Selected);
     sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
-    if (grant) renderSk2GrantDetail(data, grant, scrollTop);
+    if (sk2Mode === "starter") renderStarter(data);
+    else if (grant) renderSk2GrantDetail(data, grant, scrollTop);
     else if (sk2Mode === "picker" && sk2Picker) renderSk2Picker(data);
     else if (sk2Mode === "bag") renderSk2Bag(data);
     else if (sk2Mode === "uncut") renderSk2Uncut(data);
     else renderSk2Detail(data);
+    if (sk2SideEl.classList.contains("is-bow")) {
+      if (bowScrollTop) sk2SideEl.querySelector(".sk2-side-scroll").scrollTop = bowScrollTop;
+      if (restoreChoice) sk2SideEl.querySelector(".bow-choices [aria-pressed=true]")?.focus({ preventScroll: true });
+    }
   }
 
   function renderStats(data, target) {
@@ -2368,6 +2840,22 @@
     }
     panelToast.textContent = message || "";
     panelToast.className = `panel-toast ${ok ? "ok" : "err"}`;
+    if (fromServer && (detail?.op === "claimStarter" || detail?.op === "linkStarter")) {
+      if (ok) panelToast.classList.add("hidden");
+      if (!ok && starterPending?.reqId === detail.reqId && starterPending?.op === detail.op) {
+        starterPending = null;
+        starterError = message;
+        if (sk2Mode === "starter" && lastPanelData) {
+          panelToast.classList.add("hidden");
+          renderSkills2(lastPanelData);
+        }
+      }
+    }
+    // 활 비교가 열린 칸은 갱신된 조합과 버튼 자체가 결과를 표시한다.
+    if (ok && activeTab === "skills" && detail?.op === "setBowSupports" && isSlotCommandReply(detail) &&
+        lastCommandSlot?.slot === sk2Selected && sk2SideEl.querySelector(".bow-apply")?.offsetWidth) {
+      panelToast.classList.add("hidden");
+    }
     if (fromServer && activeTab === "tree" && window.poeTreeModule?.onJewelReply?.(ok, message, detail)) {
       panelToast.classList.add("hidden");
     }
@@ -2380,6 +2868,11 @@
         toastTimer = 0;
         panelToast.classList.add("hidden");
       }, 2600);
+    }
+    if (fromServer && pendingBow && detail?.op === "setBowSupports" && detail.reqId === pendingBow.reqId && !ok) {
+      pendingBow = null;
+      bowSelection = null;
+      if (lastPanelData && skillsGen1) renderSkills2(lastPanelData);
     }
     // 다른 명령(예: 장비 탭에서 늦게 온 감정 응답)의 응답은 칸 명령 기록을 건드리지 않는다.
     if (fromServer && skillsGen1 && activeTab === "skills" && lastPanelData && isSlotCommandReply(detail)) {
@@ -2558,6 +3051,12 @@
         if (skillsGen1 && upd.bow && slot.nativeAttack?.input === "bowRelease" &&
             Object.entries(upd.bow).some(([key, value]) => slot.nativeAttack[key] !== value)) {
           Object.assign(slot.nativeAttack, upd.bow);
+          const comparison = sk2Selected === slot.slotIndex && sk2SideEl.querySelector(".bow-state");
+          if (comparison) {
+            const status = nativeAttackStatus(slot);
+            comparison.textContent = status.text;
+            comparison.classList.toggle("warn", status.warn);
+          }
           const node = sk2Rows.querySelector(`[data-bow-status="${slot.slotIndex}"]`);
           if (node) {
             const status = nativeAttackStatus(slot);
@@ -2625,8 +3124,17 @@
     pendingUncutAction = null;
     lastPanelData = null;
     sk2GrantId = null;
+    starterSeen = false;
+    starterPending = null;
+    starterPick = null;
+    starterError = "";
+    starterFocus = false;
+    starterAll = false;
+    pendingBow = null;
+    bowSelection = null;
     sk2Picker = null;
     sk2Mode = "detail";
+    bowView = null;
     sk2Hover = null;
     sk2SlotError = null;
     lastCommandSlot = null;

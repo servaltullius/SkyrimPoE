@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유배자의 기록 · Skyrim PoE 패널 설계</title>
+<style>
+:root{color-scheme:dark;--bg:#0c161c;--paper:#12212a;--ink:#f1eee3;--dim:#afbdc0;--gold:#ecc990;--mint:#91e0ce;--line:#35464d;--warn:#ffb19f;--serif:Batang,"Nanum Myeongjo",serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:clamp(14px,1.02vw,18px)/1.55 "Malgun Gothic",sans-serif;background:radial-gradient(ellipse at 76% 0%,#25434b 0%,#12212b 38%,#081217 84%);word-break:keep-all}
+button{font:inherit;color:inherit;background:none;border:1px solid transparent;cursor:pointer;transition:background .15s}
+button:hover:enabled{background:#294048}
+button:disabled{color:#a9b1b3;cursor:default}
+button:focus-visible, [tabindex]:focus-visible{outline:2px solid #ffdc9c;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:var(--serif);font-weight:500;line-height:1.25}
+h1{font-size:1.6em;letter-spacing:.05em}
+h2{font-size:2em;letter-spacing:.025em}
+h3{font-size:1.1em}
+p{color:var(--dim)}
+svg{display:block;max-width:100%}
+main{max-width:1600px;width:94%;margin:auto;padding:clamp(12px,3.2vh,56px) 0}
+.bar,header,.brand,.vitals,.nav,.row,.actions,footer,.ribbon{display:flex;align-items:center;gap:1em}
+.bar,header,.row,footer,.ribbon{justify-content:space-between}
+.bar{margin-bottom:1.25em;color:var(--dim);font-size:.88em}
+.bar span{letter-spacing:.11em}
+.bar b{color:var(--gold)}
+.tiny{padding:.38em .8em;border-color:#597076;color:var(--ink);border-radius:2px}
+.book{border:1px solid #867958;background:linear-gradient(121deg,#14242ceF,#0a131afc 72%);box-shadow:0 28px 66px #0006, inset 0 0 0 4px #121e24,inset 0 0 0 5px #8b7a523d}
+header{padding:1.45em 2em 1em}
+.seal{width:3.35em;color:var(--gold)}
+.cap{font:600 .83em/1.6 Georgia,serif;letter-spacing:.18em;color:var(--gold);text-transform:uppercase}
+.vitals{gap:2.3em}
+.vitals div{font-size:.94em;color:var(--dim)}
+.vitals b{display:block;color:var(--ink);font:1.38em/1.35 Georgia,serif}
+.vitals i{font-style:normal;font-size:.73em;color:var(--dim)}
+.nav{margin:0 2em;gap:0;border-block:1px solid #6c634f;position:relative}
+.nav button{flex:1;padding:.8em .2em;font-weight:600;display:flex;align-items:center;justify-content:center;gap:.75em;color:var(--dim)}
+.nav button[aria-pressed=true]{color:var(--gold);background:linear-gradient(transparent,#d8bd7920);box-shadow:inset 0 -2px var(--gold)}
+kbd{font:normal .87em Georgia,serif;color:inherit;border:1px solid #637276;border-radius:2px;padding:.1em .43em}
+.grid{display:grid;grid-template-columns:25% 45% 30%;min-height:clamp(360px,49vh,570px);padding:1.55em .8em}
+.grid>section{min-width:0;padding:0 1.35em;display:flex;flex-direction:column;gap:.9em}
+.grid>section+section{border-left:1px solid var(--line)}
+.eyebrow{font-size:.9em;font-weight:bold;color:var(--gold);letter-spacing:.06em;display:flex;align-items:center;gap:.7em}
+.eyebrow:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#756749,transparent)}
+.choice{display:flex;align-items:center;text-align:left;width:100%;padding:1em .85em;gap:1em;background:#ffffff04;border:1px solid var(--line);margin-bottom:.55em}
+.choice[aria-pressed=true]{background:linear-gradient(110deg,#23443f,#132c32);border-color:#75bcaf;box-shadow:inset 3px 0 var(--mint)}
+.choice svg{flex:0 0 2.8em;width:2.8em;color:var(--mint)}
+.choice strong{display:block;font-size:1.12em}
+.choice small{display:block;font-size:.92em;color:var(--dim);margin-top:.16em}
+.tag{color:var(--mint);font-size:.87em;display:block;margin-top:.25em}
+.note{font-size:.94em;color:var(--dim);line-height:1.65}
+.tip{margin-top:auto;border-left:2px solid #867651;padding-left:1em}
+.hero{display:flex;position:relative;align-items:center;isolation:isolate;min-height:10em;background:radial-gradient(ellipse at 75% 45%,#254944,#14282e 46%,#111e26 83%);border-block:1px solid #375351;padding:1em 1.2em;overflow:hidden}
+.hero>svg{position:absolute;right:0;top:0;height:100%;width:55%;z-index:-1}
+.hero h2{margin:.25em 0 .4em}
+.hero p{font-weight:bold;color:var(--mint)}
+.compare{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:right}
+.compare th{color:var(--dim);font-weight:normal;font-size:.89em}
+.compare td,.compare th{padding:.56em .35em;border-bottom:1px solid #2d3e46}
+.compare :is(td,th):first-child{text-align:left}
+.compare td:last-child{color:var(--mint);font-weight:bold}
+.mint{color:var(--mint)}
+.gold{color:var(--gold)}
+.cost{color:var(--warn)}
+.actions{margin-top:auto;flex-direction:column;align-items:stretch;gap:.6em}
+.primary,.ghost{padding:.75em;font-size:1.05em;font-weight:bold;border-radius:2px}
+.primary{background:var(--gold);color:#1c2224;border-color:#f9d797}
+.primary:hover:enabled{background:#ffdead;color:#121f23}
+.primary:disabled{background:#263338;border-color:#454f51}
+.ghost{border-color:#677775;background:#17272e}
+.report{padding:.8em 1em;background:#0b161c;border:1px solid #364950;display:grid;gap:.3em;font-size:.96em}
+.ribbon{margin:0 2em 1.5em;padding:.9em 1.05em;background:#203134;border:1px solid #3e595b;color:#d8e8e3}
+.ribbon strong{color:var(--mint);flex:none}
+.ribbon span{flex:1}
+footer{font-size:.9em;margin-top:1em;color:var(--dim)}
+dialog{width:min(94vw,990px);padding:0;color:var(--ink);border:1px solid #aa956a;background:var(--bg)}
+dialog::backdrop{background:#03090cd9}
+.land{position:relative;isolation:isolate;overflow:hidden;min-height:clamp(310px,55vh,560px);display:flex;flex-direction:column;justify-content:space-between;padding:2em;gap:2em;background:linear-gradient(#1c3544,#426061 50%,#0d171c)}
+.land>svg{position:absolute;width:100%;height:100%;inset:0;z-index:-1}
+.land .report{max-width:28em;background:#09141aed;border-left:3px solid var(--mint);margin-left:auto}
+.land .row{flex-wrap:wrap}
+.land h2{text-shadow:0 2px 4px #040a0d}
+.land .cap{color:#ffe6b6}
+@media(max-height:785px) and (min-width:1001px){
+main{padding:12px 0}.bar{margin-bottom:.6em}header{padding:.85em 2em}.grid{padding:1.05em .75em;min-height:360px}.grid>section{gap:.65em}.hero{min-height:8.4em}.ribbon{margin-bottom:1em}.compare td,.compare th{padding:.45em .3em}.choice{padding:.8em}.nav button{padding:.6em 0}footer{margin-top:.7em}}
+@media(max-width:1000px){
+.grid{grid-template-columns:36% 64%;gap:1em 0}.grid>section:last-child{grid-column:1/-1;border-left:none;border-top:1px solid var(--line);padding-top:1em}.vitals{gap:1em}header{padding:1.3em}.nav,.ribbon{margin-inline:1em}.grid>section{padding:0 .75em}.hero{min-height:9em}.choice{gap:.7em}.choice svg{flex-basis:2.15em}}
+@media(max-width:690px){
+main{width:95%;padding:1em 0}header,footer,.ribbon{flex-wrap:wrap}.vitals{width:100%;justify-content:space-between}.grid{display:flex;flex-direction:column;gap:1.4em;padding:1em .45em}.grid>section+section{border-left:none}.nav{margin-inline:.5em}.nav button{font-size:.94em;gap:.3em}.nav kbd{display:none}.hero h2{font-size:1.65em}.bar span{letter-spacing:0}.ribbon span{flex-basis:100%}.choice{padding:.55em .8em}.hero>svg{width:48%}.land{padding:1.1em}.land h2{font-size:1.45em}.bar button{flex:none}footer{gap:.4em}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><span><b>SKYRIM PoE</b>　/　1.0 설계 시안 · 게임과 연결되지 않음</span><button class="tiny" id="reset">처음으로 ↺</button></div>
+<div class="book">
+<header>
+<div class="brand">
+<svg class="seal" viewBox="0 0 60 68" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><path d="M30 2 56 27 30 66 4 27Z M30 2 45 27 30 53 15 27Z M4 27H56M30 2V66"/><path fill="#91e0ce" stroke="#91e0ce" d="M30 18 36 27 30 38 24 27Z"/></g></svg>
+<div><div class="cap">Exile · 01</div><h1>유배자의 기록</h1></div>
+</div>
+<div class="vitals"><div>유배자 레벨<b>55</b></div><div>패시브 잔여<b id="left">2</b></div><div>정신력 사용<b>60 <i>/ 100</i></b></div><div>지도 목표<b>T1</b></div></div>
+</header>
+<nav class="nav" aria-label="화면 선택">
+<button data-page="0"><kbd>K</kbd>빌드</button><button data-page="1"><kbd>L</kbd>패시브</button><button data-page="2"><kbd>O</kbd>장비·제작</button><button data-page="3"><kbd>U</kbd>지도</button>
+</nav>
+<div class="grid" id="grid"></div>
+<div class="ribbon" role="status"><strong id="mark">◇ 안내</strong><span id="message"></span></div>
+</div>
+<footer><span>0.5 팩의 보조 효과를 사용했습니다. 패시브·장비·지도와 전투 기록은 설명용 예시입니다.</span><span>화면 이동　K　L　O　U　 ·　팝업 닫기　Esc</span></footer>
+</main>
+<dialog id="hud" aria-labelledby="hudTitle"></dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const skills = [
+  {name:'다중 사격 I',short:'흩어진 적에게',desc:'한 번에 화살을 두 발 더 쏩니다. 넓은 방에서 서로 떨어진 적을 노려 보세요.',trade:'화살 한 발의 피해가 줄어듭니다. 활은 속도 감소분도 피해에 반영합니다.',vals:['3발','×0.52','없음'],record:'추가 화살 2발 발사',detail:'한 번에 3발을 쐈습니다. 적중 수는 확인되지 않았습니다.'},
+  {name:'관통 I',short:'일렬로 선 적에게',desc:'첫 적을 꿰뚫어 뒤에 선 적까지 노립니다. 좁은 통로에서 유리합니다.',trade:'관통한 뒤의 피해가 20% 줄어듭니다. 첫 대상의 계수는 그대로입니다.',vals:['1발','×1.00','1명'],record:'첫 대상 관통',detail:'앞줄의 적을 통과했습니다. 다음 적중의 피해 계수는 ×0.80입니다.'},
+  {name:'함께 연결',short:'두 소켓 모두 사용',desc:'화살 3발이 각각 앞줄을 꿰뚫습니다. 다중 사격 I과 관통 I을 함께 사용합니다.',trade:'관통한 뒤 한 발의 계수는 ×0.416입니다. 단일 대상에게 여러 발이 명중한다고 가정하지 않습니다.',vals:['3발','×0.52','각 1명'],record:'추가 2발 · 첫 대상 관통',detail:'추가 화살 2발을 발사했습니다. 첫 관통 뒤의 계수는 ×0.416입니다.'},
+  {name:'보조 없음',vals:['1발','×1.00','없음']}
+];
+const sigils = [
+ 'M12 39 36 15M26 15H36V25M8 30 23 11M15 12 23 11 24 19M21 43 40 29M32 28 40 29 39 37',
+ 'M8 25H43M35 18 43 25 35 32M16 14V36M26 10V40',
+ 'M8 36 21 23 37 13M21 23 28 37M21 18V28M16 23H26M8 31 13 36 8 41 3 36Z M37 8 42 13 37 18 32 13Z',
+ 'M25 6 39 21 25 44 11 21Z M11 21H39M25 6 20 21 25 44 30 21Z',
+ 'M8 14 19 9 32 15 42 9V36L32 41 19 35 8 41Z M19 10V35M32 15V41M12 25 20 19 29 28 37 22'
+];
+function icon(k) {
+  return '<svg aria-hidden="true" viewBox="0 0 50 50"><circle cx="25" cy="25" r="24" fill="#13252c" stroke="#548176"/><path d="'+sigils[k]+'" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>';
+}
+function art(kind){
+  const bow = '<path d="M93 17Q100 36 126 51L137 74 132 94Q123 119 93 143L112 81Z" stroke="#ecc990" stroke-width="2.6"/><path d="M79 80H191L179 75M191 80 179 85M79 74 90 80 79 86" stroke-width="2"/>';
+  const extra = '<path d="M83 78 181 41 173 50M181 41 169 40M83 82 181 119 173 110M181 119 169 120" stroke-width="1.6"/>';
+  const pierce = '<path d="M153 63V97M166 57V103" stroke-width="2"/>';
+  const star = '<path d="M54 101 90 75 130 85 169 44M130 85 154 119M90 75 80 42" stroke-width="2"/>'+[[54,101],[90,75],[130,85],[169,44],[154,119],[80,42]].map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+(i===3?11:6)+'" fill="'+(i===3?'#e9c68c':'#184542')+'" stroke-width="2"/>').join('');
+  return '<svg viewBox="0 0 220 160" aria-hidden="true"><g stroke="#c6a46b" opacity=".48" fill="none"><circle cx="118" cy="80" r="77" stroke-dasharray="2 5"/><circle cx="118" cy="80" r="62"/><path d="M118 0 198 80 118 160 38 80Z M118 0V160M14 80H220"/><circle cx="118" cy="80" r="48" stroke-dasharray="30 7 3 7"/></g><g fill="none" stroke="#a7f4db" stroke-linejoin="round">'+(kind===5?bow+extra+pierce:kind<2?bow+(kind===0?extra:pierce):kind===2?star:'<path transform="translate(55 18) scale(2.5)" d="'+sigils[kind]+'" stroke-width="1.2"/>')+'</g></svg>';
+}
+let s;
+function reset(){
+  s={page:0, pick:[0,0,0,0], equipped:3, points:2, nodes:[false,false], orbs:3, last:'아직 전투 기록이 없습니다.', refunds:2};
+  draw('보조를 고르고 적용한 뒤 ‘전투 보기’를 누르세요. 다른 보조로 바꾸어 결과를 비교할 수 있습니다.');
+}
+function choose(i,name,brief,kind,extra=''){
+  return '<button class="choice" data-pick="'+i+'" aria-pressed="'+(s.pick[s.page]===i)+'">'+icon(kind)+'<span><strong>'+name+'</strong><small>'+brief+'</small>'+(extra?'<span class="tag">✓ '+extra+'</span>':'')+'</span></button>';
+}
+function table(rows,a='현재',b='적용 후'){
+  return '<table class="compare"><thead><tr><th>비교 항목</th><th>'+a+'</th><th>'+b+'</th></tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function action(title,off=false,extra=''){
+  return '<div class="actions"><button id="apply" class="primary" '+(off?'disabled':'')+'>'+title+'</button>'+extra+'</div>';
+}
+function more(title){return '<button id="more" class="ghost">'+title+'</button>';}
+function note(text){return '<p class="note tip">'+text+'</p>';}
+function report(title,detail){return '<div class="report"><b class="mint">'+title+'</b><p>'+detail+'</p></div>';}
+function hero(label,title,desc,kind){
+  return '<div class="hero"><div><div class="cap">'+label+'</div><h2>'+title+'</h2><p>'+desc+'</p></div>'+art(kind)+'</div>';
+}
+function col(title,content){return '<section><div class="eyebrow">'+title+'</div>'+content+'</section>';}
+function build(i) {
+  const a=skills[s.equipped],b=skills[i],done=i===s.equipped;
+  return col('보조 젬 선택','<div>'+skills.slice(0,3).map((v,j)=>choose(j,v.name,v.short,j===2?0:j,s.equipped===j?'연결됨':'')).join('')+'</div>'+note('시작 보조 두 개를 보유하고 있습니다. 각각 쓰거나 두 개를 함께 연결해 보세요.'))+
+    col('현재 기술　/　활 발사',hero('Bow · 01',b.name,b.short,i===2?5:i)+
+    table(['발사 수','첫 대상 · 한 발','관통'].map((l,k)=>[l,a.vals[k],b.vals[k]]),a.name,done?'적용됨':'적용 후')+
+    '<p class="note">'+(i===0?'피해 ×0.65 · 속도 환산 ×0.80 = 한 발 ×0.52':i===1?'첫 대상 ×1.00 · 관통 뒤 ×0.80':'관통 뒤 ×0.52 × 0.80 = 한 발 ×0.416')+'<br>보조 젬의 계수만 비교합니다.</p>')+
+    col('변경 효과','<h3>'+b.desc+'</h3><p class="cost">'+b.trade+'</p>'+report('최근 전투',s.last)+
+    action(done?'✓ 적용됨':b.name+' 적용',done,'<button class="ghost" id="more" '+(s.equipped===3?'disabled':'')+'>전투 보기'+(s.equipped!==3?' · '+a.name:'')+'</button>'));
+}
+function passive(i){
+  const labels=['투사체 피해','최대 생명력'],on=s.nodes[i];
+  return col('활 발사 · 주변 노드','<div>'+labels.map((n,j)=>choose(j,n,j?'생존 · 일반 1점':'공격 · 일반 1점',2,s.nodes[j]?'할당됨':'')).join('')+'</div>'+note('시작점에서 각각 한 칸 떨어진 가상 경로입니다.'))+
+    col('경로 미리 보기',hero('Passive',labels[i],on?'회수 미리 보기':'할당 미리 보기',2)+table([['사용 가능',s.points+'점',s.points+(on?1:-1)+'점'],[labels[i],on?'+10%':'0%',on?'0%':'+10%']])+'<p>각 노드의 적용분만 표시합니다.</p>')+
+    col('확정 전 확인',report('선행 조건 충족','시작점에 직접 연결됩니다. 다른 노드는 영향을 받지 않습니다.')+'<p>'+(on?'이 캐릭터의 일반 회수 비용은 후회의 오브 1개입니다.':'할당 전 다른 후보를 골라도 포인트는 차감되지 않습니다.')+'</p>'+action(on?'회수 · 후회의 오브 1개':'할당 · 1점',on?s.refunds===0:!s.points,more('빌드로 돌아가기'))+'<p>후회의 오브 잔여 '+s.refunds+'개</p>');
+}
+const affixes=['화염 저항 +12%','냉기 저항 +19%','최대 생명력 +26','번개 저항 +22%'];
+function gear(){
+  const n=3-s.orbs;
+  return col('착용 중인 장비',choose(0,'여행자의 장갑','손 · 희귀 장비',3,'선택한 대상')+note('실제 제작에서는 무작위로 정합니다. 이 시안은 미리 정한 결과 세 개를 차례로 보여 줍니다.'))+
+    col('장비 카드',hero('Rare · 01','여행자의 장갑','희귀　/　착용 중',3)+'<div class="report"><span>방어도 +34</span><span>민첩 +8</span><span>최대 마나 +18</span>'+(n?'<del class="cost">− '+affixes[n-1]+'</del>':'')+'<strong class="mint">'+(n?'+ ':'')+affixes[n]+'</strong></div>')+
+    col('장비 화폐','<div class="row"><h3>카오스 오브</h3><b class="gold">보유 '+s.orbs+'개</b></div><p>무작위 옵션 하나를 없애고 하나를 추가합니다. 사용 후에도 이 장비와 오브가 선택되어 있습니다.</p>'+report(n?'제작 결과':'사용 조건',n?'이전 줄은 취소선, 새 줄은 +로 표시합니다.':'희귀 장비 · 사용 가능')+action(s.orbs?'사용 · 카오스 오브 1개':'보유한 오브가 없습니다',!s.orbs,more('지도로 이동')));
+}
+function maps(i){
+  const stone=i?'마법 웨이스톤':'일반 웨이스톤';
+  return col('지도 장치 · 다음 목표 T1','<div>'+choose(0,'일반 웨이스톤','T1 · 속성 없음',4)+choose(1,'마법 웨이스톤','T1 · 속성 2개',4)+'</div>'+note('두 지도의 지역 레벨은 같습니다. 보스 처치와 첫 티어 완료가 목표입니다.'))+
+    col('입장 전 비교',hero('Waystone','티어 1','지역 레벨 65',4)+table([['몬스터 생명','기본','×1.28'],['몬스터 원소 저항','기본','+36%'],['부활 가능','5회','4회']],'일반','마법')+'<p class="note">속성 수에 따라 부활 횟수가 줄어듭니다.</p>')+
+    col('선택한 지도','<h3>'+stone+' · 부활 '+(i?4:5)+'회</h3><p class="'+(i?'cost':'mint')+'">'+(i?'적이 더 오래 버팁니다. 원소 피해가 중심인 빌드는 주의하세요.':'추가 위험이 없습니다. 새 빌드를 시험하기 좋습니다.')+'</p>'+report('완료 보상',i?'기본 보상에 웨이스톤 드롭 보정과 전리품 보정이 붙습니다.':'보상 자격이 있는 보스에게서 같은 티어 이상 한 장을 받습니다.')+action('입장 조건 확인',false,more('장비 조정')));
+}
+function draw(message,focus){
+  const i=s.pick[s.page];
+  $('#left').textContent=s.points;
+  document.querySelectorAll('[data-page]').forEach((b,k)=>b.setAttribute('aria-pressed',k===s.page));
+  $('#grid').innerHTML=[build,passive,gear,maps][s.page](i);
+  $('#message').textContent=message||['한 개를 선택하면 나머지는 가방에 남습니다. 함께 연결하면 두 소켓을 모두 씁니다.','노드를 고르면 예상 비용을 볼 수 있습니다.','오브를 연달아 사용해 옵션 변화를 확인하세요.','입장 전에 위험과 부활 가능 횟수를 비교하세요.'][s.page];
+  $('#mark').textContent=message?'◇ 기록':'◇ 안내';
+  if(focus) $(focus)?.focus({preventScroll:true});
+}
+function go(page){s.page=page;draw('', '[data-page="'+page+'"]');}
+function view(combat){
+  const b=skills[s.equipped],risk=s.pick[3]===1;
+  const label=combat?'활 발사 · '+b.name:(risk?'마법':'일반')+' 웨이스톤 · T1';
+  const info=combat?report(b.record,b.detail):report('부활 '+(risk?4:5)+'회 · 웨이스톤 1장','도착하면 한 장을 소모합니다. 이 시안에서는 실제 입장하거나 소비하지 않습니다.');
+  $('#hud').innerHTML='<div class="land"><svg viewBox="0 0 900 430" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="665" cy="139" r="53" fill="#f3d4a3" opacity=".84"/><path fill="#2b474e" d="M0 0 160 122 240 74 413 270 544 144 594 192 750 71 900 220V430H0Z"/><path fill="#162b34" d="M0 98 218 232 320 154 480 291 723 190 808 218 900 142V430H0Z"/><path fill="#0e1b21" d="M0 267Q270 169 450 327L900 214V430H0Z"/><g fill="#09141a">'+[20,75,148,276,590,730,800,873].map((x,k)=>'<path transform="translate('+x+' '+(k%3*47+60)+')" d="M0 0 -50 140 -26 115 -70 208 -48 195 -87 275H87L48 195 70 208 26 115 50 140Z"/>').join('')+'</g>'+(combat?'<g stroke="#a3f9e0" fill="none" stroke-width="3"><path d="M383 215H516M450 199V231"/>'+(s.equipped!==0?'<path d="M483 195V235M492 195V235"/>':'')+(s.equipped!==1?'<path d="M383 215 512 163M383 215 512 267"/>':'')+'</g>':'')+'</svg><div class="row"><div><div class="cap">'+(combat?'HUD · 전투 결과 예시':'MAP · 출발 전 확인')+'</div><h2 id="hudTitle">'+label+'</h2></div><button class="ghost" id="back">돌아가기　Esc</button></div>'+info+'</div>';
+  if(combat){s.last=b.name+' · '+b.record;draw('전투 결과를 빌드에 남겼습니다. 다른 보조와 비교해 보세요.');}
+  $('#hud').showModal();
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b||b.disabled)return;
+  const {page,pick}=b.dataset;
+  if(b.id==='back')return $('#hud').close();
+  if(b.id==='reset')return reset();
+  if(page!==undefined)return go(+page);
+  if(pick!==undefined){s.pick[s.page]=+pick;return draw('','[data-pick="'+pick+'"]');}
+  if(b.id==='more')return s.page===0?view(true):go([0,0,3,2][s.page]);
+  if(b.id!=='apply')return;
+  const i=s.pick[s.page];
+  switch(s.page){
+    case 0:s.equipped=i;return draw(skills[i].name+' 적용 완료. 전투 보기에서 발동 결과를 확인하세요.','#more');
+    case 1:{
+      const refund=s.nodes[i];
+      if(refund)s.refunds=s.refunds-1;
+      s.points+=refund?1:-1;s.nodes[i]=!refund;
+      return draw(refund?'일반 1점을 회수하고 후회의 오브 1개를 썼습니다.':'노드를 할당했습니다. 일반 1점을 사용했습니다.','[data-pick="'+i+'"]');
+    }
+    case 2:s.orbs--;return draw('오브 1개를 사용했습니다. 변경된 옵션과 남은 수량을 확인하세요.',s.orbs?'#apply':'#more');
+    case 3:return view(false);
+  }
+});
+$('#hud').addEventListener('close',()=>$(s.page===0?'#more':'#apply').focus());
+document.addEventListener('keydown',e=>{
+  if(e.isComposing||e.repeat||e.altKey||e.ctrlKey||e.metaKey||$('#hud').open)return;
+  const page=['k','l','o','u'].indexOf(e.key.toLowerCase());
+  if(page!==-1)go(page);
+});
+reset();
+</script>
+</body>
+</html>

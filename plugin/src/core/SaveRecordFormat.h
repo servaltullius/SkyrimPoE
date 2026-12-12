@@ -57,6 +57,7 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kAtlasVersion = kAtlasSaveVersion;
     inline constexpr std::uint32_t kMapsVersion = kMapSaveVersion;
     inline constexpr std::uint32_t kStarterVersion = 1;
+    inline constexpr std::uint32_t kStarterChoiceVersion = 2;
 
     inline constexpr std::uint32_t kMaxListLen = 1024;
     inline constexpr std::uint32_t kMaxTreeNodes = 4096;
@@ -179,7 +180,8 @@ namespace SkyrimPoE::Core::SaveRecord
         Gen1EquipmentState& out, std::string_view* error = nullptr);
     // 7단계 G1(결정 247, 계약 2.2 규칙 2): ASCII 64바이트 이하, [a-z]+\.[A-Za-z0-9._]+ 문법.
     [[nodiscard]] bool IsValidStarterContentId(std::string_view id) noexcept;
-    bool ReadStarterRecord(const RawSaveRecord& record, std::vector<std::string>& out);
+    bool ReadStarterRecord(const RawSaveRecord& record, std::vector<std::string>& out,
+        std::vector<std::uint64_t>* instances = nullptr);
     SaveDecision DecideSave(const SaveRecordBatch& batch, bool isNewGame, const SaveGeneration& pack,
         std::optional<std::uint32_t> activeTreeGeneration = std::nullopt);
     bool WriteSnapshot(const Snapshot& snapshot, const SaveGeneration& generation, const RecordSink& sink,

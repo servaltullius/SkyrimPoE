@@ -51,8 +51,13 @@
         description: "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다." },
     ];
     const bowScene = GENERATION === 1 && options.get("bow") === "1";
+    const comparisonScene = GENERATION === 1 && options.get("compare") === "1";
+    const starterScene = GENERATION === 1 && options.get("starter") === "1";
+    let starterLevel = Number(options.get("level")) >= 2 ? 2 : 1;
+    const rewards = [];
+    const quickIds = ["sup.Multishot1", "sup.Pierce1"];
     const gems2Scene = GENERATION === 1 && options.get("gems2") === "1";
-    const weapon = options.get("weapon") || (bowScene || gems2Scene ? "bow" : "sword");
+    const weapon = options.get("weapon") || (bowScene || comparisonScene || gems2Scene || starterScene ? "bow" : "sword");
     const magicka = Number(options.get("magicka") ?? 40);
     const health = Number(options.get("health") ?? 100);
     const bloodMagic = options.get("bloodMagic") === "1";
@@ -68,7 +73,17 @@
       const assigned = inputAssignments[input];
       const resolvedSlot = candidates.includes(assigned) ? assigned : candidates[0];
       const mult = g.socketedGems.some((c) => c.gemId === "brutality") ? 1.25 : 1;
-      const slam = input === "powerAttack" && g.socketedGems.some((c) => c.gemId === "aftershock") ? { aftershockChancePct: 25, aftershockCount: 2 } : {};
+      const slam = {};
+      if (input === "powerAttack") {
+        if (g.socketedGems.some(c => ["aftershock", "sup.Aftershock1"].includes(c.gemId))) {
+          slam.aftershockChancePct = 25;
+          slam.aftershockCount = starterScene ? 0 : 2;
+        }
+        if (g.socketedGems.some(c => c.gemId === "sup.FistOfWar1")) {
+          slam.ancestralIntervalSec = 6;
+          slam.ancestralDamageMult = 1.3;
+        }
+      }
       const bow = input === "bowRelease";
       const supportDefs = g.socketedGems.map(c => GEMS[c.gemId]).filter(Boolean);
       const costMult = supportDefs.reduce((cost, support) => cost * (support.costMult || 1), mult > 1 ? 1.2 : 1);
@@ -97,7 +112,7 @@
 
     function supportChild(base, level) {
       return { gemId: base.gemId, name: base.name, kind: "support", gemFamily: base.gemFamily,
-        help: base.help, level, uniqueId: nextUnique++ };
+        help: base.help, level, uniqueId: base.uniqueId ?? nextUnique++ };
     }
 
     function nativeChild(sp) {
@@ -143,6 +158,13 @@
       { ...GEMS.melee, level: 2, tracked: true, uniqueId: nextUnique++ },
       { ...GEMS.aftershock, level: 1, tracked: true, uniqueId: nextUnique++ },
     ];
+    if (comparisonScene) {
+      const bow = nativeAttacks.find(a => a.input === "bowRelease");
+      slots[0] = { gem: { gemId: bow.bindingId, kind: "nativeAttack", name: bow.name, help: bow.description,
+        socketCount: 2, socketedGems: [] }, auraRequested: false };
+      inputAssignments.bowRelease = 0;
+      for (const id of quickIds) bag.push({ ...GEMS[id], level: 1, tracked: true, uniqueId: nextUnique++ });
+    }
     if (GENERATION === 1) {
       for (const gem of bowGems) bag.push({ ...gem, level: 1, tracked: true, uniqueId: nextUnique++ });
     }
@@ -150,6 +172,43 @@
       for (const gem of packGems.filter(g => g.decision408)) {
         bag.push({ ...gem, level: 1, tracked: false, uniqueId: nextUnique++ });
       }
+    }
+
+    if (starterScene) {
+      slots.fill(null);
+      bag.length = 0;
+      if (options.get("spells") === "0") nativeSpells.length = 0;
+      if (options.get("legacy") === "1") bag.push({ ...GEMS["sup.Pierce1"], level: 1, tracked: true, uniqueId: nextUnique++ });
+    }
+
+    function starterModel() {
+      if (!starterScene || options.get("legacy") === "1" || options.get("disabled") === "1") return null;
+      const next = rewards.length < starterLevel ? rewards.length + 1 : 0;
+      const received = rewards.map(g => ({ id: g.gemId, name: g.name, inBag: bag.some(b => b.uniqueId === g.uniqueId) }));
+      const model = { next, received, options: [], links: [] };
+      const add = (id, binding, target) => {
+        const reward = rewards.find(g => g.gemId === id);
+        const existing = slots.findIndex(s => s?.gem.gemId === binding);
+        const slot = existing >= 0 ? existing : slots.indexOf(null);
+        if (slot < 0 || (id === "gem.Spark" && existing >= 0)) return;
+        const root = slots[slot]?.gem;
+        if (root && (root.socketedGems.length >= root.socketCount || !supportCheck(GEMS[id], slots[slot])?.ok)) return;
+        const entry = { id, name: GEMS[id].name, help: GEMS[id].help, binding, target, slot, newSlot: !root,
+          revision: JSON.stringify([next, id, binding, slot, reward?.uniqueId, root?.socketedGems.length]) };
+        if (reward && bag.some(b => b.uniqueId === reward.uniqueId)) {
+          model.links.push({ ...entry, ownerFormId: 20, uniqueId: reward.uniqueId });
+        } else if (next && !reward) model.options.push(entry);
+      };
+      if (weapon === "bow") quickIds.forEach(id => add(id, "attack:Bow", "활 발사"));
+      if (weapon === "sword") ["sup.Aftershock1", "sup.FistOfWar1"].forEach(id => add(id, "attack:MeleeSlam", "강공격"));
+      const casters = nativeSpells.filter(s => s.isProjectile && !s.channel && !s.nonDamage);
+      if (slots.some(s => s?.gem.gemId === "gem.Spark")) casters.push({ bindingId: "gem.Spark", name: "전기불꽃" });
+      for (const spell of casters) {
+        for (const id of ["sup.RapidCasting1", "sup.Multishot1"]) add(id, spell.bindingId, spell.name);
+      }
+      if (!casters.length && !["bow", "sword"].includes(weapon) && (!rewards.length || rewards[0].gemId === "gem.Spark"))
+        add("gem.Spark", "gem.Spark", "전기불꽃");
+      return model;
     }
 
     const runtime = {
@@ -199,7 +258,7 @@
       if (item.gemId === "sup.DeadlyHerald") return g.kind === "herald" ? { ok: true } : { ok: false, reason: "전령에만 붙습니다." };
       if (item.decision408) {
         const boundSpell = nativeSpells.find(sp => sp.bindingId === g.gemId);
-        const projectile = inputFor(g) === "bowRelease" || g.gemId === "spark" || boundSpell?.isProjectile;
+        const projectile = inputFor(g) === "bowRelease" || ["spark", "gem.Spark"].includes(g.gemId) || boundSpell?.isProjectile;
         if (["Pierce", "Additional Projectiles"].includes(item.gemFamily) && !projectile) {
           return { ok: false, reason: "투사체가 없는 스킬입니다." };
         }
@@ -223,6 +282,32 @@
       return { slot: slotIndex, ok: true };
     }
 
+    function bowMenu(g) {
+      const children = g.socketedGems;
+      const current = quickIds.reduce((mask,id,i) =>
+        children.some(c => c.gemId === id) ? mask | (1 << i) : mask, 0);
+      const revision = JSON.stringify([slots.findIndex(s => s?.gem === g), g.socketCount,
+        children.map(c => c.uniqueId), bag.filter(c => quickIds.includes(c.gemId)).map(c => c.uniqueId)]);
+      const options = [0, 1, 2, 3].map(mask => {
+        const keep = children.filter(c => !quickIds.includes(c.gemId));
+        let reason = "";
+        for (const [i, id] of quickIds.entries()) {
+          if (!(mask & (1 << i))) continue;
+          if (!children.concat(bag).some(c => c.gemId === id)) reason = "가방에 필요한 보조 젬이 없습니다.";
+          if (keep.some(c => c.gemFamily === GEMS[id].gemFamily)) reason = "같은 계열의 보조 젬이 이미 있습니다.";
+          keep.push(GEMS[id]);
+        }
+        if (keep.length > g.socketCount) reason = "남은 보조 소켓이 없습니다.";
+        const defs = keep.map(c => GEMS[c.gemId]).filter(Boolean);
+        const arrows = defs.reduce((n,c) => n + (c.extraArrows || 0), 1);
+        const pierces = defs.some(c => c.gemFamily === "Pierce") ? 1 : 0;
+        const first = defs.reduce((n,c) => n * (c.projectileDamageMult || 1) * (c.skillSpeedMult || 1), 1);
+        const afterPierce = defs.reduce((n,c) => n * (c.piercedMult || 1), first);
+        return { reason, arrows, pierces, first, afterPierce };
+      });
+      return { current, revision, options };
+    }
+
     function slotView(s, i, spirit) {
       if (!s) return { slotIndex: i, occupied: false };
       const g = s.gem;
@@ -242,6 +327,26 @@
       };
       if (g.kind === "nativeAttack" || g.kind === "attack_bow") {
         view.nativeAttack = nativeAttackView(g, i);
+        if ((comparisonScene || starterScene) && g.gemId === "attack:Bow") {
+          const menu = bowMenu(g);
+          view.nativeAttack.comparison = menu;
+          view.nativeAttack.additionalProjectiles = menu.options[menu.current].arrows - 1;
+          // 직전 발사는 현재 선택과 구분되는 고정 예시다. 패널 조작으로 발사를 흉내 내지 않는다.
+          if (comparisonScene) view.nativeAttack.lastShot = { primary: 1, extra: 1, plannedExtra: 2, hits: 2,
+            pierces: 1, pending: false, multishot: true, pierce: true };
+        }
+        delete view.computed;
+        return view;
+      }
+      if (g.kind === "nativeSpell") {
+        const effects = g.socketedGems.map(c => GEMS[c.gemId]).filter(Boolean);
+        view.nativeComputed = {
+          damageMult: effects.reduce((v, e) => v * (e.projectileDamageMult || 1), 1),
+          manaCostMult: effects.reduce((v, e) => v * (e.costMult || 1), 1),
+          castSpeedMult: effects.reduce((v, e) => v * (e.gemId === "sup.RapidCasting1" ? 1.15 : e.skillSpeedMult || 1), 1),
+          additionalProjectiles: effects.reduce((v, e) => v + (e.extraArrows || 0), 0),
+          critPct: 5,
+        };
         delete view.computed;
         return view;
       }
@@ -283,7 +388,8 @@
       const spirit = resolveSpirit();
       const metaSlots = slots.map((s, i) => (s && s.gem.kind === "trigger" ? i : -1)).filter((i) => i >= 0);
       return {
-        activeTab: currentTab, gemGeneration: GENERATION, exileLevel: 34, exileXp: 1200, exileReqXp: 4000,
+        activeTab: currentTab, gemGeneration: GENERATION, exileLevel: starterScene ? starterLevel : 34,
+        exileXp: starterScene ? 0 : 1200, exileReqXp: 4000, starter: starterModel(),
         // 세대 1 예시는 장비 기능(제작·감정·장비 수치)을 모두 끈 패키지로 둬 잠긴 장비 탭 안내를 본다.
         // 감정이 켜진 장비 탭은 ?panel=gear(gear-preview.js)에서 본다.
         maps: mapsState,
@@ -343,6 +449,29 @@
     function apply(cmd) {
       const s = Number.isInteger(cmd.slot) ? slots[cmd.slot] : null;
       switch (cmd.op) {
+        case "claimStarter":
+        case "linkStarter": {
+          const link = cmd.op === "linkStarter";
+          const model = starterModel();
+          const opt = model?.[link ? "links" : "options"].find(o => o.revision === cmd.revision);
+          if (!opt || !cmd.reqId) return fail("선택 조건이 바뀌었습니다.");
+          if (!link) {
+            const gem = { ...GEMS[opt.id], level: 1, tracked: true, uniqueId: nextUnique++ };
+            rewards.push(gem);
+            bag.push(gem);
+            return done("가방에 받았습니다.");
+          }
+          const at = findBag({ gemId: opt.id, uniqueId: cmd.uniqueId });
+          if (cmd.ownerFormId !== 20 || cmd.uniqueId !== opt.uniqueId || at < 0) return fail("가방에서 젬을 찾지 못했습니다.");
+          if (opt.id === "gem.Spark") return apply({ op: "equip", slot: opt.slot, gemId: opt.id, uniqueId: cmd.uniqueId });
+          if (opt.newSlot) {
+            const result = apply({ op: opt.binding.startsWith("attack:") ? "bindNativeAttack" : "bindNativeSpell",
+              bindingId: opt.binding, slot: opt.slot });
+            if (!result.ok) return result;
+          }
+          slots[opt.slot].gem.socketedGems.push(supportChild(bag.splice(at, 1)[0], 1));
+          return done("연결했습니다.");
+        }
         case "equip": {
           if (s) return fail("이미 젬이 있는 칸입니다.");
           const at = findBag(cmd);
@@ -381,6 +510,25 @@
           if (s.gem.socketedGems.length >= s.gem.socketCount) return fail("빈 소켓이 없습니다.");
           s.gem.socketedGems.push(nativeChild(sp));
           return done(`${s.gem.name}에 ${sp.name}을(를) 담았습니다.`);
+        }
+        case "setBowSupports": {
+          if ((!comparisonScene && !starterScene) || s?.gem.gemId !== "attack:Bow") return fail("활을 다시 선택하세요.");
+          const menu = bowMenu(s.gem);
+          const choice = menu.options[cmd.selection];
+          if (!choice || menu.revision !== cmd.revision || menu.current === cmd.selection || choice.reason)
+            return fail("선택을 다시 확인하세요.");
+          const children = s.gem.socketedGems;
+          for (const [i, id] of quickIds.entries()) {
+            const at = children.findIndex(c => c.gemId === id);
+            if (at !== -1 && !(cmd.selection & (1 << i))) {
+              const [child] = children.splice(at, 1);
+              bag.push({ ...GEMS[id], level: 1, tracked: true, uniqueId: child.uniqueId });
+            } else if (at === -1 && (cmd.selection & (1 << i))) {
+              const [item] = bag.splice(bag.findIndex(c => c.gemId === id), 1);
+              children.push(supportChild(item, 1));
+            }
+          }
+          return done("활 보조를 변경했습니다.");
         }
         case "socket": {
           const at = findBag(cmd);
@@ -454,7 +602,7 @@
       const result = apply(cmd);
       if (result === null) return;
       push();
-      window.poeToast(JSON.stringify(result));
+      window.poeToast(JSON.stringify({ ...result, op: cmd.op, reqId: cmd.reqId }));
     };
 
     // 메타 에너지와 북극 갑옷 단계가 0.25초마다 바뀌는 것을 흉내 낸다.
@@ -468,6 +616,14 @@
       }));
     }, 250);
 
+    if (starterScene && starterLevel === 1) {
+      const level = document.createElement("button");
+      level.id = "starter-level-preview";
+      level.className = "btn-close";
+      level.textContent = "2레벨 체험";
+      level.onclick = () => { starterLevel = 2; level.remove(); push(); };
+      document.querySelector(".panel-header-right").prepend(level);
+    }
     window.poeOnPanelOpen(JSON.stringify({ tab: "skills" }));
     push();
   });

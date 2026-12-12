@@ -56,6 +56,8 @@ TAG_GENR = fourcc("GENR")
 TAG_STRT = fourcc("STRT")
 GENR_VERSION = 1
 STRT_VERSION = 1
+STRT_CHOICE_VERSION = 2
+STARTER_SUPPORTS = {"sup.Multishot1", "sup.Pierce1", "sup.Aftershock1", "sup.FistOfWar1", "sup.RapidCasting1"}
 CORE_GEN1_VERSION = 3
 MAX_STARTER_IDS = 256
 MAX_STARTER_ID_BYTES = 64
@@ -237,13 +239,15 @@ def is_valid_starter_content_id(item: str) -> bool:
 def validate_strt_chunk(chunk: Chunk) -> list[str]:
     if (
         chunk.chunk_type != TAG_STRT
-        or chunk.version != STRT_VERSION
+        or chunk.version not in (STRT_VERSION, STRT_CHOICE_VERSION)
         or len(chunk.payload) < 4
         or len(chunk.payload) > MAX_SAVE_RECORD_BYTES
     ):
         raise ValueError("STRT 청크 판 또는 길이가 올바르지 않습니다.")
     count, pos = _read_u32(chunk.payload, 0)
-    if count > MAX_STARTER_IDS:
+    choices = chunk.version == STRT_CHOICE_VERSION
+    previous = 0
+    if count > (2 if choices else MAX_STARTER_IDS):
         raise ValueError(f"STRT ID 개수가 상한({MAX_STARTER_IDS})을 초과했습니다: {count}")
     ids: list[str] = []
     seen: set[str] = set()
@@ -251,6 +255,15 @@ def validate_strt_chunk(chunk: Chunk) -> list[str]:
         item, pos = _read_str(chunk.payload, pos)
         if not is_valid_starter_content_id(item) or item in seen:
             raise ValueError(f"STRT ID 형식이 올바르지 않거나 중복입니다: {item!r}")
+        if choices:
+            if item not in STARTER_SUPPORTS and (ids or item != "gem.Spark"):
+                raise ValueError("STRT 선택 젬이 잘못되었습니다.")
+            if pos + 8 > len(chunk.payload):
+                raise ValueError("STRT 개체 번호가 잘렸습니다.")
+            instance = struct.unpack_from("<Q", chunk.payload, pos)[0]
+            if instance <= previous:
+                raise ValueError("STRT 개체 번호가 올바르지 않습니다.")
+            previous, pos = instance, pos + 8
         seen.add(item)
         ids.append(item)
     if pos != len(chunk.payload):

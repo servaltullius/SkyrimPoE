@@ -41,13 +41,16 @@ def preview_tree_script(path):
 
 
 def skill_gems():
-    """Render level-one bow and decision 408 gems from the plugin's pack."""
+    """Render level-one starter, bow and decision 408 gems from the plugin's pack."""
     gems = json.loads((ROOT / "data/packs/gen1/gems.json").read_bytes())["gems"]
     result = []
     for gem in gems.values():
         content_id = gem["contentId"]
         shape = gem["shape"]
-        if shape != "S7" and content_id not in GEMS2 and content_id != "sup.DeadlyHerald":
+        if shape != "S7" and content_id not in GEMS2 and content_id not in {
+            "sup.DeadlyHerald", "sup.Multishot1", "sup.Pierce1", "sup.Aftershock1",
+            "sup.FistOfWar1", "sup.RapidCasting1", "gem.Spark",
+        }:
             continue
         effect = gem["effects"][0]
         level = effect["levels"]["1"]
@@ -75,12 +78,14 @@ def skill_gems():
             help_text += f" 정신력 예약 +{level['spiritReservationFlat']}."
         result.append({
             "gemId": content_id, "name": gem["nameKo"], "help": help_text,
-            "kind": {"S7": "attack_bow", "S9": "herald", "S11": "support"}[shape],
+            "kind": {"S1": "spell", "S7": "attack_bow", "S9": "herald", "S11": "support"}[shape],
             "gemFamily": gem["source"].get("gemFamily"), "decision408": content_id in GEMS2,
             "hitDamageMult": values["@bowAttack"] / 100, "magickaCost": values["@mana"],
             "costMult": level.get("costMultiplier", 1),
             "projectileDamageMult": 1 + values.get("support_multiple_damage_+%_final", 0) / 100,
             "skillSpeedMult": 1 + values.get("support_scattershot_skill_speed_+%_final", 0) / 100,
+            "extraArrows": values.get("number_of_additional_projectiles", 0),
+            "piercedMult": 1 + values.get("support_pierce_projectile_damage_+%_final_if_pierced_enemy", 0) / 100,
             "spirit": level.get("spiritReservationFlat", 0), "socketCount": 0 if shape == "S11" else 2,
         })
     return result

@@ -100,6 +100,15 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
 
     std::uint64_t Epoch() noexcept { return g_epoch.load(); }
 
+    Core::BowShotReport LatestReport(std::uint64_t binding)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto report = g_shots.LatestReport(binding);
+        // 칸 상세는 마지막 기록을 보존한다. HUD는 실제 발사가 끝난 뒤 잠시만 표시한다.
+        if (!binding && (report.volleyPending || g_flightTimeSec - report.changedAt >= 2.0)) return {};
+        return report;
+    }
+
     std::shared_ptr<const Core::StatSnapshot> Snapshot()
     {
         return g_engine ? g_engine->GetSnapshot() : nullptr;
@@ -304,6 +313,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             if (const auto shot = Find(volley.shot); shot && SamePlace(player, volley.flight.source)) {
                 BowProjectileRuntime::LaunchVolley(volley.shot, *shot, volley.flight);
             }
+            std::scoped_lock lock(g_mutex);
+            g_shots.FinishVolley(volley.shot, g_flightTimeSec);
         }
         BowGemRuntime::TickStormcallerBolts(player, deltaSec, *g_pack);
         for (const auto& event : impacts) {

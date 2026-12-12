@@ -771,7 +771,7 @@ POE_TEST("STRT v1 round trips empty lists, multiple IDs in order, and unknown va
         POE_CHECK(batch.complete);
         POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
         const auto& strt = FindRecord(batch, kRecordStarter);
-        POE_CHECK(strt.version == kStarterVersion && strt.bytes.size() == sizeof(std::uint32_t));
+        POE_CHECK(strt.version == kStarterChoiceVersion && strt.bytes.size() == sizeof(std::uint32_t));
         std::vector<std::string> restored{ "stale.Entry" };
         POE_CHECK(ReadStarterRecord(strt, restored) && restored.empty());
     }
@@ -857,7 +857,7 @@ POE_TEST("STRT v1 rejects count over 256, oversized IDs, syntax errors, duplicat
     }
 
     // 잘못된 판·타입 거부
-    for (const auto badVer : { 0u, kStarterVersion + 1 }) {
+    for (const auto badVer : { 0u, kStarterChoiceVersion + 1 }) {
         RawSaveRecord wrongVer = valid;
         wrongVer.version = badVer;
         checkRejected(wrongVer);
@@ -893,7 +893,7 @@ POE_TEST("DecideSave enforces STRT presence and validity in generation one and f
              MakeRawStarterRecord(kStarterVersion, 1, { "gem.Spark" }, { 0 }),
              MakeRawStarterRecord(kStarterVersion, 2, { "gem.Spark", "gem.Spark" }),
              MakeRawStarterRecord(kStarterVersion, 1, { "InvalidId" }),
-             MakeRawStarterRecord(kStarterVersion + 1, 1, { "gem.Spark" }),
+             MakeRawStarterRecord(kStarterChoiceVersion + 1, 1, { "gem.Spark" }),
              RawSaveRecord{ kRecordStarter, kStarterVersion, { 1, 0 } } }) {
         auto damaged = validGen1;
         FindRecord(damaged, kRecordStarter) = badStarter;

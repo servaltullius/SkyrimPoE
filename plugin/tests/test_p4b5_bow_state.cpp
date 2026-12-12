@@ -138,6 +138,54 @@ POE_TEST("P4b5 enchantment shock uses each arrow's projectile chance at release 
     POE_CHECK(shoot(2, 100.0));
 }
 
+POE_TEST("Bow feedback observes only attached arrows and real hits, not retries, predictions or blocked contacts")
+{
+    BowShotState state;
+    BowShotSnapshot shot;
+    shot.input = { std::uint8_t{ 3 }, InputSource::Default, InputDisabledReason::None, "attack:Bow", 31 };
+    shot.weaponId = 101;
+    shot.supports.additionalProjectiles = 2;
+    shot.supports.supportRows = { { 0, "sup.Multishot1", true, {} }, { 1, "sup.Pierce1", true, {} } };
+    const auto id = state.Begin(shot, 0.0);
+    POE_CHECK(id && !state.LatestReport().shotId && !state.AttachArrow(id, 0, {}, 0.1));
+    POE_CHECK(state.AttachArrow(id, 11, {}, 0.1));
+    POE_CHECK(state.LatestReport().volleyPending);
+    BowArrowFlight arrow;
+    arrow.kind = BowFlightKind::Volley;
+    POE_CHECK(state.AttachArrow(id, 12, arrow, 0.2));
+    POE_CHECK(!state.AttachArrow(id, 12, arrow, 0.2) && !state.AttachArrow(id, 0, arrow, 0.2));
+    state.FinishVolley(id, 0.2);
+    auto report = state.LatestReport();
+    POE_CHECK(report.primary == 1 && report.extra == 1 && report.plannedExtra == 2 && !report.volleyPending);
+    POE_CHECK(report.multishot && report.pierce && report.slot == 3 && report.binding == 31);
+    POE_CHECK(!state.TakeActorHit(11, 0.3, 400, false, true, true));
+    POE_CHECK(state.InspectContact(12, 0.3, 401, false, false)->suppressed);
+    POE_CHECK(state.LatestReport().hits == 0);
+    POE_CHECK(state.TakeActorHit(11, 0.4, 400, false, true));
+    POE_CHECK(!state.TakeActorHit(11, 0.4, 400, false, true));
+    arrow.kind = BowFlightKind::Pierce;
+    POE_CHECK(state.AttachArrow(id, 13, arrow, 0.5));
+    arrow.retriedBody = true;
+    POE_CHECK(state.AttachArrow(id, 14, arrow, 0.6));
+    POE_CHECK(state.LatestReport().hits == 1 && state.LatestReport().pierces == 1);
+    POE_CHECK(state.TakeCommittedCost().magicka == 0.0);
+    shot.weaponId = 201;
+    shot.input.instanceId = 32;
+    shot.supports = {};
+    const auto newer = state.Begin(shot, 0.7);
+    POE_CHECK(state.AttachArrow(newer, 15, {}, 0.7));
+    POE_CHECK(state.TakeActorHit(14, 0.8, 402, false, true));
+    POE_CHECK(state.LatestReport(31).hits == 2 && state.LatestReport(31).pierce);
+    POE_CHECK(state.LatestReport().shotId == newer && state.LatestReport().hits == 0 && !state.LatestReport().pierce);
+    for (unsigned i = 0; i < 12; ++i) {
+        const auto next = state.Begin(shot, 1.0);
+        POE_CHECK(state.AttachArrow(next, 100 + i, {}, 1.0));
+    }
+    POE_CHECK(!state.LatestReport(31).shotId);
+    state.Reset();
+    POE_CHECK(!state.LatestReport().shotId && !state.AttachArrow(newer, 16, {}, 1.1));
+}
+
 POE_TEST("P4b5 bow overlapping releases reserve once, payment follows first successful launch")
 {
     BowShotState state;

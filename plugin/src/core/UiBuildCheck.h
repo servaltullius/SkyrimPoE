@@ -13,7 +13,8 @@ namespace SkyrimPoE::Core::UiBuildCheck
     // 4(P5-2, 7단계-P5-계획 4.15): 패널의 gen1Gear(장착 칸·감정한 가방 장비·봉인 토큰·감정 주문서 수, 아이템의 local 수치)와
     //   감정만 켜진 장비 탭(gearIdentifyToken), 참 장착 게이트 분리(gearEquipCharm은 charms를 따름).
     // 5(P3): treeAllocatePath.choices는 새로 만나는 부모별 선택, tree.choiceSelections는 서버 확정 상태.
-    inline constexpr std::uint64_t kUiProtocolVersion = 5;
+    // 6: 시작 젬 선택·연결을 분리한다. 이전 화면은 자동 지급 중단을 설명하지 못한다.
+    inline constexpr std::uint64_t kUiProtocolVersion = 6;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -30,6 +31,9 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "clearInput", OperationKind::StateChanging },
         { "unequip", OperationKind::StateChanging },
         { "socket", OperationKind::StateChanging },
+        { "setBowSupports", OperationKind::StateChanging },
+        { "claimStarter", OperationKind::StateChanging },
+        { "linkStarter", OperationKind::StateChanging },
         { "unsocket", OperationKind::StateChanging },
         { "link", OperationKind::StateChanging },
         { "toggleAura", OperationKind::StateChanging },

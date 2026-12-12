@@ -110,7 +110,7 @@ namespace SkyrimPoE::Runtime
         };
         [[nodiscard]] static AfterCleanupInitDiagnostics GetAfterCleanupInitDiagnostics() noexcept;
         [[nodiscard]] static PostLoadInitDiagnostics GetLastPostLoadInitDiagnostics();
-        // 패널이 열린 직후 주 스레드에서 부른다. 대기 중이면 STRT에 없는 ready 젬을 거래 안에서 주고 준 수를 돌려준다.
+        // 격리된 구판 회귀 시험 전용. 일반 플레이는 스킬 패널에서 개별 수령한다.
         static std::size_t GrantPendingStarterOnPanelOpen();
         [[nodiscard]] static bool IsStarterGrantPendingForPanel() noexcept;
         [[nodiscard]] static PanelStarterGrantDiagnostics GetLastPanelStarterGrantDiagnostics();

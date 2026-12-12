@@ -7,6 +7,7 @@
   const hudHhChip = document.getElementById("hud-hh-chip");
   const hudChargeChip = document.getElementById("hud-charge-chip");
   const hudMapChip = document.getElementById("hud-map-chip");
+  const hudBow = document.getElementById("hud-bow");
   const hudCharmsRow = document.getElementById("hud-charms-row");
   const hudEsRow = document.getElementById("hud-es-row");
   const hudEsText = document.getElementById("hud-es-text");
@@ -122,6 +123,26 @@
     try {
       const h = JSON.parse(jsonStr);
       updateUiScaleSettings(h);
+      if (hudBow) {
+        const shot = h.bowShot;
+        hudBow.classList.toggle("hidden", !shot);
+        if (shot) {
+          hudBow.textContent = "";
+          const part = (text, cls) => {
+            if (hudBow.childElementCount) hudBow.appendChild(document.createTextNode(" · "));
+            const label = document.createElement("span");
+            label.textContent = text;
+            label.className = cls;
+            hudBow.appendChild(label);
+          };
+          part("활 " + (shot.slot + 1) + "칸", "hud-bow-slot");
+          part((shot.primary + shot.extra) + "발", "hud-bow-total");
+          if (shot.plannedExtra) part("추가 " + shot.extra + "/" + shot.plannedExtra,
+            shot.extra < shot.plannedExtra ? "partial" : "");
+          if (shot.pierces) part("관통 " + shot.pierces + "회", "");
+          if (shot.hits) part("적중 " + shot.hits + "회", "hud-bow-hits");
+        } else hudBow.textContent = "";
+      }
       hudLevel.textContent = String(h.exileLevel || 1);
       const xp = Number(h.exileXp || 0);
       const req = Math.max(1, Number(h.exileReqXp || 1000));

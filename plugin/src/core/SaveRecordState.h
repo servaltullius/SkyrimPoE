@@ -78,8 +78,10 @@ namespace SkyrimPoE::Runtime
         // 6단계(결정 166): 아틀라스 영구 진행 상태(T1~T16 첫 클리어 +16 패시브, 첫 공물 지급)
         Core::AtlasState atlas{};
 
-        // 7단계 G1(결정 240·247): 세대 1 이상 시작 물건 지급 기록('STRT' v1). 지급한 순서를 유지한다.
+        // STRT: v1의 비어 있지 않은 이력은 개체 번호 없이 그대로 보존한다.
+        // v2에서는 지급 순서대로 실제 젬 개체 번호를 짝지어 보관한다(판매·소켓 이동 후에도 유지).
         std::vector<std::string> starterGrantedIds;
+        std::vector<std::uint64_t> starterInstances;
 
         // 7단계 P4b(결정 274): 세대 1 CORE v4 입력 배정(칸 번호 0..8, 없음 255). 세대 0·v3에서는 모두 255.
         Core::InputAssignments inputAssignments = Core::MakeEmptyInputAssignments();

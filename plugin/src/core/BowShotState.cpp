@@ -61,12 +61,16 @@ namespace SkyrimPoE::Core
         return shot.criticalHit;
     }
 
+    double BowSupportScale(const NativeAttackAugmentStats& aug, bool forked, bool pierced) noexcept
+    {
+        return aug.physicalDamageMult * aug.hitDamageMult * aug.attackSpeedMult *
+            ProjectileHitDamageMultiplier(aug.forkedDamageMult, aug.piercedEnemyDamageMult, forked, pierced);
+    }
+
     double BowHitScale(const BowArrowHit& hit, double critMult) noexcept
     {
-        const auto& aug = hit.shot->supports;
-        return critMult * hit.shot->attackDamageMult * aug.physicalDamageMult * aug.hitDamageMult * aug.attackSpeedMult *
-            ProjectileHitDamageMultiplier(aug.forkedDamageMult, aug.piercedEnemyDamageMult,
-                hit.flight.forked, hit.flight.piercedBefore);
+        return critMult * hit.shot->attackDamageMult *
+            BowSupportScale(hit.shot->supports, hit.flight.forked, hit.flight.piercedBefore);
     }
 
     std::optional<BowArrowFlight> NextBowFlight(const BowArrowFlight& parent, std::uint32_t targetId, double pierceRollPct)
@@ -153,6 +157,29 @@ namespace SkyrimPoE::Core
         return it->second.snapshot;
     }
 
+    BowShotReport* BowShotState::ReportFor(std::uint64_t shotId) noexcept
+    {
+        auto& report = reports_[shotId % kRecentShots];
+        return shotId && report.shotId == shotId ? &report : nullptr;
+    }
+
+    BowShotReport BowShotState::LatestReport(std::uint64_t binding) const noexcept
+    {
+        BowShotReport latest;
+        for (const auto& report : reports_) {
+            if (report.shotId > latest.shotId && (!binding || report.binding == binding)) latest = report;
+        }
+        return latest;
+    }
+
+    void BowShotState::FinishVolley(std::uint64_t shotId, double now) noexcept
+    {
+        if (auto* report = ReportFor(shotId); report && report->volleyPending) {
+            report->volleyPending = false;
+            report->changedAt = now;
+        }
+    }
+
     bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now)
     {
         if (!handle || !shotId) return false;
@@ -161,8 +188,32 @@ namespace SkyrimPoE::Core
         const auto previous = arrows_.find(handle);
         if (previous != arrows_.end() && previous->second.shotId == shotId) return false;
 
+        const auto kind = flight.kind;
+        const bool retry = flight.retriedBody;
         arrows_.insert_or_assign(handle, Arrow{ shotId, std::move(flight) });
         if (shot->second.payment == Payment::Reserved) shot->second.payment = Payment::Due;
+
+        const auto& snapshot = *shot->second.snapshot;
+        if (ParseAttackBindingId(snapshot.input.gemId) == NativeAttackKind::BowShot && !retry) {
+            // 미리 잡은 비용이나 발사 요청은 세지 않는다. 늦게 복귀한 이전 발사도 새 기록을 덮을 수 없다.
+            auto& report = reports_[shotId % kRecentShots];
+            if (kind == BowFlightKind::Primary && report.shotId < shotId) {
+                report = { .shotId = shotId, .binding = snapshot.input.instanceId,
+                    .slot = *snapshot.input.slotIndex, .plannedExtra = snapshot.supports.additionalProjectiles,
+                    .volleyPending = snapshot.supports.additionalProjectiles != 0 };
+                for (const auto& row : snapshot.supports.supportRows) {
+                    if (!row.applied) continue;
+                    report.multishot |= row.gemId == "sup.Multishot1";
+                    report.pierce |= row.gemId == "sup.Pierce1";
+                }
+            }
+            if (report.shotId == shotId) {
+                if (kind == BowFlightKind::Primary) ++report.primary;
+                if (kind == BowFlightKind::Volley) ++report.extra;
+                if (kind == BowFlightKind::Pierce) ++report.pierces;
+                report.changedAt = now;
+            }
+        }
         return true;
     }
 
@@ -260,7 +311,13 @@ namespace SkyrimPoE::Core
         if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
         if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect))) return std::nullopt;
         BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit.critical };
-        if (actor) arrow.hitTaken = true;
+        if (actor) {
+            arrow.hitTaken = true;
+            if (auto* report = ReportFor(arrow.shotId)) {
+                ++report->hits;
+                report->changedAt = now;
+            }
+        }
         arrow.effectsTaken = true;
         shot->second.applied = true;
         return result;
@@ -297,6 +354,7 @@ namespace SkyrimPoE::Core
     {
         shots_.clear();
         arrows_.clear();
+        reports_ = {};
         ++epoch_;
         pools_ = {};
     }

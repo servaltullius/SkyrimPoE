@@ -32,6 +32,7 @@ namespace SkyrimPoE::Runtime
 
         // 대리 주문·파워 가운데 GetCostliestEffectItem()이 null인 수를 기록한다(다른 모드 호환 진단).
         static void EnsureProxyCostliestEffects();
+        [[nodiscard]] static bool HooksInstalled() noexcept;
 
         static bool Install(
             Core::CommandQueue* queue,

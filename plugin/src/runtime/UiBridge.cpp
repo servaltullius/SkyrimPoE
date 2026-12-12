@@ -1,6 +1,10 @@
 #include "PCH.h"
 #include "runtime/UniqueIdUtil.h"
 #include "runtime/NativeAttackRuntime.h"
+#include "core/BowSupports.h"
+#include "core/StarterChoice.h"
+#include "runtime/CombatHooks.h"
+#include "runtime/ProjectileRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/UiBridge.h"
@@ -206,6 +210,7 @@ namespace SkyrimPoE::Runtime
         struct CachedHud
         {
             bool valid = false;
+            Core::BowShotReport bow;
             int esCurrent = -1;
             int esMax = -1;
             std::uint32_t exileLevel = 0;
@@ -682,6 +687,44 @@ namespace SkyrimPoE::Runtime
             return std::string(Core::GemTransaction::Gen1MetaChildGemBlockReason(kind));
         }
 
+        Core::BowSupportBag BowBag(const PlayerGemInventorySnapshot& inv)
+        {
+            Core::BowSupportBag bag{};
+            for (std::size_t i = 0; i < bag.size(); ++i) {
+                const auto id = Core::kBowSupports[i];
+                for (const auto& stack : inv.plainStacks) {
+                    if (stack.gemId == id && stack.count > 0) bag[i].emplace();
+                }
+                // 같은 젬을 뺐다 다시 끼울 때는 기존 개체를 먼저 쓴다.
+                for (const auto& tracked : inv.trackedGems) {
+                    if (tracked.gem.gemId != id || !tracked.key.IsValid() ||
+                        !tracked.gem.instanceId || !tracked.gem.socketedGems.empty()) continue;
+                    if (!bag[i] || !bag[i]->instanceId || tracked.gem.instanceId < bag[i]->instanceId)
+                        bag[i] = Core::BowSupportSource{ tracked.key, tracked.gem.instanceId };
+                }
+            }
+            return bag;
+        }
+
+        json BowReportJson(const Core::BowShotReport& report)
+        {
+            if (!report.shotId) return nullptr;
+            return { { "slot", report.slot }, { "primary", report.primary }, { "extra", report.extra },
+                { "plannedExtra", report.plannedExtra }, { "pending", report.volleyPending },
+                { "pierces", report.pierces }, { "hits", report.hits },
+                { "multishot", report.multishot }, { "pierce", report.pierce } };
+        }
+
+        json BowMenuJson(const Core::BowSupportMenu& menu)
+        {
+            auto options = json::array();
+            for (const auto& option : menu.options) {
+                options.push_back({ { "reason", option.reason }, { "arrows", option.arrows },
+                    { "pierces", option.pierces }, { "first", option.first }, { "afterPierce", option.afterPierce } });
+            }
+            return { { "current", menu.current }, { "revision", menu.revision }, { "options", std::move(options) } };
+        }
+
         json BowCostStatus(const std::optional<Core::BowGemStats>& gem, const Core::NativeAttackAugmentStats& augment,
             const Core::StatSnapshot* stats, Core::InputReadiness readiness)
         {
@@ -730,6 +773,80 @@ namespace SkyrimPoE::Runtime
         {
             if (bindingId == "attack:Bow") return "활 발사";
             return bindingId == "attack:MeleeSlam" ? "강공격" : "일반 공격";
+        }
+
+        bool StarterEnabled()
+        {
+            return g_config && g_config->giveStarterGems && g_dataPack && g_queue && !g_uiBuildMismatch &&
+                SaveLoad::WorldGemGeneration() == 1 && ModState::AllowsGameplay() &&
+                !MapDeviceRuntime::IsUninstallCleanupArmed() && !SaveLoad::IsTestSessionOpen();
+        }
+
+        Core::StarterContext StarterInputs(RE::PlayerCharacter* player, const PersistentState& state,
+            const Core::StatSnapshot& stats, std::span<const Core::NativeSpellDescriptor> spells)
+        {
+            const auto empty = std::ranges::find(state.slots, false, &Core::SkillSlot::occupied);
+            const bool casts = ProxySpellRuntime::HooksInstalled();
+            const bool spark = casts && ProjectileRuntime::HasSpellDelivery(1, "gem.Spark") &&
+                FormIds::Lookup<RE::BGSProjectile>(FormIds::kProjSpark) &&
+                (empty == state.slots.end() ||
+                    FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[empty - state.slots.begin()]));
+            RE::FormID equipped = 0;
+            auto weapon = EquipmentSync::ClassifyHeldWeapon(player, false, &equipped);
+            if (weapon.kind != Core::SkyrimWeaponKind::Bow && !Core::IsMeleeWeapon(weapon.kind)) {
+                RE::FormID offHand = 0;
+                const auto left = EquipmentSync::ClassifyHeldWeapon(player, true, &offHand);
+                if (Core::IsMeleeWeapon(left.kind)) {
+                    weapon = left;
+                    equipped = offHand;
+                }
+            }
+            return { *g_dataPack, stats, g_queue->CurrentGeneration(), weapon, spells, StarterEnabled(),
+                g_config->enforceGemRequirements, BowShotRuntime::HooksInstalled(),
+                CombatHooks::ArePhysicalHitHooksInstalled(), casts, spark, [](std::string_view id) {
+                    const auto form = Core::GemForms::ActiveForm(1, id);
+                    return form && FormIds::Lookup<RE::TESObjectMISC>(form);
+                }, equipped };
+        }
+
+        json StarterJson(RE::PlayerCharacter* player, const PersistentState& state, const Core::StatSnapshot& stats,
+            const PlayerGemInventorySnapshot& bag, std::span<const Core::NativeSpellDescriptor> spells)
+        {
+            if (!StarterEnabled() || stats.gemGeneration != 1 ||
+                state.starterGrantedIds.size() != state.starterInstances.size()) return nullptr;
+            const auto next = Core::NextStarterChoice(state);
+            json data{ { "next", next }, { "received", json::array() }, { "options", json::array() },
+                { "links", json::array() } };
+            const auto ctx = StarterInputs(player, state, stats, spells);
+            const auto describe = [&](const Core::StarterOption& opt) {
+                std::string target;
+                if (Core::IsNativeAttackId(opt.binding)) target = NativeAttackNameKo(opt.binding);
+                else if (const auto sp = std::ranges::find(spells, opt.binding, &Core::NativeSpellDescriptor::bindingId);
+                    sp != spells.end()) target = sp->displayName;
+                else target = DisplayGemName(opt.binding);
+                return json{ { "id", opt.id }, { "name", DisplayGemName(opt.id) }, { "help", GemHelp(opt.id, 1) }, { "binding", opt.binding },
+                    { "target", target }, { "slot", opt.slot }, { "newSlot", opt.newSlot }, { "revision", opt.revision } };
+            };
+            if (next) {
+                for (const auto& opt : Core::StarterOptions(state, ctx)) data["options"].push_back(describe(opt));
+            }
+            for (std::size_t i = 0; i < state.starterInstances.size(); ++i) {
+                const auto instance = state.starterInstances[i];
+                const auto& id = state.starterGrantedIds[i];
+                const auto found = std::ranges::find_if(bag.trackedGems, [&](const auto& entry) {
+                    return entry.gem.instanceId == instance && entry.gem.gemId == id && entry.key.IsValid();
+                });
+                const bool inBag = found != bag.trackedGems.end();
+                data["received"].push_back({ { "id", id }, { "name", DisplayGemName(id) }, { "inBag", inBag } });
+                if (!inBag || !found->gem.socketedGems.empty()) continue;
+                for (const auto& opt : Core::StarterOptions(state, ctx, instance)) {
+                    auto link = describe(opt);
+                    link["ownerFormId"] = found->key.ownerFormId;
+                    link["uniqueId"] = found->key.uniqueId;
+                    data["links"].push_back(std::move(link));
+                }
+            }
+            return data;
         }
 
         void AddGemHelp(json& dest, const Core::GemInstance& gem, const Core::StatSnapshot* snap)
@@ -1571,6 +1688,7 @@ namespace SkyrimPoE::Runtime
             const auto metaViews = MetaRuntime::GetSlotViews();
             const auto buffViews = BuffRuntime::GetBuffViews();
             const auto triggerCounts = NativeAttackRuntime::GetTriggerCounts();
+            const auto bowBag = BowBag(inv);
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 const auto& s = state.slots[i];
                 const std::uint16_t bit = static_cast<std::uint16_t>(1u << i);
@@ -1668,12 +1786,20 @@ namespace SkyrimPoE::Runtime
                                 const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
                                     snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
                                 attack["input"] = "bowRelease";
+                                if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
+                                    const auto menu = Core::CompareBowSupports(s, bowBag, *g_dataPack,
+                                        g_config->enforceGemRequirements ? snap.get() : nullptr, g_queue->CurrentGeneration());
+                                    if (!menu.revision.empty()) {
+                                        attack["comparison"] = BowMenuJson(menu);
+                                        attack["lastShot"] = BowReportJson(BowCombatRuntime::LatestReport(s.gem.instanceId));
+                                    }
+                                }
                                 attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness));
                                 const double bowPassive = passiveMult(gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
                                     { .attack = true, .projectile = true });
                                 attack["passiveDamageMult"] = round2(bowPassive);
                                 attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) *
-                                    augment.physicalDamageMult * augment.hitDamageMult * augment.attackSpeedMult * bowPassive);
+                                    Core::BowSupportScale(augment, false, false) * bowPassive);
                                 attack["additionalProjectiles"] = augment.additionalProjectiles;
                                 attack["pierceCount"] = augment.pierceCount;
                                 attack["forkEnabled"] = augment.forkEnabled;
@@ -1842,7 +1968,11 @@ namespace SkyrimPoE::Runtime
                         }
                     }
                 }
-                for (const auto& sp : NativeSpellRuntime::EnumeratePlayerNativeSpells(player)) {
+                const auto knownSpells = NativeSpellRuntime::EnumeratePlayerNativeSpells(player);
+                if (snap && gemGeneration == 1) {
+                    root["starter"] = StarterJson(player, state, *snap, inv, knownSpells);
+                }
+                for (const auto& sp : knownSpells) {
                     int boundSlot = -1;
                     if (const auto it = boundSlotById.find(sp.bindingId); it != boundSlotById.end()) {
                         boundSlot = it->second;
@@ -2826,6 +2956,54 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
 
+                if (op == "claimStarter" || op == "linkStarter") {
+                    const bool link = op == "linkStarter";
+                    Core::GemTransactionResult result{ false, "시작 젬을 선택할 수 없습니다. 패널을 다시 열어 주세요.", {} };
+                    std::int64_t owner = 0, uid = 0;
+                    if (reqId && StarterEnabled() && cmd.contains("revision") && cmd["revision"].is_string() &&
+                        (!link || (ReadBoundedInt(cmd, "ownerFormId", 1, 0xFFFFFFFFLL, owner) &&
+                                   ReadBoundedInt(cmd, "uniqueId", 1, 0xFFFF, uid)))) {
+                        EquipmentSync::FlushIfDirty();
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        SaveLoad::RunSerializedTransaction([&] {
+                            const auto stats = g_statEngine->GetSnapshot();
+                            if (!stats || !StarterEnabled()) return;
+                            auto state = SaveLoad::GetStateCopy();
+                            auto spells = NativeSpellRuntime::EnumeratePlayerNativeSpells(player);
+                            std::erase_if(spells, [&](const auto& s) {
+                                return !NativeSpellRuntime::CanPlayerBindNativeSpell(player, s.bindingId);
+                            });
+                            const auto ctx = StarterInputs(player, state, *stats, spells);
+                            PlayerGemAdapter inventory(player);
+                            const auto& revision = cmd["revision"].get_ref<const std::string&>();
+                            result = link ? Core::LinkStarter(state, ctx, revision,
+                                { static_cast<std::uint32_t>(owner), static_cast<std::uint16_t>(uid) }, inventory) :
+                                Core::ClaimStarter(state, ctx, revision, inventory);
+                            SaveLoad::UpdateState([&](PersistentState& cur) {
+                                cur.nextGemInstanceId = std::max(cur.nextGemInstanceId, state.nextGemInstanceId);
+                                if (!result.ok) return;
+                                if (link) {
+                                    cur.slots = std::move(state.slots);
+                                    cur.activeAuraMask = state.activeAuraMask;
+                                } else {
+                                    cur.starterGrantedIds.swap(state.starterGrantedIds);
+                                    cur.starterInstances.swap(state.starterInstances);
+                                }
+                            });
+                        }, true);
+                    }
+                    if (result.ok && link) {
+                        SaveLoad::SyncStateToStatEngine();
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        ProxySpellRuntime::SyncProxySpellsFromState();
+                        NativeSpellRuntime::SyncBoundSpells();
+                    }
+                    if (testResult) *testResult = { result.ok, result.message };
+                    PushToastToJs(result.ok, result.message);
+                    PushPanelStateToJs();
+                    return;
+                }
+
                 // 5단계(결정 161): 정신력 오라/전령 ON/OFF 토글 명령
                 if (op == "toggleAura") {
                     std::int64_t slotVal = -1;
@@ -3565,7 +3743,24 @@ namespace SkyrimPoE::Runtime
                     const auto defaultSockets = Core::GemTransaction::DefaultStarterSockets(
                         gemGeneration, g_config->starterSockets);
 
-                    if (op == "equip") {
+                    if (op == "setBowSupports") {
+                        std::int64_t selection = 0;
+                        if (!reqId || !g_queue || gemGeneration != 1 ||
+                            !ReadBoundedInt(cmd, "selection", 0, 3, selection) ||
+                            !cmd.contains("revision") || !cmd["revision"].is_string()) {
+                            txRes = { false, "잘못된 활 보조 요청입니다.", {} };
+                            return;
+                        }
+                        const auto stats = g_statEngine->GetSnapshot();
+                        if (!stats || stats->gemGeneration != 1) {
+                            txRes = { false, "활 능력치를 불러온 뒤 다시 시도하세요.", {} };
+                            return;
+                        }
+                        const auto bag = BowBag(GemInventory::ListPlayerGems(player));
+                        txRes = Core::ApplyBowSupports(st.slots, slot, st.nextGemInstanceId, bag, *g_dataPack,
+                            g_config->enforceGemRequirements ? stats.get() : nullptr, g_queue->CurrentGeneration(),
+                            cmd["revision"].get_ref<const std::string&>(), static_cast<unsigned>(selection), adapter);
+                    } else if (op == "equip") {
                         const std::string gemId = cmd.contains("gemId") && cmd["gemId"].is_string() ? cmd["gemId"].get<std::string>() : "";
                         txRes = Core::GemTransaction::EquipSkillGem(
                             st.slots, st.nextGemInstanceId, slot, readItemKey(), gemId, defaultSockets,
@@ -4131,7 +4326,10 @@ namespace SkyrimPoE::Runtime
             ? (activeMapHud.isArena4 ? Core::kArena4MonsterLevel : Core::MapSystem::MonsterLevelForTier(activeMapHud.tier))
             : 0u;
 
+        const auto bow = SaveLoad::WorldGemGeneration() != 1
+            ? Core::BowShotReport{} : BowCombatRuntime::LatestReport();
         if (!g_lastHud.valid ||
+            g_lastHud.bow != bow ||
             g_lastHud.esCurrent != esCur ||
             g_lastHud.esMax != esMax ||
             g_lastHud.exileLevel != state.exileLevel ||
@@ -4160,6 +4358,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.mapArenaPhase != mapArenaPhase ||
             g_lastHud.mapAreaLevel != mapAreaLevel) {
             g_lastHud.valid = true;
+            g_lastHud.bow = bow;
             g_lastHud.esCurrent = esCur;
             g_lastHud.esMax = esMax;
             g_lastHud.exileLevel = state.exileLevel;
@@ -4221,6 +4420,7 @@ namespace SkyrimPoE::Runtime
             }
 
             json hud{
+                { "bowShot", BowReportJson(bow) },
                 { "esCurrent", esCur },
                 { "esMax", esMax },
                 { "exileLevel", state.exileLevel },

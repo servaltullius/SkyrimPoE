@@ -489,6 +489,11 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
+    bool ProxySpellRuntime::HooksInstalled() noexcept
+    {
+        return g_hooksInstalled;
+    }
+
     bool ProxySpellRuntime::UsesPowerProxy(const Core::SkillEffectDefinition& def, std::uint32_t gemGeneration) noexcept
     {
         return def.kind == Core::GemKind::Guard || (gemGeneration == 1 && def.id == BuffRuntime::kIronWardGemId);

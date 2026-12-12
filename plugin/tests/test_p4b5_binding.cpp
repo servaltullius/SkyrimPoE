@@ -1,13 +1,16 @@
 #include "test_harness.h"
 
+#include "core/BowSupports.h"
 #include "core/BowShotState.h"
 #include "core/GemTransaction.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
 #include "core/SaveRecordFormat.h"
+#include "core/StarterChoice.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <stdexcept>
 
 using namespace SkyrimPoE::Core;
 using namespace SkyrimPoE::Core::SaveRecord;
@@ -43,6 +46,334 @@ namespace
         });
         return batch;
     }
+}
+
+namespace
+{
+    struct BowBagMock final : IGemInventoryAdapter
+    {
+        std::map<std::uint16_t, GemInstance> items;
+        std::uint16_t uid = 20;
+        int returns = 0, failReturn = 0, takes = 0, failTake = 0, throwTake = 0;
+        std::optional<GemInstance> PeekTrackedGem(const InventoryItemKey& key) const override
+        {
+            if (items.contains(key.uniqueId)) return items.at(key.uniqueId);
+            return {};
+        }
+        std::optional<GemInstance> TakeGem(const InventoryItemKey& key, std::string_view id,
+            std::uint8_t, std::uint64_t& nextId) override
+        {
+            if (++takes == failTake) return {};
+            if (takes == throwTake) throw std::runtime_error("inventory callback");
+            const auto it = items.find(key.uniqueId);
+            if (it == items.end() || it->second.gemId != id) return {};
+            auto gem = it->second;
+            if (!key.IsValid()) gem.instanceId = nextId++;
+            items.erase(it);
+            return gem;
+        }
+        std::optional<InventoryItemKey> ReturnGem(GemInstance gem) override
+        {
+            if (++returns == failReturn) return {};
+            items[++uid] = std::move(gem);
+            return InventoryItemKey{ 20, uid };
+        }
+    };
+
+    struct BowEdit
+    {
+        BowBagMock inv;
+        std::array<SkillSlot, kSkillSlotCount> slots{};
+        std::uint64_t nextId = 999;
+        BowEdit()
+        {
+            slots[0] = { .occupied = true, .gem = Gem(kBowKey, 10, 2) };
+            inv.items[0] = Gem(kBowSupports[0], 0);
+            inv.items[2] = Gem(kBowSupports[1], 12);
+        }
+        BowSupportBag Bag() const
+        {
+            BowSupportBag bag{};
+            for (const auto& [key, gem] : inv.items) {
+                const auto i = gem.gemId == kBowSupports[0] ? 0 : 1;
+                bag[i] = BowSupportSource{ key ? InventoryItemKey{ 20, key } : InventoryItemKey{}, gem.instanceId };
+            }
+            return bag;
+        }
+        BowSupportMenu Menu() const { return CompareBowSupports(slots[0], Bag(), BowPack(), nullptr, 17); }
+        GemTransactionResult Apply(unsigned selection, std::string revision = {})
+        {
+            if (revision.empty()) revision = Menu().revision;
+            return ApplyBowSupports(slots, 0, nextId, Bag(), BowPack(), nullptr, 17, revision, selection, inv);
+        }
+    };
+}
+
+namespace
+{
+    struct StarterTrial
+    {
+        SkyrimPoE::Runtime::PersistentState state;
+        BowBagMock bag;
+        StatSnapshot stats;
+        StarterContext ctx{ BowPack(), stats, 12, { SkyrimWeaponKind::Bow }, {}, true, true,
+            true, true, true, true, [](std::string_view id) { return GemForms::ActiveForm(1, id) != 0; } };
+        StarterTrial()
+        {
+            state.tree.generation = 1;
+            stats.gemGeneration = 1;
+            stats.str = stats.dex = stats.intel = 10;
+        }
+        std::vector<StarterOption> Menu(std::uint64_t instance = 0) const { return StarterOptions(state, ctx, instance); }
+        GemTransactionResult Claim(const StarterOption& option) { return ClaimStarter(state, ctx, option.revision, bag); }
+        GemTransactionResult Link(const StarterOption& option)
+        {
+            return LinkStarter(state, ctx, option.revision, { 20, bag.uid }, bag);
+        }
+    };
+}
+
+POE_TEST("Starter choices grant before linking, preserve another slot, and only unlock a different gem from level two")
+{
+    StarterTrial t;
+    t.state.slots[0] = { .occupied = true, .gem = Gem("attack:MeleeStrike", 19, 2) };
+    t.state.nextGemInstanceId = 20;
+    const auto first = t.Menu();
+    POE_CHECK(first.size() == 2 && first[0].slot == 1 && first[0].id == "sup.Multishot1");
+    POE_CHECK(t.Claim(first[0]).ok && !t.Claim(first[1]).ok && t.bag.items.size() == 1);
+    POE_CHECK(!t.state.slots[1].occupied && t.Menu().empty());
+    const auto links = t.Menu(20);
+    POE_CHECK(links.size() == 1);
+    t.ctx.weapon.kind = SkyrimWeaponKind::OneHandSword;
+    POE_CHECK(!t.Link(links[0]).ok && t.bag.takes == 0);
+    t.ctx.weapon.kind = SkyrimWeaponKind::Bow;
+    t.ctx.weaponFormId = 101;
+    POE_CHECK(!t.Link(links[0]).ok && t.bag.takes == 0);
+    t.ctx.weaponFormId = 0;
+    t.bag.failTake = 1;
+    POE_CHECK(!t.Link(links[0]).ok && !t.state.slots[1].occupied && t.bag.items.size() == 1);
+    POE_CHECK(t.Link(links[0]).ok && !t.Link(links[0]).ok && t.bag.items.empty());
+    POE_CHECK(t.state.slots[0].gem.instanceId == 19 && t.state.slots[1].gem.socketedGems.front().instanceId == 20);
+    t.state.exileLevel = 2;
+    const auto second = t.Menu();
+    POE_CHECK(second.size() == 1 && second[0].id == "sup.Pierce1" && !second[0].newSlot);
+    POE_CHECK(!t.Claim(first[1]).ok && t.Claim(second[0]).ok);
+    const auto again = t.Menu(t.state.starterInstances.back());
+    POE_CHECK(again.size() == 1 && t.Link(again[0]).ok);
+    POE_CHECK(t.Menu().empty() && t.state.slots[1].gem.socketedGems.size() == 2 && t.bag.items.empty());
+    POE_CHECK(ComputeNativeAttackAugment(t.state.slots[1], BowPack()).pierceCount == 1);
+}
+
+POE_TEST("Starter eligibility uses current hand, real support rules, a known charged projectile, and verified fallback")
+{
+    StarterTrial t;
+    t.ctx.weapon.kind = SkyrimWeaponKind::TwoHandSword;
+    const auto slam = t.Menu();
+    POE_CHECK(slam.size() == 2 && slam[0].id == "sup.Aftershock1" && slam[1].id == "sup.FistOfWar1");
+    POE_CHECK(t.Claim(slam[0]).ok);
+    const auto link = t.Menu(1);
+    POE_CHECK(link.size() == 1 && t.Link(link[0]).ok);
+    POE_CHECK(ComputeNativeAttackAugment(t.state.slots[0], BowPack()).aftershockChancePct > 0);
+
+    StarterTrial caster;
+    caster.ctx.weapon.kind = SkyrimWeaponKind::NotAWeapon;
+    NativeSpellDescriptor sp{ .bindingId = "spell:Skyrim.esm|01C789", .displayName = "불꽃",
+        .hasDamage = true, .isProjectile = true, .isRepeatable = true, .baseChargeTime = 0.5,
+        .delivery = NativeDelivery::Aimed, .projectileKind = NativeProjectileKind::Missile };
+    caster.ctx.spells = std::span{ &sp, 1 };
+    const auto spells = caster.Menu();
+    POE_CHECK(spells.size() == 2 && spells[0].id == "sup.RapidCasting1" && spells[1].id == "sup.Multishot1");
+    caster.ctx.sparkReady = false;
+    sp.isRepeatable = false;
+    POE_CHECK(caster.Menu().empty() && !caster.Claim(spells[0]).ok);
+    sp.isRepeatable = true;
+    sp.baseChargeTime = 0;
+    POE_CHECK(caster.Menu().empty());
+    sp.baseChargeTime = 0.5;
+    POE_CHECK(caster.Claim(spells[0]).ok);
+    const auto spellLinks = caster.Menu(1);
+    POE_CHECK(spellLinks.size() == 1 && caster.Link(spellLinks[0]).ok);
+    POE_CHECK(caster.state.slots[0].gem.gemId == sp.bindingId);
+
+    StarterTrial fallback;
+    fallback.ctx.weapon.kind = SkyrimWeaponKind::NotAWeapon;
+    const auto spark = fallback.Menu();
+    POE_CHECK(spark.size() == 1 && spark[0].id == "gem.Spark" && fallback.Claim(spark[0]).ok);
+    const auto equip = fallback.Menu(1);
+    POE_CHECK(equip.size() == 1 && fallback.Link(equip[0]).ok);
+    fallback.state.exileLevel = 2;
+    POE_CHECK(!fallback.Menu().empty() && fallback.Menu().front().binding == "gem.Spark");
+}
+
+POE_TEST("Starter deferred past first level, no automatic refill after sale, stale or unavailable actions do not grant")
+{
+    StarterTrial t;
+    t.state.exileLevel = 11;
+    const auto menu = t.Menu();
+    POE_CHECK(menu.size() == 2);
+    t.ctx.enabled = false;
+    POE_CHECK(!t.Claim(menu[0]).ok);
+    t.ctx.enabled = true;
+    t.ctx.generation++;
+    POE_CHECK(!t.Claim(menu[0]).ok);
+    t.ctx.generation--;
+    t.ctx.bowReady = false;
+    POE_CHECK(t.Menu().empty());
+    t.ctx.bowReady = true;
+    t.bag.failReturn = 1;
+    POE_CHECK(!t.Claim(menu[0]).ok && t.state.starterGrantedIds.empty() && t.bag.returns == 1);
+    POE_CHECK(t.Claim(menu[0]).ok && NextStarterChoice(t.state) == 2);
+    t.bag.items.clear();
+    POE_CHECK(!t.Claim(menu[1]).ok && !t.Claim(menu[0]).ok);
+    const auto second = t.Menu();
+    POE_CHECK(second.size() == 1 && t.Claim(second[0]).ok && NextStarterChoice(t.state) == 0);
+    POE_CHECK(t.bag.items.size() == 1);
+    StarterTrial full;
+    for (auto& slot : full.state.slots) slot.occupied = true;
+    POE_CHECK(full.Menu().empty());
+    full.state.slots[3] = { .slotIndex = 3, .occupied = true, .gem = Gem(kBowKey, 44, 1) };
+    full.state.slots[3].gem.socketedGems.push_back(Gem("sup.Fork", 45));
+    POE_CHECK(full.Menu().empty());
+    full.state.slots[3].gem.socketedGems.clear();
+    full.ctx.hasForm = [](std::string_view) { return false; };
+    POE_CHECK(full.Menu().empty());
+}
+
+POE_TEST("STRT v2 restores claims before selection, between rewards and after linking; v1 never grants a top-up")
+{
+    const SaveGeneration gen1{ "poe2", 1, "0.5", "1234567890abcdef", "0.1.0" };
+    StarterTrial t;
+    const auto roundTrip = [&] {
+        Snapshot save;
+        save.state = t.state;
+        for (const auto& [uid, item] : t.bag.items) save.tracked.push_back({ {20, uid}, false, item });
+        auto batch = WriteBowSave(save, gen1);
+        POE_CHECK(batch.complete && DecideSave(batch, false, gen1).disposition == SaveDisposition::Normal);
+        const auto strt = std::ranges::find(batch.records, kRecordStarter, &RawSaveRecord::type);
+        const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
+        POE_CHECK(strt != batch.records.end() && core != batch.records.end());
+        SkyrimPoE::Runtime::PersistentState restored;
+        POE_CHECK(ReadCoreRecord(*core, restored));
+        POE_CHECK(ReadStarterRecord(*strt, restored.starterGrantedIds, &restored.starterInstances));
+        POE_CHECK(restored.starterGrantedIds == t.state.starterGrantedIds && restored.starterInstances == t.state.starterInstances);
+        POE_CHECK(NextStarterChoice(restored) == NextStarterChoice(t.state));
+        if (strt->version == 2) {
+            strt->bytes.pop_back();
+            POE_CHECK(DecideSave(batch, false, gen1).disposition == SaveDisposition::Preserve);
+        }
+    };
+    roundTrip();
+    const auto menu = t.Menu();
+    POE_CHECK(!menu.empty() && t.Claim(menu[0]).ok);
+    roundTrip();
+    const auto links = t.Menu(1);
+    POE_CHECK(!links.empty() && t.Link(links[0]).ok);
+    t.state.exileLevel = 2;
+    roundTrip();
+    const auto second = t.Menu();
+    POE_CHECK(!second.empty() && t.Claim(second[0]).ok);
+    roundTrip();
+    auto broken = t.state;
+    broken.starterInstances[1] = broken.starterInstances[0];
+    POE_CHECK(!ValidStarterSequence(broken));
+    broken = t.state;
+    broken.exileLevel = 1;
+    POE_CHECK(!ValidStarterSequence(broken));
+    broken = t.state;
+    broken.starterGrantedIds[1] = "gem.Spark";
+    POE_CHECK(!ValidStarterSequence(broken));
+    t.state.starterGrantedIds = { "future.Unknown" };
+    t.state.starterInstances.clear();
+    POE_CHECK(t.Menu().empty() && NextStarterChoice(t.state) == 0);
+    roundTrip();
+}
+
+POE_TEST("Bow comparison uses live 0.5 support math, exchanges tracked and plain gems without minting copies")
+{
+    BowEdit edit;
+    const auto menu = edit.Menu();
+    POE_CHECK(!menu.revision.empty() && menu.current == 0);
+    POE_CHECK(menu.options[0].arrows == 1 && menu.options[0].pierces == 0);
+    POE_CHECK(menu.options[1].arrows == 3 && menu.options[1].pierces == 0);
+    POE_CHECK_NEAR(menu.options[1].first, 0.52, 1e-6);
+    POE_CHECK_NEAR(menu.options[2].first, 1.00, 1e-6);
+    POE_CHECK_NEAR(menu.options[2].afterPierce, 0.80, 1e-6);
+    POE_CHECK(menu.options[3].arrows == 3 && menu.options[3].pierces == 1);
+    POE_CHECK_NEAR(menu.options[3].afterPierce, 0.416, 1e-6);
+    POE_CHECK(edit.Apply(1).ok);
+    POE_CHECK(!edit.Apply(1, menu.revision).ok && !edit.Apply(1).ok);
+    POE_CHECK(edit.inv.takes == 1 && edit.nextId == 1000);
+    POE_CHECK(edit.Apply(2).ok && edit.Menu().current == 2);
+    POE_CHECK(edit.slots[0].gem.socketedGems[0].instanceId == 12);
+    POE_CHECK(edit.Apply(3).ok && edit.inv.items.empty());
+    POE_CHECK(edit.slots[0].gem.socketedGems[1].instanceId == 999);
+    POE_CHECK(edit.Apply(0).ok && edit.inv.items.size() == 2);
+    POE_CHECK(edit.nextId == 1000 && edit.slots[0].gem.socketedGems.empty());
+}
+
+POE_TEST("Bow edit rejects stale source, binding, generation, other root, missing gem, family and capacity")
+{
+    BowEdit edit;
+    auto& slot = edit.slots[0];
+    const auto quoted = edit.Menu().revision;
+    POE_CHECK(!edit.Apply(2, CompareBowSupports(slot, edit.Bag(), BowPack(), nullptr, 18).revision).ok);
+    ++slot.gem.instanceId;
+    POE_CHECK(!edit.Apply(1, quoted).ok);
+    --slot.gem.instanceId;
+    edit.inv.items[2].instanceId++;
+    POE_CHECK(!edit.Apply(2, quoted).ok);
+    edit.inv.items.erase(2);
+    POE_CHECK(!edit.Apply(3).ok && !edit.Menu().options[2].reason.empty());
+    slot.gem.gemId = "gem.IceShot";
+    POE_CHECK(!edit.Apply(1, quoted).ok && edit.Menu().revision.empty());
+    slot.gem.gemId = kBowKey;
+    slot.gem.socketedGems = { Gem(kBowSupports[0], 93), Gem(kBowSupports[0], 94) };
+    POE_CHECK(edit.Menu().revision.empty() && !edit.Apply(0).ok);
+    slot.gem.socketedGems = { Gem("sup.Multishot2", 83) };
+    POE_CHECK(!edit.Apply(1).ok);
+    slot.gem.socketedGems = { Gem("sup.Fork", 81), Gem("sup.Chain1", 82) };
+    POE_CHECK(!edit.Apply(1).ok && !edit.Apply(9).ok);
+    POE_CHECK(edit.inv.takes == 0 && edit.inv.returns == 0);
+    slot.gem.socketedGems.pop_back();
+    POE_CHECK(edit.Apply(1).ok && edit.Apply(0).ok);
+    POE_CHECK(slot.gem.socketedGems.size() == 1 && slot.gem.socketedGems.front().instanceId == 81);
+}
+
+POE_TEST("Bow support rollback keeps every instance in exactly one place on interrupted additions or returns")
+{
+    BowEdit edit;
+    auto& children = edit.slots[0].gem.socketedGems;
+    edit.inv.failTake = 2;
+    POE_CHECK(!edit.Apply(3).ok && children.empty());
+    POE_CHECK(edit.inv.items.size() == 2 && edit.nextId == 1000);
+    POE_CHECK(edit.Apply(1).ok && children.front().instanceId == 999);
+    edit.inv.failTake = edit.inv.takes + 1;
+    POE_CHECK(!edit.Apply(2).ok && children.front().instanceId == 999);
+    POE_CHECK(edit.inv.items.size() == 1 && edit.Apply(3).ok);
+    edit.inv.failReturn = edit.inv.returns + 2;
+    POE_CHECK(!edit.Apply(0).ok && edit.inv.items.empty());
+    POE_CHECK(children.size() == 2 && children[0].instanceId == 999 && children[1].instanceId == 12);
+    edit.inv.failReturn = edit.inv.returns + 2;
+    edit.inv.failTake = edit.inv.takes + 1;
+    const auto partial = edit.Apply(0);
+    POE_CHECK(!partial.ok && partial.partialSlotMutation);
+    POE_CHECK(children.size() == 1 && children.front().instanceId == 999);
+    POE_CHECK(edit.inv.items.size() == 1 && edit.inv.items.begin()->second.instanceId == 12);
+}
+
+POE_TEST("Bow exchange recovers from a failed removal callback and preserves progress if recovery itself throws")
+{
+    BowEdit edit;
+    POE_CHECK(edit.Apply(2).ok);
+    edit.inv.throwTake = edit.inv.takes + 1;
+    const auto failure = edit.Apply(1);
+    POE_CHECK(!failure.ok && !failure.partialSlotMutation && edit.Menu().current == 2);
+    POE_CHECK(edit.slots[0].gem.socketedGems.front().instanceId == 12);
+    edit.inv.failTake = edit.inv.takes + 1;
+    edit.inv.throwTake = edit.inv.takes + 2;
+    const auto partial = edit.Apply(1);
+    POE_CHECK(!partial.ok && partial.partialSlotMutation && edit.Menu().current == 0);
+    POE_CHECK(edit.inv.items.size() == 2);
 }
 
 POE_TEST("P4b5 aimed first arrow can engage a neutral actor but every secondary arrow protects the player and non-hostiles")

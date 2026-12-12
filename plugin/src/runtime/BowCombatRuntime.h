@@ -10,6 +10,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     void Tick(double deltaSec, bool paused);
     std::uint64_t Epoch() noexcept;
     std::shared_ptr<const Core::StatSnapshot> Snapshot();
+    Core::BowShotReport LatestReport(std::uint64_t binding = 0);
     std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch);
     void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch);
     void Finish(std::uint64_t shot);

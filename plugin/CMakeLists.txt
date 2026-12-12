@@ -95,6 +95,8 @@ add_library(skyrimpoe_core STATIC
     src/core/NativeBinding.cpp
     src/core/InputAssignment.cpp
     src/core/BowShotState.cpp
+    src/core/BowSupports.cpp
+    src/core/StarterChoice.cpp
     src/core/BowGemStats.cpp
     src/core/WeaponClass.cpp
     src/core/GemHelp.cpp

@@ -296,6 +296,7 @@ POE_TEST("UiBuildCheck: classifies every known operation and treats unknown oper
     using namespace UiBuildCheck;
     constexpr std::string_view readOnly[] = { "close", "refresh", "treeSearchFocus", "switchTab" };
     constexpr std::string_view stateChanging[] = {
+        "setBowSupports", "claimStarter", "linkStarter",
         "equip", "bindNativeSpell", "bindNativeSpellInMeta", "bindNativeAttack", "assignInput", "clearInput", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
         "treeAllocatePath", "treeSetAttribute", "treeRefundNode", "treeRefundAll", "treeSelectClass", "treeSelectAscendancy",
         "treeClearAscendancy", "treeSelectMastery", "treeSocketJewel", "treeUnsocketJewel", "treeToggleGrantedSkill",
@@ -320,13 +321,13 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    // 5: P3 전직 선택의 경로 일괄 요청과 응답.
-    static_assert(kUiProtocolVersion == 5);
-    const auto result = Evaluate(buildId, 5, buildId, kUiProtocolVersion);
+    // 6: 시작 선택 및 연결.
+    static_assert(kUiProtocolVersion == 6);
+    const auto result = Evaluate(buildId, 6, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
-    // 앞 판(4)의 UI는 상태를 바꾸지 못한다.
-    const auto stale = Evaluate(buildId, 4, buildId, kUiProtocolVersion);
+    // 앞 판(5)의 UI는 상태를 바꾸지 못한다.
+    const auto stale = Evaluate(buildId, 5, buildId, kUiProtocolVersion);
     POE_CHECK(!stale.match);
     POE_CHECK(stale.reason == "UI protocol mismatch");
 }

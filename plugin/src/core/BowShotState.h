@@ -100,6 +100,18 @@ namespace SkyrimPoE::Core
         bool retryPastActor = false;
     };
 
+    // 스킬 칸을 다시 읽지 않고 발사 시점의 연결과 엔진에서 확인한 결과만 보관한다.
+    struct BowShotReport
+    {
+        std::uint64_t shotId{}, binding{};
+        std::uint8_t slot{};
+        std::uint32_t primary{}, extra{}, plannedExtra{}, pierces{}, hits{};
+        bool volleyPending{}, multishot{}, pierce{};
+        double changedAt{};
+        bool operator==(const BowShotReport&) const = default;
+    };
+
+    [[nodiscard]] double BowSupportScale(const NativeAttackAugmentStats& supports, bool forked, bool pierced) noexcept;
     [[nodiscard]] double BowHitScale(const BowArrowHit& hit, double critMult) noexcept;
 
     // 관통 → 갈래 → 연쇄 순서로 다음 화살에 넘길 남은 예산과 적중 이력을 확정한다.
@@ -127,6 +139,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool TracksArrow(std::uint32_t handle, double now) const noexcept;
         [[nodiscard]] bool OwnsChild(std::uint64_t shotId, std::uint32_t handle, double now) const noexcept;
         void FinishLaunch(std::uint64_t shotId) noexcept;  // A 복귀. 화살 없는 발사의 예약 취소.
+        void FinishVolley(std::uint64_t shotId, double now) noexcept;
+        [[nodiscard]] BowShotReport LatestReport(std::uint64_t binding = 0) const noexcept;
         // 주 틱에서 실제 잔액을 알린 뒤 정산한다. 이미 적중한 발사는 남은 자원까지 지불한다.
         [[nodiscard]] SkillResourceCost TakeCommittedCost() noexcept;
 
@@ -140,6 +154,10 @@ namespace SkyrimPoE::Core
         void Reset() noexcept;
 
     private:
+        static constexpr std::size_t kRecentShots = 12;
+        std::array<BowShotReport, kRecentShots> reports_{};
+        BowShotReport* ReportFor(std::uint64_t shotId) noexcept;
+
         enum class Payment { Reserved, Due, Paid };
         struct Shot
         {

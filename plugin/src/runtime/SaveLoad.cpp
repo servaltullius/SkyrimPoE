@@ -909,6 +909,7 @@ namespace SkyrimPoE::Runtime
             std::optional<Core::MapSaveRecord> mapsRecord;
             SaveLoad::LoadedMapRecordVersions mapVersions;
             std::vector<std::string> loadedStarterGrantedIds;
+            std::vector<std::uint64_t> loadedStarterInstances;
             bool hasStarter = false;
             const bool gen1 = contentGeneration != 0;
 
@@ -1213,7 +1214,7 @@ namespace SkyrimPoE::Runtime
                 } else if (type == kRecordPlayerRates) {
                     sawPlayerRatesRecord = true;
                 } else if (type == kRecordStarter) {
-                    if (ReadStarterRecord(record, loadedStarterGrantedIds)) {
+                    if (ReadStarterRecord(record, loadedStarterGrantedIds, &loadedStarterInstances)) {
                         hasStarter = true;
                     } else {
                         SKSE::log::error("SaveLoad: STRT 레코드(v{})를 읽지 못했습니다.", version);
@@ -1327,6 +1328,7 @@ namespace SkyrimPoE::Runtime
             }
             if (hasStarter) {
                 loadedState.starterGrantedIds = std::move(loadedStarterGrantedIds);
+                loadedState.starterInstances = std::move(loadedStarterInstances);
             }
             if (hasCore || hasTree || hasItems || hasSpirit || hasGear || sawAtlasRecord || mapsRecord ||
                 sawItemsRecord || sawSpiritRecord || sawGemKeysRecord || sawPlayerRatesRecord || hasStarter) {
@@ -1684,6 +1686,8 @@ namespace SkyrimPoE::Runtime
                                     original = std::exchange(g_cosave.current, {});
                                 },
                                 [player](std::uint32_t targetGeneration) {
+                                    // 일반 정리는 시작 선택을 소비하지 않는다. 구판 전체 지급은 격리 시험 전용.
+                                    if (!SaveLoad::IsTestSessionOpen()) return MigrationRuntime::StarterGrantOutcome{};
                                     // 잠금 순서: g_cosaveMutex(외부) -> g_txMutex(외부) -> g_stateMutex(짧게 취득 후 해제).
                                     // AddObjectToContainer 호출 동안 g_stateMutex는 잡지 않는다.
                                     const bool giveStarter = g_config && g_config->giveStarterGems;
@@ -1950,9 +1954,10 @@ namespace SkyrimPoE::Runtime
 
     namespace
     {
-        // 세대 1 시작 젬(STRT에 없는 ready ID)을 거래 안에서 실물과 STRT 기록을 함께 바꿔 준다. 준 수를 돌려준다.
+        // 구판의 전체 지급 회귀 시험에만 사용한다.
         std::size_t GrantStarterInTransaction(RE::PlayerCharacter* player, std::uint32_t worldGeneration)
         {
+            if (!SaveLoad::IsTestSessionOpen()) return 0;
             std::size_t granted = 0;
             const bool giveStarter = g_config && g_config->giveStarterGems;
             SaveLoad::RunSerializedTransaction([&]() {
@@ -1962,6 +1967,7 @@ namespace SkyrimPoE::Runtime
                 std::vector<std::string> grantedIds;
                 {
                     std::scoped_lock lock(g_stateMutex);
+                    if (!g_state.starterInstances.empty()) return;
                     grantedIds = g_state.starterGrantedIds;
                 }
                 const auto report = GemInventory::GrantGenerationOneStarter(
@@ -2028,10 +2034,8 @@ namespace SkyrimPoE::Runtime
             }
             bool starterDeferredToPanel = false;
             if (worldGeneration >= 1) {
-                // 7단계 G1(결정 240·247): 정리 직후 초기화(afterCleanup)는 GrantStarter가 같은 틱에 이미 처리했으므로 다시 주지 않는다.
-                // 무기록 최초 설치는 지금 거래 안에서 실물과 STRT 기록을 함께 바꾼다. 새 게임·일반 로드의 보충은 시작 모드가
-                // 가방을 비울 수 있어 패널을 처음 열 때로 미룬다(결정 263).
-                if (!afterCleanup) {
+                // 기존 설치·첫 패널 전체 지급 회귀 시험만 유지한다. 일반 플레이는 직접 선택한다.
+                if (!afterCleanup && SaveLoad::IsTestSessionOpen()) {
                     bool firstInstall = false;
                     {
                         std::scoped_lock cosaveLock(g_cosaveMutex);

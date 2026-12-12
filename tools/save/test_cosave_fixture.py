@@ -116,6 +116,29 @@ def test_parse_cosave_boundary_errors() -> None:
         cf.parse_cosave(valid + b"\xFF")
 
 
+def test_starter_choices_are_distinct_ordered_instances() -> None:
+    def chunk(*picks):
+        body = struct.pack("<I", len(picks))
+        for gem, key in picks:
+            body += make_strt_payload([gem])[4:] + struct.pack("<Q", key)
+        return cf.Chunk(cf.TAG_STRT, cf.STRT_CHOICE_VERSION, body)
+
+    first = ("sup.Multishot1", 5)
+    assert cf.validate_strt_chunk(chunk()) == []
+    assert cf.validate_strt_chunk(chunk(first)) == ["sup.Multishot1"]
+    ok = chunk(("gem.Spark", 4), first)
+    assert cf.validate_strt_chunk(ok) == ["gem.Spark", "sup.Multishot1"]
+    for bad in (
+        chunk(("sup.Pierce1", 0)), chunk(("sup.Fork", 4)), chunk(first, ("sup.Multishot1", 9)),
+        chunk(first, ("sup.Pierce1", 5)), chunk(first, ("sup.Pierce1", 3)), chunk(first, ("gem.Spark", 10)),
+        chunk(first, ("sup.Pierce1", 10), ("sup.Aftershock1", 20)),
+        cf.Chunk(cf.TAG_STRT, 2, ok.payload[:-1]), cf.Chunk(cf.TAG_STRT, 2, ok.payload + b"x"),
+        cf.Chunk(cf.TAG_STRT, 3, ok.payload),
+    ):
+        with pytest.raises(ValueError):
+            cf.validate_strt_chunk(bad)
+
+
 def test_strt_validation_matches_cpp_rules() -> None:
     # 정상 ID
     ok_chunk = cf.Chunk(cf.TAG_STRT, cf.STRT_VERSION, make_strt_payload(["gem.Spark", "sup.Chain_I.v2"]))

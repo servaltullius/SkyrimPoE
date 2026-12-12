@@ -5,6 +5,7 @@
 #include "core/NativeBinding.h"
 #include "core/SaveAffixList.h"
 #include "core/SaveCapPolicy.h"
+#include "core/StarterChoice.h"
 #include "core/TreeVersion.h"
 
 #include <algorithm>
@@ -834,23 +835,31 @@ namespace SkyrimPoE::Core::SaveRecord
         return true;
     }
 
-    bool ReadStarterRecord(const RawSaveRecord& record, std::vector<std::string>& out)
+    bool ReadStarterRecord(const RawSaveRecord& record, std::vector<std::string>& out,
+        std::vector<std::uint64_t>* instances)
     {
-        if (record.type != kRecordStarter || record.version != kStarterVersion ||
+        const bool choices = record.version == kStarterChoiceVersion;
+        if (record.type != kRecordStarter || (!choices && record.version != kStarterVersion) ||
             record.bytes.size() > kMaxSaveRecordBytes) {
             return false;
         }
         std::span<const std::uint8_t> bytes = record.bytes;
         std::uint32_t count = 0;
-        if (!ReadPod(bytes, count) || count > kMaxStarterGrantedIds) {
+        if (!ReadPod(bytes, count) || count > (choices ? 2u : kMaxStarterGrantedIds)) {
             return false;
         }
+        std::vector<std::uint64_t> keys;
         std::vector<std::string> ids;
         ids.reserve(count);
         for (std::uint32_t i = 0; i < count; ++i) {
             std::string id;
             if (!ReadString(bytes, id) || !IsValidStarterContentId(id)) {
                 return false;
+            }
+            if (choices) {
+                std::uint64_t key = 0;
+                if (!ReadPod(bytes, key)) return false;
+                keys.push_back(key);
             }
             ids.push_back(std::move(id));
         }
@@ -864,6 +873,8 @@ namespace SkyrimPoE::Core::SaveRecord
                 return false;
             }
         }
+        if (choices && !ValidStarterChoices(ids, keys)) return false;
+        if (instances) *instances = std::move(keys);
         out = std::move(ids);
         return true;
     }
@@ -1050,12 +1061,12 @@ namespace SkyrimPoE::Core::SaveRecord
                 return { SaveDisposition::Preserve, "세대 1 이상 세이브에 온전한 CORE v3 또는 v4 레코드가 하나 있어야 합니다." };
             }
             const auto starter = std::ranges::find(batch.records, kRecordStarter, &RawSaveRecord::type);
-            std::vector<std::string> starterIds;
             if (starter == batch.records.end() ||
                 std::ranges::find_if(std::next(starter), batch.records.end(), [](const auto& record) {
                     return record.type == kRecordStarter;
-                }) != batch.records.end() || !ReadStarterRecord(*starter, starterIds)) {
-                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 온전한 STRT v1 레코드가 하나 있어야 합니다." };
+                }) != batch.records.end() || !ReadStarterRecord(*starter, decoded.starterGrantedIds, &decoded.starterInstances)
+                || !ValidStarterSequence(decoded)) {
+                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 온전한 STRT v1 또는 v2 레코드가 하나 있어야 합니다." };
             }
         }
         if (normal || legacyCleanup) {
@@ -1410,10 +1421,11 @@ namespace SkyrimPoE::Core::SaveRecord
             }, savedMapState, mapsVersion);
         });
 
-        // 7단계 G1(결정 247): 세대 1 이상 세이브에는 STRT v1을 정확히 하나 쓴다(비어 있어도 개수 0). 세대 0에는 쓰지 않는다.
+        // 기존 지급 목록은 구판 그대로, 새 게임과 미수령·선택 이력은 v2로 쓴다.
         if (generation.contentGeneration != 0) {
-            encode(kRecordStarter, kStarterVersion, [&](RecordBuffer* intfc) {
-                if (state.starterGrantedIds.size() > kMaxStarterGrantedIds) {
+            const bool choices = state.starterGrantedIds.empty() || !state.starterInstances.empty();
+            encode(kRecordStarter, choices ? kStarterChoiceVersion : kStarterVersion, [&](RecordBuffer* intfc) {
+                if (state.starterGrantedIds.size() > kMaxStarterGrantedIds || !ValidStarterSequence(state)) {
                     return false;
                 }
                 const auto count = static_cast<std::uint32_t>(state.starterGrantedIds.size());
@@ -1422,9 +1434,14 @@ namespace SkyrimPoE::Core::SaveRecord
                 }
                 std::unordered_set<std::string_view> seen;
                 seen.reserve(state.starterGrantedIds.size());
-                for (const auto& id : state.starterGrantedIds) {
+                for (std::size_t i = 0; i < state.starterGrantedIds.size(); ++i) {
+                    const auto& id = state.starterGrantedIds[i];
                     if (!IsValidStarterContentId(id) || !seen.insert(id).second || !WriteString(intfc, id)) {
                         return false;
+                    }
+                    if (choices) {
+                        const auto key = state.starterInstances[i];
+                        if (!intfc->WriteRecordData(&key, sizeof(key))) return false;
                     }
                 }
                 return true;
