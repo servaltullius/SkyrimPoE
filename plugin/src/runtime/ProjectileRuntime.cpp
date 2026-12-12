@@ -3,6 +3,7 @@
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/Addresses.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
@@ -76,7 +77,6 @@ namespace SkyrimPoE::Runtime
             Core::Gen1ProjectilePlan plan{};
             Core::Gen1PierceBudget pierce{};
             bool forked = false;
-            bool piercedBefore = false;
             double lifetimeRemainingSec = 0.0;  // plan.lifetimeSec > 0일 때만 씀
             double rangeRemainingSkyrim = 0.0;  // plan.maxRangeSkyrim > 0일 때만 씀
             double totalElapsedSec = 0.0;       // 재발사를 넘어 센 추적 시간(kShotTrackingTtlSec)
@@ -178,7 +178,7 @@ namespace SkyrimPoE::Runtime
             bool impacted = false;
             // 결정 297: 이 투사체가 받는 적중 배율의 근거(power로 실어 보냄). 갈래 투사체는 관통 뒤를 물려받지 않는다.
             bool forked = false;
-            bool piercedBefore = false;
+            unsigned piercedEnemies = 0;
             bool sealRepeat = false;
             // 처음 쏜 때(엔진 0번 발이면 그 발을 잡은 때)의 칸 배율과, 엔진이 준 기본 power(이중 시전 등). 재발사가 이어받는다.
             double forkedMult = 1.0;
@@ -197,12 +197,14 @@ namespace SkyrimPoE::Runtime
         std::unordered_map<std::uint64_t, TrackedShot> g_shots;
         std::unordered_map<std::uint32_t, std::uint64_t> g_nativeHandleToShotId;
         std::unordered_map<std::uint64_t, TrackedNativeShot> g_nativeShots;
-        std::unordered_set<std::uint32_t> g_nativeImpactedHandles;
+        // AddImpact retires the flight before ProcessImpacts applies its spell. Keep the prior
+        // pierces with the same bounded, versioned handle used for duplicate impact suppression.
+        std::unordered_map<std::uint32_t, unsigned> g_nativeImpactedHandles;
         std::deque<std::uint32_t> g_nativeImpactedOrder;
 
-        bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal)
+        bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal, unsigned piercedEnemies = 0)
         {
-            const auto [it, inserted] = g_nativeImpactedHandles.insert(handleVal);
+            const auto [it, inserted] = g_nativeImpactedHandles.emplace(handleVal, piercedEnemies);
             if (!inserted) {
                 return false;
             }
@@ -1023,6 +1025,7 @@ namespace SkyrimPoE::Runtime
                         CurrentGen1WorldStamp(), chunkHandle });
                     // A new projectile follows the simulated 45-degree arc, not the parent path.
                     g_pendingGen1Areas.back().cast.gen1.projectileTravelSkyrim = landing.ArcLength();
+                    g_pendingGen1Areas.back().cast.gen1.piercedEnemies = 0;
                     if (g_testHitTarget != 0) {
                         ++g_testHitResult.gen1IceChunks;
                     }
@@ -1219,7 +1222,7 @@ namespace SkyrimPoE::Runtime
             if (!state.plan.explodesAtEnd) {
                 return;
             }
-            const double mult = Core::Gen1HitDamageMultiplier(cast.gen1, state.forked, state.piercedBefore);
+            const double mult = Core::Gen1HitDamageMultiplier(cast.gen1, state.forked);
             if (ExplodeGen1Source(cast, state.plan.impactExplosion, at, mult)) {
                 CombatHooks::NotifyPlayerElementalCrit();
             }
@@ -1380,7 +1383,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
-            const double hitMult = Core::Gen1HitDamageMultiplier(cast.gen1, state.forked, state.piercedBefore);
+            const double hitMult = Core::Gen1HitDamageMultiplier(cast.gen1, state.forked);
             bool elementalCrit = false;
 
             if (!hitActor) {
@@ -1465,16 +1468,16 @@ namespace SkyrimPoE::Runtime
             // 관통 > 분기 > 연쇄(세대 0과 같은 순서)
             if (Core::RollGen1Pierce(state.pierce, roll)) {
                 CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Pierces);
-                auto next = state;
-                next.piercedBefore = true;
+                // The direct hit and its explosion use the incoming count. Only the continuing shot gains one.
+                ++shot.cast.gen1.piercedEnemies;
                 const auto nextOrigin = trajectoryPoint + travelDir * clearance;
                 relaunch(nextOrigin, travelDir, hitActor, shot.remainingChain, shot.canFork, nextGeneration,
-                    shot.allyPassHops, false, std::move(nextHitList), next, false);
+                    shot.allyPassHops, false, std::move(nextHitList), state, false);
             } else if (shot.canFork) {
                 constexpr std::array yawOffsets { -kForkAngleRad, kForkAngleRad, 0.0f };
                 auto next = redirected;
                 next.forked = true;
-                next.piercedBefore = false;
+                shot.cast.gen1.piercedEnemies = 0;
                 const auto forkCount = Core::RollForkedProjectileCount(cast.additionalForkProjectileChancePct, roll);
                 CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Forks, forkCount);
                 for (std::uint8_t i = 0; i < forkCount; ++i) {
@@ -1704,7 +1707,7 @@ namespace SkyrimPoE::Runtime
         struct NativeShotFlags
         {
             bool forked = false;
-            bool piercedBefore = false;
+            unsigned piercedEnemies = 0;
             bool sealRepeat = false;
             bool metaFired = false;  // P4b-3: 메타가 발동한 발(시전 출처 kInstant)
         };
@@ -1737,9 +1740,9 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             const auto pos = ref ? ref->GetPosition() : RE::NiPoint3{};
-            SKSE::log::info("NativeSpellRuntime: spell {:08X} impact ref {:08X} (actor={}, ally={}, dead={}) gen={} forked={} piercedBefore={} sealRepeat={} velocityDot={:.3f} at=({:.0f},{:.0f},{:.0f}) refPos=({:.0f},{:.0f},{:.0f}).",
+            SKSE::log::info("NativeSpellRuntime: spell {:08X} impact ref {:08X} (actor={}, ally={}, dead={}) gen={} forked={} piercedEnemies={} sealRepeat={} velocityDot={:.3f} at=({:.0f},{:.0f},{:.0f}) refPos=({:.0f},{:.0f},{:.0f}).",
                 spell ? spell->GetFormID() : 0u, ref ? ref->GetFormID() : 0u, isActor, ally, dead, generation,
-                flags.forked, flags.piercedBefore, flags.sealRepeat, velocityDot, at.x, at.y, at.z, pos.x, pos.y, pos.z);
+                flags.forked, flags.piercedEnemies, flags.sealRepeat, velocityDot, at.x, at.y, at.z, pos.x, pos.y, pos.z);
         }
 
 
@@ -1750,8 +1753,8 @@ namespace SkyrimPoE::Runtime
             if (g_nativeScaleLogCount.fetch_add(1, std::memory_order_relaxed) >= 40) {
                 return;
             }
-            SKSE::log::info("NativeSpellRuntime: spell {:08X} relaunch power {:.3f} (forked={}, piercedBefore={}, sealRepeat={}).",
-                spell ? spell->GetFormID() : 0u, power, flags.forked, flags.piercedBefore, flags.sealRepeat);
+            SKSE::log::info("NativeSpellRuntime: spell {:08X} relaunch power {:.3f} (forked={}, piercedEnemies={}, sealRepeat={}).",
+                spell ? spell->GetFormID() : 0u, power, flags.forked, flags.piercedEnemies, flags.sealRepeat);
         }
 
         bool LaunchSingleNativeSpellMissile(
@@ -1779,9 +1782,9 @@ namespace SkyrimPoE::Runtime
             float power = mults.basePower;
             if (powerOverride) {
                 power = SanePower(*powerOverride);
-            } else if (flags.forked || flags.piercedBefore || flags.sealRepeat) {
+            } else if (flags.forked || flags.piercedEnemies || flags.sealRepeat) {
                 power = mults.basePower * static_cast<float>(Core::NativeShotDamageScale(
-                    mults.forked, mults.pierced, mults.repeat, flags.forked, flags.piercedBefore, flags.sealRepeat));
+                    mults.forked, mults.pierced, mults.repeat, flags.forked, flags.piercedEnemies != 0, flags.sealRepeat));
                 LogNativeShotScale(spell, flags, power);
             }
             const auto* avEff = spell->GetAVEffect();
@@ -1835,7 +1838,7 @@ namespace SkyrimPoE::Runtime
             shot.alreadyHit = std::move(alreadyHit);
             shot.elapsedUnpausedSec = 0.0;
             shot.forked = flags.forked;
-            shot.piercedBefore = flags.piercedBefore;
+            shot.piercedEnemies = flags.piercedEnemies;
             shot.sealRepeat = flags.sealRepeat;
             shot.metaFired = flags.metaFired;
             shot.forkedMult = mults.forked;
@@ -1876,7 +1879,7 @@ namespace SkyrimPoE::Runtime
                 const auto vDir = NormalizeVec(RE::NiPoint3{ -backwardVel.x, -backwardVel.y, -backwardVel.z });
                 const auto lDir = NormalizeVec(shot.launchDir);
                 LogNativeImpact(shot.spell, ref, hitActor != nullptr, hitAlly, hitActor && hitActor->IsDead(), shot.generation,
-                    NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat, shot.metaFired },
+                    NativeShotFlags{ shot.forked, shot.piercedEnemies, shot.sealRepeat, shot.metaFired },
                     vDir.x * lDir.x + vDir.y * lDir.y + vDir.z * lDir.z, location);
             }
             if (!hitActor || hitActor->IsDead() || hitAlly) {
@@ -1919,7 +1922,7 @@ namespace SkyrimPoE::Runtime
                 }
                 LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, travelDir, player,
                     nextPierce, nextPierceChance, shot.canFork, shot.remainingChain, nextGen, std::move(nextHitList),
-                    NativeShotFlags{ shot.forked, true, shot.sealRepeat, shot.metaFired }, mults, hitActor);
+                    NativeShotFlags{ shot.forked, shot.piercedEnemies + 1, shot.sealRepeat, shot.metaFired }, mults, hitActor);
             } else if (shot.canFork) {
                 constexpr std::array yawOffsets{ -kForkAngleRad, kForkAngleRad };
                 for (const float off : yawOffsets) {
@@ -1927,7 +1930,7 @@ namespace SkyrimPoE::Runtime
                     const auto nextOrigin = location + forkDir * clearance;
                     LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, forkDir, player,
                         0, 0.0, false, shot.remainingChain, nextGen, nextHitList,
-                        NativeShotFlags{ true, false, shot.sealRepeat, shot.metaFired }, mults, hitActor);
+                        NativeShotFlags{ true, 0, shot.sealRepeat, shot.metaFired }, mults, hitActor);
                 }
             } else if (shot.remainingChain > 0) {
                 const auto nearby = SkillExecution::CollectHostileTargets(player, location, kChainSearchRadius);
@@ -1947,7 +1950,7 @@ namespace SkyrimPoE::Runtime
                     const auto nextOrigin = location + chainDir * clearance;
                     LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, chainDir, player,
                         0, 0.0, false, static_cast<std::uint8_t>(shot.remainingChain - 1), nextGen, std::move(nextHitList),
-                        NativeShotFlags{ shot.forked, shot.piercedBefore, shot.sealRepeat, shot.metaFired }, mults, hitActor);
+                        NativeShotFlags{ shot.forked, shot.piercedEnemies, shot.sealRepeat, shot.metaFired }, mults, hitActor);
                 }
             }
         }
@@ -2056,8 +2059,9 @@ namespace SkyrimPoE::Runtime
                         }
                         if (const auto nit = g_nativeHandleToShotId.find(handleVal); nit != g_nativeHandleToShotId.end()) {
                             // 검수: 추적 투사체도 g_nativeImpactedHandles에 즉시 등록해 중복 AddImpact 시 generation=0 재생성을 원천 차단한다.
-                            (void)MarkNativeHandleImpactedLocked(handleVal);
                             const auto sit = g_nativeShots.find(nit->second);
+                            (void)MarkNativeHandleImpactedLocked(handleVal,
+                                sit != g_nativeShots.end() ? sit->second.piercedEnemies : 0u);
                             if (sit != g_nativeShots.end() && !sit->second.impacted) {
                                 sit->second.impacted = true;
                                 nativeShot = std::move(sit->second);
@@ -2123,9 +2127,31 @@ namespace SkyrimPoE::Runtime
             static inline REL::Relocation<decltype(Thunk)> original;
         };
 
+        // ActiveEffect has no projectile handle. Associate synchronous direct damage only, never
+        // a later tick or a different missile of the same spell. Nested impacts restore the outer one.
+        struct MissileProcessImpactsHook
+        {
+            static inline thread_local RE::MissileProjectile* current = nullptr;
+
+            static bool Thunk(RE::MissileProjectile* self)
+            {
+                struct Restore
+                {
+                    RE::MissileProjectile* previous;
+                    ~Restore() { current = previous; }
+                } restore{ current };
+                current = self;
+                return original(self);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> original;
+        };
+
         template <class Base, class Result, class... Args>
         auto MemberFnToThunk(Result (Base::*)(Args...)) -> Result (*)(Base*, Args...);
         static_assert(std::is_same_v<decltype(&MissileAddImpactHook::Thunk), decltype(MemberFnToThunk(&RE::MissileProjectile::AddImpact))>);
+        static_assert(std::is_same_v<decltype(&MissileProcessImpactsHook::Thunk),
+            decltype(MemberFnToThunk(&RE::MissileProjectile::ProcessImpacts))>);
     }
 
     void ProjectileRuntime::DrawArcBolt(const RE::NiPoint3& from, const RE::NiPoint3& to)
@@ -2148,6 +2174,39 @@ namespace SkyrimPoE::Runtime
     float ProjectileRuntime::GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position)
     {
         return SampleTerrainHoverZ(player, position, std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    }
+
+    void ProjectileRuntime::InstallNativePierceTracking()
+    {
+        using Hook = MissileProcessImpactsHook;
+        if (Hook::original.address()) return;
+        if (REL::Module::get().version() != Addresses::kSupportedAeVersion) {
+            SKSE::log::warn("Native spell pierce hit bonus disabled on unverified runtime.");
+            return;
+        }
+        REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_MissileProjectile[0] };
+        constexpr auto slot = Addresses::kMissileProcessImpactsSlot;
+        if (reinterpret_cast<const std::uintptr_t*>(vtable.address())[slot] !=
+            REL::ID(Addresses::kAeMissileProcessImpactsId).address()) {
+            SKSE::log::warn("Native spell pierce hit bonus disabled: MissileProjectile::ProcessImpacts already modified.");
+            return;
+        }
+        Hook::original = vtable.write_vfunc(slot, Hook::Thunk);
+        SKSE::log::info("ProjectileRuntime: installed native spell pierce tracking for choice rules.");
+    }
+
+    unsigned ProjectileRuntime::NativePiercedEnemies(const RE::MagicItem* spell) noexcept
+    {
+        auto* missile = MissileProcessImpactsHook::current;
+        if (!spell || !missile || missile->GetProjectileRuntimeData().spell != spell) return 0;
+        const auto handle = missile->GetHandle().native_handle();
+        std::scoped_lock lk(g_shotMutex);
+        if (const auto active = g_nativeHandleToShotId.find(handle); active != g_nativeHandleToShotId.end()) {
+            const auto shot = g_nativeShots.find(active->second);
+            return shot != g_nativeShots.end() ? shot->second.piercedEnemies : 0;
+        }
+        const auto hit = g_nativeImpactedHandles.find(handle);
+        return hit != g_nativeImpactedHandles.end() ? hit->second : 0;
     }
 
     bool ProjectileRuntime::Install(
@@ -2564,7 +2623,7 @@ namespace SkyrimPoE::Runtime
             (void)LaunchSingleNativeSpellMissile(
                 spell, aimOrigin, dir, player,
                 aug.pierceCount, aug.pierceChancePct, aug.forkEnabled, aug.chainCount,
-                0, {}, NativeShotFlags{ false, false, sealRepeat, metaFired }, NativeShotMults::From(aug, SanePower(basePower)));
+                0, {}, NativeShotFlags{ false, 0, sealRepeat, metaFired }, NativeShotMults::From(aug, SanePower(basePower)));
         }
     }
 
@@ -2773,7 +2832,7 @@ namespace SkyrimPoE::Runtime
                         st.pulseAccumMs = step.remainderMs;
                         if (step.pulses > 0) {
                             pulses.push_back({ shot.cast, static_cast<std::size_t>(st.plan.primary), at, step.pulses,
-                                Core::Gen1HitDamageMultiplier(shot.cast.gen1, st.forked, st.piercedBefore), st.world });
+                                Core::Gen1HitDamageMultiplier(shot.cast.gen1, st.forked), st.world });
                         }
                     }
                     if (ended) {

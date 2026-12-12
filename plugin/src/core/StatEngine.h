@@ -193,6 +193,13 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] Gen1SupportEffectSummary SummarizeGen1SupportEffect(const GemLevelData& supportLevel) noexcept;
 
+    // Bonus as an additive increase on the pre-increase damage, clamped only after summing.
+    [[nodiscard]] inline double HitIncreaseDelta(double increasedPct, double bonusPct) noexcept
+    {
+        const double base = 1.0 + increasedPct / 100.0;
+        return std::max(0.0, base + bonusPct / 100.0) - std::max(0.0, base);
+    }
+
     struct TargetAilmentHitDamage
     {
         DamagePacket basis;  // Converted and gained damage after more multipliers, before increases.
@@ -202,16 +209,36 @@ namespace SkyrimPoE::Core
         double againstIgnitedPct = 0.0;
         double againstBurningPct = 0.0;
         double againstFrozenPct = 0.0;
+        double projectileHitDamagePerPiercePct = 0.0;
+        double openingBlowDamageIncPct = 0.0;
+        unsigned piercedEnemies = 0;
         std::shared_ptr<const ConditionalPassives> conditional;
         bool isAttack = false;
         bool isProjectile = false;
         bool isMace = false;
         bool isMelee = false;
 
+        // A delayed slam repeats the pre-target damage. Preserve the additive delta separately
+        // so its victims never inherit the first target's life, ailments or armour state.
+        [[nodiscard]] double AftershockOpeningExtra() const noexcept
+        {
+            if (!isMelee || openingBlowDamageIncPct == 0.0) return 0.0;
+            double extra = 0.0;
+            for (std::size_t i = 0; i < basis.byType.size(); ++i)
+                extra += basis.byType[i].Average() * HitIncreaseDelta(increasedPct[i], openingBlowDamageIncPct);
+            return extra;
+        }
+
+        [[nodiscard]] double PierceHitIncrease() const noexcept
+        {
+            return isProjectile ? projectileHitDamagePerPiercePct * piercedEnemies : 0.0;
+        }
+
         [[nodiscard]] bool HasModifiers() const noexcept
         {
             return againstElementalAilmentsPct != 0.0 || againstAnyAilmentsPct != 0.0 ||
-                againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0 || conditional;
+                againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0 ||
+                PierceHitIncrease() != 0.0 || openingBlowDamageIncPct != 0.0 || conditional;
         }
     };
 
@@ -285,13 +312,14 @@ namespace SkyrimPoE::Core
         double stunnedPct = 0.0;
         double bleedingPct = 0.0;
         double lowLifePct = 0.0;
+        double fullyBrokenPct = 0.0;
         double baseBonusPct = 0.0;
         double increasedPct = 0.0;
 
         [[nodiscard]] static TargetCriticalBonus From(const PassiveStatTotals& p,
             double baseBonus, double increased, double more = 1.0) noexcept;
         [[nodiscard]] bool Active() const noexcept { return baseBonusPct > 0.0; }
-        [[nodiscard]] double Factor(bool staggered, bool lowLife, const ActorAilmentState* state) const noexcept;
+        [[nodiscard]] double Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state) const noexcept;
     };
 
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
@@ -447,6 +475,7 @@ namespace SkyrimPoE::Core
         bool channelling = false;
         bool triggered = false;
         bool offHand = false;  // 쌍수의 왼손 적중
+        unsigned piercedEnemies = 0;
     };
 
     // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
@@ -489,7 +518,17 @@ namespace SkyrimPoE::Core
         double grantedAttackCritChancePct = 0;
         double grantedAttackCritMultiplier = 1.0;
         TargetCriticalBonus grantedTargetCritical;
-        double grantedAreaMultiplier = 1.0;
+        // Area increases for effects outside gem damage sources. Add specific increases before scaling radius.
+        double globalAreaIncPct = 0.0;
+        double attackOnlyAreaIncPct = 0.0;
+        [[nodiscard]] double AttackAreaMultiplier(double extraPct = 0.0) const noexcept
+        {
+            return std::max(0.0, 1.0 + (globalAreaIncPct + attackOnlyAreaIncPct + extraPct) / 100.0);
+        }
+        [[nodiscard]] double GlobalAreaMultiplier() const noexcept
+        {
+            return std::max(0.0, 1.0 + globalAreaIncPct / 100.0);
+        }
         double grantedDurationMultiplier = 1.0;
         std::uint32_t gemGeneration = 0;
         std::uint32_t exileLevel = 1;
@@ -503,6 +542,7 @@ namespace SkyrimPoE::Core
         RageParameters rageParameters;
         unsigned nearbyBlades = 0;
         double physicalThorns = 0.0;
+        double openingThornsExtra = 0.0;
         double stunThreshold = 0.0;
         [[nodiscard]] double StaggerAvoidance() const noexcept
         {
@@ -514,7 +554,6 @@ namespace SkyrimPoE::Core
         double expectedPoeMana = 0.0;
         double poeMaxEnergyShield = 0.0;
         double maxRunicWard = 0.0;
-        double leylineAreaMultiplier = 1.0;
         double flameChaosPct = 0.0;
         std::uint8_t flameStacks = 0;
         double armour = 0.0;

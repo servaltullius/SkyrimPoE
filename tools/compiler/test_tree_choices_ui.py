@@ -986,7 +986,7 @@ def test_canvas_choices_and_modal_commands():
     assert.equal(stones.filter(n => n.displayDeferred).length, 24);
     const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     for (const [id, inactive] of [[14793,true],[55048,false],[16498,false],[59451,false],[14793,true],
-        ...[19802,12276,52800,45193,31172,5766,4627,41753,21070,22864,58939,64321].map(id => [id, false])]) {
+        ...[19802,2511,27999,45777,11410,61487,28371,60560,12276,52800,45193,31172,5766,4627,41753,21070,22864,58939,64321].map(id => [id, false])]) {
       await locate(id);
       await page.mouse.move(center.x - 2, center.y);
       await page.mouse.move(center.x, center.y);
@@ -994,9 +994,27 @@ def test_canvas_choices_and_modal_commands():
       assert.equal(await tooltip.locator(".tt-title").innerText(), node(id).nameKo);
       assert.equal(await tooltip.locator(".tt-deferred").count(), inactive ? 1 : 0);
       assert.equal(await tooltip.locator(".tt-stat-inactive").count(), inactive ? node(id).stats.length : 0);
+      if ([2511,27999,45777,11410,61487,28371,60560].includes(id)) {
+        assert.deepEqual(await tooltip.locator(".tt-stat").allInnerTexts(), node(id).statsKo);
+      }
     }
-    // Fissure and High Alert remain inactive next to aftershock and Low Life, respectively.
-    for (const id of [1466,61601]) {
+    // One graph position has class-specific names, stats and support.
+    for (const classContentId of ["cls.Duelist", "cls.Mercenary"]) {
+      const cls = tree.classes.find(c => c.contentId === classContentId);
+      await update({ ...base, classId: cls.id, classContentId });
+      await locate(41210);
+      await page.mouse.move(center.x - 2, center.y);
+      await page.mouse.move(center.x, center.y);
+      const variant = node(41210).variants[classContentId];
+      await tooltip.waitFor({ state: "visible" });
+      assert.equal(await tooltip.locator(".tt-title").innerText(), variant.nameKo);
+      assert.equal(await tooltip.locator(".tt-stat-inactive").count(), classContentId === "cls.Duelist" ? 0 : 1);
+      const active = await tooltip.locator(".tt-stat:not(.tt-stat-inactive)").allInnerTexts();
+      assert.deepEqual(active, classContentId === "cls.Duelist" ? variant.statsKo : variant.statsKo.slice(0, 1));
+    }
+    await update(start(635));
+    // Only the second line works. In particular First Approach grants damage, not blind immunity.
+    for (const id of [1466,61601,29527]) {
       await locate(id);
       await page.mouse.move(center.x - 2, center.y);
       await page.mouse.move(center.x, center.y);

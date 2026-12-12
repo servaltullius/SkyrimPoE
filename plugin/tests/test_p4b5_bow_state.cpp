@@ -394,7 +394,7 @@ POE_TEST("P4b5 each follow-up scales the first real engine HitData in either con
             const auto id = state.Begin(shot, 0.0);
             BowArrowFlight flight;
             flight.kind = kind;
-            flight.piercedBefore = kind == BowFlightKind::Pierce;
+            flight.piercedEnemies = kind == BowFlightKind::Pierce;
             flight.forked = kind == BowFlightKind::Fork;
             flight.source.weaponDamage = 40.0f;
             flight.power = 0.5f;

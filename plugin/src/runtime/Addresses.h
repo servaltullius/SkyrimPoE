@@ -41,6 +41,9 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr REL::VariantOffset kWeaponFireLaunchCall{ 0xE82, 0xE60, 0 };
     inline constexpr std::size_t kAnimationHandlerSlot = 1;
     inline constexpr std::size_t kArrowAddImpactSlot = 0xBD;
+    // CommonLibSSE-NG MissileProjectile::ProcessImpacts, AE 1.6.1170 VTABLE_MissileProjectile[0].
+    inline constexpr std::size_t kMissileProcessImpactsSlot = 0xAC;
+    inline constexpr std::uint64_t kAeMissileProcessImpactsId = 44028;
 
     struct CallSiteSpec
     {

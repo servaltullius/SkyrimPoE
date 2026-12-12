@@ -128,7 +128,7 @@ POE_TEST("Blade pillars require a complete source and verified cooldown, limit, 
     POE_CHECK_NEAR(rules->eruptionMultiplier, 0.30, 1e-9);
     POE_CHECK_NEAR(rules->zapMultiplier, 0.12, 1e-9);
     POE_CHECK(rules->eruptionRadius == 100 && rules->zapRadius == 350);
-    snapshot.grantedAreaMultiplier = 4;
+    snapshot.attackOnlyAreaIncPct = 300;
     snapshot.grantedDurationMultiplier = 1.25;
     const auto scaled = BladePillarRules::FromSnapshot(snapshot);
     POE_CHECK(scaled && scaled->zapRadius == 700 && scaled->durationMs == 10000 && scaled->chargeMs == 5000);

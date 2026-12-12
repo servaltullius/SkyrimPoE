@@ -122,10 +122,10 @@ namespace SkyrimPoE::Core
         return mult;
     }
 
-    double Gen1HitDamageMultiplier(const Gen1CastData& data, bool forkedProjectile, bool piercedBefore) noexcept
+    double Gen1HitDamageMultiplier(const Gen1CastData& data, bool forkedProjectile) noexcept
     {
         return ProjectileHitDamageMultiplier(
-            data.forkedProjectileDamageMult, data.piercedEnemyDamageMult, forkedProjectile, piercedBefore);
+            data.forkedProjectileDamageMult, data.piercedEnemyDamageMult, forkedProjectile, data.piercedEnemies != 0);
     }
 
     Gen1PierceBudget MakeGen1PierceBudget(

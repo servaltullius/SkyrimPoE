@@ -6,6 +6,10 @@
 namespace SkyrimPoE::Core
 {
     class DataPack;
+    struct StatSnapshot;
+
+    enum class HeraldEffect { Ice, Thunder, Ash, Plague };
+    [[nodiscard]] double HeraldRadius(const StatSnapshot* stats, double radius, HeraldEffect effect) noexcept;
 
     enum class KillSource { WeaponHit, Spell, HeraldEffect, DamageOverTime, Other };
 

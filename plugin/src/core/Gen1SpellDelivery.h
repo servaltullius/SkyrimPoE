@@ -99,6 +99,7 @@ namespace SkyrimPoE::Core
         std::vector<Gen1CastSource> sources;
         ProjectileProximity projectileProximity = ProjectileProximity::None;
         double projectileTravelSkyrim = -1.0;  // no measured flight. Arc passes its segment sum at impact.
+        unsigned piercedEnemies = 0;  // Completed pierces before this impact, independent of remaining budget.
 
         // 스킬별 원소 관통(이 스킬의 적중에만 전역 관통과 더함)
         DamageTypeValues penetrationPct{};
@@ -133,7 +134,7 @@ namespace SkyrimPoE::Core
     [[nodiscard]] double ProjectileHitDamageMultiplier(
         double forkedProjectileDamageMult, double piercedEnemyDamageMult, bool forkedProjectile, bool piercedBefore) noexcept;
     [[nodiscard]] double Gen1HitDamageMultiplier(
-        const Gen1CastData& data, bool forkedProjectile, bool piercedBefore) noexcept;
+        const Gen1CastData& data, bool forkedProjectile) noexcept;
 
     // 관통 예산. StatEngine의 pierceCount는 보조 관통 확률을 llround(확률/100)로 이미 더한 값이고,
     // 시전의 projectilePierceChancePct에도 같은 확률이 더해져 있어 그대로 쓰면 이중으로 센다.

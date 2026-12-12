@@ -62,11 +62,12 @@ namespace SkyrimPoE::Runtime
         // 플레이어 무기 적중(근접·활·사이클론, 주 스레드). engineDamage는 보조 배율을 곱한 엔진 피해(전령 효과 피해의 기반),
         // lifeBefore는 이 적중 전 대상 생명, healthDamage는 우리 처리 뒤 생명 피해. 천둥 대기가 있으면 그 대상에 번개를 낸다.
         // connected면 전령 효과에 패시브의 공격 증가까지 붙는다(결정 410. 사이클론은 스킬 피해에 이미 들어 있어 아님).
-        // aftershockDamage는 여진이 되풀이할 피해다.
+        // 여진은 최초 타격 증가분을 따로 보관해 폭발 시 각 대상의 생명력으로 판정한다.
         // elementWeapon은 마법부여 원소 판정(결정 400)에 쓸 무기다. 사이클론은 자기 피해 유형으로 이미 판정하므로 0을 준다.
         void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
-            std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage);
+            std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage,
+            double openingExtra = 0.0);
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,

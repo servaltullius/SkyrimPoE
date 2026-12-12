@@ -70,7 +70,7 @@ python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tr
 
 `review.json`의 `chargeWindows`는 충전 소모 8초의 게임 표와 C++ 파서 대조에 사용한 기대값입니다. `support.fromPlayable.lostFull`에는 0.5에서 완전 지원이던 공통 ID 중 1.0에서 일부만 적용되거나 보류된 노드와 영향을 받는 변형이 기록됩니다.
 
-[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat)과 [치명타 피해 보너스 3조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical)은 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 11개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 같은 노드들의 툴팁과 #1466·#61601의 일부 적용 표시를 확인합니다.
+[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat), [치명타 피해 보너스 4조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical), [관통 횟수별 명중 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-pierce), [양손 효과 범위](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-two-hand-area), [최초 타격 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-opening-blow)는 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 21개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 같은 노드들의 툴팁, [#2511 작렬](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-sundering)의 두 줄, #27999·#45777과 #11410·#61487, #28371·#60560의 한국어 설명, #1466·#61601·#29527의 일부 적용 표시를 확인합니다. #41210은 듀얼리스트의 ‘완전 무장’과 머서너리의 ‘튕겨 쏘기’를 각각 확인합니다.
 
 `review.json`의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
 

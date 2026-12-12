@@ -52,12 +52,12 @@ POE_TEST("Sand Disk area adds to common area only for the disk and leaves moveme
     POE_CHECK(!PassiveStatParser::IsPoe2Drawback("20% increased Sand Disk Travel Distance"));
     POE_CHECK(PassiveStatParser::IsPoe2Drawback("Sand Disks have 16.5% reduced Area of Effect"));
     POE_CHECK_NEAR(p.sandDiskAreaIncPct, -10.5, 1e-8);
-    snapshot.grantedAreaMultiplier = 1.105;
+    snapshot.attackOnlyAreaIncPct = 10.5;
     const auto disk = SandDisk::FromSnapshot(snapshot);
     POE_CHECK(disk);
     POE_CHECK_NEAR(disk->areaMultiplier, 1.0, 1e-8);
     POE_CHECK_NEAR(disk->RadiusSkyrim(0), 150.0, 1e-8);
-    POE_CHECK_NEAR(snapshot.grantedAreaMultiplier, 1.105, 1e-8);
+    POE_CHECK_NEAR(snapshot.AttackAreaMultiplier(), 1.105, 1e-8);
     p.sandDiskAreaIncPct = -125.0;
     POE_CHECK(!SandDisk::FromSnapshot(snapshot));
 }

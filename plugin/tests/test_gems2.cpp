@@ -65,7 +65,7 @@ POE_TEST("Gems2 grade II supports use native spell, bow, proxy spell and slam pa
     BowArrowFlight flight;
     flight.remainingPierce = ranged.pierceCount;
     const auto next = NextBowFlight(flight, 1, 99.0);
-    POE_CHECK(next && next->piercedBefore && next->remainingPierce == 0);
+    POE_CHECK(next && next->piercedEnemies == 1 && next->remainingPierce == 0);
     POE_CHECK(!NextBowFlight(*next, 2, 0.0));
     POE_CHECK_NEAR(BowHitScale({ 1, shot, flight, true }, 1.0), 0.75 * 0.8, 1e-9);
     POE_CHECK_NEAR(BowHitScale({ 1, shot, *next, true }, 1.0), 0.75 * 0.8, 1e-9);

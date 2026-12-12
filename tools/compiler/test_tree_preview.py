@@ -5,6 +5,7 @@ from copy import deepcopy
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -282,12 +283,70 @@ def test_real_combat_effects_against_client_stats(combat_report):
             checked.add(node_id)
     assert len(checked) == 47
     levels, _, _ = preview.ordinary_support(tree)
-    assert Counter(levels[i] for i in checked if i in levels) == {"full": 40, "partial": 5}
-    assert {i for i in checked if levels.get(i) == "partial"} == {1466, 2511, 2745, 26278, 56959}
+    assert Counter(levels[i] for i in checked if i in levels) == {"full": 41, "partial": 4}
+    assert {i for i in checked if levels.get(i) == "partial"} == {1466, 2745, 26278, 56959}
     nodes = {n["id"]: n for n in tree["nodes"]}
     assert "statSupport" not in nodes[42275]
     assert nodes[22050]["displayDeferred"]  # Necrotic Poison restriction is still missing.
     assert all(s["status"] == "unsupported" and s.get("reason") for s in nodes[22050]["statSupport"])
+
+
+@pytest.mark.parametrize("stat, field, expected", [
+    # The third area source is the Duelist variant of graph node 41210.
+    ("projectile_damage_+%_per_pierced_enemy", "projectileHitDamagePerPiercePct", {27999: 5, 45777: 15}),
+    ("two_handed_melee_area_of_effect_+%", "twoHandMeleeAreaIncPct", {11410: 6, 61487: 6, 33858: 15}),
+], ids=["pierce", "two_hand_area"])
+def test_real_combat_single_stat_against_client(combat_report, stat, field, expected):
+    tree, records = combat_report
+    tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
+    levels, _, _ = preview.ordinary_support(tree)
+    checked = {}
+    for row in tables.table("passiveskills"):
+        for index, key in enumerate(client.ids(row["Stats"]), 1):
+            if key != stat:
+                continue
+            node_id = row["PassiveSkillGraphId"]
+            value = row[f"Stat{index}Value"]
+            if node_id == 33858:
+                shared = next(n for n in tree["nodes"] if n["id"] == 41210)
+                assert shared["variants"]["cls.Duelist"]["sourceId"] == node_id
+                variants = records["41210"]["variants"]
+                lines = variants["cls.Duelist"]
+                assert all(line["status"] == "full" for line in lines)
+                assert all(field not in line["stats"] for line in variants["cls.Mercenary"])
+                assert levels[41210] == "partial"
+            else:
+                lines = records[str(node_id)]["node"]
+                assert len(lines) == 1 and levels[node_id] == "full"
+            assert [line["status"] for line in lines if line["stats"] == {field: value}] == ["full"], node_id
+            checked[node_id] = value
+    assert checked == expected
+
+
+def test_real_opening_blow_damage_against_client(combat_report):
+    tree, records = combat_report
+    tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
+    popup, = (r for r in tables.table("keywordpopups") if r["Id"] == "OpeningBlow")
+    assert "before the damage" in popup["Definition"]
+    assert re.findall(r"(Normal|Magic|Rare|Unique)[^%]*?(\d+)%", popup["Definition"]) == [
+        ("Normal", "65"), ("Magic", "80"), ("Rare", "90"), ("Unique", "95")]
+    levels, _, _ = preview.ordinary_support(tree)
+    found = {}
+    for row in tables.table("passiveskills"):
+        for index, key in enumerate(client.ids(row["Stats"]), 1):
+            if key != "opening_strike_damage_+%":
+                continue
+            node_id = row["PassiveSkillGraphId"]
+            value = row[f"Stat{index}Value"]
+            lines = records[str(node_id)]["node"]
+            assert [s["stats"] for s in lines if s["status"] == "full"] == [{"openingBlowDamageIncPct": value}]
+            found[node_id] = (value, levels[node_id])
+    assert found == {28371: (24, "full"), 60560: (24, "full"), 29527: (60, "partial")}
+    # First Approach's separate blind immunity, critical bonuses and Reaping's life gain stay inactive.
+    assert records["29527"]["node"][0]["status"] == "unsupported"
+    for graph_id in ("21380", "52630", "61800"):
+        assert records[graph_id]["node"][0]["status"] == "unsupported"
+    assert records["7344"]["variants"]["cls.Shadow"][1]["status"] == "unsupported"
 
 
 def test_real_target_critical_bonus_against_client(combat_report):
@@ -296,6 +355,7 @@ def test_real_target_critical_bonus_against_client(combat_report):
         "critical_strike_multiplier_+_vs_stunned_enemies": "critBonusVsStunnedPct",
         "critical_strike_multiplier_+_vs_bleeding_enemies": "critBonusVsBleedingPct",
         "critical_strike_damage_+%_against_low_life_monsters": "critBonusVsLowLifePct",
+        "critical_strike_damage_+%_against_enemies_with_fully_broken_armour": "critBonusVsFullyBrokenPct",
     }
     tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
     checked = {}
@@ -309,11 +369,14 @@ def test_real_target_critical_bonus_against_client(combat_report):
             assert [line["status"] for line in lines if line["stats"] == expected] == ["full"], (node_id, key)
             checked[node_id] = fields[key]
     assert Counter(checked.values()) == {"critBonusVsStunnedPct": 4, "critBonusVsBleedingPct": 2,
-                                         "critBonusVsLowLifePct": 2}
+                                         "critBonusVsLowLifePct": 2, "critBonusVsFullyBrokenPct": 1}
     levels, _, _ = preview.ordinary_support(tree)
     assert {i: levels[i] for i in checked if levels[i] != "full"} == {61601: "partial"}
     assert [s["status"] for s in records["61601"]["node"]] == ["unsupported", "full"]
     assert records["43650"]["node"][0]["stats"] == {"globalCritBonusIncPct": 10}
+    assert checked[2511] == "critBonusVsFullyBrokenPct"
+    assert [s["stats"] for s in records["2511"]["node"]] == [
+        {"armourBreakOnCritIncPct": 25}, {"critBonusVsFullyBrokenPct": 40}]
 
 
 def test_real_charge_windows_against_cpp_report(source, combat_report):

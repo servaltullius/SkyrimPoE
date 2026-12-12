@@ -75,7 +75,7 @@ namespace SkyrimPoE::Core
     double BowHitScale(const BowArrowHit& hit, double critMult) noexcept
     {
         return critMult * hit.shot->attackDamageMult *
-            BowSupportScale(hit.shot->supports, hit.flight.forked, hit.flight.piercedBefore);
+            BowSupportScale(hit.shot->supports, hit.flight.forked, hit.flight.piercedEnemies != 0);
     }
 
     std::optional<BowArrowFlight> NextBowFlight(const BowArrowFlight& parent, std::uint32_t targetId, double pierceRollPct)
@@ -86,18 +86,18 @@ namespace SkyrimPoE::Core
         if (child.remainingPierce > 0) {
             --child.remainingPierce;
             child.kind = BowFlightKind::Pierce;
-            child.piercedBefore = true;
+            ++child.piercedEnemies;
         } else {
             const bool pierce = child.pierceChancePct > 0.0 && pierceRollPct < child.pierceChancePct;
             child.pierceChancePct = 0.0;
             if (pierce) {
                 child.kind = BowFlightKind::Pierce;
-                child.piercedBefore = true;
+                ++child.piercedEnemies;
             } else if (child.canFork) {
                 child.kind = BowFlightKind::Fork;
                 child.canFork = false;
                 child.forked = true;
-                child.piercedBefore = false;
+                child.piercedEnemies = 0;
             } else if (child.remainingChain > 0) {
                 child.kind = BowFlightKind::Chain;
                 --child.remainingChain;

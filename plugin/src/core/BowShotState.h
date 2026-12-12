@@ -76,7 +76,7 @@ namespace SkyrimPoE::Core
         double pierceChancePct = 0.0;
         bool canFork = false;
         bool forked = false;
-        bool piercedBefore = false;
+        unsigned piercedEnemies = 0;
         std::vector<std::uint32_t> alreadyHit;
         BowLaunchSource source;
         BowFlightKind kind = BowFlightKind::Primary;

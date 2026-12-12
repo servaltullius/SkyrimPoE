@@ -179,6 +179,8 @@ namespace SkyrimPoE::Runtime
         struct NativeHitAccum
         {
             std::mutex mutex;
+            std::once_flag sampleOpeningLife;
+            Core::PassiveFlags openingLife;
             std::once_flag sampleCriticalTarget;
             double criticalFactor = 1.0;
             std::array<double, static_cast<std::size_t>(Core::DamageType::Count)> ailmentRaw{};  // 상태 이상용 스카이림 피해(유형별)
@@ -892,6 +894,7 @@ namespace SkyrimPoE::Runtime
                     const bool maceWeapon = hitWeapon && hit->flags.any(RE::HitData::Flag::kLeftHand) ?
                         hitWeapon->GetWeaponType() == RE::WEAPON_TYPE::kOneHandMace : snap && snap->mainHandMace;
                     const bool projectileWeapon = bow || (hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
+                    double aftershockOpeningExtra = 0.0;
                     double skillDamage = attackDamage;  // 여진과 치명타 에너지가 쓰는, 대상 조건을 더하기 전 적중 피해
                     if (connected) {
                         const bool convertsType = snap->passiveAilments.convertToFirePct > 0.0 || snap->passiveAilments.dealOnlyFire;
@@ -901,12 +904,14 @@ namespace SkyrimPoE::Runtime
                         else base.byType[0] = { attackDamage, attackDamage };
                         auto native = ResolveNativeHit(target, base, *snap,
                             { .attack = true, .melee = !projectileWeapon, .projectile = projectileWeapon, .area = link.slam,
-                              .offHand = hit->flags.any(RE::HitData::Flag::kLeftHand) },
+                              .offHand = hit->flags.any(RE::HitData::Flag::kLeftHand),
+                              .piercedEnemies = bow ? bow->flight.piercedEnemies : 0u },
                             false, maceWeapon, link.noElemental, link.noChaos,
                             bow ? bow->criticalHit.targetBonus : bowCritical ?
                                 Core::EngineWeaponTargetCritical(*snap, false) : Core::TargetCriticalBonus{});
                         baseHitDmg = native.hit.TotalAverage();
                         skillDamage = native.beforeTarget;
+                        aftershockOpeningExtra = native.aftershockOpeningExtra;
                         if (gem && !convertsType) {
                             // 활 젬의 주 화살은 물리로 맞는다. 유형별 증가는 크기에만 반영한다.
                             native.hit = {};
@@ -983,7 +988,7 @@ namespace SkyrimPoE::Runtime
                             bow || (hitWeapon && hitWeapon->IsBow()) ? sourceHandle : 0, bowEpoch,
                             snap && snap->passiveAilments.onslaughtOnAxeKillChancePct > 0.0 &&
                                 (isCycloneHit ? snap->mainHandAxe : hitWeapon && EquipmentSync::ClassifyWeapon(hitWeapon).IsAxe()),
-                            connected, skillDamage);
+                            connected, skillDamage, aftershockOpeningExtra);
                     }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
@@ -1109,7 +1114,8 @@ namespace SkyrimPoE::Runtime
                     }
                 }
 
-                if (snap->poe2Passives && snap->physicalThorns > 0 && !explosion && siteIdx != 1 && !sourceHandle &&
+                if (snap->poe2Passives && (snap->physicalThorns > 0 || snap->openingThornsExtra > 0) &&
+                    !explosion && siteIdx != 1 && !sourceHandle &&
                     (!hit->weapon || (!hit->weapon->IsBow() && !hit->weapon->IsCrossbow()))) {
                     CombatHooks::QueueMeleeThorns(aggressor.get(), *snap, generation);
                 }
@@ -1590,6 +1596,10 @@ namespace SkyrimPoE::Runtime
                             if (connected) {
                                 auto kind = augPtr->hitKind;
                                 kind.triggered = metaFired;
+                                if (kind.projectile && directHit && !poison && passives.choiceRules &&
+                                    passives.projectileHitDamagePerPiercePct != 0.0) {
+                                    kind.piercedEnemies = ProjectileRuntime::NativePiercedEnemies(spell);
+                                }
                                 if (nativeIsCrit && !dot && !poison && passives.choiceRules) {
                                     const auto bonus = Core::NativeSpellTargetCritical(*augPtr, *snap);
                                     if (nativeHitGroup) {
@@ -1610,8 +1620,17 @@ namespace SkyrimPoE::Runtime
                                         magDmg += base.byType[i].Average() * std::max(0.0, 1.0 + increased[i] / 100.0);
                                     nativeAilmentRaw = magDmg;
                                 } else {
+                                    // A single direct impact can have several damage effects. The first effect may
+                                    // cross the threshold before the others run, even on a non-critical hit.
+                                    const Core::PassiveFlags* preHitLife = nullptr;
+                                    if (nativeHitGroup && passives.OpeningBlowIncrease() != 0.0) {
+                                        std::call_once(nativeHitGroup->sampleOpeningLife, [&] {
+                                            nativeHitGroup->openingLife = PassiveRuntime::TargetLife(actor, true);
+                                        });
+                                        preHitLife = &nativeHitGroup->openingLife;
+                                    }
                                     const auto native = ResolveNativeHit(actor, base, *snap, kind, isFireSpell, false, false,
-                                        augPtr->cannotPoison && monDmgType != Core::DamageType::Chaos);
+                                        augPtr->cannotPoison && monDmgType != Core::DamageType::Chaos, {}, preHitLife);
                                     magDmg = native.hit.TotalAverage();
                                     nativeAilmentRaw = native.ailments.TotalAverage();
                                     if (monDmgType != Core::DamageType::Count) {
@@ -2860,7 +2879,7 @@ namespace SkyrimPoE::Runtime
     void CombatHooks::QueueMeleeThorns(RE::Actor* attacker, const Core::StatSnapshot& snapshot, std::uint64_t generation)
     {
         if (!g_queue || !g_config || !g_dataPack || !attacker || attacker->IsPlayerRef() ||
-            !snapshot.poe2Passives || snapshot.physicalThorns <= 0 ||
+            !snapshot.poe2Passives || (snapshot.physicalThorns <= 0 && snapshot.openingThornsExtra <= 0) ||
             SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), attacker)) return;
         const auto& passives = snapshot.passiveAilments;
         const double critChance = (passives.thornsBaseCritPct + passives.baseGlobalCritPct) *
@@ -2868,19 +2887,24 @@ namespace SkyrimPoE::Runtime
         const bool criticalThorns = critChance > 0 && RollUnit() * 100.0 < critChance;
         const double bonus = Core::ActiveRuleValues().critical.playerBonusPercent *
             (1.0 + (passives.thornsCritBonusIncPct + passives.globalCritBonusIncPct) / 100.0);
-        const double poeDamage = snapshot.physicalThorns * (criticalThorns ? 1.0 + bonus / 100.0 : 1.0);
-        const double damage = Core::ConvertOffenseHit(poeDamage, snapshot.exileLevel, *g_dataPack, *g_config);
+        const double perPoe = Core::ConvertOffenseHit(1.0, snapshot.exileLevel, *g_dataPack, *g_config);
+        if (!(perPoe > 0.0)) return;
+        const double scale = perPoe * (criticalThorns ? 1.0 + bonus / 100.0 : 1.0);
+        const double damage = snapshot.physicalThorns * scale;
+        const double openingExtra = snapshot.openingThornsExtra * scale;
         const auto targetBonus = criticalThorns ? Core::TargetCriticalBonus::From(passives,
             Core::ActiveRuleValues().critical.playerBonusPercent, passives.thornsCritBonusIncPct + passives.globalCritBonusIncPct)
             : Core::TargetCriticalBonus{};
-        g_queue->EnqueueForGeneration(generation, [handle = attacker->GetHandle(), damage, targetBonus,
-            leech = poeDamage * passives.thornsLifeLeechPct / 100.0, generation]() {
+        g_queue->EnqueueForGeneration(generation, [handle = attacker->GetHandle(), damage, openingExtra, targetBonus,
+            leechPerDamage = passives.thornsLifeLeechPct / (100.0 * perPoe), generation]() {
             if (const auto actor = handle.get(); actor && !actor->IsDead() && !MapDeviceRuntime::IsUninstallCleanupActive()) {
                 double dealt = 0.0;
-                if (SkillExecution::DealDirectSkillDamage(actor.get(), damage * TargetCriticalFactor(actor.get(), targetBonus), Core::DamageType::Physical,
-                    true, false, false, 1.0, nullptr, nullptr, nullptr, false, leech > 0.0 ? &dealt : nullptr) && dealt > 0.0) {
+                const double hit = damage + PassiveRuntime::OpeningBlowExtra(actor.get(), openingExtra);
+                if (hit > 0.0 && SkillExecution::DealDirectSkillDamage(actor.get(), hit * TargetCriticalFactor(actor.get(), targetBonus),
+                    Core::DamageType::Physical, true, false, false, 1.0, nullptr, nullptr, nullptr, false,
+                    leechPerDamage > 0.0 ? &dealt : nullptr) && dealt > 0.0) {
                     if (const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr) {
-                        PassiveRuntime::RecordLifeLeech(*current, leech * dealt / damage, generation);
+                        PassiveRuntime::RecordLifeLeech(*current, leechPerDamage * dealt, generation);
                     }
                 }
             }

@@ -475,6 +475,8 @@ namespace
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, legacyCharms);
         if (Runtime::AutoTest::IsChoiceTrial()) LoadChoiceTrial(*generation);
+        if (generation->contentGeneration == 1 && g_treeData.UsesChoiceRules())
+            Runtime::ProjectileRuntime::InstallNativePierceTracking();
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, legacyCharms, gen1Items);

@@ -404,9 +404,9 @@ namespace SkyrimPoE::Runtime
                     targetHit.basis = Core::ResolveRandomElementExtra(targetHit.basis, chosen);
                 }
                 Core::DamagePacket ailmentDamage;
-                const auto life = PassiveRuntime::TargetLife(target.get());
+                const auto life = PassiveRuntime::TargetLife(target.get(), targetHit.openingBlowDamageIncPct != 0.0);
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage,
-                    isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{});
+                    isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{}, &life);
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
                     poeHit.TotalAverage(), snap.exileLevel, *g_dataPack, *g_config);

@@ -1143,14 +1143,18 @@ namespace SkyrimPoE::Core
         };
         if (out.choiceRules) {
             static constexpr PrefixStat previewStats[]{
+                { "opening blows deal ", "increased damage", &PassiveStatTotals::openingBlowDamageIncPct },
+                { "projectiles deal ", "increased damage with hits for each time they have pierced", &PassiveStatTotals::projectileHitDamagePerPiercePct },
                 { "", "increased critical damage bonus against stunned enemies", &PassiveStatTotals::critBonusVsStunnedPct },
                 { "", "increased critical damage bonus against bleeding enemies", &PassiveStatTotals::critBonusVsBleedingPct },
                 { "", "increased critical damage bonus against enemies that are on low life", &PassiveStatTotals::critBonusVsLowLifePct },
+                { "", "increased critical damage bonus against enemies with fully broken armour", &PassiveStatTotals::critBonusVsFullyBrokenPct },
                 { "bow attacks have ", "surpassing chance to fire an additional projectile", &PassiveStatTotals::bowExtraArrowChancePct },
                 { "", "surpassing chance for slam skills you use yourself to cause an aftershock", &PassiveStatTotals::aftershockChancePct },
                 { "", "surpassing chance for slam skills to cause an aftershock", &PassiveStatTotals::aftershockChancePct },
                 { "", "surpassing chance for mace slam skills you use yourself to cause an aftershock", &PassiveStatTotals::maceAftershockChancePct },
                 { "", "increased spell damage while wielding a martial weapon", &PassiveStatTotals::martialWeaponSpellDamageIncPct },
+                { "", "increased area of effect while wielding a two handed melee weapon", &PassiveStatTotals::twoHandMeleeAreaIncPct },
                 { "", "increased spirit reservation efficiency of skills", &PassiveStatTotals::spiritReservationEfficiencyPct },
                 { "", "increased attack speed per 20 dexterity, up to a maximum of 12%", &PassiveStatTotals::attackSpeedPer20DexUpTo12Pct },
                 { "critical hits break ", "increased armour", &PassiveStatTotals::armourBreakOnCritIncPct },
@@ -1928,6 +1932,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(critBonusVsStunnedPct);
         MAP_STAT(critBonusVsBleedingPct);
         MAP_STAT(critBonusVsLowLifePct);
+        MAP_STAT(critBonusVsFullyBrokenPct);
         MAP_STAT(attackCritBonusIncPct);
         MAP_STAT(spellCritBonusIncPct);
         MAP_STAT(baseAttackCritPct);
@@ -1946,6 +1951,8 @@ namespace SkyrimPoE::Core
         MAP_STAT(spellAreaDamageIncPct);
         MAP_STAT(projectileDamageIncPct);
         MAP_STAT(projectileHitDamageIncPct);
+        MAP_STAT(projectileHitDamagePerPiercePct);
+        MAP_STAT(openingBlowDamageIncPct);
         MAP_STAT(boltSpeedIncPct);
         MAP_STAT(projectileSpeedIncreasesBowDamage);
         MAP_STAT(bowExtraArrowChancePct);
@@ -2009,6 +2016,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(dualWieldAttackSpeedIncPct);
         MAP_STAT(meleeWeaponSpellDamageIncPct);
         MAP_STAT(martialWeaponSpellDamageIncPct);
+        MAP_STAT(twoHandMeleeAreaIncPct);
         MAP_STAT(lowLifeAttackDamageIncPct);
         MAP_STAT(lowLifeLifeRegenIncPct);
         MAP_STAT(lowLifePercentLifeRegen);

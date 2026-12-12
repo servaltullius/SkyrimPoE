@@ -26,10 +26,18 @@ POE_TEST("P3b2 equipped body armour supplies physical thorns and an unequipped b
     Config config;
     POE_CHECK(engine.RebuildIfDirty(pack, config));
     POE_CHECK_NEAR(engine.GetSnapshot()->physicalThorns, 66.0, 1e-9);
+    POE_CHECK(engine.GetSnapshot()->openingThornsExtra == 0);
+    input->passives.choiceRules = true;
+    input->passives.openingBlowDamageIncPct = 48;
+    engine.SetLayer1(*input);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    POE_CHECK_NEAR(engine.GetSnapshot()->physicalThorns, 66.0, 1e-9);
+    POE_CHECK_NEAR(engine.GetSnapshot()->openingThornsExtra, 30.0 * 0.48, 1e-9);
     body.occupied = false;
     engine.SetLayer1(*input);
     POE_CHECK(engine.RebuildIfDirty(pack, config));
     POE_CHECK(engine.GetSnapshot()->physicalThorns == 0);
+    POE_CHECK(engine.GetSnapshot()->openingThornsExtra == 0);
 }
 
 POE_TEST("P3b2 stun threshold avoidance uses life units and the recent hit cap expires")

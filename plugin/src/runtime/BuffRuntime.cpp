@@ -194,6 +194,7 @@ namespace SkyrimPoE::Runtime
             const double critRoll = critOverride >= 0 ? (critOverride == 1 ? 0.0 : 1.0) : unit(rng);
 
             AilmentRuntime::SpellHit hit;
+            Core::TargetAilmentHitDamage targetHit;
             const auto& stats = snap.slotStats[slotIndex];
             const auto data = Core::BuildGen1CastData(stats);
             const auto* source = stats.gemId == kArcticArmourGemId
@@ -209,7 +210,14 @@ namespace SkyrimPoE::Runtime
                 if (critOverride == 1 && view.effectiveCritChancePct <= 0.0) {
                     view.effectiveCritChancePct = 100.0;
                 }
-                hit = AilmentRuntime::RollSpellHit(view, damageRoll, critRoll, static_cast<double>(burst.stages));
+                Core::TargetAilmentHitDamage rolled;
+                hit = RollSpellHit(view, damageRoll, critRoll, static_cast<double>(burst.stages), rolled);
+                // Keep the existing burst's other target conditions unchanged.
+                if (rolled.openingBlowDamageIncPct != 0.0) {
+                    targetHit.basis = rolled.basis;
+                    targetHit.increasedPct = rolled.increasedPct;
+                    targetHit.openingBlowDamageIncPct = rolled.openingBlowDamageIncPct;
+                }
                 hit.poeDamage.skillAilments = source->ailments;
                 hit.poeDamage.skillAilments.projectile = source->isProjectile;
                 hit.poeDamage.skillPenetrationPct = data.penetrationPct;
@@ -228,6 +236,8 @@ namespace SkyrimPoE::Runtime
                         p.globalCritBonusIncPct + p.spellCritBonusIncPct);
                 }
                 hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Cold)] = { damage, damage };
+                targetHit.openingBlowDamageIncPct = p.OpeningBlowIncrease();
+                if (targetHit.openingBlowDamageIncPct != 0.0) targetHit.basis = hit.poeDamage;
                 hit.skyrimDamagePerPoe = Core::ConvertOffenseHit(1.0, snap.exileLevel, *g_dataPack, *g_config);
                 hit.skyrimDamage = Core::ConvertOffenseHit(damage, snap.exileLevel, *g_dataPack, *g_config);
                 hit.isCrit = crit;
@@ -240,7 +250,7 @@ namespace SkyrimPoE::Runtime
             if (ailments.freezeBuildupMorePct == 0.0) {
                 ailments.freezeBuildupMorePct = burst.freezeBuildupMorePercent;
             }
-            (void)AilmentRuntime::DealSpellHit(attacker, hit, Core::DamageType::Cold, true);
+            (void)DealSpellHit(attacker, hit, Core::DamageType::Cold, true, targetHit);
         }
 
         void AdvanceTimeOfNeed(TimeOfNeed& need, double dt, RE::PlayerCharacter* player, const Core::StatSnapshot& snap)
@@ -429,8 +439,10 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         const double damage = Core::ConvertOffenseHit(nova->damagePoe, snap->exileLevel, *g_dataPack, *g_config);
-        const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier);
-        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical);
+        const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier *
+            std::sqrt(snap->GlobalAreaMultiplier()));
+        const double openingExtra = damage * snap->passiveAilments.OpeningBlowIncrease() / 100.0;
+        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical, {}, openingExtra);
         ++ward->releases;
         PublishViews();
         return true;

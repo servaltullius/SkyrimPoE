@@ -466,12 +466,26 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         resetNearby.store(true);
     }
 
-    Core::PassiveFlags TargetLife(RE::Actor* actor)
+    Core::PassiveFlags TargetLife(RE::Actor* actor, bool checkOpening)
     {
         const auto* av = actor ? actor->AsActorValueOwner() : nullptr;
         if (!av) return {};
-        return Core::TargetLifeFlags(av->GetActorValue(RE::ActorValue::kHealth),
-            actor->GetActorValueMax(RE::ActorValue::kHealth), Core::ActiveRuleValues().lowLifeFraction);
+        const auto current = av->GetActorValue(RE::ActorValue::kHealth);
+        const auto maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+        auto flags = Core::TargetLifeFlags(current, maximum, Core::ActiveRuleValues().lowLifeFraction);
+        if (checkOpening) {
+            const auto profile = MonsterRuntime::GetProfileCopy(actor->GetFormID());
+            const auto rarity = profile ? profile->rarity : Core::MonsterRarity::Normal;
+            flags.set(static_cast<std::size_t>(PC::TargetOpeningBlow),
+                Core::IsOpeningBlow(current, maximum, rarity, SkillExecution::IsBossOrDragon(actor)));
+        }
+        return flags;
+    }
+
+    double OpeningBlowExtra(RE::Actor* actor, double extra)
+    {
+        if (extra == 0.0) return 0.0;
+        return TargetLife(actor, true)[static_cast<std::size_t>(PC::TargetOpeningBlow)] ? extra : 0.0;
     }
 
     Core::PassiveObservations Target(RE::Actor* actor, Core::PassiveFlags life, bool needsTraits)

@@ -1744,7 +1744,7 @@ namespace SkyrimPoE::Core
                             srcInc[static_cast<std::size_t>(DamageType::Chaos)] = srcCommonSpellInc + spellChaosInc;
                             srcMore[static_cast<std::size_t>(DamageType::Chaos)] = commonMore;
 
-                            ConvertPassiveHitDamage(pkt, p, isFireSpell, extraDamage, srcInc, srcMore, false, targetOut);
+                            ConvertPassiveHitDamage(pkt, p, isFireSpell, extraDamage, srcInc, srcMore, false, targetOut, src.isProjectile);
                             return pkt;
                         };
 
@@ -1754,7 +1754,6 @@ namespace SkyrimPoE::Core
                             src.pobRoundedHitDamage = buildSourceDamage(src.damageMoreMult, nullptr);
                             FilterDamagePacket(src.hitDamage, noElemental, noChaos);
                             FilterDamagePacket(src.pobRoundedHitDamage, noElemental, noChaos);
-                            src.targetAilmentHitDamage.isProjectile = src.isProjectile;
                             FilterDamagePacket(src.targetAilmentHitDamage.basis, noElemental, noChaos);
                             RoundDamagePacketPob(src.pobRoundedHitDamage);
                             if (out.isSealedSkill) {
@@ -2239,6 +2238,16 @@ namespace SkyrimPoE::Core
 
         const auto& mainHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
         const auto& offHand = l1.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)];
+        // The equipment slot also marks bows, crossbows and staves as two-handed.
+        // mhEval is valid only for an equipped main-hand weapon meeting its requirements.
+        if (l1.gemGeneration == 1 && p.poe2 && p.choiceRules && p.twoHandMeleeAreaIncPct != 0.0 &&
+            mhEval.valid && mainHand.isTwoHanded) {
+            const bool melee = l1.mainHandPoeTypes ?
+                (l1.mainHandPoeTypes->contains("Two Hand Sword") || l1.mainHandPoeTypes->contains("Two Hand Axe") ||
+                    l1.mainHandPoeTypes->contains("Two Hand Mace")) :
+                (l1.mainWeaponTag == "TwoHandSword" || l1.mainWeaponTag == "TwoHandAxe" || l1.mainWeaponTag == "TwoHandMace");
+            if (melee) p.incAreaOfEffectPct += p.twoHandMeleeAreaIncPct;
+        }
         gear.isDualWielding = mhEval.valid && ohEval.valid &&
             (!useGen1Gear || (!mainHand.isTwoHanded && !offHand.isTwoHanded));
         if (gear.isDualWielding && features.poe1DualWieldBonus) {
@@ -2559,6 +2568,11 @@ namespace SkyrimPoE::Core
             snap.bowCritBonusPct = p.elementalOverload ? 0.0 :
                 std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonusInc / 100.0) * lifeFactor;
             snap.bowProjectileAilmentChanceIncPct = p.projectileAilmentChanceIncPct;
+            // Only the preview shares these area increases with native procs, even with no granted skill.
+            if (p.poe2 && p.choiceRules && l1.gemGeneration == 1) {
+                snap.globalAreaIncPct = p.incAreaOfEffectPct + gear.incAreaOfEffectPct;
+                snap.attackOnlyAreaIncPct = p.attackAreaIncPct + gear.incAttackAreaOfEffectPct;
+            }
             if (!snap.grantedSkills.empty()) {
                 const auto stats = MainHandWeaponPassives(l1, p);
                 const double crit = chanceInc - weaponPassives.critChanceIncPct + stats.critChanceIncPct;
@@ -2569,9 +2583,6 @@ namespace SkyrimPoE::Core
                 snap.grantedTargetCritical = TargetCriticalBonus::From(p, baseBonus, bonus, lifeFactor);
                 snap.grantedAttackCritMultiplier = p.elementalOverload ? 1.0 :
                     1.0 + std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonus / 100.0) * lifeFactor / 100.0;
-                snap.leylineAreaMultiplier = std::max(0.0, 1.0 + (p.incAreaOfEffectPct + gear.incAreaOfEffectPct) / 100.0);
-                snap.grantedAreaMultiplier = std::max(0.0, 1.0 + (p.incAreaOfEffectPct + gear.incAreaOfEffectPct +
-                    gear.incAttackAreaOfEffectPct + p.attackAreaIncPct) / 100.0);
                 snap.grantedDurationMultiplier = std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0);
                 // 공격의 원천만 보관한다. 기절을 일으킨 이전 스킬의 피해와 보조를 다시 쓰지 않는다.
                 const auto weapon = [weaponStats](double v) { return weaponStats ? v : 0.0; };
@@ -2600,7 +2611,9 @@ namespace SkyrimPoE::Core
         snap.chaosFireSpellIgniteMagnitude = p.chaosFireSpellIgniteMagnitude;
         snap.fireSpellIgniteDealsChaos = p.fireSpellIgniteDealsChaos;
         snap.mainHandMace = l1.mainWeaponTag.ends_with("Mace");
-        snap.physicalThorns *= std::max(0.0, 1.0 + (p.thornsDamageIncPct + p.incGlobalDamagePct + p.incPhysicalDamagePct) / 100.0);
+        const double thornsInc = p.thornsDamageIncPct + p.incGlobalDamagePct + p.incPhysicalDamagePct;
+        snap.openingThornsExtra = snap.physicalThorns * HitIncreaseDelta(thornsInc, p.OpeningBlowIncrease());
+        snap.physicalThorns *= std::max(0.0, 1.0 + thornsInc / 100.0);
         snap.passiveAilments = p;
 
         // PoB CalcSetup.lua:678, CalcPerform.lua:492–517. 결정 207에 따라 명중은 판정에 사용하지 않는다.

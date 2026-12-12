@@ -12,7 +12,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     void RecordSpell(std::string spell, std::uint64_t generation = CombatHooks::CombatGeneration());
     struct NearbySample { unsigned hostiles = 0; double microseconds = 0; };
     NearbySample LastNearbySample();
-    Core::PassiveFlags TargetLife(RE::Actor* actor);
+    Core::PassiveFlags TargetLife(RE::Actor* actor, bool checkOpening = false);
+    [[nodiscard]] double OpeningBlowExtra(RE::Actor* actor, double extra);
     void Record(Core::PassiveCondition event, std::uint64_t generation = CombatHooks::CombatGeneration());
     void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation);
     [[nodiscard]] bool PainAttunementActive(std::uint64_t generation);

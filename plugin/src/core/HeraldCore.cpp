@@ -1,6 +1,7 @@
 #include "core/HeraldCore.h"
 
 #include "core/DataPack.h"
+#include "core/StatEngine.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,16 @@ namespace SkyrimPoE::Core
                 proc.GetEffectiveStat(level, "active_skill_base_area_of_effect_radius"),
                 proc.GetEffectiveStat(level, conversionStat), damageMultiplier };
         }
+    }
+
+    double HeraldRadius(const StatSnapshot* stats, double radius, HeraldEffect effect) noexcept
+    {
+        if (!stats) return radius;
+        double inc = stats->passiveAilments.heraldAreaIncPct;
+        // Ice and Thunder have both Area and Attack. Plague is a spread distance, not an Area skill.
+        if (effect != HeraldEffect::Plague) inc += stats->globalAreaIncPct;
+        if (effect == HeraldEffect::Ice || effect == HeraldEffect::Thunder) inc += stats->attackOnlyAreaIncPct;
+        return inc == 0.0 ? radius : PassiveRadius(radius, inc, 1.0);
     }
 
     HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack)

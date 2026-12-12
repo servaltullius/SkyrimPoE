@@ -2,6 +2,8 @@
 
 #include "core/AilmentSystem.h"
 #include "core/BowShotState.h"
+#include "core/DamageConversion.h"
+#include "core/RulesPack.h"
 #include "core/EnergyShield.h"
 #include "core/StatEngine.h"
 #include "core/PeriodicGlory.h"
@@ -55,8 +57,8 @@ POE_TEST("1.0 critical bonus uses pre-hit bleed, stagger or heavy stun, and the 
     const auto bonus = TargetCriticalBonus::From(p, 100, 20, 0.7);
     AilmentSystem system;
     const auto damage = [&](unsigned actor, bool stagger, double life) {
-        const auto low = TargetLifeFlags(life, 100, 0.35)[static_cast<std::size_t>(PC::TargetLow)];
-        return 184 * bonus.Factor(stagger, low, system.GetState(actor));
+        const auto lifeFlags = TargetLifeFlags(life, 100, 0.35);
+        return 184 * bonus.Factor(stagger, lifeFlags, system.GetState(actor));
     };
     POE_CHECK_NEAR(damage(1, false, 35.01), 184, 1e-9);
     POE_CHECK_NEAR(damage(1, false, 35.0), 219, 1e-9);
@@ -78,8 +80,8 @@ POE_TEST("1.0 critical bonus uses pre-hit bleed, stagger or heavy stun, and the 
     (void)system.TickActorAt(1, 60, false);
     POE_CHECK_NEAR(damage(1, false, 36), 184, 1e-9);
     const auto clamped = TargetCriticalBonus::From(p, 100, -120);
-    POE_CHECK_NEAR(clamped.Factor(true, false, nullptr), 1, 1e-9);
-    POE_CHECK_NEAR(clamped.Factor(false, true, nullptr), 1.30, 1e-9);
+    POE_CHECK_NEAR(clamped.Factor(true, {}, nullptr), 1, 1e-9);
+    POE_CHECK_NEAR(clamped.Factor(false, TargetLifeFlags(35, 100, 0.35), nullptr), 1.30, 1e-9);
     p.elementalOverload = true;
     POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
     p.elementalOverload = false;
@@ -87,6 +89,75 @@ POE_TEST("1.0 critical bonus uses pre-hit bleed, stagger or heavy stun, and the 
     POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
     p.resoluteTechnique = p.choiceRules = false;
     POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
+}
+
+POE_TEST("1.0 Sundering boosts existing break, then only critical hits while that target is fully broken")
+{
+    constexpr auto line = "40% increased Critical Damage Bonus against Enemies with Fully Broken Armour";
+    PassiveStatTotals legacy, p;
+    legacy.poe2 = true;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, legacy));
+    p.choiceRules = p.poe2 = true;
+    Add(p, "Critical Hits Break 25% increased Armour");
+    Add(p, line);
+    POE_CHECK(p.critBonusVsFullyBrokenPct == 40 && !p.globalCritBonusIncPct && !p.armourBreakHitPct);
+    POE_CHECK(p.ArmourBreakIncrease(false, false) == 0 && p.ArmourBreakIncrease(false, true) == 25);
+    const auto bonus = TargetCriticalBonus::From(p, 100, 0);
+    EnemyArmourBreaks breaks;
+    const auto observe = [&](unsigned actor, unsigned generation) {
+        PassiveObservations target;
+        target.Set(PC::TargetFullyBroken, breaks.IsFullyBroken(actor, generation));
+        return target;
+    };
+    const auto damage = [&](const PassiveObservations& target, bool crit) {
+        DamagePacket hit, ailments;
+        const double base = crit ? 200.0 : 100.0;
+        hit.byType[0] = { base, base };
+        ailments = hit;
+        (void)ApplyTargetCritical(hit, ailments, crit ? bonus : TargetCriticalBonus{}, false, target.flags, nullptr);
+        POE_CHECK_NEAR(ailments.TotalAverage(), hit.TotalAverage(), 1e-9);
+        return hit.TotalAverage();
+    };
+    const double threshold = EnemyArmourBreakThreshold(60);
+    const double amount = threshold * 0.4 * (1 + p.ArmourBreakIncrease(false, true) / 100.0);
+    POE_CHECK(!breaks.Accumulate(1, 1, threshold, amount, p));
+    const auto before = observe(1, 1);
+    POE_CHECK(breaks.Accumulate(1, 1, threshold, amount, p));
+    POE_CHECK_NEAR(damage(before, true), 200, 1e-9);  // The crit that completed the break.
+    POE_CHECK_NEAR(damage(observe(1, 1), true), 240, 1e-9);
+    POE_CHECK_NEAR(damage(observe(1, 1), false), 100, 1e-9);
+    POE_CHECK_NEAR(damage(observe(2, 1), true), 200, 1e-9);
+    POE_CHECK_NEAR(damage(observe(1, 2), true), 200, 1e-9);
+
+    // Both increases apply to the bonus only. The target's physical damage taken is a separate step.
+    Add(p, "50% increased Critical Damage Bonus against Enemies that are on Low Life");
+    const auto combined = TargetCriticalBonus::From(p, 100, 20, 0.7);
+    auto low = observe(1, 1);
+    low.Set(PC::TargetLow, true);
+    POE_CHECK_NEAR(184 * combined.Factor(false, low.flags, nullptr), 247, 1e-9);
+    const auto taken = ActiveRuleValues().armour.brokenEnemyHitDamageTakenPercent;
+    POE_CHECK_NEAR(breaks.ApplyToDamage(1, 1, damage(low, true), 1.0, false), 240 * (1 + taken / 100), 1e-9);
+    POE_CHECK_NEAR(breaks.ApplyToDamage(1, 1, damage(low, true), 0.0, false), 240, 1e-9);
+
+    // A regular hit-only modifier and the critical correction must share the same target flags.
+    Add(p, "20% increased Damage with Hits against Enemies with Fully Broken Armour");
+    TargetAilmentHitDamage mods;
+    mods.conditional = p.conditional;
+    mods.basis.byType[0] = {200, 200};
+    DamagePacket hit = mods.basis, ailments;
+    POE_CHECK(ResolveTargetAilmentHit(hit, mods, nullptr, ailments, low));
+    POE_CHECK(ApplyTargetCritical(hit, ailments, bonus, false, low.flags, nullptr));
+    POE_CHECK_NEAR(hit.TotalAverage(), 288, 1e-9);
+    POE_CHECK_NEAR(ailments.TotalAverage(), 240, 1e-9);
+
+    const auto duration = ActiveRuleValues().armour.brokenEnemyDurationSeconds;
+    breaks.Advance(duration - 0.5, 1);
+    POE_CHECK_NEAR(damage(observe(1, 1), true), 240, 1e-9);
+    breaks.Advance(0.5, 1);
+    POE_CHECK_NEAR(damage(observe(1, 1), true), 200, 1e-9);
+    breaks.ApplyFullyBroken(1, 1);
+    breaks.Remove(1);
+    POE_CHECK_NEAR(damage(observe(1, 1), true), 200, 1e-9);
 }
 
 POE_TEST("1.0 Spark, Cyclone and bound spells retain the attacker's critical terms across distinct targets")
@@ -117,10 +188,10 @@ POE_TEST("1.0 Spark, Cyclone and bound spells retain the attacker's critical ter
     POE_CHECK_NEAR(source.critMultiplierPct, 230, 1e-9);
     ActorAilmentState bleeding;
     bleeding.bleedRemaining = 1;
-    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, &bleeding) * source.critMultiplierPct, 260, 1e-9);
-    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, nullptr), 1, 1e-9);
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, {}, &bleeding) * source.critMultiplierPct, 260, 1e-9);
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, {}, nullptr), 1, 1e-9);
     const auto& cyclone = snap->slotStats[1];
-    POE_CHECK_NEAR(cyclone.targetCritical.Factor(false, false, &bleeding) * cyclone.critMultiplierPct, 255, 1e-9);
+    POE_CHECK_NEAR(cyclone.targetCritical.Factor(false, {}, &bleeding) * cyclone.critMultiplierPct, 255, 1e-9);
 
     // The same rolled spell can hit multiple targets. Only the critical roll may take the extra bonus.
     for (const bool crit : {false, true}) {
@@ -135,7 +206,7 @@ POE_TEST("1.0 Spark, Cyclone and bound spells retain the attacker's critical ter
         POE_CHECK(ResolveTargetAilmentHit(hit, modifiers, &bleeding, ailments));
         const auto base = source.poeBaseHitDamage.TotalAverage();
         POE_CHECK(ApplyTargetCritical(hit, ailments, rolled ? source.targetCritical : TargetCriticalBonus{},
-            false, false, &bleeding) == crit);
+            false, {}, &bleeding) == crit);
         POE_CHECK_NEAR(hit.TotalAverage(), base * 1.5 * (crit ? 2.6 : 1), 1e-8);
         POE_CHECK_NEAR(ailments.TotalAverage(), base * (crit ? 2.6 : 1), 1e-8);
     }
@@ -143,14 +214,14 @@ POE_TEST("1.0 Spark, Cyclone and bound spells retain the attacker's critical ter
     native.critDamageBonusPct = 70;
     const auto normal = ResolveNativeSpellCritical(native, snap.get());
     const auto bound = NativeSpellTargetCritical(native, *snap);
-    POE_CHECK_NEAR((100 + normal.bonusPct) * bound.Factor(false, false, &bleeding), 212, 1e-9);
+    POE_CHECK_NEAR((100 + normal.bonusPct) * bound.Factor(false, {}, &bleeding), 212, 1e-9);
     native.cannotCrit = true;
     POE_CHECK(!NativeSpellTargetCritical(native, *snap).Active());
     p.critBonusVsBleedingPct = 0;
     engine.SetLayer1(*input);
     POE_CHECK(engine.RebuildIfDirty(pack, config));
     POE_CHECK(!engine.GetSnapshot()->slotStats[0].targetCritical.Active());
-    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, &bleeding), 260.0 / 230, 1e-9);
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, {}, &bleeding), 260.0 / 230, 1e-9);
 }
 
 POE_TEST("1.0 bow uses one critical roll, including the engine override and support's less modifier")
@@ -175,15 +246,16 @@ POE_TEST("1.0 bow uses one critical roll, including the engine override and supp
     shot.gemStats = ResolveBowGemStats(pack, "gem.IceShot", 1);
     shot.supports.critBonusMult = 0.7;
     shot.criticalHit = ResolveBowCriticalHit(shot, 0);
+    const auto low = TargetLifeFlags(35, 100, 0.35);
     const auto gem = BowImpactCritical(shot, false);
     POE_CHECK(gem.critical);
     POE_CHECK_NEAR(gem.damageMult, 1.91, 1e-9);
-    POE_CHECK_NEAR(gem.damageMult * gem.targetBonus.Factor(false, true, nullptr), 2.26, 1e-9);
-    POE_CHECK_NEAR(gem.targetBonus.Factor(false, false, nullptr), 1, 1e-9);
+    POE_CHECK_NEAR(gem.damageMult * gem.targetBonus.Factor(false, low, nullptr), 2.26, 1e-9);
+    POE_CHECK_NEAR(gem.targetBonus.Factor(false, {}, nullptr), 1, 1e-9);
     const auto engineCrit = BowImpactCritical(shot, true);
     POE_CHECK(engineCrit.critical && engineCrit.damageMult == 1);
-    POE_CHECK_NEAR(210 * engineCrit.targetBonus.Factor(false, true, nullptr), 260, 1e-9);
-    POE_CHECK_NEAR(200 * EngineWeaponTargetCritical(*shot.stats, false).Factor(false, true, nullptr), 250, 1e-9);
+    POE_CHECK_NEAR(210 * engineCrit.targetBonus.Factor(false, low, nullptr), 260, 1e-9);
+    POE_CHECK_NEAR(200 * EngineWeaponTargetCritical(*shot.stats, false).Factor(false, low, nullptr), 250, 1e-9);
     POE_CHECK(!ResolveBowCriticalHit(shot, 100).targetBonus.Active());
 }
 
@@ -528,6 +600,113 @@ POE_TEST("P3b full, low, and empty resource predicates switch at their inclusive
     SetResourceConditions(obs, 100, 100, true, 0, 0);
     POE_CHECK(obs.Matches({PC::LowMana}) && !obs.Matches({PC::FullMana}));
     POE_CHECK(!obs.Matches({PC::FullEs}) && !obs.Matches({PC::LowEs}) && !obs.Matches({PC::HasEs}));
+}
+
+POE_TEST("1.0 Opening Blows use inclusive pre-hit life per target, including promoted bosses")
+{
+    using enum MonsterRarity;
+    const auto check = [](MonsterRarity rarity, bool boss, double threshold) {
+        POE_CHECK(IsOpeningBlow(240, 240, rarity, boss));
+        POE_CHECK(IsOpeningBlow(threshold, 240, rarity, boss));
+        POE_CHECK(!IsOpeningBlow(std::nextafter(threshold, 0.0), 240, rarity, boss));
+        // Healing above the threshold can qualify another hit on the same enemy.
+        POE_CHECK(IsOpeningBlow(threshold + 1, 240, rarity, boss));
+    };
+    check(Normal, false, 156);
+    check(Magic, false, 192);
+    check(Rare, false, 216);
+    for (auto rank : {Normal, Magic, Rare}) check(rank, true, 228);
+    POE_CHECK(!IsOpeningBlow(1, 0, Normal, false));
+    POE_CHECK(!IsOpeningBlow(1, -1, Normal, false));
+    POE_CHECK(!IsOpeningBlow(std::numeric_limits<double>::infinity(), 100, Normal, false));
+    POE_CHECK(!IsOpeningBlow(50, std::numeric_limits<double>::quiet_NaN(), Normal, false));
+}
+
+POE_TEST("1.0 Opening Blows add to hit increases before the clamp, never to the ailment basis")
+{
+    constexpr auto line = "Opening Blows deal 24% increased Damage";
+    StatSnapshot stats;
+    auto& p = stats.passiveAilments;
+    p.poe2 = true;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+    p.choiceRules = true;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Opening Blows have 30% increased Critical Damage Bonus", p));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Opening Blows deal 24% increased Damage over Time", p));
+    PassiveStatTotals node;
+    node.poe2 = node.choiceRules = true;
+    Add(node, line);
+    p.Merge(node);
+    p.Merge(node);
+    POE_CHECK(p.OpeningBlowIncrease() == 48 && p.incGlobalDamagePct == 0);
+    stats.nativeHits.attackIncPct.fill(50);
+    stats.nativeHits.spellIncPct.fill(50);
+    const auto check = [&](NativeHitKind kind, bool opening, double expected, double expectedAilment) {
+        DamagePacket hit, ailments;
+        hit.byType[0] = {100, 100};
+        TargetAilmentHitDamage mods;
+        ApplyNativeHitBonuses(hit, stats, kind, false, false, mods);
+        PassiveObservations target;
+        target.Set(PC::TargetOpeningBlow, opening);
+        (void)ResolveTargetAilmentHit(hit, mods, nullptr, ailments, target);
+        POE_CHECK_NEAR(hit.TotalAverage(), expected, 1e-9);
+        POE_CHECK_NEAR(ailments.TotalAverage(), expectedAilment, 1e-9);
+        return mods.AftershockOpeningExtra();
+    };
+    const NativeHitKind slam{.attack = true, .melee = true, .area = true};
+    POE_CHECK_NEAR(check(slam, true, 198, 150), 48, 1e-9);
+    POE_CHECK_NEAR(check(slam, false, 150, 150), 48, 1e-9);
+    POE_CHECK(check({.area = true}, true, 198, 150) == 0);
+    p.projectileHitDamagePerPiercePct = 20;
+    for (bool attack : {false, true}) {
+        const NativeHitKind pierced{.attack = attack, .projectile = true, .piercedEnemies = 2};
+        check(pierced, true, 238, 150);
+        check(pierced, false, 190, 150);
+    }
+    p.choiceRules = false;
+    check(slam, true, 150, 150);
+    p.choiceRules = true;
+    p.poe2 = false;
+    check(slam, true, 150, 150);
+    p.poe2 = true;
+    stats.nativeHits.attackIncPct.fill(-120);
+    POE_CHECK_NEAR(check(slam, true, 28, 0), 28, 1e-9);
+    check(slam, false, 0, 0);
+}
+
+POE_TEST("1.0 native projectile hits: prior pierces stack additively without increasing ailments")
+{
+    constexpr auto small = "Projectiles deal 5% increased Damage with Hits for each time they have Pierced";
+    constexpr auto notable = "Projectiles deal 15% increased Damage with Hits for each time they have Pierced";
+    StatSnapshot stats;
+    auto& p = stats.passiveAilments;
+    p.poe2 = true;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(small, p));
+    p.choiceRules = true;
+    Add(p, small);
+    Add(p, notable);
+    POE_CHECK_NEAR(p.projectileHitDamagePerPiercePct, 20.0, 1e-12);
+    stats.nativeHits.projectileIncPct = 50;
+    const auto check = [&](NativeHitKind kind, double expected, double expectedAilment) {
+        DamagePacket hit, ailments;
+        const double base = kind.piercedEnemies ? 80 : 100;
+        hit.byType[0] = {base, base};
+        TargetAilmentHitDamage mods;
+        ApplyNativeHitBonuses(hit, stats, kind, false, false, mods);
+        (void)ResolveTargetAilmentHit(hit, mods, nullptr, ailments);
+        POE_CHECK_NEAR(hit.TotalAverage(), expected, 1e-9);
+        POE_CHECK_NEAR(ailments.TotalAverage(), expectedAilment, 1e-9);
+    };
+    for (bool attack : {false, true}) {
+        check({.attack = attack, .projectile = true}, 150, 150);
+        check({.attack = attack, .projectile = true, .piercedEnemies = 1}, 136, 120);
+        check({.attack = attack, .projectile = true, .piercedEnemies = 2}, 152, 120);
+        check({.attack = attack, .piercedEnemies = 2}, 80, 80);
+    }
+    p.choiceRules = false;
+    check({.projectile = true, .piercedEnemies = 2}, 120, 120);
+    p.choiceRules = true;
+    p.poe2 = false;
+    check({.projectile = true, .piercedEnemies = 2}, 120, 120);
 }
 
 POE_TEST("P3b4 projectile distance is hit-only and changes at the exact thresholds")

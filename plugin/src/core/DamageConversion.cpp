@@ -404,7 +404,7 @@ namespace SkyrimPoE::Core
 
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit) noexcept
+        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile) noexcept
     {
         ConvertGlobalHitDamage(damage, passives, isFireSpell);
         // Gain uses the converted base ranges simultaneously. An extra result cannot itself feed another gain.
@@ -447,10 +447,15 @@ namespace SkyrimPoE::Core
                 .againstIgnitedPct = passives.hitDamageIncAgainstIgnitedPct,
                 .againstBurningPct = passives.hitDamageIncAgainstBurningPct,
                 .againstFrozenPct = passives.hitDamageIncAgainstFrozenPct,
+                .projectileHitDamagePerPiercePct = isProjectile && passives.poe2 && passives.choiceRules ?
+                    passives.projectileHitDamagePerPiercePct : 0.0,
+                .openingBlowDamageIncPct = passives.OpeningBlowIncrease(),
                 .conditional = passives.conditional && passives.conditional->hasTargetDamage ? passives.conditional : nullptr,
                 .isAttack = isAttack,
+                .isProjectile = isProjectile,
             };
-            if (targetHit->HasModifiers()) {
+            // The source is prepared before launch. The first target has no prior pierces.
+            if (targetHit->HasModifiers() || targetHit->projectileHitDamagePerPiercePct != 0.0) {
                 targetHit->basis = damage;
                 targetHit->increasedPct = increasedPct;
             }
@@ -505,8 +510,8 @@ namespace SkyrimPoE::Core
         DamageTypeValues more;
         more.fill(1.0);
         ConvertPassiveHitDamage(damage, stats.passiveAilments, isFireSpell, stats.passiveAilments.extraDamage,
-            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit);
-        targetHit.isProjectile = kind.projectile;
+            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile);
+        targetHit.piercedEnemies = kind.piercedEnemies;
         targetHit.isMelee = kind.attack && kind.melee;
         targetHit.isMace = kind.attack && mace;
     }

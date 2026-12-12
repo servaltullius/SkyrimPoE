@@ -548,6 +548,110 @@ POE_TEST("1.0 extra Fire from Cold requires a frozen target and keeps the origin
     POE_CHECK(ailments.byType[fire].Average() == 15);
 }
 
+POE_TEST("1.0 two-handed melee area follows active equipment and scales area before radius")
+{
+    constexpr auto line = "6% increased Area of Effect while wielding a Two Handed Melee Weapon";
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.enforceGemReadiness = false;
+    input.exileLevel = 90;
+    auto& p = input.passives;
+    p.poe2 = true;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+    p.choiceRules = true;
+    PassiveStatTotals one;
+    one.poe2 = one.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(line, one));
+    p.Merge(one);
+    POE_CHECK(p.twoHandMeleeAreaIncPct == 6 && p.incAreaOfEffectPct == 0);
+    p.incAreaOfEffectPct = 10;
+    p.spellAreaIncPct = 5;
+    p.attackAreaIncPct = 20;
+    p.aftershockAreaIncPct = 30;
+    p.heraldAreaIncPct = 25;
+    input.slots[0] = { .slotIndex = 0, .occupied = true,
+        .gem = { .instanceId = 1, .gemId = "gem.IceNova", .level = 1, .socketCount = 2,
+            .socketedGems = { { .instanceId = 2, .gemId = "sup.MagnifiedArea1", .level = 1 } } } };
+    constexpr auto slot = static_cast<std::size_t>(EquipSlot::MainHand);
+    auto& main = input.equippedGear[slot];
+    StatEngine engine;
+    const auto rebuild = [&] {
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(Gems(), {}));
+        return engine.GetSnapshot();
+    };
+    const auto bare = rebuild();
+    const auto damage = bare->slotStats[0].baseHitDamage.TotalAverage();
+    POE_CHECK(damage > 0 && bare->grantedSkills.empty());
+    const auto check = [&](double bonus) {
+        const auto snap = rebuild();
+        const auto& nova = snap->slotStats[0];
+        const auto* source = nova.FindDamageSource(1);
+        POE_CHECK(source && source->baseRadiusPoe > 0);
+        POE_CHECK_NEAR(nova.baseHitDamage.TotalAverage(), damage, 1e-8);
+        POE_CHECK_NEAR(snap->passiveAilments.incAreaOfEffectPct, 10 + bonus, 1e-9);
+        // 10% global, 5% spell, 35% Magnified Area I, plus the equipment condition.
+        const double area = 1.50 + bonus / 100;
+        POE_CHECK_NEAR(source->areaOfEffectMod, area, 1e-9);
+        POE_CHECK_NEAR(source->radiusSkyrim, PobCalcRadius(source->baseRadiusPoe, area) * kPoe2ToSkyrimDistanceScale, 1e-9);
+        POE_CHECK_NEAR(snap->GlobalAreaMultiplier(), 1.10 + bonus / 100, 1e-9);
+        POE_CHECK_NEAR(snap->AttackAreaMultiplier(), 1.30 + bonus / 100, 1e-9);
+        POE_CHECK_NEAR(snap->AttackAreaMultiplier(snap->passiveAilments.aftershockAreaIncPct), 1.60 + bonus / 100, 1e-9);
+        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Ice), PassiveRadius(40, 55 + bonus, 1), 1e-9);
+        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Thunder), PassiveRadius(40, 55 + bonus, 1), 1e-9);
+        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Ash), PassiveRadius(40, 35 + bonus, 1), 1e-9);
+        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Plague), PassiveRadius(40, 25, 1), 1e-9);
+        return snap;
+    };
+    using enum SkyrimWeaponKind;
+    main.occupied = main.isWeapon = main.isTwoHanded = true;
+    input.mainWeaponTag = "TwoHandSword";
+    input.mainHandPoeTypes = PoeWeaponTypes(TwoHandSword);
+    const auto first = check(6);
+    p.Merge(one);
+    const auto both = check(12);
+    // Base radius 32 with 50%, 56% and 62% increased area. Radius uses two floors.
+    POE_CHECK_NEAR(bare->slotStats[0].FindDamageSource(1)->radiusSkyrim, 39 * kPoe2ToSkyrimDistanceScale, 1e-9);
+    POE_CHECK_NEAR(first->slotStats[0].FindDamageSource(1)->radiusSkyrim, 39 * kPoe2ToSkyrimDistanceScale, 1e-9);
+    POE_CHECK_NEAR(both->slotStats[0].FindDamageSource(1)->radiusSkyrim, 40 * kPoe2ToSkyrimDistanceScale, 1e-9);
+    for (const bool hammer : {false, true}) {
+        input.mainHandPoeTypes = PoeWeaponTypes(TwoHandAxe, hammer);
+        check(12);
+    }
+    // Equipment changes may leave an old tag. The current hand takes precedence.
+    for (auto kind : { Bow, Crossbow, Staff, OneHandSword, OneHandMace, HandToHand, NotAWeapon }) {
+        input.mainHandPoeTypes = PoeWeaponTypes(kind);
+        check(0);
+    }
+    input.mainHandPoeTypes.reset();
+    for (auto tag : { "Bow", "Crossbow", "Staff", "Unknown", "OneHandSword", "Dagger" }) {
+        input.mainWeaponTag = tag;
+        check(0);
+    }
+    input.mainWeaponTag = "TwoHandMace";
+    main.isTwoHanded = false;
+    check(0);
+    main.isTwoHanded = main.isCrafted = true;
+    main.reqStr = 300;
+    POE_CHECK(check(0)->gearSlotReqFailed[slot]);
+    main.reqStr = 1;
+    POE_CHECK(check(12)->gearSlotActive[slot]);
+    main.occupied = false;
+    check(0);
+    main.occupied = true;
+    main.isWeapon = false;
+    check(0);
+    main.isWeapon = true;
+    p.choiceRules = false;
+    const auto legacy = rebuild();
+    POE_CHECK_NEAR(legacy->passiveAilments.incAreaOfEffectPct, 10, 1e-9);
+    POE_CHECK_NEAR(legacy->GlobalAreaMultiplier(), 1, 1e-9);
+    POE_CHECK_NEAR(legacy->AttackAreaMultiplier(30), 1.3, 1e-9);
+    POE_CHECK_NEAR(HeraldRadius(legacy.get(), 40, HeraldEffect::Ice), PassiveRadius(40, 25, 1), 1e-9);
+    POE_CHECK_NEAR(first->globalAreaIncPct, 16, 1e-9);
+    POE_CHECK(p.incAreaOfEffectPct == 10);
+}
+
 POE_TEST("1.0 martial spells check either active hand once and Dexterity caps only its own speed")
 {
     Layer1Input input;
@@ -797,8 +901,9 @@ namespace
 
     // Probe one ordinary three-point route per starter. These are test cases,
     // not implicit class selections or route recommendations in the panel.
-    void CheckCombatPaths(const PassiveTreeData& data)
+    std::size_t CheckCombatPaths(const PassiveTreeData& data)
     {
+        std::size_t checked = 0;
         const auto check = [&](std::string_view cls, std::uint32_t target, double expected, auto get) {
             PassiveTreeState state;
             Config config;
@@ -809,16 +914,38 @@ namespace
             const auto level = static_cast<std::uint32_t>(path.size() + 1);
             POE_CHECK(Tree::AllocatePath(data, state, path, level, config, 0, Pick(data, path, true), Pick(data, path, false)).ok);
             RoundTrip(data, state, level);
-            const double full = get(PassiveStatParser::AggregateTree(data, state));
+            const auto allocated = PassiveStatParser::AggregateTree(data, state);
             POE_CHECK(Tree::RefundNode(data, state, target, level, config).ok);
-            POE_CHECK(full - get(PassiveStatParser::AggregateTree(data, state)) == expected);
+            const auto refunded = PassiveStatParser::AggregateTree(data, state);
+            POE_CHECK(get(allocated) - get(refunded) == expected);
+            if (target == 41210) {
+                const bool duelist = cls == "cls.Duelist";
+                POE_CHECK(allocated.incMeleeDamagePct - refunded.incMeleeDamagePct == (duelist ? 15 : 0));
+                POE_CHECK(allocated.projectileDamageIncPct - refunded.projectileDamageIncPct == (duelist ? 0 : 15));
+            }
+            if (target == 2511) {
+                // Its prerequisite also gives break on crit. Only the last node's increase is refunded.
+                POE_CHECK(allocated.ArmourBreakIncrease(false, true) - refunded.ArmourBreakIncrease(false, true) == 25);
+                POE_CHECK(allocated.ArmourBreakIncrease(false, false) == refunded.ArmourBreakIncrease(false, false));
+            }
             RoundTrip(data, state, level);
+            ++checked;
         };
         check("cls.Warrior", 19802, 25, [](const auto& p) { return p.ArmourBreakIncrease(false, true); });
+        check("cls.Warrior", 2511, 40, [](const auto& p) { return p.critBonusVsFullyBrokenPct; });
         check("cls.Warrior", 21070, 15, [](const auto& p) { return p.critBonusVsStunnedPct; });
         check("cls.Ranger", 22864, 30, [](const auto& p) { return p.critBonusVsBleedingPct; });
+        check("cls.Shadow", 28371, 24, [](const auto& p) { return p.OpeningBlowIncrease(); });
+        check("cls.Shadow", 60560, 24, [](const auto& p) { return p.OpeningBlowIncrease(); });
+        check("cls.Shadow", 29527, 60, [](const auto& p) { return p.OpeningBlowIncrease(); });
+        check("cls.Ranger", 27999, 5, [](const auto& p) { return p.projectileHitDamagePerPiercePct; });
+        check("cls.Ranger", 45777, 15, [](const auto& p) { return p.projectileHitDamagePerPiercePct; });
         check("cls.Sorceress", 58939, 50, [](const auto& p) { return p.critBonusVsLowLifePct; });
         check("cls.Warrior", 12276, 8, [](const auto& p) { return p.maceAftershockChancePct; });
+        check("cls.Warrior", 11410, 6, [](const auto& p) { return p.twoHandMeleeAreaIncPct; });
+        check("cls.Warrior", 61487, 6, [](const auto& p) { return p.twoHandMeleeAreaIncPct; });
+        check("cls.Duelist", 41210, 15, [](const auto& p) { return p.twoHandMeleeAreaIncPct; });
+        check("cls.Mercenary", 41210, 0, [](const auto& p) { return p.twoHandMeleeAreaIncPct; });
         check("cls.Ranger", 52800, 8, [](const auto& p) { return p.bowExtraArrowChancePct; });
         check("cls.Ranger", 45193, 5, [](const auto& p) { return p.ailments[static_cast<std::size_t>(AilmentKind::Poison)].damageFasterPct; });
         check("cls.Ranger", 31172, 1, [](const auto& p) { return p.attackSpeedPer20DexUpTo12Pct; });
@@ -833,6 +960,7 @@ namespace
         const auto withheld = PassiveStatParser::AggregateTree(data, assassin);
         POE_CHECK(!withheld.parsedStatLines && withheld.unparsedStatLines == 3);
         POE_CHECK(!withheld.ailments[static_cast<std::size_t>(AilmentKind::Poison)].damageFasterPct);
+        return checked;
     }
 
     void CheckStarterPaths(const PassiveTreeData& data)
@@ -876,7 +1004,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
     const auto data = Load(root.at("tree"));
     const auto answers = CheckChoiceAnswers(root.at("tree"), data);
     CheckStarterPaths(data);
-    CheckCombatPaths(data);
+    const auto combatPaths = CheckCombatPaths(data);
     std::vector<std::uint32_t> parents, effects, branches, hints, stones;
     for (const auto& [id, n] : data.AllNodes()) {
         if (!n.choiceEffects.empty()) parents.push_back(id);
@@ -1192,6 +1320,6 @@ int CheckChoiceTree(const std::filesystem::path& source)
     std::cout << "choices " << matches << "/705, warlords " << available << "/36, subsets " << subsets
               << "/12288, hints " << hints.size() << ", starts " << dependent << ", old hub " << hub->size()
               << ", keystone paths " << paths << ", grants " << grants << ", skills " << granted.size()
-              << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths 11\n";
+              << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths " << combatPaths << '\n';
     return 0;
 }

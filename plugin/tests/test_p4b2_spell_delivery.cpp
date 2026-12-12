@@ -265,15 +265,75 @@ POE_TEST("P4b-2 delivery: projectile plans come from source roles and values")
 
 POE_TEST("P4b-2 delivery: forked and pierced hit multipliers use only hit-time supports")
 {
-    const auto forked = Gen1HandCast(ComputeGen1("gem.Spark", 1, { "sup.Fork", "sup.Pierce1" }).Stats());
-    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, false, false), 1.0, 1e-12);
-    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, true, false), 0.7, 1e-12);
-    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, false, true), 0.8, 1e-12);
-    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, true, true), 0.56, 1e-12);
+    auto forked = Gen1HandCast(ComputeGen1("gem.Spark", 1, { "sup.Fork", "sup.Pierce1" }).Stats());
+    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, false), 1.0, 1e-12);
+    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, true), 0.7, 1e-12);
+    forked.gen1.piercedEnemies = 1;
+    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, false), 0.8, 1e-12);
+    POE_CHECK_NEAR(Gen1HitDamageMultiplier(forked.gen1, true), 0.56, 1e-12);
 
     // 연쇄 보조의 −30%는 기본 피해에 이미 곱해져 있어 적중 시점에는 곱하지 않는다.
-    const auto chained = Gen1HandCast(ComputeGen1("gem.Spark", 1, { "sup.Chain1" }).Stats());
-    POE_CHECK_NEAR(Gen1HitDamageMultiplier(chained.gen1, true, true), 1.0, 1e-12);
+    auto chained = Gen1HandCast(ComputeGen1("gem.Spark", 1, { "sup.Chain1" }).Stats());
+    chained.gen1.piercedEnemies = 2;
+    POE_CHECK_NEAR(Gen1HitDamageMultiplier(chained.gen1, true), 1.0, 1e-12);
+}
+
+POE_TEST("1.0 Ice Nova: one critical roll can be an Opening Blow against only some of its targets")
+{
+    PassiveStatTotals p;
+    p.poe2 = p.choiceRules = true;
+    p.openingBlowDamageIncPct = 48;
+    p.incGlobalDamagePct = 50;
+    p.critBonusVsFullyBrokenPct = 40;
+    const auto fx = ComputeGen1("gem.IceNova", 1, {}, false, &p);
+    const auto cast = Gen1HandCast(fx.Stats());
+    const auto& source = cast.gen1.sources.front();
+    const auto impact = Gen1SourceHitCast(cast, source);
+    auto mods = impact.targetAilmentHitDamage;
+    POE_CHECK(!source.isProjectile && mods.HasModifiers() && mods.openingBlowDamageIncPct == 48);
+    mods.basis = RollSpellDamagePacket(mods.basis, 0.5, 2.0);
+    const auto rolled = RollSpellDamagePacket(impact.poeBaseHitDamage, 0.5, 2.0);
+    POE_CHECK(mods.basis.TotalAverage() > 0);
+    POE_CHECK_NEAR(rolled.TotalAverage(), mods.basis.TotalAverage() * 1.5, 1e-9);
+    const auto critical = TargetCriticalBonus::From(p, 100, 0);
+    for (double life : {90.0, 89.0, 92.0}) {
+        PassiveObservations obs;
+        obs.Set(PassiveCondition::TargetOpeningBlow, IsOpeningBlow(life, 100, MonsterRarity::Rare, false));
+        obs.Set(PassiveCondition::TargetFullyBroken, true);
+        auto hit = rolled;
+        DamagePacket ailments;
+        POE_CHECK(ResolveTargetAilmentHit(hit, mods, nullptr, ailments, obs) == (life >= 90));
+        POE_CHECK(ApplyTargetCritical(hit, ailments, critical, false, obs.flags, nullptr));
+        const double expected = life >= 90 ? 1.98 : 1.5;
+        POE_CHECK_NEAR(hit.TotalAverage(), mods.basis.TotalAverage() * expected * 1.2, 1e-9);
+        POE_CHECK_NEAR(ailments.TotalAverage(), rolled.TotalAverage() * 1.2, 1e-9);
+    }
+}
+
+POE_TEST("1.0 Spark: pierce increases the hit per prior enemy and Pierce I applies once")
+{
+    PassiveStatTotals p;
+    p.poe2 = p.choiceRules = true;
+    p.projectileHitDamagePerPiercePct = 20;
+    const auto fx = ComputeGen1("gem.Spark", 1, { "sup.Pierce1" }, false, &p);
+    auto cast = Gen1HandCast(fx.Stats());
+    const auto& source = cast.gen1.sources.front();
+    POE_CHECK(source.isProjectile && source.targetAilmentHitDamage.basis.TotalAverage() > 0);
+    for (unsigned n : { 0u, 1u, 2u }) {
+        cast.gen1.piercedEnemies = n;
+        const auto impact = Gen1SourceHitCast(cast, source);
+        const auto scale = Gen1HitDamageMultiplier(cast.gen1, false);
+        POE_CHECK_NEAR(scale, n ? 0.8 : 1.0, 1e-12);
+        auto hit = RollSpellDamagePacket(impact.poeBaseHitDamage, 0.5, scale);
+        const auto before = hit.TotalAverage();
+        auto mods = impact.targetAilmentHitDamage;
+        mods.basis = RollSpellDamagePacket(mods.basis, 0.5, scale);
+        DamagePacket ailments;
+        POE_CHECK(ResolveTargetAilmentHit(hit, mods, nullptr, ailments) == (n > 0));
+        POE_CHECK_NEAR(hit.TotalAverage(), before + mods.basis.TotalAverage() * 0.2 * n, 1e-9);
+        POE_CHECK_NEAR(ailments.TotalAverage(), before, 1e-9);
+    }
+    POE_CHECK(source.targetAilmentHitDamage.piercedEnemies == 0);
 }
 
 POE_TEST("P4b-2 delivery: pierce budget does not double count support pierce chance")

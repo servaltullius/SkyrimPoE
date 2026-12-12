@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Types.h"
+
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -22,7 +24,7 @@ namespace SkyrimPoE::Core
         Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, SingleRareNearby, Surrounded, Leeching, LeechingLife,
         TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,
         TargetPoisoned, TargetDistance, TargetHeavyStunned, TargetBlinded, TargetDazed, TargetHindered, TargetMaimed, TargetPinned, TargetIncision, TargetImmobilised, TargetUndead, TargetDemon, TargetHumanoid, TargetBeast,
-        TargetFullyBroken, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, PerRage, Count
+        TargetFullyBroken, TargetOpeningBlow, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, PerRage, Count
     };
 
     enum class DistanceFilter : std::uint8_t { None, Within, Further };
@@ -212,6 +214,15 @@ namespace SkyrimPoE::Core
             obs.Set(Surrounded, surroundingEnemies >= kSurroundedMinimum);
         }
     };
+
+    // 1.0 KeywordPopups.OpeningBlow. Evaluate each hit before life loss, including the boundary.
+    // Bosses and dragons use the unique threshold even if also promoted to magic or rare.
+    [[nodiscard]] inline bool IsOpeningBlow(double current, double maximum, MonsterRarity rarity, bool bossOrDragon) noexcept
+    {
+        if (!(maximum > 0.0) || !std::isfinite(maximum) || !std::isfinite(current)) return false;
+        const int percent = bossOrDragon ? 95 : rarity == MonsterRarity::Rare ? 90 : rarity == MonsterRarity::Magic ? 80 : 65;
+        return current * 100.0 >= maximum * percent;
+    }
 
     inline PassiveFlags TargetLifeFlags(double current, double maximum, double lowFraction)
     {

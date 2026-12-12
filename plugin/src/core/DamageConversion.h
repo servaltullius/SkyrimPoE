@@ -126,7 +126,7 @@ namespace SkyrimPoE::Core
     void ScaleDamagePacket(DamagePacket& damage, const DamageTypeValues& multipliers) noexcept;
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit = nullptr) noexcept;
+        bool isAttack, TargetAilmentHitDamage* targetHit = nullptr, bool isProjectile = false) noexcept;
     void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept;
     // 결정 410: 연결한 원본 적중에 PoE 스킬과 같은 전환·추가 피해·증가를 적용하고 대상 조건을 targetHit에 남긴다.
     void ApplyNativeHitBonuses(DamagePacket& damage, const StatSnapshot& stats, const NativeHitKind& kind, bool isFireSpell,

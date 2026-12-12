@@ -190,17 +190,20 @@ namespace SkyrimPoE::Core
         double increased, double more) noexcept
     {
         if (!p.choiceRules || !p.poe2 || p.resoluteTechnique || p.elementalOverload ||
-            !(baseBonus > 0 && more > 0) || !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct))
+            !(baseBonus > 0 && more > 0) ||
+            !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct || p.critBonusVsFullyBrokenPct))
             return {};
         return { p.critBonusVsStunnedPct, p.critBonusVsBleedingPct, p.critBonusVsLowLifePct,
-            baseBonus * more, increased };
+            p.critBonusVsFullyBrokenPct, baseBonus * more, increased };
     }
 
-    double TargetCriticalBonus::Factor(bool staggered, bool lowLife, const ActorAilmentState* state) const noexcept
+    double TargetCriticalBonus::Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state) const noexcept
     {
         if (!Active()) return 1.0;
         const bool stunned = staggered || (state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0.0);
-        const double extra = (stunned ? stunnedPct : 0.0) + (lowLife ? lowLifePct : 0.0) +
+        const double extra = (stunned ? stunnedPct : 0.0) +
+            (target[static_cast<std::size_t>(PassiveCondition::TargetLow)] ? lowLifePct : 0.0) +
+            (target[static_cast<std::size_t>(PassiveCondition::TargetFullyBroken)] ? fullyBrokenPct : 0.0) +
             (state && state->bleedRemaining > 0.0 ? bleedingPct : 0.0);
         if (extra == 0.0) return 1.0;
         // PoB CalcOffence.lua:4133-4140. Add the matching increases before clamping the bonus.
@@ -209,9 +212,9 @@ namespace SkyrimPoE::Core
     }
 
     bool ApplyTargetCritical(DamagePacket& hit, DamagePacket& ailments, const TargetCriticalBonus& bonus,
-        bool staggered, bool lowLife, const ActorAilmentState* state) noexcept
+        bool staggered, const PassiveFlags& target, const ActorAilmentState* state) noexcept
     {
-        const auto factor = bonus.Factor(staggered, lowLife, state);
+        const auto factor = bonus.Factor(staggered, target, state);
         if (factor == 1.0) return false;
         for (auto* packet : { &hit, &ailments }) {
             for (auto& range : packet->byType) {
@@ -274,7 +277,8 @@ namespace SkyrimPoE::Core
         const bool ignited = state && state->igniteRemaining > 0.0;
         const bool elemental = frozen || shocked || chilled || ignited;
         const bool affected = elemental || (state && (state->bleedRemaining > 0.0 || state->activePoisonCount > 0));
-        double bonusPct =
+        double bonusPct = modifiers.PierceHitIncrease() +
+            (target.flags[static_cast<std::size_t>(PassiveCondition::TargetOpeningBlow)] ? modifiers.openingBlowDamageIncPct : 0.0) +
             (elemental ? modifiers.againstElementalAilmentsPct : 0.0) +
             (affected ? modifiers.againstAnyAilmentsPct : 0.0) +
             (ignited ? modifiers.againstIgnitedPct : 0.0) +
@@ -300,12 +304,9 @@ namespace SkyrimPoE::Core
         auto basis = modifiers.basis;
         (void)ResolveTargetAilmentExtra(basis, frozen, shocked, chilled, stunned, dazed);
         for (std::size_t i = 0; i < packet.byType.size(); ++i) {
-            const double incRatio = modifiers.increasedPct[i] / 100.0;
-            const double delta = std::max(0.0, 1.0 + incRatio + bonusPct / 100.0) -
-                std::max(0.0, 1.0 + incRatio);
+            const double delta = HitIncreaseDelta(modifiers.increasedPct[i], bonusPct);
             if (ailmentIncrease != 0) {
-                const double ailmentDelta = std::max(0.0, 1.0 + incRatio + ailmentIncrease / 100.0) -
-                    std::max(0.0, 1.0 + incRatio);
+                const double ailmentDelta = HitIncreaseDelta(modifiers.increasedPct[i], ailmentIncrease);
                 ailmentDamage.byType[i].min += basis.byType[i].min * ailmentDelta;
                 ailmentDamage.byType[i].max += basis.byType[i].max * ailmentDelta;
             }

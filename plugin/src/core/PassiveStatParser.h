@@ -261,6 +261,7 @@ namespace SkyrimPoE::Core
         double critBonusVsStunnedPct = 0.0;
         double critBonusVsBleedingPct = 0.0;
         double critBonusVsLowLifePct = 0.0;
+        double critBonusVsFullyBrokenPct = 0.0;
         double attackCritBonusIncPct = 0.0;
         double spellCritBonusIncPct = 0.0;
         double baseAttackCritPct = 0.0;
@@ -279,6 +280,12 @@ namespace SkyrimPoE::Core
         double spellAreaDamageIncPct = 0.0;
         double projectileDamageIncPct = 0.0;
         double projectileHitDamageIncPct = 0.0;
+        double projectileHitDamagePerPiercePct = 0.0;
+        double openingBlowDamageIncPct = 0.0;
+        [[nodiscard]] double OpeningBlowIncrease() const noexcept
+        {
+            return poe2 && choiceRules ? openingBlowDamageIncPct : 0.0;
+        }
         double boltSpeedIncPct = 0.0;
         bool projectileSpeedIncreasesBowDamage = false;
         double bowExtraArrowChancePct = 0.0;
@@ -338,6 +345,7 @@ namespace SkyrimPoE::Core
         double dualWieldAttackSpeedIncPct = 0.0;
         double meleeWeaponSpellDamageIncPct = 0.0;
         double martialWeaponSpellDamageIncPct = 0.0;
+        double twoHandMeleeAreaIncPct = 0.0;
         double lowLifeAttackDamageIncPct = 0.0;
         double lowLifeLifeRegenIncPct = 0.0;
         double lowLifePercentLifeRegen = 0.0;

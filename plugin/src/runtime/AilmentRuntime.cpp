@@ -426,20 +426,39 @@ namespace SkyrimPoE::Runtime
         return Runtime::RollSpellHit(cast, damageRoll01, critRoll01, damageMultiplier, ignored);
     }
 
+    namespace
+    {
+        // Read the same pre-hit state for ordinary damage and the critical bonus.
+        // Armour loss from this hit is accumulated later in ApplyPlayerHitAilments.
+        Core::PassiveObservations HitTarget(RE::Actor* target, const Core::TargetCriticalBonus& critical,
+            const Core::ConditionalPassives* conditions = nullptr, bool checkOpening = false,
+            const Core::PassiveFlags* preHitLife = nullptr)
+        {
+            Core::PassiveFlags life;
+            if (preHitLife) life = *preHitLife;
+            else if (conditions || critical.lowLifePct || checkOpening) life = PassiveRuntime::TargetLife(target, checkOpening);
+            if (conditions || critical.fullyBrokenPct)
+                return PassiveRuntime::Target(target, life, conditions && conditions->needsTargetTraits);
+            Core::PassiveObservations observed;
+            observed.flags = life;
+            return observed;
+        }
+    }
+
     double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus)
     {
         if (!target || !bonus.Active()) return 1.0;
         const auto* actor = bonus.stunnedPct ? target->AsActorState() : nullptr;
         const bool staggered = actor && actor->IsStaggered();
-        const bool low = bonus.lowLifePct && PassiveRuntime::TargetLife(target)[static_cast<std::size_t>(Core::PassiveCondition::TargetLow)];
+        const auto observations = HitTarget(target, bonus);
         const auto id = target->GetFormID();
         const std::scoped_lock lock(g_mutex);
-        return bonus.Factor(staggered, low, g_ailments.GetState(id));
+        return bonus.Factor(staggered, observations.flags, g_ailments.GetState(id));
     }
 
     bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
         const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage,
-        const Core::TargetCriticalBonus& critical)
+        const Core::TargetCriticalBonus& critical, const Core::PassiveFlags* preHitLife)
     {
         if (!target || (!critical.Active() && !modifiers.HasModifiers() &&
             std::ranges::none_of(packet.targetAilmentExtra, [](const auto& range) { return range.max > 0.0; }))) {
@@ -449,18 +468,17 @@ namespace SkyrimPoE::Runtime
         const auto actorId = target->GetFormID();
         const auto* actor = critical.stunnedPct ? target->AsActorState() : nullptr;
         const bool staggered = actor && actor->IsStaggered();
-        const auto life = modifiers.conditional || critical.lowLifePct ? PassiveRuntime::TargetLife(target) : Core::PassiveFlags{};
-        const auto observations = modifiers.conditional ? PassiveRuntime::Target(target, life, modifiers.conditional->needsTargetTraits) : Core::PassiveObservations{};
+        const auto observations = HitTarget(target, critical, modifiers.conditional.get(),
+            modifiers.openingBlowDamageIncPct != 0.0, preHitLife);
         const std::scoped_lock lock(g_mutex);
         const auto* state = g_ailments.GetState(actorId);
         const bool changed = Core::ResolveTargetAilmentHit(packet, modifiers, state, ailmentDamage, observations);
-        return Core::ApplyTargetCritical(packet, ailmentDamage, critical, staggered,
-            life[static_cast<std::size_t>(Core::PassiveCondition::TargetLow)], state) || changed;
+        return Core::ApplyTargetCritical(packet, ailmentDamage, critical, staggered, observations.flags, state) || changed;
     }
 
     NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
         const Core::NativeHitKind& kind, bool isFireSpell, bool mace, bool noElemental, bool noChaos,
-        const Core::TargetCriticalBonus& critical)
+        const Core::TargetCriticalBonus& critical, const Core::PassiveFlags* preHitLife)
     {
         NativeHitDamage out{ .hit = base };
         Core::TargetAilmentHitDamage targetHit;
@@ -473,7 +491,8 @@ namespace SkyrimPoE::Runtime
         Core::FilterDamagePacket(out.hit, noElemental, noChaos);
         Core::FilterDamagePacket(targetHit.basis, noElemental, noChaos);
         out.beforeTarget = out.hit.TotalAverage();
-        (void)ResolveTargetAilmentHit(target, out.hit, targetHit, out.ailments, critical);
+        if (kind.area) out.aftershockOpeningExtra = targetHit.AftershockOpeningExtra();
+        (void)ResolveTargetAilmentHit(target, out.hit, targetHit, out.ailments, critical, preHitLife);
         return out;
     }
 

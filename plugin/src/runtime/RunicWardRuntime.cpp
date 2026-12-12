@@ -276,7 +276,7 @@ namespace SkyrimPoE::Runtime::RunicWardRuntime
         const bool leyline = rules.source == Rules::kLeylines;
         const auto pos = frame->player->GetPosition();
         const double radius = leyline ? Core::PobCalcRadius(rules.radiusMetres * 10.0,
-            frame->stats->leylineAreaMultiplier) * Core::kPoe2ToSkyrimDistanceScale : 0.0;
+            frame->stats->GlobalAreaMultiplier()) * Core::kPoe2ToSkyrimDistanceScale : 0.0;
         bool scan;
         std::uint64_t epoch;
         {

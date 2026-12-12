@@ -57,7 +57,7 @@ namespace SkyrimPoE::Core
         if (stats.gemGeneration != 1 || !stats.poe2Passives || !stats.passiveAilments.choiceRules) return {};
         const auto* plan = FindGrantedSkill(stats.grantedSkills, kSkill);
         if (!plan || !plan->enabled) return {};
-        auto rules = FromPlan(*plan, stats.grantedAreaMultiplier, stats.grantedDurationMultiplier,
+        auto rules = FromPlan(*plan, stats.AttackAreaMultiplier(), stats.grantedDurationMultiplier,
             std::max(0.1, 1.0 + stats.passiveAilments.cooldownRecoveryIncPct / 100.0));
         if (rules) rules->activeLimit = ActiveLimit(stats.passiveAilments.buriedBladeLimitBonus);
         return rules;
