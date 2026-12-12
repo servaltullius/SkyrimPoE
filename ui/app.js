@@ -35,13 +35,16 @@
   // 결정 308: 세대 1 스킬 탭
   const tabPanelSkills2 = document.getElementById("tab-panel-skills2");
   const sk2Rows = document.getElementById("sk2-rows");
+  const sk2Grants = document.getElementById("sk2-grants");
+  const sk2GrantCount = document.getElementById("sk2-grant-count");
+  const sk2GrantList = document.getElementById("sk2-grant-list");
   const sk2SideEl = document.getElementById("sk2-side");
   const sk2SpiritBar = document.getElementById("sk2-spirit-bar");
   const sk2SpiritText = document.getElementById("sk2-spirit-text");
   const sk2SpiritNote = document.getElementById("sk2-spirit-note");
   const panelShell = document.querySelector(".panel-shell");
 
-  const UI_PROTOCOL_VERSION = 4;
+  const UI_PROTOCOL_VERSION = 5;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
@@ -131,9 +134,10 @@
   let selectedTarget = null; // { mode: "equip"|"socket", slot: number, spellIdx: number, label: string }
   let pickerSource = "gems"; // "gems" | "nativeSpells"
   let nativeSpellFilter = "all"; // "all" | "projectile" | "area"
-  // 결정 308: 세대 1 스킬 탭 상태. 오른쪽 열은 detail(선택 칸 상세) · picker(그 자리 후보) · bag(가방) · uncut(미가공 젬).
+  // 세대 1 오른쪽 열은 detail(선택 칸) · grant(전직 스킬) · picker(후보) · bag(가방) · uncut(미가공 젬).
   let skillsGen1 = false;
   let sk2Selected = null;
+  let sk2GrantId = null;
   let sk2Mode = "detail";
   let sk2Picker = null; // { kind: "equip"|"socket", slot, meta, label, source }
   let sk2Hover = null; // 정신력 미리보기 { slot, cost }
@@ -564,7 +568,7 @@
       const isNativeSpell = gem.kind === "nativeSpell";
       const kb = kindBadge(gem.kind);
       top.appendChild(el("span", `badge ${kb.cls}`, kb.text));
-      top.appendChild(el("span", "gem-name", isNativeSpell ? gem.name : `${gem.name} Lv.${gem.level}`));
+      top.appendChild(el("span", "gem-name", isNativeSpell ? gem.name : `${gem.name} ${gemLevelLabel(gem)}`));
       if (isNativeSpell && Array.isArray(gem.tags)) {
         for (const t of gem.tags.slice(0, 4)) {
           top.appendChild(el("span", "native-tag", t));
@@ -726,7 +730,7 @@
         for (const atk of attackSlots) {
           const opt = document.createElement("option");
           opt.value = String(atk.slotIndex);
-          opt.textContent = `칸 ${atk.slotIndex + 1} — ${atk.gem.name} Lv.${atk.gem.level}`;
+          opt.textContent = `칸 ${atk.slotIndex + 1} — ${atk.gem.name} ${gemLevelLabel(atk.gem)}`;
           sel.appendChild(opt);
         }
         sel.value = String(slot.linkedAttackSlot);
@@ -1034,8 +1038,8 @@
       displayGemReason(btn, item);
       const detail = item.tracked
         ? (item.socketCount > 0
-            ? `Lv.${item.level} · 소켓 ${item.socketedCount}/${item.socketCount}`
-            : `Lv.${item.level}`)
+            ? `${gemLevelLabel(item)} · 소켓 ${item.socketedCount}/${item.socketCount}`
+            : gemLevelLabel(item))
         : `순정 ×${item.count}`;
       btn.appendChild(el("span", "inv-right", detail));
 
@@ -1274,6 +1278,11 @@
     if (a.resolved) return { text: `${label}에 적용 중`, warn: false };
     if (a.resolvedSlot >= 0) return { text: `${label}은 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
     return { text: `${label}에 적용되지 않음`, warn: true };
+  }
+
+  function gemLevelLabel(gem) {
+    const bonus = Number(gem.effectiveLevel) - Number(gem.level);
+    return bonus > 0 ? `Lv.${gem.level} (+${bonus})` : `Lv.${gem.level}`;
   }
 
   function gemKindLabel(kind) {
@@ -1599,7 +1608,7 @@
 
     const gem = slot.gem;
     const tone = gemTone(gem.kind);
-    if (sk2Selected === slot.slotIndex) row.classList.add("is-selected");
+    if (sk2Mode !== "grant" && sk2Selected === slot.slotIndex) row.classList.add("is-selected");
     if (slotReservable(slot) && slot.auraActive) row.classList.add("is-on");
     row.classList.add(`tone-${tone}`);
 
@@ -1608,7 +1617,7 @@
     const names = el("div", "sk2-names");
     const nameLine = el("div", "sk2-name");
     nameLine.appendChild(el("span", "sk2-name-text", gem.name));
-    if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", `Lv.${gem.level}`));
+    if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", gemLevelLabel(gem)));
     names.appendChild(nameLine);
     const sub = el("div", "sk2-sub", gemKindLabel(gem.kind));
     const attackStatus = nativeAttackStatus(slot);
@@ -1859,7 +1868,7 @@
           ok,
           node: pickerItemButton({
             tone: gemTone(item.kind), name: item.name,
-            level: item.tracked ? `Lv.${item.level}` : "",
+            level: item.tracked ? gemLevelLabel(item) : "",
             tags: [gemKindLabel(item.kind)], help: item.help, ok, reason, right: detail,
             onPick: () => {
               pickAndClose(p, data, p.kind === "equip"
@@ -1957,6 +1966,7 @@
     add("치명타", `${c.critPct}%`);
     add("비용", formatSkillCost(c, data.stats?.bloodMagic).replace("마나 비용 ", "마나 "));
     add("범위", `×${c.areaMult}`);
+    if (c.gloryCost > 0) add("영광", `${c.glory ?? 0} / ${c.gloryCost}`);
     if ((c.projectileCount ?? 1) > 1) add("투사체", String(c.projectileCount));
     if ((c.chainCount ?? 0) > 0) add("연쇄", `+${c.chainCount}`);
     if ((c.pierceCount ?? 0) > 0) add("관통", `+${c.pierceCount}`);
@@ -1973,7 +1983,7 @@
       const t = el("div", "sk2-detail-title");
       const nm = el("h2", "sk2-side-title", gem.name);
       t.appendChild(nm);
-      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${!isNativeKind(gem.kind) ? ` · Lv.${gem.level}` : ""}`));
+      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
       head.appendChild(t);
       side.appendChild(head);
 
@@ -2109,7 +2119,7 @@
     }
     for (const item of items) {
       const node = pickerItemButton({
-        tone: gemTone(item.kind), name: item.name, level: item.tracked ? `Lv.${item.level}` : "",
+        tone: gemTone(item.kind), name: item.name, level: item.tracked ? gemLevelLabel(item) : "",
         tags: [gemKindLabel(item.kind)], help: item.help, ok: true,
         right: item.tracked ? "보관" : `×${item.count}`, onPick: () => {}
       });
@@ -2146,6 +2156,124 @@
     }
   }
 
+  // 전직 스킬은 칸·가방과 수명이 다르다. 서버가 보낸 현재 목록에서 고유 ID로만 다시 찾는다.
+  function grantText(value) {
+    return String(value || "").replace(/\[[^\[\]\r\n|]+\|([^\[\]\r\n]+)\]/g, "$1");
+  }
+
+  function grantActivation(skill) {
+    return { manual: "수동", builtIn: "자동", persistent: "지속" }[skill.activation] || "미확인";
+  }
+
+  function grantReason(skill) {
+    return grantText(skill.reason) || "이 스킬은 아직 사용할 수 없습니다.";
+  }
+
+  function grantToggleSource(skill) {
+    if (skill.ready !== true || skill.activation !== "persistent" || skill.reservation !== 0 ||
+        typeof skill.enabled !== "boolean" || skill.sources?.length !== 1) return null;
+    const source = skill.sources[0];
+    return Number.isSafeInteger(source?.nodeId) && source.nodeId > 0 &&
+      Number.isSafeInteger(source.effectId) && source.effectId > 0 ? source : null;
+  }
+
+  function grantStatus(skill) {
+    return skill.enabled ? "켜짐" : "꺼짐";
+  }
+
+  function renderSk2Grants(data) {
+    const grants = Array.isArray(data.grantedSkills) ? data.grantedSkills : [];
+    const selected = sk2Mode === "grant" && grants.find((entry) => entry.id === sk2GrantId);
+    if (!selected) {
+      sk2GrantId = null;
+      if (sk2Mode === "grant") sk2Mode = "detail";
+    }
+    const scroll = sk2GrantList.scrollTop;
+    sk2Grants.classList.toggle("hidden", !grants.length);
+    sk2GrantCount.textContent = String(grants.length);
+    sk2GrantList.textContent = "";
+    for (const skill of grants) {
+      const row = el("button", "sk2-grant-row");
+      row.type = "button";
+      row.setAttribute("aria-controls", "sk2-side");
+      row.setAttribute("aria-pressed", String(skill === selected));
+      row.appendChild(el("span", "sk2-grant-name", grantText(skill.name)));
+      row.appendChild(el("span", "sk2-grant-level", `Lv.${skill.level}`));
+      const state = grantToggleSource(skill) ? ` · ${grantStatus(skill)}` : "";
+      row.appendChild(el("span", "sk2-grant-type", grantActivation(skill) + state));
+      row.appendChild(el("span", "sk2-grant-more", "상세 ›"));
+      if (!skill.ready) row.appendChild(el("span", "sk2-grant-reason", `준비 중 · ${grantReason(skill)}`));
+      row.onclick = () => {
+        sk2GrantId = skill.id;
+        sk2Mode = "grant";
+        sk2Picker = null;
+        renderSkills2(data);
+      };
+      sk2GrantList.appendChild(row);
+    }
+    sk2GrantList.scrollTop = scroll;
+    return selected;
+  }
+
+  function renderSk2GrantDetail(data, skill, scrollTop) {
+    sk2BackHead(grantText(skill.name), data);
+    const scroll = el("div", "sk2-side-scroll sk2-grant-detail");
+    scroll.dataset.skillId = skill.id;
+    scroll.appendChild(el("div", "sk2-grant-summary", `전직 스킬 · ${grantActivation(skill)} · Lv.${skill.level}`));
+    const source = grantToggleSource(skill);
+    if (!skill.ready) {
+      scroll.appendChild(el("p", "sk2-grant-reason", `준비 중 · ${grantReason(skill)}`));
+    } else if (source) {
+      const actions = el("div", "sk2-grant-actions");
+      const state = el("span", "", `현재 상태 · ${grantStatus(skill)}`);
+      state.id = "sk2-grant-enabled";
+      const action = skill.enabled ? "끄기" : "켜기";
+      const toggle = el("button", "sk2-grant-toggle", action);
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", `${grantText(skill.name)} ${action}`);
+      toggle.setAttribute("aria-describedby", state.id);
+      toggle.onclick = () => {
+        if (!toggle.isConnected || toggle.disabled || activeTab !== "skills" || lastPanelData !== data) return;
+        // 확인된 서버 상태만 표시한다. 다음 패널 갱신 전 같은 버튼을 다시 누르지 못하게 한다.
+        toggle.disabled = true;
+        sendCommand({ op: "treeToggleGrantedSkill", reqId: window.poeNextReqId(),
+          nodeId: source.nodeId, effectId: source.effectId, enabled: !skill.enabled, expectedEnabled: skill.enabled });
+      };
+      actions.append(state, toggle);
+      scroll.appendChild(actions);
+    }
+    if (skill.description) scroll.appendChild(el("p", "sk2-grant-description", grantText(skill.description)));
+
+    const grid = el("div", "sk2-kv");
+    const add = (label, text) => {
+      grid.appendChild(el("span", "sk2-kv-k", label));
+      grid.appendChild(el("span", "sk2-kv-v", text));
+    };
+    const resources = { Mana: "마나", Life: "생명력", ES: "에너지 보호막", Ward: "룬 수호",
+      ManaFlask: "마나 플라스크 충전" };
+    for (const cost of skill.costs || []) {
+      const name = resources[cost.resource] || cost.resource;
+      const value = Number(cost.amount).toLocaleString("ko-KR", { maximumFractionDigits: 3 });
+      add(cost.perSecond ? "초당 비용" : "사용 비용", `${name} ${value}${cost.percent ? "%" : ""}`);
+    }
+    if (skill.reservation > 0) add("정신력 예약", skill.reservation);
+    if (skill.cooldownMs > 0) add("재사용 대기시간", `${skill.cooldownMs / 1000}초`);
+    if (skill.storedUses > 0) add("저장 가능 횟수", `${skill.storedUses}회`);
+    add("소켓 수", `${skill.sockets}개 · 장착 미지원`);
+    scroll.appendChild(grid);
+    scroll.appendChild(el("h3", "sk2-grant-sources", "부여한 전직 효과"));
+    for (const { nodeId, effectId } of skill.sources || []) {
+      const parent = window.poeTreeModule?.rules?.nodeById.get(nodeId);
+      const effect = parent?.choiceEffects?.find((entry) => entry.effectId === effectId);
+      const names = new Set([parent?.nameKo || parent?.name, effect?.nameKo || effect?.name].filter(Boolean));
+      if (names.size) scroll.appendChild(el("div", "sk2-grant-source", grantText([...names].join(" · "))));
+      scroll.appendChild(el("div", "sk2-grant-source-id",
+        nodeId === effectId ? `노드 #${nodeId}` : `노드 #${nodeId} · 효과 #${effectId}`));
+    }
+    sk2SideEl.appendChild(scroll);
+    scroll.scrollTop = scrollTop;
+  }
+
   function renderSkills2(data) {
     if (!tabPanelSkills2 || !data) return;
     const slots = data.slots || [];
@@ -2162,11 +2290,15 @@
     }
     if (sk2Mode !== "uncut") restoreUncutHome();
     renderSk2Spirit(data);
+    const grant = renderSk2Grants(data);
+    const previous = grant && sk2SideEl.querySelector(".sk2-grant-detail");
+    const scrollTop = previous && previous.dataset.skillId === grant.id ? previous.scrollTop : 0;
     sk2Rows.textContent = "";
     for (const slot of slots) sk2Rows.appendChild(sk2Row(slot, data));
     sk2SideEl.textContent = "";
     sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
-    if (sk2Mode === "picker" && sk2Picker) renderSk2Picker(data);
+    if (grant) renderSk2GrantDetail(data, grant, scrollTop);
+    else if (sk2Mode === "picker" && sk2Picker) renderSk2Picker(data);
     else if (sk2Mode === "bag") renderSk2Bag(data);
     else if (sk2Mode === "uncut") renderSk2Uncut(data);
     else renderSk2Detail(data);
@@ -2180,9 +2312,14 @@
     const rows = [
       ["힘 / 민첩 / 지능", `${s.str} / ${s.dex} / ${s.intel}`],
       ["PoE 생명력", s.poeMaxLife],
+      ...(Number.isFinite(s.poeOverflowLife)
+        ? [["풍요 · 초과 생명력", `${s.poeOverflowLife} / ${Math.round(s.poeMaxLife * 0.5)}`]] : []),
       ["PoE 마나", s.poeMaxMana],
       ["정신력 (예약/최대)", `${s.spiritReserved ?? 0} / ${s.spiritMax ?? 100}`],
       ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
+      ...(s.maxWard != null ? [["룬 수호", s.maxWard > 0 ? s.ward + " / " + s.maxWard : "갑옷 방어 수치 필요"]] : []),
+      ...(s.leylineMore > 0 ? [["지맥 피해 증폭", s.leylineMore + "%"]] : []),
+      ...(s.purpleFlames > 0 ? [["보라색 화염", s.purpleFlames + "중첩 · 카오스 +" + s.flameChaos + "%"]] : []),
       ...(s.maxRage > 0 ? [["격노", `${s.rage} / ${s.maxRage}`]] : []),
       ...(Array.isArray(s.maxCharges)
         ? [["충전 (인내 / 격분 / 권능)", s.maxCharges.map((max, i) => `${s.charges[i]}/${max}`).join(" · ")]] : []),
@@ -2378,6 +2515,8 @@
       }
       const gen1Now = (data.gemGeneration ?? 0) >= 1;
       if (gen1Now !== skillsGen1) {
+        sk2GrantId = null;
+        if (sk2Mode === "grant") sk2Mode = "detail";
         skillsGen1 = gen1Now;
         applyActiveTab(activeTab);
       }
@@ -2485,6 +2624,7 @@
     selectedUncutId = null;
     pendingUncutAction = null;
     lastPanelData = null;
+    sk2GrantId = null;
     sk2Picker = null;
     sk2Mode = "detail";
     sk2Hover = null;

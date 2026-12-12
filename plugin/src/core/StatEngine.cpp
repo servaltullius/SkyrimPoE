@@ -5,6 +5,9 @@
 #include "core/DamageConversion.h"
 #include "core/EnergyShield.h"
 #include "core/RulesPack.h"
+#include "core/RunicWard.h"
+#include "core/ChayulaFlames.h"
+#include "core/BladePillar.h"
 #include "core/WeaponClass.h"
 
 #include <algorithm>
@@ -877,11 +880,18 @@ namespace SkyrimPoE::Core
                 return out;
             }
             out.kind = def->kind;
-            const auto* lv = def->GetLevel(gemInst.level);
-            if (!lv) {
-                return out;
+            const auto* natural = def->GetLevel(gemInst.level);
+            out.level = def->CalculationLevel(gemInst.level, snap.requiredAttributeSkillLevels);
+            const auto* lv = out.level == gemInst.level ? natural : def->GetCalculationRow(out.level);
+            if (!lv || !natural) return out;
+            out.requirementMet = MeetsGemRequirements(*natural, snap);
+            if (l1.gemGeneration == 1 && p.choiceRules && (!config.enforceGemRequirements || out.requirementMet)) {
+                // Only the primary skill may require Glory. Never infer a cost
+                // from a support, name, trigger or Banner modifier.
+                constexpr auto key = "active_skill_requires_X_glory";
+                out.gloryCost = def->statSets.empty() ? lv->GetStat(key) :
+                    def->statSets.front().GetEffectiveStat(out.level, key, lv->GetStat(key));
             }
-            out.requirementMet = MeetsGemRequirements(*lv, snap);
             const auto collectedSupports = CollectAppliedSupports(
                 gemInst, pack, snap, config.enforceGemRequirements, l1.gemGeneration,
                 l1.enforceGemReadiness, initialExtraTypes);
@@ -1258,7 +1268,7 @@ namespace SkyrimPoE::Core
                 const double commonElemAtkInc = commonAtkInc + p.incElementalDamagePct + gear.incElementalDamagePct +
                     p.incElementalAttackDamagePct + gear.incElementalAttackDamagePct;
                 const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult *
-                    (1.0 + static_cast<double>(snap.rage) / 100.0);
+                    snap.RageDamageFactor();
 
                 // 검수 M1: PoE1 Gain-as-Extra 규칙 — 물리에서 추가 획득된 원소 피해는 물리 %inc·%more와 원소 %inc·%more를 모두 상속
                 const double physOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct +
@@ -1487,6 +1497,7 @@ namespace SkyrimPoE::Core
             out.dealNoChaos = noChaos;
             out.dealNoDamage = dealNoDamage;
             out.critChanceIncPct = incCritPct;
+            out.projectileProximity = p.Proximity();
             if (isProj) {
                 projCount += static_cast<std::int32_t>(std::clamp(p.additionalProjectiles, 0.0, 15.0));
                 out.projectilePierceChancePct = p.projectilePierceChancePct;
@@ -1544,8 +1555,8 @@ namespace SkyrimPoE::Core
                         if (IsInfusionStatSetCondition(ss.condition)) {
                             continue;
                         }
-                        const auto effStats = ss.BuildEffectiveStats(gemInst.level);
-                        const auto* ssLv = ss.GetLevel(gemInst.level);
+                        const auto effStats = ss.BuildEffectiveStats(out.level);
+                        const auto* ssLv = ss.GetLevel(out.level);
 
                         SkillDamageSource src;
                         src.statSetIndex = ss.index;
@@ -1833,6 +1844,23 @@ namespace SkyrimPoE::Core
         MarkDirty();
     }
 
+    void StatEngine::SetNearbyBlades(unsigned count)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.nearbyBlades == count) return;
+        layer2_.nearbyBlades = count;
+        MarkDirty();
+    }
+
+    void StatEngine::SetPurpleFlames(std::uint8_t count, double extraChaosPct)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.flameStacks == count && layer2_.flameChaosPct == extraChaosPct) return;
+        layer2_.flameStacks = count;
+        layer2_.flameChaosPct = extraChaosPct;
+        MarkDirty();
+    }
+
     void StatEngine::MarkDirty() noexcept
     {
         dirty_.store(true, std::memory_order_release);
@@ -1907,6 +1935,10 @@ namespace SkyrimPoE::Core
         snap.exileLevel = std::clamp<std::uint32_t>(l1.exileLevel, 1, kMaxExileLevel);
 
         const auto& treePassives = l1.passives;
+        if (l1.gemGeneration == 1 && treePassives.choiceRules) {
+            snap.requiredAttributeSkillLevels = treePassives.requiredAttributeSkillLevels;
+            snap.grantedSkills = l1.grantedSkills;
+        }
         const bool useGen1Gear = l1.gemGeneration != 0;
         const auto features = featuresOverride_.value_or(ContentFeaturesFor(l1.gemGeneration));
         const auto* cls = l1.treeClass ? &*l1.treeClass
@@ -1993,6 +2025,32 @@ namespace SkyrimPoE::Core
         snap.gearSlotActive = gearActive;
         snap.gearSlotReqFailed = gearReqFailed;
         auto p = treePassives;
+        // #19496 is the only BuriedBlade source in the comparison pack. Ignore stale
+        // observations if the grant disappeared between the last tick and a tree change.
+        if (p.poe2 && p.choiceRules && l2.nearbyBlades > 0) {
+            const auto* skill = FindGrantedSkill(snap.grantedSkills, BladePillarRules::kSkill);
+            if (skill && skill->enabled && BladePillarRules::FromPlan(*skill, 1.0, 1.0, 1.0)) {
+                snap.nearbyBlades = std::min(l2.nearbyBlades, BladePillarRules::ActiveLimit(p.buriedBladeLimitBonus));
+                p.incGlobalDamagePct += p.damageWithBladeIncPct;
+                p.ragePerMeleeHit += p.rageOnMeleeWithBlade;
+                p.ailments[static_cast<std::size_t>(AilmentKind::Shock)].magnitudeIncPct +=
+                    p.shockEffectPerBladeIncPct * snap.nearbyBlades;
+                if (snap.nearbyBlades >= 5) {
+                    p.incGlobalDamagePct += p.damageWithFiveBladesIncPct;
+                    p.incLightningDamagePct += p.lightningWithFiveBladesIncPct;
+                }
+            }
+        }
+        if (p.poe2 && p.choiceRules && l2.flameStacks > 0 && l2.flameStacks <= 10 && l2.flameChaosPct > 0 &&
+            std::isfinite(l2.flameChaosPct) && !p.redFlamesOnly && !p.blueFlamesOnly) {
+            const auto* skill = FindGrantedSkill(snap.grantedSkills, ChayulaRules::kSkill);
+            if (skill && skill->enabled && ChayulaRules::FromPlan(*skill)) {
+                snap.flameStacks = l2.flameStacks;
+                snap.flameChaosPct = l2.flameChaosPct;
+                for (auto& source : p.extraDamage.gain)
+                    source[static_cast<std::size_t>(DamageType::Chaos)] += snap.flameChaosPct;
+            }
+        }
         double arcaneRegen = 1.0;
         if (useGen1Gear && p.conditional) {
             for (const auto& [condition, bonus] : p.conditional->groups) {
@@ -2028,7 +2086,8 @@ namespace SkyrimPoE::Core
             l1.mainHandPoeTypes->contains("One Hand Axe") || l1.mainHandPoeTypes->contains("Two Hand Axe") :
             l1.mainWeaponTag.ends_with("Axe");
         if (p.poe2 && (p.ragePerMeleeHit > 0 || p.ragePerMeleeAxeHit > 0 || p.rageWhenHit > 0 ||
-            p.rageOnIgnite > 0 || p.maximumRageRegenPerSecondPct > 0)) {
+            p.rageOnIgnite > 0 || p.maximumRageRegenPerSecondPct > 0 ||
+            (p.choiceRules && p.rageOnMeleeWithBlade > 0))) {  // Leaving range stops gain, not existing Rage.
             auto& rage = snap.rageParameters;
             const double maximum = kBaseMaximumRage + p.maximumRageBonus +
                 ((snap.mainHandAxe || l1.wieldingAxe) ? p.maximumRageWithAxe : 0.0);
@@ -2126,7 +2185,14 @@ namespace SkyrimPoE::Core
                 const double esFactor = isBody ? std::max(0.0, 1.0 + p.bodyEsIncPct / 100.0) :
                     isHelmet ? std::max(0.0, 1.0 + p.helmetEsIncPct / 100.0) : shieldFactor;
                 const double itemArmour = std::max(0.0, (g.baseArmour + s.localFlatArmour) * std::max(0.0, 1.0 + s.localIncArmourPct / 100.0)) * armourFactor;
+                const double itemEvasion = std::max(0.0, (g.baseEvasion + s.localFlatEvasion) * std::max(0.0, 1.0 + s.localIncEvasionPct / 100.0)) * evasionFactor;
+                const double itemShield = std::max(0.0, (g.baseEnergyShield + s.localFlatEnergyShield) * std::max(0.0, 1.0 + s.localIncEnergyShieldPct / 100.0)) * esFactor;
                 if (isBody) {
+                    if (p.choiceRules && p.poe2 && std::ranges::any_of(snap.grantedSkills, [](const auto& plan) {
+                            return RunicWardRules::FromPlan(plan).has_value();
+                        })) {
+                        snap.maxRunicWard = RunicWardRules::Maximum(itemArmour, itemEvasion, itemShield, p.maxRunicWardIncPct);
+                    }
                     // PoB Modules/ModParser.lua DMGTHORNSBASE, uses the equipped body's local armour.
                     p.thornsDamageIncPct += p.bodyGrantsThornsIncPct;
                     snap.physicalThorns = itemArmour * p.bodyArmourAsThornsPct / 100.0;
@@ -2134,12 +2200,10 @@ namespace SkyrimPoE::Core
                 gear.armour += itemArmour;
                 p.flatStunThreshold += itemArmour * p.itemArmourAsStunThresholdPct / 100.0;
                 if (isHelmet && p.helmetStunThreshold) {
-                    const double itemEvasion = std::max(0.0, g.baseEvasion + s.localFlatEvasion) *
-                        std::max(0.0, 1.0 + s.localIncEvasionPct / 100.0) * evasionFactor;
                     p.flatStunThreshold += std::min(itemArmour, itemEvasion);
                 }
-                gear.evasion += std::max(0.0, (g.baseEvasion + s.localFlatEvasion) * std::max(0.0, 1.0 + s.localIncEvasionPct / 100.0)) * evasionFactor;
-                gear.energyShield += std::max(0.0, (g.baseEnergyShield + s.localFlatEnergyShield) * std::max(0.0, 1.0 + s.localIncEnergyShieldPct / 100.0)) * esFactor;
+                gear.evasion += itemEvasion;
+                gear.energyShield += itemShield;
                 if (isHelmet || i == static_cast<std::size_t>(EquipSlot::Boots) || i == static_cast<std::size_t>(EquipSlot::Gloves)) {
                     gear.armour += g.reqStr * p.armourFromStrRequirementsPct / 100.0;
                 }
@@ -2197,14 +2261,15 @@ namespace SkyrimPoE::Core
         snap.inActiveMap = l2.inActiveMap;
         snap.activeMapMods = l2.inActiveMap ? l2.activeMapMods : MapModSummary{};
 
-        // 결정 203: 이정표별 정신력과 장비 정신력, 활성 예약 스킬 중복 제거
-        if (p.chaosInoculation) {
-            snap.poeMaxLife = 1.0;
-        } else {
-            const double flatLife = l1.flatLife + p.flatLife + gear.flatLife;
-            const double totalIncLife = l1.incLifePct + p.incLifePct + gear.incLifePct;
-            snap.poeMaxLife = rules.life.Total(snap.exileLevel, snap.str, flatLife, totalIncLife, p.moreLifeMult);
-        }
+        // PoB 0.25 CalcDefence.lua: convert base Life before scaling it. Only the destination
+        // rounds the converted base. Chaos Inoculation overrides the final Life pool.
+        const double flatLife = l1.flatLife + p.flatLife + gear.flatLife;
+        const double lifeToEs = p.poe2 && p.choiceRules ?
+            std::max(0.0, rules.life.At(snap.exileLevel, snap.str) + flatLife) *
+                std::clamp(p.convertLifeToEsPct / 100.0, 0.0, 1.0) : 0.0;
+        const double totalIncLife = l1.incLifePct + p.incLifePct + gear.incLifePct;
+        snap.poeMaxLife = p.chaosInoculation ? 1.0 :
+            rules.life.Total(snap.exileLevel, snap.str, flatLife - lifeToEs, totalIncLife, p.moreLifeMult);
 
         if (useGen1Gear && p.conditional) {
             for (const auto& [condition, bonus] : p.conditional->groups)
@@ -2237,9 +2302,12 @@ namespace SkyrimPoE::Core
             if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
             const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
             if (!def) continue;
-            const auto* lv = def->GetLevel(slot.gem.level);
-            if (!lv || !CanReserveSpirit(*def, l1.gemGeneration)) continue;
-            if (config.enforceGemRequirements && !MeetsGemRequirements(*lv, snap)) continue;
+            const auto* natural = def->GetLevel(slot.gem.level);
+            if (!natural || !CanReserveSpirit(*def, l1.gemGeneration)) continue;
+            if (config.enforceGemRequirements && !MeetsGemRequirements(*natural, snap)) continue;
+            const auto level = def->CalculationLevel(slot.gem.level, snap.requiredAttributeSkillLevels);
+            const auto* lv = level == slot.gem.level ? natural : def->GetCalculationRow(level);
+            if (!lv) continue;
             const std::uint32_t cost = ComputeGemSpiritCost(
                 slot.gem, *def, *lv, pack, p, snap,
                 config.enforceGemRequirements, l1.gemGeneration, l1.enforceGemReadiness);
@@ -2252,11 +2320,11 @@ namespace SkyrimPoE::Core
             const bool allowMultiple = l1.gemGeneration != 0 &&
                 def->skillTypes.contains("CanHaveMultipleOngoingSkillInstances");
             if (allowMultiple) {
-                activeAuras.push_back(ActiveAuraPick{ i, def->id, slot.gem.level, cost, lv, def });
+                activeAuras.push_back(ActiveAuraPick{ i, def->id, level, cost, lv, def });
             } else {
                 auto it = bestByGemId.find(def->id);
-                if (it == bestByGemId.end() || slot.gem.level > it->second.level) {
-                    bestByGemId[def->id] = ActiveAuraPick{ i, def->id, slot.gem.level, cost, lv, def };
+                if (it == bestByGemId.end() || level > it->second.level) {
+                    bestByGemId[def->id] = ActiveAuraPick{ i, def->id, level, cost, lv, def };
                 }
             }
         }
@@ -2467,6 +2535,37 @@ namespace SkyrimPoE::Core
             snap.bowCritBonusPct = p.elementalOverload ? 0.0 :
                 std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonusInc / 100.0) * lifeFactor;
             snap.bowProjectileAilmentChanceIncPct = p.projectileAilmentChanceIncPct;
+            if (!snap.grantedSkills.empty()) {
+                const auto stats = MainHandWeaponPassives(l1, p);
+                const double crit = chanceInc - weaponPassives.critChanceIncPct + stats.critChanceIncPct;
+                const double bonus = bonusInc - weaponPassives.critBonusIncPct + stats.critBonusIncPct;
+                snap.grantedAttackCritChancePct = snap.resoluteTechnique ? 0.0 : std::clamp(
+                    snap.bowWeaponBaseCritChancePct * (1.0 + crit / 100.0) * (1.0 + aura.critChanceMorePct / 100.0),
+                    0.0, 100.0);
+                snap.grantedAttackCritMultiplier = p.elementalOverload ? 1.0 :
+                    1.0 + std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonus / 100.0) * lifeFactor / 100.0;
+                snap.leylineAreaMultiplier = std::max(0.0, 1.0 + (p.incAreaOfEffectPct + gear.incAreaOfEffectPct) / 100.0);
+                snap.grantedAreaMultiplier = std::max(0.0, 1.0 + (p.incAreaOfEffectPct + gear.incAreaOfEffectPct +
+                    gear.incAttackAreaOfEffectPct + p.attackAreaIncPct) / 100.0);
+                snap.grantedDurationMultiplier = std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0);
+                // 공격의 원천만 보관한다. 기절을 일으킨 이전 스킬의 피해와 보조를 다시 쓰지 않는다.
+                const auto weapon = [weaponStats](double v) { return weaponStats ? v : 0.0; };
+                auto& raw = snap.grantedAttackBase.byType;
+                raw[static_cast<std::size_t>(DamageType::Physical)] = {
+                    (weaponStats ? gear.weaponPhysMin : l1.baseWeaponPhysicalMin) + gear.addedAttackPhysMin + p.addedAttackPhysicalMin,
+                    (weaponStats ? gear.weaponPhysMax : l1.baseWeaponPhysicalMax) + gear.addedAttackPhysMax + p.addedAttackPhysicalMax };
+                raw[static_cast<std::size_t>(DamageType::Fire)] = {
+                    weapon(gear.weaponFireMin) + gear.addedAttackFireMin + aura.addedAttackFireMin + p.addedAttackFireMin,
+                    weapon(gear.weaponFireMax) + gear.addedAttackFireMax + aura.addedAttackFireMax + p.addedAttackFireMax };
+                raw[static_cast<std::size_t>(DamageType::Cold)] = {
+                    weapon(gear.weaponColdMin) + gear.addedAttackColdMin + aura.addedAttackColdMin + p.addedAttackColdMin,
+                    weapon(gear.weaponColdMax) + gear.addedAttackColdMax + aura.addedAttackColdMax + p.addedAttackColdMax };
+                raw[static_cast<std::size_t>(DamageType::Lightning)] = {
+                    weapon(gear.weaponLightningMin) + gear.addedAttackLightningMin + aura.addedAttackLightMin + p.addedAttackLightningMin,
+                    weapon(gear.weaponLightningMax) + gear.addedAttackLightningMax + aura.addedAttackLightMax + p.addedAttackLightningMax };
+                raw[static_cast<std::size_t>(DamageType::Chaos)] = {
+                    weapon(gear.weaponChaosMin) + gear.addedAttackChaosMin, weapon(gear.weaponChaosMax) + gear.addedAttackChaosMax };
+            }
         }
         snap.unluckyEvade = p.unluckyEvade;
         snap.maximumEvadePct = std::clamp(p.maximumEvadePct, 0.0, 100.0);
@@ -2536,11 +2635,15 @@ namespace SkyrimPoE::Core
         const double mapResPen = snap.inActiveMap ? sanitizePenalty(snap.activeMapMods.playerMaxResPenalty, 25.0) : 0.0;
 
         const double totalIncEs = l1.incEnergyShieldPct + p.incEnergyShieldPct + gear.incEnergyShieldPct + aura.incEsPct;
-        snap.poeMaxEnergyShield = std::max(0.0, (totalFlatEs - baseEsToMana) * std::max(0.0, 1.0 + totalIncEs / 100.0)) * aura.defencesMoreMult;
+        // Life gained as ES is not converted a second time by Eldritch Battery.
+        const double remainingEs = totalFlatEs - baseEsToMana + std::round(lifeToEs);
+        snap.poeMaxEnergyShield = std::max(0.0, remainingEs * std::max(0.0, 1.0 + totalIncEs / 100.0)) * aura.defencesMoreMult;
         // PoB 0.23.1 Modules/CalcDefence.lua: flat additions precede increased Stun Threshold.
         const double stunBase = p.esInsteadOfLifeStunThresholdPct > 0 ?
             snap.poeMaxEnergyShield * p.esInsteadOfLifeStunThresholdPct / 100.0 : snap.poeMaxLife;
-        snap.stunThreshold = (stunBase + p.flatStunThreshold + snap.poeMaxEnergyShield * p.esAsStunThresholdPct / 100.0) *
+        // #16498 replaces only the additive ES term, not the base replacement from #12661.
+        const auto stunAdditionPool = p.choiceRules && p.indomitableWill ? snap.poeMaxMana : snap.poeMaxEnergyShield;
+        snap.stunThreshold = (stunBase + p.flatStunThreshold + stunAdditionPool * p.esAsStunThresholdPct / 100.0) *
             std::max(0.0, 1.0 + p.stunThresholdIncPct / 100.0);
         snap.phylacteryWithoutEnergyShield = l1.phylacteryEnergyShield &&
             (!l2.phylacteryHasEnergyShield || snap.poeMaxEnergyShield <= 0.0);
@@ -2737,9 +2840,12 @@ namespace SkyrimPoE::Core
                 snap.slotStats[i].gemInstanceId = slot.gem.instanceId;
                 snap.slotStats[i].gemId = slot.gem.gemId;
                 snap.slotStats[i].kind = GemKind::Trigger;
-                snap.slotStats[i].level = slot.gem.level;
-                if (const auto* trigLv = def->GetLevel(slot.gem.level)) {
-                    snap.slotStats[i].requirementMet = MeetsGemRequirements(*trigLv, snap);
+                const auto level = def->CalculationLevel(slot.gem.level, snap.requiredAttributeSkillLevels);
+                snap.slotStats[i].level = level;
+                if (const auto* natural = def->GetLevel(slot.gem.level)) {
+                    const auto* trigLv = level == slot.gem.level ? natural : def->GetCalculationRow(level);
+                    if (!trigLv) continue;
+                    snap.slotStats[i].requirementMet = MeetsGemRequirements(*natural, snap);
                     snap.slotStats[i].spiritCost = ComputeGemSpiritCost(
                         slot.gem, *def, *trigLv, pack, p, snap,
                         config.enforceGemRequirements, l1.gemGeneration, l1.enforceGemReadiness);

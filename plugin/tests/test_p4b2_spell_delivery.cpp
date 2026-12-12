@@ -334,6 +334,7 @@ POE_TEST("P4b-2 delivery: ice chunk landing uses injected random direction and m
 {
     const double g = kGen1MortarGravityUnitsPerSec2;
     const auto a = Gen1MortarLandingFor(50.0, 170.0, 0.25, 0.5, g);
+    POE_CHECK_NEAR(a.ArcLength(), 126.2572932166, 1e-6);
     POE_CHECK_NEAR(a.distance, 110.0, 1e-9);
     POE_CHECK_NEAR(a.offsetX, 0.0, 1e-9);
     POE_CHECK_NEAR(a.offsetY, 110.0, 1e-9);

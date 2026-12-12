@@ -4,6 +4,19 @@
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/UiBridge.h"
+#include "runtime/AutoTest.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/BloodLossRuntime.h"
+#include "runtime/RunicWardRuntime.h"
+#include "runtime/BreachRuntime.h"
+#include "core/ChayulaFlames.h"
+#include "core/RunicWard.h"
+#include "runtime/SandDiskRuntime.h"
+#include "runtime/PassiveRuntime.h"
+#include "runtime/BladePillarRuntime.h"
+#include "core/BladePillar.h"
+#include "core/BloodLoss.h"
+#include "core/SandDisk.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -695,7 +708,8 @@ namespace SkyrimPoE::Runtime
                 bool include = AttachSlotRuntime(entry, slot, gemGeneration, metaViews[i], buffViews[i]);
                 if (gemGeneration == 1 && slot.occupied && g_dataPack &&
                     Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId)) {
-                    const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level);
+                    const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level,
+                        snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
                     const auto augment = Core::ComputeNativeAttackAugment(slot, *g_dataPack, gemGeneration, {},
                         g_config && g_config->enforceGemRequirements ? snap.get() : nullptr);
                     entry["bow"] = BowCostStatus(gem, augment, snap.get(), BowCombatRuntime::Readiness(slot, snap.get()));
@@ -716,6 +730,18 @@ namespace SkyrimPoE::Runtime
         {
             if (bindingId == "attack:Bow") return "활 발사";
             return bindingId == "attack:MeleeSlam" ? "강공격" : "일반 공격";
+        }
+
+        void AddGemHelp(json& dest, const Core::GemInstance& gem, const Core::StatSnapshot* snap)
+        {
+            auto level = gem.level;
+            if (snap && g_dataPack && snap->gemGeneration == 1) {
+                if (const auto* def = g_dataPack->FindGem(gem.gemId, 1)) {
+                    level = def->CalculationLevel(gem.level, snap->requiredAttributeSkillLevels);
+                    if (level > gem.level) dest["effectiveLevel"] = level;
+                }
+            }
+            dest["help"] = GemHelp(gem.gemId, level);
         }
 
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
@@ -781,7 +807,7 @@ namespace SkyrimPoE::Runtime
             }
 
             j["name"] = DisplayGemName(gem.gemId);
-            j["help"] = GemHelp(gem.gemId, gem.level);
+            AddGemHelp(j, gem, depth == 0 ? snap : nullptr);
             j["reason"] = Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(gemGeneration, gem.gemId).reason);
             Core::GemKind kind = Core::GemKind::Unknown;
             if (g_dataPack) {
@@ -1331,6 +1357,11 @@ namespace SkyrimPoE::Runtime
                 attributeSelections[std::to_string(nodeId)] = optionId;
             }
             treeJ["attributeSelections"] = std::move(attributeSelections);
+            json choiceSelections = json::object();
+            for (const auto& [nodeId, effectId] : state.tree.choiceSelections) {
+                choiceSelections[std::to_string(nodeId)] = effectId;
+            }
+            treeJ["choiceSelections"] = std::move(choiceSelections);
             json mSel = json::object();
             for (const auto& [mNode, mEff] : state.tree.masterySelections) {
                 mSel[std::to_string(mNode)] = mEff;
@@ -1436,10 +1467,26 @@ namespace SkyrimPoE::Runtime
                 st["dex"] = snap->dex;
                 st["intel"] = snap->intel;
                 st["poeMaxLife"] = std::round(snap->poeMaxLife);
+                if (snap->passiveAilments.HasAbundance()) {
+                    if (auto* pc = RE::PlayerCharacter::GetSingleton()) {
+                        const double maximum = pc->GetActorValueMax(RE::ActorValue::kHealth);
+                        if (maximum > 0) st["poeOverflowLife"] = std::round(
+                            PassiveRuntime::OverflowLife(*snap, pc) * snap->poeMaxLife / maximum);
+                    }
+                }
                 st["poeMaxMana"] = std::round(snap->poeMaxMana);
                 if (snap->poe2Passives) {
                     st["stunThreshold"] = std::round(snap->stunThreshold);
                     st["physicalThorns"] = std::round(snap->physicalThorns);
+                    if (const auto breach = Core::ChayulaRules::FromSnapshot(*snap); breach && breach->enabled) {
+                        st["flameChaos"] = snap->flameChaosPct;
+                        st["purpleFlames"] = snap->flameStacks;
+                    }
+                    if (Core::RunicWardRules::FromSnapshot(*snap)) {
+                        st["ward"] = std::round(RunicWardRuntime::Amount());
+                        st["maxWard"] = std::round(snap->maxRunicWard);
+                        st["leylineMore"] = RunicWardRuntime::DamageMorePct(CombatHooks::CombatGeneration());
+                    }
                     if (snap->rageParameters.maximum > 0) {
                         st["rage"] = snap->rage;
                         st["maxRage"] = snap->rageParameters.maximum;
@@ -1455,7 +1502,7 @@ namespace SkyrimPoE::Runtime
                 st["esCurrent"] = std::round(es.current);
                 st["esMax"] = std::round(es.max);
                 st["armour"] = std::round(snap->armour);
-                st["evasion"] = std::round(snap->evasion);
+                st["evasion"] = std::round(AilmentRuntime::PlayerEvasion(*snap));
                 st["deflectionRating"] = std::round(snap->deflectionRating);
                 st["penetrationPct"] = {
                     { "fire", snap->penetrationPct[static_cast<std::size_t>(Core::DamageType::Fire)] },
@@ -1498,6 +1545,26 @@ namespace SkyrimPoE::Runtime
                 st["guardMax"] = guardSnap.active ? std::round(guardSnap.maxShieldSkyrim) : 0.0;
                 st["hhStacks"] = hhStacks;
                 root["stats"] = std::move(st);
+                if (g_treeData && g_treeData->UsesChoiceRules()) {
+                    auto& grants = root["grantedSkills"] = json::array();
+                    for (const auto& skill : snap->grantedSkills) {
+                        auto costs = json::array();
+                        for (const auto& cost : skill.costs) {
+                            costs.push_back({ { "resource", cost.resource }, { "amount", cost.amount },
+                                { "perSecond", cost.perSecond }, { "percent", cost.percent } });
+                        }
+                        auto sources = json::array();
+                        for (const auto& src : skill.sources) {
+                            sources.push_back({ { "nodeId", src.nodeId }, { "effectId", src.effectId } });
+                        }
+                        grants.push_back({ { "id", skill.id }, { "name", skill.name }, { "description", skill.description },
+                            { "activation", skill.activation }, { "level", skill.level }, { "sockets", skill.sockets },
+                            { "cooldownMs", skill.cooldownMs }, { "storedUses", skill.storedUses },
+                            { "reservation", skill.reservation }, { "costs", std::move(costs) },
+                            { "sources", std::move(sources) }, { "ready", skill.Ready() },
+                            { "enabled", skill.enabled }, { "reason", skill.reason } });
+                    }
+                }
             }
 
             json slotsArr = json::array();
@@ -1598,7 +1665,8 @@ namespace SkyrimPoE::Runtime
                         };
                         if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
                             if (view->input == Core::SkillInputSlot::BowRelease) {
-                                const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level);
+                                const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
+                                    snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
                                 attack["input"] = "bowRelease";
                                 attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness));
                                 const double bowPassive = passiveMult(gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
@@ -1635,7 +1703,12 @@ namespace SkyrimPoE::Runtime
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
                         (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i]);
                         if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
-                            sj["computed"] = SerializeComputedStats(snap->slotStats[i], *snap);
+                            const auto& computed = snap->slotStats[i];
+                            sj["computed"] = SerializeComputedStats(computed, *snap);
+                            if (computed.gloryCost > 0.0 && s.gem.instanceId == computed.gemInstanceId) {
+                                sj["computed"]["gloryCost"] = computed.gloryCost;
+                                sj["computed"]["glory"] = PassiveRuntime::GloryForSkill(computed.gemInstanceId);
+                            }
                         }
                     }
                 }
@@ -1698,7 +1771,7 @@ namespace SkyrimPoE::Runtime
                 tj["uniqueId"] = t.key.uniqueId;
                 tj["gemId"] = t.gem.gemId;
                 tj["name"] = DisplayGemName(t.gem.gemId);
-                tj["help"] = GemHelp(t.gem.gemId, t.gem.level);
+                AddGemHelp(tj, t.gem, snap.get());
                 tj["reason"] = Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(gemGeneration, t.gem.gemId).reason);
                 tj["level"] = t.gem.level;
@@ -2684,6 +2757,14 @@ namespace SkyrimPoE::Runtime
                 }
 
                 // 검수 C1/M4: close, refresh, treeSearchFocus, switchTab은 reqId·사망 검사보다 먼저 처리해 포커스 해제 누락을 차단한다.
+                if (op == "choiceTrialResult") {
+                    if (buildCheck.match && AutoTest::IsChoiceTrial() && cmd.contains("stage") && cmd["stage"].is_string() &&
+                        cmd.contains("detail") && cmd["detail"].is_string() && cmd.contains("ok") && cmd["ok"].is_boolean()) {
+                        AutoTest::OnChoiceTrialResult(cmd["stage"].get_ref<const std::string&>(), cmd["ok"].get<bool>(),
+                            cmd["detail"].get_ref<const std::string&>());
+                    }
+                    return;
+                }
                 if (op == "close") {
                     UiBridge::ClosePanelOnMainThread();
                     return;
@@ -2877,7 +2958,18 @@ namespace SkyrimPoE::Runtime
                         auto* charms = ModState::AllowsGameplay() ? Gen1CharmRuntime::System() : nullptr;
                         const auto unlocked = charms ? charms->UnlockedSlots() : 0;
                         (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
-                        if (const auto snapshot = g_statEngine->GetSnapshot(); charms && snapshot) {
+                        const auto snapshot = g_statEngine->GetSnapshot();
+                        if (g_treeData && g_treeData->UsesChoiceRules()) {
+                            if (!snapshot || !Core::SandDisk::FromSnapshot(*snapshot)) SandDiskRuntime::Reset();
+                            if (!snapshot || !Core::BladePillarRules::FromSnapshot(*snapshot)) BladePillarRuntime::Reset();
+                            if (!snapshot || !Core::BloodLossRules::FromSnapshot(*snapshot)) BloodLossRuntime::Reset();
+                            RunicWardRuntime::Refresh();
+                            BreachRuntime::Refresh();
+                            (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                            AilmentRuntime::RefreshChoiceEffects(snapshot.get());
+                            if (!snapshot || !snapshot->passiveAilments.HasAbundance()) PassiveRuntime::DiscardOverflow();
+                        }
+                        if (charms && snapshot) {
                             charms->SetPassives(snapshot->passiveAilments);
                             if (charms->UnlockedSlots() != unlocked) EquipmentSync::RefreshFromPlayerNow();
                         }
@@ -2936,6 +3028,7 @@ namespace SkyrimPoE::Runtime
                                 treeRes = CraftingRuntime::RefundPassiveNodeWithRegret(nodeId);
                                 if (treeRes.ok) {
                                     rebuildTreeStats();
+                                    if (AutoTest::IsChoiceTrial()) AutoTest::OnChoiceTrialUpdate(true);
                                 }
                             }
                         }
@@ -3003,6 +3096,17 @@ namespace SkyrimPoE::Runtime
                             treeRes = Core::PassiveTree::SelectAscendancy(*g_treeData, working.tree, ascId, *g_config);
                         } else if (op == "treeClearAscendancy") {
                             treeRes = Core::PassiveTree::ClearAscendancy(*g_treeData, working.tree);
+                        } else if (op == "treeToggleGrantedSkill") {
+                            std::int64_t parent = 0, effect = 0;
+                            const bool valid = ReadBoundedInt(cmd, "nodeId", 1, 0xFFFFFFFFLL, parent) &&
+                                ReadBoundedInt(cmd, "effectId", 1, 0xFFFFFFFFLL, effect) &&
+                                cmd.contains("expectedEnabled") && cmd.at("expectedEnabled").is_boolean() &&
+                                cmd.contains("enabled") && cmd.at("enabled").is_boolean();
+                            const bool ok = valid && Core::SetGrantedSkillEnabled(*g_treeData, working.tree,
+                                working.exileLevel, { static_cast<std::uint32_t>(parent), static_cast<std::uint32_t>(effect) },
+                                cmd.at("expectedEnabled").get<bool>(), cmd.at("enabled").get<bool>());
+                            treeRes = { ok, ok ? "전직 스킬의 사용 상태를 변경했습니다." :
+                                "전직 스킬의 출처 또는 사용 상태가 달라졌습니다." };
                         } else if (op == "treeAllocatePath") {
                             std::vector<std::uint32_t> nodes;
                             if (!cmd.contains("nodes") || !cmd["nodes"].is_array() || cmd["nodes"].size() > 256) {
@@ -3035,9 +3139,26 @@ namespace SkyrimPoE::Runtime
                                     }
                                 }
                             }
+                            std::unordered_map<std::uint32_t, std::uint32_t> effects;
+                            if (const auto choices = cmd.find("choices"); choices != cmd.end()) {
+                                if (!choices->is_array() || choices->size() > nodes.size()) {
+                                    treeRes = { false, "잘못된 전직 선택 요청입니다." };
+                                    return;
+                                }
+                                for (const auto& choice : *choices) {
+                                    std::int64_t nodeId = 0, effectId = 0;
+                                    if (!choice.is_object() || !ReadBoundedInt(choice, "nodeId", 1, 0xFFFFFFFFLL, nodeId) ||
+                                        !ReadBoundedInt(choice, "effectId", 1, 0xFFFFFFFFLL, effectId) ||
+                                        !effects.emplace(static_cast<std::uint32_t>(nodeId),
+                                            static_cast<std::uint32_t>(effectId)).second) {
+                                        treeRes = { false, "선택한 전직 효과가 중복되거나 잘못되었습니다." };
+                                        return;
+                                    }
+                                }
+                            }
                             treeRes = Core::PassiveTree::AllocatePath(
                                 *g_treeData, working.tree, nodes, working.exileLevel, *g_config,
-                                working.atlas.completedTierMask, attributeChoices);
+                                working.atlas.completedTierMask, attributeChoices, effects);
                         } else if (op == "treeSetAttribute") {
                             std::int64_t nodeId = 0, optionId = 0, expectedCost = 0;
                             if (!ReadBoundedInt(cmd, "nodeId", 1, 0xFFFFFFFFLL, nodeId) ||
@@ -3092,6 +3213,7 @@ namespace SkyrimPoE::Runtime
                     if (treeRes.ok) {
                         SaveLoad::SyncStateToStatEngine();
                         rebuildTreeStats();
+                        if (op == "treeAllocatePath" && AutoTest::IsChoiceTrial()) AutoTest::OnChoiceTrialUpdate(false);
                     }
                     PushToastToJs(treeRes.ok, treeRes.message);
                     PushPanelStateToJs();
@@ -3642,7 +3764,8 @@ namespace SkyrimPoE::Runtime
                 g_hudDomReady.store(false, std::memory_order_release);
                 g_hudShown.store(false, std::memory_order_release);
             }
-            const auto panelPage = UiHost::ResolvePagePath(L"index.html");
+            const auto panelPage = UiHost::ResolvePagePath(AutoTest::IsChoiceTrial() && g_treeData &&
+                g_treeData->UsesChoiceRules() ? L"index-choices.html" : L"index.html");
             const auto hudPage = UiHost::ResolvePagePath(L"hud.html");
             if (panelPage.empty() || hudPage.empty() || !UiHost::CreateViews(panelPage, hudPage)) {
                 SKSE::log::error("UiBridge: Magelight view creation failed; will retry.");

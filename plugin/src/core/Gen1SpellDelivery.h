@@ -97,6 +97,8 @@ namespace SkyrimPoE::Core
     {
         bool active = false;
         std::vector<Gen1CastSource> sources;
+        ProjectileProximity projectileProximity = ProjectileProximity::None;
+        double projectileTravelSkyrim = -1.0;  // no measured flight. Arc passes its segment sum at impact.
 
         // 스킬별 원소 관통(이 스킬의 적중에만 전역 관통과 더함)
         DamageTypeValues penetrationPct{};
@@ -178,6 +180,8 @@ namespace SkyrimPoE::Core
         double distance = 0.0;
         double launchSpeed = 0.0;  // 45°로 쏘아 distance에 떨어지는 발사 속력(스카이림 단위/초)
         double flightSec = kGen1MortarMinFlightSec;
+        // Integrate sqrt(1 + (1 - 2x/R)^2) over the range of the 45° trajectory.
+        [[nodiscard]] double ArcLength() const noexcept { return distance * (std::sqrt(2.0) + std::asinh(1.0)) * 0.5; }
     };
 
     [[nodiscard]] Gen1MortarLanding Gen1MortarLandingFor(double minDistanceSkyrim, double maxDistanceSkyrim,

@@ -97,6 +97,8 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] static PassiveNodeView ResolveNode(
             const PassiveNodeDef& node, const PassiveTreeState& state) noexcept;
+        [[nodiscard]] static const PassiveChoiceEffect* SelectedEffect(
+            const PassiveNodeDef& node, const PassiveTreeState& state) noexcept;
         [[nodiscard]] static bool IsAllocatedJewelSocket(
             const PassiveTreeData& data, const PassiveTreeState& state, std::uint32_t nodeId) noexcept;
         static constexpr std::uint32_t kPhylacteryNodeId = 17788;
@@ -134,7 +136,8 @@ namespace SkyrimPoE::Core
             std::uint32_t exileLevel,
             const Config& config,
             std::uint16_t atlasCompletedTierMask = 0,
-            const std::unordered_map<std::uint32_t, std::uint32_t>& attributeChoices = {});
+            const std::unordered_map<std::uint32_t, std::uint32_t>& attributeChoices = {},
+            const std::unordered_map<std::uint32_t, std::uint32_t>& choices = {});
 
         static PassiveTreeOpResult ChangeAttribute(
             const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t nodeId,
@@ -190,7 +193,12 @@ namespace SkyrimPoE::Core
             std::uint32_t availableRegretOrbs = 0,
             std::uint16_t atlasCompletedTierMask = 0);
 
-        // 코세이브 로드 후 미존재 노드·중복 마스터리·단절 노드 정리
+        // TREE v3는 호환되지 않는 기록을 부분 복구하지 않는다. 실패 시 입력 상태를 그대로 둔다.
+        [[nodiscard]] static bool ValidateLoadedTree(
+            const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t exileLevel,
+            const Config& config, std::uint16_t atlasCompletedTierMask);
+
+        // 이전 판은 미존재 노드·중복 마스터리·단절 노드 정리, 1.0은 엄격 검사만 한다.
         static bool SanitizeLoadedState(
             const PassiveTreeData& data,
             PassiveTreeState& state);

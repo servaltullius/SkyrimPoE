@@ -8,6 +8,7 @@
 int WritePassiveParseReport(const std::filesystem::path& tree, const std::filesystem::path& output,
     const std::filesystem::path& mixedOutput);
 int WritePassiveUiFixture(const std::filesystem::path& output);
+int CheckChoiceTree(const std::filesystem::path& source);
 
 int wmain(int argc, wchar_t** argv)
 {
@@ -17,9 +18,17 @@ int wmain(int argc, wchar_t** argv)
     if (argc == 3 && std::wstring_view(argv[1]) == L"--write-passive-ui-fixture") {
         return WritePassiveUiFixture(argv[2]);
     }
+    if (argc == 3 && std::wstring_view(argv[1]) == L"--check-choice-tree") {
+        try {
+            return CheckChoiceTree(argv[2]);
+        } catch (const std::exception& e) {
+            std::cerr << "[FAIL] " << e.what() << "\n";
+            return 1;
+        }
+    }
     if (argc != 1) {
         std::cerr << "Usage: skyrimpoe_tests [--write-passive-parse-report tree.json output.json [mixed.json]"
-                     " | --write-passive-ui-fixture output.json]\n";
+                     " | --write-passive-ui-fixture output.json | --check-choice-tree source.json]\n";
         return 2;
     }
     const auto& tests = SkyrimPoE::Tests::Registry();

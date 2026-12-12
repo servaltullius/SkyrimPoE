@@ -103,6 +103,12 @@ add_library(skyrimpoe_core STATIC
     src/core/GemTransaction.cpp
     src/core/UncutGems.cpp
     src/core/PassiveTreeData.cpp
+    src/core/GrantedSkills.cpp
+    src/core/SandDisk.cpp
+    src/core/BladePillar.cpp
+    src/core/BloodLoss.cpp
+    src/core/RunicWard.cpp
+    src/core/ChayulaFlames.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/ItemData.cpp
@@ -189,6 +195,12 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/BuffRuntime.cpp
         src/runtime/NativeSpellRuntime.cpp
         src/runtime/PassiveRuntime.cpp
+        src/runtime/SandDiskRuntime.cpp
+        src/runtime/BladePillarRuntime.cpp
+        src/runtime/GrantedAttack.cpp
+        src/runtime/BloodLossRuntime.cpp
+        src/runtime/RunicWardRuntime.cpp
+        src/runtime/BreachRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
@@ -252,6 +264,12 @@ add_executable(skyrimpoe_tests
     tests/test_charges.cpp
     tests/test_passive_tree.cpp
     tests/test_passive_tree_poe2.cpp
+    tests/test_passive_choices.cpp
+    tests/test_runic_ward.cpp
+    tests/test_chayula_flames.cpp
+    tests/test_sand_disk.cpp
+    tests/test_blade_pillar.cpp
+    tests/test_blood_loss.cpp
     tests/test_passive_bundle2.cpp
     tests/test_passive_bundle3.cpp
     tests/test_passive_conditions.cpp

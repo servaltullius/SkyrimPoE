@@ -22,7 +22,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         bool targetIsPlayer, bool isHostile, std::uint64_t epoch);
     void Impact(const Core::BowArrowHit& hit, RE::Actor* target, const RE::NiPoint3& point,
         const RE::NiPoint3& direction, double scaledDamage, std::uint64_t epoch);
-    void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch);
+    void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch, double engineDistance);
     double DamageScale(Core::BowArrowHit& hit, bool& critical);
     // 발사한 곳과 같은 장소인지. 야외는 셀이 달라도 같은 월드면 참이다.
     [[nodiscard]] bool SamePlace(const RE::TESObjectREFR* ref, const Core::BowLaunchSource& source);

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -68,15 +69,28 @@ namespace SkyrimPoE::Core
         }
     };
 
+    // KeywordPopups.Blind (1.0) affects both ratings. Decision 207 keeps player attacks accurate.
+    struct BlindEffect
+    {
+        double seconds{}, ratingLoss{};
+
+        void Advance(double dt) noexcept { seconds = std::max(0.0, seconds - dt); }
+        [[nodiscard]] double Factor() const noexcept
+        {
+            return seconds > 0.0 ? std::max(0.0, 1.0 - ratingLoss) : 1.0;
+        }
+    };
+
     // PoB 0.23.1 Modules/ConfigOptions.lua (Dazed, Maimed, Hindered, IncisionStack)
     // and Modules/CalcPerform.lua (Blind). Base durations from 0.5 KeywordPopups.
     struct EnemyDebuffs
     {
-        double blindSeconds{}, accuracyLoss{};
+        BlindEffect blind;
         double dazeSeconds{}, extraStunRatio{};
         double maimAfterUnpinSeconds{};
         double maimSeconds{}, hinderSeconds{};
         double witherSeconds{}, chaosTakenPct{}, witheredDamageReductionPct{};
+        double witheredDotTakenPct{};  // PoE2 1.0, applied to player-owned DoT of any damage type.
         unsigned incision{};
         double physicalTakenPerIncision{};
         double bleedChancePerIncision{};
@@ -88,14 +102,14 @@ namespace SkyrimPoE::Core
         }
         void Advance(double dt) noexcept
         {
-            blindSeconds = std::max(0.0, blindSeconds - dt);
+            blind.Advance(dt);
             dazeSeconds = std::max(0.0, dazeSeconds - dt);
             witherSeconds = std::max(0.0, witherSeconds - dt);
             maimSeconds = std::max(0.0, maimSeconds - dt);
             hinderSeconds = std::max(0.0, hinderSeconds - dt);
         }
-        bool Active() const noexcept { return blindSeconds || dazeSeconds || maimSeconds || hinderSeconds || witherSeconds || incision; }
-        double AccuracyFactor() const noexcept { return blindSeconds > 0 ? std::max(0.0, 1.0 - accuracyLoss) : 1.0; }
+        bool Active() const noexcept { return blind.seconds || dazeSeconds || maimSeconds || hinderSeconds || witherSeconds || incision; }
+        double AccuracyFactor() const noexcept { return blind.Factor(); }
     };
 
     struct ActorAilmentState
@@ -135,6 +149,7 @@ namespace SkyrimPoE::Core
         double shockDamageMorePct = 0.0;    // active_skill_shock_as_though_damage_+%_final
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
         bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
+        bool cannotStun = false;            // cannot_stun: 이 적중은 다른 적중 효과를 유지한다.
         AttackHand hand = AttackHand::Main;  // 무기 자체의 기절 축적을 고르는 손
         std::optional<bool> offHandMace;
         bool projectile = false;
@@ -148,7 +163,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
-                shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !projectile &&
+                shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !cannotStun && !projectile &&
                 poisonChancePct == 0.0 && !cannotPoison;
         }
     };
@@ -176,6 +191,38 @@ namespace SkyrimPoE::Core
     inline constexpr SkillAilmentModifiers kWeaponElementModifiers{
         .freezeBuildupMorePct = 100.0, .shockChanceMorePct = 200.0, .skipHeavyStun = true };
 
+    enum class ChaosAilment : std::uint8_t { Ignite, Freeze, Shock, None };
+
+    // #42427. No client weights are exposed. Choose the first of three uniformly,
+    // then one of the other two every two seconds of unpaused time.
+    struct Unravelling
+    {
+        ChaosAilment current = ChaosAilment::None;
+        double elapsed = 0.0;
+
+        template <class Pick>
+        ChaosAilment Advance(bool active, double dt, Pick&& pick)
+        {
+            if (!active) {
+                *this = {};
+                return current;
+            }
+            if (current == ChaosAilment::None) current = static_cast<ChaosAilment>(pick(3u));
+            if (std::isfinite(dt) && dt > 0.0) elapsed += dt;
+            // Engine frames are normally fractions of a second. Discard stale history
+            // after a long freeze, retaining the phase within the current interval.
+            if (elapsed > 256.0) {
+                current = static_cast<ChaosAilment>(pick(3u));
+                elapsed = std::fmod(elapsed, 2.0);
+            }
+            while (elapsed >= 2.0) {
+                elapsed -= 2.0;
+                current = static_cast<ChaosAilment>((static_cast<unsigned>(current) + 1u + pick(2u)) % 3u);
+            }
+            return current;
+        }
+    };
+
     struct HitAilmentInput
     {
         SkillAilmentModifiers skill{};
@@ -186,6 +233,7 @@ namespace SkyrimPoE::Core
         double coldDamageAfterResistanceMultiplier = 1.0;
         double lightningHitPoe = 0.0;
         double chaosHitPoe = 0.0;
+        double chaosDamageAfterResistanceMultiplier = 1.0;
 
         double targetAilmentThresholdPoe = 100.0;
         double targetPoiseThresholdPoe = 100.0;
@@ -201,7 +249,20 @@ namespace SkyrimPoE::Core
 
         bool aggravatesBleed = false;
         bool chaosContributesToIgnite = false;
+        bool chaosContributesToFreeze = false;
+        bool chaosContributesToShock = false;
         bool igniteDealsChaos = false;
+        void SetChaosAilments(const PassiveStatTotals& passives, bool fireSpell,
+            ChaosAilment cycle = ChaosAilment::None) noexcept
+        {
+            // #3781 and #42680 can enable the same contribution. Only #42680 changes the DoT type.
+            if (!passives.unravelling) cycle = ChaosAilment::None;
+            chaosContributesToIgnite = (passives.choiceRules && (passives.chaosCanIgnite || cycle == ChaosAilment::Ignite)) ||
+                (fireSpell && passives.chaosFireSpellIgniteMagnitude);
+            chaosContributesToFreeze = passives.choiceRules && (passives.chaosCanFreeze || cycle == ChaosAilment::Freeze);
+            chaosContributesToShock = passives.choiceRules && (passives.chaosCanShock || cycle == ChaosAilment::Shock);
+            igniteDealsChaos = fireSpell && passives.fireSpellIgniteDealsChaos;
+        }
         double flammabilityIncPct = 0.0;
         double freezeBuildupIncPct = 0.0;
         double ailmentChanceIncPct = 0.0;
@@ -225,6 +286,7 @@ namespace SkyrimPoE::Core
         double pinDurationIncPct{};
         const PassiveStatTotals* debuffPassives{};  // borrowed for the synchronous ApplyHit only
         bool attackHit{};
+        bool targetIsEnemy{};
         double dazeChancePct{};
         double maimChancePct{};
         double blindRoll{}, dazeRoll{}, maimRoll{}, hinderRoll{}, incisionRoll{}, tenIncisionRoll{};
@@ -247,6 +309,7 @@ namespace SkyrimPoE::Core
         bool appliedHeavyStun = false;
         bool appliedMovementSlow = false;
         bool appliedPin = false;
+        BlindEffect sharedBlind;
         // 결정 304: 점화를 걸었으면 그 점화가 줄 총 피해(PoE, 초당 피해 × 지속 시간). 원소 상태 이상 시 시전 에너지에 쓴다.
         double igniteTotalPoe = 0.0;
         AilmentInstance shock;

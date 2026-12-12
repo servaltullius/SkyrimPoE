@@ -298,7 +298,7 @@ POE_TEST("UiBuildCheck: classifies every known operation and treats unknown oper
     constexpr std::string_view stateChanging[] = {
         "equip", "bindNativeSpell", "bindNativeSpellInMeta", "bindNativeAttack", "assignInput", "clearInput", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
         "treeAllocatePath", "treeSetAttribute", "treeRefundNode", "treeRefundAll", "treeSelectClass", "treeSelectAscendancy",
-        "treeClearAscendancy", "treeSelectMastery", "treeSocketJewel", "treeUnsocketJewel",
+        "treeClearAscendancy", "treeSelectMastery", "treeSocketJewel", "treeUnsocketJewel", "treeToggleGrantedSkill",
         "gearIdentifyToken", "gearIdentifyUnique", "gearApplyOrb", "gearApplyJeweller",
         "gearEquipRing2", "gearUnequipRing2", "gearEquipBelt", "gearUnequipBelt", "gearEquipCharm", "gearUnequipCharm",
         "mapOpen", "mapOpenArena4", "mapReenter", "mapReturnPortal", "mapAbandon", "mapSafeEscape", "mapSafeUninstall",
@@ -320,13 +320,13 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    // 4: P5-2 장비 탭의 gen1Gear(아이템 local 수치 포함)와 감정 전용 장비 탭.
-    static_assert(kUiProtocolVersion == 4);
-    const auto result = Evaluate(buildId, 4, buildId, kUiProtocolVersion);
+    // 5: P3 전직 선택의 경로 일괄 요청과 응답.
+    static_assert(kUiProtocolVersion == 5);
+    const auto result = Evaluate(buildId, 5, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
-    // 앞 판(3)의 UI는 상태를 바꾸지 못한다.
-    const auto stale = Evaluate(buildId, 3, buildId, kUiProtocolVersion);
+    // 앞 판(4)의 UI는 상태를 바꾸지 못한다.
+    const auto stale = Evaluate(buildId, 4, buildId, kUiProtocolVersion);
     POE_CHECK(!stale.match);
     POE_CHECK(stale.reason == "UI protocol mismatch");
 }

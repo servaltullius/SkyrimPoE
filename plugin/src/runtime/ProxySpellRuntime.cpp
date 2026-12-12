@@ -277,7 +277,7 @@ namespace SkyrimPoE::Runtime
                     const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                     const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
                         ReadDualCastMagickaMultiplier(dualCast && !isPower));
-                    if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth))) {
+                    if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kMagicka;
                         MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
                         return false;
@@ -640,7 +640,7 @@ namespace SkyrimPoE::Runtime
         if (!av) return false;
         const double curMag = static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka));
         const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
-        const double curHp = static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth));
+        const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
 
         // The legacy tree pays via engine charging. The PoE2 tree pays after validation.
@@ -669,8 +669,9 @@ namespace SkyrimPoE::Runtime
         }
 
         if (castOpt->skyrimHealthCost > 0.0) {
-            av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
-                -static_cast<float>(castOpt->skyrimHealthCost));
+            const double cost = PassiveRuntime::SpendOverflow(*snap, player, castOpt->skyrimHealthCost);
+            if (cost > 0.0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
+                RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (payMagicka && castOpt->skyrimMagickaCost > 0.0) {
             const float charged = static_cast<float>(castOpt->skyrimMagickaCost);
@@ -716,7 +717,7 @@ namespace SkyrimPoE::Runtime
         if (!av) return false;
         const double curMag = static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka));
         const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
-        const double curHp = static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth));
+        const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
         const double baseMaxHp = std::max(50.0, maxHp - st.appliedHealthDelta);
 
@@ -727,8 +728,9 @@ namespace SkyrimPoE::Runtime
         }
 
         if (act.skyrimHealthCost > 0.0) {
-            av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
-                -static_cast<float>(act.skyrimHealthCost));
+            const double cost = PassiveRuntime::SpendOverflow(*snap, player, act.skyrimHealthCost);
+            if (cost > 0.0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
+                RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (act.skyrimMagickaCost > 0.0) {
             av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,
@@ -839,7 +841,7 @@ namespace SkyrimPoE::Runtime
                                 const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                                 const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
                                     ReadDualCastMagickaMultiplier(dualCast));
-                                if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth))) {
+                                if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
                                     MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
                                     keepCasting = false;
                                 } else if (!costs.CanPayMagicka(av->GetActorValue(RE::ActorValue::kMagicka))) {

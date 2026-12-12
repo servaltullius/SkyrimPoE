@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/RunicWardRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
@@ -100,6 +101,7 @@ namespace SkyrimPoE::Runtime
                     const auto record = killedByPlayer ? g_killTracker->GetActorRecordSnapshot(actorId) : Core::ActorKillRecordSnapshot{};
                     if (killedByPlayer && record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed) {
                         PassiveRuntime::Record(Core::PassiveCondition::Kill, generation);
+                        RunicWardRuntime::OnEnemy(actor, true, generation);
                         const auto runId = MapDeviceRuntime::GetActiveRunId();
                         if (effects && g_queue && (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {
                             g_queue->EnqueueForGeneration(generation, [effects = std::move(effects)]() {

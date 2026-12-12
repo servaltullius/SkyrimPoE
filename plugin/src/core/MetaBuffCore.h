@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -58,14 +59,18 @@ namespace SkyrimPoE::Core
         bool cooldownRecoveryAppliesToInterval = false;
     };
 
-    // 세대 1 팩의 지정 레벨(1~20)을 읽는다. 해당 젬, 행, 필수 스탯이 없으면 빈 값을 반환한다.
+    // 보유 레벨(1~20)을 확인한 뒤 스킬과 추가 효과에 같은 보너스 행을 쓴다. 해당 젬, 행, 필수 스탯이 없으면 빈 값을 반환한다.
     // 메타 젬은 런타임이 구현한 발동 방식(최대 에너지에서 발동, 최대 에너지 = 담긴 스킬의 합, 담긴 스킬은
     // 메타가 발동, 메타 자신은 피해 없음)의 플래그가 모두 있어야 읽는다. 철의 수호는 노바가 범위 피해를 주는 범위 적중이어야 읽는다.
     [[nodiscard]] std::optional<MetaGemValues> ReadMetaGemValues(
-        const DataPack& pack, const std::string& gemId, std::uint8_t level);
-    [[nodiscard]] std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level);
-    [[nodiscard]] std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level);
-    [[nodiscard]] std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level);
+        const DataPack& pack, const std::string& gemId, std::uint8_t level,
+        const std::array<int, 3>& bonuses = {});
+    [[nodiscard]] std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses = {});
+    [[nodiscard]] std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses = {});
+    [[nodiscard]] std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses = {});
 
     [[nodiscard]] unsigned MetaMonsterPower(bool isBossOrDragon) noexcept;
     // damagePoe는 완화 전 치명타 피해 또는 점화 총 피해다. 감전과 동결은 피해와 임계값을 쓰지 않는다.

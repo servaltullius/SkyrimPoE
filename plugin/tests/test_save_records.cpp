@@ -317,6 +317,73 @@ POE_TEST("Damaged PRAT is preserved in either generation and CORE v3 still requi
     POE_CHECK(DecideSave(bad, false, pack).disposition == SaveDisposition::Preserve);
 }
 
+POE_TEST("Collect, classify and replay choice and 0.5 saves without modifying incompatible records")
+{
+    auto trial = kGen1Pack;
+    trial.gameVersion = "1.0-preview";
+    auto base = MakeSnapshot(90, 1);
+    auto& tree = base.state.tree;
+    tree.classSelected = true;
+    tree.classContentId = "cls.Duelist";
+    tree.ascendancyId = "asc.MasteratArms";
+    tree.allocatedNodes = { 30726, 45394 };
+    tree.ascendancyMilestonesBitmask = 15;
+    tree.masterySelections.clear();
+    const auto legacy = EncodeToMemory(base, kGen1Pack);
+    tree.choiceSelections[30726] = 49529;
+    tree.enabledGrantedSkills = tree.choiceSelections;
+    const auto current = EncodeToMemory(base, trial);
+    POE_CHECK(legacy.complete && current.complete);
+
+    const auto roundTrip = [&](const SaveRecordBatch& source, const SaveGeneration& pack, SaveDisposition expected) {
+        auto changedBuild = pack;
+        changedBuild.buildId = "fedcba0987654321";
+        const auto batch = FakeInput{ source.records }.Collect();
+        POE_CHECK(batch.complete && batch.records == source.records);
+        POE_CHECK(DecideSave(batch, false, changedBuild, 1).disposition == expected);
+        FakeOutput replayed;
+        Replay(batch, replayed);
+        POE_CHECK(replayed.records == source.records);
+    };
+    for (bool preview : { false, true }) {
+        const auto& same = preview ? trial : kGen1Pack;
+        const auto& other = preview ? kGen1Pack : trial;
+        auto records = preview ? current : legacy;
+        roundTrip(records, same, SaveDisposition::Normal);
+        roundTrip(records, other, SaveDisposition::Preserve);
+        std::ranges::reverse(records.records);
+        roundTrip(records, same, SaveDisposition::Normal);
+        for (auto type : { kRecordGeneration, kRecordTree, kRecordGrantedSkills }) {
+            if (!preview && type == kRecordGrantedSkills) continue;
+            const auto original = FindRecord(records, type);
+            auto& rec = FindRecord(records, type);
+            for (std::size_t n = 0; n < original.bytes.size(); ++n) {
+                rec = original;
+                rec.bytes.resize(n);
+                roundTrip(records, same, SaveDisposition::Preserve);
+            }
+            rec = original;
+            rec.bytes.push_back(0);
+            roundTrip(records, same, SaveDisposition::Preserve);
+            rec = original;
+            rec.version = 99;
+            roundTrip(records, same, SaveDisposition::Preserve);
+            rec = original;
+            auto duplicate = records;
+            duplicate.records.push_back(original);
+            roundTrip(duplicate, same, SaveDisposition::Preserve);
+        }
+    }
+    auto mixed = legacy;
+    auto copy = current;
+    mixed.records.push_back(FindRecord(copy, kRecordGrantedSkills));
+    roundTrip(mixed, kGen1Pack, SaveDisposition::Preserve);
+    auto old = legacy;
+    std::swap(FindRecord(old, kRecordGeneration), FindRecord(copy, kRecordGeneration));
+    roundTrip(old, trial, SaveDisposition::Preserve);
+    roundTrip(copy, kGen1Pack, SaveDisposition::Preserve);
+}
+
 POE_TEST("Normal generation-one loads require exactly one PRAT, CORE v3 and TREE v2")
 {
     auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);

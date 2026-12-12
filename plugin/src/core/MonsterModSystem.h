@@ -29,6 +29,7 @@ namespace SkyrimPoE::Core
         double absorbedByEs = 0.0;  // Absorbed damage in Skyrim units. Chaos can spend more ES.
         double remainingHealthDamage = 0.0;
         bool hadAnyImpact = false;  // ES가 100% 흡수해도 true -> KillTracker 기여 보장
+        double physicalHealthDamage = 0.0;  // Physical part left after type modifiers and ES.
     };
 
     struct MonsterOutgoingModifier
@@ -51,6 +52,11 @@ namespace SkyrimPoE::Core
         double physicalTakenIncPct{};
         std::array<double, static_cast<std::size_t>(DamageType::Count)> armourBreakHitDamageTakenPct{};
         double chaosTakenIncPct{};
+        double witheredDotTakenPct{};
+        bool witheringDisintegration = false;
+        bool painAttunementActive = false;
+        bool crusadeDamage = false;
+        double leylineMorePct = 0.0;
         double mapChaosPct = 0.0;
         std::array<double, static_cast<std::size_t>(DamageType::Count)> penetrationPct{};
         const DamagePacket* hitTypes = nullptr;

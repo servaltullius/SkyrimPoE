@@ -457,15 +457,15 @@ namespace SkyrimPoE::Runtime
                 // M7 치명타 시 시전(CoC): 실제 체력 감소 > 0이고 치명타였으면(치명타 처치 포함, 결정 129) 즉시 발동 판정
                 if (isCrit && dealtDamage && g_skillSystem && g_queue && playerAv) {
                     const double curMagicka = static_cast<double>(playerAv->GetActorValue(RE::ActorValue::kMagicka));
-                    const double curHealth = static_cast<double>(playerAv->GetActorValue(RE::ActorValue::kHealth));
+                    const double curHealth = playerAv->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(snap, player);
                     const double maxHealth = std::max(1.0, static_cast<double>(playerAv->GetPermanentActorValue(RE::ActorValue::kHealth)));
                     auto cast = g_skillSystem->TryTriggerOnCrit(
                         cycloneSlotIdx, snap, state.slots, curMagicka, baseMaxMagicka, *g_dataPack, *g_config,
                         curHealth, maxHealth);
                     if (cast) {
                         g_telCocTriggers.fetch_add(1, std::memory_order_relaxed);
-                        const double healthCost = std::min(cast->skyrimHealthCost, std::max(0.0,
-                            static_cast<double>(playerAv->GetActorValue(RE::ActorValue::kHealth)) - 1.0));
+                        const double healthCost = std::min(PassiveRuntime::SpendOverflow(snap, player, cast->skyrimHealthCost),
+                            std::max(0.0, static_cast<double>(playerAv->GetActorValue(RE::ActorValue::kHealth)) - 1.0));
                         if (healthCost > 0.0) {
                             playerAv->ModActorValue(
                                 RE::ACTOR_VALUE_MODIFIER::kDamage,
@@ -659,7 +659,7 @@ namespace SkyrimPoE::Runtime
                             snap->slotStats[*cycSlot].requirementMet;
                         const bool allowed = gemReqOk && IsPlayerAllowedForCyclone(player);
                         const double currentMagicka = values->GetActorValue(RE::ActorValue::kMagicka);
-                        const double currentHealth = values->GetActorValue(RE::ActorValue::kHealth);
+                        const double currentHealth = values->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
                         const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot);
 
                         bool accepted = false;
@@ -946,7 +946,7 @@ namespace SkyrimPoE::Runtime
         in.poeAttackSpeedMult = snap->slotStats[*cycSlot].attackSpeedMult;
         in.currentMagicka = avOwner ? avOwner->GetActorValue(RE::ActorValue::kMagicka) : 0.0;
         in.cycleMagickaCost = costs.magicka;
-        in.currentHealth = avOwner ? avOwner->GetActorValue(RE::ActorValue::kHealth) : 0.0;
+        in.currentHealth = avOwner ? avOwner->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player) : 0.0;
         in.cycleHealthCost = costs.health;
         in.minChannelSec = g_config->minChannelSeconds;
         in.outroSec = computedOutroSec;
@@ -958,8 +958,9 @@ namespace SkyrimPoE::Runtime
         }
 
         if (avOwner && out.healthToConsume > 0.0) {
-            avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
-                -static_cast<float>(out.healthToConsume));
+            const double cost = PassiveRuntime::SpendOverflow(*snap, player, out.healthToConsume);
+            if (cost > 0.0) avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
+                RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (avOwner && out.consumeMagicka && out.magickaToConsume > 0.0) {
             avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,

@@ -4,6 +4,7 @@
 #include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BloodLossRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/HitReaction.h"
@@ -284,6 +285,7 @@ namespace SkyrimPoE::Runtime
         const Core::StatSnapshot* attackSnapshot, bool sendHitReaction, double* damageDealtBeforeDifficulty)
     {
         if (damageDealtBeforeDifficulty) *damageDealtBeforeDifficulty = 0.0;
+        const auto generation = CombatHooks::CombatGeneration();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !CanDamageTarget(player, target, isDirectHit)) {
             return false;
@@ -343,6 +345,8 @@ namespace SkyrimPoE::Runtime
             {
                 const DirectDamageScope scope;
                 const Core::KillTracker::DirectHitScope contribution(g_killTracker, targetId);
+                const BloodLossRuntime::Observation bloodLoss(target, snap && snap->passiveAilments.choiceRules ?
+                    BloodLossRuntime::Damage{ hitRes, isDamageOverTime, generation } : BloodLossRuntime::Damage{});
                 (void)target->DoDamage(static_cast<float>(hitRes.remainingHealthDamage), player, false);
             }
             const double hpAfter = av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
@@ -393,7 +397,7 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         if (reportsDamage && skyrimDamage > 0.0) {
-            const double dealtPoe = damage.TotalAverage() * dealt / skyrimDamage;
+            const double dealtPoe = damage.TotalAverage() * hit.projectileHitFactor * dealt / skyrimDamage;
             ailmentDamage.skillAilments.damageDealtPoe = dealtPoe;
             PassiveRuntime::RecordLifeLeech(*snapshot, dealtPoe * leechPct / 100.0);
         }

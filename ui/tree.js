@@ -15,6 +15,9 @@
     const generation = tree.meta?.contentGeneration ?? 0;
     const nodeById = new Map(tree.nodes.map((node) => [node.id, node]));
     const classById = new Map((tree.classes || []).map((cls) => [cls.id, cls]));
+    const classByContentId = new Map((tree.classes || []).map((cls) => [cls.contentId, cls]));
+    const hasChoices = tree.nodes.some((node) => node.choiceEffects?.length);
+    const strictPath = hasChoices || (generation === 1 && tree.meta?.gameVersion?.startsWith("1.0"));
     const ascById = new Map();
     for (const cls of classById.values()) {
       for (const asc of cls.ascendancies || []) {
@@ -41,7 +44,30 @@
     function ascendancyOf(node, state) {
       return variantFor(node, state)?.asc || node.asc || "";
     }
+    function selectedEffect(node, state, allocated) {
+      if (!node?.choiceEffects?.length) return undefined;
+      const effectId = state?.choiceSelections?.[node.id];
+      if (effectId === undefined || !(allocated ? allocated.has(node.id) : state.allocatedNodes.includes(node.id))) {
+        return undefined;
+      }
+      return node.choiceEffects.find((effect) => effect.effectId === effectId);
+    }
+    function isVisible(node, state, allocated) {
+      if (node.choiceHintFor && selectedEffect(nodeById.get(node.choiceHintFor), state, allocated)) return false;
+      return !node.requiresChoice || node.requiresChoice.every(({ nodeId, effectId }) =>
+        selectedEffect(nodeById.get(nodeId), state, allocated)?.effectId === effectId);
+    }
+    function effectView(node, effect) {
+      const view = { ...node, ...effect, deferred: effect.deferred ?? true };
+      if (effect.name !== undefined && effect.nameKo === undefined) delete view.nameKo;
+      if (effect.stats !== undefined && effect.statsKo === undefined) delete view.statsKo;
+      if ((effect.stats !== undefined || effect.statsKo !== undefined) && !effect.statSupport) delete view.statSupport;
+      return view;
+    }
     function resolveNode(node, state) {
+      const effect = selectedEffect(node, state);
+      // 선택 설명에는 부모의 공통 문구도 이미 포함된다.
+      if (effect) return effectView(node, effect);
       const optionId = state.attributeSelections?.[node.id];
       const option = node.attrOptions?.find((item) => item.id === optionId);
       if (option) return { ...option, asc: node.asc || "" };
@@ -50,10 +76,12 @@
     }
     function isAllocatable(node) {
       return node.k !== KIND_CLASS_START && node.k !== KIND_ASCEND_START &&
-        node.k !== KIND_MASTERY && !node.mc && !node.alias;
+        node.k !== KIND_MASTERY && !node.mc && !node.alias && !node.choiceHintFor;
     }
-    function requirementsMet(node, allocated) {
-      return !node.unlock || node.unlock.every((id) => allocated.has(id));
+    function requirementsMet(node, allocated, state) {
+      return !node.choiceHintFor && isVisible(node, state, allocated) &&
+        (!node.unlockAscendancy || node.unlockAscendancy === state?.ascendancyId) &&
+        (!node.unlock || node.unlock.every((id) => allocated.has(id)));
     }
     function isJewelSocket(node) {
       return !node.alias && (node.k === KIND_SOCKET || Boolean(node.jewelSocket));
@@ -76,12 +104,23 @@
     function isHubUnlocked(id, allocated) {
       return (hubOptions.get(id) || []).some((option) => allocated.has(option));
     }
+    function grantedStart(node, state, allocated) {
+      const selected = selectedEffect(node, state, allocated);
+      if (node?.choiceEffects?.length && !selected) return undefined;
+      const contentId = selected?.grantStartClass;
+      return contentId ? classByContentId.get(contentId) : classById.get(node?.grantStart);
+    }
+    function grantedPoints(node, state, allocated) {
+      const selected = selectedEffect(node, state, allocated);
+      if (node.choiceEffects?.length && !selected) return 0;
+      return selected?.grantPts ?? node.grantPts ?? 0;
+    }
     function activeNormalSeeds(state, allocated) {
       const seeds = new Set();
       if (!state.classSelected) return seeds;
       for (const id of classById.get(state.classId)?.startNeighbors || []) seeds.add(id);
       for (const id of allocated) {
-        const cls = classById.get(nodeById.get(id)?.grantStart);
+        const cls = grantedStart(nodeById.get(id), state, allocated);
         for (const neighbor of cls?.startNeighbors || []) seeds.add(neighbor);
       }
       return seeds;
@@ -90,7 +129,7 @@
     function computeShortestPath(state, targetId, allocated = new Set(state.allocatedNodes)) {
       const target = nodeById.get(targetId);
       if (!canUseTree(state) || !target || !isAllocatable(target) || allocated.has(targetId) ||
-          !requirementsMet(target, allocated)) return [];
+          !requirementsMet(target, allocated, state)) return [];
       const ascId = ascendancyOf(target, state);
       const asc = ascId ? ascById.get(state.ascendancyId) : null;
       if (ascId && (!asc?.startNodeId || asc.id !== ascId)) return [];
@@ -102,7 +141,7 @@
       let back = 0;
       function enqueue(id, from, cost) {
         const node = nodeById.get(id);
-        if (!node || ascendancyOf(node, state) !== ascId || !requirementsMet(node, allocated)) return;
+        if (!node || ascendancyOf(node, state) !== ascId || !requirementsMet(node, allocated, state)) return;
         const isStart = id === asc?.startNodeId;
         if (!isAllocatable(node) && !isStart && !(asc && node.mc)) return;
         const step = isStart || node.mc || node.freeAlloc || allocated.has(id) ? 0 : 1;
@@ -139,14 +178,14 @@
       return [];
     }
 
-    function isConnected(state, allocated) {
+    function reachableNodes(state, allocated, unlockedBy) {
       const kept = new Set();
       const visited = new Set();
       const queue = [];
       function enqueue(id, ascId) {
         if (visited.has(id)) return;
         const node = nodeById.get(id);
-        if (!node || ascendancyOf(node, state) !== ascId || !requirementsMet(node, allocated)) return;
+        if (!node || ascendancyOf(node, state) !== ascId || !requirementsMet(node, unlockedBy, state)) return;
         if (!(node.mc && ascId && isHubUnlocked(id, allocated))) {
           if (!allocated.has(id) || !isAllocatable(node)) return;
           kept.add(id);
@@ -164,11 +203,37 @@
       const asc = ascById.get(state.ascendancyId);
       if (asc) visit(nodeById.get(asc.startNodeId)?.adj || [], asc.id);
       visit(activeNormalSeeds(state, kept), "");
-      return kept.size === allocated.size;
+      return kept;
+    }
+
+    function reachableThroughRequirements(state, allocated) {
+      // 1.0에서는 이미 도달한 선행 노드만 다음 순회에 사용해 자기 자신을 여는 경로를 거른다.
+      let reached = new Set();
+      while (reached.size < allocated.size) {
+        const next = reachableNodes(state, allocated, reached);
+        if (next.size <= reached.size) break;
+        reached = next;
+      }
+      return reached;
+    }
+
+    function isConnected(state, allocated) {
+      if (!strictPath) return reachableNodes(state, allocated, allocated).size === allocated.size;
+      let selected = 0;
+      for (const id of allocated) {
+        const node = nodeById.get(id);
+        if (!node || !isAllocatable(node)) return false;
+        if (node.choiceEffects?.length) {
+          if (!selectedEffect(node, state, allocated)) return false;
+          selected++;
+        }
+      }
+      if (selected !== Object.keys(state.choiceSelections || {}).length) return false;
+      return reachableThroughRequirements(state, allocated).size === allocated.size;
     }
 
     function canAllocateStep(node, state, allocated) {
-      if (!isAllocatable(node) || !requirementsMet(node, allocated)) return false;
+      if (!isAllocatable(node) || !requirementsMet(node, allocated, state)) return false;
       const ascId = ascendancyOf(node, state);
       if (!ascId) {
         return activeNormalSeeds(state, allocated).has(node.id) || (node.adj || []).some((id) =>
@@ -178,14 +243,14 @@
       if (!asc?.startNodeId || asc.id !== ascId) return false;
       if (node.mco) {
         const hub = nodeById.get(node.mcParent);
-        return Boolean(hub?.mc && requirementsMet(hub, allocated) && !isHubUnlocked(hub.id, allocated) &&
+        return Boolean(hub?.mc && requirementsMet(hub, allocated, state) && !isHubUnlocked(hub.id, allocated) &&
           (hub.adj || []).some((id) => id === asc.startNodeId || (allocated.has(id) && !nodeById.get(id).mco)));
       }
       return (node.adj || []).some((id) => {
         if (id === asc.startNodeId) return true;
         const neighbor = nodeById.get(id);
         return neighbor && ascendancyOf(neighbor, state) === ascId && (allocated.has(id) ||
-          (neighbor.mc && requirementsMet(neighbor, allocated) && isHubUnlocked(id, allocated)));
+          (neighbor.mc && requirementsMet(neighbor, allocated, state) && isHubUnlocked(id, allocated)));
       });
     }
 
@@ -196,7 +261,7 @@
       for (const id of allocated) {
         const node = nodeById.get(id);
         if (!node) continue;
-        granted += node.grantPts || 0;
+        granted += grantedPoints(node, state, allocated);
         if (!isAllocatable(node) || node.freeAlloc) continue;
         if (ascendancyOf(node, state)) ascendancy++;
         else normal++;
@@ -227,22 +292,48 @@
       };
     }
 
-    function planAllocation(state, path, choices) {
-      if (!canUseTree(state) || !path.length) return null;
+    function choiceChanges(choiceSelections) {
+      return hasChoices ? { choiceSelections } : {};
+    }
+
+    function planAllocation(state, path, attributeChoices = new Map(), choices = []) {
+      if (!canUseTree(state) || !path.length || !Array.isArray(choices)) return null;
+      if (strictPath && new Set(path).size !== path.length) return null;
       const allocated = new Set(state.allocatedNodes);
       const attributes = { ...state.attributeSelections };
+      let attributeCount = 0;
+      const selections = { ...state.choiceSelections };
+      const next = { ...state, choiceSelections: selections };
+      const pending = new Map();
+      for (const pair of choices) {
+        if (!Number.isSafeInteger(pair?.nodeId) || !Number.isSafeInteger(pair.effectId) ||
+            allocated.has(pair.nodeId) || pending.has(pair.nodeId)) return null;
+        pending.set(pair.nodeId, pair.effectId);
+      }
       let normal = state.availableNormalPoints;
       let ascendancy = state.availableAscendancyPoints;
       for (const id of path) {
-        if (allocated.has(id)) continue;
+        if (allocated.has(id)) {
+          if (strictPath) return null;
+          continue;
+        }
         const node = nodeById.get(id);
         if (!node) return null;
         if (node.mc) continue;
-        if (!canAllocateStep(node, state, allocated)) return null;
+        if (!canAllocateStep(node, next, allocated)) return null;
         if (node.k === KIND_ATTRIBUTE) {
-          const optionId = choices.get(id);
+          const optionId = attributeChoices.get(id);
           if (!node.attrOptions.some((option) => option.id === optionId)) return null;
           attributes[id] = optionId;
+          attributeCount++;
+        }
+        if (node.choiceEffects?.length) {
+          const effectId = pending.get(id);
+          if (selections[id] !== undefined || !node.choiceEffects.some((effect) => effect.effectId === effectId)) {
+            return null;
+          }
+          selections[id] = effectId;
+          pending.delete(id);
         }
         if (!node.freeAlloc) {
           if (ascendancyOf(node, state)) {
@@ -253,12 +344,14 @@
             normal--;
           }
         }
-        normal += node.grantPts || 0;
         allocated.add(id);
+        normal += grantedPoints(node, next, allocated);
       }
-      if (allocated.size === state.allocatedNodes.length || normal < 0 || ascendancy < 0 ||
-          !isConnected(state, allocated)) return null;
-      return { allocatedNodes: [...allocated].sort((a, b) => a - b), attributeSelections: attributes };
+      if (pending.size || (strictPath && attributeCount !== attributeChoices.size) ||
+          allocated.size === state.allocatedNodes.length || normal < 0 || ascendancy < 0 ||
+          !isConnected(next, allocated)) return null;
+      return { allocatedNodes: [...allocated].sort((a, b) => a - b), attributeSelections: attributes,
+        ...choiceChanges(selections) };
     }
 
     function attributeChangeCost(state, nodeId, optionId, freeRefund) {
@@ -295,7 +388,16 @@
     }
     function refundDependents(state, nodeId) {
       if ((state.generation ?? 0) !== generation) return [];
-      return state.allocatedNodes.filter((id) => nodeById.get(id)?.unlock?.includes(nodeId));
+      if (strictPath && selectedEffect(nodeById.get(nodeId), state)?.grantStartClass) {
+        const remaining = new Set(state.allocatedNodes);
+        remaining.delete(nodeId);
+        const reached = reachableThroughRequirements(state, remaining);
+        return state.allocatedNodes.filter((id) => id !== nodeId && !reached.has(id));
+      }
+      return state.allocatedNodes.filter((id) => {
+        const node = nodeById.get(id);
+        return node?.unlock?.includes(nodeId) || node?.requiresChoice?.some((pair) => pair.nodeId === nodeId);
+      });
     }
 
     function planRefund(state, nodeId, { freeRefund, ascendancyRefundCost, regretOrbCount }) {
@@ -303,14 +405,16 @@
       const allocated = new Set(state.allocatedNodes);
       const masteries = { ...state.masterySelections };
       const attributes = { ...state.attributeSelections };
+      const selections = { ...state.choiceSelections };
       let cost = 0;
       if (masteries[nodeId] !== undefined) {
         delete masteries[nodeId];
         cost = freeRefund ? 0 : 1;
       } else {
         const node = nodeById.get(nodeId);
-        if (!node || refundDependents(state, nodeId).length || !allocated.delete(nodeId) ||
-            !isConnected(state, allocated)) return null;
+        if (!node || refundDependents(state, nodeId).length || !allocated.delete(nodeId)) return null;
+        delete selections[nodeId];
+        if (!isConnected({ ...state, choiceSelections: selections }, allocated)) return null;
         delete attributes[nodeId];
         const orphaned = pruneMasteries(state, allocated, masteries);
         const before = pointUsage(state);
@@ -324,7 +428,7 @@
       if (regretOrbCount < cost) return null;
       return {
         allocatedNodes: [...allocated], masterySelections: masteries,
-        attributeSelections: attributes, cost,
+        attributeSelections: attributes, ...choiceChanges(selections), cost,
       };
     }
 
@@ -339,22 +443,27 @@
       const cost = refundAllCost(state, ascendancyOnly, settings);
       if (settings.regretOrbCount < cost) return null;
       if (!ascendancyOnly) {
-        return { allocatedNodes: [], attributeSelections: {}, masterySelections: {}, ascendancyId: "", cost };
+        return { allocatedNodes: [], attributeSelections: {}, masterySelections: {}, ...choiceChanges({}),
+          ascendancyId: "", cost };
       }
       const remaining = state.allocatedNodes.filter((id) => !ascendancyOf(nodeById.get(id), state));
-      const next = { ...state, ascendancyId: "", allocatedNodes: remaining };
+      const selections = Object.fromEntries(remaining.filter((id) => state.choiceSelections?.[id] !== undefined)
+        .map((id) => [id, state.choiceSelections[id]]));
+      const next = { ...state, ascendancyId: "", allocatedNodes: remaining, ...choiceChanges(selections) };
       const before = pointUsage(state);
       const after = pointUsage(next);
       const delta = after.granted - before.granted + before.normal - after.normal;
       if (!isConnected(next, new Set(remaining)) || (delta < 0 && state.availableNormalPoints + delta < 0)) return null;
       const attributes = Object.fromEntries(remaining.filter((id) => state.attributeSelections?.[id] !== undefined)
         .map((id) => [id, state.attributeSelections[id]]));
-      return { allocatedNodes: remaining, attributeSelections: attributes, ascendancyId: "", cost };
+      return { allocatedNodes: remaining, attributeSelections: attributes, ...choiceChanges(selections),
+        ascendancyId: "", cost };
     }
 
     return {
-      generation, nodeById, classById, ascById, canUseTree, resolveNode, ascendancyOf, isAllocatable,
-      requirementsMet, isJewelSocket, isAllocatedJewelSocket, isPhylactery, jewelEffectMultiplier,
+      generation, nodeById, classById, classByContentId, ascById, canUseTree, resolveNode, ascendancyOf, isAllocatable,
+      selectedEffect, effectView, isVisible, isConnected, grantedStart, requirementsMet,
+      isJewelSocket, isAllocatedJewelSocket, isPhylactery, jewelEffectMultiplier,
       isMasteryUnlocked, isHubUnlocked, computeShortestPath, refundDependents,
       pointUsage, pointTotals, planAllocation, attributeChangeCost, planAttributeChange, refundNodeCost, planRefund,
       refundAllCost, planRefundAll,
@@ -425,6 +534,7 @@
 
   const attributeModal = document.getElementById("tree-attribute-modal");
   const attributeTitle = document.getElementById("tree-attribute-title");
+  const attributeHelp = document.getElementById("tree-attribute-help");
   const attributeList = document.getElementById("tree-attribute-list");
   const btnAttributeClose = document.getElementById("btn-attribute-close");
   const btnAttributeApply = document.getElementById("btn-attribute-apply");
@@ -532,8 +642,12 @@
 
   const masteryEffects = TREE.masteryEffects || {};
   const hasMasteries = Object.keys(masteryEffects).length > 0;
-  const conditionalNodes = TREE.nodes.filter((node) => node.unlock?.length);
+  const conditionalNodes = TREE.nodes.filter((node) =>
+    node.unlock?.length || node.unlockAscendancy || node.requiresChoice?.length || node.choiceHintFor);
+  // visualEdges는 원본 배열의 인덱스다. 배열 순서를 유지하고 그리기·검색·히트에서 같은 집합을 거른다.
+  const hiddenNodes = new Set(conditionalNodes.filter((n) => n.requiresChoice?.length).map((n) => n.id));
   const searchText = new Map();
+  const effectSearchText = new Map();
   const lockedNodes = new Set();
 
   function localizedName(node) {
@@ -542,6 +656,17 @@
 
   function localizedStats(node) {
     return node.statsKo?.length ? node.statsKo : (node.stats || []);
+  }
+
+  function searchTerms(entry) {
+    return [entry.name, entry.nameKo, ...(entry.stats || []), ...(entry.statsKo || []),
+      entry.grantSkill?.id, entry.grantSkill?.name, entry.grantSkill?.nameKo].join(" ").toLowerCase();
+  }
+
+  function matchesEffect(effect) {
+    if (!searchQuery) return false;
+    return searchQuery.startsWith("#") ? searchQuery === `#${effect.effectId}`
+      : effectSearchText.get(effect).includes(searchQuery);
   }
 
   function cellKey(cx, cy) {
@@ -564,8 +689,8 @@
     for (const eid of n.effects || []) {
       if (masteryEffects[eid]) entries.push(masteryEffects[eid]);
     }
-    searchText.set(n.id, entries.flatMap((entry) =>
-      [entry.name, entry.nameKo, ...(entry.stats || []), ...(entry.statsKo || [])]).join(" ").toLowerCase());
+    searchText.set(n.id, entries.map(searchTerms).join(" "));
+    for (const effect of n.choiceEffects || []) effectSearchText.set(effect, searchTerms(effect));
   }
 
   // 검수 C1: visualEdges는 compile_tree.py 포맷에 맞춰 TREE.nodes 배열 인덱스로 조회:
@@ -977,7 +1102,7 @@
         const arr = edgeSpatialGrid.get(cellKey(cx, cy));
         if (!arr) continue;
         for (const e of arr) {
-          if (seenEdges.has(e)) continue;
+          if (seenEdges.has(e) || hiddenNodes.has(e.a.id) || hiddenNodes.has(e.b.id)) continue;
           seenEdges.add(e);
           if (e.maxX < minX - pad || e.minX > maxX + pad || e.maxY < minY - pad || e.minY > maxY + pad) continue;
           drawEdgePath(tc, e);
@@ -992,6 +1117,7 @@
         const bucket = spatialGrid.get(cellKey(cx, cy));
         if (!bucket) continue;
         for (const n of bucket) {
+          if (hiddenNodes.has(n.id)) continue;
           if (n.x < minX - pad || n.x > maxX + pad || n.y < minY - pad || n.y > maxY + pad) continue;
           const r = n.mc ? 40 : (NODE_RADIUS[n.k] || 27);
           const isMastery = n.k === KIND_MASTERY;
@@ -1090,10 +1216,8 @@
     if (activeAsc) activeStartIds.add(activeAsc.startNodeId);
     for (const nid of allocatedSet) {
       const n = nodeById.get(nid);
-      if (n && typeof n.grantStart === "number" && n.grantStart >= 0) {
-        const ec = classById.get(n.grantStart);
-        if (ec) activeStartIds.add(ec.startNodeId);
-      }
+      const ec = rules.grantedStart(n, treeState, allocatedSet);
+      if (ec) activeStartIds.add(ec.startNodeId);
     }
 
     const isVisuallyActive = (id) => {
@@ -1116,7 +1240,7 @@
         const arr = edgeSpatialGrid.get(cellKey(cx, cy));
         if (!arr) continue;
         for (const e of arr) {
-          if (seenDynEdges.has(e)) continue;
+          if (seenDynEdges.has(e) || hiddenNodes.has(e.a.id) || hiddenNodes.has(e.b.id)) continue;
           seenDynEdges.add(e);
           const aAct = isVisuallyActive(e.a.id);
           const bAct = isVisuallyActive(e.b.id);
@@ -1145,6 +1269,7 @@
         const bucket = spatialGrid.get(cellKey(cx, cy));
         if (!bucket) continue;
         for (const n of bucket) {
+          if (hiddenNodes.has(n.id)) continue;
           if (n.x < viewMinX - pad || n.x > viewMaxX + pad || n.y < viewMinY - pad || n.y > viewMaxY + pad) continue;
           const r = n.mc ? 40 : (NODE_RADIUS[n.k] || 27);
           const isAlloc = allocatedSet.has(n.id);
@@ -1249,6 +1374,7 @@
         const bucket = spatialGrid.get(cellKey(cx + dx, cy + dy));
         if (!bucket) continue;
         for (const n of bucket) {
+          if (hiddenNodes.has(n.id)) continue;
           const r = (n.mc ? 40 : (NODE_RADIUS[n.k] || 27)) + Math.max(14, 10 / camZoom);
           const ddx = wx - n.x;
           const ddy = wy - n.y;
@@ -1261,6 +1387,29 @@
       }
     }
     return best;
+  }
+
+  function effectLabel(effect) {
+    return `${localizedName(effect)} (#${effect.effectId})`;
+  }
+
+  function effectGrants(view) {
+    const stats = localizedStats(view);
+    const lines = [];
+    if (!stats.length && view.grantStartClass) {
+      const cls = rules.classByContentId.get(view.grantStartClass);
+      lines.push(`${cls ? localizedName(cls) : view.grantStartClass} 시작점 사용 가능`);
+    }
+    if (!stats.length && view.grantPts) lines.push(`일반 포인트 +${view.grantPts}`);
+    if (view.grantSkill) {
+      const skill = localizedName(view.grantSkill) || view.grantSkill.id;
+      if (!stats.some((line) => line.includes(skill))) lines.push(`부여 스킬 · ${skill}`);
+      if (!view.deferred) lines.push(view.grantSkill.activation === "persistent"
+        ? "스킬 탭에서 켜거나 끌 수 있습니다." : "조건을 충족하면 자동 발동합니다.");
+    }
+    if (view.deferred && view.deferredReason) lines.push(view.deferredReason);
+    if (view.gloryRequirementNote) lines.push(view.gloryRequirementNote);
+    return lines.join(" · ");
   }
 
   // ---- 툴팁 렌더링 ----
@@ -1284,7 +1433,8 @@
     title.className = "tt-title";
     title.textContent = startClasses ? startClasses.map(localizedName).join(" / ") : localizedName(view);
     head.appendChild(title);
-    if (view.deferred) {
+    if (!n.choiceHintFor && (view.effectId === undefined && n.choiceEffects?.length
+        ? n.choiceEffects.every((effect) => effect.deferred !== false) : view.deferred || view.displayDeferred)) {
       const tag = document.createElement("span");
       tag.className = "tt-deferred";
       tag.textContent = "[추후 적용]";
@@ -1300,6 +1450,7 @@
     const enSub = displayNames.some((entry) => entry.nameKo && entry.nameKo !== entry.name)
       ? ` · ${displayNames.map((entry) => entry.name).join(" / ")}` : "";
     sub.textContent = `${kindLabels[n.k] || "패시브"}${asc ? ` (${localizedName(asc)})` : ""}${enSub}`;
+    if (view.effectId !== undefined) sub.textContent += ` · ${localizedName(n)} (#${n.id}) · 효과 #${view.effectId}`;
     tooltipEl.appendChild(sub);
 
     if (n.k === KIND_MASTERY && hasMasteries) {
@@ -1336,6 +1487,25 @@
         }
         tooltipEl.appendChild(lineEl);
       }
+      if (n.choiceEffects?.length) {
+        const summary = document.createElement("div");
+        summary.className = "tt-note";
+        if (view.effectId !== undefined) {
+          summary.textContent = [effectGrants(view), "다른 효과를 선택하려면 회수 후 다시 할당하세요."]
+            .filter(Boolean).join(" · ");
+        } else {
+          summary.textContent = "전직 효과 1개 선택";
+        }
+        tooltipEl.appendChild(summary);
+        for (const effect of n.choiceEffects) {
+          const match = matchesEffect(effect);
+          if (view.effectId !== undefined && (!match || effect.effectId === view.effectId)) continue;
+          const line = document.createElement("div");
+          line.className = match ? "tt-note tt-choice-match" : "tt-note";
+          line.textContent = `${match ? "검색 일치 · " : ""}${effectLabel(effect)}`;
+          tooltipEl.appendChild(line);
+        }
+      }
       if (isSocket) {
         const sockJ = ((treeState && treeState.socketedJewels) || {})[String(n.id)];
         if (sockJ) {
@@ -1360,14 +1530,26 @@
           isSocket && n.k !== KIND_SOCKET ? "주얼 소켓" : ""].filter(Boolean).join(" · ");
         tooltipEl.appendChild(note);
       }
-      if (lockedNodes.has(n.id) || n.alias) {
+      if (n.choiceHintFor) {
+        const parent = nodeById.get(n.choiceHintFor);
+        const note = document.createElement("div");
+        note.className = "tt-note";
+        note.textContent = `안내 전용 · ${parent ? localizedName(parent) : ""} (#${n.choiceHintFor})에서 먼저 선택하세요.`;
+        tooltipEl.appendChild(note);
+      } else if (lockedNodes.has(n.id) || n.alias) {
         const note = document.createElement("div");
         note.className = "tt-note tt-locked";
         const required = (n.unlock || []).filter((id) => !allocatedSet.has(id)).map((id) => {
           const node = nodeById.get(id);
           return node ? localizedName(rules.resolveNode(node, treeState)) : `#${id}`;
         });
-        note.textContent = n.alias ? "별칭 소켓 · 직접 할당할 수 없습니다." : `잠김 · 필요 노드 ${required.join(", ")}`;
+        const lock = [];
+        if (n.unlockAscendancy && treeState.ascendancyId !== n.unlockAscendancy) {
+          const asc = ascById.get(n.unlockAscendancy);
+          lock.push(`필요 전직 ${asc ? localizedName(asc) : n.unlockAscendancy}`);
+        }
+        if (required.length) lock.push(`필요 노드 ${required.join(", ")}`);
+        note.textContent = n.alias ? "별칭 소켓 · 직접 할당할 수 없습니다." : `잠김 · ${lock.join(" · ")}`;
         tooltipEl.appendChild(note);
       } else if (n.mc) {
         const note = document.createElement("div");
@@ -1542,73 +1724,137 @@
     attributeModal.classList.add("hidden");
   }
 
+  function pathSnapshot() {
+    const s = treeState;
+    return JSON.stringify([s.loaded !== false, s.generation, s.classSelected, s.classId, s.classContentId,
+      s.ascendancyId, s.availableNormalPoints, s.availableAscendancyPoints,
+      [...(s.allocatedNodes || [])].sort((a, b) => a - b),
+      s.attributeSelections || {}, s.masterySelections || {}, s.choiceSelections || {}]);
+  }
+
+  function needsSelection(node) {
+    return node.k === KIND_ATTRIBUTE || node.choiceEffects?.length;
+  }
+
+  function appendEffectOption(label, node, effect) {
+    const view = rules.effectView(node, effect);
+    const text = document.createElement("span");
+    const title = document.createElement("strong");
+    title.textContent = effectLabel(view);
+    text.appendChild(title);
+    if (matchesEffect(effect)) {
+      const match = document.createElement("span");
+      match.className = "tt-choice-match";
+      match.textContent = " · 검색 일치";
+      text.appendChild(match);
+    }
+    if (view.deferred) {
+      const tag = document.createElement("span");
+      tag.className = "tt-deferred";
+      tag.textContent = "추후 적용";
+      text.appendChild(tag);
+    }
+    for (const line of [...localizedStats(view), effectGrants(view)]) {
+      if (!line) continue;
+      const description = document.createElement("span");
+      description.className = "tree-choice-line";
+      description.textContent = line;
+      text.appendChild(description);
+    }
+    label.appendChild(text);
+  }
+
   function openAttributeModal(path, changingNode = null) {
-    const nodes = changingNode ? [changingNode] : path.map((id) => nodeById.get(id))
-      .filter((node) => node.k === KIND_ATTRIBUTE);
-    const choices = new Map();
+    const nodes = changingNode ? [changingNode] : path.map((id) => nodeById.get(id)).filter(needsSelection);
+    const parents = nodes.filter((node) => node.choiceEffects?.length);
+    const attributes = new Map();
+    const effects = new Map();
     const current = changingNode ? treeState.attributeSelections?.[changingNode.id] : undefined;
-    if (current !== undefined) choices.set(changingNode.id, current);
-    const request = { path, changingNode, choices, current, expectedRegretCost: 0 };
+    if (current !== undefined) attributes.set(changingNode.id, current);
+    const request = { path, changingNode, attributes, parents, effects, current, expectedRegretCost: 0,
+      snapshot: pathSnapshot() };
     attributeRequest = request;
-    attributeTitle.textContent = changingNode ? "능력치 변경" : "경로에 할당할 능력치 선택";
+    attributeTitle.textContent = changingNode ? "능력치 변경" : parents.length ? "경로에 할당할 효과 선택" : "경로에 할당할 능력치 선택";
+    attributeModal.classList.toggle("tree-choice-path", parents.length > 0);
+    attributeHelp.classList.toggle("hidden", !parents.length);
+    attributeHelp.textContent = "각 노드에서 하나씩 선택하세요. 할당 후 전직 효과를 바꾸려면 노드를 회수해야 합니다.";
     attributeList.textContent = "";
 
     function updateApply() {
-      const ready = choices.size === nodes.length;
+      const selected = attributes.size + effects.size;
+      const ready = selected === nodes.length;
       btnAttributeApply.disabled = !ready;
       if (changingNode && ready) {
-        const cost = rules.attributeChangeCost(treeState, changingNode.id, choices.get(changingNode.id),
+        const cost = rules.attributeChangeCost(treeState, changingNode.id, attributes.get(changingNode.id),
           Boolean(panelData?.freePassiveRefund));
         request.expectedRegretCost = cost;
         btnAttributeApply.textContent = cost ? `변경 (후회의 오브 ${cost}개)` : "변경 (무료)";
+      } else if (parents.length) {
+        btnAttributeApply.textContent = ready ? "경로 전체 할당" : `선택 ${selected} / ${nodes.length}`;
       } else {
         btnAttributeApply.textContent = "할당";
       }
     }
 
     for (const [index, node] of nodes.entries()) {
+      const isEffect = Boolean(node.choiceEffects?.length);
       const group = document.createElement("fieldset");
-      group.className = "tree-attribute-choice";
+      group.className = isEffect ? "tree-attribute-choice tree-effect-options" : "tree-attribute-choice";
       const title = document.createElement("legend");
-      title.textContent = nodes.length === 1 ? localizedName(node)
+      title.textContent = nodes.length === 1 && !isEffect ? localizedName(node)
         : `${index + 1}. ${localizedName(node)} (#${node.id})`;
       group.appendChild(title);
-      for (const option of node.attrOptions) {
+      for (const option of isEffect ? node.choiceEffects : node.attrOptions) {
         const label = document.createElement("label");
         const input = document.createElement("input");
         input.type = "radio";
-        input.name = `tree-attribute-${node.id}`;
-        input.checked = option.id === choices.get(node.id);
+        input.name = isEffect ? `tree-effect-${node.id}` : `tree-attribute-${node.id}`;
+        input.value = String(isEffect ? option.effectId : option.id);
+        input.checked = !isEffect && option.id === attributes.get(node.id);
         input.onchange = () => {
-          choices.set(node.id, option.id);
+          if (attributeRequest !== request || !input.checked) return;
+          if (isEffect) effects.set(node.id, option.effectId);
+          else attributes.set(node.id, option.id);
           updateApply();
         };
         label.appendChild(input);
-        label.append(localizedStats(option).join(" / ") || localizedName(option));
+        if (isEffect) appendEffectOption(label, node, option);
+        else label.append(localizedStats(option).join(" / ") || localizedName(option));
         group.appendChild(label);
       }
       attributeList.appendChild(group);
     }
     updateApply();
     attributeModal.classList.remove("hidden");
+    attributeList.scrollTop = 0;
     tooltipEl.classList.add("hidden");
   }
 
   btnAttributeClose.onclick = closeAttributeModal;
   btnAttributeApply.onclick = () => {
     if (!attributeRequest || btnAttributeApply.disabled) return;
-    const { path, changingNode, choices, current, expectedRegretCost } = attributeRequest;
+    const { path, changingNode, attributes, parents, effects, current, expectedRegretCost, snapshot } = attributeRequest;
     closeAttributeModal();
+    if (!rules.canUseTree(treeState) || pathSnapshot() !== snapshot) return;
     if (changingNode) {
       if (treeState.attributeSelections?.[changingNode.id] !== current) return;
       window.poeSendCommand({
         op: "treeSetAttribute", reqId: window.poeNextReqId(),
-        nodeId: changingNode.id, optionId: choices.get(changingNode.id), expectedRegretCost,
+        nodeId: changingNode.id, optionId: attributes.get(changingNode.id), expectedRegretCost,
       });
     } else {
+      // 입력 순서와 무관하게 경로 순서로 묶고, 화면에 중간 선택을 적용하지 않는다.
+      const choices = parents.map(({ id }) => ({ nodeId: id, effectId: effects.get(id) }));
+      const currentPath = computeShortestPath(path[path.length - 1]);
+      if (path.length !== currentPath.length || path.some((id, i) => id !== currentPath[i]) ||
+          (parents.length && !rules.planAllocation(treeState, path, attributes, choices))) {
+        window.poeShowToast?.(false, "경로를 할당할 수 없습니다. 연결 상태와 남은 포인트를 확인하세요.");
+        return;
+      }
       window.poeSendCommand({
         op: "treeAllocatePath", reqId: window.poeNextReqId(), nodes: path,
-        attributeChoices: [...choices].map(([nodeId, optionId]) => ({ nodeId, optionId })),
+        attributeChoices: [...attributes].map(([nodeId, optionId]) => ({ nodeId, optionId })),
+        ...(parents.length ? { choices } : {}),
       });
     }
   };
@@ -1622,10 +1868,10 @@
     if (searchQuery.length > 0) {
       const nodeId = /^#\d+$/.test(searchQuery) ? Number(searchQuery.slice(1)) : null;
       for (const n of TREE.nodes) {
+        if (hiddenNodes.has(n.id)) continue;
         const view = n.variants ? rules.resolveNode(n, treeState) : n;
-        const text = view === n ? searchText.get(n.id)
-          : [view.name, view.nameKo, ...(view.stats || []), ...(view.statsKo || [])].join(" ").toLowerCase();
-        if (nodeId === null ? text.includes(searchQuery) : n.id === nodeId) {
+        const text = view === n ? searchText.get(n.id) : searchTerms(view);
+        if ((nodeId === null ? text.includes(searchQuery) : n.id === nodeId) || n.choiceEffects?.some(matchesEffect)) {
           searchMatches.push(n);
           searchMatchSet.add(n.id);
         }
@@ -1680,7 +1926,8 @@
     return validRefundCost(treeState?.refundNodeCosts?.[nodeId]);
   }
   function refundBlockMessage(nodeId) {
-    const blockedBy = treeState?.refundNodeCosts?.[nodeId]?.blockedBy;
+    const blockedBy = treeState?.refundNodeCosts?.[nodeId]?.blockedBy ??
+      (nodeById.get(nodeId)?.choiceEffects?.length ? rules.refundDependents(treeState, nodeId) : []);
     if (!blockedBy?.length) return "";
     const names = blockedBy.map((id) => {
       const node = nodeById.get(id);
@@ -1693,7 +1940,7 @@
       window.poeShowToast?.(false, "회수 비용을 확인할 수 없습니다. 트리를 새로 고쳐 주세요.");
       return;
     }
-    const key = `${command.op}:${command.nodeId ?? command.ascendancyOnly}`;
+    const key = `${command.op}:${command.nodeId ?? command.ascendancyOnly}:${pathSnapshot()}`;
     confirmOrProceedRefund(key, cost, label, () => {
       window.poeSendCommand({ ...command, reqId: window.poeNextReqId(), expectedRegretCost: cost });
       if (command.nodeId === openMasteryNodeId) masteryModal.classList.add("hidden");
@@ -2120,7 +2367,7 @@
     const rect = canvas.getBoundingClientRect();
     const world = screenCssToWorld(e.clientX - rect.left, e.clientY - rect.top);
     const hit = findNodeAtWorld(world.x, world.y);
-    if (!hit) return;
+    if (!hit || hit.choiceHintFor) return;
 
     if (!treeState.classSelected) {
       openClassModal();
@@ -2145,7 +2392,7 @@
     }
     const path = computeShortestPath(hit.id);
     if (path.length > 0) {
-      if (path.some((id) => nodeById.get(id).k === KIND_ATTRIBUTE)) {
+      if (path.some((id) => needsSelection(nodeById.get(id)))) {
         openAttributeModal(path);
         return;
       }
@@ -2163,7 +2410,7 @@
     const rect = canvas.getBoundingClientRect();
     const world = screenCssToWorld(e.clientX - rect.left, e.clientY - rect.top);
     const hit = findNodeAtWorld(world.x, world.y);
-    if (!hit) return;
+    if (!hit || hit.choiceHintFor) return;
 
     const hasMastery = hasMasteries && hit.k === KIND_MASTERY && treeState.masterySelections?.[hit.id] !== undefined;
     if (allocatedSet.has(hit.id) || hasMastery) {
@@ -2203,6 +2450,7 @@
       isActive = Boolean(active);
       if (!isActive) {
         dragging = false;
+        pendingRefundConfirm = null;
         hoveredNode = null;
         hoverPath = [];
         hoverPathSet = new Set();
@@ -2257,11 +2505,16 @@
 
     updateState(data) {
       panelData = data;
+      if (!data?.tree && attributeRequest) closeAttributeModal();
       if (data && data.tree) {
         const wasSelected = treeState.classSelected;
         const prevClassId = treeState.classId;
         const prevAscendancyId = treeState.ascendancyId;
         treeState = data.tree;
+        if (attributeRequest && attributeRequest.snapshot !== pathSnapshot()) {
+          closeAttributeModal();
+          window.poeShowToast?.(false, "트리 상태가 바뀌어 선택을 취소했습니다. 경로를 다시 확인하세요.");
+        }
         if (openJewelNodeId) {
           if (!treeState.allocatedNodes?.includes(openJewelNodeId)) {
             closeJewelModal();
@@ -2273,10 +2526,25 @@
         }
         allocatedSet = new Set(treeState.allocatedNodes || []);
         lockedNodes.clear();
+        let visibilityChanged = false;
         for (const node of conditionalNodes) {
-          if (!rules.requirementsMet(node, allocatedSet)) lockedNodes.add(node.id);
+          const visible = rules.isVisible(node, treeState, allocatedSet);
+          if (visible === hiddenNodes.has(node.id)) {
+            visibilityChanged = true;
+            if (visible) hiddenNodes.delete(node.id);
+            else hiddenNodes.add(node.id);
+          }
+          if (!rules.requirementsMet(node, allocatedSet, treeState)) lockedNodes.add(node.id);
         }
-        if (searchQuery && (prevClassId !== treeState.classId || prevAscendancyId !== treeState.ascendancyId ||
+        if (visibilityChanged) {
+          tileCache.clear();
+          hoveredNode = null;
+          hoverPath = [];
+          hoverPathSet.clear();
+          dragging = false;
+          canvas.classList.remove("dragging");
+        }
+        if (searchQuery && (visibilityChanged || prevClassId !== treeState.classId || prevAscendancyId !== treeState.ascendancyId ||
             wasSelected !== treeState.classSelected)) runSearch(searchQuery);
         hasReceivedStateSinceOpen = true;
 

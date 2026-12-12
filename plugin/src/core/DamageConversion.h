@@ -80,7 +80,16 @@ namespace SkyrimPoE::Core
     [[nodiscard]] double PhysicalDamageFraction(const DamagePacket& packet) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double postDeflectionDamage, double maxHealth) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double damage, double maxHealth, const StatSnapshot& snapshot,
-        DamageType type, double skyrimMaximumEnergyShield) noexcept;
+        DamageType type, double skyrimMaximumEnergyShield, double skyrimMaximumMana = 0.0) noexcept;
+    [[nodiscard]] double IncomingMonsterCritMultiplier(const StatSnapshot& snapshot, bool isHit) noexcept;
+    // In 1.0 count ticks added by perks even if the original record has zero duration.
+    // Concentration retains the mod's repeated-hit model.
+    [[nodiscard]] constexpr bool IsMagicDamageOverTime(bool choiceRules, bool concentration,
+        bool poison, bool hasDuration, double elapsedSeconds) noexcept
+    {
+        return (choiceRules && poison) ||
+            (!concentration && (hasDuration || (choiceRules && elapsedSeconds > 0.0)));
+    }
 
     // 결정 62, 64, 92, 93, 142, 143: 주는 피해(타격당) 환산
     [[nodiscard]] double ExpectedHitDamage(

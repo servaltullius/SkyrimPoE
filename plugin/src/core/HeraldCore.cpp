@@ -51,7 +51,8 @@ namespace SkyrimPoE::Core
         HeraldKillResult out;
         if (event.victimPoisoned && (event.source != KillSource::Other || event.playerFinalBlow)) {
             if (const auto* plague = FindActiveHerald(pack, "gem.HeraldOfPlague", active.plagueLevel)) {
-                const auto level = static_cast<std::uint8_t>(*active.plagueLevel);
+                const auto level = plague->CalculationLevel(
+                    static_cast<std::uint8_t>(*active.plagueLevel), active.requiredAttributeSkillLevels);
                 if (const auto* activation = plague->FindStatSet(kActivationStatSet)) {
                     const double radius = activation->GetEffectiveStat(level, "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant");
                     const double hinderChance = activation->GetEffectiveStat(level, "hinder_chance_%_on_spreading_poioson");
@@ -66,14 +67,16 @@ namespace SkyrimPoE::Core
         if (event.victimFrozen) {
             if (const auto* ice = FindActiveHerald(pack, "gem.HeraldOfIce", active.iceLevel)) {
                 if (const auto* proc = ice->FindStatSet(kProcStatSet)) {
-                    out.ice = ReadHeraldHit(*proc, static_cast<std::uint8_t>(*active.iceLevel),
+                    out.ice = ReadHeraldHit(*proc, ice->CalculationLevel(
+                    static_cast<std::uint8_t>(*active.iceLevel), active.requiredAttributeSkillLevels),
                         "active_skill_base_physical_damage_%_to_convert_to_cold", DeadlyHeraldMultiplier(active.iceDeadly, pack));
                 }
             }
         }
 
         if (const auto* ash = FindActiveHerald(pack, "gem.HeraldOfAsh", active.ashLevel)) {
-            const auto level = static_cast<std::uint8_t>(*active.ashLevel);
+            const auto level = ash->CalculationLevel(
+                    static_cast<std::uint8_t>(*active.ashLevel), active.requiredAttributeSkillLevels);
             const auto* activation = ash->FindStatSet(kActivationStatSet);
             const auto* proc = ash->FindStatSet(kProcStatSet);
             if (activation && activation->GetLevel(level) && proc && proc->GetLevel(level) &&
@@ -93,7 +96,8 @@ namespace SkyrimPoE::Core
 
         if (event.victimShocked) {
             if (const auto* thunder = FindActiveHerald(pack, "gem.HeraldOfThunder", active.thunderLevel)) {
-                const auto level = static_cast<std::uint8_t>(*active.thunderLevel);
+                const auto level = thunder->CalculationLevel(
+                    static_cast<std::uint8_t>(*active.thunderLevel), active.requiredAttributeSkillLevels);
                 const auto* proc = thunder->FindStatSet(kProcStatSet);
                 if (proc) {
                     const auto hit = ReadHeraldHit(*proc, level, "active_skill_base_physical_damage_%_to_convert_to_lightning",

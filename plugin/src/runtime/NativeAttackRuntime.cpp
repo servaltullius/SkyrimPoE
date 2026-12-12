@@ -2,6 +2,7 @@
 #include "runtime/NativeAttackRuntime.h"
 #include "core/RulesPack.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/BladePillarRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowShotRuntime.h"
 
@@ -371,6 +372,13 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         if (rollAftershock) {
             const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             const double ancestralArea = ancestral ? aug.ancestralBoostAreaIncPct : 0.0;
+            // The linked power attack is the native Slam (321). It has no engine AoE radius.
+            // Use the existing 1.4m baseline (394), without aftershock-only modifiers.
+            if (useSupports && snapshot && snapshot->passiveAilments.choiceRules) {
+                const double radius = Core::PobCalcRadius(kAftershockRadiusPoe, snapshot->grantedAreaMultiplier) *
+                    kPoeUnitToSkyrim * (1.0 + ancestralArea / 100.0);
+                BladePillarRuntime::OnSlam(target, radius);
+            }
             const double passiveArea = snapshot ? snapshot->passiveAilments.aftershockAreaIncPct : 0.0;
             const bool mace = weapon.isWarhammer || weapon.kind == Core::SkyrimWeaponKind::OneHandMace;
             const double extraChance = snapshot ? snapshot->passiveAilments.aftershockChancePct +
@@ -525,6 +533,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             Core::WeaponClassification weapon)
         {
             Core::ActiveHeralds active;
+            if (snap) active.requiredAttributeSkillLevels = snap->requiredAttributeSkillLevels;
             const auto poeTypes = Core::PoeWeaponTypes(weapon.kind, weapon.isWarhammer);
             for (std::size_t i = 0; i < st.slots.size(); ++i) {
                 const auto& slot = st.slots[i];

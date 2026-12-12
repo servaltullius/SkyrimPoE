@@ -6,12 +6,14 @@
 
 namespace SkyrimPoE::Core
 {
-    std::optional<BowGemStats> ResolveBowGemStats(const DataPack& pack, const std::string& gemId, std::uint8_t level)
+    std::optional<BowGemStats> ResolveBowGemStats(const DataPack& pack, const std::string& gemId, std::uint8_t level,
+        const std::array<int, 3>& bonuses)
     {
         if (pack.Generation() != 1 || level == 0 || level > kMaxGemLevel) return std::nullopt;
         const auto* def = pack.FindGem(gemId, 1);
         if (!def) return std::nullopt;
-        const auto* row = def->GetLevel(level);
+        level = def->CalculationLevel(level, bonuses);
+        const auto* row = def->GetCalculationRow(level);
         const auto* primary = def->FindStatSet(1);
         const auto* secondary = def->FindStatSet(2);
         if (!row || !primary || !secondary) return std::nullopt;

@@ -2,11 +2,14 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BloodLossRuntime.h"
+#include "runtime/RunicWardRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/HitReaction.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/SandDiskRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
@@ -45,6 +48,7 @@ namespace SkyrimPoE::Runtime
             double freezeRemainingSec = 0.0;
             double chillRemainingSec = 0.0;
             double chillEffectMultiplier = 1.0;
+            Core::BlindEffect sharedBlind;
         };
 
         Core::StatEngine* g_statEngine = nullptr;
@@ -66,6 +70,7 @@ namespace SkyrimPoE::Runtime
         PlayerActiveAilments g_playerAilments{};                    // C-22, N-3: 적->플레이어 상태이상
         double g_tickAccumSec = 0.0;
         double g_ailmentTimeSec = 0.0;
+        Core::Unravelling g_unravelling;
         double g_playerAdvancedThroughSec = 0.0;
         double g_pendingPlayerIgnite = 0.0;
         double g_pendingPlayerBleed = 0.0;
@@ -98,6 +103,11 @@ namespace SkyrimPoE::Runtime
             static thread_local std::mt19937_64 rng(static_cast<std::uint64_t>(
                 std::chrono::steady_clock::now().time_since_epoch().count()) ^ 0xA113E47ULL);
             return rng;
+        }
+
+        unsigned PickChaosAilment(unsigned count)
+        {
+            return std::uniform_int_distribution<unsigned>(0u, count - 1u)(AilmentRng());
         }
 
         void ApplyTrackedSpeedDelta(RE::Actor* actor, float desiredDelta)
@@ -213,8 +223,14 @@ namespace SkyrimPoE::Runtime
         }
         double step;
         double now;
+        const auto currentStats = g_statEngine->GetSnapshot();
         {
             std::scoped_lock lk(g_mutex);
+            g_unravelling.Advance(currentStats && currentStats->passiveAilments.choiceRules &&
+                currentStats->passiveAilments.unravelling, deltaSec, PickChaosAilment);
+            if (currentStats && currentStats->passiveAilments.choiceRules && currentStats->passiveAilments.shareBlindOnHit)
+                g_playerAilments.sharedBlind.Advance(deltaSec);
+            else g_playerAilments.sharedBlind = {};
             g_ailmentTimeSec += deltaSec;
             g_tickAccumSec += deltaSec;
             if (g_tickAccumSec < kDoTTickIntervalSec) {
@@ -263,7 +279,11 @@ namespace SkyrimPoE::Runtime
                 const double rawAfterMom = ApplyPlayerDotMindOverMatter(rawAfterEs, difficulty, player);
                 if (rawAfterMom > 0.0) {
                     const double curHp = static_cast<double>(pav->GetActorValue(RE::ActorValue::kHealth));
-                    const double safeDmg = std::min(rawAfterMom * difficulty, std::max(0.0, curHp - 1.0));
+                    const double remaining = playerStats ? PassiveRuntime::SpendOverflow(*playerStats, player, rawAfterMom * difficulty)
+                                                         : rawAfterMom * difficulty;
+                    const double afterWard = playerStats ? RunicWardRuntime::Protect(*playerStats, player, remaining,
+                        1.0, CombatHooks::CombatGeneration()) : remaining;
+                    const double safeDmg = std::min(afterWard, std::max(0.0, curHp - 1.0));
                     if (safeDmg > 0.0) {
                         pav->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
                             -static_cast<float>(safeDmg));
@@ -500,28 +520,42 @@ namespace SkyrimPoE::Runtime
         if (profile) {
             in.targetRarity = profile->rarity;
         }
+        if (snap) {
+            auto cycle = Core::ChaosAilment::None;
+            if (snap->passiveAilments.choiceRules && snap->passiveAilments.unravelling) {
+                std::scoped_lock lock(g_mutex);
+                cycle = g_unravelling.Advance(true, 0.0, PickChaosAilment);
+            }
+            in.SetChaosAilments(snap->passiveAilments, fireSpell, cycle);
+        }
         if (snap && snap->poe2Passives) {
-            Core::MonsterHitResistance coldDefence;
-            coldDefence.poe2 = true;
-            coldDefence.penetrationPct = snap->penetrationPct;
+            Core::MonsterHitResistance freezeDefence;
+            freezeDefence.poe2 = true;
+            freezeDefence.penetrationPct = snap->penetrationPct;
             if (hitKind == HitKind::Attack) {
-                coldDefence.penetrationPct[static_cast<std::size_t>(Core::DamageType::Cold)] += snap->attackElementalPenetrationPct;
+                freezeDefence.penetrationPct[static_cast<std::size_t>(Core::DamageType::Cold)] += snap->attackElementalPenetrationPct;
             }
             if (skillPenetrationPct) {
-                // P4b-2: 이 스킬의 냉기 관통도 동결 누적의 저항 계산에 더한다(피해 적용과 같은 값).
-                coldDefence.penetrationPct[static_cast<std::size_t>(Core::DamageType::Cold)] +=
-                    (*skillPenetrationPct)[static_cast<std::size_t>(Core::DamageType::Cold)];
+                for (const auto type : { Core::DamageType::Cold, Core::DamageType::Chaos }) {
+                    const auto index = static_cast<std::size_t>(type);
+                    freezeDefence.penetrationPct[index] += (*skillPenetrationPct)[index];
+                }
             }
             if (mapActor.runId != 0) {
                 Core::MapModSummary mapMods;
                 if (MapDeviceRuntime::GetMapActorScaling(targetId, &mapMods).runId == mapActor.runId) {
-                    coldDefence.mapElementalPct = mapMods.monsterElemResPct;
+                    freezeDefence.mapElementalPct = mapMods.monsterElemResPct;
+                    freezeDefence.mapChaosPct = mapMods.monsterChaosResPct;
                 }
             }
             auto resistances = profile.value_or(Core::MonsterProfile{});
             resistances.rarity = Core::MonsterRarity::Normal;
             in.coldDamageAfterResistanceMultiplier =
-                Core::MonsterModSystem::IncomingDamageMultiplier(resistances, Core::DamageType::Cold, coldDefence);
+                Core::MonsterModSystem::IncomingDamageMultiplier(resistances, Core::DamageType::Cold, freezeDefence);
+            if (in.chaosContributesToFreeze && in.chaosHitPoe > 0.0) {
+                in.chaosDamageAfterResistanceMultiplier =
+                    Core::MonsterModSystem::IncomingDamageMultiplier(resistances, Core::DamageType::Chaos, freezeDefence);
+            }
         } else if (profile) {
             auto resistances = *profile;
             // Reuse the cold-resistance adjustment without the general rarity damage reduction.
@@ -541,8 +575,6 @@ namespace SkyrimPoE::Runtime
         const bool isAttack = (hitKind == HitKind::Attack);
         if (snap) {
             const auto& p = snap->passiveAilments;
-            in.chaosContributesToIgnite = fireSpell && snap->chaosFireSpellIgniteMagnitude;
-            in.igniteDealsChaos = fireSpell && snap->fireSpellIgniteDealsChaos;
             in.aggravatesBleed = p.alwaysAggravateBleed;
             in.bleedBaseDuration = p.bleedBaseDuration;
             in.bleedMagnitudeMult = p.bleedMagnitudeMult;
@@ -639,7 +671,9 @@ namespace SkyrimPoE::Runtime
                         wasFrozenBefore || previous->poise[static_cast<std::size_t>(Core::PoiseKind::Electrocute)].activeRemaining > 0;
                 }
             }
+            in.targetIsEnemy = enemy;
             res = g_ailments.ApplyHitAilmentsAt(targetId, in, g_ailmentTimeSec, moving);
+            if (res.sharedBlind.seconds > 0.0) g_playerAilments.sharedBlind = res.sharedBlind;
             if (canBreakArmour) {
                 const auto& p = snap->passiveAilments;
                 const double hitBreak = skillAilments.damageDealtPoe.value_or(poeDamage.TotalAverage()) * p.armourBreakHitPct / 100.0;
@@ -673,8 +707,12 @@ namespace SkyrimPoE::Runtime
             if (res.appliedHeavyStun) {
                 PassiveRuntime::RecordHeavyStun(*snap, skillAilments.heavyStunCharges,
                     in.targetRarity >= Core::MonsterRarity::Rare, unique, generation);
+                SandDiskRuntime::OnHeavyStun(target, *snap, generation);
             }
             if ((res.appliedFreeze && !wasFrozenBefore) || res.appliedPin) PassiveRuntime::RecordImmobilise(*snap, generation);
+            if (snap->passiveAilments.choiceRules && ((res.appliedFreeze && !wasFrozenBefore) ||
+                res.appliedPin || res.appliedHeavyStun || res.appliedElectrocute))
+                RunicWardRuntime::OnEnemy(target, false, generation);
             if (snap->rageParameters.maximum > 0) {
                 const auto& p = snap->passiveAilments;
                 const double gain = (skillAilments.rageMeleeHit ? p.ragePerMeleeHit : 0.0) +
@@ -931,6 +969,14 @@ namespace SkyrimPoE::Runtime
         return state ? state->debuffs.AccuracyFactor() : 1.0;
     }
 
+    double AilmentRuntime::PlayerEvasion(const Core::StatSnapshot& stats) noexcept
+    {
+        if (!stats.poe2Passives || !stats.passiveAilments.choiceRules || !stats.passiveAilments.shareBlindOnHit)
+            return stats.evasion;
+        std::scoped_lock lock(g_mutex);
+        return stats.evasion * g_playerAilments.sharedBlind.Factor();
+    }
+
     bool AilmentRuntime::IsFrozen(RE::FormID actorId) noexcept
     {
         std::scoped_lock lk(g_mutex);
@@ -967,6 +1013,7 @@ namespace SkyrimPoE::Runtime
 
     void AilmentRuntime::OnActorKilled(RE::FormID actorId, RE::Actor* victim, bool playerHasBerekProlif)
     {
+        BloodLossRuntime::Forget(actorId);
         const RE::FormID fid = (actorId != 0) ? actorId : (victim ? victim->GetFormID() : 0);
         if (fid == 0) return;
         Core::ActiveEnemyArmourBreaks().Remove(fid);
@@ -1088,6 +1135,7 @@ namespace SkyrimPoE::Runtime
 
     void AilmentRuntime::OnActorReset(RE::FormID actorId)
     {
+        BloodLossRuntime::Forget(actorId);
         Core::ActiveEnemyArmourBreaks().Remove(actorId);
         Core::ActiveEnemyImpales().Remove(actorId);
         RevertTrackedSpeedByFormId(actorId);
@@ -1175,6 +1223,14 @@ namespace SkyrimPoE::Runtime
         return out;
     }
 
+    void AilmentRuntime::RefreshChoiceEffects(const Core::StatSnapshot* stats)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto* p = stats && stats->passiveAilments.choiceRules ? &stats->passiveAilments : nullptr;
+        if (!p || !p->unravelling) g_unravelling = {};
+        if (!p || !p->shareBlindOnHit) g_playerAilments.sharedBlind = {};
+    }
+
     void AilmentRuntime::ResetOnRevert()
     {
         const auto generation = CombatHooks::CombatGeneration();
@@ -1194,6 +1250,7 @@ namespace SkyrimPoE::Runtime
         g_ailments.ClearAll();
         g_tickAccumSec = 0.0;
         g_ailmentTimeSec = 0.0;
+        g_unravelling = {};
         g_playerAdvancedThroughSec = 0.0;
     }
 }

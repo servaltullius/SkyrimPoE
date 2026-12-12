@@ -89,6 +89,7 @@ namespace SkyrimPoE::Core
             data.sources.push_back(std::move(out));
         }
         data.penetrationPct = stats.penetrationPct;
+        data.projectileProximity = stats.projectileProximity;
         data.forkCountMax = stats.forkCountMax;
         data.forkedProjectileDamageMult = stats.forkedProjectileDamageMult;
         data.supportPierceChancePct = stats.supportPierceChancePct;

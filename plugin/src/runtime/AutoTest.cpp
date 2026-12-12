@@ -1,7 +1,18 @@
 #include "PCH.h"
 #include "runtime/AutoTest.h"
+#include "runtime/ChoiceTrialChecks.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/AilmentRuntime.h"
+#include "core/BloodLoss.h"
+#include "core/RunicWard.h"
+#include "runtime/RunicWardRuntime.h"
+#include "runtime/BreachRuntime.h"
+#include "core/ChayulaFlames.h"
+#include "core/SandDisk.h"
+#include "runtime/BloodLossRuntime.h"
+#include "runtime/SandDiskRuntime.h"
+#include "runtime/BladePillarRuntime.h"
+#include "core/BladePillar.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
@@ -59,6 +70,8 @@
 #include "core/LootTable.h"
 #include "core/MapSystem.h"
 #include "core/MetaBuffCore.h"
+#include "core/MonsterModSystem.h"
+#include "core/PassiveConditions.h"
 #include "core/PassiveTree.h"
 #include "core/SkillSystem.h"
 #include "core/UiBuildCheck.h"
@@ -817,11 +830,47 @@ namespace SkyrimPoE::Runtime
         };
         static_assert(kFirstInstallChecks.size() == static_cast<std::size_t>(FirstInstallCheck::Reload) + 1);
 
-        enum class FirstInstallStep { Prepare, Menu, LoadInput, WaitGrant, Save, Reload };
-        constexpr std::array kFirstInstallStepNames{
-            "Prepare", "Menu", "LoadInput", "WaitGrant", "Save", "Reload"
+        enum class FirstInstallStep {
+            Prepare, Menu, LoadInput, WaitGrant, Save, Reload, Before, Blood, Sand, Disk, Blades, Zap,
+            Restraint, Delay, Abundance, Leech, Feint, Deflect, Pathfinder, Leylines, Drain, Remnants, RecoverWard,
+            WithdrawWard, Breach, CollectFlame, After, Keystones, Implants, WithdrawImplants,
+            Mixed, WithdrawMixed, SweepA, SweepB, SweepC
         };
-        static_assert(kFirstInstallStepNames.size() == static_cast<std::size_t>(FirstInstallStep::Reload) + 1);
+        constexpr std::array kFirstInstallStepNames{
+            "Prepare", "Menu", "LoadInput", "WaitGrant", "Save", "Reload", "before", "blood", "sand", "disk", "blades", "zap",
+            "restraint", "delay", "abundance", "leech", "feint", "deflect", "pathfinder", "leylines", "drain",
+            "remnants", "recoverWard", "withdrawWard", "breach", "collectFlame", "after",
+            "keystones", "implants", "withdrawImplants", "mixed", "withdrawMixed", "sweepA", "sweepB", "sweepC"
+        };
+        static_assert(kFirstInstallStepNames.size() == static_cast<std::size_t>(FirstInstallStep::SweepC) + 1);
+        constexpr std::array kChoiceChecks{
+            "C0_ChooseAndActivate", "C1_ReloadBloodLoss", "C2_RefundAndSelect", "C3_SandDisk",
+            "C4_SelectBlades", "C5_ChargeBlades", "C6_SelectRestraint", "C7_DelayHit", "C8_SelectAbundance",
+            "C9_Overflow", "C10_SelectFeint", "C11_Deflect", "C12_PathSeeker", "C13_Leylines",
+            "C14_DrainAndProtect", "C15_Remnants", "C16_CollectWard", "C17_WithdrawWard",
+            "C18_Breach", "C19_Purple", "C20_WithdrawBreach", "C21_Keystones",
+            "C22_Implants", "C23_WithdrawImplants", "C24_Mixed", "C25_WithdrawMixed",
+            "C26_SweepA", "C27_SweepB", "C28_SweepC"
+        };
+        struct ChoiceTrialState
+        {
+            std::optional<bool> savedFreeRefund;
+            std::set<std::pair<std::uint32_t, std::uint32_t>> observed;
+            std::size_t allocationCount{}, refundCount{};
+            std::string sweepFailure;
+            std::optional<bool> result;
+            std::string detail;
+            std::size_t checked{};
+            Clock::time_point nextRequest{};
+            bool requested{};
+            Core::PassiveTreeState saved;
+            RE::ActorHandle target;
+            RE::FormID targetId{};
+            bool spawned{}, struck{};
+            Clock::time_point whenHit{};
+            float beforeHp{};
+        };
+        ChoiceTrialState g_choices;
 
         using AutoTestMarker::GemsRetry;
 
@@ -2130,6 +2179,8 @@ namespace SkyrimPoE::Runtime
                     differences.empty() ? "" : ", ", beforeNodes.size(), afterNodes.size());
             }
             compare("attributeSelections match", true, before.tree.attributeSelections == state.tree.attributeSelections);
+            compare("choiceSelections match", true, before.tree.choiceSelections == state.tree.choiceSelections);
+            compare("enabledGrantedSkills match", true, before.tree.enabledGrantedSkills == state.tree.enabledGrantedSkills);
             compare("trackedGems", g_saveOnlyBefore.trackedGems, after.trackedGems);
             compare("trackedItems", g_saveOnlyBefore.trackedItems, after.trackedItems);
             compare("atlas.completedTierMask", before.atlas.completedTierMask, state.atlas.completedTierMask);
@@ -2611,7 +2662,7 @@ namespace SkyrimPoE::Runtime
         void TickWeaponProbe();
         void ReleaseMeleeState();
         int Passive2ExpectedChecks();
-        void FinishPassive2Scenes(const std::string& reason);
+        bool FinishPassive2Scenes(const std::string& reason);
         bool AbortNamesProbe(const std::string& reason);
         void FinishNamesExtra(const std::string& reason);
         void FinalizeNamesExtra();
@@ -2681,7 +2732,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
-                g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size()) :
+                g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size() + (g_cfg.choiceTrial ? kChoiceChecks.size() : 0)) :
                 g_cfg.gemsOnly ? static_cast<int>(g_gems.packageGeneration == 0 ? kGen0GemsChecks.size() : kGen1GemsChecks.size()) :
                 g_cfg.spellsOnly ? static_cast<int>(kSpellsChecks.size()) :
                 g_cfg.cleanupOnly ? static_cast<int>(kCleanupCheckNames.size()) :
@@ -2706,6 +2757,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.meleeOnly ? " (melee probe run)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
+                g_cfg.choiceTrial ? " (1.0-preview choices)" :
                 g_cfg.firstInstall ? " (first-install run)" : g_cfg.gemsOnly ? " (gems-only run)" :
                 g_cfg.spellsOnly ? " (spells run)" :
                 g_cfg.cleanupOnly ? " (cleanup-only migration run)" :
@@ -2851,6 +2903,14 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             } else if (g_cfg.firstInstall) {
+                if (g_cfg.choiceTrial) {
+                    if (g_config && g_choices.savedFreeRefund) g_config->freePassiveRefund = *g_choices.savedFreeRefund;
+                    QueueTestActorDelete(std::exchange(g_choices.target, {}));
+                    SandDiskRuntime::ObserveForTest(0);
+                    BladePillarRuntime::ObserveForTest(0);
+                    if (UiBridge::IsPanelOpen()) UiBridge::ClosePanelOnMainThread();
+                    while (g_choices.checked < kChoiceChecks.size()) Check(kChoiceChecks[g_choices.checked++], false, reason);
+                }
                 for (std::size_t i = 0; i < kFirstInstallChecks.size(); ++i) {
                     CheckFirstInstall(static_cast<FirstInstallCheck>(i), false, std::format("건너뜀. {}", reason));
                 }
@@ -10223,6 +10283,8 @@ namespace SkyrimPoE::Runtime
             NextFirstInstall(step);
         }
 
+#include "AutoTestChoices.inl"
+
         void TickFirstInstallOnly()
         {
             using Step = FirstInstallStep;
@@ -10296,7 +10358,9 @@ namespace SkyrimPoE::Runtime
                 const bool hasBaseline = !g_session.baselineSaves.empty();
                 const bool essExists = sessionOk && hasBaseline && g_session.baselineSaves.front().essBefore.exists;
                 const bool skseExists = hasBaseline && g_session.baselineSaves.front().skseBefore.exists;
-                const bool ok = isGen1 && sessionOk && essExists;
+                const bool ok = isGen1 && sessionOk && essExists && (!g_cfg.choiceTrial ||
+                    (skseExists == g_cfg.baselineSave.starts_with("p3_input_") &&
+                     pack->gameVersion == "1.0-preview" && g_treeData && g_treeData->UsesChoiceRules()));
                 CheckFirstInstall(CheckId::Content, ok, std::format(
                     "pack={}, game/gen={}/{}, sessionOk={}, baselineEss={}, baselineSkse={}.",
                     pack.has_value(), pack ? pack->game : "none", pack ? pack->contentGeneration : 0,
@@ -10367,13 +10431,51 @@ namespace SkyrimPoE::Runtime
                     state.starterGrantedIds.size(), expectedIds.size(), differences, items.size()));
                 g_firstInstall.afterGrant = items;
                 g_firstInstall.starterIdsAfterGrant = state.starterGrantedIds;
-                {
-                    std::scoped_lock lock(g_msgMutex);
-                    g_expectedSaveStem = g_firstInstall.finalSlot;
-                    g_saveMatched = false;
-                    g_sessionSaveRequested = false;
-                }
-                NextFirstInstall(Step::Save);
+                if (g_cfg.choiceTrial) {
+                    if (!ok || state.tree.classSelected || !SaveLoad::IsTestSessionOpen()) {
+                        fail("전직 시험을 시작할 수 없는 입력 상태입니다.");
+                        break;
+                    }
+                    BeginChoiceTrial();
+                } else BeginFirstInstallSave();
+                break;
+            }
+            case Step::Before:
+            case Step::Sand:
+            case Step::Blades:
+            case Step::Restraint:
+            case Step::Abundance:
+            case Step::Feint:
+            case Step::Pathfinder:
+            case Step::Leylines:
+            case Step::Remnants:
+            case Step::WithdrawWard:
+            case Step::Breach:
+            case Step::After:
+            case Step::Keystones:
+            case Step::Implants:
+            case Step::WithdrawImplants:
+            case Step::Mixed:
+            case Step::WithdrawMixed:
+            case Step::SweepA:
+            case Step::SweepB:
+            case Step::SweepC: {
+                TickChoicePanel(ready, elapsed);
+                break;
+            }
+            case Step::Delay:
+            case Step::Leech:
+            case Step::Deflect:
+            case Step::Drain:
+            case Step::RecoverWard:
+            case Step::CollectFlame: {
+                if (ready || elapsed > 15.0) TickChoiceDefense(player, elapsed);
+                break;
+            }
+            case Step::Blood:
+            case Step::Zap:
+            case Step::Disk: {
+                if (ready || elapsed > 15.0) TickChoiceCombat(player, elapsed);
                 break;
             }
             case Step::Save: {
@@ -10388,7 +10490,7 @@ namespace SkyrimPoE::Runtime
                         if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_firstInstall.retry.Poll(elapsed)) {
                         case Action::Request:
-                            if (!RequestSessionSave(g_firstInstall.finalSlot)) fail("출력 슬롯 저장 요청에 실패했습니다.");
+                            if (!RequestSessionSave(g_firstInstall.finalSlot, g_cfg.choiceTrial)) fail("출력 슬롯 저장 요청에 실패했습니다.");
                             break;
                         case Action::Exhausted: fail(g_firstInstall.retry.ExhaustionMessage("Final slot write")); break;
                         case Action::Wait: break;
@@ -10453,6 +10555,16 @@ namespace SkyrimPoE::Runtime
                         g_firstInstall.finalSlot,
                         load.decision ? SaveDispositionName(load.decision->disposition) : "none",
                         load.receivedLoad, genr, strtKept, g_firstInstall.reloadPanelGranted, differences));
+                    if (g_cfg.choiceTrial) {
+                        if (!normal || !genr || !strtKept || !panelZero || !differences.empty() ||
+                            load.generation->value.gameVersion != "1.0-preview" ||
+                            load.generation->value.buildId != g_firstInstall.buildId || !ChoiceReloadMatches(state)) {
+                            fail("전직 선택 또는 지속 스킬을 저장한 상태로 복구하지 못했습니다.");
+                            break;
+                        }
+                        NextFirstInstall(Step::Blood);
+                        break;
+                    }
                     g_session.completedNormally = true;
                     FinishAndScheduleQuit("세대 1 최초 설치 시험을 마쳤습니다.");
                 }
@@ -19025,7 +19137,11 @@ namespace SkyrimPoE::Runtime
         }
 
         if (parsed->consumeMarker) {
-            fs::remove(markerPath, ec);
+            const bool consumed = fs::remove(markerPath, ec);
+            if (parsed->choiceTrial && !consumed) {
+                SKSE::log::warn("AutoTest: could not consume choice trial marker, ignoring.");
+                return;
+            }
         }
 
         g_cfg = std::move(*parsed);
@@ -19043,6 +19159,7 @@ namespace SkyrimPoE::Runtime
         g_gems = {};
         g_spells = {};
         g_firstInstall = {};
+        g_choices = {};
         g_newGame = {};
         g_preserve = {};
         g_gen1Gate = {};
@@ -19155,6 +19272,48 @@ namespace SkyrimPoE::Runtime
     bool AutoTest::IsEnabled() noexcept
     {
         return g_enabled.load(std::memory_order_acquire);
+    }
+
+    bool AutoTest::IsChoiceTrial() noexcept
+    {
+        return IsEnabled() && g_cfg.choiceTrial;
+    }
+
+    void AutoTest::OnChoiceTrialUpdate(bool refund)
+    {
+        if (!IsChoiceTrial() || !SaveLoad::IsTestSessionOpen() || g_phase != Phase::FirstInstallOnly ||
+            !g_choices.requested || g_choices.result.has_value() || g_firstInstall.step < FirstInstallStep::SweepA) return;
+        // Observe the committed tree independently of the DOM's stage result.
+        if (!g_choices.sweepFailure.empty()) return;
+        auto state = SaveLoad::GetStateCopy();
+        const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (refund) ++g_choices.refundCount;
+        else ++g_choices.allocationCount;
+        if (!g_treeData || !g_config || !stats || (!refund && state.tree.choiceSelections.empty()) ||
+            g_choices.allocationCount != g_choices.refundCount + (refund ? 0u : 1u) ||
+            !Core::PassiveTree::ValidateLoadedTree(*g_treeData, state.tree, state.exileLevel, *g_config,
+                state.atlas.completedTierMask)) {
+            g_choices.sweepFailure = "할당·회수 순서 또는 트리 상태";
+            return;
+        }
+        const auto issue = ChoiceTrial::CheckEffects(*g_treeData, state.tree, *stats);
+        if (!issue.empty()) {
+            g_choices.sweepFailure = std::format("{}번째 {} 직후 {}", g_choices.allocationCount,
+                refund ? "회수" : "할당", issue);
+            return;
+        }
+        if (!refund) {
+            for (const auto& [parent, effect] : state.tree.choiceSelections) g_choices.observed.emplace(parent, effect);
+        }
+    }
+
+    void AutoTest::OnChoiceTrialResult(std::string_view stage, bool passed, std::string_view detail)
+    {
+        if (!IsChoiceTrial() || !SaveLoad::IsTestSessionOpen() || g_phase != Phase::FirstInstallOnly ||
+            !g_choices.requested || g_choices.result.has_value() || detail.size() > 1024 ||
+            stage != kFirstInstallStepNames[static_cast<std::size_t>(g_firstInstall.step)]) return;
+        g_choices.result = passed;
+        g_choices.detail = detail;
     }
 
     bool AutoTest::UsesTestSession() noexcept

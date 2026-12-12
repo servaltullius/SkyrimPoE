@@ -3,6 +3,7 @@
 #include "core/CharmSystem.h"
 #include "core/ContentFeatures.h"
 #include "core/DataPack.h"
+#include "core/GrantedSkills.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
 #include "core/PassiveStatParser.h"
@@ -65,6 +66,7 @@ namespace SkyrimPoE::Core
 
         // 3단계: 패시브 트리 전체에서 집계된 정적 스탯·키스톤 합산치
         PassiveStatTotals passives{};
+        std::vector<GrantedSkillPlan> grantedSkills;
 
         // 4~5단계(결정 156, 162): 논리 10칸 장착 장비 입력(8 물리 + 가상 반지2·벨트)
         std::array<EquippedSlotInput, kEquipSlotCount> equippedGear{};
@@ -99,6 +101,9 @@ namespace SkyrimPoE::Core
         bool phylacteryHasEnergyShield = false;
         PerCharge<std::uint8_t> charges{};
         std::uint16_t rage = 0;
+        unsigned nearbyBlades = 0;
+        double flameChaosPct = 0.0;
+        std::uint8_t flameStacks = 0;
 
         // 5단계 동적 버프
         CharmActiveBonuses charmBonuses{};
@@ -278,6 +283,7 @@ namespace SkyrimPoE::Core
         double supportPoisonChancePct = 0.0;
         HeavyStunCharges supportHeavyStunCharges;
         std::uint64_t gemInstanceId = 0;
+        double gloryCost = 0.0;
         std::string gemId;
         GemKind kind = GemKind::Unknown;
         std::uint8_t level = 1;
@@ -315,6 +321,7 @@ namespace SkyrimPoE::Core
         double additionalChainChancePct = 0.0;
         double additionalForkProjectileChancePct = 0.0;
         double projectileSpeedMult = 1.0;
+        ProjectileProximity projectileProximity = ProjectileProximity::None;
         double projectileAilmentChanceIncPct = 0.0;
         double igniteChancePct = 0.0;
         double arcRemainingChainMorePct = 0.0;
@@ -457,6 +464,13 @@ namespace SkyrimPoE::Core
     struct StatSnapshot
     {
         std::uint64_t version = 0;
+        std::array<int, 3> requiredAttributeSkillLevels{};
+        std::vector<GrantedSkillPlan> grantedSkills;
+        DamagePacket grantedAttackBase;
+        double grantedAttackCritChancePct = 0;
+        double grantedAttackCritMultiplier = 1.0;
+        double grantedAreaMultiplier = 1.0;
+        double grantedDurationMultiplier = 1.0;
         std::uint32_t gemGeneration = 0;
         std::uint32_t exileLevel = 1;
         std::uint32_t str = 20;
@@ -467,6 +481,7 @@ namespace SkyrimPoE::Core
         bool mainHandAxe = false;
         std::uint16_t rage = 0;
         RageParameters rageParameters;
+        unsigned nearbyBlades = 0;
         double physicalThorns = 0.0;
         double stunThreshold = 0.0;
         [[nodiscard]] double StaggerAvoidance() const noexcept
@@ -478,6 +493,10 @@ namespace SkyrimPoE::Core
         double expectedPoeLife = 0.0;
         double expectedPoeMana = 0.0;
         double poeMaxEnergyShield = 0.0;
+        double maxRunicWard = 0.0;
+        double leylineAreaMultiplier = 1.0;
+        double flameChaosPct = 0.0;
+        std::uint8_t flameStacks = 0;
         double armour = 0.0;
         double evasion = 0.0;
         double accuracy = 0.0;
@@ -518,10 +537,16 @@ namespace SkyrimPoE::Core
         NativeHitBonuses nativeHits{};
         NativeHitBonuses offHandHits{};  // 쌍수의 왼손 적중. 무기 종류 노드만 다르다
         [[nodiscard]] const NativeHitBonuses& NativeHits(bool offHand) const noexcept { return offHand ? offHandHits : nativeHits; }
+        [[nodiscard]] double RageDamageFactor() const noexcept
+        {
+            // #60964 scales the inherent Rage bonus, not the count used for thresholds.
+            const double strength = 1.0 + passiveAilments.rageEffectPerBladeIncPct * nearbyBlades / 100.0;
+            return 1.0 + (passiveAilments.HasRestraint() ? 0.70 : 1.0) * strength * rage / 100.0;
+        }
         // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도와 격노.
         [[nodiscard]] double NativeAttackFactor(bool melee, bool offHand = false) const noexcept
         {
-            return NativeHits(offHand).AttackSpeedFactor(melee) * (1.0 + rage / 100.0);
+            return NativeHits(offHand).AttackSpeedFactor(melee) * RageDamageFactor();
         }
         double lifeRegenPerSec = 0.0;      // 4단계 검수 C2: 장비 생명력 재생
         double incManaRegenPct = 0.0;      // 4단계 검수 C2: 장비 마나 재생 속도 증가(%)
@@ -656,6 +681,8 @@ namespace SkyrimPoE::Core
         void SetPassiveConditions(const PassiveObservations& observations);
         void SetCharges(const PerCharge<std::uint8_t>& counts);
         void SetRage(std::uint16_t count);
+        void SetPurpleFlames(std::uint8_t count, double extraChaosPct);
+        void SetNearbyBlades(unsigned count);
         void MarkDirty() noexcept;
 
         // 주 갱신 스레드에서만 호출. dirty 상태면 층 ①·②를 함께 재계산해 새 불변 사본을 게시한다.

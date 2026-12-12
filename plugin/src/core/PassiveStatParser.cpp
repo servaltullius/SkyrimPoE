@@ -443,6 +443,164 @@ namespace SkyrimPoE::Core
     {
         const auto normalized = ToLowerAscii(Trim(statLine));
         const std::string_view line = normalized;
+        if (out.choiceRules && !keystone) {
+            if (line == "blind you inflict with hits against enemies is also applied to you") {
+                out.shareBlindOnHit = true;
+                return true;
+            }
+            if (line.contains("buried blade")) {
+                double value;
+                bool percent;
+                std::string_view tail;
+                const bool gain = line.starts_with("gain ");
+                if (!ParseLeadingNumber(gain ? line.substr(5) : line, value, percent, tail) || value <= 0.0)
+                    return false;
+                if (gain && !percent && tail == "rage on melee hit while a buried blade is in your presence")
+                    out.rageOnMeleeWithBlade += value;
+                else if (gain) return false;
+                else if (!percent && tail == "to buried blade limit" && value == std::floor(value))
+                    out.buriedBladeLimitBonus += value;
+                else if (!percent) return false;
+                else if (tail == "increased damage while a buried blade is in your presence")
+                    out.damageWithBladeIncPct += value;
+                else if (tail == "increased damage while at least 5 buried blades are in your presence")
+                    out.damageWithFiveBladesIncPct += value;
+                else if (tail == "increased lightning damage while at least 5 buried blades are in your presence")
+                    out.lightningWithFiveBladesIncPct += value;
+                else if (tail == "increased rage effect per buried blade in your presence")
+                    out.rageEffectPerBladeIncPct += value;
+                else if (tail == "increased magnitude of shock you inflict per buried blade in your presence")
+                    out.shockEffectPerBladeIncPct += value;
+                else return false;
+                return true;
+            }
+            constexpr std::string_view sandDisk = "sand disks have ";
+            if (line.starts_with(sandDisk)) {
+                double value;
+                bool percent;
+                std::string_view tail;
+                if (!ParseLeadingNumber(line.substr(sandDisk.size()), value, percent, tail) ||
+                    !percent || value <= 0.0) return false;
+                if (tail == "increased area of effect") out.sandDiskAreaIncPct += value;
+                else if (tail == "reduced area of effect") out.sandDiskAreaIncPct -= value;
+                else return false;
+                return true;
+            }
+            if (line == "all flames of chayula that you manifest are purple") {
+                out.purpleFlamesOnly = true;
+                return true;
+            }
+            if (line == "all flames of chayula that you manifest are blue") {
+                out.blueFlamesOnly = true;
+                return true;
+            }
+            if (line == "all flames of chayula that you manifest are red") {
+                out.redFlamesOnly = true;
+                return true;
+            }
+            if (line == "5% increased maximum runic ward") {
+                out.maxRunicWardIncPct += 5;
+                return true;
+            }
+            if (line == "15% chance for remnants you create to grant their effects twice") {
+                out.remnantDoubleChancePct += 15;
+                return true;
+            }
+            if (line == "10% chance to create an additional remnant" || line == "5% chance to create an additional remnant") {
+                out.remnantExtraChancePct += line.starts_with("10%") ? 10 : 5;
+                return true;
+            }
+            constexpr std::string_view remnantRange = "remnants can be collected from ";
+            constexpr std::string_view remnantEffect = "remnants you create have ";
+            if (line.starts_with(remnantRange) || line.starts_with(remnantEffect)) {
+                const bool range = line.starts_with(remnantRange);
+                double value;
+                bool percent;
+                std::string_view tail;
+                if (!ParseLeadingNumber(line.substr(range ? remnantRange.size() : remnantEffect.size()), value, percent, tail) ||
+                    !percent || value <= 0 || tail != (range ? "further away" : "increased effect")) return false;
+                (range ? out.remnantRangeIncPct : out.remnantEffectIncPct) += value;
+                return true;
+            }
+            if (line == "projectiles deal 0% more hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres") {
+                out.farShot = true;
+                return true;
+            }
+            if (line == "projectiles deal 20% more hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres") {
+                out.pointBlank = true;
+                return true;
+            }
+            if (line == "chaos damage from hits also contributes to flammability and ignite magnitudes") {
+                out.chaosCanIgnite = true;
+                return true;
+            }
+            if (line == "chaos damage from hits also contributes to freeze buildup") {
+                out.chaosCanFreeze = true;
+                return true;
+            }
+            if (line == "chaos damage from hits also contributes to shock chance") {
+                out.chaosCanShock = true;
+                return true;
+            }
+            if (line == "skills which require glory generate 3 glory every 2 seconds" ||
+                line == "skills which require glory generate 1 glory every 2 seconds") {
+                out.periodicGlory += line.contains("3 glory") ? 3.0 : 1.0;
+                return true;
+            }
+            if (line == "grants unravelling") {
+                out.unravelling = true;
+                return true;
+            }
+            if (line == "prevent 0.5% of life loss from hits per rage, up to a maximum of 50%, then lose that much life over 4 seconds") {
+                out.delayHitLifeLoss = true;
+                return true;
+            }
+            if (line == "30% less effects of rage") {
+                out.lessRageEffect = true;
+                return true;
+            }
+            if (line == "life leech can overflow maximum life") {
+                out.overflowLifeLeech = true;
+                return true;
+            }
+            if (line == "80% less amount of life leeched while on full life") {
+                out.lessLeechAtFullLife = true;
+                return true;
+            }
+            if (line == "deflect hits you take if you haven't deflected recently") {
+                out.deflectAfterGap = true;
+                return true;
+            }
+            if (line == "deflecting grants a frenzy charge if you haven't deflected recently") {
+                out.frenzyAfterDeflectGap = true;
+                return true;
+            }
+            constexpr std::string_view levels[]{
+                "+2 to level of all skills with a strength requirement",
+                "+2 to level of all skills with a dexterity requirement",
+                "+2 to level of all skills with an intelligence requirement"
+            };
+            for (std::size_t i = 0; i < std::size(levels); ++i) {
+                if (line != levels[i]) continue;
+                out.requiredAttributeSkillLevels[i] += 2;
+                return true;
+            }
+            double amount;
+            bool isPercent;
+            std::string_view suffix;
+            if (ParseLeadingNumber(line, amount, isPercent, suffix) && isPercent && amount > 0.0 &&
+                suffix == "of maximum life converted to energy shield") {
+                out.convertLifeToEsPct += amount;
+                return true;
+            }
+            if (line.starts_with("add ") && ParseLeadingNumber(line.substr(4), amount, isPercent, suffix) && isPercent) {
+                if (suffix == "of maximum energy shield to your stun threshold") out.esAsStunThresholdPct += amount;
+                else if (suffix == "of maximum energy shield to your ailment threshold") out.esAsAilmentThresholdPct += amount;
+                else if (suffix == "of maximum energy shield to your freeze threshold") out.esAsFreezeThresholdPct += amount;
+                else return false;
+                return true;
+            }
+        }
         if (!keystone) {
             if (line == "fully broken armour you inflict also increases fire damage taken from hits") {
                 out.fullyBrokenFire = true;
@@ -536,7 +694,14 @@ namespace SkyrimPoE::Core
         }
         if (keystone) {
             // Check the whole keystone description before applying any of its effects.
-            if (line == "75% of damage converted to fire damage") out.convertToFirePct = 75.0;
+            if (out.choiceRules && line == "modifiers which add a percentage of maximum energy shield to your stun or ailment threshold add a percentage of maximum mana to your stun or ailment threshold instead") {
+                out.indomitableWill = true;
+            }
+            else if (out.choiceRules && line == "deal 20% more damage for 8 seconds when you are hit by an enemy when on low life") out.painAttunementOnHit = true;
+            else if (out.choiceRules && line == "hits against you have 50% more critical damage bonus") out.painAttunementCritPenalty = true;
+            else if (out.choiceRules && line == "withered you inflict also increases chaos hit damage taken") out.witheredAffectsChaosHits = true;
+            else if (out.choiceRules && line == "you deal no damage over time") out.cannotDealDamageOverTime = true;
+            else if (line == "75% of damage converted to fire damage") out.convertToFirePct = 75.0;
             else if (line == "deal no non-fire damage") out.dealOnlyFire = true;
             else if (line == "fire spells convert 100% of fire damage to chaos damage") out.convertFireSpellToChaosPct = 100.0;
             else if (line == "chaos damage from fire spells contributes to flammability and ignite magnitudes") out.chaosFireSpellIgniteMagnitude = true;
@@ -544,7 +709,7 @@ namespace SkyrimPoE::Core
             else if (line == "you have no mana" || line == "skill mana costs converted to life costs") out.bloodMagic = true;
             else if (line == "maximum life is 1") out.chaosInoculation = true;
             else if (line == "immune to chaos damage and bleeding") out.chaosAndBleedImmune = true;
-            else if (line == "25% more skill speed while off hand is empty and you have a one-handed martial weapon equipped in your main hand") {
+            else if (!out.choiceRules && line == "25% more skill speed while off hand is empty and you have a one-handed martial weapon equipped in your main hand") {
                 out.moreOneHandEmptyOffHandSpeedPct = 25.0;
             }
             else if (line == "convert 100% of maximum energy shield to maximum mana") out.convertEsToManaPct = 100.0;
@@ -554,8 +719,8 @@ namespace SkyrimPoE::Core
             else if (line == "converts all evasion rating to armour") out.ironReflexes = true;
             else if (line == "all damage is taken from mana before life") out.mindOverMatterRatio = 1.0;
             else if (line == "50% less mana recovery rate") out.manaRecoveryMult = 0.5;
-            else if (line == "30% less critical damage bonus when on full life") out.fullLifeCritBonusMult = 0.7;
-            else if (line == "30% more critical damage bonus when on low life") out.lowLifeCritBonusMult = 1.3;
+            else if (!out.choiceRules && line == "30% less critical damage bonus when on full life") out.fullLifeCritBonusMult = 0.7;
+            else if (!out.choiceRules && line == "30% more critical damage bonus when on low life") out.lowLifeCritBonusMult = 1.3;
             else if (line == "gain power charges instead of frenzy charges") out.chargeGain[static_cast<std::size_t>(ChargeKind::Frenzy)] = ChargeKind::Power;
             else if (line == "gain frenzy charges instead of endurance charges") out.chargeGain[static_cast<std::size_t>(ChargeKind::Endurance)] = ChargeKind::Frenzy;
             else if (line == "gain endurance charges instead of power charges") out.chargeGain[static_cast<std::size_t>(ChargeKind::Power)] = ChargeKind::Endurance;
@@ -1252,10 +1417,12 @@ namespace SkyrimPoE::Core
             { " while your companion is in your presence", { PC::Companion } },
             { " while you have an ally in your presence", { PC::Ally } },
             { " while a rare or unique enemy is in your presence", { PC::RareNearby } },
+            { " while a single rare or unique enemy is in your presence", { PC::SingleRareNearby } },
             { " if you've consumed an endurance charge recently", { PC::ConsumedEndurance, kRecentlySeconds } },
             { " if you've consumed a frenzy charge recently", { PC::ConsumedFrenzy, kRecentlySeconds } },
             { " if you've consumed a power charge recently", { PC::ConsumedPower, kRecentlySeconds } },
             { " if you've gained a power charge recently", { PC::GainedPower, kRecentlySeconds } },
+            { " if you have collected a remnant recently", { PC::CollectedRemnant, kRecentlySeconds } },
             { " per endurance charge consumed recently", { PC::RecentEnduranceConsumed } },
             { " if you've attacked recently", { PC::Attacked, kRecentlySeconds } },
             { " if you haven't attacked recently", { PC::Attacked, kRecentlySeconds, true } },
@@ -1469,7 +1636,17 @@ namespace SkyrimPoE::Core
         double more;
         bool percent;
         std::string_view tail;
-        if (predicate->kind == PC::TargetPinned && line == "bleeding you inflict is aggravated")
+        const bool crusade = out.choiceRules && !withMaces && !hitsOnly &&
+            (predicate->kind == PC::SingleRareNearby || predicate->kind == PC::Surrounded);
+        if (predicate->kind == PC::CollectedRemnant) {
+            if (!out.choiceRules || withMaces || hitsOnly) return false;
+            if (line == "regenerate 2% of maximum life per second") bonus.percentLifeRegen = 2;
+            else if (line == "regenerate 2% of maximum mana per second") bonus.percentManaRegen = 2;
+            else return false;
+        }
+        else if (crusade && line == "15% more damage") bonus.crusadeDamage = true;
+        else if (crusade && line == "15% less damage taken") bonus.crusadeProtection = true;
+        else if (predicate->kind == PC::TargetPinned && line == "bleeding you inflict is aggravated")
             bonus.alwaysAggravateBleed = true;
         else if (predicate->kind == PC::TargetHeavyStunned && ParseLeadingNumber(line, more, percent, tail) && percent && tail == "more damage")
             (withMaces ? bonus.heavyStunMaceDamageMore : bonus.heavyStunDamageMore) *= std::max(0.0, 1.0 + more / 100.0);
@@ -1512,6 +1689,8 @@ namespace SkyrimPoE::Core
         if (line.starts_with("lose ") || line.starts_with("you lose ") ||
             line.starts_with("reserves ") || line.starts_with("you have no ") || line.starts_with("no inherent ") ||
             line.ends_with("are reflected back to you") ||
+            line == "blind you inflict with hits against enemies is also applied to you" ||
+            (line.starts_with("sand disks have ") && line.ends_with("% reduced area of effect")) ||
             (line.starts_with("skills have +") && line.ends_with(" to rage cost")) ||
             line == "your aura buffs do not affect allies" ||
             line == "energy shield does not recharge") {
@@ -1528,6 +1707,7 @@ namespace SkyrimPoE::Core
         if (!ParseLeadingNumber(line, value, percent, tail) || value <= 0.0 || !percent) return false;
         if (tail.starts_with("of damage taken bypasses energy shield") ||
             tail.starts_with("increased damage taken") ||
+            tail == "increased movement speed penalty from using skills while moving" ||
             tail.starts_with("increased penalty to accuracy rating")) {
             return true;
         }
@@ -1537,7 +1717,8 @@ namespace SkyrimPoE::Core
         return stat.starts_with("accuracy rating") || stat.starts_with("evasion rating") || stat.starts_with("attack speed") ||
             stat.starts_with("cast speed") || stat.starts_with("mana regeneration rate") ||
             stat.starts_with("life regeneration rate") || stat.starts_with("presence area of effect") ||
-               stat.starts_with("light radius") || stat == "knockback distance for blocked hits";
+            stat.starts_with("light radius") || stat == "knockback distance for blocked hits" ||
+            stat == "sand disk travel distance";
     }
 
     std::string_view PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines)
@@ -1657,6 +1838,23 @@ namespace SkyrimPoE::Core
         MAP_STAT_AS(mindOverMatterRatio, ClampedRatio);
         MAP_STAT(elementalOverload);
         MAP_STAT(painAttunement);
+        MAP_STAT(indomitableWill);
+        MAP_STAT(chaosCanIgnite);
+        MAP_STAT(chaosCanFreeze);
+        MAP_STAT(chaosCanShock);
+        MAP_STAT(unravelling);
+        MAP_STAT(farShot);
+        MAP_STAT(pointBlank);
+        MAP_STAT(delayHitLifeLoss);
+        MAP_STAT(lessRageEffect);
+        MAP_STAT(overflowLifeLeech);
+        MAP_STAT(lessLeechAtFullLife);
+        MAP_STAT(deflectAfterGap);
+        MAP_STAT(frenzyAfterDeflectGap);
+        MAP_STAT(painAttunementOnHit);
+        MAP_STAT(painAttunementCritPenalty);
+        MAP_STAT(witheredAffectsChaosHits);
+        MAP_STAT(cannotDealDamageOverTime);
         MAP_STAT(ironWill);
         MAP_STAT_AS(convertToFirePct, Override);
         MAP_STAT(dealOnlyFire);
@@ -1666,6 +1864,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(chaosAndBleedImmune);
         MAP_STAT_AS(moreOneHandEmptyOffHandSpeedPct, Override);
         MAP_STAT_AS(convertEsToManaPct, Override);
+        MAP_STAT(convertLifeToEsPct);
         MAP_STAT_AS(moreManaCostMult, Multiply);
         MAP_STAT(unluckyEvade);
         MAP_STAT(luckyDeflect);
@@ -1697,6 +1896,14 @@ namespace SkyrimPoE::Core
         MAP_STAT(baseAttackCritPct);
         MAP_STAT(baseGlobalCritPct);
         MAP_STAT(attackAreaIncPct);
+        MAP_STAT(sandDiskAreaIncPct);
+        MAP_STAT(buriedBladeLimitBonus);
+        MAP_STAT(damageWithBladeIncPct);
+        MAP_STAT(damageWithFiveBladesIncPct);
+        MAP_STAT(lightningWithFiveBladesIncPct);
+        MAP_STAT(rageOnMeleeWithBlade);
+        MAP_STAT(rageEffectPerBladeIncPct);
+        MAP_STAT(shockEffectPerBladeIncPct);
         MAP_STAT(spellAreaIncPct);
         MAP_STAT(attackAreaDamageIncPct);
         MAP_STAT(spellAreaDamageIncPct);
@@ -1789,6 +1996,9 @@ namespace SkyrimPoE::Core
         MAP_STAT_AS(moreEsRechargeRate, Multiply);
         MAP_STAT(esOnBlock);
         MAP_STAT(incDamageTakenPct);
+        MAP_STAT(periodicGlory);
+        MAP_STAT(crusadeDamage);
+        MAP_STAT(crusadeProtection);
         MAP_STAT(armourBreakHitPct);
         MAP_STAT(armourBreakOnStunPct);
         MAP_STAT(armourBreakOnPinPct);
@@ -1913,6 +2123,14 @@ namespace SkyrimPoE::Core
         MAP_STAT_AS(heavyStunMaceDamageMore, Multiply);
         MAP_STAT_AS(heavyStunDamageMore, Multiply);
         MAP_STAT(bodyArmourAsThornsPct);
+        MAP_STAT(maxRunicWardIncPct);
+        MAP_STAT(remnantRangeIncPct);
+        MAP_STAT(remnantEffectIncPct);
+        MAP_STAT(remnantExtraChancePct);
+        MAP_STAT(remnantDoubleChancePct);
+        MAP_STAT(purpleFlamesOnly);
+        MAP_STAT(blueFlamesOnly);
+        MAP_STAT(redFlamesOnly);
         MAP_STAT(thornsDamageIncPct);
         MAP_STAT_AS(esInsteadOfLifeStunThresholdPct, Override);
         MAP_STAT(stunThresholdIncPct);
@@ -1931,6 +2149,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(attackBlindChancePct);
         MAP_STAT(blindEffectIncPct);
         MAP_STAT(blindDurationIncPct);
+        MAP_STAT(shareBlindOnHit);
         MAP_STAT(attackMaimChancePct);
         MAP_STAT(spellHinderChancePct);
         MAP_STAT(hinderDurationIncPct);
@@ -2032,6 +2251,9 @@ namespace SkyrimPoE::Core
             charges[i].fillChancePct += source.charges[i].fillChancePct;
         }
         poe2 = poe2 || source.poe2;
+        choiceRules = choiceRules || source.choiceRules;
+        for (std::size_t i = 0; i < requiredAttributeSkillLevels.size(); ++i)
+            requiredAttributeSkillLevels[i] += source.requiredAttributeSkillLevels[i];
         parsedStatLines += source.parsedStatLines;
         unparsedStatLines += source.unparsedStatLines;
     }
@@ -2040,6 +2262,11 @@ namespace SkyrimPoE::Core
     {
         const PassiveStatTotals defaults;
         std::map<std::string, double> result;
+        constexpr std::string_view attributes[]{ "strength", "dexterity", "intelligence" };
+        for (std::size_t i = 0; i < totals.requiredAttributeSkillLevels.size(); ++i) {
+            if (const auto bonus = totals.requiredAttributeSkillLevels[i]; bonus != 0)
+                result.emplace(std::format("requiredAttributeSkillLevels.{}", attributes[i]), bonus);
+        }
         VisitPassiveScalars([&](const char* name, auto field, StatMerge) {
             if (totals.*field != defaults.*field) result.emplace(name, totals.*field);
         });
@@ -2131,6 +2358,17 @@ namespace SkyrimPoE::Core
         return result;
     }
 
+    bool PassiveStatParser::SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules)
+    {
+        PassiveStatTotals probe;
+        probe.choiceRules = choiceRules;
+        for (const auto& line : lines)
+            if (!ParsePoe2Line(line, probe, true)) return false;
+        // Never combine an orphaned benefit on one keystone with a drawback from another.
+        return probe.painAttunementOnHit == probe.painAttunementCritPenalty &&
+            probe.witheredAffectsChaosHits == probe.cannotDealDamageOverTime;
+    }
+
     PassiveStatTotals PassiveStatParser::AggregateTree(
         const PassiveTreeData& data,
         const PassiveTreeState& state)
@@ -2141,12 +2379,19 @@ namespace SkyrimPoE::Core
         }
 
         totals.poe2 = data.Generation() == 1;
-        auto processStats = [&](std::span<const std::string> lines, bool keystone = false) {
-            if (totals.poe2 && (!UnimplementedPoe2ManaRegenReplacement(lines).empty() || std::ranges::any_of(lines, [&](const auto& line) {
-                if (!keystone && !IsPoe2Drawback(line)) return false;
+        totals.choiceRules = data.UsesChoiceRules();
+        const auto withheld = [&](std::span<const std::string> lines, bool keystone) {
+            if (!UnimplementedPoe2ManaRegenReplacement(lines).empty()) return true;
+            if (keystone) return !SupportsPoe2Keystone(lines, totals.choiceRules);
+            return std::ranges::any_of(lines, [&](const auto& line) {
+                if (!IsPoe2Drawback(line)) return false;
                 PassiveStatTotals probe;
-                return !ParsePoe2Line(line, probe, keystone);
-            }))) {
+                probe.choiceRules = totals.choiceRules;
+                return !ParsePoe2Line(line, probe);
+            });
+        };
+        auto processStats = [&](std::span<const std::string> lines, bool keystone = false) {
+            if (totals.poe2 && withheld(lines, keystone)) {
                 totals.unparsedStatLines += lines.size();
                 return;
             }
@@ -2163,6 +2408,14 @@ namespace SkyrimPoE::Core
             const auto* node = data.FindNode(nid);
             if (!node) continue;
             if (totals.poe2) {
+                if (totals.choiceRules) {
+                    if (!node->choiceEffects.empty()) {
+                        const auto* effect = PassiveTree::SelectedEffect(*node, state);
+                        if (!effect || effect->deferred) continue;
+                    } else if (node->deferred) {
+                        continue;
+                    }
+                }
                 processStats(PassiveTree::ResolveNode(*node, state).stats, node->kind == PassiveNodeKind::Keystone);
             } else {
                 processStats(node->stats);

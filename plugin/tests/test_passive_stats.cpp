@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 
 namespace
 {
@@ -137,6 +138,179 @@ POE_TEST("PoE2 Blackflame Covenant converts fire spells and their ignite becomes
     const auto dot = system.TickActor(1, 1.0, false);
     POE_CHECK_NEAR(dot.firePoeDamage, 0.0, 1e-8);
     POE_CHECK_NEAR(dot.chaosIgnitePoeDamage, ActiveRuleValues().ignite.damagePercentPerMinute / 60.0, 1e-8);
+}
+
+POE_TEST("1.0 Unravelling picks one element for all hits per two seconds and resets on refund")
+{
+    PassiveStatTotals p;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Grants Unravelling", p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Grants Unravelling", p));
+    POE_CHECK(p.unravelling && !p.chaosCanIgnite && !p.chaosCanFreeze && !p.chaosCanShock);
+    for (unsigned start = 0; start < 3; ++start) for (unsigned next = 0; next < 2; ++next) {
+        Unravelling u;
+        unsigned draws = 0;
+        auto pick = [&](unsigned bound) { ++draws; return bound == 3 ? start : next; };
+        const auto initial = u.Advance(true, 0.0, pick);
+        POE_CHECK(initial == static_cast<ChaosAilment>(start));
+        POE_CHECK(u.Advance(true, 1.99, pick) == initial && draws == 1);
+        HitAilmentInput hit;
+        hit.SetChaosAilments(p, false, initial);
+        POE_CHECK(hit.chaosContributesToIgnite == (start == 0) && hit.chaosContributesToFreeze == (start == 1));
+        POE_CHECK(hit.chaosContributesToShock == (start == 2) && !hit.igniteDealsChaos);
+        POE_CHECK(u.Advance(true, 0.01, pick) != initial && draws == 2);
+        POE_CHECK(u.Advance(true, 4.25, pick) == initial && draws == 4);
+        POE_CHECK_NEAR(u.elapsed, 0.25, 1e-9);
+        POE_CHECK(u.Advance(false, 0.0, pick) == ChaosAilment::None && u.elapsed == 0);
+        POE_CHECK(u.Advance(true, 0.0, pick) == initial && draws == 5);
+    }
+    p.fireSpellIgniteDealsChaos = p.chaosFireSpellIgniteMagnitude = true;
+    HitAilmentInput hit;
+    hit.SetChaosAilments(p, true, ChaosAilment::Freeze);
+    POE_CHECK(hit.chaosContributesToIgnite && hit.igniteDealsChaos && hit.chaosContributesToFreeze);
+    p.unravelling = false;
+    hit.SetChaosAilments(p, false, ChaosAilment::Shock);
+    POE_CHECK(!hit.chaosContributesToIgnite && !hit.chaosContributesToShock && !hit.chaosContributesToFreeze);
+}
+
+POE_TEST("1.0 Far Shot and Point Blank have opposite hit ramps and no effect without a flight")
+{
+    constexpr auto farLine = "Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres";
+    constexpr auto nearLine = "Projectiles deal 20% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres";
+    PassiveStatTotals far, nearShot;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(farLine, far));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(nearLine, nearShot));
+    far.choiceRules = nearShot.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(farLine, far));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(nearLine, nearShot));
+    for (auto distance : { 0.0, 100.0, 350.0, 437.5, 525.0, 612.5, 700.0, 1400.0 }) {
+        const auto bonus = std::clamp((distance - 350.0) / 1750.0, 0.0, 0.2);
+        POE_CHECK_NEAR(ProjectileHitFactor(far.Proximity(), distance), 1.0 + bonus, 1e-9);
+        POE_CHECK_NEAR(ProjectileHitFactor(nearShot.Proximity(), distance), 1.2 - bonus, 1e-9);
+    }
+    POE_CHECK(ProjectileHitFactor(nearShot.Proximity(), -1) == 1.0);
+    POE_CHECK(ProjectileHitFactor(far.Proximity(), std::numeric_limits<double>::infinity()) == 1.0);
+    far.Merge(nearShot);
+    POE_CHECK(far.Proximity() == ProjectileProximity::None);
+}
+
+POE_TEST("1.0 Feint uses the last deflection rather than the last hit or frenzy charge")
+{
+    PassiveStatTotals p;
+    constexpr auto first = "Deflect Hits you take if you haven't Deflected Recently";
+    constexpr auto second = "Deflecting grants a Frenzy Charge if you haven't Deflected Recently";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(first, p) && !PassiveStatParser::ParsePoe2Line(second, p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(first, p) && !p.HasFeint());
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(second, p) && p.HasFeint());
+    PassiveEventHistory history;
+    history.Record(PassiveCondition::IncomingHit);
+    auto a = history.ResolveDeflection(false, true);
+    POE_CHECK(a.deflected && a.grantFrenzy);
+    (void)history.Advance(3.99);
+    POE_CHECK(!history.ResolveDeflection(false, true).deflected);
+    auto b = history.ResolveDeflection(true, true);
+    POE_CHECK(b.deflected && !b.grantFrenzy);
+    (void)history.Advance(3.0);
+    POE_CHECK(!history.ResolveDeflection(false, true).deflected);
+    (void)history.Advance(1.0);
+    auto c = history.ResolveDeflection(true, true);
+    POE_CHECK(c.deflected && c.grantFrenzy);
+    ChargeParameters rules;
+    rules.gain[Index(ChargeKind::Frenzy)] = ChargeKind::Power;
+    ChargePool charges;
+    POE_CHECK(charges.Gain(ChargeKind::Frenzy, 1, rules, []{ return 99.0; }) == ChargeKind::Power);
+    POE_CHECK(charges.Counts()[Index(ChargeKind::Power)] == 1 && !charges.Counts()[Index(ChargeKind::Frenzy)]);
+    (void)history.Advance(4.0);
+    POE_CHECK(!history.ResolveDeflection(false, false).deflected);
+    POE_CHECK(history.ResolveDeflection(true, false).deflected);
+    POE_CHECK(!history.ResolveDeflection(false, true).deflected);
+}
+
+POE_TEST("PoE2 1.0 Weaving Fire counts chaos once and only Blackflame fire spells change ignite type")
+{
+    constexpr auto text = "Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes";
+    PassiveStatTotals old;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, old));
+    PassiveStatTotals p;
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(text, p));
+    AilmentSystem system;
+    const auto check = [&](std::uint32_t id, bool fireSpell, bool chaosIgnite) {
+        HitAilmentInput hit;
+        hit.chaosHitPoe = 100.0;
+        hit.igniteRoll01 = hit.shockRoll01 = 0.0;
+        hit.SetChaosAilments(p, fireSpell);
+        const auto applied = system.ApplyHitAilments(id, hit);
+        POE_CHECK(applied.appliedIgnite && !applied.appliedChill && !applied.appliedFreeze && !applied.appliedShock);
+        POE_CHECK_NEAR(system.FlammabilityChancePercent(id), ActiveRuleValues().ignite.chanceMultiplier, 1e-8);
+        const auto dot = system.TickActor(id, 1.0, false);
+        const auto dps = ActiveRuleValues().ignite.damagePercentPerMinute / 60.0;
+        POE_CHECK_NEAR(dot.firePoeDamage, chaosIgnite ? 0.0 : dps, 1e-8);
+        POE_CHECK_NEAR(dot.chaosIgnitePoeDamage, chaosIgnite ? dps : 0.0, 1e-8);
+    };
+    check(1, false, false);
+    check(2, true, false);
+    p.Merge(Poe2Keystone("Blackflame Covenant"));
+    check(3, false, false);
+    check(4, true, true);
+}
+
+POE_TEST("PoE2 1.0 Weaving Cold builds freeze after separate resistances without adding chill")
+{
+    constexpr auto text = "Chaos Damage from Hits also Contributes to Freeze Buildup";
+    PassiveStatTotals p;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(text, p));
+    HitAilmentInput hit;
+    hit.SetChaosAilments(p, false);
+    hit.chaosHitPoe = 40;
+    hit.coldDamageAfterResistanceMultiplier = 0.5;
+    hit.chaosDamageAfterResistanceMultiplier = 0.75;
+    hit.igniteRoll01 = hit.shockRoll01 = 0.0;
+    AilmentSystem system;
+    const auto first = system.ApplyHitAilments(1, hit);
+    POE_CHECK(!first.appliedChill && !first.appliedFreeze && !first.appliedShock && !first.appliedIgnite);
+    const auto freeze = static_cast<std::size_t>(PoiseKind::Freeze);
+    const auto* state = system.GetState(1);
+    POE_CHECK(state);
+    POE_CHECK_NEAR(state->poise[freeze].ratio, 30.0 * ActiveRuleValues().freeze.damageScale / 100.0, 1e-8);
+    hit.coldHitPoe = 20;
+    POE_CHECK(!system.ApplyHitAilments(2, hit).appliedChill);
+    POE_CHECK_NEAR(system.GetState(2)->poise[freeze].ratio, 40.0 * ActiveRuleValues().freeze.damageScale / 100.0, 1e-8);
+    hit.coldHitPoe = 0;
+    hit.chaosHitPoe = 100;
+    POE_CHECK(system.ApplyHitAilments(3, hit).appliedFreeze);
+    hit.skill.neverFreezeOrChill = true;
+    POE_CHECK(!system.ApplyHitAilments(4, hit).appliedFreeze);
+    hit.skill.neverFreezeOrChill = false;
+    hit.targetFreezeImmune = true;
+    POE_CHECK(!system.ApplyHitAilments(5, hit).appliedFreeze);
+}
+
+POE_TEST("PoE2 1.0 Weaving Lightning increases shock chance without changing magnitude or electrocution")
+{
+    constexpr auto text = "Chaos Damage from Hits also Contributes to Shock Chance";
+    PassiveStatTotals p;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(text, p));
+    HitAilmentInput hit;
+    hit.SetChaosAilments(p, false);
+    hit.chaosHitPoe = 100;
+    hit.igniteRoll01 = 0.0;
+    hit.shockRoll01 = 0.24;
+    AilmentSystem system;
+    const auto result = system.ApplyHitAilments(1, hit);
+    POE_CHECK(result.appliedShock && !result.appliedElectrocute && !result.appliedIgnite && !result.appliedFreeze);
+    POE_CHECK_NEAR(result.shock.magnitude, ActiveRuleValues().shock.effectPercent / 100.0, 1e-8);
+    hit.shockRoll01 = 0.25;
+    POE_CHECK(!system.ApplyHitAilments(2, hit).appliedShock);
+    hit.lightningHitPoe = 40;
+    POE_CHECK(system.ApplyHitAilments(3, hit).appliedShock);
+    hit.targetElementalImmune = true;
+    POE_CHECK(!system.ApplyHitAilments(4, hit).appliedShock);
 }
 
 POE_TEST("PoE2 global conversion normalizes the original fire without reconverting its results")
@@ -263,6 +437,223 @@ POE_TEST("PoE2 Pain Attunement changes only the critical damage bonus according 
     POE_CHECK_NEAR(Snapshot(input)->slotStats[1].critMultiplierPct, 100.0 + base, 1e-8);
     POE_CHECK_NEAR(Snapshot(input, Layer2Input{ .fullLife = true })->slotStats[1].critMultiplierPct, 100.0 + base * 0.70, 1e-8);
     POE_CHECK_NEAR(Snapshot(input, Layer2Input{ .lowLife = true })->slotStats[1].critMultiplierPct, 100.0 + base * 1.30, 1e-8);
+}
+
+POE_TEST("PoE2 1.0 maps all 36 additive ES threshold lines and retains the earlier grammar")
+{
+    // TreeData/1_0: one entry per occurrence, including repeated small passives.
+    PassiveStatTotals p, legacy;
+    p.choiceRules = true;
+    const auto add = [&](std::string_view name, std::initializer_list<int> values) {
+        for (const int value : values) {
+            const auto line = std::format("Add {}% of maximum Energy Shield to your {} Threshold", value, name);
+            POE_CHECK(PassiveStatParser::ParsePoe2Line(line, p));
+            POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, legacy));
+        }
+    };
+    add("Stun", { 8, 8, 8, 8, 8, 8, 8, 8, 8, 12, 12, 12, 12, 12, 15, 20, 20, 30 });
+    add("Ailment", { 8, 8, 8, 8, 8, 8, 8, 8, 8, 12, 12, 15, 20, 30 });
+    add("Freeze", { 15, 15, 15, 50 });
+    POE_CHECK(p.esAsStunThresholdPct == 217 && p.esAsAilmentThresholdPct == 161 && p.esAsFreezeThresholdPct == 95);
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Add 8 of maximum Energy Shield to your Stun Threshold", p));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Gain additional Stun Threshold equal to 8% of maximum Energy Shield", legacy));
+    POE_CHECK(legacy.esAsStunThresholdPct == 8);
+}
+
+POE_TEST("PoE2 1.0 life conversion moves a rounded base once, before each pool's own multipliers")
+{
+    auto input = CombatInput();
+    auto& p = input.passives;
+    constexpr std::string_view line = "5% of Maximum Life Converted to Energy Shield";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+    p.choiceRules = true;
+    input.exileLevel = 42;
+    input.flatLife = 31;
+    p.flatLife = 25;
+    p.incLifePct = 40;
+    p.moreLifeMult = 1.1;
+    p.incEnergyShieldPct = 25;
+    const auto original = Snapshot(input);
+    const auto& life = ActiveRuleValues().life;
+    const double base = life.At(original->exileLevel, original->str) + 56;
+    POE_CHECK(original->poeMaxLife == std::round(base * 1.4 * 1.1));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(line, p));
+    const auto converted = Snapshot(input);
+    POE_CHECK(converted->poeMaxLife == std::round(base * 0.95 * 1.4 * 1.1));
+    POE_CHECK_NEAR(converted->poeMaxEnergyShield, original->poeMaxEnergyShield + std::round(base * 0.05) * 1.25, 1e-8);
+    p.convertEsToManaPct = 100;
+    const auto battery = Snapshot(input);
+    POE_CHECK_NEAR(battery->poeMaxEnergyShield, std::round(base * 0.05) * 1.25, 1e-8);
+    POE_CHECK_NEAR(battery->poeMaxMana, original->poeMaxMana + input.flatEnergyShield, 1e-8);
+    p.chaosInoculation = true;
+    POE_CHECK(Snapshot(input)->poeMaxLife == 1);
+    p.chaosInoculation = false;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("98% of Maximum Life Converted to Energy Shield", p));
+    POE_CHECK(Snapshot(input)->poeMaxLife == 1);
+    POE_CHECK_NEAR(Snapshot(input)->poeMaxEnergyShield, std::round(base) * 1.25, 1e-8);
+    p.choiceRules = false;
+    POE_CHECK(Snapshot(input)->poeMaxLife == original->poeMaxLife);
+    POE_CHECK(Snapshot(input)->poeMaxEnergyShield == 0);
+}
+
+POE_TEST("PoE2 1.0 Indomitable Will replaces only additive stun and ailment pools")
+{
+    auto input = CombatInput();
+    auto& p = input.passives;
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Add 8% of maximum Energy Shield to your Stun Threshold", p));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Add 8% of maximum Energy Shield to your Ailment Threshold", p));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Add 15% of maximum Energy Shield to your Freeze Threshold", p));
+    const auto base = Snapshot(input);
+    POE_CHECK_NEAR(base->stunThreshold, base->poeMaxLife + base->poeMaxEnergyShield * 0.08, 1e-8);
+    POE_CHECK(PlayerHitMeetsAilmentThreshold(7.0, 100.0, *base, DamageType::Fire, 500.0, 1000.0));
+    POE_CHECK(!PlayerHitMeetsAilmentThreshold(6.99, 100.0, *base, DamageType::Fire, 500.0, 1000.0));
+    constexpr auto will = "Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold "
+                          "add a percentage of maximum Mana to your Stun or Ailment Threshold instead";
+    PassiveStatTotals legacy;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(will, legacy, true));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(will, p, true));
+    const auto mana = Snapshot(input);
+    POE_CHECK_NEAR(mana->stunThreshold, mana->poeMaxLife + mana->poeMaxMana * 0.08, 1e-8);
+    for (auto type : { DamageType::Physical, DamageType::Chaos, DamageType::Fire, DamageType::Lightning }) {
+        POE_CHECK(!PlayerHitMeetsAilmentThreshold(8.99, 100.0, *mana, type, 500.0, 1000.0));
+        POE_CHECK(PlayerHitMeetsAilmentThreshold(9.0, 100.0, *mana, type, 500.0, 1000.0));
+    }
+    POE_CHECK(!PlayerHitMeetsAilmentThreshold(12.74, 100.0, *mana, DamageType::Cold, 500.0, 1000.0));
+    POE_CHECK(PlayerHitMeetsAilmentThreshold(12.75, 100.0, *mana, DamageType::Cold, 500.0, 1000.0));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Stun Threshold is based on 30% of your Energy Shield instead of Life", p));
+    const auto penance = Snapshot(input);
+    POE_CHECK_NEAR(penance->stunThreshold, penance->poeMaxEnergyShield * 0.3 + penance->poeMaxMana * 0.08, 1e-8);
+    p.bloodMagic = true;
+    const auto blood = Snapshot(input);
+    POE_CHECK_NEAR(blood->stunThreshold, blood->poeMaxEnergyShield * 0.3, 1e-8);
+    POE_CHECK(PlayerHitMeetsAilmentThreshold(5.0, 100.0, *blood, DamageType::Fire, 500.0, 1000.0));
+    POE_CHECK(PlayerHitMeetsAilmentThreshold(8.75, 100.0, *blood, DamageType::Cold, 500.0, 1000.0));
+}
+
+POE_TEST("PoE2 1.0 Pain Attunement refreshes eight seconds on a low-life hit and scales only incoming crit bonus")
+{
+    StatSnapshot snap;
+    snap.poe2Passives = true;
+    auto& p = snap.passiveAilments;
+    p.choiceRules = true;
+    const std::vector<std::string> lines{
+        "Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life",
+        "Hits against you have 50% more Critical Damage Bonus"
+    };
+    POE_CHECK(!PassiveStatParser::SupportsPoe2Keystone(lines, false));
+    POE_CHECK(PassiveStatParser::SupportsPoe2Keystone(lines, true));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("30% more Critical Damage Bonus when on Low Life", p, true));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("30% less Critical Damage Bonus when on Full Life", p, true));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("25% more Skill Speed while Off Hand is empty and you have a One-Handed Martial Weapon equipped in your Main Hand", p, true));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(lines[0], p, true) && !p.HasPainAttunementOnHit());
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(lines[1], p, true) && p.HasPainAttunementOnHit());
+    POE_CHECK_NEAR(IncomingMonsterCritMultiplier(snap, true), 1.45, 1e-8);
+    POE_CHECK_NEAR(IncomingMonsterCritMultiplier(snap, false), 1.30, 1e-8);
+    p.reducedIncomingCritBonusPct = 20.0;
+    POE_CHECK_NEAR(IncomingMonsterCritMultiplier(snap, true), 1.36, 1e-8);
+    PassiveEventHistory history;
+    const auto hit = [&](double lifeBefore) {
+        history.RecordIncomingHit(p.HasPainAttunementOnHit() &&
+            GetPlayerLifeConditions(lifeBefore, 100.0, 100.0, snap).lowLife);
+    };
+    hit(35.01);
+    POE_CHECK(!history.PainAttunementActive());
+    hit(35.0);
+    POE_CHECK(history.Advance(4.0).recentHits == 0 && history.PainAttunementActive());
+    hit(100.0);
+    POE_CHECK(history.PainAttunementActive());
+    history.Advance(4.0);
+    POE_CHECK(!history.PainAttunementActive());
+    hit(30.0);
+    history.Advance(7.0);
+    hit(20.0);
+    history.Advance(7.0);
+    MonsterHitResistance resistance;
+    resistance.poe2 = true;
+    resistance.painAttunementActive = history.PainAttunementActive();
+    MonsterProfile target;
+    for (const bool dot : { false, true }) {
+        resistance.isDamageOverTime = dot;
+        const auto damage = MonsterModSystem::ApplyPlayerHitToMonster(target, 100.0, DamageType::Fire, false, resistance);
+        POE_CHECK_NEAR(damage.remainingHealthDamage, 120.0, 1e-8);
+    }
+    history.Advance(1.0);
+    POE_CHECK(!history.PainAttunementActive());
+    snap.chaosInoculation = true;
+    hit(1.0);
+    POE_CHECK(!history.PainAttunementActive());
+    history.RecordIncomingHit(true);
+    history.Advance(0.0, 0.0, false);
+    POE_CHECK(!history.PainAttunementActive());
+}
+
+POE_TEST("PoE2 1.0 distinguishes poison and later magic ticks from hits without changing 0.5")
+{
+    for (const bool modern : { false, true }) {
+        POE_CHECK(!IsMagicDamageOverTime(modern, false, false, false, 0.0));
+        POE_CHECK(!IsMagicDamageOverTime(modern, true, false, true, 1.0));
+        POE_CHECK(IsMagicDamageOverTime(modern, false, false, true, 0.0));
+        POE_CHECK(IsMagicDamageOverTime(modern, false, false, false, 0.1) == modern);
+        POE_CHECK(IsMagicDamageOverTime(modern, false, true, false, 0.0) == modern);
+    }
+}
+
+POE_TEST("PoE2 1.0 Withered affects all DoT and Withering Disintegration trades the owner's DoT for chaos hits")
+{
+    const std::vector<std::string> lines{
+        "Withered you inflict also increases Chaos Hit Damage Taken", "You deal no Damage over Time"
+    };
+    POE_CHECK(!PassiveStatParser::SupportsPoe2Keystone(lines, false));
+    POE_CHECK(PassiveStatParser::SupportsPoe2Keystone(lines, true));
+    PassiveStatTotals p;
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Unwithered enemies are Withered for 8 seconds when they enter your Presence", p));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("20% increased Withered Magnitude", p));
+    AilmentSystem system;
+    system.WitherOnEntry(42, 1, p, false);
+    system.WitherOnEntry(42, 4, p, false);
+    const auto d = system.GetState(42)->debuffs;
+    POE_CHECK(d.witherSeconds == 5 && d.witheredDotTakenPct == 6 && d.chaosTakenPct == 0);
+    MonsterProfile target;
+    MonsterHitResistance resistance;
+    resistance.poe2 = true;
+    resistance.witheredDotTakenPct = d.witheredDotTakenPct;
+    const auto hit = [&](DamageType type, bool dot, double amount = 100.0) {
+        resistance.isDamageOverTime = dot;
+        return MonsterModSystem::ApplyPlayerHitToMonster(target, amount, type, false, resistance);
+    };
+    constexpr DamageType types[]{ DamageType::Physical, DamageType::Fire, DamageType::Cold,
+        DamageType::Lightning, DamageType::Chaos, DamageType::Count };
+    for (const auto type : types) {
+        POE_CHECK_NEAR(hit(type, false).remainingHealthDamage, 100.0, 1e-8);
+        POE_CHECK_NEAR(hit(type, true).remainingHealthDamage, 106.0, 1e-8);
+    }
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(lines[0], p, true) && !p.HasWitheringDisintegration());
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(lines[1], p, true) && p.HasWitheringDisintegration());
+    resistance.witheringDisintegration = p.HasWitheringDisintegration();
+    for (const auto type : types) {
+        POE_CHECK_NEAR(hit(type, false).remainingHealthDamage, type == DamageType::Chaos ? 106.0 : 100.0, 1e-8);
+        POE_CHECK(!hit(type, true).hadAnyImpact);
+    }
+    DamagePacket mixed;
+    mixed.byType[static_cast<std::size_t>(DamageType::Physical)] = { 50, 50 };
+    mixed.byType[static_cast<std::size_t>(DamageType::Chaos)] = { 50, 50 };
+    resistance.hitTypes = &mixed;
+    POE_CHECK_NEAR(hit(DamageType::Physical, false).remainingHealthDamage, 103.0, 1e-8);
+    resistance.shockTakenIncPct = 20.0;
+    POE_CHECK_NEAR(hit(DamageType::Physical, false, 120.0).remainingHealthDamage, 123.0, 1e-8);
+    system.AdvanceActorTo(42, 9, false);
+    POE_CHECK(!system.GetState(42));
+    resistance.hitTypes = nullptr;
+    resistance.witheredDotTakenPct = 0;
+    resistance.shockTakenIncPct = 0;
+    POE_CHECK_NEAR(hit(DamageType::Chaos, false).remainingHealthDamage, 100.0, 1e-8);
+    target.currentEsSkyrim = 50.0;
+    resistance.painAttunementActive = true;
+    for (const auto type : types) POE_CHECK(!hit(type, true).hadAnyImpact);
+    POE_CHECK(target.currentEsSkyrim == 50.0 && target.esRechargeCooldown == 0.0);
+    POE_CHECK(MonsterModSystem::ApplyPlayerHitToMonster(target, 100.0, DamageType::Fire, false).hadAnyImpact);
 }
 
 POE_TEST("PoE2 life conditions use the rules threshold and the temporary maximum")

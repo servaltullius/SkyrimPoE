@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -12,12 +13,31 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 UI = ROOT / "ui"
 PACKS = {"poe1": "gen0/tree.json", "poe2": "gen1/tree.json"}
+PREVIEW_GAME = "poe2-preview"
+PREVIEW_TREE = ROOT / "data/poe2/raw/tree-1.0-preview-pob-0.25.0/source.json"
 JS_TYPE = "text/javascript; charset=utf-8"
 
 GEMS2 = {
     "sup.Multishot2", "sup.Pierce2", "sup.Aftershock2", "sup.RapidCasting2",
     "gem.StormcallerArrow", "sup.Poison1", "gem.HeraldOfPlague",
 }
+
+
+@lru_cache(maxsize=1)
+def preview_tree_script(path):
+    """Read only the 1.0 tree. Never expose the raw comparison tables or use a release pack as a fallback."""
+    tree = json.loads(path.read_bytes())["tree"]
+    meta = tree["meta"]
+    nodes = tree["nodes"]
+    # The first experimental 1.0 export had overlapping clickable hint nodes.
+    # Reject it even though the schema identifier is the same.
+    if (meta["schema"] != "skyrimpoe.treePreview" or meta["gameVersion"] != "1.0-preview"
+            or meta["contentGeneration"] != 1 or not tree["classes"] or not tree["visualEdges"]
+            or not any(node.get("choiceEffects") for node in nodes)
+            or not any(node.get("requiresChoice") for node in nodes)
+            or sum(node.get("choiceHintFor") == 635 for node in nodes) != 4):
+        raise ValueError("Expected a current 1.0 preview")
+    return ("window.POE_TREE = " + json.dumps(tree, ensure_ascii=False, separators=(",", ":")) + ";\n").encode()
 
 
 def skill_gems():
@@ -94,13 +114,18 @@ def preview_jewels():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--preview-tree", type=Path, default=PREVIEW_TREE,
+                        help="Local 1.0 source.json for ?game=poe2-preview only")
     args = parser.parse_args()
 
-    html = (UI / "index.html").read_text(encoding="utf-8").replace(
+    page = (UI / "index.html").read_text(encoding="utf-8")
+    html = page.replace(
         '<script src="app.js"></script>',
         '<script src="preview.js"></script>\n  <script src="skill-gems-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
         '  <script src="gear-preview.js"></script>\n  <script src="maps-preview.js"></script>\n  <script src="app.js"></script>',
     )
+    preview_html = page.replace('<script src="app.js"></script>',
+                                '<script src="preview.js"></script>\n  <script src="app.js"></script>')
     assets = {
         "/skill-gems-preview.js": (JS_TYPE, ("window.POE_SKILL_GEMS = " + json.dumps(skill_gems()) + ";").encode("utf-8")),
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
@@ -128,15 +153,36 @@ def main():
 
         def serve_asset(self, send_body):
             url = urlsplit(self.path)
-            game = parse_qs(url.query).get("game", ["poe2"])[0]
-            if url.path in ("/", "/index.html", "/tree-data.js") and game not in PACKS:
-                self.send_error(400, "game must be poe1 or poe2")
-                return
-            if url.path in ("/", "/index.html"):
-                content_type = "text/html; charset=utf-8"
-                body = html.replace('src="tree-data.js"', f'src="tree-data.js?game={game}"').encode("utf-8")
-            elif url.path == "/tree-data.js":
-                content_type, body = JS_TYPE, tree_scripts[game]
+            query = parse_qs(url.query)
+            game = query.get("game", ["poe2"])[0]
+            status = 200
+            if url.path in ("/", "/index.html", "/tree-data.js"):
+                if game == PREVIEW_GAME:
+                    if query.get("panel", ["tree"])[0] != "tree":
+                        self.send_error(400, "poe2-preview only supports the tree panel")
+                        return
+                    try:
+                        script = preview_tree_script(args.preview_tree)
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                        status = 404 if isinstance(exc, FileNotFoundError) else 422
+                        reason = "파일이 없습니다" if status == 404 else "파일을 읽을 수 없거나 형식이 맞지 않습니다"
+                        body = (f"PoE2 1.0 트리 비교본 source.json {reason}.\n"
+                                "tools/ui-preview/README.md의 1.0 트리 비교 절차로 비교본을 생성하거나 "
+                                "--preview-tree 옵션으로 최신 source.json을 지정해 서버를 다시 실행하세요.\n"
+                                "기본 PoE2 0.5 트리는 /?game=poe2 에서 열 수 있습니다.\n").encode()
+                        content_type = "text/plain; charset=utf-8"
+                elif game in PACKS:
+                    script = tree_scripts[game]
+                else:
+                    self.send_error(400, "game must be poe1, poe2 or poe2-preview")
+                    return
+                if status == 200:
+                    if url.path == "/tree-data.js":
+                        content_type, body = JS_TYPE, script
+                    else:
+                        content_type = "text/html; charset=utf-8"
+                        template = preview_html if game == PREVIEW_GAME else html
+                        body = template.replace('src="tree-data.js"', f'src="tree-data.js?game={game}"').encode()
             elif url.path == "/favicon.ico":
                 self.send_response(204)
                 self.end_headers()
@@ -146,7 +192,7 @@ def main():
             else:
                 self.send_error(404)
                 return
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")

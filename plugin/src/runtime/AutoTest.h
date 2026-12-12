@@ -64,6 +64,7 @@ namespace SkyrimPoE::Runtime
             bool gemsOnly = false;
             // "firstinstall": 모드 기록 없는 세이브로 세대 1 패키지에 처음 들어가는 경로.
             bool firstInstall = false;
+            bool choiceTrial = false;
             // "newgame": 메인 메뉴 StartNewGame 콜백으로 세대 1 새 게임 진입, 패널을 처음 열 때의 시작 지급(결정 247·263, C6).
             bool newGameOnly = false;
             // "preserve": 보존 음성·세대 불일치 세이브 목록을 차례로 불러와 보존·무정리·무지급·<stem>_out 저장 확인(결정 256).
@@ -395,7 +396,7 @@ namespace SkyrimPoE::Runtime
                         mode == "names-uninstall-write" ||
                         mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
                     if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
-                        mode != "firstinstall" && mode != "react" && mode != "newgame" && mode != "preserve" &&
+                        mode != "firstinstall" && mode != "choices" && mode != "react" && mode != "newgame" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
                         mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
@@ -410,7 +411,7 @@ namespace SkyrimPoE::Runtime
                         (out.saveOnly && mode != "save") ||
                         (out.cleanupOnly && mode != "cleanup") ||
                         (out.gemsOnly && mode != "gems") ||
-                        (out.firstInstall && mode != "firstinstall") ||
+                        (out.firstInstall && mode != (out.choiceTrial ? "choices" : "firstinstall")) ||
                         (out.newGameOnly && mode != "newgame") ||
                         (out.preserveOnly && mode != "preserve") ||
                         (out.gen1GateOnly && mode != "gen1gate") ||
@@ -437,7 +438,8 @@ namespace SkyrimPoE::Runtime
                     out.saveOnly = mode == "save";
                     out.cleanupOnly = mode == "cleanup";
                     out.gemsOnly = mode == "gems";
-                    out.firstInstall = mode == "firstinstall";
+                    out.choiceTrial = mode == "choices";
+                    out.firstInstall = out.choiceTrial || mode == "firstinstall";
                     out.newGameOnly = mode == "newgame";
                     out.preserveOnly = mode == "preserve";
                     out.gen1GateOnly = mode == "gen1gate";
@@ -479,6 +481,12 @@ namespace SkyrimPoE::Runtime
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {
                 return std::nullopt;
             }
+            if (out.choiceTrial && (!explicitQuit || !out.quitWhenDone || !out.consumeMarker ||
+                !out.outSave.starts_with("p3_choice_") || out.outSave.size() <= 10 ||
+                out.outSave.find_first_not_of("0123456789", 10) != std::string::npos ||
+                !(SameSaveStem(out.baselineSave, "p4b_first_in") ||
+                  (out.baselineSave.starts_with("p3_input_") && out.baselineSave.size() > 9 &&
+                   out.baselineSave.find_first_not_of("0123456789", 9) == std::string::npos)))) return std::nullopt;
             if (out.tooltipOnly && !out.outSave.empty()) return std::nullopt;
             if (out.tooltipProbeOnly && out.outSave.empty()) return std::nullopt;
             if (out.NamesScene() && !explicitQuit) return std::nullopt;
@@ -578,6 +586,9 @@ namespace SkyrimPoE::Runtime
 
         [[nodiscard]] static bool IsEnabled() noexcept;
         [[nodiscard]] static bool IsPassiveProbeActive() noexcept;
+        [[nodiscard]] static bool IsChoiceTrial() noexcept;
+        static void OnChoiceTrialUpdate(bool refund);
+        static void OnChoiceTrialResult(std::string_view stage, bool passed, std::string_view detail);
         [[nodiscard]] static bool UsesTestSession() noexcept;
 
         // 주 갱신 스레드 프레임 콜백에서 호출(비활성 시 즉시 반환)

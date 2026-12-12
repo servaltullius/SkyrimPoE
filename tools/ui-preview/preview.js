@@ -5,6 +5,11 @@
     const options = new URLSearchParams(location.search);
     // ?panel=skills는 skills-preview.js, ?panel=gear는 gear-preview.js가 맡는다.
     if (["skills", "gear", "maps"].includes(options.get("panel"))) return;
+    const preview10 = options.get("game") === "poe2-preview";
+    if (preview10) {
+      document.title = "SkyrimPoE · PoE2 1.0 트리 비교본";
+      document.querySelector("#tab-btn-tree .tab-label").textContent = "트리 1.0 비교본";
+    }
     const rules = window.poeTreeModule.rules;
     const jewelName = rules.generation >= 1 ? "루비 주얼" : "진홍색 주얼";
     const jewel = {
@@ -17,7 +22,7 @@
     const tree = {
       loaded: true, generation: rules.generation, classSelected: false,
       classId: 0, classContentId: "", ascendancyId: "", allocatedNodes: [],
-      attributeSelections: {}, masterySelections: {}, socketedJewels: {},
+      attributeSelections: {}, masterySelections: {}, choiceSelections: {}, socketedJewels: {},
       earnedAscendancyPoints: 8, ascendancyMilestonesBitmask: 15,
       bossKillCount: 30, dragonKillCount: 6, atlasTierPoints: 16,
     };
@@ -26,6 +31,50 @@
       exileLevel, atlasCompletedTierMask: 0xffff, bonusPassivePoints: 0, bonusAscendancyPoints: 0,
     };
     let activeTab = "tree";
+
+    // 비교본의 선택과 레벨 표만 사용한다. 스킬 발동·점유·소켓 장착은 모의 실행하지 않는다.
+    function grantedSkills() {
+      const data = window.POE_TREE.choiceSkillData;
+      if (!data?.levelRequirements || !data.socketCounts || !data.costDivisors) return [];
+      const level = data.levelRequirements.filter((required) => exileLevel >= required).length;
+      const skills = new Map();
+      for (const nodeId of tree.allocatedNodes) {
+        const node = rules.nodeById.get(nodeId);
+        if (!node || node.asc !== tree.ascendancyId) continue;
+        const selected = node.grantSkill ? { grantSkill: node.grantSkill, effectId: nodeId } :
+          node.choiceEffects ? rules.selectedEffect(node, tree) : null;
+        const grant = selected?.grantSkill;
+        if (!grant) continue;
+        const effect = data.effects[grant.id];
+        const row = effect?.levels.find((entry) => entry.level === level);
+        if (!row) continue;
+        if (!skills.has(grant.id)) {
+          const costs = effect.costTypes.map((key, index) => ({
+            resource: key.replace(/PerMinute$/, "").replace(/Percent$/, ""),
+            amount: row.costAmounts[index] / data.costDivisors[key],
+            perSecond: key.endsWith("PerMinute"), percent: key.includes("Percent"),
+          })).filter((cost) => cost.amount > 0);
+          // GrantedSkills.cpp와 같이 선택한 스킬의 점유·룬 수호 효율, 혼합물의 충전 비용을 반영한다.
+          if (nodeId === 15622) {
+            for (const cost of costs) if (cost.resource === "Ward") cost.amount = Math.round(cost.amount / 2);
+          }
+          if (nodeId === 57141) {
+            const amount = data.statSets[grant.statSets[0]].constants.flask_throw_base_charges_used;
+            costs.push({ resource: "ManaFlask", amount, percent: false, perSecond: false });
+          }
+          skills.set(grant.id, {
+            id: grant.id, name: grant.nameKo || grant.name, description: grant.descriptionKo || grant.description,
+            activation: grant.activation, sources: [], level, sockets: data.socketCounts[level - 1],
+            cooldownMs: row.cooldown, storedUses: row.storedUses, reservation: nodeId === 15622 ? 0 : row.reservation,
+            costs,
+            ready: false, enabled: false,
+            reason: [selected.deferredReason, "비교본에서는 스킬이 발동하지 않습니다."].filter(Boolean).join(" "),
+          });
+        }
+        skills.get(grant.id).sources.push({ nodeId, effectId: selected.effectId });
+      }
+      return [...skills.values()];
+    }
 
     function updatePanel() {
       Object.assign(tree, rules.pointTotals(tree, pointSettings));
@@ -42,6 +91,8 @@
       const cls = tree.classSelected ? rules.classById.get(tree.classId) : null;
       window.poeUpdatePanel(JSON.stringify({
         activeTab, exileLevel, exileXp: 0, exileReqXp: 0,
+        ...(preview10 ? { gemGeneration: 1, grantedSkills: grantedSkills(),
+          slots: Array.from({ length: 9 }, (_, slotIndex) => ({ slotIndex, occupied: false })) } : {}),
         className: cls ? cls.nameKo || cls.name : "미선택",
         unallocatedPoints: tree.availableNormalPoints, freePassiveRefund: settings.freeRefund, tree,
         ...(rules.generation === 1 ? { gen1Gear: { equippedSlots: [], tokens: [], bagItems:
@@ -65,19 +116,19 @@
         : rules.classById.get(cmd.classId);
       return cls ? {
         classSelected: true, classId: cls.id, classContentId: cls.contentId || `cls.${cls.name}`,
-        ascendancyId: "", attributeSelections: {},
+        ascendancyId: "", attributeSelections: {}, choiceSelections: {},
       } : null;
     }
 
     function selectAscendancy(id) {
-      if (!rules.canUseTree(tree)) return null;
+      if (!rules.canUseTree(tree) || typeof id !== "string") return null;
       if (id) {
         const asc = rules.ascById.get(id);
         if (!asc || asc.classId !== tree.classId || tree.earnedAscendancyPoints < 2) return null;
       }
       if (tree.ascendancyId !== id && tree.allocatedNodes.some((nodeId) =>
         rules.ascendancyOf(rules.nodeById.get(nodeId), tree))) return null;
-      return { ascendancyId: id };
+      return tree.ascendancyId === id ? {} : { ascendancyId: id, choiceSelections: {} };
     }
 
     function selectMastery(nodeId, effectId) {
@@ -97,9 +148,18 @@
         case "treeSelectClass": return selectClass(cmd);
         case "treeSelectAscendancy": return selectAscendancy(cmd.ascendancyId);
         case "treeClearAscendancy": return selectAscendancy("");
-        case "treeAllocatePath":
-          return rules.planAllocation(tree, cmd.nodes, new Map((cmd.attributeChoices || []).map(
-            ({ nodeId, optionId }) => [nodeId, optionId])));
+        case "treeAllocatePath": {
+          if (!Array.isArray(cmd.nodes) ||
+              (cmd.attributeChoices !== undefined && !Array.isArray(cmd.attributeChoices)) ||
+              (cmd.choices !== undefined && !Array.isArray(cmd.choices))) return null;
+          const attributes = new Map();
+          for (const item of cmd.attributeChoices || []) {
+            if (!Number.isSafeInteger(item?.nodeId) || !Number.isSafeInteger(item.optionId) ||
+                (preview10 && attributes.has(item.nodeId))) return null;
+            attributes.set(item.nodeId, item.optionId);
+          }
+          return rules.planAllocation(tree, cmd.nodes, attributes, cmd.choices ?? []);
+        }
         case "treeSetAttribute": {
           const result = rules.planAttributeChange(tree, cmd.nodeId, cmd.optionId, settings);
           return result && cmd.expectedRegretCost === result.cost ? result : null;

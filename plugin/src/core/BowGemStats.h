@@ -44,7 +44,8 @@ namespace SkyrimPoE::Core
     };
 
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(
-        const DataPack& pack, const std::string& gemId, std::uint8_t level);
+        const DataPack& pack, const std::string& gemId, std::uint8_t level,
+        const std::array<int, 3>& bonuses = {});
     [[nodiscard]] SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
         const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept;
     // 이미 엔진이 계산한 화살 피해의 상태 이상용 분포. 숫자의 단위(Skyrim 또는 PoE)는 그대로 유지한다.

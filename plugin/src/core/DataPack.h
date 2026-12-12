@@ -150,6 +150,12 @@ namespace SkyrimPoE::Core
         std::vector<std::string> triggeredAddSkillTypes;
         std::unordered_map<std::uint8_t, GemLevelData> triggeredLevels;
 
+        // 요구치는 보유 레벨에서만 검사한다. 효과·비용·점유는 공통으로 존재하는 계산 행을 쓴다.
+        std::array<bool, 3> requiredAttributes{};  // 힘, 민첩, 지능
+        [[nodiscard]] std::uint8_t CalculationLevel(
+            std::uint8_t natural, const std::array<int, 3>& bonuses) const;
+        [[nodiscard]] const GemLevelData* GetCalculationRow(std::uint8_t level) const;
+
         [[nodiscard]] const GemLevelData* GetLevel(std::uint8_t lv) const;
         [[nodiscard]] const GemLevelData* GetTriggeredLevel(std::uint8_t lv) const;
         [[nodiscard]] const SkillStatSetDefinition* FindStatSet(std::uint32_t index) const;

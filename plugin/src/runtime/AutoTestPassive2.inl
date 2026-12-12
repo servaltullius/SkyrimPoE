@@ -38,21 +38,24 @@ void ClearPassive2Target()
     g_passive2.target = {};
 }
 
-void FinishPassive2Scenes(const std::string& reason)
+bool FinishPassive2Scenes(const std::string& reason)
 {
     auto& scene = g_passive2;
+    bool restored = false;
     ClearPassive2Target();
     if (scene.originalTree) {
         if (SaveLoad::IsTestSessionOpen()) {
             SaveLoad::UpdateState([&](PersistentState& state) { state.tree = *scene.originalTree; });
             PassiveRuntime::Reset();
             SaveLoad::SyncStateToStatEngine();
-            (void)SaveLoad::RebuildStatSnapshot();
+            const auto snapshot = SaveLoad::RebuildStatSnapshot();
+            restored = snapshot && SaveLoad::GetStateCopy().tree == *scene.originalTree;
         }
         scene.originalTree.reset();
     }
     while (scene.index < std::size(kPassive2Cases)) Check(kPassive2Cases[scene.index++].check, false, reason);
     scene.done = true;
+    return restored;
 }
 
 bool BeginPassive2Scenes(RE::PlayerCharacter*)
@@ -154,7 +157,7 @@ void TickPassive2Scenes(RE::PlayerCharacter* player)
     case Hinder: active = d.hinderSeconds > 0; break;
     case Thorns: active = values->GetActorValue(RE::ActorValue::kHealth) < scene.healthBefore; break;
     case Incision: active = d.incision > 0; break;
-    case Wither: active = d.witherSeconds > 0 && d.chaosTakenPct > 0; break;
+    case Wither: active = d.witherSeconds > 0 && (snap->passiveAilments.choiceRules ? d.witheredDotTakenPct : d.chaosTakenPct) > 0; break;
     }
     const bool slow = trial.effect == Pin || trial.effect == Maim || trial.effect == Hinder;
     const double speed = values->GetActorValue(RE::ActorValue::kSpeedMult);
@@ -174,8 +177,19 @@ void TickPassive2Scenes(RE::PlayerCharacter* player)
     ++scene.index;
     scene.selected = scene.struck = scene.observed = false;
     if (scene.index == std::size(kPassive2Cases)) {
-        FinishPassive2Scenes("2묶음 종료");
-        if (g_cfg.passive2Only) FinishAndScheduleQuit("패시브 2묶음 종료");
-        else (void)BeginPassiveScenes(player);
+        if (!FinishPassive2Scenes("2묶음 종료")) {
+            g_runError = true;
+            FinishAndScheduleQuit("패시브 2묶음 원본 트리 또는 스탯 복구를 확인하지 못했습니다.");
+            return;
+        }
+        if (g_cfg.passive2Only) {
+            // Only the last real case can complete this standalone run. An early
+            // exit also calls FinishPassive2Scenes to fill in failed checks.
+            g_session.completedNormally = SaveLoad::IsTestSessionOpen() && !g_runError &&
+                g_passCount == Passive2ExpectedChecks() && g_failCount == 0 && g_warnCount == 0;
+            FinishAndScheduleQuit("패시브 2묶음 종료. 원본 트리 일치, 스탯 갱신 완료.");
+        } else {
+            (void)BeginPassiveScenes(player);
+        }
     }
 }

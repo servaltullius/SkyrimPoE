@@ -79,6 +79,15 @@ namespace SkyrimPoE::Runtime
         std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> g_views{};
         std::uint16_t g_canReleaseMask = 0;
 
+        std::string BuffSignature(const Core::GemInstance& gem, const Core::StatSnapshot& snap)
+        {
+            auto signature = Core::MakeMetaEnergySignature(gem);
+            if (const auto* def = g_dataPack->FindGem(gem.gemId, snap.gemGeneration)) {
+                signature += ':' + std::to_string(def->CalculationLevel(gem.level, snap.requiredAttributeSkillLevels));
+            }
+            return signature;
+        }
+
         void SyncSlots(const Core::StatSnapshot& snap, const PersistentState& state, bool allowUnready,
             BuffRuntime::TickProbeForTest* probe)
         {
@@ -94,7 +103,7 @@ namespace SkyrimPoE::Runtime
                 const bool ready = Core::GemForms::AllowsExecution(snap.gemGeneration, id);
                 const bool active = ready ? (snap.effectiveActiveAuraMask & bit) != 0
                                           : allowUnready && (state.activeAuraMask & bit) != 0;
-                auto signature = Core::MakeMetaEnergySignature(slot.gem);
+                auto signature = BuffSignature(slot.gem, snap);
                 if (s.signature == signature && s.instanceId == slot.gem.instanceId &&
                     s.quality == slot.gem.quality && s.active == active) {
                     continue;
@@ -113,17 +122,17 @@ namespace SkyrimPoE::Runtime
                 const auto level = slot.gem.level;
                 if (id == BuffRuntime::kIronWardGemId) {
                     s.gemId = BuffRuntime::kIronWardGemId;
-                    if (const auto values = Core::ReadIronWardValues(*g_dataPack, level)) {
+                    if (const auto values = Core::ReadIronWardValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
                         s.buff = IronWard{ *values, {}, values->novaBaseRadiusPoe * Core::kPoe2ToSkyrimDistanceScale };
                     }
                 } else if (id == kArcticArmourGemId) {
                     s.gemId = kArcticArmourGemId;
-                    if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level)) {
+                    if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
                         s.buff = ArcticArmour{ *values, {} };
                     }
                 } else {
                     s.gemId = kTimeOfNeedGemId;
-                    if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level)) {
+                    if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
                         s.buff = TimeOfNeed{ *values, {} };
                     }
                 }
@@ -408,7 +417,7 @@ namespace SkyrimPoE::Runtime
         if (!ward || !CanRelease(s, *ward) || !current.occupied || (state.activeAuraMask & (1u << slot)) == 0 ||
             (!Core::GemForms::AllowsExecution(1, kIronWardGemId) && !AllowsTestUnready()) ||
             current.gem.instanceId != s.instanceId || current.gem.quality != s.quality ||
-            Core::MakeMetaEnergySignature(current.gem) != s.signature) {
+            BuffSignature(current.gem, *snap) != s.signature) {
             return false;
         }
         const auto nova = ward->state.Release(ward->values);

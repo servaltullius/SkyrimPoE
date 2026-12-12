@@ -2,6 +2,8 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/RunicWardRuntime.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -477,11 +479,23 @@ namespace SkyrimPoE::Runtime
         const Core::DamageTypeValues* skillPenetrationPct, bool extractsImpale, double shockMultiplier)
     {
         double adjustedDmg = std::max(0.0, std::isfinite(rawSkyrimDamage) ? rawSkyrimDamage : 0.0);
-        const auto current = !hitSnapshot && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const auto current = g_statEngine && (!hitSnapshot || hitSnapshot->passiveAilments.choiceRules)
+            ? g_statEngine->GetSnapshot() : nullptr;
         const auto* snap = hitSnapshot ? hitSnapshot : current.get();
         Core::MonsterHitResistance resistance;
         resistance.poe2 = snap && snap->poe2Passives;
         resistance.isDamageOverTime = isDamageOverTime;
+        if (resistance.poe2 && snap->passiveAilments.choiceRules) {
+            // This entry point is for damage owned by the player. Refresh live effects
+            // even for projectiles with a launch snapshot and ailments created before allocation.
+            const auto& active = current ? current->passiveAilments : snap->passiveAilments;
+            resistance.witheringDisintegration = active.HasWitheringDisintegration();
+            resistance.crusadeDamage = active.crusadeDamage;
+            resistance.leylineMorePct = RunicWardRuntime::DamageMorePct(generation.value_or(CombatHooks::CombatGeneration()));
+            if (isDamageOverTime && resistance.witheringDisintegration) return {};
+            resistance.painAttunementActive = active.HasPainAttunementOnHit() &&
+                PassiveRuntime::PainAttunementActive(generation.value_or(CombatHooks::CombatGeneration()));
+        }
         resistance.shockTakenIncPct = (shockMultiplier - 1.0) * 100.0;
         std::optional<Core::DamagePacket> impaleHit;
         auto& impales = Core::ActiveEnemyImpales();
@@ -509,10 +523,14 @@ namespace SkyrimPoE::Runtime
                 hitTypes = &*impaleHit;
             }
         }
-        if (resistance.poe2 && (dominantType == Core::DamageType::Physical || dominantType == Core::DamageType::Chaos || hitTypes)) {
+        if (resistance.poe2 && (dominantType == Core::DamageType::Physical || dominantType == Core::DamageType::Chaos ||
+                hitTypes || (isDamageOverTime && snap->passiveAilments.choiceRules))) {
             const auto debuffs = AilmentRuntime::Debuffs(actorId);
             resistance.physicalTakenIncPct = debuffs.incision * debuffs.physicalTakenPerIncision;
-            if (debuffs.witherSeconds > 0) resistance.chaosTakenIncPct = debuffs.chaosTakenPct;
+            if (debuffs.witherSeconds > 0) {
+                resistance.chaosTakenIncPct = debuffs.chaosTakenPct;
+                resistance.witheredDotTakenPct = debuffs.witheredDotTakenPct;
+            }
         }
         if (resistance.poe2) {
             const auto& p = snap->passiveAilments;
@@ -589,8 +607,10 @@ namespace SkyrimPoE::Runtime
         // 6단계(배치2 검수 Critical #1): 호출부가 전달한 실제 엔진 난이도 배율(직접 피해·CombatHooks 모두 fDiffMultHPByPC, 결정 53)과
         // 직접 RE::Actor* 포인터를 사용해 이중 역보정 및 워커 스레드 LookupByID 전역 폼 락을 제거한다.
         if (res.remainingHealthDamage > 0.0 && targetActor && MapDeviceRuntime::IsActiveArena4Boss(actorId)) {
+            const double before = res.remainingHealthDamage;
             res.remainingHealthDamage = MapDeviceRuntime::FilterArena4BossIncomingDamage(
                 targetActor, res.remainingHealthDamage, engineDiffMult, generation);
+            res.physicalHealthDamage *= res.remainingHealthDamage / before;
         }
         return res;
     }

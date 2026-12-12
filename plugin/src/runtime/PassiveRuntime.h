@@ -6,6 +6,7 @@
 namespace SkyrimPoE::Runtime::PassiveRuntime
 {
     void InstallAttackListener();
+    [[nodiscard]] bool ResolveDeflection(const Core::StatSnapshot& stats, bool natural, std::uint64_t generation);
     void RecordHit(bool critical, const Core::StatSnapshot* stats = nullptr, std::uint64_t generation = CombatHooks::CombatGeneration());
     void TryGrantOnslaught(const Core::StatSnapshot& stats, std::uint64_t generation = CombatHooks::CombatGeneration());
     void RecordSpell(std::string spell, std::uint64_t generation = CombatHooks::CombatGeneration());
@@ -13,6 +14,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     NearbySample LastNearbySample();
     Core::PassiveFlags TargetLife(RE::Actor* actor);
     void Record(Core::PassiveCondition event, std::uint64_t generation = CombatHooks::CombatGeneration());
+    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation);
+    [[nodiscard]] bool PainAttunementActive(std::uint64_t generation);
     void RecordRageHit(const Core::StatSnapshot& stats, double gain, bool tookDamage = false, std::uint64_t generation = CombatHooks::CombatGeneration());
     // 강한 기절을 건 적중: 지속되는 충격(보조)과 트리로 인내 충전을 얻는다.
     void RecordHeavyStun(const Core::StatSnapshot& stats, const Core::HeavyStunCharges& support, bool rare, bool unique,
@@ -22,8 +25,19 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     // 권능의 대가: 권능 충전을 하나 소모하고 이번 주문의 피해 배율을 돌려준다(소모하지 않으면 1).
     [[nodiscard]] double ConsumePowerForSpell(const Core::StatSnapshot& stats);
     void ClearCombatResources(Core::StatEngine* engine = nullptr);
+    // All pool amounts are in Skyrim health, after mitigation. Do not apply difficulty twice.
+    [[nodiscard]] double OverflowLife(const Core::StatSnapshot& stats, RE::PlayerCharacter* player);
+    void DiscardOverflow();
+    [[nodiscard]] double GloryForSkill(std::uint64_t gemId);
+    [[nodiscard]] double SpendOverflow(const Core::StatSnapshot& stats, RE::PlayerCharacter* player, double amount,
+        std::uint64_t generation = CombatHooks::CombatGeneration());
+    [[nodiscard]] double ResolveLifeLoss(const Core::StatSnapshot& stats, RE::PlayerCharacter* player,
+        double raw, double difficulty, bool isHit, std::uint64_t generation);
+    void TickDelayedLifeLoss(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, double dt);
     void QueueBlockOrCharmRecovery(double lifePoe, double manaPoe, std::uint64_t generation = CombatHooks::CombatGeneration());
     void RecordLifeLeech(const Core::StatSnapshot& stats, double amountPoe, std::uint64_t generation = CombatHooks::CombatGeneration());
+    void RecordFlame(const Core::StatSnapshot& stats, double lifePct, double manaPct, std::uint64_t generation);
+    void ClearFlames();
     // 스킬로 친 공격 적중 하나의 생명력·마나 흡수와 적중당 생명력(결정 413). 물리 피해만 흡수한다.
     void RecordAttackRecovery(const Core::StatSnapshot& stats, Core::AttackHand hand, double physicalPoe,
         std::uint64_t generation = CombatHooks::CombatGeneration());

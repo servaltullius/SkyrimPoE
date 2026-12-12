@@ -275,19 +275,34 @@ namespace SkyrimPoE::Core
     }
 
     bool PlayerHitMeetsAilmentThreshold(double damage, double maxHealth, const StatSnapshot& snapshot,
-        DamageType type, double skyrimMaximumEnergyShield) noexcept
+        DamageType type, double skyrimMaximumEnergyShield, double skyrimMaximumMana) noexcept
     {
-        if (type == DamageType::Physical || type == DamageType::Chaos) {
-            return damage >= std::max(50.0, maxHealth) * 0.05 * std::max(0.0, 1.0 + snapshot.passiveAilments.ailmentThresholdIncPct / 100.0);
-        }
         const auto& p = snapshot.passiveAilments;
+        const bool nonElemental = type == DamageType::Physical || type == DamageType::Chaos;
+        if (nonElemental && !p.choiceRules) {
+            return damage >= std::max(50.0, maxHealth) * 0.05 * std::max(0.0, 1.0 + p.ailmentThresholdIncPct / 100.0);
+        }
         const bool freeze = type == DamageType::Cold;
-        const double moreThreshold = p.ailmentThresholdIncPct + p.elementalAilmentThresholdIncPct + (freeze ? p.freezeThresholdIncPct : 0.0);
-        const double esAsThreshold = p.esAsAilmentThresholdPct + (freeze ? p.esAsFreezeThresholdPct : 0.0);
+        const double moreThreshold = p.ailmentThresholdIncPct + (nonElemental ? 0.0 : p.elementalAilmentThresholdIncPct) +
+            (freeze ? p.freezeThresholdIncPct : 0.0);
         const double effectiveLife = std::max(50.0, maxHealth);
-        const double extra = skyrimMaximumEnergyShield * esAsThreshold / 100.0;
+        // Use pool maxima in Skyrim units. Freeze-only ES additions are distinct from generic ailment modifiers.
+        const bool substitute = p.choiceRules && p.indomitableWill;
+        const double mana = snapshot.bloodMagic ? 0.0 : std::max(0.0, skyrimMaximumMana);
+        const double freezeAddition = freeze ? p.esAsFreezeThresholdPct : 0.0;
+        const double extra = substitute
+            ? (mana * p.esAsAilmentThresholdPct + skyrimMaximumEnergyShield * freezeAddition) / 100.0
+            : skyrimMaximumEnergyShield * (p.esAsAilmentThresholdPct + freezeAddition) / 100.0;
         const double threshold = (effectiveLife + extra) * std::max(0.0, 1.0 + moreThreshold / 100.0);
         return damage >= threshold * 0.05;
+    }
+
+    double IncomingMonsterCritMultiplier(const StatSnapshot& snapshot, bool isHit) noexcept
+    {
+        const auto& p = snapshot.passiveAilments;
+        const double reduced = std::max(0.0, 1.0 - p.reducedIncomingCritBonusPct / 100.0);
+        const double more = isHit && p.HasPainAttunementOnHit() ? 1.5 : 1.0;
+        return 1.0 + ActiveRuleValues().critical.monsterBonusPercent / 100.0 * reduced * more;
     }
 
     double EvasionHitChance(double evasion, double accuracy) noexcept

@@ -33,7 +33,7 @@ namespace SkyrimPoE::Core
 
         const GemLevelData* FindExactLevel(const auto* effect, std::uint8_t level)
         {
-            if (!effect || level < 1 || level > kMaxGemLevel) {
+            if (!effect || level < 1 || level > 40) {
                 return nullptr;
             }
             const auto row = effect->levels.find(level);
@@ -57,13 +57,15 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<MetaGemValues> ReadMetaGemValues(
-        const DataPack& pack, const std::string& gemId, std::uint8_t level)
+        const DataPack& pack, const std::string& gemId, std::uint8_t level, const std::array<int, 3>& bonuses)
     {
         const bool isCritical = gemId == "gem.CastOnCriticalStrike";
         if (!isCritical && gemId != "gem.CastOnElementalAilment") {
             return std::nullopt;
         }
         const auto* gem = pack.FindGem(gemId, 1);
+        if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
+        level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);
         if (!row) {
             return std::nullopt;
@@ -114,9 +116,12 @@ namespace SkyrimPoE::Core
         return result;
     }
 
-    std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level)
+    std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses)
     {
         const auto* gem = pack.FindGem("gem.IronWard", 1);
+        if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
+        level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);
         if (!row) {
             return std::nullopt;
@@ -145,9 +150,13 @@ namespace SkyrimPoE::Core
         return result;
     }
 
-    std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level)
+    std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses)
     {
-        const auto* row = FindExactLevel(pack.FindGem("gem.ArcticArmour", 1), level);
+        const auto* gem = pack.FindGem("gem.ArcticArmour", 1);
+        if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
+        level = gem->CalculationLevel(level, bonuses);
+        const auto* row = FindExactLevel(gem, level);
         if (!row) {
             return std::nullopt;
         }
@@ -175,9 +184,13 @@ namespace SkyrimPoE::Core
         return result;
     }
 
-    std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level)
+    std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level,
+        const std::array<int, 3>& bonuses)
     {
-        const auto* row = FindExactLevel(pack.FindGem("gem.TimeOfNeed", 1), level);
+        const auto* gem = pack.FindGem("gem.TimeOfNeed", 1);
+        if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
+        level = gem->CalculationLevel(level, bonuses);
+        const auto* row = FindExactLevel(gem, level);
         if (!row) {
             return std::nullopt;
         }

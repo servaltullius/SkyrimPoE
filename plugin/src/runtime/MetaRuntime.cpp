@@ -227,7 +227,8 @@ namespace SkyrimPoE::Runtime
                 // 켜짐: Spirit을 예약해 실제로 적용된 칸. 시험 세션의 미준비 우회는 요청한 켜기로 본다.
                 const bool active = ready ? (snap->effectiveActiveAuraMask & bit) != 0
                                           : (allowUnready && (state.activeAuraMask & bit) != 0);
-                const auto signature = Core::MakeMetaEnergySignature(slot.gem);
+                const auto signature = Core::MakeMetaEnergySignature(slot.gem) + ':' +
+                    std::to_string(def->CalculationLevel(slot.gem.level, snap->requiredAttributeSkillLevels));
                 if (!s.isMeta || s.signature != signature || s.active != active) {
                     // 담긴 것·켜기·레벨이 바뀌면 에너지를 0으로(계획 4.5)
                     s.energy.Reset();
@@ -242,7 +243,8 @@ namespace SkyrimPoE::Runtime
                 if (s.signature != signature || s.planSnapVersion != snap->version || learnedChanged) {
                     s.signature = signature;
                     s.planSnapVersion = snap->version;
-                    s.values = Core::ReadMetaGemValues(*g_dataPack, slot.gem.gemId, slot.gem.level);
+                    s.values = Core::ReadMetaGemValues(*g_dataPack, slot.gem.gemId, slot.gem.level,
+                        snap->requiredAttributeSkillLevels);
                     s.children.clear();
                     std::vector<double> chargeTimes;
                     if (s.values) {

@@ -349,11 +349,13 @@ namespace SkyrimPoE::Runtime
             Core::Layer1Input l1;
             l1.gemGeneration = SaveLoad::WorldGemGeneration();
             l1.passives.poe2 = g_treeData && g_treeData->IsLoaded() && g_treeData->Generation() == 1;
+            l1.passives.choiceRules = l1.passives.poe2 && g_treeData->UsesChoiceRules();
             l1.exileLevel = std::clamp<std::uint32_t>(state.exileLevel, 1, Core::kMaxExileLevel);
             if (state.tree.classSelected && g_treeData && state.tree.generation == g_treeData->Generation()) {
                 if (const auto* cls = g_treeData->FindClassByContentId(state.tree.classContentId)) {
                     l1.treeClass = Core::ClassBase{ cls->name, cls->baseStr, cls->baseDex, cls->baseInt };
                     l1.passives = Core::PassiveStatParser::AggregateTree(*g_treeData, state.tree);
+                    l1.grantedSkills = Core::BuildGrantedSkills(*g_treeData, state.tree, l1.exileLevel);
                 }
             }
             l1.slots = state.slots;
@@ -958,7 +960,7 @@ namespace SkyrimPoE::Runtime
                             loadedGems.size());
                     }
                 } else if (type == kRecordTree) {
-                    if (version != kTreeVersion && version != kLegacyTreeVersion) {
+                    if (version != kTreeChoiceVersion && version != kTreeVersion && version != kLegacyTreeVersion) {
                         SKSE::log::warn("SaveLoad: unsupported TREE record version {}.", version);
                         continue;
                     }
@@ -1216,7 +1218,7 @@ namespace SkyrimPoE::Runtime
                     } else {
                         SKSE::log::error("SaveLoad: STRT 레코드(v{})를 읽지 못했습니다.", version);
                     }
-                } else if (type != kRecordGeneration) {
+                } else if (type != kRecordGeneration && type != kRecordGrantedSkills) {
                     SKSE::log::warn("SaveLoad: ignoring unknown record type 0x{:08X}.", type);
                 }
             }
@@ -1235,7 +1237,6 @@ namespace SkyrimPoE::Runtime
                         return "현재 지원하지 않는 웨이스톤 어픽스가 있는 회차입니다. 세이브 원본을 보존합니다.";
                     }
                 }
-                g_pendingGen1Equipment = ReadPendingGen1Equipment(serialization, treeGeneration);
             }
             loadedState.appliedSpeedMultDelta = playerRates.speedMult;
             loadedState.appliedMagickaRateMultDelta = playerRates.magickaRateMult;
@@ -1250,7 +1251,12 @@ namespace SkyrimPoE::Runtime
             loadedState.className.clear();  // CORE의 표시용 사본은 TREE로 복원한다.
             if (g_treeData && g_treeData->IsLoaded()) {
                 loadedState.tree.generation = g_treeData->Generation();
-                if (hasTree && Core::PassiveTree::SanitizeLoadedState(*g_treeData, loadedTree)) {
+                if (hasTree && (!g_config || !ReadGrantedSkillRecord(g_cosave.current, loadedTree) ||
+                    !Core::PassiveTree::ValidateLoadedTree(
+                        *g_treeData, loadedTree, loadedState.exileLevel, *g_config, loadedState.atlas.completedTierMask))) {
+                    return "패시브 트리의 선택·연결 또는 잔여 포인트가 유효하지 않습니다. 원본 기록을 보존합니다.";
+                }
+                if (hasTree) {
                     loadedState.tree = std::move(loadedTree);
                     if (const auto* cls = g_treeData->FindClassByContentId(loadedState.tree.classContentId)) {
                         loadedState.className = cls->name;
@@ -1262,6 +1268,10 @@ namespace SkyrimPoE::Runtime
                         loadedState.unallocatedPassivePoints = static_cast<std::uint32_t>(std::max<std::int32_t>(0, avail));
                     }
                 }
+            }
+
+            if (gen1) {
+                g_pendingGen1Equipment = ReadPendingGen1Equipment(serialization, treeGeneration);
             }
 
             // 결정 274(계획 4.9): 판정이 정상으로 끝난 뒤의 적용 단계에서만, 형식은 맞지만 뜻이 없는 입력 배정
@@ -1562,6 +1572,15 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_cosaveMutex);
         if (!g_worldGeneration) {
+            // 첫 로드 직전에도 되돌릴 빈 월드의 TREE는 이미 검사한 팩과 세대가 같아야 한다.
+            if (generation && g_treeData && g_treeData->IsLoaded() &&
+                generation->contentGeneration == g_treeData->Generation()) {
+                std::scoped_lock stateLock(g_stateMutex);
+                if (!g_state.tree.classSelected && g_state.tree.allocatedNodes.empty() &&
+                    g_state.tree.choiceSelections.empty() && g_state.tree.enabledGrantedSkills.empty()) {
+                    g_state.tree.generation = generation->contentGeneration;
+                }
+            }
             g_worldGeneration = generation;
         }
         g_currentGeneration = std::move(generation);

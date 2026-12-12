@@ -195,7 +195,7 @@ namespace SkyrimPoE::Core
         observations.Set(TargetPoisoned, state && state->activePoisonCount != 0);
         observations.Set(TargetHeavyStunned, state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0);
         observations.Set(TargetPinned, state && state->poise[Index(PoiseKind::Pin)].activeRemaining > 0);
-        observations.Set(TargetBlinded, state && state->debuffs.blindSeconds > 0);
+        observations.Set(TargetBlinded, state && state->debuffs.blind.seconds > 0);
         observations.Set(TargetMaimed, state && state->debuffs.maimSeconds > 0);
         observations.Set(TargetHindered, state && state->debuffs.hinderSeconds > 0);
         observations.Set(TargetDazed, state && state->debuffs.dazeSeconds > 0);
@@ -341,10 +341,11 @@ namespace SkyrimPoE::Core
         }
         const auto& rules = ActiveRuleValues();
         const double physHit = Positive(in.physHitPoe);
-        const double fireHit = Positive(in.fireHitPoe) + (in.chaosContributesToIgnite ? Positive(in.chaosHitPoe) : 0.0);
+        const double chaosHit = Positive(in.chaosHitPoe);
+        const double fireHit = Positive(in.fireHitPoe) + (in.chaosContributesToIgnite ? chaosHit : 0.0);
         const double coldHit = Positive(in.coldHitPoe);
         const double lightningHit = Positive(in.lightningHitPoe);
-        const double poisonBase = physHit + Positive(in.chaosHitPoe);
+        const double poisonBase = physHit + chaosHit;
         const double ailmentThreshold = Positive(in.targetAilmentThresholdPoe);
         const bool unique = in.isBossOrDragon || in.isMapBoss;
         const double poiseThreshold = Positive(in.targetPoiseThresholdPoe) *
@@ -391,7 +392,8 @@ namespace SkyrimPoE::Core
                     rules.chill.enemyDurationSeconds);
             }
 
-            const double shockBase = lightningHit + (in.starforgeShock ? physHit : 0.0);
+            const double shockBase = lightningHit + (in.starforgeShock ? physHit : 0.0) +
+                (in.chaosContributesToShock ? chaosHit : 0.0);
             const double shockDamage = shockBase * std::max(0.0, 1.0 + in.skill.shockDamageMorePct / 100.0);
             const double shockChance = ThresholdAilmentChance(shockDamage, ailmentThreshold,
                 rules.shock.chanceMultiplier, Positive(in.shockChancePct), chanceInc(AilmentKind::Shock),
@@ -403,19 +405,22 @@ namespace SkyrimPoE::Core
 
         if (!in.targetElementalImmune) {
             if (!in.targetFreezeImmune && !in.skill.neverFreezeOrChill) {
-                const double effectiveColdHit = coldHit * Positive(in.coldDamageAfterResistanceMultiplier) *
+                // Chaos builds Freeze after its own resistance. It contributes neither Chill nor cold damage.
+                const double freezeBase = coldHit * Positive(in.coldDamageAfterResistanceMultiplier) +
+                    (in.chaosContributesToFreeze ? chaosHit * Positive(in.chaosDamageAfterResistanceMultiplier) : 0.0);
+                const double freezeHit = freezeBase *
                     std::max(0.0, 1.0 + in.freezeBuildupIncPct / 100.0) *
                     std::max(0.0, 1.0 + in.skill.freezeBuildupMorePct / 100.0);
                 const double duration = rules.freeze.enemyDurationSeconds *
                     std::max(0.0, 1.0 + in.modifiers[Index(AilmentKind::Freeze)].durationIncPct / 100.0);
-                res.appliedFreeze = AddPoiseBuildup(st.poise[Index(PoiseKind::Freeze)], effectiveColdHit,
+                res.appliedFreeze = AddPoiseBuildup(st.poise[Index(PoiseKind::Freeze)], freezeHit,
                     poiseThreshold, rules.freeze.damageScale, duration, 0.0, 0.0, rules.poise);
             }
             res.appliedElectrocute = AddPoiseBuildup(st.poise[Index(PoiseKind::Electrocute)], Positive(in.electrocuteHitPoe),
                 poiseThreshold, rules.electrocute.damageScale, rules.electrocute.enemyDurationMilliseconds / 1000.0,
                 rules.electrocute.repeatThresholdModifierPercent, rules.electrocute.repeatModifierDurationSeconds, rules.poise);
         }
-        res.appliedHeavyStun = AddPoiseBuildup(st.poise[Index(PoiseKind::HeavyStun)], Positive(in.heavyStunHitPoe) *
+        res.appliedHeavyStun = !in.skill.cannotStun && AddPoiseBuildup(st.poise[Index(PoiseKind::HeavyStun)], Positive(in.heavyStunHitPoe) *
             std::max(0.0, 1.0 + in.stunBuildupIncPct / 100.0) * (st.debuffs.dazeSeconds > 0 ? 1.0 + st.debuffs.extraStunRatio : 1.0),
             poiseThreshold, rules.heavyStun.damageScale, rules.heavyStun.enemyDurationMilliseconds / 1000.0,
             rules.heavyStun.repeatThresholdModifierPercent, rules.heavyStun.repeatModifierDurationSeconds, rules.poise);
@@ -436,8 +441,9 @@ namespace SkyrimPoE::Core
         if (const auto* p = in.debuffPassives) {
             auto& debuffs = st.debuffs;
             if (RollsHit(p->blindChancePct + (in.attackHit ? p->attackBlindChancePct : 0.0), in.blindRoll)) {
-                debuffs.blindSeconds = 4.0 * std::max(0.0, 1.0 + p->blindDurationIncPct / 100.0);
-                debuffs.accuracyLoss = 0.20 * std::max(0.0, 1.0 + p->blindEffectIncPct / 100.0);
+                debuffs.blind = { 4.0 * std::max(0.0, 1.0 + p->blindDurationIncPct / 100.0),
+                    0.20 * std::max(0.0, 1.0 + p->blindEffectIncPct / 100.0) };
+                if (in.targetIsEnemy && p->choiceRules && p->shareBlindOnHit) res.sharedBlind = debuffs.blind;
             }
             if (RollsHit(in.dazeChancePct, in.dazeRoll)) {
                 debuffs.Daze(*p);
@@ -751,8 +757,11 @@ namespace SkyrimPoE::Core
         auto& debuffs = actor.debuffs;
         if (debuffs.witherSeconds > 0) return;
         debuffs.witherSeconds = passives.witherPresenceSeconds;
-        // PoB 0.23.1 Modules/ConfigOptions.lua WitheredStackCount and TreeData/0_5/tree.lua 44373 (one stack on entry).
-        debuffs.chaosTakenPct = 5.0 * std::max(0.0, 1.0 + passives.witherMagnitudeIncPct / 100.0);
+        // #44373 applies one stack on entry. PoB CalcPerform.lua: 0.23.1 ChaosDamageTaken,
+        // 0.25.0 DamageTakenOverTime. Keep the type separate from the owner's current keystone.
+        const double effect = 5.0 * std::max(0.0, 1.0 + passives.witherMagnitudeIncPct / 100.0);
+        debuffs.chaosTakenPct = passives.choiceRules ? 0.0 : effect;
+        debuffs.witheredDotTakenPct = passives.choiceRules ? std::floor(effect) : 0.0;
         debuffs.witheredDamageReductionPct = passives.witherEnemyDamageReductionPct;
     }
 

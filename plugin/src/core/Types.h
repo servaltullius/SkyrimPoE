@@ -32,6 +32,12 @@ namespace SkyrimPoE::Core
         std::uint32_t bossKillCount = 0;
         std::uint32_t dragonKillCount = 0;
         std::uint32_t ascendancyMilestonesBitmask = 0;  // bit 0..3 = 1~4차 보스·결투장 이정표(각 전직 +2, 패시브 +2, 정신력 +30)
+        // TREE v3. 효과 ID는 그래프 정점이 아니며 부모 한 곳에서만 선택한다.
+        std::unordered_map<std::uint32_t, std::uint32_t> choiceSelections;
+        // GRNT v1. 켜 둔 지속형 스킬의 출처만 기억한다. 보유 목록이나 계산 수치는 저장하지 않는다.
+        std::unordered_map<std::uint32_t, std::uint32_t> enabledGrantedSkills;
+
+        [[nodiscard]] bool operator==(const PassiveTreeState&) const = default;
 
         [[nodiscard]] bool IsAllocated(std::uint32_t nodeId) const noexcept
         {

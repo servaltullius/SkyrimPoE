@@ -5,6 +5,7 @@
 #include "core/NativeBinding.h"
 #include "core/SaveAffixList.h"
 #include "core/SaveCapPolicy.h"
+#include "core/TreeVersion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -210,7 +211,50 @@ namespace SkyrimPoE::Core::SaveRecord
                 generation = 0;
                 return true;
             }
-            return version == kTreeVersion && ReadPod(bytes, generation);
+            return (version == kTreeVersion || version == kTreeChoiceVersion) && ReadPod(bytes, generation);
+        }
+
+        bool OwnsGrantedSkill(const PassiveTreeState& tree, std::uint32_t node, std::uint32_t effect)
+        {
+            // Waking Dream is a direct grant. No extra selection or fictitious vertex is stored in TREE.
+            if (node == 50098) return effect == node && tree.ascendancyId == "asc.AcolyteofChayula" &&
+                !tree.choiceSelections.contains(node) && !tree.attributeSelections.contains(node) &&
+                std::ranges::binary_search(tree.allocatedNodes, node);
+            const auto it = tree.choiceSelections.find(node);
+            return it != tree.choiceSelections.end() && it->second == effect;
+        }
+
+        // 팩 참조 전 검사한다. v3의 목록을 잘라 저장하거나 일부만 복원하지 않는다.
+        bool ValidChoiceRecord(const PassiveTreeState& tree)
+        {
+            if (tree.generation != 1 || tree.allocatedNodes.size() > kMaxTreeNodes ||
+                !tree.masterySelections.empty() || tree.ascendancyMilestonesBitmask > 0xF ||
+                tree.classSelected != !tree.classContentId.empty() ||
+                (!tree.classSelected && (!tree.allocatedNodes.empty() || !tree.ascendancyId.empty())) ||
+                (tree.classSelected && (!tree.classContentId.starts_with("cls.") || !IsValidStarterContentId(tree.classContentId))) ||
+                (!tree.ascendancyId.empty() &&
+                    (!tree.ascendancyId.starts_with("asc.") || !IsValidStarterContentId(tree.ascendancyId))) ||
+                (tree.ascendancyId.empty() && !tree.choiceSelections.empty()) ||
+                tree.attributeSelections.size() + tree.choiceSelections.size() > tree.allocatedNodes.size()) return false;
+            std::uint32_t last = 0;
+            for (const auto id : tree.allocatedNodes) {
+                if (id <= last) return false;
+                last = id;
+            }
+            const auto allocated = [&](const auto& pair) {
+                return pair.second && std::ranges::binary_search(tree.allocatedNodes, pair.first);
+            };
+            if (!std::ranges::all_of(tree.attributeSelections, allocated)) return false;
+            for (const auto& [parent, effect] : tree.enabledGrantedSkills) {
+                if (!OwnsGrantedSkill(tree, parent, effect)) return false;
+            }
+            std::unordered_set<std::uint32_t> effects;
+            for (const auto& choice : tree.choiceSelections) {
+                if (!allocated(choice) || tree.attributeSelections.contains(choice.first) ||
+                    !effects.insert(choice.second).second ||
+                    std::ranges::binary_search(tree.allocatedNodes, choice.second)) return false;
+            }
+            return true;
         }
     }
 
@@ -222,6 +266,7 @@ namespace SkyrimPoE::Core::SaveRecord
         std::span<const std::uint8_t> bytes = record.bytes;
         PassiveTreeState tree;
         if (!ReadTreeGeneration(record.version, bytes, tree.generation)) return false;
+        const bool v3 = record.version == kTreeChoiceVersion;
         if (record.version == kLegacyTreeVersion) {
             std::uint8_t selected = 0;
             if (!ReadPod(bytes, selected) || !ReadPod(bytes, tree.classId)) return false;
@@ -238,7 +283,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 const bool hasContentId = !tree.classContentId.empty();
                 if (tree.classSelected != hasContentId) return false;
             } else {
-                if (!ReadString(bytes, tree.classContentId)) return false;
+                if (v3 || !ReadString(bytes, tree.classContentId)) return false;
                 tree.classSelected = !tree.classContentId.empty();
             }
         }
@@ -253,9 +298,12 @@ namespace SkyrimPoE::Core::SaveRecord
         const auto readChoices = [&](auto& choices, std::uint32_t cap, bool rejectDuplicates) {
             std::uint32_t count = 0;
             if (!ReadPod(bytes, count) || count > cap) return false;
+            std::uint32_t previous = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
                 std::uint32_t node = 0, choice = 0;
                 if (!ReadPod(bytes, node) || !ReadPod(bytes, choice)) return false;
+                if (v3 && node <= previous) return false;
+                previous = node;
                 auto [entry, inserted] = choices.try_emplace(node, choice);
                 if (!inserted) {
                     if (rejectDuplicates) return false;
@@ -264,14 +312,39 @@ namespace SkyrimPoE::Core::SaveRecord
             }
             return true;
         };
-        if (record.version == kTreeVersion && !readChoices(tree.attributeSelections, kMaxTreeNodes, true)) return false;
+        if (record.version != kLegacyTreeVersion && !readChoices(tree.attributeSelections, kMaxTreeNodes, true)) return false;
         if (!readChoices(tree.masterySelections, kMaxListLen, false) ||
             !ReadPod(bytes, tree.bossKillCount) || !ReadPod(bytes, tree.dragonKillCount) ||
-            !ReadPod(bytes, tree.ascendancyMilestonesBitmask) || !bytes.empty()) {
+            !ReadPod(bytes, tree.ascendancyMilestonesBitmask) ||
+            (v3 && (!readChoices(tree.choiceSelections, nodeCount, true) || !ValidChoiceRecord(tree))) ||
+            !bytes.empty()) {
             return false;
         }
         tree.ascendancyMilestonesBitmask &= 0xFu;
         out = std::move(tree);
+        return true;
+    }
+
+    bool ReadGrantedSkillRecord(const SaveRecordBatch& batch, PassiveTreeState& tree)
+    {
+        // 선택이 있어도 켜지 않은 스킬은 기록하지 않는다. TREE와 GRNT의 순서에는 의존하지 않는다.
+        decltype(tree.enabledGrantedSkills) pending;
+        for (const auto& record : batch.records) {
+            if (record.type != kRecordGrantedSkills) continue;
+            if (!pending.empty() || tree.generation != 1 || record.version != kGrantedSkillsVersion) return false;
+            std::span<const std::uint8_t> bytes = record.bytes;
+            std::uint32_t count = 0, previous = 0;
+            if (!ReadPod(bytes, count) || !count || count > kMaxTreeNodes || count > tree.allocatedNodes.size()) return false;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                std::uint32_t parent = 0, effect = 0;
+                if (!ReadPod(bytes, parent) || !ReadPod(bytes, effect) || parent <= previous || !effect) return false;
+                if (!OwnsGrantedSkill(tree, parent, effect)) return false;
+                pending.emplace(parent, effect);
+                previous = parent;
+            }
+            if (!bytes.empty()) return false;
+        }
+        tree.enabledGrantedSkills = std::move(pending);
         return true;
     }
 
@@ -959,7 +1032,12 @@ namespace SkyrimPoE::Core::SaveRecord
         const bool normal = decision.disposition == SaveDisposition::Normal;
         const bool legacyCleanup = decision.disposition == SaveDisposition::CleanupFromLegacy;
         const bool needsGenerationRecords = normal && pack.contentGeneration != 0;
+        const bool choiceTree = UsesTreeChoices(pack.contentGeneration, pack.gameVersion);
         if (needsGenerationRecords) {
+            const auto& source = input.generation.value;
+            if (choiceTree != UsesTreeChoices(source.contentGeneration, source.gameVersion)) {
+                return { SaveDisposition::Preserve, "0.5와 1.0의 전직 선택 기록은 서로 호환되지 않습니다." };
+            }
             if (std::ranges::find(batch.records, kRecordPlayerRates, &RawSaveRecord::type) == batch.records.end()) {
                 return { SaveDisposition::Preserve, "세대 1 이상 세이브에 필수 PRAT 레코드가 없습니다." };
             }
@@ -993,8 +1071,9 @@ namespace SkyrimPoE::Core::SaveRecord
             for (const auto& record : batch.records) {
                 if (record.type == kRecordTree) {
                     PassiveTreeState tree;
-                    if (sawTree || (needsGenerationRecords && record.version != kTreeVersion) ||
-                        !ReadTreeRecord(record, tree)) {
+                    if (sawTree || (record.version == kTreeChoiceVersion) != (needsGenerationRecords && choiceTree) ||
+                        (needsGenerationRecords && !choiceTree && record.version != kTreeVersion) ||
+                        !ReadTreeRecord(record, tree) || !ReadGrantedSkillRecord(batch, tree)) {
                         return { SaveDisposition::Preserve, "TREE 레코드가 중복되었거나 온전히 읽을 수 없습니다." };
                     }
                     if (tree.generation != expected) {
@@ -1017,8 +1096,12 @@ namespace SkyrimPoE::Core::SaveRecord
                     return { SaveDisposition::Preserve, "세대 0 세이브에 세대 1 이상의 STRT 레코드가 있습니다." };
                 }
             }
+            if ((!sawTree || !needsGenerationRecords || !choiceTree) &&
+                std::ranges::find(batch.records, kRecordGrantedSkills, &RawSaveRecord::type) != batch.records.end()) {
+                return { SaveDisposition::Preserve, "부여 스킬과 활성 패시브 트리의 판이 다릅니다." };
+            }
             if (needsGenerationRecords && !sawTree) {
-                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 필수 TREE v2 레코드가 없습니다." };
+                return { SaveDisposition::Preserve, "세대 1 이상 세이브에 필수 TREE 레코드가 없습니다." };
             }
         }
         return decision;
@@ -1028,6 +1111,12 @@ namespace SkyrimPoE::Core::SaveRecord
         const Report& reportWarning, const Report& reportOmission)
     {
         const auto& [state, tracked, trackedItems, savedWorldDrops, savedMapState, savedSpeedMods, gen1Equipment] = snapshot;
+        const bool choiceTree = UsesTreeChoices(generation.contentGeneration, generation.gameVersion);
+        if (choiceTree ? !ValidChoiceRecord(state.tree) :
+            (!state.tree.choiceSelections.empty() || !state.tree.enabledGrantedSkills.empty())) {
+            if (reportOmission) reportOmission("SaveLoad: invalid TREE choices or incompatible tree version.");
+            return false;
+        }
         bool allWritten = true;
         std::size_t emittedBytes = 0;
         const auto emit = [&](RawSaveRecord&& record) {
@@ -1138,7 +1227,7 @@ namespace SkyrimPoE::Core::SaveRecord
             return gkeyOk;
         });
 
-        encode(kRecordTree, kTreeVersion, [&](RecordBuffer* intfc) {
+        encode(kRecordTree, choiceTree ? kTreeChoiceVersion : kTreeVersion, [&](RecordBuffer* intfc) {
             const auto& tr = state.tree;
             if (tr.classSelected && tr.classContentId.empty() && reportWarning) {
                 reportWarning("SaveLoad: selected class has no content ID; saving TREE with no class selected.");
@@ -1175,8 +1264,23 @@ namespace SkyrimPoE::Core::SaveRecord
             treeOk = treeOk && intfc->WriteRecordData(&tr.bossKillCount, sizeof(tr.bossKillCount));
             treeOk = treeOk && intfc->WriteRecordData(&tr.dragonKillCount, sizeof(tr.dragonKillCount));
             treeOk = treeOk && intfc->WriteRecordData(&tr.ascendancyMilestonesBitmask, sizeof(tr.ascendancyMilestonesBitmask));
+            if (choiceTree) treeOk = treeOk && writeChoices(tr.choiceSelections, kMaxTreeNodes);
             return treeOk;
         });
+
+        if (choiceTree && !state.tree.enabledGrantedSkills.empty()) {
+            encode(kRecordGrantedSkills, kGrantedSkillsVersion, [&](RecordBuffer* intfc) {
+                const auto& enabled = state.tree.enabledGrantedSkills;
+                std::vector<std::pair<std::uint32_t, std::uint32_t>> sorted(enabled.begin(), enabled.end());
+                std::ranges::sort(sorted);
+                const auto size = static_cast<std::uint32_t>(sorted.size());
+                if (!intfc->WriteRecordData(&size, sizeof(size))) return false;
+                for (const auto& [parent, effect] : sorted) {
+                    if (!intfc->WriteRecordData(&parent, sizeof(parent)) || !intfc->WriteRecordData(&effect, sizeof(effect))) return false;
+                }
+                return true;
+            });
+        }
 
         const bool gen1 = generation.contentGeneration >= 1;
         encode(kRecordItems, gen1 ? kItemsV4Version : kItemsVersion, [&](RecordBuffer* intfc) {

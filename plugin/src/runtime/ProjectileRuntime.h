@@ -26,6 +26,8 @@ namespace SkyrimPoE::Runtime
     class ProjectileRuntime
     {
     public:
+        // Main thread only. A missing floor must not grant a ground effect.
+        [[nodiscard]] static float GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position);
         static bool Install(
             Core::CommandQueue* queue,
             Core::StatEngine* statEngine,

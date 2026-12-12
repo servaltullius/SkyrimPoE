@@ -14,7 +14,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsAllocatable(const PassiveNodeDef& node) noexcept
         {
             return node.kind != PassiveNodeKind::ClassStart && node.kind != PassiveNodeKind::AscendancyStart &&
-                node.kind != PassiveNodeKind::Mastery && !node.isMultipleChoice && node.alias.empty();
+                node.kind != PassiveNodeKind::Mastery && !node.isMultipleChoice && node.alias.empty() && !node.choiceHintFor;
         }
 
         [[nodiscard]] const PassiveNodeVariant* FindVariant(
@@ -34,8 +34,17 @@ namespace SkyrimPoE::Core
         }
 
         [[nodiscard]] bool HasUnlockRequirements(
-            const PassiveNodeDef& node, const std::unordered_set<std::uint32_t>& alloc)
+            const PassiveNodeDef& node, const PassiveTreeState& state, const std::unordered_set<std::uint32_t>& alloc)
         {
+            if (node.choiceHintFor || (!node.unlockAscendancy.empty() && node.unlockAscendancy != state.ascendancyId)) {
+                return false;
+            }
+            for (const auto& gate : node.requiresChoice) {
+                const auto it = state.choiceSelections.find(gate.nodeId);
+                if (!alloc.contains(gate.nodeId) || it == state.choiceSelections.end() || it->second != gate.effectId) {
+                    return false;
+                }
+            }
             return std::ranges::all_of(node.unlock, [&](auto id) { return alloc.contains(id); });
         }
 
@@ -82,13 +91,15 @@ namespace SkyrimPoE::Core
             }
             for (const auto nid : alloc) {
                 const auto* node = data.FindNode(nid);
-                if (node && node->grantsClassStart >= 0) {
-                    if (const auto* extraCls = data.FindClass(static_cast<std::uint8_t>(node->grantsClassStart))) {
-                        for (const auto nb : extraCls->startNeighbors) {
-                            seeds.insert(nb);
-                        }
-                    }
+                if (!node) continue;
+                const auto* selected = PassiveTree::SelectedEffect(*node, state);
+                const PassiveClassDef* extraCls = nullptr;
+                if (selected && selected->grantsClassStart) {
+                    extraCls = data.FindClass(*selected->grantsClassStart);
+                } else if (node->choiceEffects.empty() && node->grantsClassStart >= 0) {
+                    extraCls = data.FindClass(static_cast<std::uint8_t>(node->grantsClassStart));
                 }
+                if (extraCls) seeds.insert(extraCls->startNeighbors.begin(), extraCls->startNeighbors.end());
             }
             return seeds;
         }
@@ -143,7 +154,7 @@ namespace SkyrimPoE::Core
                 if (visited.contains(id)) return;
                 const auto* node = data.FindNode(id);
                 if (!node || AscendancyOf(*node, state) != ascendancyId ||
-                    !HasUnlockRequirements(*node, unlockedBy)) return;
+                    !HasUnlockRequirements(*node, state, unlockedBy)) return;
                 if (node->isMultipleChoice && !ascendancyId.empty() && IsHubUnlocked(data, id, alloc)) {
                     visited.insert(id);
                     queue.push(id);
@@ -182,12 +193,39 @@ namespace SkyrimPoE::Core
             return kept;
         }
 
+        [[nodiscard]] std::unordered_set<std::uint32_t> ReachableThroughRequirements(
+            const PassiveTreeData& data, const PassiveTreeState& state,
+            const std::unordered_set<std::uint32_t>& alloc)
+        {
+            // 1.0은 이미 도달한 선행 노드만 다음 순회에서 인정한다. 자기 자신을 여는 경로를 막는다.
+            std::unordered_set<std::uint32_t> reached;
+            while (reached.size() < alloc.size()) {
+                auto next = FindReachableAllocated(data, state, alloc, reached);
+                if (next.size() <= reached.size()) break;
+                reached = std::move(next);
+            }
+            return reached;
+        }
+
         [[nodiscard]] bool VerifyConnectivity(
             const PassiveTreeData& data,
             const PassiveTreeState& state,
             const std::unordered_set<std::uint32_t>& alloc)
         {
-            return FindReachableAllocated(data, state, alloc, alloc).size() == alloc.size();
+            if (!data.UsesChoiceRules()) {
+                return FindReachableAllocated(data, state, alloc, alloc).size() == alloc.size();
+            }
+            std::size_t choiceCount = 0;
+            for (const auto id : alloc) {
+                const auto* node = data.FindNode(id);
+                if (!node || !IsAllocatable(*node)) return false;
+                if (!node->choiceEffects.empty()) {
+                    if (!PassiveTree::SelectedEffect(*node, state)) return false;
+                    ++choiceCount;
+                }
+            }
+            if (choiceCount != state.choiceSelections.size()) return false;
+            return ReachableThroughRequirements(data, state, alloc).size() == alloc.size();
         }
 
         // 할당 가능 단일 단계 검증(이미 alloc에 포함된 집합에 nodeId 1개 추가)
@@ -220,7 +258,7 @@ namespace SkyrimPoE::Core
                 return false;
             }
 
-            if (!node->alias.empty() || !HasUnlockRequirements(*node, alloc)) {
+            if (!node->alias.empty() || !HasUnlockRequirements(*node, state, alloc)) {
                 reasonOut = "이 노드의 할당 조건을 아직 충족하지 않았습니다.";
                 return false;
             }
@@ -254,7 +292,7 @@ namespace SkyrimPoE::Core
             if (node->isMultipleChoiceOption) {
                 const auto hubId = node->choiceParentId;
                 const auto* hub = data.FindNode(hubId);
-                if (!hub || !hub->isMultipleChoice || !HasUnlockRequirements(*hub, alloc)) {
+                if (!hub || !hub->isMultipleChoice || !HasUnlockRequirements(*hub, state, alloc)) {
                     reasonOut = "잘못된 다중 선택지 노드입니다.";
                     return false;
                 }
@@ -282,7 +320,7 @@ namespace SkyrimPoE::Core
             for (const auto nb : node->adjacency) {
                 const auto* nbNode = data.FindNode(nb);
                 if (nb == ascDef->startNodeId || (nbNode && AscendancyOf(*nbNode, state) == state.ascendancyId &&
-                    (alloc.contains(nb) || (nbNode->isMultipleChoice && HasUnlockRequirements(*nbNode, alloc) &&
+                    (alloc.contains(nb) || (nbNode->isMultipleChoice && HasUnlockRequirements(*nbNode, state, alloc) &&
                         IsHubUnlocked(data, nb, alloc))))) {
                     return true;
                 }
@@ -339,7 +377,10 @@ namespace SkyrimPoE::Core
         std::int32_t total = 0;
         for (const auto nid : state.allocatedNodes) {
             if (const auto* node = data.FindNode(nid)) {
-                total += static_cast<std::int32_t>(node->grantedPassivePoints);
+                const auto* selected = SelectedEffect(*node, state);
+                const auto grant = selected ? selected->grantedPassivePoints :
+                    (node->choiceEffects.empty() ? node->grantedPassivePoints : 0u);
+                total += static_cast<std::int32_t>(grant);
             }
         }
         return total;
@@ -409,7 +450,7 @@ namespace SkyrimPoE::Core
         const auto* target = data.FindNode(targetNodeId);
         const auto alloc = BuildAllocatedSet(state);
         if (!target || !IsAllocatable(*target) || alloc.contains(targetNodeId) ||
-            !HasUnlockRequirements(*target, alloc)) {
+            !HasUnlockRequirements(*target, state, alloc)) {
             return {};
         }
 
@@ -424,7 +465,7 @@ namespace SkyrimPoE::Core
         std::deque<std::uint32_t> queue;
         const auto enqueue = [&](std::uint32_t id, std::uint32_t from, std::uint32_t cost) {
             const auto* node = data.FindNode(id);
-            if (!node || AscendancyOf(*node, state) != ascendancyId || !HasUnlockRequirements(*node, alloc)) {
+            if (!node || AscendancyOf(*node, state) != ascendancyId || !HasUnlockRequirements(*node, state, alloc)) {
                 return;
             }
             const bool isStart = ascendancy && id == ascendancy->startNodeId;
@@ -521,7 +562,7 @@ namespace SkyrimPoE::Core
         std::deque<std::uint32_t> queue;
         const auto enqueue = [&](std::uint32_t id, std::uint32_t from, std::uint32_t cost) {
             const auto* node = data.FindNode(id);
-            if (!node || !AscendancyOf(*node, state).empty() || !HasUnlockRequirements(*node, alloc)) {
+            if (!node || !AscendancyOf(*node, state).empty() || !HasUnlockRequirements(*node, state, alloc)) {
                 return;
             }
             if (!IsAllocatable(*node) && !alloc.contains(id) && !node->isMultipleChoice) {
@@ -606,8 +647,19 @@ namespace SkyrimPoE::Core
         return false;
     }
 
+    const PassiveChoiceEffect* PassiveTree::SelectedEffect(
+        const PassiveNodeDef& node, const PassiveTreeState& state) noexcept
+    {
+        if (node.choiceEffects.empty()) return nullptr;
+        const auto it = state.choiceSelections.find(node.id);
+        return it == state.choiceSelections.end() ? nullptr : node.FindChoiceEffect(it->second);
+    }
+
     PassiveNodeView PassiveTree::ResolveNode(const PassiveNodeDef& node, const PassiveTreeState& state) noexcept
     {
+        if (const auto* selected = SelectedEffect(node, state)) {
+            return { selected->name, selected->stats, node.ascendancyId };
+        }
         if (const auto choice = state.attributeSelections.find(node.id); choice != state.attributeSelections.end()) {
             if (const auto* option = node.FindAttributeOption(choice->second)) {
                 return { option->name, option->stats, node.ascendancyId };
@@ -649,9 +701,23 @@ namespace SkyrimPoE::Core
         if (data.Generation() != state.generation) {
             return dependents;
         }
+        // A class start is a graph root, not an explicit unlock. Only show nodes that
+        // actually lose their route, even when the player has joined the two paths.
+        const auto* target = data.UsesChoiceRules() ? data.FindNode(nodeId) : nullptr;
+        const auto* selected = target ? SelectedEffect(*target, state) : nullptr;
+        if (selected && selected->grantsClassStart && state.IsAllocated(nodeId)) {
+            auto remaining = BuildAllocatedSet(state);
+            remaining.erase(nodeId);
+            const auto reached = ReachableThroughRequirements(data, state, remaining);
+            for (const auto id : state.allocatedNodes) {
+                if (id != nodeId && !reached.contains(id)) dependents.push_back(id);
+            }
+            return dependents;
+        }
         for (const auto id : state.allocatedNodes) {
             const auto* node = data.FindNode(id);
-            if (node && std::ranges::find(node->unlock, nodeId) != node->unlock.end()) {
+            if (node && (std::ranges::find(node->unlock, nodeId) != node->unlock.end() ||
+                std::ranges::any_of(node->requiresChoice, [&](const auto& gate) { return gate.nodeId == nodeId; }))) {
                 dependents.push_back(id);
             }
         }
@@ -676,6 +742,8 @@ namespace SkyrimPoE::Core
         state.generation = data.Generation();
         state.ascendancyId.clear();
         state.attributeSelections.clear();
+        state.choiceSelections.clear();
+        state.enabledGrantedSkills.clear();
         return { true, cls->name + " 클래스를 선택했습니다.", 0 };
     }
 
@@ -708,6 +776,10 @@ namespace SkyrimPoE::Core
         if (state.ascendancyId != asc->id && HasAllocatedAscendancyNodes(data, state)) {
             return { false, "할당한 전직 노드를 모두 회수해야 전직을 변경할 수 있습니다.", 0 };
         }
+        if (asc->id != state.ascendancyId) {
+            state.choiceSelections.clear();
+            state.enabledGrantedSkills.clear();
+        }
         state.ascendancyId = asc->id;
         return { true, asc->name + " 전직을 선택했습니다.", 0 };
     }
@@ -720,6 +792,8 @@ namespace SkyrimPoE::Core
             return { false, "할당한 전직 노드를 모두 회수해야 전직을 해제할 수 있습니다.", 0 };
         }
         state.ascendancyId.clear();
+        state.choiceSelections.clear();
+        state.enabledGrantedSkills.clear();
         return { true, "전직 선택을 해제했습니다.", 0 };
     }
 
@@ -730,7 +804,8 @@ namespace SkyrimPoE::Core
         std::uint32_t exileLevel,
         const Config& config,
         std::uint16_t atlasCompletedTierMask,
-        const std::unordered_map<std::uint32_t, std::uint32_t>& attributeChoices)
+        const std::unordered_map<std::uint32_t, std::uint32_t>& attributeChoices,
+        const std::unordered_map<std::uint32_t, std::uint32_t>& choices)
     {
         if (!state.classSelected || state.generation != data.Generation()) {
             return { false, "먼저 시작 클래스를 선택해야 합니다.", 0 };
@@ -742,8 +817,14 @@ namespace SkyrimPoE::Core
         PassiveTreeState working = state;
         auto alloc = BuildAllocatedSet(working);
 
+        std::unordered_set<std::uint32_t> pathHubs;
+        std::size_t selectedCount = 0;
+        std::size_t attributeCount = 0;
         for (const auto nid : nodeIds) {
             if (alloc.contains(nid)) {
+                if (data.UsesChoiceRules()) {
+                    return { false, "이미 할당되었거나 경로에 중복된 노드가 있습니다." };
+                }
                 continue;
             }
             const auto* node = data.FindNode(nid);
@@ -751,7 +832,11 @@ namespace SkyrimPoE::Core
                 return { false, "존재하지 않는 패시브 노드입니다.", 0 };
             }
             if (node->isMultipleChoice) {
-                continue;  // 0점 허브는 경로 배열에 섞여 와도 무시(하위 옵션으로 처리)
+                // Zero-cost hubs never enter alloc, so check their duplicates separately.
+                if (data.UsesChoiceRules() && !pathHubs.insert(nid).second) {
+                    return { false, "경로에 중복된 선택 허브가 있습니다." };
+                }
+                continue;  // 0점 허브의 실제 할당은 하위 옵션으로 처리
             }
 
             std::string reason;
@@ -765,6 +850,15 @@ namespace SkyrimPoE::Core
                     return { false, "할당할 노드의 능력치를 선택해야 합니다.", 0 };
                 }
                 working.attributeSelections[nid] = choice->second;
+                ++attributeCount;
+            }
+            if (!node->choiceEffects.empty()) {
+                const auto choice = choices.find(nid);
+                if (choice == choices.end() || !node->FindChoiceEffect(choice->second) ||
+                    !working.choiceSelections.emplace(nid, choice->second).second) {
+                    return { false, "해당 전직 노드의 효과 하나를 선택해 주세요." };
+                }
+                ++selectedCount;
             }
 
             if (!node->freeAlloc) {
@@ -779,6 +873,9 @@ namespace SkyrimPoE::Core
             alloc.insert(nid);
         }
 
+        if (selectedCount != choices.size() || (data.UsesChoiceRules() && attributeCount != attributeChoices.size())) {
+            return { false, "할당할 경로와 선택한 효과가 일치하지 않습니다." };
+        }
         WriteSortedAllocated(working, alloc);
         if (working.allocatedNodes.size() == state.allocatedNodes.size()) {
             return { false, "새로 할당할 노드가 없습니다.", 0 };
@@ -976,6 +1073,8 @@ namespace SkyrimPoE::Core
         }
         alloc.erase(nodeId);
         working.attributeSelections.erase(nodeId);
+        working.choiceSelections.erase(nodeId);
+        working.enabledGrantedSkills.erase(nodeId);
 
         if (!VerifyConnectivity(data, working, alloc)) {
             return { false, "다른 할당 노드와의 연결이 끊어져 회수할 수 없습니다.", 0, 0 };
@@ -1033,6 +1132,8 @@ namespace SkyrimPoE::Core
             }
             state.allocatedNodes.clear();
             state.attributeSelections.clear();
+            state.choiceSelections.clear();
+            state.enabledGrantedSkills.clear();
             state.masterySelections.clear();
             state.ascendancyId.clear();
             return { true, "모든 패시브 노드를 회수했습니다.", 0, orbCost };
@@ -1048,6 +1149,8 @@ namespace SkyrimPoE::Core
             }
         }
         working.ascendancyId.clear();
+        working.choiceSelections.clear();
+        working.enabledGrantedSkills.clear();
         if (!VerifyConnectivity(data, working, remaining)) {
             return { false, "전직 시작점에 연결된 일반 노드를 먼저 회수하거나 전체 회수를 사용해 주세요.", 0, 0 };
         }
@@ -1066,6 +1169,22 @@ namespace SkyrimPoE::Core
         return { true, "전직 노드를 모두 회수했습니다.", 0, orbCost };
     }
 
+    bool PassiveTree::ValidateLoadedTree(
+        const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t exileLevel,
+        const Config& config, std::uint16_t atlasCompletedTierMask)
+    {
+        if (!data.UsesChoiceRules()) return SanitizeLoadedState(data, state);
+        auto candidate = state;
+        if (!SanitizeLoadedState(data, candidate) ||
+            ComputeAvailableNormalPoints(data, candidate, exileLevel, config, atlasCompletedTierMask) < 0 ||
+            ComputeAvailableAscendancyPoints(data, candidate, config) < 0 ||
+            (!candidate.ascendancyId.empty() && ComputeEarnedAscendancyPoints(candidate, config) < 2)) {
+            return false;
+        }
+        state = std::move(candidate);
+        return true;
+    }
+
     bool PassiveTree::SanitizeLoadedState(
         const PassiveTreeData& data,
         PassiveTreeState& state)
@@ -1073,6 +1192,54 @@ namespace SkyrimPoE::Core
         if (!data.IsLoaded() || state.generation != data.Generation()) {
             return false;
         }
+        if (data.UsesChoiceRules()) {
+            // v3는 숫자 클래스 ID만 현재 팩에서 다시 찾는다. 사라진 정점·선택을 지우면
+            // 지급점·추가 시작점·부여 스킬이 함께 사라지므로 하나라도 불일치하면 보존한다.
+            if (!state.masterySelections.empty() || (state.ascendancyMilestonesBitmask & ~0xFu)) return false;
+            if (!state.enabledGrantedSkills.empty()) {
+                auto checked = state;
+                checked.enabledGrantedSkills.clear();
+                for (const auto& [parent, effect] : state.enabledGrantedSkills) {
+                    if (!SetGrantedSkillEnabled(data, checked, 1, { parent, effect }, false, true)) return false;
+                }
+            }
+            if (!state.classSelected) {
+                if (!state.classContentId.empty() || !state.ascendancyId.empty() || !state.allocatedNodes.empty() ||
+                    !state.attributeSelections.empty() || !state.choiceSelections.empty()) return false;
+                state.classId = 0;
+                return true;
+            }
+            const auto* current = data.FindClassByContentId(state.classContentId);
+            if (!current) return false;
+            if (!state.ascendancyId.empty()) {
+                const auto* asc = data.FindAscendancy(state.ascendancyId);
+                if (!asc || asc->classId != current->id || asc->id != state.ascendancyId) return false;
+            }
+            if (!std::ranges::is_sorted(state.allocatedNodes)) return false;
+            const auto alloc = BuildAllocatedSet(state);
+            if (alloc.size() != state.allocatedNodes.size()) return false;
+            std::size_t attributeCount = 0;
+            std::unordered_set<std::uint32_t> hubs;
+            for (const auto id : alloc) {
+                const auto* node = data.FindNode(id);
+                if (!node || !IsAllocatable(*node)) return false;
+                if (node->kind == PassiveNodeKind::Attribute) {
+                    const auto attr = state.attributeSelections.find(id);
+                    if (attr == state.attributeSelections.end() || !node->FindAttributeOption(attr->second)) return false;
+                    ++attributeCount;
+                }
+                if (node->isMultipleChoiceOption && (!node->choiceParentId || !hubs.insert(node->choiceParentId).second)) {
+                    return false;
+                }
+            }
+            if (state.attributeSelections.size() != attributeCount) return false;
+            auto resolved = state;
+            resolved.classId = current->id;
+            if (!VerifyConnectivity(data, resolved, alloc)) return false;
+            state.classId = resolved.classId;
+            return true;
+        }
+        if (!state.choiceSelections.empty() || !state.enabledGrantedSkills.empty()) return false;
         const PassiveClassDef* cls = nullptr;
         if (state.classSelected) {
             cls = state.classContentId.empty() && state.generation == 0 ? data.FindClass(state.classId)
@@ -1085,6 +1252,7 @@ namespace SkyrimPoE::Core
             state.ascendancyId.clear();
             state.allocatedNodes.clear();
             state.attributeSelections.clear();
+            state.choiceSelections.clear();
             state.masterySelections.clear();
             return true;
         }

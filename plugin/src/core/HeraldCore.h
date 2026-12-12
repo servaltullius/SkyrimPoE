@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 
 namespace SkyrimPoE::Core
@@ -29,6 +30,7 @@ namespace SkyrimPoE::Core
         bool ashDeadly = false;
         bool thunderDeadly = false;
         std::optional<int> plagueLevel;
+        std::array<int, 3> requiredAttributeSkillLevels{};
     };
 
     struct HeraldHit

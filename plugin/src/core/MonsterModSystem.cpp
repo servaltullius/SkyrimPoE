@@ -73,16 +73,23 @@ namespace SkyrimPoE::Core
         DamageType dominantType,
         const MonsterHitResistance& resistance) noexcept
     {
+        if (resistance.poe2 && resistance.witheringDisintegration && resistance.isDamageOverTime) return 0.0;
+        const double playerMore = resistance.poe2 ? (resistance.painAttunementActive ? 1.2 : 1.0) *
+            (resistance.crusadeDamage ? 1.15 : 1.0) *
+            (1.0 + std::clamp(resistance.leylineMorePct, 0.0, 49.0) / 100.0) : 1.0;
         double mult = 1.0;
         if (profile.rarity == MonsterRarity::Magic) mult *= 0.75;
         else if (profile.rarity == MonsterRarity::Rare) mult *= 0.55;
 
-        if (resistance.poe2 && dominantType < DamageType::Count) {
+        if (resistance.poe2 && (dominantType < DamageType::Count ||
+                (resistance.isDamageOverTime && resistance.witheredDotTakenPct > 0.0))) {
             // PoB Modules/CalcPerform.lua puts the break effect in the damage-taken INC bucket.
-            double takenInc = resistance.isDamageOverTime ? 0.0 :
+            double takenInc = resistance.isDamageOverTime ? resistance.witheredDotTakenPct :
                 resistance.armourBreakHitDamageTakenPct[static_cast<std::size_t>(dominantType)];
             if (dominantType == DamageType::Physical) takenInc += resistance.physicalTakenIncPct;
             if (dominantType == DamageType::Chaos) takenInc += resistance.chaosTakenIncPct;
+            if (resistance.witheringDisintegration && dominantType == DamageType::Chaos && !resistance.isDamageOverTime)
+                takenInc += resistance.witheredDotTakenPct;
             const double shock = resistance.shockTakenIncPct / 100.0;
             mult *= std::max(0.0, 1.0 + shock + takenInc / 100.0) / (1.0 + shock);
         }
@@ -97,7 +104,7 @@ namespace SkyrimPoE::Core
             const double combined = std::min(ActiveRuleValues().resistance.monsterBaseMaxPercent,
                 promotion + map - resistance.resistanceReductionPct[type]);
             const double penetration = resistance.isDamageOverTime ? 0.0 : resistance.penetrationPct[type];
-            return mult * (1.0 - ApplyResistancePenetration(combined, penetration) / 100.0);
+            return playerMore * mult * (1.0 - ApplyResistancePenetration(combined, penetration) / 100.0);
         }
 
         switch (dominantType) {
@@ -119,7 +126,7 @@ namespace SkyrimPoE::Core
             default:
                 break;
         }
-        return std::clamp(mult, 0.10, 2.0);
+        return playerMore * std::clamp(mult, 0.10, 2.0);
     }
 
     MonsterIncomingResult MonsterModSystem::ApplyPlayerHitToMonster(
@@ -136,11 +143,10 @@ namespace SkyrimPoE::Core
 
         const auto applyDamagePart = [&](double rawPart, DamageType type) {
             const double scaled = rawPart * IncomingDamageMultiplier(profile, type, resistance);
+            const double previous = res.remainingHealthDamage;
             if (bypassesEs || (!resistance.poe2 && type == DamageType::Chaos)) {
                 res.remainingHealthDamage += scaled;
-                return;
-            }
-            if (resistance.poe2) {
+            } else if (resistance.poe2) {
                 // Enemy ES and the damage forwarded to Skyrim use the same pre-difficulty units.
                 const auto absorb = AbsorbWithEnergyShield(
                     scaled, 1.0, type == DamageType::Chaos, profile.currentEsSkyrim);
@@ -153,6 +159,8 @@ namespace SkyrimPoE::Core
                 res.absorbedByEs += absorbed;
                 res.remainingHealthDamage += scaled - absorbed;
             }
+            if (type == DamageType::Physical)
+                res.physicalHealthDamage += res.remainingHealthDamage - previous;
         };
 
         double total = 0.0;

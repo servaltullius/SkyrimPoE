@@ -1,7 +1,8 @@
 #include "PCH.h"
 #include "core/DamageConversion.h"
 #include "core/RulesPack.h"
-#include "core/TimedRecovery.h"
+#include "core/DefensiveLife.h"
+#include "core/PeriodicGlory.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
@@ -38,6 +39,22 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             if (kind == Core::ChargeKind::Power) history.Record(PC::GainedPower);
         }
         Core::TimedRecovery recovery;
+        Core::DelayedLifeLoss delayedLoss;
+        Core::LifeOverflow overflow;
+        Core::PeriodicGlory glory;
+
+        double LeechAtCurrentLife(const Core::StatSnapshot& stats, double amount)
+        {
+            if (!(amount > 0.0) || !stats.passiveAilments.HasAbundance()) return amount;
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto* av = player ? player->AsActorValueOwner() : nullptr;
+            if (!av) return 0.0;
+            const double maximum = player->GetActorValueMax(RE::ActorValue::kHealth);
+            const double current = av->GetActorValue(RE::ActorValue::kHealth);
+            return maximum > 0.0 && current > 0.0
+                ? Core::LifeOverflow::LeechAmount(amount, current >= maximum) : 0.0;
+        }
+
         Core::RecoveryAmounts pendingInstantRecovery{};
         constexpr double kNearbyInterval = 0.25;
         std::atomic_bool resetNearby{true};
@@ -114,7 +131,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                         inside.insert(actor->GetFormID());
                         if (!enemiesInWitherPresence.contains(actor->GetFormID())) AilmentRuntime::WitherOnEntry(actor, p);
                     }
-                    counts.ObserveEnemy(distance, !counts.rareEnemy && distance <= presence && RareOrUnique(actor));
+                    // One and two eligible enemies have different effects for Lead the Crusade.
+                    const bool needRare = !counts.rareEnemy || (p.choiceRules && counts.rareEnemies < 2);
+                    counts.ObserveEnemy(distance, needRare && distance <= presence && RareOrUnique(actor));
                 }
             }
             lastScan = { counts.hostiles, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - scanStart).count() };
@@ -172,6 +191,30 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         history.Record(event);
     }
 
+    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        if (SaveLoad::WorldGemGeneration() != 1) return;
+        // The caller has already excluded allies, self, DoT, evades and fully blocked hits.
+        // Sample current life before damage, not the previous frame's Layer2 flag.
+        bool activate = false;
+        if (player && stats.passiveAilments.HasPainAttunementOnHit()) {
+            const auto* av = player->AsActorValueOwner();
+            const auto current = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0f;
+            if (current > 0.0f) {
+                const auto maximum = player->GetActorValueMax(RE::ActorValue::kHealth);
+                activate = Core::GetPlayerLifeConditions(current, maximum, maximum, stats).lowLife;
+            }
+        }
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) history.RecordIncomingHit(activate);
+    }
+
+    bool PainAttunementActive(std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        return generation == CombatHooks::CombatGeneration() && history.PainAttunementActive();
+    }
+
     void RecordRageHit(const Core::StatSnapshot& stats, double gain, bool tookDamage, std::uint64_t generation)
     {
         if (stats.rageParameters.maximum == 0 || (!tookDamage && gain <= 0) ||
@@ -197,6 +240,19 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         NoteGained(charges.Gain(Core::ChargeKind::Endurance, amount, stats.chargeRules, RollPercent));
+    }
+
+    bool ResolveDeflection(const Core::StatSnapshot& stats, bool natural, std::uint64_t generation)
+    {
+        const auto& passives = stats.passiveAilments;
+        if (!passives.choiceRules || (!natural && !passives.HasFeint()) ||
+            MapDeviceRuntime::IsUninstallCleanupActive()) return natural;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return natural;
+        const auto result = history.ResolveDeflection(natural, passives.HasFeint());
+        if (result.grantFrenzy)
+            NoteGained(charges.Gain(Core::ChargeKind::Frenzy, 1, stats.chargeRules, RollPercent));
+        return result.deflected;
     }
 
     void RecordImmobilise(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -226,6 +282,67 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         pendingInstantRecovery[1] += manaPoe;
     }
 
+    double OverflowLife(const Core::StatSnapshot& stats, RE::PlayerCharacter* player)
+    {
+        if (!player || !stats.passiveAilments.HasAbundance()) return 0.0;
+        const double maximum = player->GetActorValueMax(RE::ActorValue::kHealth);
+        std::scoped_lock lock(historyMutex);
+        return overflow.Current(maximum);
+    }
+
+    double GloryForSkill(std::uint64_t gemId)
+    {
+        std::scoped_lock lock(historyMutex);
+        return glory.Current(gemId);
+    }
+
+    void DiscardOverflow()
+    {
+        std::scoped_lock lock(historyMutex);
+        overflow = {};
+    }
+
+    double SpendOverflow(const Core::StatSnapshot& stats, RE::PlayerCharacter* player, double amount, std::uint64_t generation)
+    {
+        if (!player || !(amount > 0.0) || !stats.passiveAilments.HasAbundance()) return amount;
+        const double maximum = player->GetActorValueMax(RE::ActorValue::kHealth);
+        std::scoped_lock lock(historyMutex);
+        return generation == CombatHooks::CombatGeneration() ? overflow.Spend(amount, maximum) : amount;
+    }
+
+    double ResolveLifeLoss(const Core::StatSnapshot& stats, RE::PlayerCharacter* player,
+        double raw, double difficulty, bool isHit, std::uint64_t generation)
+    {
+        if (!player || !(raw > 0.0) || !(difficulty > 0.0) || !std::isfinite(raw * difficulty)) return raw;
+        const auto& p = stats.passiveAilments;
+        if (p.HasAbundance()) return SpendOverflow(stats, player, raw * difficulty, generation) / difficulty;
+        if (!isHit || !stats.rage || !p.HasRestraint()) return raw;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return raw;
+        return delayedLoss.Split(raw * difficulty, stats.rage, isHit) / difficulty;
+    }
+
+    void TickDelayedLifeLoss(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, double dt)
+    {
+        if (!player || !stats.passiveAilments.choiceRules || !(dt > 0.0) || player->IsInKillMove()) return;
+        const auto generation = CombatHooks::CombatGeneration();
+        double loss;
+        {
+            std::scoped_lock lock(historyMutex);
+            if (!delayedLoss.Active() || generation != CombatHooks::CombatGeneration()) return;
+            loss = delayedLoss.Advance(dt);
+        }
+        // This can be lethal. It is not another hit, spell or DoT. Do not roll
+        // deflection, reapply difficulty, trigger recoup, or feed it back to ES.
+        loss = SpendOverflow(stats, player, loss, generation);
+        if (!(loss > 0.0) || generation != CombatHooks::CombatGeneration()) return;
+        auto* values = player->AsActorValueOwner();
+        if (!values) return;
+        if (MapDeviceRuntime::IsPlayerInActiveMapCell() && MapDeviceRuntime::TryInterceptLethalHitFromHook(
+                values->GetActorValue(RE::ActorValue::kHealth), loss, generation, 0)) return;
+        values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(loss));
+    }
+
     void ClearCombatResources(Core::StatEngine* engine)
     {
         {
@@ -234,6 +351,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             rage = {};
             charges = {};
             recovery = {};
+            delayedLoss = {};
+            overflow = {};
+            glory = {};
             pendingInstantRecovery = {};
             resetNearby.store(true);
         }
@@ -244,9 +364,27 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         }
     }
 
+    void RecordFlame(const Core::StatSnapshot& stats, double lifePct, double manaPct, std::uint64_t generation)
+    {
+        if (!stats.poe2Passives || !stats.passiveAilments.choiceRules || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return;
+        history.Record(PC::CollectedRemnant);
+        recovery.AddFlame(Core::RecoveryResource::Life, stats.poeMaxLife * lifePct / 100.0 *
+            std::max(0.0, 1.0 + stats.passiveAilments.lifeLeechRateIncPct / 100.0));
+        if (!stats.bloodMagic) recovery.AddFlame(Core::RecoveryResource::Mana, stats.poeMaxMana * manaPct / 100.0);
+    }
+
+    void ClearFlames()
+    {
+        std::scoped_lock lock(historyMutex);
+        recovery.ClearFlames();
+    }
+
     void RecordLifeLeech(const Core::StatSnapshot& stats, double amountPoe, std::uint64_t generation)
     {
         if (!stats.poe2Passives || !(amountPoe > 0.0) || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+        amountPoe = LeechAtCurrentLife(stats, amountPoe);
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         recovery.AddLeech(Core::RecoveryResource::Life, amountPoe, stats.poeMaxLife,
@@ -259,7 +397,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         using enum Core::RecoveryResource;
         const auto& p = stats.passiveAilments;
         const auto& weapon = stats.weaponLocal[static_cast<std::size_t>(hand)];
-        const double life = physicalPoe * (p.attackLifeLeechPct + weapon.lifeLeechPct) / 100.0;
+        const double life = LeechAtCurrentLife(stats, physicalPoe * (p.attackLifeLeechPct + weapon.lifeLeechPct) / 100.0);
         const double mana = stats.bloodMagic ? 0.0 : physicalPoe * (p.attackManaLeechPct + weapon.manaLeechPct) / 100.0;
         const double perHit = p.lifePerAttackHit + weapon.lifePerHit;
         if (life <= 0.0 && mana <= 0.0 && perHit <= 0.0) return;
@@ -321,6 +459,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         publishedRage = 0;
         charges = {};
         recovery = {};
+        delayedLoss = {};
+        overflow = {};
+        glory = {};
         pendingInstantRecovery = {};
         resetNearby.store(true);
     }
@@ -377,10 +518,13 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             std::scoped_lock lock(historyMutex);
             NoteConsumed(snapshot, charges.Advance(dt, snapshot.chargeRules, RollPercent));
             chargeCounts = charges.Counts();
-            obs = history.Advance(dt, snapshot.passiveAilments.buffExpirySlowerPct);
+            obs = history.Advance(dt, snapshot.passiveAilments.buffExpirySlowerPct,
+                snapshot.passiveAilments.HasPainAttunementOnHit());
             rageCount = rage.Advance(dt, snapshot.rageParameters);
             rageChanged = std::exchange(publishedRage, rageCount) != rageCount;
-            hasRecovery = recovery.Active();
+            if (!snapshot.passiveAilments.HasAbundance()) overflow = {};
+            glory.Advance(snapshot, dt);
+            hasRecovery = recovery.Active() || overflow.Active();
             instant = std::exchange(pendingInstantRecovery, {});
         }
         if (rageChanged) engine.SetRage(rageCount);
@@ -398,6 +542,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (!observesConditions && !hasRecovery && instant[0] == 0.0 && instant[1] == 0.0) { untilScan = 0; enemiesInWitherPresence.clear(); return; }
 
         Core::RecoveryAmounts restored{};
+        const bool abundance = p.HasAbundance();
+        double lifeLeech = 0.0;
         const auto esState = es ? es->Snapshot() : Core::EnergyShieldState{};
         auto* av = player->AsActorValueOwner();
         const double maxHealth = player->GetActorValueMax(RE::ActorValue::kHealth);
@@ -407,14 +553,14 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         using enum Core::RecoveryResource;
         if (hasRecovery) {
             std::scoped_lock lock(historyMutex);
-            if (health >= maxHealth) recovery.StopLeech(Life);
+            if (abundance ? overflow.Full(health, maxHealth) : health >= maxHealth) recovery.StopLeech(Life);
             if (mana >= maxMana || snapshot.bloodMagic) recovery.StopLeech(Mana);
             if (esState.current >= esState.max) recovery.StopLeech(EnergyShield);
             const auto& cap = Core::kLeechMaximumRate;
             restored = recovery.Advance(dt, { snapshot.poeMaxLife * cap[0] *
                 std::max(0.0, 1.0 + p.maxLifeLeechRateIncPct / 100.0),
                 snapshot.poeMaxMana * cap[1] * std::max(0.0, 1.0 + p.maxManaLeechRateIncPct / 100.0),
-                snapshot.poeMaxEnergyShield * cap[2] });
+                snapshot.poeMaxEnergyShield * cap[2] }, &lifeLeech);
             obs.Set(PC::LeechingLife, recovery.IsLeeching(Life));
             obs.Set(PC::Leeching, recovery.IsLeeching(Life) || recovery.IsLeeching(Mana) || recovery.IsLeeching(EnergyShield));
         }
@@ -424,22 +570,43 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             av->RestoreActorValue(value, static_cast<float>(delta));
             return current + delta;
         };
-        health = restoreActorValue(RE::ActorValue::kHealth, health, maxHealth, snapshot.poeMaxLife,
-            (instant[0] + restored[0]) * std::max(0.0, 1.0 + snapshot.passiveAilments.incLifeRecoveryPct / 100.0));
-        if (!snapshot.bloodMagic) mana = restoreActorValue(RE::ActorValue::kMagicka, mana, maxMana,
-            snapshot.poeMaxMana, (instant[1] + restored[1]) * snapshot.manaRecoveryMult);
+        const double lifeFactor = std::max(0.0, 1.0 + p.incLifeRecoveryPct / 100.0);
+        const double lifeAmount = (instant[0] + restored[0]) * lifeFactor;
+        bool lifeAtLimit = false;
+        if (abundance && snapshot.poeMaxLife > 0.0) {
+            const double ratio = maxHealth / snapshot.poeMaxLife;
+            double native;
+            {
+                std::scoped_lock lock(historyMutex);
+                native = overflow.Recover(health, maxHealth, lifeAmount * ratio, lifeLeech * lifeFactor * ratio);
+                lifeAtLimit = overflow.Full(health + native, maxHealth);
+            }
+            if (native > 0.0) av->RestoreActorValue(RE::ActorValue::kHealth, static_cast<float>(native));
+            health += native;
+        } else {
+            health = restoreActorValue(RE::ActorValue::kHealth, health, maxHealth, snapshot.poeMaxLife, lifeAmount);
+            lifeAtLimit = health >= maxHealth;
+        }
+        if (!snapshot.bloodMagic) {
+            const double remnantRegen = p.choiceRules && dt > 0 ? snapshot.poeMaxMana * p.percentManaRegen / 100.0 *
+                std::max(0.0, 1.0 + snapshot.incManaRegenPct / 100.0) * dt : 0.0;
+            mana = restoreActorValue(RE::ActorValue::kMagicka, mana, maxMana,
+                snapshot.poeMaxMana, (instant[1] + restored[1] + remnantRegen) * snapshot.manaRecoveryMult);
+        }
         if (es && restored[2] > 0.0 && snapshot.poeMaxEnergyShield > 0.0) {
             es->Recover(restored[2] * esState.max / snapshot.poeMaxEnergyShield);
         }
-        if (obs.flags[static_cast<std::size_t>(PC::LeechingLife)] && health >= maxHealth) {
+        if ((obs.flags[static_cast<std::size_t>(PC::LeechingLife)] && lifeAtLimit) ||
+            (p.choiceRules && hasRecovery && mana >= maxMana)) {
             std::scoped_lock lock(historyMutex);
-            recovery.StopLeech(Life);
-            obs.Set(PC::LeechingLife, false);
-            obs.Set(PC::Leeching, recovery.IsLeeching(Mana) || recovery.IsLeeching(EnergyShield));
+            if (lifeAtLimit) recovery.StopLeech(Life);
+            if (p.choiceRules && mana >= maxMana) recovery.StopLeech(Mana);
+            obs.Set(PC::LeechingLife, recovery.IsLeeching(Life));
+            obs.Set(PC::Leeching, recovery.IsLeeching(Life) || recovery.IsLeeching(Mana) || recovery.IsLeeching(EnergyShield));
         }
         if (!observesConditions) { untilScan = 0; enemiesInWitherPresence.clear(); return; }
         if (maxHealth > 0) obs.currentLife = snapshot.poeMaxLife * std::clamp(
-            health / maxHealth, 0.0, 1.0);
+            (health + OverflowLife(snapshot, player)) / maxHealth, 0.0, abundance ? 1.5 : 1.0);
         obs.Set(PC::FullLife, life.fullLife);
         obs.Set(PC::LowLife, life.lowLife);
         const double currentEs = es && restored[2] > 0.0 ? es->Snapshot().current : esState.current;

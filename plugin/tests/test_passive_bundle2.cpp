@@ -56,6 +56,42 @@ POE_TEST("P3b2 stun threshold avoidance uses life units and the recent hit cap e
     POE_CHECK(surrounded.stunThresholdIncPct == 40 && surrounded.ailmentThresholdIncPct == 40);
 }
 
+POE_TEST("PoE2 1.0 Sand in the Eyes mirrors only a successful hostile blind and refreshes without stacking")
+{
+    constexpr std::string_view text = "Blind you inflict with Hits against Enemies is also applied to You";
+    PassiveStatTotals p;
+    POE_CHECK(PassiveStatParser::IsPoe2Drawback(text));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(text, p));
+    p.blindChancePct = 25;
+    p.blindDurationIncPct = 50;
+    p.blindEffectIncPct = 25;
+    AilmentSystem system;
+    HitAilmentInput hit;
+    hit.physHitPoe = 20;
+    hit.debuffPassives = &p;
+    hit.blindRoll = 0.2;
+    POE_CHECK(system.ApplyHitAilmentsAt(1, hit, 0, false).sharedBlind.Factor() == 1.0);
+    hit.targetIsEnemy = true;
+    hit.blindRoll = 0.8;
+    POE_CHECK(system.ApplyHitAilmentsAt(1, hit, 1, false).sharedBlind.Factor() == 1.0);
+    hit.blindRoll = 0.2;
+    auto self = system.ApplyHitAilmentsAt(1, hit, 2, false).sharedBlind;
+    POE_CHECK(self.seconds == 6 && self.Factor() == 0.75);
+    POE_CHECK(self.Factor() == system.GetState(1)->debuffs.AccuracyFactor());
+    self.Advance(5);
+    POE_CHECK(self.seconds == 1 && self.Factor() == 0.75);
+    hit.attackHit = true;
+    self = system.ApplyHitAilmentsAt(1, hit, 7, false).sharedBlind;
+    POE_CHECK(self.seconds == 6 && self.Factor() == 0.75);
+    self.Advance(6);
+    POE_CHECK(self.Factor() == 1);
+    p.shareBlindOnHit = false;
+    POE_CHECK(system.ApplyHitAilmentsAt(2, hit, 14, false).sharedBlind.Factor() == 1);
+    POE_CHECK(system.GetState(2)->debuffs.AccuracyFactor() == 0.75);
+}
+
 POE_TEST("P3b2 daze increases subsequent stun buildup, blind expires, and bleeding consumes incision")
 {
     AilmentSystem system;

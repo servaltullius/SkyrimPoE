@@ -22,6 +22,8 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kRecordGeneration = 'GENR';
     inline constexpr std::uint32_t kRecordGemKeys = 'GKEY';
     inline constexpr std::uint32_t kRecordTree = 'TREE';
+    inline constexpr std::uint32_t kRecordGrantedSkills = 'GRNT';
+    inline constexpr std::uint32_t kGrantedSkillsVersion = 1;
     inline constexpr std::uint32_t kRecordItems = 'ITEM';
     inline constexpr std::uint32_t kRecordWorldDrops = 'WDRP';
     inline constexpr std::uint32_t kRecordSpirit = 'SPRT';
@@ -38,6 +40,7 @@ namespace SkyrimPoE::Core::SaveRecord
     inline constexpr std::uint32_t kGemKeysV3Version = 3;
     inline constexpr std::uint32_t kLegacyTreeVersion = 1;
     inline constexpr std::uint32_t kTreeVersion = 2;
+    inline constexpr std::uint32_t kTreeChoiceVersion = 3;
     inline constexpr std::uint32_t kLegacyItemsVersion = 1;
     inline constexpr std::uint32_t kItemsVersion = 2;
     inline constexpr std::uint32_t kItemsV3Version = 3;
@@ -168,6 +171,7 @@ namespace SkyrimPoE::Core::SaveRecord
     [[nodiscard]] PlayerRateReconciliation ReconcilePlayerRates(double speedMult, double magickaRateMult,
         PlayerRateDeltas applied, double speedFactor, double magickaRateFactor, double speedOffset = 0.0) noexcept;
     bool ReadTreeRecord(const RawSaveRecord& record, PassiveTreeState& out);
+    bool ReadGrantedSkillRecord(const SaveRecordBatch& batch, PassiveTreeState& tree);
     // Leaves the cursor at the first jewel. Every socket in the record shares jewelGeneration.
     bool ReadGearHeader(std::uint32_t version, std::span<const std::uint8_t>& bytes, GearHeader& out);
     // Restores raw owner and form keys. The caller resolves Skyrim forms before applying them.

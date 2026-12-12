@@ -202,7 +202,10 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         if (VecLen(impactDirection) == 0.0f) return;
         const auto travel = NormalizeVec(impactDirection);
         const auto launchChild = [&](const RE::NiPoint3& direction, RE::Actor* aimTarget = nullptr) {
-            Launch(hit.shotId, *hit.shot, *flight, ExitPoint(hitActor, hitPosition, direction), direction, player, hitActor, aimTarget);
+            auto child = *flight;
+            const auto exit = ExitPoint(hitActor, hitPosition, direction);
+            child.travel.Relaunch(exit.GetDistance(hitPosition));
+            Launch(hit.shotId, *hit.shot, std::move(child), exit, direction, player, hitActor, aimTarget);
         };
         if (flight->kind == Core::BowFlightKind::Pierce) {
             launchChild(travel);
@@ -240,6 +243,8 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         // 첫 충돌 좌표가 원래 발사점 뒤에 있을 수 있다. 같은 궤적의 재시도는 원래 발사점보다도 앞에서 시작한다.
         const float advance = (exit - start).Dot(direction);
         if (advance < kNativeRelaunchMargin) exit += direction * (kNativeRelaunchMargin - advance);
+        // No hit was resolved for this retry. Ignore a spurious contact behind the launch point.
+        retry->travel.Relaunch(exit.GetDistance(start));
         Launch(hit.shotId, *hit.shot, std::move(*retry), exit, direction, player, hitActor);
     }
 

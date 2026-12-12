@@ -36,7 +36,7 @@ param(
     # gear-dualwield는 쌍수 단검에 패널이 보낸 UID와 UID 0의 손 지정·거절을 시험하고 입력 세이브로 원복한다(-Save 필수, 저장 없음).
     # gear-foreign-uid는 NPC에게서 옮긴 단검과 다른 주인의 UID를 붙인 장비에서 미리 보기·착용 대상 적용·오브 1개 차감을 검증한다.
     # 보호 UID를 단 착용 투구는 미리 보기·사용 모두 거절하고 오브와 두 투구를 보존하는지도 확인한다(-Save p4b_save, 저장 없음).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "choices", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -61,7 +61,7 @@ function Normalize-SaveStem([string]$Name, [string]$ParamName) {
 function Assert-AutoTestSaveSlots([string]$Baseline, [string]$Temporary, [string]$Mode, [string]$Out = "") {
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     $checkpointPattern = '^' + [regex]::Escape($Temporary) + '_h_restore(?:_[0-9]+_[0-9]+)?$'
-    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid"
+    $usesFinalSlot = $Mode -in "cleanup", "gems", "firstinstall", "choices", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid"
     $effectiveOut = if (-not [string]::IsNullOrWhiteSpace($Out)) { $Out } elseif ($usesFinalSlot) { $Temporary + '_final' } else { "" }
     $usesTempSlot = $Mode -notin "namesprobe-write", "namesprobe-verify", "names" -and $Mode -notlike 'names-*'
     if (($usesTempSlot -and ($Temporary.Equals($Baseline, $comparison) -or $Baseline -match $checkpointPattern)) -or
@@ -91,6 +91,9 @@ switch ($Action) {
             throw "Parameter -TempSave cannot be empty."
         }
         $cleanOut = Normalize-SaveStem $OutSave "OutSave"
+        if ($Only -eq "choices" -and (($cleanSave -ine 'p4b_first_in' -and $cleanSave -cnotmatch '^p3_input_[0-9]+$') -or $cleanOut -cnotmatch '^p3_choice_[0-9]+$' -or -not $Quit)) {
+            throw 'AutoTest choices requires -Save p4b_first_in or p3_input_<digits>, -OutSave p3_choice_<digits> and -Quit:$true.'
+        }
         if ($Only -eq "tooltip" -and (-not $cleanSave -or $cleanOut)) {
             throw "AutoTest tooltip requires -Save and does not accept -OutSave."
         }
@@ -138,7 +141,7 @@ switch ($Action) {
                 $cleanPreserve += $stem
             }
         }
-        if ($Only -in "cleanup", "gems", "firstinstall", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names" -and -not $Quit) {
+        if ($Only -in "cleanup", "gems", "firstinstall", "choices", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
         if ($Only -eq "newgame") {

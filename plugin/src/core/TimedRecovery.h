@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <queue>
 
@@ -37,25 +38,63 @@ namespace SkyrimPoE::Core
             leech_[static_cast<std::size_t>(resource)].Add(instance * rateMultiplier, instance / baseRate);
         }
 
-        [[nodiscard]] RecoveryAmounts Advance(double seconds, const RecoveryAmounts& leechCaps)
+        // 1.0 KeywordPopups Leech and FlamesOfChayula: a flame grants leech of the specified
+        // pool percentage over one second. It is independent of hit size and monster resistance.
+        void AddFlame(RecoveryResource resource, double amount)
         {
+            if (!(amount > 0) || !std::isfinite(amount) ||
+                (resource != RecoveryResource::Life && resource != RecoveryResource::Mana)) return;
+            auto& entries = flames_[static_cast<std::size_t>(resource)];
+            // New equal or stronger instances also end no earlier. The front is the strongest live one.
+            while (!entries.empty() && entries.back().rate <= amount) entries.pop_back();
+            entries.push_back({ 1.0, amount });
+        }
+
+        void ClearFlames() noexcept
+        {
+            for (auto& entries : flames_) entries.clear();
+        }
+
+        // Keep the life-leech contribution separate for Overflow. Instant recovery,
+        // regeneration and recoup must never fill the pool above maximum Life.
+        [[nodiscard]] RecoveryAmounts Advance(double seconds, const RecoveryAmounts& leechCaps,
+            double* lifeLeech = nullptr)
+        {
+            if (lifeLeech) *lifeLeech = 0.0;
             RecoveryAmounts recovered{};
             if (!std::isfinite(seconds) || seconds <= 0.0) return recovered;
             for (std::size_t i = 0; i < recovered.size(); ++i) {
-                recovered[i] = recoup_[i].Advance(seconds) + leech_[i].Advance(seconds, leechCaps[i]);
+                double remaining = seconds;
+                double leeched = 0.0;
+                auto& pool = leech_[i];
+                auto& entries = flames_[i];
+                while (remaining > 0 && !entries.empty()) {
+                    const auto& flame = entries.front();
+                    // Split at either kind of expiry so normal recovery resumes in the same frame.
+                    const double dt = std::min(remaining, flame.time);
+                    const double base = pool.Advance(dt, leechCaps[i], flame.rate);
+                    leeched += base;
+                    remaining -= dt;
+                    for (auto& e : entries) e.time -= dt;
+                    while (!entries.empty() && entries.front().time <= 0) entries.pop_front();
+                }
+                if (remaining > 0) leeched += pool.Advance(remaining, leechCaps[i]);
+                if (lifeLeech && i == static_cast<std::size_t>(RecoveryResource::Life)) *lifeLeech = leeched;
+                recovered[i] = recoup_[i].Advance(seconds) + leeched;
             }
             return recovered;
         }
 
         [[nodiscard]] bool IsLeeching(RecoveryResource resource) const noexcept
         {
-            return leech_[static_cast<std::size_t>(resource)].rate > 0.0;
+            const auto i = static_cast<std::size_t>(resource);
+            return leech_[i].rate > 0.0 || !flames_[i].empty();
         }
 
         [[nodiscard]] bool Active() const noexcept
         {
             for (std::size_t i = 0; i < recoup_.size(); ++i) {
-                if (recoup_[i].rate > 0.0 || leech_[i].rate > 0.0) return true;
+                if (recoup_[i].rate > 0.0 || leech_[i].rate > 0.0 || !flames_[i].empty()) return true;
             }
             return false;
         }
@@ -63,10 +102,11 @@ namespace SkyrimPoE::Core
         void StopLeech(RecoveryResource resource)
         {
             leech_[static_cast<std::size_t>(resource)] = {};
+            flames_[static_cast<std::size_t>(resource)].clear();
         }
 
-    private:
         // Contributions are summed when added. Each update visits only events that expire within it.
+        // #60964 uses the same independent expiries for loss, apart from all recovery.
         struct Timeline
         {
             struct Expiry
@@ -83,28 +123,32 @@ namespace SkyrimPoE::Core
             {
                 if (!std::isfinite(amount) || !std::isfinite(seconds) || amount <= 0.0 || seconds <= 0.0) return;
                 const double contribution = amount / seconds;
+                if (!std::isfinite(contribution) || contribution <= 0.0) return;
                 expirations.push({ time + seconds, contribution });
                 rate += contribution;
             }
 
-            [[nodiscard]] double Advance(double seconds, double cap = std::numeric_limits<double>::infinity())
+            [[nodiscard]] double Advance(double seconds, double cap = std::numeric_limits<double>::infinity(), double flame = 0.0)
             {
+                if (!std::isfinite(seconds) || seconds <= 0.0) return 0.0;
                 const double end = time + seconds;
                 double recovered = 0.0;
                 while (!expirations.empty() && expirations.top().time <= end) {
                     const auto expired = expirations.top();
                     expirations.pop();
-                    recovered += std::min(rate, cap) * (expired.time - time);
+                    recovered += std::max(flame, std::min(rate, cap)) * (expired.time - time);
                     time = expired.time;
                     rate = expirations.empty() ? 0.0 : std::max(0.0, rate - expired.rate);
                 }
-                recovered += std::min(rate, cap) * (end - time);
+                recovered += std::max(flame, std::min(rate, cap)) * (end - time);
                 time = end;
                 return recovered;
             }
         };
 
+    private:
         std::array<Timeline, static_cast<std::size_t>(RecoveryResource::Count)> recoup_;
         std::array<Timeline, static_cast<std::size_t>(RecoveryResource::Count)> leech_;
+        std::array<std::deque<Timeline::Expiry>, static_cast<std::size_t>(RecoveryResource::Count)> flames_;
     };
 }

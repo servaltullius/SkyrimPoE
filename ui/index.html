@@ -140,6 +140,10 @@
             </div>
             <div id="sk2-spirit-note" class="sk2-spirit-note"></div>
           </div>
+          <section id="sk2-grants" class="sk2-grants hidden" aria-labelledby="sk2-grants-heading">
+            <h2 id="sk2-grants-heading">전직 스킬 <span id="sk2-grant-count"></span></h2>
+            <div id="sk2-grant-list" class="sk2-grant-list"></div>
+          </section>
           <div id="sk2-rows" class="sk2-rows"></div>
         </section>
         <aside id="sk2-side" class="sk2-side"></aside>
@@ -164,7 +168,7 @@
           </div>
 
           <div class="tree-search-box">
-            <input id="tree-search-input" class="tree-search-input" type="text" placeholder="노드·스탯·#번호 검색..." autocomplete="off" />
+            <input id="tree-search-input" class="tree-search-input" type="text" placeholder="노드·효과·스탯·#번호" autocomplete="off" />
             <span id="tree-search-count" class="tree-search-count"></span>
             <button id="btn-tree-search-next" class="btn" type="button" title="다음 검색 결과로 이동">다음</button>
             <button id="btn-tree-search-clear" class="btn" type="button" title="검색 지우기">✕</button>
@@ -211,12 +215,13 @@
               </div>
             </div>
 
-            <div id="tree-attribute-modal" class="tree-modal hidden">
+            <div id="tree-attribute-modal" class="tree-modal hidden" role="dialog" aria-labelledby="tree-attribute-title">
               <div class="tree-modal-card tree-mastery-modal-card">
                 <div class="tree-modal-head">
                   <h2 id="tree-attribute-title">능력치 선택</h2>
                   <button id="btn-attribute-close" class="btn" type="button">닫기</button>
                 </div>
+                <p id="tree-attribute-help" class="tree-modal-sub hidden"></p>
                 <div id="tree-attribute-list" class="tree-attribute-list"></div>
                 <div class="tree-modal-foot">
                   <button id="btn-attribute-apply" class="btn btn-primary" type="button" disabled>할당</button>

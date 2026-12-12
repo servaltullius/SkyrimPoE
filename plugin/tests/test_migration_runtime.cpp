@@ -138,6 +138,27 @@ POE_TEST("Test session autosave settings restore and verify by re-reading each c
     POE_CHECK(secondVacuousOk && secondRestored == 0 && secondMismatch.empty());
 }
 
+POE_TEST("Choice trials require the isolated input, a numeric trial output, consumption and explicit quit")
+{
+    const std::string valid = "only=choices\nsave=p4b_first_in.ess\nout_save=p3_choice_2026121201\nquit=true\n";
+    std::istringstream input(valid);
+    const auto cfg = ParseMarker(input);
+    POE_CHECK(cfg && cfg->choiceTrial && cfg->firstInstall && cfg->UsesTestSession());
+    std::istringstream clone("only=choices\nsave=p3_input_123.ess\nout_save=p3_choice_999\nquit=true\n");
+    POE_CHECK(ParseMarker(clone).has_value());
+    for (const auto* bad : { "only=firstinstall", "only=passive", "consume_marker=false", "quit=false",
+        "save=p3_input_", "save=p3_input_1a", "save=p4b_save",
+        "save=Other", "out_save=Other", "out_save=p3_choice_", "out_save=p3_choice_2a" }) {
+        std::istringstream rejected(valid + bad + "\n");
+        POE_CHECK(!ParseMarker(rejected));
+    }
+    for (const auto* missing : { "only=choices\nsave=p4b_first_in\nout_save=p3_choice_1\n",
+        "only=choices\nsave=p4b_first_in\nquit=true\n" }) {
+        std::istringstream rejected(missing);
+        POE_CHECK(!ParseMarker(rejected));
+    }
+}
+
 POE_TEST("Gems and firstinstall markers reject overwritten save names, missing baselines and quit false")
 {
     std::istringstream valid("only=gems\nsave=Baseline.ess\ntemp_save=Probe\nquit=true\n");

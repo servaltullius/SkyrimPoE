@@ -256,6 +256,10 @@ namespace SkyrimPoE::Core
                 def.color = primaryEffect.value("color", std::uint8_t{});
                 def.castTime = primaryEffect.value("castTime", 0.0);
                 def.isSupport = key->execution == GemForms::GemExecution::S11;
+                if (const auto weights = gem.find("attributeMultipliers"); weights != gem.end()) {
+                    def.requiredAttributes = { weights->value("reqStr", 0.0) > 0.0, weights->value("reqDex", 0.0) > 0.0,
+                        weights->value("reqInt", 0.0) > 0.0 };
+                }
 
                 const auto& sourceMeta = gem.at("source");
                 if (const auto fam = sourceMeta.find("gemFamily"); fam != sourceMeta.end() && fam->is_string()) {
@@ -518,6 +522,38 @@ namespace SkyrimPoE::Core
     {
         const auto clamped = std::clamp<std::uint8_t>(lv, 1, static_cast<std::uint8_t>(kMaxGemLevel));
         return LookupLevelWithFallback(levels, clamped);
+    }
+
+    std::uint8_t SkillEffectDefinition::CalculationLevel(
+        std::uint8_t natural, const std::array<int, 3>& bonuses) const
+    {
+        // 선택 하나의 보너스는 혼합 요구치에도 한 번뿐이다. 보조와 요구치 없는 부여 효과는 제외한다.
+        if (isSupport || natural == 0 || natural > kMaxGemLevel) return natural;
+        int bonus = 0;
+        for (std::size_t i = 0; i < requiredAttributes.size(); ++i) {
+            if (requiredAttributes[i]) bonus = std::max(bonus, bonuses[i]);
+        }
+        if (bonus == 0 || !levels.contains(natural)) return natural;
+        const int target = natural + std::min(bonus, 40 - natural);
+        auto result = natural;
+        for (int n = natural + 1; n <= target; ++n) {
+            const auto candidate = static_cast<std::uint8_t>(n);
+            const auto available = [&](const auto& effect) {
+                return effect.levels.contains(candidate) && std::ranges::all_of(effect.statSets, [&](const auto& ss) {
+                    return ss.levels.empty() || ss.levels.contains(candidate);
+                });
+            };
+            if (!available(*this) || !std::ranges::all_of(additionalEffects, available)) break;
+            result = candidate;
+        }
+        return result;
+    }
+
+    const GemLevelData* SkillEffectDefinition::GetCalculationRow(std::uint8_t level) const
+    {
+        if (level <= kMaxGemLevel) return GetLevel(level);
+        const auto it = levels.find(level);
+        return it == levels.end() || level > 40 ? nullptr : &it->second;
     }
 
     const GemLevelData* SkillEffectDefinition::GetTriggeredLevel(std::uint8_t lv) const

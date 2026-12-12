@@ -3,6 +3,8 @@
 #include "core/AilmentSystem.h"
 #include "core/EnergyShield.h"
 #include "core/StatEngine.h"
+#include "core/PeriodicGlory.h"
+#include "core/MonsterModSystem.h"
 
 #include <filesystem>
 
@@ -252,6 +254,90 @@ POE_TEST("P3b stagger recovery and ES restart honor their own duration rather th
         POE_CHECK_NEAR(active.percentLifeRegen, seconds == 0 ? 3 : 0, 0);
         POE_CHECK_NEAR(active.incEvasionPct, seconds < 2 ? 50 : 0, 0);
     }
+}
+
+POE_TEST("P3 1.0 Crusade choices distinguish exactly one rare enemy from surrounded and refresh both multipliers")
+{
+    for (const bool justice : {false, true}) {
+        auto input = std::make_unique<Layer1Input>();
+        input->gemGeneration = 1;
+        auto& p = input->passives;
+        p.poe2 = true;
+        const auto attack = justice ? "15% more Damage while a single Rare or Unique enemy is in your Presence" :
+            "15% more Damage while Surrounded";
+        const auto defense = justice ? "15% less Damage taken while Surrounded" :
+            "15% less Damage taken while a single Rare or Unique enemy is in your Presence";
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(attack, p) && !PassiveStatParser::ParsePoe2Line(defense, p));
+        p.choiceRules = true;
+        Add(p, "Skills which require Glory generate 3 Glory every 2 seconds");
+        Add(p, attack);
+        Add(p, defense);
+        p.incDamageTakenPct = 10.0;
+        Config config;
+        auto engine = std::make_unique<StatEngine>();
+        engine->SetLayer1(*input);
+        for (const auto rare : {0, 1, 2, 1, 0}) {
+            for (const auto close : {4, 5}) {
+                NearbyPassives scan{400.0, 300.0};
+                scan.ObserveEnemy(401.0, true);
+                for (int i = 0; i < rare; ++i) scan.ObserveEnemy(400.0, true);
+                for (int i = 0; i < close; ++i) scan.ObserveEnemy(300.0, false);
+                PassiveObservations obs;
+                scan.Apply(obs);
+                POE_CHECK(obs.Matches({PC::SingleRareNearby}) == (rare == 1));
+                POE_CHECK(obs.Matches({PC::RareNearby}) == (rare > 0));
+                engine->SetPassiveConditions(obs);
+                (void)engine->RebuildIfDirty(PassiveTestPack(), config);
+                const auto stats = engine->GetSnapshot();
+                const auto& applied = stats->passiveAilments;
+                POE_CHECK_NEAR(applied.periodicGlory, 3.0, 1.e-6);
+                const bool damage = justice ? rare == 1 : close >= 5;
+                const bool protection = justice ? close >= 5 : rare == 1;
+                POE_CHECK(applied.crusadeDamage == damage);
+                POE_CHECK_NEAR(applied.DamageTakenFactor(), 1.10 * (protection ? 0.85 : 1.0), 1.e-6);
+                MonsterHitResistance mods;
+                mods.poe2 = mods.painAttunementActive = true;
+                mods.crusadeDamage = applied.crusadeDamage;
+                for (const bool dot : {false, true}) {
+                    mods.isDamageOverTime = dot;
+                    POE_CHECK_NEAR(MonsterModSystem::IncomingDamageMultiplier({}, DamageType::Physical, mods),
+                        1.20 * (damage ? 1.15 : 1.0), 1.e-6);
+                }
+            }
+        }
+    }
+}
+
+POE_TEST("P3 1.0 periodic Glory belongs to eligible gem instances and has no inactive or duplicate income")
+{
+    auto stats = std::make_unique<StatSnapshot>();
+    auto& p = stats->passiveAilments;
+    p.choiceRules = true;
+    Add(p, "Skills which require Glory generate 3 Glory every 2 seconds");
+    PeriodicGlory balances;
+    auto& slots = stats->slotStats;
+    slots[0].gemInstanceId = 1;
+    slots[0].gloryCost = 20;
+    slots[1].gemInstanceId = 2;
+    slots[1].gloryCost = 100;
+    slots[2].gemInstanceId = 3;
+    slots[3] = slots[0];
+    balances.Advance(*stats, 1.75);
+    balances.Advance(*stats, 0.0);
+    POE_CHECK(balances.Current(1) == 0);
+    balances.Advance(*stats, 0.25);
+    POE_CHECK(balances.Current(1) == 3 && balances.Current(2) == 3 && balances.Current(3) == 0);
+    std::swap(slots[0], slots[1]);
+    slots[3] = {};
+    balances.Advance(*stats, 12.5);
+    POE_CHECK(balances.Current(1) == 20 && balances.Current(2) == 21);
+    Add(p, "Skills which require Glory generate 1 Glory every 2 seconds");
+    slots[1].gemInstanceId = 4;
+    balances.Advance(*stats, 1.5);
+    POE_CHECK(balances.Current(1) == 0 && balances.Current(2) == 25 && balances.Current(4) == 0);
+    p.periodicGlory = 0;
+    balances.Advance(*stats, 0);
+    POE_CHECK(balances.Current(2) == 0);
 }
 
 POE_TEST("P3b a summon is an ally, a companion is a follower, and surrounded requires five enemies inside its own radius")

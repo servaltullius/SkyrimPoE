@@ -42,6 +42,11 @@
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/SandDiskRuntime.h"
+#include "runtime/BladePillarRuntime.h"
+#include "runtime/BloodLossRuntime.h"
+#include "runtime/RunicWardRuntime.h"
+#include "runtime/BreachRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -351,6 +356,42 @@ namespace
         return std::move(result.reason);
     }
 
+    // 개발용 1.0 트리는 별도 마커와 보조 파일 3개가 모두 있을 때만 읽는다.
+    // 정식 팩·ESP 검사가 먼저 성공해야 하며 CPU와 UI는 동일한 JSON 바이트를 사용한다.
+    void LoadChoiceTrial(Core::SaveGeneration& identity)
+    {
+        if (identity.game != "poe2" || identity.contentGeneration != 1 || identity.gameVersion != "0.5")
+            throw std::runtime_error("Choice trial requires the verified 0.5 base");
+        const fs::path panel = "Data/Magelight/SkyrimPoE/views/panel";
+        const auto script = Core::ReadContentFile(panel / "tree-choices.js");
+        const auto page = Core::ReadContentFile(panel / "index-choices.html");
+        const auto runner = Core::ReadContentFile(panel / "test-choice-ingame.js");
+        constexpr std::string_view prefix = "window.POE_TREE = ";
+        constexpr std::string_view separator = ";\nwindow.POE_TREE.meta.buildId = \"";
+        const auto end = script.rfind(separator);
+        if (!script.starts_with(prefix) || end == std::string::npos || end <= prefix.size() ||
+            page.empty() || runner.empty()) throw std::runtime_error("Incomplete choice trial");
+        const auto raw = script.substr(prefix.size(), end - prefix.size());
+        const auto id = Core::ContentSha256(identity.buildId + "\n" + raw + "\n" + page + "\n" + runner).substr(0, 16);
+        if (script.substr(end + separator.size()) != id + "\";\n")
+            throw std::runtime_error("Choice trial belongs to a different build");
+        const auto meta = nlohmann::json::parse(raw).at("meta");
+        if (meta.at("schema") != "skyrimpoe.treePreview" || meta.at("schemaVersion") != 2 ||
+            meta.at("game") != "poe2" || meta.at("gameVersion") != "1.0-preview" ||
+            meta.at("gameDataVersion") != "1.0.0" || meta.at("pobVersion") != "0.25.0" ||
+            meta.at("contentGeneration") != 1 || meta.contains("buildId"))
+            throw std::runtime_error("Unexpected choice trial data");
+        Core::PassiveTreeData candidate;
+        std::string error;
+        if (!candidate.LoadFromJsonString(raw, &error) || !candidate.UsesChoiceRules() ||
+            candidate.NodeCount() != 4987 || candidate.SkillCatalog().skills.size() != 27)
+            throw std::runtime_error("Choice trial tree failed validation: " + error);
+        g_treeData = std::move(candidate);
+        SKSE::log::info("Choice trial only: 1.0-preview tree {} on 0.5 base {}.", id, identity.buildId);
+        identity.gameVersion = "1.0-preview";
+        identity.buildId = id;
+    }
+
     void OnDataLoaded() try
     {
         // 규칙 팩을 검증한 뒤 팩 기본값에 INI 설정을 적용한다.
@@ -425,13 +466,19 @@ namespace
             &g_commandQueue, &g_statEngine, &g_dataPack, &g_config);
         Runtime::MetaRuntime::Initialize(&g_commandQueue, &g_statEngine, &g_dataPack, &g_config);
         Runtime::BuffRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::SandDiskRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::BladePillarRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
+        Runtime::RunicWardRuntime::Initialize(&g_statEngine);
+        Runtime::BreachRuntime::Initialize(&g_statEngine);
+        Runtime::AutoTest::Install(
+            &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
+            &g_skillSystem, legacyCharms);
+        if (Runtime::AutoTest::IsChoiceTrial()) LoadChoiceTrial(*generation);
         (void)Runtime::UiBridge::Install(
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, legacyCharms, gen1Items);
         Runtime::TrueHudBridge::Initialize(&g_config);  // 결정 184 ④·186: 선택 연동(기본 끔)
-        Runtime::AutoTest::Install(
-            &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
-            &g_skillSystem, legacyCharms);
 
         Runtime::SaveLoad::AddRevertCallback([]() {
             Runtime::MonsterRuntime::ResetOnRevert();
@@ -442,6 +489,11 @@ namespace
             Runtime::NativeSpellRuntime::ResetOnRevert();
             Runtime::MetaRuntime::ResetOnRevert();
             Runtime::BuffRuntime::ResetOnRevert();
+            Runtime::SandDiskRuntime::Reset();
+            Runtime::BladePillarRuntime::Reset();
+            Runtime::BloodLossRuntime::Reset();
+            Runtime::RunicWardRuntime::Reset();
+            Runtime::BreachRuntime::Reset();
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
@@ -454,6 +506,10 @@ namespace
             if (!Runtime::MapDeviceRuntime::IsUninstallCleanupArmed()) {
                 Runtime::EquipmentSync::FlushIfDirty();
                 Runtime::WorldDropTracker::Tick(dt, paused);
+                if (!paused) {
+                    Runtime::RunicWardRuntime::Update(dt);
+                    Runtime::BreachRuntime::Update(dt);
+                }
                 Runtime::MonsterRuntime::Tick(dt, paused);
                 Runtime::AilmentRuntime::Tick(dt, paused);
                 Runtime::ProjectileRuntime::Tick(dt, paused);
@@ -461,8 +517,17 @@ namespace
                 Runtime::NativeSpellRuntime::Tick(dt, paused);
                 Runtime::MetaRuntime::Tick(dt, paused);
                 Runtime::BuffRuntime::Tick(dt, paused);
+                if (!paused) Runtime::SandDiskRuntime::Update(dt);
+                if (!paused) Runtime::BladePillarRuntime::Update(dt);
+                if (!paused) Runtime::BloodLossRuntime::Update();
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
+            } else {
+                Runtime::SandDiskRuntime::Reset();
+                Runtime::BladePillarRuntime::Reset();
+                Runtime::BloodLossRuntime::Reset();
+                Runtime::RunicWardRuntime::Reset();
+                Runtime::BreachRuntime::Reset();
             }
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);

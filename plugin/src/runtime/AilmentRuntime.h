@@ -58,6 +58,7 @@ namespace SkyrimPoE::Runtime
             bool isCrit = false;
             bool starforgeShock = false;
             std::optional<Core::DamageType> resolvedDominantType;
+            double projectileHitFactor = 1.0;  // not part of the ailment basis
         };
 
         [[nodiscard]] static SpellHit RollSpellHit(const Core::TriggeredSpellCast& cast,
@@ -136,6 +137,7 @@ namespace SkyrimPoE::Runtime
         static void WitherOnEntry(RE::Actor* actor, const Core::PassiveStatTotals& passives);
         static Core::EnemyDebuffs Debuffs(RE::FormID actorId);
         [[nodiscard]] static double EnemyAccuracyFactor(RE::FormID actorId) noexcept;
+        [[nodiscard]] static double PlayerEvasion(const Core::StatSnapshot& stats) noexcept;
         [[nodiscard]] static bool IsFrozen(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsChilledOrFrozen(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsIgnited(RE::FormID actorId) noexcept;
@@ -163,6 +165,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::vector<std::pair<RE::FormID, float>> TakeActiveSpeedDeltasForSave();
         // SKSE OnRevert 전용: 순수 메모리 정리만 수행(엔진 함수 호출 금지)
         static void ResetOnRevert();
+        static void RefreshChoiceEffects(const Core::StatSnapshot* stats);
     };
     // 결정 410: 스킬 칸에 연결한 원본 공격·주문의 한 적중에 패시브의 증가·추가 피해·대상 조건을 적용한 결과.
     struct NativeHitDamage

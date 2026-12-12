@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/BladePillarRuntime.h"
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
@@ -81,6 +82,7 @@ namespace SkyrimPoE::Runtime
             double totalElapsedSec = 0.0;       // 재발사를 넘어 센 추적 시간(kShotTrackingTtlSec)
             double pulseAccumMs = 0.0;
             RE::NiPoint3 lastPos{};
+            Core::ProjectileTravel travel;
             // 이번 발사(재발사 포함)의 원점·방향. 세대 1 투사체 폼은 중력 0이라 발사 방향이 곧 진행 방향이다.
             RE::NiPoint3 segmentOrigin{};
             RE::NiPoint3 launchDir{};
@@ -537,11 +539,20 @@ namespace SkyrimPoE::Runtime
         };
 
         // 피해원 하나를 굴린다. damageMult는 적중 시점 배율(분기·관통 뒤, 아크 남은 연쇄).
-        Gen1RolledHit RollGen1Hit(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source, double damageMult)
+        Gen1RolledHit RollGen1Hit(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source,
+            double damageMult, double chainTravelSkyrim = -1.0)
         {
             const auto view = Core::Gen1SourceHitCast(cast, source);
             Gen1RolledHit out;
             out.hit = RollProjectileSpellHit(view, damageMult, out.targetHit);
+            if (source.isProjectile) {
+                // Target-dependent damage can be re-evaluated at impact. Keep both hit scales
+                // in sync while leaving the ailment and conditional source packets unchanged.
+                out.hit.projectileHitFactor = Core::ProjectileHitFactor(cast.gen1.projectileProximity,
+                    chainTravelSkyrim >= 0.0 ? chainTravelSkyrim : cast.gen1.projectileTravelSkyrim);
+                out.hit.skyrimDamage *= out.hit.projectileHitFactor;
+                out.hit.skyrimDamagePerPoe *= out.hit.projectileHitFactor;
+            }
             out.hit.poeDamage.skillAilments = source.ailments;
             out.hit.poeDamage.skillAilments.projectile = source.isProjectile;
             out.hit.poeDamage.skillPenetrationPct = cast.gen1.penetrationPct;
@@ -1010,6 +1021,8 @@ namespace SkyrimPoE::Runtime
                 if (g_pendingGen1Areas.size() < kMaxPendingGen1Areas) {
                     g_pendingGen1Areas.push_back(PendingGen1Area{ cast, static_cast<std::size_t>(sourceIndex), point, landing.flightSec,
                         CurrentGen1WorldStamp(), chunkHandle });
+                    // A new projectile follows the simulated 45-degree arc, not the parent path.
+                    g_pendingGen1Areas.back().cast.gen1.projectileTravelSkyrim = landing.ArcLength();
                     if (g_testHitTarget != 0) {
                         ++g_testHitResult.gen1IceChunks;
                     }
@@ -1143,18 +1156,25 @@ namespace SkyrimPoE::Runtime
             const auto* gen1Primary = cast.gen1.active
                 ? Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary) : nullptr;
             RE::NiPoint3 prevHopOrigin = aimOrigin;
+            // Arc is a projectile in its primary stat set. Its simulated path follows
+            // every lightning segment, including a return hop toward the player.
+            double chainTravel = 0.0;
 
             for (std::uint8_t hop = 0; hop <= totalChains && current; ++hop) {
                 hitIds.push_back(current->GetFormID());
                 RE::Actor* const target = current.get();
                 const auto targetCenter = ActorAimCenter(target);
                 SpawnArcBoltBetween(player, prevHopOrigin, targetCenter);
+                if (gen1Primary) {
+                    chainTravel += VecLen(targetCenter - prevHopOrigin);
+                    BladePillarRuntime::OnLightningBeam(prevHopOrigin, targetCenter);
+                }
                 prevHopOrigin = targetCenter;
                 const std::uint8_t remainingChains = static_cast<std::uint8_t>(totalChains - hop);
                 const double arcMore = 1.0 + static_cast<double>(remainingChains) * (cast.arcRemainingChainMorePct / 100.0);
 
                 if (gen1Primary) {
-                    const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore);
+                    const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore, chainTravel);
                     SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
                     const bool dealt = DealGen1RolledHit(target, rolled, hop == 0, cast.gemId).dealt;
                     TraceGen1("arc {} hop {}/{} target {} dealt={}", cast.gemId, hop, totalChains,
@@ -1244,7 +1264,8 @@ namespace SkyrimPoE::Runtime
 
         // P4b-2: 세대 1 투사체 충돌. 주 피해원 직접 적중, 충돌·지형 폭발, 얼음 덩이, 관통 > 분기 > 연쇄 재발사.
         // 주기 적중 투사체(구형 번개)와 이미 맞힌 적은 피해 없이 지나가고, 지형에 닿으면 끝난다.
-        void ResolveGen1Impact(TrackedShot shot, RE::ObjectRefHandle hitHandle, RE::NiPoint3 location, RE::NiPoint3 backwardVel)
+        void ResolveGen1Impact(TrackedShot shot, RE::ObjectRefHandle hitHandle, RE::NiPoint3 location,
+            RE::NiPoint3 backwardVel, float engineDistance)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto& cast = shot.cast;
@@ -1284,8 +1305,11 @@ namespace SkyrimPoE::Runtime
                     velocityDir.x * travelDir.x + velocityDir.y * travelDir.y + velocityDir.z * travelDir.z,
                     state.pierce.guaranteed, state.pierce.alwaysPierce);
             }
+            const auto finalStep = VecLen(location - state.lastPos);
+            state.travel.Advance(finalStep, engineDistance);
+            shot.cast.gen1.projectileTravelSkyrim = state.travel.Total();
             if (plan.maxRangeSkyrim > 0.0) {
-                state.rangeRemainingSkyrim -= VecLen(location - state.lastPos);
+                state.rangeRemainingSkyrim -= finalStep;
             }
             state.lastPos = location;
             const std::uint8_t generationCap = plan.passesThroughEnemies ? kMaxPassThroughGeneration : kMaxGeneration;
@@ -1298,6 +1322,7 @@ namespace SkyrimPoE::Runtime
                                       std::uint8_t remainingChain, bool canFork, std::uint8_t generation,
                                       std::uint8_t allyPassHops, bool isAimedPrimary, std::vector<RE::FormID> hitList,
                                       Gen1ShotState next, bool finishIfOutOfRange) {
+                next.travel.Relaunch(VecLen(origin - location));
                 if (plan.maxRangeSkyrim > 0.0) {
                     next.rangeRemainingSkyrim -= VecLen(origin - location);
                     if (next.rangeRemainingSkyrim <= 0.0) {
@@ -1535,12 +1560,12 @@ namespace SkyrimPoE::Runtime
                 if (parent && parent->stats && hitActor && IsSameGen1World(shot.gen1.world) &&
                     !shot.bowShardLimits.Exceeded(distance, age) && SkillExecution::CanDamageTarget(player, hitActor, false) &&
                     shot.bowShardGroup->Claim(hitActor->GetFormID())) {
-                    BowGemRuntime::ApplyShardHit(*parent, hitActor, shot.cast.skyrimHitDamage, shot.bowShardCritical, *g_dataPack, *parent->stats);
+                    BowGemRuntime::ApplyShardHit(*parent, hitActor, shot.cast.skyrimHitDamage, shot.bowShardCritical, *g_dataPack, *parent->stats, distance);
                 }
                 return;
             }
             if (shot.gen1.active) {
-                ResolveGen1Impact(std::move(shot), hitHandle, location, backwardVel);
+                ResolveGen1Impact(std::move(shot), hitHandle, location, backwardVel, impactDistance);
                 return;
             }
 
@@ -2120,6 +2145,11 @@ namespace SkyrimPoE::Runtime
             0, 0, false, {}, nullptr, &parent, group);
     }
 
+    float ProjectileRuntime::GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position)
+    {
+        return SampleTerrainHoverZ(player, position, std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    }
+
     bool ProjectileRuntime::Install(
         Core::CommandQueue* queue,
         Core::StatEngine* statEngine,
@@ -2565,6 +2595,11 @@ namespace SkyrimPoE::Runtime
                     for (std::uint32_t i = 0; i < repeats; ++i) {
                         const auto outcome = ExecuteGen1Area(cast, src, at, static_cast<float>(src.radiusSkyrim), vfxId, damageMult);
                         elementalCrit |= outcome.elementalCrit;
+                        if (countPulse && cast.gemId == "gem.BallLightning") {
+                            for (const auto& target : outcome.landed) {
+                                if (target) BladePillarRuntime::OnLightningBeam(at, ActorAimCenter(target.get()));
+                            }
+                        }
                         // PoE2 구형 번개 주기 방전: 구체에서 적중한 주변 적들에게 3D 번개 줄기 + 소형 감전 임팩트를 그린다.
                         if (drawPulseBolts && i == 0 && !outcome.landed.empty()) {
                             std::size_t drawn = 0;
@@ -2700,8 +2735,11 @@ namespace SkyrimPoE::Runtime
                                 g_testHitResult.gen1PrimaryEngineLivingSec = probe.livingSec;
                             }
                         }
+                        const auto travelled = VecLen(probe.position - st.lastPos);
+                        st.travel.Advance(travelled, probe.distanceMoved);
+                        shot.cast.gen1.projectileTravelSkyrim = st.travel.Total();
                         if (st.plan.maxRangeSkyrim > 0.0) {
-                            st.rangeRemainingSkyrim -= VecLen(probe.position - st.lastPos);
+                            st.rangeRemainingSkyrim -= travelled;
                             if (st.rangeRemainingSkyrim <= 0.0) endReason = "range";
                         }
                         st.lastPos = probe.position;

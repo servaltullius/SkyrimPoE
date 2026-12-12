@@ -17,9 +17,9 @@ namespace SkyrimPoE::Core
     {
         Kill, Hit, IncomingHit, Crit, NonCrit, MeleeHit, StunEnemy, Stunned, Trigger,
         IgniteEnemy, ShockEnemy, ChillEnemy, Attacked, Cast, ShieldBlock, RechargeStart, PinEnemy, Block,
-        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, EventCount,
+        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, EventCount,
         FullLife, LowLife, FullMana, LowMana, FullEs, HasEs, Bleeding, Shocked, Ignited,
-        Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, Surrounded, Leeching, LeechingLife,
+        Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, SingleRareNearby, Surrounded, Leeching, LeechingLife,
         TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,
         TargetPoisoned, TargetDistance, TargetHeavyStunned, TargetBlinded, TargetDazed, TargetHindered, TargetMaimed, TargetPinned, TargetIncision, TargetImmobilised, TargetUndead, TargetDemon, TargetHumanoid, TargetBeast,
         TargetFullyBroken, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, PerRage, Count
@@ -80,6 +80,7 @@ namespace SkyrimPoE::Core
     inline constexpr double kBlockCountWindow = 10.0;
     inline constexpr double kDifferentSpellWindow = 8.0;
     inline constexpr double kRecentlySeconds = 4.0;
+    inline constexpr double kPainAttunementSeconds = 8.0;
     // PoB CalcDefence.lua (Arcane Surge), CalcPerform.lua (Onslaught), and the base buff durations.
     inline constexpr double kArcaneSurgeCastSpeedPct = 15.0;
     inline constexpr double kArcaneSurgeRegenPct = 20.0;
@@ -90,6 +91,22 @@ namespace SkyrimPoE::Core
     class PassiveEventHistory
     {
     public:
+        struct Deflection
+        {
+            bool deflected;
+            bool grantFrenzy;
+        };
+
+        // #25284. Only an actual deflection resets the four-second window.
+        // Call once per hit after evasion/block, never for recurring damage.
+        [[nodiscard]] Deflection ResolveDeflection(bool natural, bool feint) noexcept
+        {
+            auto& age = observations_.ages[static_cast<std::size_t>(PassiveCondition::Deflect)];
+            const bool first = feint && age >= kRecentlySeconds;
+            if (first || natural) age = 0.0;
+            return { first || natural, first };
+        }
+
         void Record(PassiveCondition event)
         {
             observations_.ages[static_cast<std::size_t>(event)] = 0;
@@ -102,6 +119,13 @@ namespace SkyrimPoE::Core
             Record(PassiveCondition::Cast);
             castTimes_[std::move(id)] = now_;
         }
+        void RecordIncomingHit(bool grantsPainAttunement)
+        {
+            Record(PassiveCondition::IncomingHit);
+            // A qualifying hit refreshes one window. Healing or a later ordinary hit does not end it.
+            if (grantsPainAttunement) painAttunementRemaining_ = kPainAttunementSeconds;
+        }
+        [[nodiscard]] bool PainAttunementActive() const noexcept { return painAttunementRemaining_ > 0.0; }
         void RecordBlock(bool shieldRaised)
         {
             Record(PassiveCondition::Block);
@@ -110,9 +134,10 @@ namespace SkyrimPoE::Core
         }
         void GrantArcaneSurge() noexcept { arcaneSurgeRemaining_ = kArcaneSurgeSeconds; }
         void GrantOnslaught() noexcept { onslaughtRemaining_ = kOnslaughtSeconds; }
-        PassiveObservations Advance(double seconds, double buffExpirySlowerPct = 0.0)
+        PassiveObservations Advance(double seconds, double buffExpirySlowerPct = 0.0, bool keepPainAttunement = true)
         {
             now_ += seconds;
+            painAttunementRemaining_ = keepPainAttunement ? std::max(0.0, painAttunementRemaining_ - seconds) : 0.0;
             const double buffElapsed = seconds * std::max(0.0, 1.0 - buffExpirySlowerPct / 100.0);
             arcaneSurgeRemaining_ = std::max(0.0, arcaneSurgeRemaining_ - buffElapsed);
             onslaughtRemaining_ = std::max(0.0, onslaughtRemaining_ - buffElapsed);
@@ -135,6 +160,7 @@ namespace SkyrimPoE::Core
         double now_ = 0;
         double arcaneSurgeRemaining_ = 0.0;
         double onslaughtRemaining_ = 0.0;
+        double painAttunementRemaining_ = 0.0;
         PassiveObservations observations_;
         std::map<std::string, double> castTimes_;
         std::deque<double> blockTimes_, stunTimes_, hitTimes_, enduranceTimes_;
@@ -157,6 +183,7 @@ namespace SkyrimPoE::Core
         double surroundedRadius;
         unsigned hostiles = 0, surroundingEnemies = 0;
         bool companion = false, ally = false, rareEnemy = false;
+        unsigned rareEnemies = 0;
 
         void ObserveAlly(double distance, bool follower, bool summon)
         {
@@ -170,7 +197,10 @@ namespace SkyrimPoE::Core
             if (distance > std::max(presenceRadius, surroundedRadius)) return;
             ++hostiles;
             surroundingEnemies += distance <= surroundedRadius;
-            rareEnemy |= rare && distance <= presenceRadius;
+            if (rare && distance <= presenceRadius) {
+                rareEnemy = true;
+                ++rareEnemies;
+            }
         }
         void Apply(PassiveObservations& obs) const
         {
@@ -178,6 +208,7 @@ namespace SkyrimPoE::Core
             obs.Set(Companion, companion);
             obs.Set(Ally, ally);
             obs.Set(RareNearby, rareEnemy);
+            obs.Set(SingleRareNearby, rareEnemies == 1);
             obs.Set(Surrounded, surroundingEnemies >= kSurroundedMinimum);
         }
     };

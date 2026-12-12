@@ -1,0 +1,66 @@
+#pragma once
+
+#include <RE/B/BSPointerHandle.h>
+
+#include <cstdint>
+
+namespace RE { class HitData; }
+
+namespace SkyrimPoE::Core
+{
+    class StatEngine;
+    class DataPack;
+    struct MonsterIncomingResult;
+}
+
+namespace SkyrimPoE::Runtime
+{
+    class BloodLossRuntime
+    {
+    public:
+        static void Initialize(Core::StatEngine* engine, const Core::DataPack* pack);
+        static void Update();
+        static void Reset();
+        [[nodiscard]] static double AmountForTest(std::uint32_t actorId);
+        static void Forget(std::uint32_t actorId);
+
+        struct Damage
+        {
+            Damage() = default;
+            Damage(const Core::MonsterIncomingResult& result, bool dot, std::uint64_t generation) noexcept;
+
+            std::uint64_t generation{};
+            double physicalFraction{};
+            bool damageOverTime{};
+            bool playerDamage{};
+        };
+
+        // The engine may copy HitData and apply the copy at the existing task-queue site.
+        [[nodiscard]] static Damage RouteHit(RE::Actor* target, const RE::HitData* hit, bool taskQueue,
+            Damage incoming) noexcept;
+
+        // Surround the original engine call. No assumed damage from attempted hits or ES.
+        class Observation
+        {
+        public:
+            Observation(RE::Actor* target, const Damage& damage) noexcept;
+            ~Observation() noexcept;
+            Observation(const Observation&) = delete;
+            Observation& operator=(const Observation&) = delete;
+            static void Confirm(RE::Actor* target, float healthDamage) noexcept;
+
+        private:
+            void Sample(RE::Actor* target, bool finish);
+
+            Observation* previous_{};
+            Observation* outer_{};
+            RE::ActorHandle handle_;
+            std::uint32_t id_{};
+            std::uint64_t serial_{};
+            double before_{};
+            double confirmedLoss_{};
+            bool lethal_{};
+            Damage damage_;
+        };
+    };
+}

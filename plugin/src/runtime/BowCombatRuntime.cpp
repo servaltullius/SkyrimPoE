@@ -8,6 +8,7 @@
 #include "runtime/CombatHooks.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
+#include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -117,11 +118,12 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         const auto& slot = state.slots[*shot.input.slotIndex];
         shot.weaponId = weapon;
         shot.ammoId = ammo;
-        shot.level = slot.gem.level;
+        const auto* bow = g_pack->FindGem(slot.gem.gemId, 1);
+        shot.level = bow ? bow->CalculationLevel(slot.gem.level, stats->requiredAttributeSkillLevels) : slot.gem.level;
         shot.stats = stats;
         shot.supports = Core::ComputeNativeAttackAugment(slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats.get() : nullptr);
         shot.projectileAilmentChanceIncPct = stats->bowProjectileAilmentChanceIncPct;
-        shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level);
+        shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level, stats->requiredAttributeSkillLevels);
         if (shot.gemStats) {
             shot.attackDamageMult = shot.gemStats->DamageAtEngineSpeed();
         } else if (!Core::IsNativeAttackId(slot.gem.gemId)) {
@@ -216,12 +218,13 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             g_impacts.push_back({hit, handle, point, direction, damage, run});
     }
 
-    void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch)
+    void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch, double engineDistance)
     {
         std::scoped_lock lock(g_mutex);
         if (!g_accepting || epoch != Epoch() || !GameplayAvailable()) return;
-        const auto hit = g_shots.TakeTerrainImpact(handle, g_flightTimeSec);
+        auto hit = g_shots.TakeTerrainImpact(handle, g_flightTimeSec);
         if (!hit || !hit->shot->gemStats) return;
+        hit->flight.FinishSegment({point.x, point.y, point.z}, engineDistance);
         const auto& source = hit->flight.source;
         const auto& d = source.direction;
         // A wall has no HitData. Use the weapon damage captured at launch and its draw exactly once.
@@ -273,7 +276,9 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         std::vector<ArrowImpact> impacts;
         Core::SkillResourceCost debit;
         const double current = std::max(0.0f, values->GetActorValue(RE::ActorValue::kMagicka));
-        const auto health = values->GetActorValue(RE::ActorValue::kHealth);
+        const auto stats = Snapshot();
+        const auto health = values->GetActorValue(RE::ActorValue::kHealth) +
+            (stats ? PassiveRuntime::OverflowLife(*stats, player) : 0.0);
         const auto maxHealth = values->GetPermanentActorValue(RE::ActorValue::kHealth);
         const auto baseMaxMagicka = CombatHooks::GetBaseSkyrimMaxMagicka(player);
         {
@@ -291,7 +296,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         }
         if (debit.magicka > 0.0 || debit.health > 0.0) {
             if (debit.magicka > 0.0) values->DamageActorValue(RE::ActorValue::kMagicka, static_cast<float>(debit.magicka));
-            if (debit.health > 0.0) values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(debit.health));
+            const auto cost = stats ? PassiveRuntime::SpendOverflow(*stats, player, debit.health) : debit.health;
+            if (cost > 0.0) values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(cost));
             BowShotRuntime::RecordCost(debit.magicka + debit.health);
         }
         for (const auto& volley : volleys) {

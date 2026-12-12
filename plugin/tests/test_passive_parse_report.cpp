@@ -21,14 +21,16 @@ namespace
     using namespace SkyrimPoE::Core;
     using Json = nlohmann::json;
 
-    Json ParseDisplay(const std::vector<std::string>& lines, bool keystone, std::uint32_t generation,
-        bool phylactery = false)
+    Json ParseDisplay(const std::vector<std::string>& lines, bool keystone, const PassiveTreeData& tree,
+        bool phylactery = false, bool deferred = false)
     {
         auto result = Json::array();
-        bool allSupported = true;
+        const bool withheld = (tree.UsesChoiceRules() && deferred) || (tree.Generation() == 1 && keystone &&
+            !PassiveStatParser::SupportsPoe2Keystone(lines, tree.UsesChoiceRules()));
         for (const auto& line : lines) {
             PassiveStatTotals stats;
-            bool full = generation == 1
+            stats.choiceRules = tree.UsesChoiceRules();
+            bool full = tree.Generation() == 1
                 ? PassiveStatParser::ParsePoe2Line(line, stats, keystone)
                 : PassiveStatParser::ParseLine(line, stats);
             auto mapped = PassiveStatParser::Describe(stats);
@@ -42,17 +44,14 @@ namespace
                 }
                 full = !mapped.empty();
             }
-            allSupported = allSupported && full;
+            if (withheld) {
+                full = false;
+                mapped.clear();
+            }
             result.push_back({
                 { "line", line }, { "status", full ? "full" : "unsupported" },
                 { "stats", std::move(mapped) }
             });
-        }
-        if (generation == 1 && keystone && !allSupported) {
-            for (auto& line : result) {
-                line["status"] = "unsupported";
-                line["stats"] = Json::object();
-            }
         }
         return result;
     }
@@ -75,7 +74,9 @@ namespace
             if (line.at("status") == "unsupported" && PassiveStatParser::IsPoe2Drawback(text)) {
                 unsupported.insert(text);
             } else if (line.at("stats").contains("blockedHitDamageTakenPct") ||
-                line.at("stats").contains("energyShieldBypassPct")) {
+                line.at("stats").contains("energyShieldBypassPct") ||
+                line.at("stats").contains("shareBlindOnHit") || line.at("stats").contains("convertLifeToEsPct") ||
+                (line.at("stats").contains("sandDiskAreaIncPct") && PassiveStatParser::IsPoe2Drawback(text))) {
                 implemented.insert(text);
             }
         }
@@ -94,12 +95,15 @@ namespace
             auto result = Json::object();
             const bool keystone = node.kind == PassiveNodeKind::Keystone;
             const bool phylactery = PassiveTree::IsPhylactery(tree.Generation(), id);
-            result["node"] = ParseDisplay(node.stats, keystone, tree.Generation(), phylactery);
+            result["node"] = ParseDisplay(node.stats, keystone, tree, phylactery, node.deferred);
             for (const auto& option : node.attrOptions) {
-                result["attributeOptions"][std::to_string(option.id)] = ParseDisplay(option.stats, false, tree.Generation());
+                result["attributeOptions"][std::to_string(option.id)] = ParseDisplay(option.stats, false, tree, false, node.deferred);
+            }
+            for (const auto& effect : node.choiceEffects) {
+                result["choiceEffects"][std::to_string(effect.effectId)] = ParseDisplay(effect.stats, false, tree, false, effect.deferred);
             }
             for (const auto& [key, variant] : node.variants) {
-                result["variants"][key] = ParseDisplay(variant.stats, keystone, tree.Generation(), phylactery);
+                result["variants"][key] = ParseDisplay(variant.stats, keystone, tree, phylactery, node.deferred);
             }
             if (mixed && tree.Generation() == 1) {
                 std::set<std::string> unsupported, implemented, unavailableReplacements;
@@ -112,6 +116,10 @@ namespace
                 for (const auto& option : node.attrOptions) {
                     CollectDrawbacks(result.at("attributeOptions").at(std::to_string(option.id)), unsupported, implemented);
                     collectReplacement(option.stats);
+                }
+                for (const auto& effect : node.choiceEffects) {
+                    CollectDrawbacks(result.at("choiceEffects").at(std::to_string(effect.effectId)), unsupported, implemented);
+                    collectReplacement(effect.stats);
                 }
                 for (const auto& [key, variant] : node.variants) {
                     CollectDrawbacks(result.at("variants").at(key), unsupported, implemented);
@@ -145,7 +153,7 @@ namespace
                 const auto id = static_cast<std::uint32_t>(std::stoul(key));
                 const auto* effect = tree.FindMasteryEffect(id);
                 POE_CHECK(effect);
-                masteries[key] = ParseDisplay(effect->stats, false, tree.Generation());
+                masteries[key] = ParseDisplay(effect->stats, false, tree);
             }
             report["masteries"] = std::move(masteries);
         }
@@ -188,6 +196,63 @@ POE_TEST("PoE2 mixed node report matches the parsed drawbacks")
     Json mixed;
     (void)BuildReport(data / "packs/gen1/tree.json", &mixed);
     POE_CHECK(mixed.dump(2) + "\n" == ReadBytes(data / "poe2/reports/tree-mixed-nodes.json"));
+}
+
+POE_TEST("PoE2 1.0 reports and aggregates only the selected non-deferred effect")
+{
+    PassiveTreeData tree;
+    std::string error;
+    POE_CHECK(tree.LoadFromJsonString(R"({
+        "meta":{"contentGeneration":1,"gameVersion":"1.0-preview"},
+        "classes":[{"id":0,"contentId":"cls.Test","startNodeId":1,"ascendancies":[{"id":"asc.Test","startNodeId":2}]}],
+        "nodes":[{"id":1,"k":5},{"id":2,"k":6,"asc":"asc.Test"},
+            {"id":60287,"k":1,"asc":"asc.Test","deferred":true,"stats":["20% increased Fire Damage"],
+             "choiceEffects":[
+                {"effectId":32952,"deferred":false,"stats":["+2 to Level of all Skills with a Strength requirement"]},
+                {"effectId":63259,"deferred":false,"stats":["+2 to Level of all Skills with a Dexterity requirement"]},
+                {"effectId":37397,"deferred":false,"stats":["+2 to Level of all Skills with an Intelligence requirement"]},
+                {"effectId":999,"deferred":true,"stats":["20% increased Fire Damage","12% reduced maximum Mana"]}
+             ]},
+            {"id":2349,"k":0,"asc":"asc.Test","deferred":true,"stats":["20% increased Fire Damage"]},
+            {"id":59451,"k":2,"stats":["Withered you inflict also increases Chaos Hit Damage Taken"]},
+            {"id":55048,"k":2,"stats":["Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life",
+                                         "Hits against you have 50% more Critical Damage Bonus","Unrecognised drawback"]}
+        ]
+    })", &error));
+    PassiveTreeState state;
+    state.classSelected = true;
+    state.generation = 1;
+    state.allocatedNodes = { 60287, 2349, 59451, 55048 };
+    const auto* node = tree.FindNode(60287);
+    POE_CHECK(node && tree.UsesChoiceRules());
+    for (const auto id : { 0u, 111u, 999u }) {
+        if (id) state.choiceSelections[60287] = id;
+        const auto stats = PassiveStatParser::AggregateTree(tree, state);
+        POE_CHECK(stats.parsedStatLines == 0 && stats.unparsedStatLines == 4);
+        POE_CHECK(PassiveStatParser::Describe(stats).empty());
+    }
+    const auto* deferred = node->FindChoiceEffect(999);
+    POE_CHECK(deferred);
+    for (const auto& line : ParseDisplay(deferred->stats, false, tree, false, deferred->deferred))
+        POE_CHECK(line.at("status") == "unsupported" && line.at("stats").empty());
+    const std::uint32_t choices[]{ 32952, 63259, 37397 };
+    constexpr std::string_view names[]{ "strength", "dexterity", "intelligence" };
+    for (std::size_t i = 0; i < std::size(choices); ++i) {
+        const auto id = choices[i];
+        state.choiceSelections[60287] = id;
+        const auto stats = PassiveStatParser::AggregateTree(tree, state);
+        POE_CHECK(stats.parsedStatLines == 1 && stats.incFireDamagePct == 0.0);
+        PassiveStatTotals merged;
+        merged.Merge(stats);
+        for (std::size_t j = 0; j < std::size(choices); ++j)
+            POE_CHECK(merged.requiredAttributeSkillLevels[j] == (i == j ? 2 : 0));
+        const auto& option = *node->FindChoiceEffect(id);
+        const auto report = ParseDisplay(option.stats, false, tree, false, option.deferred);
+        POE_CHECK(report.at(0).at("status") == "full");
+        POE_CHECK(report.at(0).at("stats").at("requiredAttributeSkillLevels." + std::string(names[i])) == 2);
+        PassiveStatTotals old;
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(option.stats.front(), old));
+    }
 }
 
 POE_TEST("PoE2 withholds mixed node benefits when a required drawback is unsupported")

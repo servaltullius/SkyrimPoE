@@ -3,6 +3,7 @@
 #include "core/BowGemStats.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
+#include "core/ProjectileTravel.h"
 #include "core/SkillSystem.h"
 
 #include <map>
@@ -80,6 +81,12 @@ namespace SkyrimPoE::Core
         BowFlightKind kind = BowFlightKind::Primary;
         [[nodiscard]] double DrawnWeaponDamage() const noexcept { return static_cast<double>(source.weaponDamage) * power; }
         bool retriedBody = false;  // 같은 파생 궤적의 첫 충돌 복구를 한 번만 허용한다.
+        ProjectileTravel travel;
+        void FinishSegment(const std::array<float, 3>& at, double engineDistance) noexcept
+        {
+            const auto& origin = source.origin;
+            travel.Advance(std::hypot(at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]), engineDistance);
+        }
     };
 
     struct BowArrowHit

@@ -302,6 +302,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
             const auto session = g_session.load();
             const auto epoch = BowCombatRuntime::Epoch();
             const auto point = location;
+            double engineDistance = -1.0;
             Entry e{ .kind = Kind::Impact };
             ActorContact contact{};
             std::optional<Core::BowArrowHit> child;
@@ -314,6 +315,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     layer = collidable ? collidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified;
                     e.hit = ClassifyImpact(target, layer);
                     auto& rt = self->GetProjectileRuntimeData();
+                    engineDistance = rt.distanceMoved;
                     if (e.hit == Hit::Actor) {
                         contact = {epoch, e.handle, Id(target), Id(rt.shooter.get().get()), Id(rt.weaponSource)};
                         auto* actor = target->As<RE::Actor>();
@@ -363,7 +365,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     BowCombatRuntime::Impact(*child, actor.get(), point, travel, 0.0, epoch);
                 }
                 if (e.handle && e.hit == Hit::Terrain && HooksInstalled()) {
-                    BowCombatRuntime::Terrain(e.handle, point, epoch);
+                    BowCombatRuntime::Terrain(e.handle, point, epoch, engineDistance);
                 }
                 if (e.handle && session) Record(session, std::move(e), -1, -1, static_cast<int>(layer));
             } catch (...) {}

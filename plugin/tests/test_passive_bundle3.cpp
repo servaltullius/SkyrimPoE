@@ -3,7 +3,7 @@
 #include "core/Impale.h"
 #include "core/MonsterModSystem.h"
 #include "core/RulesPack.h"
-#include "core/TimedRecovery.h"
+#include "core/DefensiveLife.h"
 #include "runtime/AutoTest.h"
 
 #include <filesystem>
@@ -133,6 +133,91 @@ POE_TEST("P3b3 separate leech and recoup pools honor hit caps, elapsed time, and
     POE_CHECK_NEAR(recovery.Advance(1.0, caps)[0], 1.0, 1e-9);
     recovery.StopLeech(Life);
     POE_CHECK(!recovery.Active());
+}
+
+POE_TEST("P3 1.0 Restraint and Abundance grant neither benefit without the corresponding penalty")
+{
+    StatSnapshot stats;
+    stats.rage = 30;
+    auto& p = stats.passiveAilments;
+    constexpr auto delay = "Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose that much Life over 4 seconds";
+    constexpr auto penalty = "30% less effects of Rage";
+    constexpr auto excess = "Life Leech can Overflow maximum Life";
+    constexpr auto full = "80% less amount of Life Leeched while on Full Life";
+    for (const auto* text : {delay, penalty, excess, full}) POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, p));
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(delay, p) && !p.HasRestraint());
+    POE_CHECK_NEAR(stats.NativeAttackFactor(false), 1.30, 1.e-9);
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(penalty, p) && p.HasRestraint());
+    POE_CHECK_NEAR(stats.NativeAttackFactor(true), 1.21, 1.e-9);
+    POE_CHECK_NEAR(stats.RageDamageFactor(), 1.21, 1.e-9);
+    POE_CHECK(stats.rage == 30);
+    p = {};
+    p.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(excess, p) && !p.HasAbundance());
+    POE_CHECK(PassiveStatParser::ParsePoe2Line(full, p) && p.HasAbundance());
+    POE_CHECK_NEAR(stats.RageDamageFactor(), 1.30, 1.e-9);
+    p.choiceRules = false;
+    POE_CHECK(!p.HasAbundance());
+}
+
+POE_TEST("P3 1.0 Restraint delays only hits, caps at half and preserves loss across overlapping expiries")
+{
+    DelayedLifeLoss loss;
+    POE_CHECK(loss.Split(200.0, 30, false) == 200.0);
+    POE_CHECK(loss.Split(200.0, 0, true) == 200.0);
+    POE_CHECK(!loss.Active());
+    POE_CHECK_NEAR(loss.Split(200.0, 30, true), 170.0, 1.e-9);
+    POE_CHECK_NEAR(loss.Advance(0.0), 0.0, 1.e-9);
+    POE_CHECK_NEAR(loss.Advance(2.0), 15.0, 1.e-9);
+    POE_CHECK_NEAR(loss.Split(100.0, 125, true), 50.0, 1.e-9);
+    POE_CHECK_NEAR(loss.Advance(2.5), 46.25, 1.e-9);
+    POE_CHECK_NEAR(loss.Advance(4.0), 18.75, 1.e-9);
+    POE_CHECK(!loss.Active());
+    POE_CHECK_NEAR(loss.Advance(4.0), 0.0, 1.e-9);
+    double balance = 0.0;
+    for (int frame = 0; frame < 600; ++frame) {
+        const double hit = frame * 0.36;
+        balance += hit - loss.Split(hit, static_cast<std::uint16_t>(frame % 120), true);
+        balance -= loss.Advance(1.0 / 60.0);
+    }
+    POE_CHECK_NEAR(balance, loss.Advance(4.1), 1.e-7);
+    POE_CHECK(!loss.Active());
+}
+
+POE_TEST("P3 1.0 Abundance limits only new leech at full life, excludes recoup, scales cap and pays costs")
+{
+    TimedRecovery recovery;
+    LifeOverflow overflow;
+    constexpr auto life = RecoveryResource::Life;
+    const RecoveryAmounts caps{20, 20, 10};
+    recovery.AddLeech(life, LifeOverflow::LeechAmount(8, false), 100, 1.0);
+    recovery.AddRecoup(life, 48, kRecoupSeconds);
+    double leech = 100;
+    POE_CHECK(recovery.Advance(0.0, caps, &leech)[0] == 0.0 && leech == 0.0);
+    const auto first = recovery.Advance(1, caps, &leech);
+    POE_CHECK_NEAR(first[0], 8.0, 1.e-9);
+    POE_CHECK_NEAR(leech, 2.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Recover(99, 100, first[0], leech), 1.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Current(100), 2.0, 1.e-9);
+    recovery.AddLeech(life, LifeOverflow::LeechAmount(8, true), 100, 1.0);
+    const auto next = recovery.Advance(3.5, caps, &leech);
+    POE_CHECK_NEAR(leech, 6.0 + 1.6, 1.e-9);  // ongoing leech crossing maximum keeps its original amount
+    POE_CHECK_NEAR(overflow.Recover(100, 100, next[0], leech), 0.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Current(100), 9.6, 1.e-9);
+    POE_CHECK_NEAR(overflow.Recover(100, 100, 50, 0), 0.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Spend(2.6, 100), 0.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Spend(10, 100), 3.0, 1.e-9);
+    POE_CHECK(!overflow.Active());
+    POE_CHECK_NEAR(overflow.Recover(60, 100, 30, 30), 30.0, 1.e-9);
+    POE_CHECK(!overflow.Active());
+    POE_CHECK_NEAR(overflow.Recover(90, 100, 99, 99), 10.0, 1.e-9);
+    POE_CHECK(overflow.Full(100, 100) && !overflow.Full(99, 100));
+    POE_CHECK_NEAR(overflow.Current(100), 50.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Recover(50, 60, 0, 0), 10.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Current(100), 20.0, 1.e-9);
+    POE_CHECK_NEAR(overflow.Spend(30, 60), 10.0, 1.e-9);
+    POE_CHECK(!overflow.Active());
 }
 
 POE_TEST("P3b3 the strongest spell impale is extracted once per attack and only for its target")

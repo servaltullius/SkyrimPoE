@@ -12,7 +12,8 @@ namespace SkyrimPoE::Core::UiBuildCheck
     //   원본 주문의 metaChecks·metaSlots, 인벤토리의 metaBlock, 스킬 탭 실시간 갱신(poeUpdateSkillRuntime).
     // 4(P5-2, 7단계-P5-계획 4.15): 패널의 gen1Gear(장착 칸·감정한 가방 장비·봉인 토큰·감정 주문서 수, 아이템의 local 수치)와
     //   감정만 켜진 장비 탭(gearIdentifyToken), 참 장착 게이트 분리(gearEquipCharm은 charms를 따름).
-    inline constexpr std::uint64_t kUiProtocolVersion = 4;
+    // 5(P3): treeAllocatePath.choices는 새로 만나는 부모별 선택, tree.choiceSelections는 서버 확정 상태.
+    inline constexpr std::uint64_t kUiProtocolVersion = 5;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -35,6 +36,7 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "uncutEngrave", OperationKind::StateChanging },
         { "uncutLevelUp", OperationKind::StateChanging },
         { "treeAllocatePath", OperationKind::StateChanging },
+        { "treeToggleGrantedSkill", OperationKind::StateChanging },
         { "treeSetAttribute", OperationKind::StateChanging },
         { "treeRefundNode", OperationKind::StateChanging },
         { "treeRefundAll", OperationKind::StateChanging },

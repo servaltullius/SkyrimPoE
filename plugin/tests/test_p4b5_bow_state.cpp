@@ -21,6 +21,35 @@ namespace
     }
 }
 
+POE_TEST("1.0 Projectile travel survives forks and chains without counting engine samples twice")
+{
+    BowArrowFlight first;
+    first.canFork = true;
+    first.remainingChain = 1;
+    first.FinishSegment({300, 0, 0}, 360.0);
+    auto left = NextBowFlight(first, 7, 100.0);
+    auto right = NextBowFlight(first, 7, 100.0);
+    POE_CHECK(left && right && left->kind == BowFlightKind::Fork);
+    left->travel.Relaunch(10.0);
+    left->source.origin = {300, 10, 0};
+    left->FinishSegment({300, 180, 0}, 140);
+    POE_CHECK(left->travel.Total() == 540 && right->travel.Total() == 360);
+    auto chain = NextBowFlight(*left, 8, 100.0);
+    POE_CHECK(chain && chain->kind == BowFlightKind::Chain);
+    chain->travel.Relaunch(0.0);
+    chain->source.origin = {300, 180, 0};
+    chain->FinishSegment({0, 0, 0}, 350);
+    POE_CHECK(chain->travel.Total() == 890);
+    POE_CHECK_NEAR(ProjectileHitFactor(ProjectileProximity::FarShot, chain->travel.Total()), 1.2, 1e-9);
+    ProjectileTravel spark;
+    spark.Advance(200, 150);
+    spark.Advance(200, 420);
+    spark.Advance(50, 420);
+    spark.Relaunch(25);
+    spark.Advance(50, -1);
+    POE_CHECK(spark.Total() == 525.0);
+}
+
 POE_TEST("P4b5 missed and airborne arrows never claim a melee enchantment and crossbows keep the original path")
 {
     using Status = BowEnchantmentHits::Status;

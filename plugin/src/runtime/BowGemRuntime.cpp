@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/BladePillarRuntime.h"
 
 #include "core/DamageConversion.h"
 #include "core/MapSystem.h"
@@ -39,6 +40,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             double dueAt;
             double damage;
             bool critical;
+            double travel;
         };
         std::mutex g_stormcallerMutex;
         std::vector<PendingStormcallerBolt> g_stormcallerBolts;
@@ -57,7 +59,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         }
 
         bool ElementalHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, bool critical,
-            const Core::DataPack& pack, const Core::StatSnapshot& snapshot, Core::AilmentInstance* shock = nullptr)
+            const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, Core::AilmentInstance* shock = nullptr)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!SkillExecution::CanDamageTarget(player, target, false)) return false;
@@ -67,7 +69,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
             const auto life = PassiveRuntime::TargetLife(target);
             double dealt = 0.0;
-            if (!SkillExecution::DealDirectSkillDamage(target, damage.TotalAverage(), dominant, false, false, false,
+            const auto hitDamage = damage.TotalAverage() * Core::ProjectileHitFactor(snapshot.passiveAilments.Proximity(), travel);
+            if (!SkillExecution::DealDirectSkillDamage(target, hitDamage, dominant, false, false, false,
                     Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot, true, &dealt)) return false;
             PassiveRuntime::RecordHit(critical, &snapshot);
             // 실제 추가 공격은 전령의 무기 결정타에서 제외되며 원소 상태 이상 에너지는 만든다.
@@ -126,10 +129,13 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             for (const auto& root : roots) visited.insert(root->GetFormID());
             for (auto current : roots) {
                 auto from = point;
+                double distance = 0.0;
                 for (unsigned hop = 0; ; ++hop) {
                     const auto to = ProjectileGeometry::ActorAimCenter(current.get());
+                    distance += to.GetDistance(from);
                     ProjectileRuntime::DrawArcBolt(from, to);
-                    if (ElementalHit(shot, current.get(), skyrimDamage, critical, pack, snapshot) && SaveLoad::IsTestSessionOpen()) {
+                    BladePillarRuntime::OnLightningBeam(from, to);
+                    if (ElementalHit(shot, current.get(), skyrimDamage, critical, pack, snapshot, distance) && SaveLoad::IsTestSessionOpen()) {
                         ++g_counts.lightningHits;
                     }
                     if (hop >= stats.beamChains + shot.supports.chainCount) break;
@@ -162,7 +168,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             Core::AilmentInstance strongest;
             for (const auto& target : targets) {
                 Core::AilmentInstance applied;
-                if (ElementalHit(shot, target.get(), pending.damage, pending.critical, pack, *shot.stats, &applied) && testing) {
+                if (ElementalHit(shot, target.get(), pending.damage, pending.critical, pack, *shot.stats, pending.travel, &applied) && testing) {
                     ++g_counts.stormcallerHits;
                 }
                 if (applied.remaining > 0.0) {
@@ -245,7 +251,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             std::scoped_lock lock(g_stormcallerMutex);
             g_stormcallerBolts.push_back({ hit.shot, directTarget ? directTarget->GetHandle() : RE::ActorHandle{},
                 point, directTarget ? point - directTarget->GetPosition() : RE::NiPoint3{},
-                hit.flight.source, run, g_stormcallerTime + duration, damage, hit.critical });
+                hit.flight.source, run, g_stormcallerTime + duration, damage, hit.critical, hit.flight.travel.Total() });
             break;
         }
         }
@@ -286,9 +292,9 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
     }
 
     void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, bool critical,
-        const Core::DataPack& pack, const Core::StatSnapshot& snapshot)
+        const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double distance)
     {
-        if (ElementalHit(shot, target, scaledSkyrimDamage, critical, pack, snapshot) && SaveLoad::IsTestSessionOpen()) ++g_counts.shardHits;
+        if (ElementalHit(shot, target, scaledSkyrimDamage, critical, pack, snapshot, distance) && SaveLoad::IsTestSessionOpen()) ++g_counts.shardHits;
     }
 
     BowGemEffectCount Counts() noexcept { return g_counts; }

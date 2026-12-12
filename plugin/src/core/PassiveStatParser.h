@@ -2,6 +2,7 @@
 
 #include "core/Charges.h"
 #include "core/PassiveTreeData.h"
+#include "core/ProjectileTravel.h"
 #include "core/Types.h"
 
 #include "core/PassiveConditions.h"
@@ -167,6 +168,51 @@ namespace SkyrimPoE::Core
 
         // Generation 1 uses its own wording and mechanics.
         bool poe2 = false;
+        bool choiceRules = false;  // PoE2 1.0 and its preview, not the 0.5 generation-1 pack.
+        std::array<int, 3> requiredAttributeSkillLevels{};  // Strength, Dexterity, Intelligence
+        bool chaosCanIgnite = false;
+        bool chaosCanFreeze = false;
+        bool chaosCanShock = false;
+        bool unravelling = false;
+        bool farShot = false;
+        bool pointBlank = false;
+        [[nodiscard]] ProjectileProximity Proximity() const noexcept
+        {
+            if (!choiceRules || farShot == pointBlank) return ProjectileProximity::None;
+            return farShot ? ProjectileProximity::FarShot : ProjectileProximity::PointBlank;
+        }
+        bool delayHitLifeLoss = false;
+        bool lessRageEffect = false;
+        bool overflowLifeLeech = false;
+        bool lessLeechAtFullLife = false;
+        // Never grant either upside on its own, even for a partial or stale pack.
+        [[nodiscard]] bool HasRestraint() const noexcept
+        {
+            return choiceRules && delayHitLifeLoss && lessRageEffect;
+        }
+        [[nodiscard]] bool HasAbundance() const noexcept
+        {
+            return choiceRules && overflowLifeLeech && lessLeechAtFullLife;
+        }
+        bool deflectAfterGap = false;
+        bool frenzyAfterDeflectGap = false;
+        [[nodiscard]] bool HasFeint() const noexcept
+        {
+            return choiceRules && deflectAfterGap && frenzyAfterDeflectGap;
+        }
+        bool indomitableWill = false;
+        bool painAttunementOnHit = false;
+        bool painAttunementCritPenalty = false;
+        bool witheredAffectsChaosHits = false;
+        bool cannotDealDamageOverTime = false;
+        [[nodiscard]] bool HasPainAttunementOnHit() const noexcept
+        {
+            return choiceRules && painAttunementOnHit && painAttunementCritPenalty;
+        }
+        [[nodiscard]] bool HasWitheringDisintegration() const noexcept
+        {
+            return choiceRules && witheredAffectsChaosHits && cannotDealDamageOverTime;
+        }
         double convertToFirePct = 0.0;
         bool dealOnlyFire = false;
         double convertFireSpellToChaosPct = 0.0;
@@ -175,6 +221,7 @@ namespace SkyrimPoE::Core
         bool chaosAndBleedImmune = false;
         double moreOneHandEmptyOffHandSpeedPct = 0.0;
         double convertEsToManaPct = 0.0;
+        double convertLifeToEsPct = 0.0;
         double moreManaCostMult = 1.0;
         bool unluckyEvade = false;
         bool luckyDeflect = false;
@@ -215,6 +262,14 @@ namespace SkyrimPoE::Core
         double baseAttackCritPct = 0.0;
         double baseGlobalCritPct = 0.0;
         double attackAreaIncPct = 0.0;
+        double sandDiskAreaIncPct = 0.0;
+        double buriedBladeLimitBonus = 0.0;
+        double damageWithBladeIncPct = 0.0;
+        double damageWithFiveBladesIncPct = 0.0;
+        double lightningWithFiveBladesIncPct = 0.0;
+        double rageOnMeleeWithBlade = 0.0;
+        double rageEffectPerBladeIncPct = 0.0;
+        double shockEffectPerBladeIncPct = 0.0;
         double spellAreaIncPct = 0.0;
         double attackAreaDamageIncPct = 0.0;
         double spellAreaDamageIncPct = 0.0;
@@ -380,6 +435,14 @@ namespace SkyrimPoE::Core
         double heavyStunMaceDamageMore = 1.0;
         double heavyStunDamageMore = 1.0;
         double bodyArmourAsThornsPct = 0.0;
+        double maxRunicWardIncPct = 0.0;
+        double remnantRangeIncPct = 0.0;
+        double remnantEffectIncPct = 0.0;
+        double remnantExtraChancePct = 0.0;
+        double remnantDoubleChancePct = 0.0;
+        bool purpleFlamesOnly = false;
+        bool blueFlamesOnly = false;
+        bool redFlamesOnly = false;
         double thornsDamageIncPct = 0.0;
         double esInsteadOfLifeStunThresholdPct = 0.0;
         double stunThresholdIncPct = 0.0;
@@ -398,6 +461,7 @@ namespace SkyrimPoE::Core
         double attackBlindChancePct = 0.0;
         double blindEffectIncPct = 0.0;
         double blindDurationIncPct = 0.0;
+        bool shareBlindOnHit = false;
         double attackMaimChancePct = 0.0;
         double spellHinderChancePct = 0.0;
         double hinderDurationIncPct = 0.0;
@@ -467,9 +531,13 @@ namespace SkyrimPoE::Core
         double recoupSpeedIncPct = 0.0;
         double spellImpaleChancePct = 0.0;
         double spellImpaleMagnitudeIncPct = 0.0;
+        double periodicGlory = 0.0;
+        bool crusadeDamage = false;
+        bool crusadeProtection = false;
         [[nodiscard]] double DamageTakenFactor() const noexcept
         {
-            return std::max(0.0, 1.0 + incDamageTakenPct / 100.0);
+            return std::max(0.0, 1.0 + incDamageTakenPct / 100.0) *
+                (choiceRules && crusadeProtection ? 0.85 : 1.0);
         }
         double esOnBlock = 0.0;
         double presenceAreaIncPct = 0.0;
@@ -498,6 +566,7 @@ namespace SkyrimPoE::Core
         static bool ParseLine(std::string_view statLine, PassiveStatTotals& out);
         static bool ParsePoe2Effect(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
         static bool ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
+        [[nodiscard]] static bool SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules);
         [[nodiscard]] static bool IsPoe2Drawback(std::string_view statLine);
         [[nodiscard]] static std::string_view UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines);
         [[nodiscard]] static std::map<std::string, double> Describe(const PassiveStatTotals& totals);
