@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the PoE2 0.5 passive tree and its P3 coverage report."""
+"""Compile the PoE2 passive graph and finalize the pinned 0.5 P3 pack."""
 
 from __future__ import annotations
 
@@ -57,13 +57,21 @@ class KoreanTables:
         def read_table(name: str, locale: str) -> dict:
             directory = balance / "korean" if locale == "ko" else balance
             filename = f"{name}.datc64.json"
-            return {row["Id"]: row for row in json.loads(read_input(f"ggpk/{locale}/{filename}",
-                                                                    directory / filename))}
+            rows = json.loads(read_input(f"ggpk/{locale}/{filename}", directory / filename))
+            by_id = {row["Id"]: row for row in rows}
+            if len(by_id) != len(rows):
+                raise ValueError(f"Duplicate Id in {locale}/{filename}")
+            return by_id
 
-        self.passive = {row["PassiveSkillGraphId"]: row
-                        for row in read_table("passiveskills", "en").values()}
+        passive = read_table("passiveskills", "en")
+        self.passive = {row["PassiveSkillGraphId"]: row for row in passive.values()}
+        if len(self.passive) != len(passive):
+            raise ValueError("Duplicate PassiveSkillGraphId in passiveskills")
         self.passive_ko = read_table("passiveskills", "ko")
-        self.classes = {row["IntegerId"]: row["Id"] for row in read_table("characters", "en").values()}
+        self.characters = read_table("characters", "en")
+        self.classes = {row["IntegerId"]: row["Id"] for row in self.characters.values()}
+        if len(self.classes) != len(self.characters):
+            raise ValueError("Duplicate IntegerId in characters")
         self.classes_ko = read_table("characters", "ko")
         self.asc = read_table("ascendancy", "en")
         self.asc_ko = read_table("ascendancy", "ko")
@@ -136,19 +144,24 @@ def content_id(kind: str, key: str) -> str:
     return result
 
 
-def source_ref(key, **details) -> dict:
-    return {"version": GAME_VERSION, "file": TREE_FILE, "key": key, **details}
+def compile_classes(classes: dict, nodes: dict, adj: dict, korean: KoreanTables, source_meta: dict):
+    def source_ref(key, **details):
+        return {"version": source_meta["gameVersion"], "file": f"TreeData/{source_meta['treeVersion']}/tree.lua",
+                "key": key, **details}
 
-
-def compile_classes(classes: dict, nodes: dict, adj: dict, korean: KoreanTables):
     starts = {}
+
+    def add_start(kind, name, node_id):
+        if starts.setdefault((kind, name), node_id) != node_id:
+            raise ValueError(f"Conflicting {kind} start nodes for {name}")
+
     for node_id, node in nodes.items():
         for name in node.get("classesStart", {}).values():
-            starts["cls", name] = node_id
+            add_start("cls", name, node_id)
         if node.get("isAscendancyStart"):
-            starts["asc", node["ascendancyName"]] = node_id
+            add_start("asc", node["ascendancyName"], node_id)
             for name in node.get("options", {}):
-                starts["asc", name] = node_id
+                add_start("asc", name, node_id)
 
     classes_out = []
     asc_by_name = {}
@@ -275,7 +288,10 @@ def kind_of(node: dict) -> int:
 
 def display_stats(raw: dict, node_id: int, korean: KoreanTables) -> dict:
     stats = []
-    for line in split_stat_lines(list(raw["stats"].values())):
+    raw_stats = raw.get("stats")
+    if not isinstance(raw_stats, dict) or not all(isinstance(value, str) for value in raw_stats.values()):
+        raise ValueError(f"Invalid or missing stats table for passive {node_id}")
+    for line in split_stat_lines(list(raw_stats.values())):
         line = game_display_text(line)
         # PoB also wraps individual effects across consecutive table entries.
         if stats and line[0].islower() and not stats[-1].endswith((".", ")")):
@@ -317,7 +333,8 @@ def node_entry(raw, positions, adj, class_starts, asc_by_name, conditions, korea
         result["jewelSocket"] = True
     if raw.get("aliasPassiveSocket"):
         result["alias"] = raw["aliasPassiveSocket"]
-    elif not asc and kind == KIND_NOTABLE and not adj[node_id] and raw.get("recipe"):
+    elif not asc and kind == KIND_NOTABLE and not adj[node_id] and (
+            raw.get("recipe") or raw.get("isAnointmentOnly")):
         result["recipeOnly"] = True
     if constraint := raw.get("unlockConstraint"):
         result["unlock"] = list(constraint["nodes"].values())
@@ -332,6 +349,7 @@ def node_entry(raw, positions, adj, class_starts, asc_by_name, conditions, korea
         variants = {}
         for condition, option in raw["options"].items():
             variant = {key: result[key] for key in ("name", "nameKo", "stats", "statsKo")}
+            display_id = option.get("id", node_id)
             if kind == KIND_ASCEND_START:
                 alternate = asc_by_name[option["ascendancyName"]]
                 variant.update(name=alternate["name"], nameKo=alternate["nameKo"])
@@ -339,9 +357,9 @@ def node_entry(raw, positions, adj, class_starts, asc_by_name, conditions, korea
                 variant["sourceId"] = option["id"]
             if "name" in option:
                 variant["name"] = game_display_text(option["name"])
-                variant["nameKo"] = korean.node_name(option["id"], variant["name"])
+                variant["nameKo"] = korean.node_name(display_id, variant["name"])
             if "stats" in option:
-                variant.update(display_stats(option, option["id"], korean))
+                variant.update(display_stats(option, display_id, korean))
             if option.get("ascendancyName"):
                 variant["asc"] = asc_by_name[option["ascendancyName"]]["id"]
             variants[conditions[condition]] = variant
@@ -1020,17 +1038,22 @@ def compile_source(pob: Path, game: Path) -> dict:
     raw = extract(pob, "0_5", GAME_VERSION, None, "tree")
     if raw["meta"]["pobVersion"] != POB_VERSION:
         raise ValueError(f"Expected PoB {POB_VERSION}, found {raw['meta']['pobVersion']}")
-    source_sha = raw["meta"]["sourceSha256"]
+    korean = read_korean_tables(game, raw["meta"])
+    return compile_graph(lua_value(raw["tree"]), korean, raw["meta"], GAME_DATA_VERSION)
 
+
+def read_korean_tables(game: Path, source_meta: dict) -> KoreanTables:
     def read_input(key: str, path: Path) -> bytes:
         contents = path.read_bytes()
-        source_sha[key] = hashlib.sha256(contents).hexdigest()
+        source_meta["sourceSha256"][key] = hashlib.sha256(contents).hexdigest()
         return contents
 
     description = game / "stat_descriptions.csd"
-    korean = KoreanTables(game / "tables/data/balance", description if description.is_file() else None,
-                          read_input)
-    tree = lua_value(raw["tree"])
+    return KoreanTables(game / "tables/data/balance", description if description.is_file() else None,
+                        read_input)
+
+
+def compile_graph(tree: dict, korean: KoreanTables, source_meta: dict, game_data_version: str) -> dict:
     raw_nodes = {key: value for key, value in tree["nodes"].items() if key != "root"}
     nodes = {key: value for key, value in sorted(raw_nodes.items()) if not value.get("isOnlyImage")}
     groups = tree["groups"]
@@ -1045,7 +1068,7 @@ def compile_source(pob: Path, game: Path) -> dict:
                               group["y"] - math.cos(angle) * radius, angle)
 
     adj, edges, excluded = build_connections(raw_nodes, nodes)
-    classes, class_starts, asc_by_name, conditions = compile_classes(tree["classes"], nodes, adj, korean)
+    classes, class_starts, asc_by_name, conditions = compile_classes(tree["classes"], nodes, adj, korean, source_meta)
     packed_nodes = {
         node_id: node_entry(node, positions, adj, class_starts, asc_by_name, conditions, korean)
         for node_id, node in nodes.items()
@@ -1076,14 +1099,15 @@ def compile_source(pob: Path, game: Path) -> dict:
                                      ("minY", "y", min), ("maxY", "y", max))}
     meta = {
         "schema": "skyrimpoe.tree", "schemaVersion": SCHEMA_VERSION, "game": "poe2",
-        "gameVersion": GAME_VERSION, "contentGeneration": 1, "pobVersion": POB_VERSION,
-        "extractorVersion": "compile_tree_poe2/2", "gameDataVersion": GAME_DATA_VERSION,
-        "sourceSha256": dict(sorted(source_sha.items())), "pobManifestSha1": raw["meta"]["pobManifestSha1"],
+        "gameVersion": source_meta["gameVersion"], "contentGeneration": 1, "pobVersion": source_meta["pobVersion"],
+        "extractorVersion": "compile_tree_poe2/2", "gameDataVersion": game_data_version,
+        "sourceSha256": dict(sorted(source_meta["sourceSha256"].items())),
+        "pobManifestSha1": source_meta["pobManifestSha1"],
         **counts, "nodeCount": len(nodes), "onlyImageExcluded": len(raw_nodes) - len(nodes),
         "visualEdgeCount": len(visual_edges), "masteryEffectCount": 0,
     }
     pack = {
-        "schemaVersion": SCHEMA_VERSION, "poeVersion": GAME_VERSION, "bounds": bounds,
+        "schemaVersion": SCHEMA_VERSION, "poeVersion": meta["gameVersion"], "bounds": bounds,
         "classes": classes, "masteryGroups": {}, "masteryEffects": {},
         "nodes": list(packed_nodes.values()), "visualEdges": visual_edges, "meta": meta,
     }
@@ -1093,11 +1117,14 @@ def compile_source(pob: Path, game: Path) -> dict:
 
 def finalize_tree(source: dict, parser_report: dict, mixed_report: dict) -> tuple[dict, dict]:
     pack = source["tree"]
+    meta = pack["meta"]
+    if (meta.get("schema"), meta.get("gameVersion"), meta.get("pobVersion"), meta.get("gameDataVersion")) != (
+            "skyrimpoe.tree", GAME_VERSION, POB_VERSION, GAME_DATA_VERSION):
+        raise ValueError("Only the pinned 0.5 tree source can be finalized as a playable pack")
     validate_id_baseline(pack, json.loads(BASELINE_PATH.read_bytes()))
     classes = pack["classes"]
     nodes = {node["id"]: node for node in pack["nodes"]}
     coverage, localization = build_report(nodes, classes, reachable_main(nodes, classes), parser_report, mixed_report)
-    meta = pack["meta"]
     meta.update(
         koNameHits=localization["names"]["node"]["translated"],
         statLinesTotal=localization["stats"]["total"],
