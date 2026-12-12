@@ -39,6 +39,7 @@ namespace SkyrimPoE::Core
         TargetAilmentHitDamage targetAilmentHitDamage;
         double effectiveCritChancePct = 0.0;
         double critMultiplierPct = 100.0;
+        TargetCriticalBonus targetCritical;
         double skyrimMagickaCost = 0.0;
         double skyrimHealthCost = 0.0;  // 생명력 비용(1 HP 자살 방지 가드 통과 완료)
         bool usesHealthCost = false;

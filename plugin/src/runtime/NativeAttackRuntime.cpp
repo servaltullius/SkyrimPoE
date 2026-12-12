@@ -105,6 +105,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             float damage = 0.0f;
             float radius = 0.0f;
             RE::FormID place = 0;  // 예약한 공간(실내면 셀, 실외면 월드). 문을 지나 공간이 바뀌면 버린다
+            Core::TargetCriticalBonus critical;
         };
         std::vector<Aftershock> g_aftershocks;  // g_mutex로 지킨다
         // 천둥의 전령 번개: 적중 처리 도중에 예약해 다음 주 갱신에서 낸다(결정 121).
@@ -122,6 +123,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             RE::FormID targetId = 0;
             float radius = 0.0f;
             unsigned count = 0;
+            Core::TargetCriticalBonus critical;
         };
         thread_local PendingAftershock t_aftershock;
         std::atomic<bool> g_aftershockAlwaysForTest{ false };
@@ -187,10 +189,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             return world ? world->GetFormID() : cell ? cell->GetFormID() : 0;
         }
 
-        bool RollPercent(double pct)
+        double RandomPercent()
         {
             thread_local std::mt19937 rng{ std::random_device{}() };
-            return std::uniform_real_distribution<double>(0.0, 100.0)(rng) < pct;
+            return std::uniform_real_distribution<double>(0.0, 100.0)(rng);
+        }
+
+        bool RollPercent(double pct)
+        {
+            return RandomPercent() < pct;
         }
 
         // 근접 적중 하나의 결과를 진단에 남기고 배율을 돌려준다.
@@ -381,18 +388,30 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
             const double passiveArea = snapshot ? snapshot->passiveAilments.aftershockAreaIncPct : 0.0;
             const bool mace = weapon.isWarhammer || weapon.kind == Core::SkyrimWeaponKind::OneHandMace;
-            const double extraChance = snapshot ? snapshot->passiveAilments.aftershockChancePct +
-                (mace ? snapshot->passiveAilments.maceAftershockChancePct : 0.0) : 0.0;
             const bool forced = g_aftershockAlwaysForTest.load(std::memory_order_acquire);
             const double fixedRoll = g_aftershockRollForTest.load(std::memory_order_acquire);
-            const bool supportAftershock = aug.aftershockChancePct > 0.0 &&
-                (forced || (fixedRoll >= 0.0 ? fixedRoll < aug.aftershockChancePct : RollPercent(aug.aftershockChancePct)));
-            const bool extraAftershock = extraChance > 0.0 && (forced || RollPercent(extraChance));
-            if (supportAftershock || extraAftershock) {
+            unsigned count = 0;
+            if (snapshot && snapshot->passiveAilments.choiceRules) {
+                const auto& p = snapshot->passiveAilments;
+                if (aug.aftershockChancePct > 0 || p.aftershockChancePct > 0 || (mace && p.maceAftershockChancePct > 0)) {
+                    const double roll = forced ? 0.0 : fixedRoll >= 0.0 ? fixedRoll : RandomPercent();
+                    count = Core::SlamAftershockCount(p, mace, aug.aftershockChancePct, roll);
+                }
+            } else {
+                const double extraChance = snapshot ? snapshot->passiveAilments.aftershockChancePct +
+                    (mace ? snapshot->passiveAilments.maceAftershockChancePct : 0.0) : 0.0;
+                const bool supportAftershock = aug.aftershockChancePct > 0.0 &&
+                    (forced || (fixedRoll >= 0.0 ? fixedRoll < aug.aftershockChancePct : RollPercent(aug.aftershockChancePct)));
+                const bool extraAftershock = extraChance > 0.0 && (forced || RollPercent(extraChance));
+                count = static_cast<unsigned>(supportAftershock) + static_cast<unsigned>(extraAftershock);
+            }
+            if (count > 0) {
                 const double radius = kAftershockRadiusPoe * (1.0 + ancestralArea / 100.0) *
                     std::sqrt(std::max(0.0, 1.0 + passiveArea / 100.0));
-                t_aftershock = { target->GetFormID(), static_cast<float>(radius) * kPoeUnitToSkyrim,
-                    static_cast<unsigned>(supportAftershock) + static_cast<unsigned>(extraAftershock) };
+                // 여진은 원래 공격의 치명타를 공유하되, 대상 조건은 폭발 때 각 적에게서 읽는다.
+                const bool critical = useSupports && snapshot && hit.flags.any(RE::HitData::Flag::kCritical);
+                t_aftershock = { target->GetFormID(), static_cast<float>(radius) * kPoeUnitToSkyrim, count,
+                    critical ? Core::EngineWeaponTargetCritical(*snapshot, false) : Core::TargetCriticalBonus{} };
             }
         }
         if (input == Core::SkillInputSlot::PowerAttack) {
@@ -451,7 +470,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 SkillExecution::SpawnHarmlessVfx(a.origin, FormIds::kVfxSlamBurst, {},
                     a.radius / (static_cast<float>(kAftershockRadiusPoe) * kPoeUnitToSkyrim));
                 RE::ShakeCamera(kAftershockShake, a.origin, kAftershockShake);
-                const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type);
+                const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type, a.critical);
                 std::scoped_lock lock(g_mutex);
                 ++g_diag.aftershocks;
                 ++g_counts.aftershock;
@@ -608,7 +627,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (!(damage > 0.0)) return false;
 
             HeraldEffectScope scope;
-            if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, vfx, type) > 0)
+            const auto targetBonus = critical && stats ? Core::TargetCriticalBonus::From(stats->passiveAilments,
+                Core::ActiveRuleValues().critical.playerBonusPercent, 0.0) : Core::TargetCriticalBonus{};
+            if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, vfx, type, targetBonus) > 0)
                 PassiveRuntime::RecordHit(critical, stats);
             return true;
         }
@@ -704,7 +725,8 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
             if (const auto shock = std::exchange(t_aftershock, {}); shock.targetId == target->GetFormID() && aftershockDamage > 0.0) {
                 for (unsigned n = 0; n < shock.count; ++n)
-                    g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(aftershockDamage), shock.radius, place });
+                    g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(aftershockDamage),
+                        shock.radius, place, shock.critical });
             }
             thunderWaiting = g_thunder.RemainingHits() > 0;
         }

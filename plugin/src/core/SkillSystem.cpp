@@ -189,6 +189,7 @@ namespace SkyrimPoE::Core
             cast.targetAilmentHitDamage = stats.targetAilmentHitDamage;
             cast.effectiveCritChancePct = stats.EffectiveCritChancePct();
             cast.critMultiplierPct = stats.critMultiplierPct;
+            cast.targetCritical = stats.targetCritical;
             cast.skyrimMagickaCost = costs.magicka;
             cast.skyrimHealthCost = costs.health;
             cast.usesHealthCost = snapshot.bloodMagic || costs.health > 0.0;
@@ -274,6 +275,7 @@ namespace SkyrimPoE::Core
         cast.targetAilmentHitDamage = stats.targetAilmentHitDamage;
         cast.effectiveCritChancePct = stats.EffectiveCritChancePct();
         cast.critMultiplierPct = stats.critMultiplierPct;
+        cast.targetCritical = stats.targetCritical;
         cast.skyrimMagickaCost = costs.magicka;
         cast.skyrimHealthCost = costs.health;
         cast.usesHealthCost = snapshot.bloodMagic || costs.health > 0.0;

@@ -42,6 +42,8 @@ if ($LASTEXITCODE) { throw '외부 입력 비교 실패' }
 
 0.24.0·0.25.0에서는 반환 함수 안의 `itemBases`와 `skills` 대입을 읽습니다. 문자열 키와 표 선언만 허용하며 Lua를 실행하지 않습니다. `SkillAssets.lua`의 반환 표와 `Misc.lua`의 `return data`는 따로 읽습니다. 옛 추출기가 스킬 로더를 `skills.json`의 `fileReturns`에 `$function`으로 남긴 경우 비교를 중단합니다. 해당 판의 원천 팩을 다시 추출합니다.
 
+<a id="p3-preview"></a>
+
 ### P3 트리 1.0 형식 검증
 
 `preview_tree_poe2.py`는 PoB 0.25.0의 `TreeData/1_0/tree.lua`와 1.0.0 게임 표를 대조합니다. 기존 `skyrimpoe_tests.exe`가 필요합니다. 빌드 폴더가 다르면 `$tests`를 조정합니다. `--pob`과 `--game`으로 원본 위치를 지정할 수 있습니다.
@@ -50,18 +52,27 @@ if ($LASTEXITCODE) { throw '외부 입력 비교 실패' }
 $tests = 'G:\skyrim-build\SkyrimPoE\build\release-msvc-14.44.35207\skyrimpoe_tests.exe'
 python -B tools/compiler/extract_tree_game10.py --check
 if ($LASTEXITCODE) { throw '1.0 트리 추가 표 대조 실패' }
+python -B -I tools/compiler/choice_answers.py
+if ($LASTEXITCODE) { throw '게임 원본 전직 정답 대조 실패' }
 python -B tools/compiler/preview_tree_poe2.py --tests $tests
 if ($LASTEXITCODE) { throw '1.0 트리 비교본 생성 실패' }
 python -B tools/compiler/preview_tree_poe2.py --tests $tests --check
 if ($LASTEXITCODE) { throw '1.0 트리 비교본 재현 실패' }
 python -B tools/compiler/rebuild_tree_poe2.py --tests $tests --check
 if ($LASTEXITCODE) { throw '0.5 기준 트리 재현 실패' }
-python -B -m pytest tools/compiler/test_tree_preview.py tools/compiler/test_tree_poe2.py tools/compiler/test_tree_choices_ui.py tools/save/test_choice_trial.py -q
+$env:POE_PLUGIN_TEST_EXE = $tests
+python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tree_preview.py tools/compiler/test_tree_poe2.py tools/compiler/test_tree_choices_ui.py tools/save/test_choice_trial.py -q
 ```
+
+[P7 회귀 시험](../compiler/test_preview_inputs.py)은 위 비교본과 0.5 원천, 게임 표 두 판에서 전투 근거·젬 연결·장비 및 어픽스 변화를 확인합니다. [전직 정답](../../data/poe2/answers/p3-choices-1.0.json)은 1.0.0 게임 표로만 만듭니다. `choice_answers.py`는 기본적으로 대조만 하며 `--print`로 새 후보를 확인할 수 있습니다. 정답을 비교본에서 자동 갱신하지 않습니다. `skyrimpoe_tests.exe --check-choice-tree <source.json>`도 이 정답을 직접 읽습니다.
 
 1.0 결과는 `data/poe2/raw/tree-1.0-preview-pob-0.25.0/`에만 씁니다. 처음에는 `extract_tree_game10.py`를 `--check` 없이 실행해 별도 폴더에 추가 표를 준비합니다. 이후 `--check`로 원본을 대조합니다. `review.json`의 `review.choiceEffects`와 `review.choicePrerequisites`에서 선택과 조건을 확인할 수 있습니다. `parsed.json`은 본 노드와 선택별 문구를 구별합니다. 문구 파싱, 경로 허용, 스킬 실행은 따로 확인합니다. [최초 형식 검증](../../docs/검토/2026-12-12-P3-트리-호환.md)과 [전직 구현·검증](../../docs/검토/2026-12-12-P3-전직-구현.md)에 지원 범위를 적었습니다.
 
-같은 파일의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
+`review.json`의 `chargeWindows`는 충전 소모 8초의 게임 표와 C++ 파서 대조에 사용한 기대값입니다. `support.fromPlayable.lostFull`에는 0.5에서 완전 지원이던 공통 ID 중 1.0에서 일부만 적용되거나 보류된 노드와 영향을 받는 변형이 기록됩니다.
+
+[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat)과 [치명타 피해 보너스 3조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical)은 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 11개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 같은 노드들의 툴팁과 #1466·#61601의 일부 적용 표시를 확인합니다.
+
+`review.json`의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
 
 `prepare_choice_trial.py`는 전용 게임 시험에만 사용합니다. 같은 빌드의 0.5 패키지와 C++ 시험 프로그램을 주고 별도 출력 폴더를 지정합니다. 일반 패키지와 라이브 모드 폴더에 비교본을 덮어쓰지 않습니다. `rebuild_tree_poe2.py`는 `--check`가 없으면 기존 0.5 정식 파일을 갱신합니다.
 

@@ -82,6 +82,10 @@ namespace SkyrimPoE::Core
     inline constexpr std::int32_t kMaxAdditionalProjectiles = 12;
     inline constexpr std::int32_t kMaxPierceCount = 100;
 
+    // The 1.0 tree and Slam support contribute to one roll on the first power-attack hit.
+    [[nodiscard]] unsigned SlamAftershockCount(const PassiveStatTotals& passives, bool mace,
+        double supportChancePct, double rollPct) noexcept;
+
     struct NativeAttackAugmentStats
     {
         double physicalDamageMult = 1.0;
@@ -180,6 +184,9 @@ namespace SkyrimPoE::Core
     };
     // 보조 젬과 패시브를 합친 연결한 원본 주문의 치명타(결정 410). stats가 없으면 보조 젬만 본다.
     [[nodiscard]] NativeSpellCritical ResolveNativeSpellCritical(const NativeSpellAugmentStats& aug, const StatSnapshot* stats) noexcept;
+    [[nodiscard]] TargetCriticalBonus NativeSpellTargetCritical(const NativeSpellAugmentStats& aug,
+        const StatSnapshot& stats) noexcept;
+    [[nodiscard]] TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow) noexcept;
 
     // 화면 표시용: base의 유형 비율대로 평균한 패시브의 피해 증가 배율.
     [[nodiscard]] double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept;

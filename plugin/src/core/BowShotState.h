@@ -16,6 +16,7 @@ namespace SkyrimPoE::Core
     {
         bool critical = false;
         double damageMult = 1.0;
+        TargetCriticalBonus targetBonus;
     };
 
     // A에서 확정한다. 발사 뒤 장비·칸·젬을 바꿔도 이 값은 바뀌지 않는다.
@@ -95,7 +96,7 @@ namespace SkyrimPoE::Core
         std::shared_ptr<const BowShotSnapshot> shot;
         BowArrowFlight flight;
         bool applyEffects;
-        bool critical = false;
+        BowCriticalHit criticalHit;
         bool suppressed = false;
         bool retryPastActor = false;
     };

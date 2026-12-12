@@ -1,0 +1,440 @@
+{
+  "gameDataVersion": "1.0.0",
+  "parents": [
+    {
+      "nodeId": 635,
+      "asc": "asc.MasteratArms",
+      "effects": [
+        {
+          "effectId": 19007,
+          "statValues": {},
+          "grantSkill": "RedbladeForgePlayer",
+          "unlocks": [
+            15234,
+            15479,
+            29066,
+            52449
+          ]
+        },
+        {
+          "effectId": 19993,
+          "statValues": {},
+          "grantSkill": "MutewindTempestPlayer",
+          "unlocks": [
+            26959,
+            38214,
+            40578,
+            54987
+          ]
+        },
+        {
+          "effectId": 20051,
+          "statValues": {},
+          "grantSkill": "BrinerotConduitPlayer",
+          "unlocks": [
+            2349,
+            5252,
+            9029,
+            62321
+          ]
+        }
+      ],
+      "hints": [
+        2714,
+        36093,
+        56149,
+        65349
+      ]
+    },
+    {
+      "nodeId": 3781,
+      "asc": "asc.AcolyteofChayula",
+      "effects": [
+        {
+          "effectId": 42427,
+          "statValues": {
+            "unravelling_cycling_buff_every_x_ms": 2000
+          }
+        },
+        {
+          "effectId": 48096,
+          "statValues": {
+            "chaos_damage_can_freeze": 1
+          }
+        },
+        {
+          "effectId": 53592,
+          "statValues": {
+            "chaos_damage_can_shock": 1
+          }
+        },
+        {
+          "effectId": 63530,
+          "statValues": {
+            "base_chaos_damage_can_ignite": 1
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": 11312,
+      "asc": "asc.Assassin",
+      "effects": [
+        {
+          "effectId": 176,
+          "statValues": {
+            "deflected_hits_do_not_break_stealth": 1
+          },
+          "grantSkill": "IntoTheShadowsPlayer"
+        },
+        {
+          "effectId": 7897,
+          "statValues": {
+            "deflect_all_hits_while_in_stealth": 1
+          },
+          "grantSkill": "IntoTheShadowsPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 15622,
+      "asc": "asc.Infiltrator",
+      "effects": [
+        {
+          "effectId": 9043,
+          "statValues": {
+            "ward_+_per_armour_and_evasion_rating_on_body_armour": 1,
+            "ward_+_per_maximum_energy_shield_on_body_armour": 2,
+            "infilitrator_stolen_kalguuran_skill_no_reservation": 1,
+            "infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+%": 100
+          },
+          "grantSkill": "AscendancyConductiveRunesPlayer"
+        },
+        {
+          "effectId": 51605,
+          "statValues": {
+            "ward_+_per_armour_and_evasion_rating_on_body_armour": 1,
+            "ward_+_per_maximum_energy_shield_on_body_armour": 2,
+            "infilitrator_stolen_kalguuran_skill_no_reservation": 1,
+            "infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+%": 100
+          },
+          "grantSkill": "AscendancyMetaRemnantsOfKalguurPlayer"
+        },
+        {
+          "effectId": 53147,
+          "statValues": {
+            "ward_+_per_armour_and_evasion_rating_on_body_armour": 1,
+            "ward_+_per_maximum_energy_shield_on_body_armour": 2,
+            "infilitrator_stolen_kalguuran_skill_no_reservation": 1,
+            "infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+%": 100
+          },
+          "grantSkill": "AscendancyLeylinesPlayer"
+        },
+        {
+          "effectId": 53928,
+          "statValues": {
+            "ward_+_per_armour_and_evasion_rating_on_body_armour": 1,
+            "ward_+_per_maximum_energy_shield_on_body_armour": 2,
+            "infilitrator_stolen_kalguuran_skill_no_reservation": 1,
+            "infilitrator_stolen_kalguuran_skill_ward_cost_efficiency_+%": 100
+          },
+          "grantSkill": "AscendancyFragmentsOfThePastPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 16433,
+      "asc": "asc.Pathfinder",
+      "effects": [
+        {
+          "effectId": 12795,
+          "statValues": {
+            "display_can_take_character_start_point": 3
+          },
+          "grantStartClass": "cls.Sorceress",
+          "grantPts": 4
+        },
+        {
+          "effectId": 57253,
+          "statValues": {
+            "display_can_take_character_start_point": 1
+          },
+          "grantStartClass": "cls.Warrior",
+          "grantPts": 4
+        }
+      ]
+    },
+    {
+      "nodeId": 18158,
+      "asc": "asc.Infernalist",
+      "effects": [
+        {
+          "effectId": 10155,
+          "statValues": {},
+          "grantSkill": "CovenantOfKtashPlayer"
+        },
+        {
+          "effectId": 14424,
+          "statValues": {},
+          "grantSkill": "CovenantOfGhorrPlayer"
+        },
+        {
+          "effectId": 60556,
+          "statValues": {},
+          "grantSkill": "CovenantOfBeidatPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 30726,
+      "asc": "asc.MasteratArms",
+      "effects": [
+        {
+          "effectId": 19496,
+          "statValues": {
+            "weaponmaster_trigger_buried_blade_once_every_X_meters_squared_of_slam_area": 250,
+            "weaponmaster_skills_can_only_trigger_up_to_X_buried_blades": 5
+          },
+          "grantSkill": "WeaponmasterTriggeredBladePillarPlayer"
+        },
+        {
+          "effectId": 49529,
+          "statValues": {},
+          "grantSkill": "WeaponmasterBloodLossReservationPlayer"
+        },
+        {
+          "effectId": 52303,
+          "statValues": {
+            "weaponmaster_trigger_sand_disk_on_heavy_stunning_enemy": 1
+          },
+          "grantSkill": "SandDiskPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 36189,
+      "asc": "asc.Knight",
+      "effects": [
+        {
+          "effectId": 4106,
+          "statValues": {},
+          "grantSkill": "CulturalBannerKalguurPlayer"
+        },
+        {
+          "effectId": 20710,
+          "statValues": {},
+          "grantSkill": "CulturalBannerMarakethPlayer"
+        },
+        {
+          "effectId": 21650,
+          "statValues": {},
+          "grantSkill": "CulturalBannerKaruiPlayer"
+        },
+        {
+          "effectId": 44073,
+          "statValues": {},
+          "grantSkill": "CulturalBannerVaalPlayer"
+        },
+        {
+          "effectId": 55212,
+          "statValues": {},
+          "grantSkill": "CulturalBannerEzomytePlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 42151,
+      "asc": "asc.Infiltrator",
+      "effects": [
+        {
+          "effectId": 15108,
+          "statValues": {}
+        },
+        {
+          "effectId": 42117,
+          "statValues": {},
+          "grantSkill": "IzarosPrototypePlayer"
+        },
+        {
+          "effectId": 54955,
+          "statValues": {},
+          "grantSkill": "CadigansMasterworkPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 42416,
+      "asc": "asc.Deadeye",
+      "effects": [
+        {
+          "effectId": 41875,
+          "statValues": {
+            "deadeye_projectile_damage_+%_final_max_as_distance_travelled_decreases": 20
+          }
+        },
+        {
+          "effectId": 59542,
+          "statValues": {
+            "deadeye_projectile_damage_+%_final_max_as_distance_travelled_increases": 20
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": 52121,
+      "asc": "asc.Knight",
+      "effects": [
+        {
+          "effectId": 996,
+          "statValues": {
+            "knight_damage_+%_final_while_surrounded": 15,
+            "knight_damage_taken_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence": -15,
+            "skill_glory_gain_per_2_seconds": 3
+          }
+        },
+        {
+          "effectId": 48839,
+          "statValues": {
+            "knight_damage_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence": 15,
+            "knight_damage_taken_+%_final_while_surrounded": -15,
+            "skill_glory_gain_per_2_seconds": 3
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": 52395,
+      "asc": "asc.AcolyteofChayula",
+      "effects": [
+        {
+          "effectId": 664,
+          "statValues": {
+            "can_only_spawn_purple_flame_of_chayula_remnants": 1,
+            "remnant_effect_+%": 50,
+            "remnant_pickup_range_+%": 50
+          }
+        },
+        {
+          "effectId": 26283,
+          "statValues": {
+            "can_only_spawn_blue_flame_of_chayula_remnants": 1,
+            "remnant_effect_+%": 50,
+            "remnant_pickup_range_+%": 50
+          }
+        },
+        {
+          "effectId": 56331,
+          "statValues": {
+            "can_only_spawn_red_flame_of_chayula_remnants": 1,
+            "remnant_effect_+%": 50,
+            "remnant_pickup_range_+%": 50
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": 57008,
+      "asc": "asc.MasteratArms",
+      "effects": [
+        {
+          "effectId": 14514,
+          "statValues": {
+            "life_leech_can_overcap_life": 1,
+            "weaponmaster_life_leech_+%_final_while_at_or_above_maximum_life": -80
+          }
+        },
+        {
+          "effectId": 25284,
+          "statValues": {
+            "always_deflect_if_you_havent_been_hit_recently": 1,
+            "gain_a_frenzy_charge_when_you_deflect_if_you_havent_gained_a_frenzy_charge_recently": 1
+          }
+        },
+        {
+          "effectId": 60964,
+          "statValues": {
+            "lose_permilliage_of_life_per_rage_over_4_seconds_instead": 5,
+            "master_at_arms_restraint_rage_effect_+%_final": -30
+          }
+        }
+      ]
+    },
+    {
+      "nodeId": 57141,
+      "asc": "asc.Pathfinder",
+      "effects": [
+        {
+          "effectId": 9710,
+          "statValues": {},
+          "grantSkill": "BleedingConcoctionPlayer"
+        },
+        {
+          "effectId": 18940,
+          "statValues": {},
+          "grantSkill": "ShatteringConcoctionPlayer"
+        },
+        {
+          "effectId": 38004,
+          "statValues": {},
+          "grantSkill": "ExplosiveConcoctionPlayer"
+        },
+        {
+          "effectId": 56618,
+          "statValues": {},
+          "grantSkill": "FulminatingConcoctionPlayer"
+        },
+        {
+          "effectId": 58379,
+          "statValues": {},
+          "grantSkill": "AcidicConcoctionPlayer"
+        }
+      ]
+    },
+    {
+      "nodeId": 60287,
+      "asc": "asc.GemlingLegionnaire",
+      "effects": [
+        {
+          "effectId": 32952,
+          "statValues": {
+            "strength_skill_gem_level_+": 2
+          }
+        },
+        {
+          "effectId": 37397,
+          "statValues": {
+            "intelligence_skill_gem_level_+": 2
+          }
+        },
+        {
+          "effectId": 63259,
+          "statValues": {
+            "dexterity_skill_gem_level_+": 2
+          }
+        }
+      ]
+    }
+  ],
+  "nodePoints": [
+    [
+      11335,
+      1
+    ],
+    [
+      12183,
+      1
+    ],
+    [
+      34463,
+      1
+    ],
+    [
+      36676,
+      1
+    ],
+    [
+      47190,
+      1
+    ]
+  ]
+}

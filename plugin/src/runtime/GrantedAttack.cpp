@@ -24,7 +24,8 @@ namespace SkyrimPoE::Runtime
         const auto resolved = ResolveNativeHit(target, attack.base, snapshot, {
             .attack = true, .melee = kind == GrantedHit::BladeEruption,
             .area = kind != GrantedHit::BladeZap, .triggered = true
-        }, false, snapshot.mainHandMace, snapshot.dealNoElemental);
+        }, false, snapshot.mainHandMace, snapshot.dealNoElemental, false,
+            attack.critical ? snapshot.grantedTargetCritical : Core::TargetCriticalBonus{});
         const auto& damage = resolved.hit;
         const auto poe = damage.TotalAverage();
         const double skyrim = Core::ConvertOffenseHit(poe, snapshot.exileLevel, pack, config);

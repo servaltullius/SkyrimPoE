@@ -370,9 +370,6 @@ namespace SkyrimPoE::Runtime
         return confirmedLoss > 0.0;
     }
 
-    bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
-        const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage);
-
     bool DealSpellHit(RE::Actor* target, const AilmentRuntime::SpellHit& hit,
         Core::DamageType dominantType, bool isDirectHit, const Core::TargetAilmentHitDamage& targetHit)
     {
@@ -381,7 +378,7 @@ namespace SkyrimPoE::Runtime
         auto ailmentDamage = hit.poeDamage;
         double skyrimDamage = hit.skyrimDamage;
         const auto life = PassiveRuntime::TargetLife(target);
-        if (ResolveTargetAilmentHit(target, damage, targetHit, ailmentDamage)) {
+        if (ResolveTargetAilmentHit(target, damage, targetHit, ailmentDamage, hit.targetCritical)) {
             skyrimDamage = damage.TotalAverage() * hit.skyrimDamagePerPoe;
             const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
             dominantType = static_cast<Core::DamageType>(strongest - damage.byType.begin());
@@ -430,7 +427,8 @@ namespace SkyrimPoE::Runtime
             double skyrimDamage,
             RE::FormID vfxExplosionLocalId,
             Core::DamageType dominantType,
-            const AilmentRuntime::SpellHit* spellHit, const Core::TargetAilmentHitDamage& targetHit)
+            const AilmentRuntime::SpellHit* spellHit, const Core::TargetAilmentHitDamage& targetHit,
+            const Core::TargetCriticalBonus& critical = {})
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
@@ -451,7 +449,7 @@ namespace SkyrimPoE::Runtime
                 const bool landed = spellHit
                     ? DealSpellHit(victim.get(), *spellHit, dominantType, false, targetHit)
                     : SkillExecution::DealDirectSkillDamage(
-                        victim.get(), skyrimDamage, dominantType, false, false);
+                        victim.get(), skyrimDamage * TargetCriticalFactor(victim.get(), critical), dominantType, false, false);
                 if (landed) {
                     ++hitCount;
                 }
@@ -465,9 +463,9 @@ namespace SkyrimPoE::Runtime
         float radius,
         double skyrimDamage,
         RE::FormID vfxExplosionLocalId,
-        Core::DamageType dominantType)
+        Core::DamageType dominantType, const Core::TargetCriticalBonus& critical)
     {
-        return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {});
+        return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical);
     }
 
     std::size_t AilmentRuntime::ExecuteSpellNova(

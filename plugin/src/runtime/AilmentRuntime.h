@@ -51,6 +51,7 @@ namespace SkyrimPoE::Runtime
 
         struct SpellHit
         {
+            Core::TargetCriticalBonus targetCritical;
             SpellDamage poeDamage;
             double skyrimDamagePerPoe = 0.0;
             double skyrimDamage = 0.0;
@@ -167,6 +168,10 @@ namespace SkyrimPoE::Runtime
         static void ResetOnRevert();
         static void RefreshChoiceEffects(const Core::StatSnapshot* stats);
     };
+    [[nodiscard]] double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus);
+    bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
+        const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage,
+        const Core::TargetCriticalBonus& critical = {});
     // 결정 410: 스킬 칸에 연결한 원본 공격·주문의 한 적중에 패시브의 증가·추가 피해·대상 조건을 적용한 결과.
     struct NativeHitDamage
     {
@@ -175,7 +180,8 @@ namespace SkyrimPoE::Runtime
         double beforeTarget = 0.0;     // 대상 조건을 더하기 전 적중 피해
     };
     [[nodiscard]] NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
-        const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false);
+        const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false,
+        const Core::TargetCriticalBonus& critical = {});
     // Delivery with the cast's conditional damage basis, shared by the projectile,
     // nova and combat-test paths.
     AilmentRuntime::SpellHit RollSpellHit(const Core::TriggeredSpellCast& cast,

@@ -19,8 +19,6 @@
 
 namespace SkyrimPoE::Runtime
 {
-    bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
-        const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage);
     AilmentRuntime::SpellHit RollSpellHit(const Core::TriggeredSpellCast& cast,
         double damageRoll01, double critRoll01, double damageMultiplier,
         Core::TargetAilmentHitDamage& targetHit) noexcept;
@@ -407,7 +405,8 @@ namespace SkyrimPoE::Runtime
                 }
                 Core::DamagePacket ailmentDamage;
                 const auto life = PassiveRuntime::TargetLife(target.get());
-                (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage);
+                (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage,
+                    isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{});
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
                     poeHit.TotalAverage(), snap.exileLevel, *g_dataPack, *g_config);

@@ -115,6 +115,7 @@ namespace SkyrimPoE::Core
         double incAreaDamagePct = 0.0;
 
         double incAttackSpeedPct = 0.0;
+        double attackSpeedPer20DexUpTo12Pct = 0.0;
         double incMeleeAttackSpeedPct = 0.0;
         double incCastSpeedPct = 0.0;
 
@@ -257,6 +258,9 @@ namespace SkyrimPoE::Core
         double evasionAsExtraArmourPct = 0.0;
         std::array<double, static_cast<std::size_t>(DamageType::Count)> armourAppliesPct{};
         double globalCritBonusIncPct = 0.0;
+        double critBonusVsStunnedPct = 0.0;
+        double critBonusVsBleedingPct = 0.0;
+        double critBonusVsLowLifePct = 0.0;
         double attackCritBonusIncPct = 0.0;
         double spellCritBonusIncPct = 0.0;
         double baseAttackCritPct = 0.0;
@@ -281,6 +285,7 @@ namespace SkyrimPoE::Core
         int bowExtraPierce = 0;
 
         double metaEnergyGainIncPct = 0.0;
+        double spiritReservationEfficiencyPct = 0.0;
         double metaReservationEfficiencyPct = 0.0;
         double immobilisationBuildupIncPct = 0.0;
         double coldResistReductionWhileFrozenPct = 0.0;
@@ -332,6 +337,7 @@ namespace SkyrimPoE::Core
         double dualWieldAttackDamageIncPct = 0.0;
         double dualWieldAttackSpeedIncPct = 0.0;
         double meleeWeaponSpellDamageIncPct = 0.0;
+        double martialWeaponSpellDamageIncPct = 0.0;
         double lowLifeAttackDamageIncPct = 0.0;
         double lowLifeLifeRegenIncPct = 0.0;
         double lowLifePercentLifeRegen = 0.0;
@@ -492,6 +498,12 @@ namespace SkyrimPoE::Core
         double armourBreakOnPinPct = 0.0;
         double armourBreakIncPct = 0.0;
         double armourBreakAgainstAilmentsIncPct = 0.0;
+        double armourBreakOnCritIncPct = 0.0;
+        [[nodiscard]] double ArmourBreakIncrease(bool hadAilment, bool critical) const noexcept
+        {
+            return armourBreakIncPct + (hadAilment ? armourBreakAgainstAilmentsIncPct : 0.0) +
+                (choiceRules && critical ? armourBreakOnCritIncPct : 0.0);
+        }
         double armourBreakDurationIncPct = 0.0;
         double fullyBrokenEffectIncPct = 0.0;
         bool fullyBrokenFire = false;

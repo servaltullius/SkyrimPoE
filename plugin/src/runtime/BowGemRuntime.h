@@ -8,7 +8,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
     void ApplyImpact(const Core::BowArrowHit& hit, RE::Actor* directTarget, const RE::NiPoint3& point,
         const RE::NiPoint3& direction, double scaledSkyrimDamage, const Core::DataPack& pack,
         const Core::StatSnapshot& snapshot);
-    void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, bool critical,
+    void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, const Core::BowCriticalHit& critical,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double distance);
     void TickStormcallerBolts(RE::PlayerCharacter* player, double deltaSec, const Core::DataPack& pack);
     void ResetStormcallerBolts();

@@ -1,14 +1,17 @@
 """The 1.0 compiler is a local graph preview. Never refresh the 0.5 pack here."""
 
 from collections import Counter
+from copy import deepcopy
 import hashlib
 import json
 import math
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
+import choice_answers
 import compile_tree_poe2 as compiler
 import extract_tree_game10 as extra
 import preview_tree_poe2 as preview
@@ -212,6 +215,172 @@ def test_real_preview_effects_and_gates(nodes):
     assert Counter((g["nodeId"], g["effectId"]) for node in gates for g in node["requiresChoice"]) == {
         (635, 19007): 4, (635, 19993): 4, (635, 20051): 4}
     assert nodes[52449]["requiresChoice"] == [{"nodeId": 635, "effectId": 19007}]
+
+
+def test_client_choice_answers_without_pob():
+    if not (preview.DEFAULT_GAME / "extract-manifest.json").is_file() or not extra.DEFAULT_EXTRA.is_dir():
+        pytest.skip("Local 1.0.0 client tables unavailable")
+    tables = client.GameTables(preview.DEFAULT_GAME, extra.DEFAULT_EXTRA, {"sourceSha256": {}})
+    choice_answers.verify_answers(tables)
+
+
+def test_charge_windows_require_the_right_modifier_amount_and_trigger():
+    key = "if you've consumed an endurance charge in the past 8 seconds.incFireDamagePct"
+    expected = {"1865": [{key: 18}]}
+    line = {"line": "18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds",
+            "status": "full", "stats": {key: 18}}
+    preview.check_charge_windows(expected, {"1865": {"node": [line]}})
+    for bad in ([], [line, line], [dict(line, status="unsupported")], [dict(line, stats={key: 3})],
+                [dict(line, stats={key.replace("8 seconds", "4 seconds"): 18})],
+                [dict(line, stats={key.replace("endurance", "power"): 18})]):
+        with pytest.raises(ValueError, match="1865"):
+            preview.check_charge_windows(expected, {"1865": {"node": bad}})
+
+
+@pytest.fixture(scope="module")
+def combat_report(source, cpp_tests, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("combat-report")
+    tree, parsed, mixed = (folder / name for name in ("tree.json", "parse.json", "mixed.json"))
+    tree.write_bytes(preview.json_bytes(source))
+    subprocess.run([cpp_tests, "--write-passive-parse-report", tree, parsed, mixed], check=True)
+    annotated = deepcopy(source["tree"])
+    records = json.loads(parsed.read_bytes())
+    preview.attach_display_support(annotated, records, json.loads(mixed.read_bytes()))
+    return annotated, records["nodes"]
+
+
+def test_real_combat_effects_against_client_stats(combat_report):
+    tree, records = combat_report
+    # DAT stat order differs from display order, e.g. #52829 has its aftershock line second.
+    fields = {
+        "chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks": "bowExtraArrowChancePct",
+        "faster_poison_%": "poison.damageFasterPct",
+        "base_spirit_reservation_efficiency_+%": "spiritReservationEfficiencyPct",
+        "non_skill_cold_damage_%_to_gain_as_fire_vs_frozen_enemies": "coldAsFireAgainstFrozenPct",
+        "spell_damage_+%_while_wielding_martial_weapon": "martialWeaponSpellDamageIncPct",
+        "attack_speed_+%_per_20_dex_up_to_12%": "attackSpeedPer20DexUpTo12Pct",
+        "armour_break_+%_on_critical_strikes": "armourBreakOnCritIncPct",
+        "your_slam_aftershock_chance_%": "aftershockChancePct",
+        "slam_aftershock_chance_%": "aftershockChancePct",
+        "your_mace_slam_aftershock_chance_%": "maceAftershockChancePct",
+    }
+    tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
+    checked = set()
+    for row in tables.table("passiveskills"):
+        for index, key in enumerate(client.ids(row["Stats"]), 1):
+            if key not in fields:
+                continue
+            node_id = row["PassiveSkillGraphId"]
+            value = row[f"Stat{index}Value"]
+            lines = records[str(node_id)]["node"]
+            if key == "base_spirit_reservation_efficiency_+%" and value < 0:
+                # Oracle's paired minion efficiency is unavailable. Do not enable the penalty in isolation.
+                assert node_id == 37778 and all(line["status"] == "unsupported" for line in lines)
+                continue
+            expected = {fields[key]: value}
+            assert [line["status"] for line in lines if line["stats"] == expected] == ["full"], (node_id, key)
+            checked.add(node_id)
+    assert len(checked) == 47
+    levels, _, _ = preview.ordinary_support(tree)
+    assert Counter(levels[i] for i in checked if i in levels) == {"full": 40, "partial": 5}
+    assert {i for i in checked if levels.get(i) == "partial"} == {1466, 2511, 2745, 26278, 56959}
+    nodes = {n["id"]: n for n in tree["nodes"]}
+    assert "statSupport" not in nodes[42275]
+    assert nodes[22050]["displayDeferred"]  # Necrotic Poison restriction is still missing.
+    assert all(s["status"] == "unsupported" and s.get("reason") for s in nodes[22050]["statSupport"])
+
+
+def test_real_target_critical_bonus_against_client(combat_report):
+    tree, records = combat_report
+    fields = {
+        "critical_strike_multiplier_+_vs_stunned_enemies": "critBonusVsStunnedPct",
+        "critical_strike_multiplier_+_vs_bleeding_enemies": "critBonusVsBleedingPct",
+        "critical_strike_damage_+%_against_low_life_monsters": "critBonusVsLowLifePct",
+    }
+    tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
+    checked = {}
+    for row in tables.table("passiveskills"):
+        for index, key in enumerate(client.ids(row["Stats"]), 1):
+            if key not in fields:
+                continue
+            node_id = row["PassiveSkillGraphId"]
+            expected = {fields[key]: row[f"Stat{index}Value"]}
+            lines = records[str(node_id)]["node"]
+            assert [line["status"] for line in lines if line["stats"] == expected] == ["full"], (node_id, key)
+            checked[node_id] = fields[key]
+    assert Counter(checked.values()) == {"critBonusVsStunnedPct": 4, "critBonusVsBleedingPct": 2,
+                                         "critBonusVsLowLifePct": 2}
+    levels, _, _ = preview.ordinary_support(tree)
+    assert {i: levels[i] for i in checked if levels[i] != "full"} == {61601: "partial"}
+    assert [s["status"] for s in records["61601"]["node"]] == ["unsupported", "full"]
+    assert records["43650"]["node"][0]["stats"] == {"globalCritBonusIncPct": 10}
+
+
+def test_real_charge_windows_against_cpp_report(source, combat_report):
+    tree, records = combat_report
+    expected = source["preview"]["chargeWindows"]
+    assert len(expected) == 21 and sum(map(len, expected.values())) == 22
+    reordered = {**records, "34543": {"node": list(reversed(records["34543"]["node"]))}}
+    preview.check_charge_windows(expected, reordered)
+    levels, _, _ = preview.ordinary_support(tree)
+    assert all(levels[int(key)] == "full" for key in expected)
+    compare = preview.summarize_support(tree, json.loads(compiler.PACK_PATH.read_bytes()))["fromPlayable"]
+    assert (compare["common"], compare["added"], compare["removed"]) == (3813, 448, 96)
+    lost = {row["id"]: row for row in compare["lostFull"]}
+    assert not set(lost).intersection(map(int, expected))
+    assert lost[7344] == {"id": 7344, "status": "partial", "baseTextChanged": False, "affectedVariants": ["cls.Shadow"]}
+    assert lost[535]["baseTextChanged"]
+
+
+@pytest.mark.parametrize(("case", "failure"), [
+    ("reorder", None),
+    ("swap branches", "requiresChoice"),
+    ("drop effect", "choiceEffects"),
+    ("swap owners", "owner"),
+    ("swap skills", "grantSkill"),
+    ("drop stat", "statValues"),
+    ("swap starts", "grantStartClass"),
+    ("change points", "grantPts"),
+    ("move point", "grantPts"),
+])
+def test_cpp_choice_answers(source, cpp_tests, tmp_path, case, failure):
+    tree = deepcopy(source["tree"])
+    by_id = {node["id"]: node for node in tree["nodes"]}
+    options = {node["id"]: node["choiceEffects"] for node in tree["nodes"] if "choiceEffects" in node}
+    effects = {opt["effectId"]: opt for group in options.values() for opt in group}
+
+    def swap(a, b, key):
+        a[key], b[key] = b[key], a[key]
+
+    if case == "reorder":
+        tree["nodes"].reverse()
+        for group in options.values():
+            group.reverse()
+    elif case == "swap branches":
+        swap(by_id[2349], by_id[15234], "requiresChoice")
+    elif case == "drop effect":
+        options[3781].pop()
+    elif case == "swap owners":
+        swap(options[3781], options[52395], 0)
+    elif case == "swap skills":
+        swap(effects[19007], effects[20051], "grantSkill")
+    elif case == "drop stat":
+        effects[63530]["statValues"].clear()
+    elif case == "swap starts":
+        swap(effects[12795], effects[57253], "grantStartClass")
+    elif case == "change points":
+        effects[12795]["grantPts"] -= 1
+    elif case == "move point":
+        by_id[16433]["grantPts"] = by_id[12183].pop("grantPts")
+    else:
+        pytest.fail(case)
+    path = tmp_path / "choices.json"
+    path.write_bytes(preview.json_bytes({"tree": tree}))
+    check = subprocess.run([cpp_tests, "--check-choice-tree", path], capture_output=True)
+    if failure:
+        assert check.returncode == 1 and failure.encode() in check.stderr, check.stderr
+    else:
+        assert check.returncode == 0 and b"subsets 48/12288" in check.stdout, check.stderr
 
 
 def test_real_preview_preserves_constraints_and_translated_lines(nodes):

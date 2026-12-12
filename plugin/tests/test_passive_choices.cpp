@@ -1,5 +1,8 @@
 #include "test_harness.h"
 
+#include "core/AilmentSystem.h"
+#include "core/DamageConversion.h"
+#include "core/NativeBinding.h"
 #include "core/BowGemStats.h"
 #include "core/SandDisk.h"
 #include "core/BladePillar.h"
@@ -21,6 +24,8 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <ranges>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace
@@ -78,10 +83,10 @@ namespace
         return state;
     }
 
-    SaveRecordBatch Encode(const PassiveTreeState& state, const SaveGeneration& pack = kPreview)
+    SaveRecordBatch Encode(const PassiveTreeState& state, const SaveGeneration& pack = kPreview, std::uint32_t level = 100)
     {
         Snapshot snap;
-        snap.state.exileLevel = 100;
+        snap.state.exileLevel = level;
         snap.state.tree = state;
         snap.gen1Equipment.gear.treeGeneration = 1;
         SaveRecordBatch batch;
@@ -99,9 +104,9 @@ namespace
         return *it;
     }
 
-    void RoundTrip(const PassiveTreeData& data, const PassiveTreeState& state)
+    void RoundTrip(const PassiveTreeData& data, const PassiveTreeState& state, std::uint32_t level = 100)
     {
-        auto batch = Encode(state);
+        auto batch = Encode(state, kPreview, level);
         POE_CHECK(Record(batch).version == kTreeChoiceVersion);
         POE_CHECK(DecideSave(batch, false, kPreview, 1).disposition == SaveDisposition::Normal);
         POE_CHECK(DecideSave(batch, false, kOld, 1).disposition == SaveDisposition::Preserve);
@@ -114,12 +119,12 @@ namespace
         POE_CHECK(out.enabledGrantedSkills == state.enabledGrantedSkills);
         POE_CHECK(std::ranges::count(batch.records, kRecordGrantedSkills, &RawSaveRecord::type) ==
             (state.enabledGrantedSkills.empty() ? 0 : 1));
-        POE_CHECK(Tree::ValidateLoadedTree(data, out, 100, {}, 0));
+        POE_CHECK(Tree::ValidateLoadedTree(data, out, level, {}, 0));
         POE_CHECK(out == state);
         POE_CHECK(out.classContentId == state.classContentId && out.classId == state.classId);
         POE_CHECK(out.ascendancyId == state.ascendancyId && out.allocatedNodes == state.allocatedNodes);
         POE_CHECK(out.choiceSelections == state.choiceSelections && out.attributeSelections == state.attributeSelections);
-        auto again = Encode(out);
+        auto again = Encode(out, kPreview, level);
         POE_CHECK(Record(again).bytes == Record(batch).bytes);
     }
 
@@ -421,6 +426,184 @@ namespace
     }
 }
 
+POE_TEST("1.0 passive effects keep bow, poison, break and slam conditions separate")
+{
+    PassiveStatTotals legacy, lines;
+    lines.choiceRules = true;
+    for (const auto line : {
+             "Bow Attacks have +8% Surpassing chance to fire an additional Projectile",
+             "Poisons you inflict deal Damage 5% faster",
+             "Critical Hits Break 25% increased Armour",
+             "5% increased Spirit Reservation Efficiency of Skills",
+             "Gain 25% of Cold Damage as Extra Fire Damage against Frozen targets",
+             "5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock",
+             "5% Surpassing chance for Slam Skills to cause an Aftershock",
+             "8% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock",
+             "15% increased Spell Damage while wielding a Martial Weapon",
+             "1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%" }) {
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, legacy));
+        POE_CHECK(PassiveStatParser::ParsePoe2Line(line, lines));
+    }
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("1% increased Attack Speed per 20 Dexterity, up to a maximum of 20%", lines));
+    PassiveStatTotals p;
+    p.Merge(lines);
+    POE_CHECK(p.choiceRules && p.bowExtraArrowChancePct == 8 && !p.additionalProjectileChancePct);
+    POE_CHECK(p.spiritReservationEfficiencyPct == 5 && p.extraDamage.coldAsFireAgainstFrozenPct == 25);
+    POE_CHECK(p.martialWeaponSpellDamageIncPct == 15 && !p.meleeWeaponSpellDamageIncPct);
+    POE_CHECK(p.attackSpeedPer20DexUpTo12Pct == 1 && !p.incAttackSpeedPct);
+    POE_CHECK(p.armourBreakHitPct == 0 && p.ArmourBreakIncrease(false, true) == 25);
+    p.armourBreakIncPct = 10;
+    p.armourBreakAgainstAilmentsIncPct = 20;
+    POE_CHECK(p.ArmourBreakIncrease(false, false) == 10 && p.ArmourBreakIncrease(true, false) == 30);
+    POE_CHECK(p.ArmourBreakIncrease(false, true) == 35 && p.ArmourBreakIncrease(true, true) == 55);
+    POE_CHECK(p.aftershockChancePct == 10 && p.maceAftershockChancePct == 8);
+    POE_CHECK(SlamAftershockCount(p, false, 25, 35) == 0);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 35) == 1);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 43) == 0);
+    p.aftershockChancePct = 75;
+    POE_CHECK(SlamAftershockCount(p, false, 25, 0) == 1);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 7.99) == 2);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 8) == 1);
+    p.aftershockChancePct = 215;
+    POE_CHECK(SlamAftershockCount(p, false, 0, 14.99) == 3);
+    POE_CHECK(SlamAftershockCount(p, false, 0, 15) == 2);
+
+    const auto& poison = p.ailments[static_cast<std::size_t>(AilmentKind::Poison)];
+    POE_CHECK(!p.poisonChancePct && !poison.chanceIncPct && poison.damageFasterPct == 5);
+    POE_CHECK(!p.ailments[static_cast<std::size_t>(AilmentKind::Ignite)].damageFasterPct);
+    AilmentSystem ailments;
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 100, 2.1, {}, 0, 0, false));
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(2, 100, 2.1, poison, 0, 0, false));
+    const auto base = ailments.TickActorAt(1, 1, false).chaosPoeDamage;
+    const auto fast = ailments.TickActorAt(2, 1, false).chaosPoeDamage;
+    POE_CHECK(base > 0);
+    POE_CHECK_NEAR(fast, base * 1.05, 1e-9);
+    POE_CHECK_NEAR(fast + ailments.TickActorAt(2, 2, false).chaosPoeDamage,
+        base + ailments.TickActorAt(1, 3, false).chaosPoeDamage, 1e-9);
+    POE_CHECK(!ailments.GetState(2));
+}
+
+POE_TEST("1.0 Spirit efficiency combines with support and gem costs before rounding and automatic shutdown")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.enforceGemReadiness = false;
+    input.passives.poe2 = input.passives.choiceRules = true;
+    input.passives.heraldReservationEfficiencyPct = 20;
+    input.passives.metaReservationEfficiencyPct = 10;
+    input.slots[0] = { .slotIndex = 0, .occupied = true,
+        .gem = { .instanceId = 1, .gemId = "gem.HeraldOfIce", .level = 1, .socketCount = 2,
+            .socketedGems = { { .instanceId = 2, .gemId = "sup.DeadlyHerald", .level = 1 } } } };
+    input.slots[1] = { .slotIndex = 1, .occupied = true,
+        .gem = { .instanceId = 3, .gemId = "gem.CastOnCriticalStrike", .level = 1, .socketCount = 2 } };
+    input.slots[2] = { .slotIndex = 2, .occupied = true,
+        .gem = { .instanceId = 4, .gemId = "gem.IronWard", .level = 1, .socketCount = 2 } };
+    input.activeAuraMask = 7;
+    Config config;
+    config.enforceGemRequirements = false;
+    config.spiritBase = 156;
+    StatEngine engine;
+    const auto check = [&](bool fits) {
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(Gems(), config));
+        const auto snap = engine.GetSnapshot();
+        const auto preview = engine.PreviewSpiritToggle(2, 7, Gems(), config);
+        POE_CHECK(preview.canReserve && preview.RequestFitsSpirit() == fits);
+        POE_CHECK(preview.requestedSpirit == snap->requestedSpirit && preview.reservedSpirit == snap->reservedSpirit);
+        POE_CHECK(snap->slotStats[0].spiritCost == (fits ? 40u : 42u));
+        POE_CHECK(snap->slotStats[1].spiritCost == (fits ? 87u : 91u));
+        POE_CHECK(snap->slotStats[2].spiritCost == (fits ? 29u : 30u));
+        POE_CHECK(snap->requestedSpirit == (fits ? 156u : 163u));
+        POE_CHECK(snap->reservedSpirit == (fits ? 156u : 133u));
+        POE_CHECK(snap->effectiveActiveAuraMask == (fits ? 7 : 3));
+    };
+    check(false);
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("5% increased Spirit Reservation Efficiency of Skills", input.passives));
+    check(true);
+    input.passives.spiritReservationEfficiencyPct = 0;
+    check(false);
+}
+
+POE_TEST("1.0 extra Fire from Cold requires a frozen target and keeps the original Cold damage")
+{
+    StatSnapshot stats;
+    stats.passiveAilments.choiceRules = true;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Gain 25% of Cold Damage as Extra Fire Damage against Frozen targets",
+        stats.passiveAilments));
+    constexpr auto cold = static_cast<std::size_t>(DamageType::Cold);
+    constexpr auto fire = static_cast<std::size_t>(DamageType::Fire);
+    DamagePacket hit;
+    hit.byType[cold] = {40, 80};
+    TargetAilmentHitDamage target;
+    ApplyNativeHitBonuses(hit, stats, {}, false, false, target);
+    ActorAilmentState enemy;
+    enemy.chillRemaining = 1;
+    DamagePacket ailments;
+    auto chilled = hit;
+    (void)ResolveTargetAilmentHit(chilled, target, &enemy, ailments, {});
+    POE_CHECK(chilled.byType[fire].Average() == 0 && chilled.byType[cold].Average() == 60);
+    enemy.poise[static_cast<std::size_t>(PoiseKind::Freeze)].activeRemaining = 1;
+    POE_CHECK(ResolveTargetAilmentHit(hit, target, &enemy, ailments, {}));
+    POE_CHECK(hit.byType[fire].Average() == 15 && hit.byType[cold].Average() == 60);
+    POE_CHECK(ailments.byType[fire].Average() == 15);
+}
+
+POE_TEST("1.0 martial spells check either active hand once and Dexterity caps only its own speed")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.exileLevel = 90;
+    input.enforceGemReadiness = false;
+    input.treeClass = ClassBase{ "Witch", 10, 19, 157 };
+    input.passives.poe2 = input.passives.choiceRules = true;
+    input.passives.incAttackSpeedPct = 10;
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("15% increased Spell Damage while wielding a Martial Weapon", input.passives));
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%", input.passives));
+    input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.Spark", .level = 20 } };
+    StatEngine engine;
+    const auto snapshot = [&] {
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(Gems(), {}));
+        return engine.GetSnapshot();
+    };
+    const auto bare = snapshot();
+    constexpr auto lightning = static_cast<std::size_t>(DamageType::Lightning);
+    const auto base = bare->slotStats[0].baseHitDamage.TotalAverage();
+    POE_CHECK(base > 0 && bare->nativeHits.spellIncPct[lightning] == 0);
+    const auto check = [&](double spell) {
+        const auto snap = snapshot();
+        POE_CHECK(snap->nativeHits.spellIncPct[lightning] == spell);
+        POE_CHECK_NEAR(snap->slotStats[0].baseHitDamage.TotalAverage(), base * (1.0 + spell / 100.0), 1e-6);
+        POE_CHECK(!snap->nativeHits.attackIncPct[lightning]);
+    };
+    auto& main = input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+    auto& off = input.equippedGear[static_cast<std::size_t>(EquipSlot::OffHand)];
+    main.isWeapon = main.occupied = true;
+    for (auto tag : {"Staff", "Unknown", "Bow", "Crossbow", "OneHandSword"}) {
+        input.mainWeaponTag = tag;
+        check(input.mainWeaponTag == "Staff" || input.mainWeaponTag == "Unknown" ? 0 : 15);
+    }
+    off.occupied = off.isWeapon = true;
+    input.offWeaponTag = "Dagger";
+    check(15);
+    input.mainWeaponTag = "Staff";
+    check(15);
+    off.isCrafted = true;
+    off.reqStr = 300;
+    check(0);
+    off = {};
+    input.offWeaponTag.clear();
+    for (const auto [dex, expected] : {std::pair{19u, 10}, {20u, 11}, {239u, 21}, {240u, 22}, {260u, 22}}) {
+        main.stats.flatDex = dex - 19;
+        const auto snap = snapshot();
+        POE_CHECK(snap->dex == dex && snap->nativeHits.attackSpeedIncPct == expected);
+    }
+    input.passives.choiceRules = false;
+    input.mainWeaponTag = "Bow";
+    const auto old = snapshot();
+    POE_CHECK(old->nativeHits.attackSpeedIncPct == 10 && !old->nativeHits.spellIncPct[lightning]);
+}
+
 POE_TEST("Thaumaturgical Infusion: only matching requirements increase a calculation level, never a saved level")
 {
     const auto& pack = Gems();
@@ -537,6 +720,153 @@ POE_TEST("Attribute gem bonuses: bow, herald, meta, buff and child effects use t
     POE_CHECK(result.ice->attackDamageMultiplier == proc->GetLevel(22)->baseMultiplier);
 }
 
+namespace
+{
+    // Generated from client tables alone. Do not infer expected ownership or
+    // unlocks from the tree under test, even if all IDs and counts still match.
+    struct ChoiceAnswers
+    {
+        Choices ownerByEffect;
+        Choices effectByBranch;
+    };
+
+    ChoiceAnswers CheckChoiceAnswers(const json& tree, const PassiveTreeData& data)
+    {
+        std::ifstream file(std::filesystem::path(POE_TEST_DATA_DIR) / "poe2/answers/p3-choices-1.0.json");
+        POE_CHECK(file.good());
+        const auto answers = json::parse(file);
+        POE_CHECK(answers.at("gameDataVersion") == tree.at("meta").at("gameDataVersion"));
+        ChoiceAnswers result;
+        Choices hints, points;
+        std::unordered_map<std::uint32_t, const json*> raw;
+        for (const auto& node : tree.at("nodes")) {
+            if (!node.contains("choiceEffects")) continue;
+            for (const auto& option : node.at("choiceEffects")) {
+                POE_CHECK(raw.emplace(option.at("effectId").get<std::uint32_t>(), &option).second);
+            }
+        }
+        const auto require = [](bool ok, std::uint32_t id, std::string_view field) {
+            if (!ok) throw std::runtime_error("Choice mismatch #" + std::to_string(id) + ": " + std::string(field));
+        };
+        for (const auto& group : answers.at("parents")) {
+            const auto id = group.at("nodeId").get<std::uint32_t>();
+            const auto* parent = data.FindNode(id);
+            require(parent && parent->ascendancyId == group.at("asc").get<std::string>(), id, "parent");
+            require(parent->choiceEffects.size() == group.at("effects").size(), id, "choiceEffects");
+            for (auto hint : group.value("hints", std::vector<std::uint32_t>{}))
+                POE_CHECK(hints.emplace(hint, id).second);
+            for (const auto& option : group.at("effects")) {
+                const auto key = option.at("effectId").get<std::uint32_t>();
+                POE_CHECK(result.ownerByEffect.emplace(key, id).second);
+                const auto* effect = parent->FindChoiceEffect(key);
+                require(effect != nullptr, key, "owner");
+                const auto& entry = *raw.at(key);
+                require(entry.contains("statValues") && entry.at("statValues") == option.at("statValues"),
+                    key, "statValues");
+                require(entry.contains("stats") && !effect->stats.empty(), key, "stats");
+                require(effect->grantedPassivePoints == option.value("grantPts", 0u), key, "grantPts");
+                const auto* start = effect->grantsClassStart ? data.FindClass(*effect->grantsClassStart) : nullptr;
+                const auto startId = start ? start->contentId : std::string{};
+                const auto skillId = effect->grantSkill ? effect->grantSkill->id : std::string{};
+                require(startId == option.value("grantStartClass", ""), key, "grantStartClass");
+                require(skillId == option.value("grantSkill", ""), key, "grantSkill");
+                for (auto branch : option.value("unlocks", std::vector<std::uint32_t>{}))
+                    POE_CHECK(result.effectByBranch.emplace(branch, key).second);
+            }
+        }
+        for (const auto& pair : answers.at("nodePoints")) {
+            const auto id = pair.at(0).get<std::uint32_t>();
+            require(data.FindNode(id) != nullptr, id, "point source");
+            POE_CHECK(points.emplace(id, pair.at(1).get<std::uint32_t>()).second);
+        }
+        POE_CHECK(result.ownerByEffect.size() == 47 && result.effectByBranch.size() == 12 && hints.size() == 4);
+        for (const auto& [id, node] : data.AllNodes()) {
+            require(node.grantedPassivePoints == (points.contains(id) ? points.at(id) : 0u), id, "grantPts");
+            require(node.grantsClassStart < 0, id, "unexpected grantStart");
+            require(node.choiceHintFor == (hints.contains(id) ? hints.at(id) : 0u), id, "choiceHintFor");
+            const auto gate = result.effectByBranch.find(id);
+            require(node.requiresChoice.size() == (gate != result.effectByBranch.end() ? 1u : 0u), id, "requiresChoice");
+            if (gate != result.effectByBranch.end()) {
+                const auto& actual = node.requiresChoice.front();
+                require(actual.nodeId == result.ownerByEffect.at(gate->second) && actual.effectId == gate->second,
+                    id, "requiresChoice");
+            }
+        }
+        return result;
+    }
+
+    // Probe one ordinary three-point route per starter. These are test cases,
+    // not implicit class selections or route recommendations in the panel.
+    void CheckCombatPaths(const PassiveTreeData& data)
+    {
+        const auto check = [&](std::string_view cls, std::uint32_t target, double expected, auto get) {
+            PassiveTreeState state;
+            Config config;
+            config.freePassiveRefund = true;
+            POE_CHECK(Tree::SelectClass(data, state, cls).ok);
+            const auto path = Tree::ComputeShortestPath(data, state, target);
+            POE_CHECK(!path.empty() && path.back() == target);
+            const auto level = static_cast<std::uint32_t>(path.size() + 1);
+            POE_CHECK(Tree::AllocatePath(data, state, path, level, config, 0, Pick(data, path, true), Pick(data, path, false)).ok);
+            RoundTrip(data, state, level);
+            const double full = get(PassiveStatParser::AggregateTree(data, state));
+            POE_CHECK(Tree::RefundNode(data, state, target, level, config).ok);
+            POE_CHECK(full - get(PassiveStatParser::AggregateTree(data, state)) == expected);
+            RoundTrip(data, state, level);
+        };
+        check("cls.Warrior", 19802, 25, [](const auto& p) { return p.ArmourBreakIncrease(false, true); });
+        check("cls.Warrior", 21070, 15, [](const auto& p) { return p.critBonusVsStunnedPct; });
+        check("cls.Ranger", 22864, 30, [](const auto& p) { return p.critBonusVsBleedingPct; });
+        check("cls.Sorceress", 58939, 50, [](const auto& p) { return p.critBonusVsLowLifePct; });
+        check("cls.Warrior", 12276, 8, [](const auto& p) { return p.maceAftershockChancePct; });
+        check("cls.Ranger", 52800, 8, [](const auto& p) { return p.bowExtraArrowChancePct; });
+        check("cls.Ranger", 45193, 5, [](const auto& p) { return p.ailments[static_cast<std::size_t>(AilmentKind::Poison)].damageFasterPct; });
+        check("cls.Ranger", 31172, 1, [](const auto& p) { return p.attackSpeedPer20DexUpTo12Pct; });
+        check("cls.Sorceress", 5766, 15, [](const auto& p) { return p.martialWeaponSpellDamageIncPct; });
+        check("cls.Sorceress", 4627, 25, [](const auto& p) { return p.extraDamage.coldAsFireAgainstFrozenPct; });
+        check("cls.Sorceress", 41753, 5, [](const auto& p) { return p.spiritReservationEfficiencyPct; });
+
+        // Lethal Venom's restriction isn't supported. Never grant just the 30% speed bonus.
+        PassiveTreeState assassin;
+        POE_CHECK(Tree::SelectClass(data, assassin, "cls.Shadow").ok);
+        assassin.allocatedNodes = {22050};
+        const auto withheld = PassiveStatParser::AggregateTree(data, assassin);
+        POE_CHECK(!withheld.parsedStatLines && withheld.unparsedStatLines == 3);
+        POE_CHECK(!withheld.ailments[static_cast<std::size_t>(AilmentKind::Poison)].damageFasterPct);
+    }
+
+    void CheckStarterPaths(const PassiveTreeData& data)
+    {
+        const auto check = [&](std::string_view cls, const std::vector<std::uint32_t>& path,
+                               double PassiveStatTotals::*field) {
+            PassiveTreeState state;
+            Config config;
+            config.freePassiveRefund = true;
+            POE_CHECK(Tree::SelectClass(data, state, cls).ok);
+            POE_CHECK(Tree::ComputeShortestPath(data, state, path.back()) == path);
+            const auto empty = state;
+            POE_CHECK(!Tree::AllocatePath(data, state, path, 3, config).ok && state == empty);
+            for (std::uint32_t i = 0; i < path.size(); ++i) {
+                const auto level = i + 2;
+                POE_CHECK(Tree::AllocatePath(data, state, {path[i]}, level, config).ok);
+                POE_CHECK(Tree::ComputeAvailableNormalPoints(data, state, level, config) == 0);
+                const auto stats = PassiveStatParser::AggregateTree(data, state);
+                POE_CHECK(stats.parsedStatLines == i + 1 && !stats.unparsedStatLines);
+                POE_CHECK(stats.*field == (i == 2 ? 28.0 : (i + 1) * 10.0));
+                RoundTrip(data, state, level);
+            }
+            const auto full = state;
+            POE_CHECK(!Tree::RefundNode(data, state, path.front(), 4, config).ok && state == full);
+            for (auto id : std::views::reverse(path)) POE_CHECK(Tree::RefundNode(data, state, id, 4, config).ok);
+            POE_CHECK(state == empty && PassiveStatParser::AggregateTree(data, state).*field == 0);
+            RoundTrip(data, state, 4);
+        };
+        check("cls.Warrior", {3936, 46325, 33556}, &PassiveStatTotals::incMeleeDamagePct);
+        check("cls.Ranger", {56651, 35234, 6789}, &PassiveStatTotals::projectileDamageIncPct);
+        check("cls.Sorceress", {4739, 18845, 1755}, &PassiveStatTotals::incSpellDamagePct);
+    }
+}
+
 // 1.0 비교본은 정식 팩과 분리되어 있으므로 명시적으로 전달됐을 때만 실물을 검사한다.
 int CheckChoiceTree(const std::filesystem::path& source)
 {
@@ -544,6 +874,9 @@ int CheckChoiceTree(const std::filesystem::path& source)
     POE_CHECK(in.good());
     const auto root = json::parse(in);
     const auto data = Load(root.at("tree"));
+    const auto answers = CheckChoiceAnswers(root.at("tree"), data);
+    CheckStarterPaths(data);
+    CheckCombatPaths(data);
     std::vector<std::uint32_t> parents, effects, branches, hints, stones;
     for (const auto& [id, n] : data.AllNodes()) {
         if (!n.choiceEffects.empty()) parents.push_back(id);
@@ -657,7 +990,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
             auto state = base;
             choices[id] = effect;
             const bool ok = Tree::AllocatePath(data, state, path, 100, {}, 0, attr, choices).ok;
-            POE_CHECK(ok == (parent->FindChoiceEffect(effect) != nullptr));
+            POE_CHECK(ok == (answers.ownerByEffect.at(effect) == id));
             if (!ok) {
                 POE_CHECK(state.allocatedNodes.empty() && state.choiceSelections.empty());
                 continue;
@@ -772,7 +1105,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
                     POE_CHECK(!Tree::AllocatePath(data, state, {hint}, 100, {}).ok);
                 }
                 for (auto branch : branches) {
-                    const bool expected = data.FindNode(branch)->requiresChoice.front().effectId == effect;
+                    const bool expected = answers.effectByBranch.at(branch) == effect;
                     auto copy = state;
                     POE_CHECK(!Tree::ComputeShortestPath(data, state, branch).empty() == expected);
                     POE_CHECK(Tree::AllocatePath(data, copy, {branch}, 100, {}).ok == expected);
@@ -788,7 +1121,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
                         if (!(mask & (1u << i))) continue;
                         const auto branch = branches[i];
                         copy.allocatedNodes.push_back(branch);
-                        expected &= data.FindNode(branch)->requiresChoice.front().effectId == effect;
+                        expected &= answers.effectByBranch.at(branch) == effect;
                     }
                     std::ranges::sort(copy.allocatedNodes);
                     const bool valid = Tree::ValidateLoadedTree(data, copy, 100, {}, 0);
@@ -859,6 +1192,6 @@ int CheckChoiceTree(const std::filesystem::path& source)
     std::cout << "choices " << matches << "/705, warlords " << available << "/36, subsets " << subsets
               << "/12288, hints " << hints.size() << ", starts " << dependent << ", old hub " << hub->size()
               << ", keystone paths " << paths << ", grants " << grants << ", skills " << granted.size()
-              << ", executable " << ready << " + Into the Breach\n";
+              << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths 11\n";
     return 0;
 }

@@ -17,6 +17,7 @@ if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import compile_tree_poe2 as compiler
+from choice_answers import verify_answers
 from diffinputs import read_game_manifest, route_input
 from extract import RAW_ROOT, extract, json_bytes, write_atomic
 from stat_text import game_display_text
@@ -241,12 +242,14 @@ def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
             node["deferred"] = True
     packed = {node["id"]: node for node in pack["nodes"]}
     tables = GameTables(game, extra, pack["meta"])
+    verify_answers(tables)
     groups = tables.check_variants(packed, korean.passive)
     pack["choiceSkillData"] = tables.connect_skills(packed, korean.passive, groups)
     templates = descriptions(tables.csd("passive_skill_stat_descriptions"))
     source["preview"] = {
         "omittedStats": omitted_stats, "inheritedReplacements": shared,
         "choiceHints": mark_choice_hints(packed, korean.passive),
+        "chargeWindows": charge_windows(korean.passive),
         "variantGroups": groups,
         "choiceKorean": choice_text(tables, korean, templates, groups, packed),
         "keystoneKorean": keystone_text(tables, korean, templates, packed, compiler.KIND_KEYSTONE),
@@ -388,12 +391,56 @@ def check_choice_mappings(parent_id, option, lines):
     return len(lines)
 
 
+def charge_windows(passive):
+    """Read the window, charge type and amount from DAT keys, not the display lines."""
+    fields = {
+        "armour_+%": ["incArmourPct"],
+        "critical_hit_damage_bonus_+%": ["globalCritBonusIncPct"],
+        "damage_+%": ["incGlobalDamagePct"],
+        "fire_damage_+%": ["incFireDamagePct"],
+        "skill_speed_+%": ["incAttackSpeedPct", "incCastSpeedPct"],
+        "non_skill_base_all_damage_%_to_gain_as_fire": [
+            f"gainPct.{kind}.fire" for kind in ("physical", "fire", "cold", "lightning", "chaos")],
+    }
+    windows = {}
+    for key, row in sorted(passive.items()):
+        for index, tag in enumerate(ids(row["Stats"]), 1):
+            if not tag.endswith("_charge_in_past_8_seconds"):
+                continue
+            stat, charge = tag.removesuffix("_charge_in_past_8_seconds").split("_if_consumed_")
+            article = {"endurance": "an", "power": "a", "frenzy": "a"}[charge]
+            condition = f"if you've consumed {article} {charge} charge in the past 8 seconds"
+            amount = row[f"Stat{index}Value"]
+            windows.setdefault(str(key), []).append({f"{condition}.{field}": amount for field in fields[stat]})
+    if len(windows) != 21 or sum(map(len, windows.values())) != 22:
+        raise ValueError("Incomplete 1.0.0 charge conditions")
+    return windows
+
+
+def check_charge_windows(expected, records):
+    # Preserve the grouping of compound modifiers even if the lines are reordered.
+    def signature(lines):
+        return Counter(tuple(sorted(stats.items())) for stats in lines)
+
+    for key in sorted(expected.keys() | records.keys()):
+        actual = []
+        for line in records.get(key, {}).get("node", []):
+            if ("charge in the past 8 seconds" in line["line"].lower() or
+                    any("charge in the past 8 seconds." in field for field in line["stats"])):
+                if line["status"] != "full":
+                    raise ValueError(f"Unsupported charge condition at {key}")
+                actual.append(line["stats"])
+        if (actual or key in expected) and signature(actual) != signature(expected.get(key, [])):
+            raise ValueError(f"Charge condition differs from client at {key}")
+
+
 def preview_report(source, parsed, reference):
     """Check every C++ display. Parser matches alone do not imply gameplay support."""
     tree = source["tree"]
     nodes = tree["nodes"]
     if parsed["contentGeneration"] != 1 or set(parsed["nodes"]) != {str(v["id"]) for v in nodes}:
         raise ValueError("Parser generation or node IDs differ from the preview")
+    check_charge_windows(source["preview"].get("chargeWindows", {}), parsed["nodes"])
     counts, effect_counts = Counter(), Counter()
     graph_grants = 0
     keystone_status = {}
@@ -512,11 +559,11 @@ def attach_display_support(tree, parsed, mixed):
             raise ValueError(f"Stale mixed-node support at {key}")
 
 
-def summarize_support(tree):
-    """Report the annotated ordinary tree separately from explicit ascendancy choices (decision 213)."""
+def ordinary_support(tree):
+    """Apply the same traversal and display rules to the pinned pack and the preview."""
     nodes = {node["id"]: node for node in tree["nodes"]}
     ordinary = compiler.reachable_main(nodes, tree["classes"])
-    all_nodes, selected_nodes, stones = Counter(), Counter(), Counter()
+    levels_by_id, selected_nodes, stones = {}, Counter(), Counter()
     for node_id in ordinary:
         node = nodes[node_id]
         statuses, deferred, selected, selected_deferred = [], [], [], []
@@ -537,15 +584,38 @@ def summarize_support(tree):
                     selected.append(status)
                     selected_deferred.append(withheld)
         level = compiler.node_level(statuses, deferred)
-        all_nodes[level] += 1
+        levels_by_id[node_id] = level
         if selected:
             selected_nodes[compiler.node_level(selected, selected_deferred)] += 1
         if node["k"] == compiler.KIND_KEYSTONE:
             stones[level] += 1
 
+    return levels_by_id, selected_nodes, stones
+
+
+def support_delta(reference, tree, previous, current):
+    old, new = ({n["id"]: n for n in t["nodes"]} for t in (reference, tree))
+    shared = previous.keys() & current.keys()
+    changed = []
+    for key in sorted(shared):
+        if previous[key] != "full" or current[key] == "full":
+            continue
+        node = new[key]
+        variants = [cls for cls, variant in sorted(node.get("variants", {}).items())
+                    if variant.get("displayDeferred") or variant.get("deferred") or
+                    any(s["status"] != "full" for s in variant.get("statSupport", []))]
+        changed.append({"id": key, "status": current[key], "baseTextChanged": old[key]["stats"] != node["stats"],
+                        "affectedVariants": variants})
+    return {"common": len(shared), "added": len(current) - len(shared), "removed": len(previous) - len(shared),
+            "lostFull": changed}
+
+
+def summarize_support(tree, reference=None):
+    """Report the annotated ordinary tree separately from explicit ascendancy choices (decision 213)."""
+    levels, selected_nodes, stones = ordinary_support(tree)
     choices, grant_ids, active_ids, direct_ids = Counter(), set(), set(), set()
     sources = 0
-    for node in nodes.values():
+    for node in tree["nodes"]:
         if node.get("grantSkill"):
             direct_ids.add(node["grantSkill"]["id"])
         for option in node.get("choiceEffects", []):
@@ -566,7 +636,9 @@ def summarize_support(tree):
         "scope": "Ordinary reachable nodes after drawback checks. Decision 213 counts selected stat kinds only. "
                  "Choice support includes granted starts and skills, excludes path-only options. "
                  "These counts do not certify in-game execution.",
-        "ordinaryPath": counts(all_nodes),
+        "ordinaryPath": counts(Counter(levels.values())),
+        **({"fromPlayable": support_delta(reference, tree, ordinary_support(reference)[0], levels)}
+           if reference is not None else {}),
         "decision213OrdinaryPath": counts(selected_nodes),
         "keystones": counts(stones),
         "choices": {key: choices[key] for key in ("supported", "deferred")},
@@ -585,9 +657,10 @@ def build_preview(pob: Path, game: Path, tests: Path, extra: Path = DEFAULT_EXTR
         subprocess.run([tests.resolve(), "--write-passive-parse-report", tree, parsed, mixed], check=True)
         parsed_bytes, mixed_bytes = parsed.read_bytes(), mixed.read_bytes()
         records = json.loads(parsed_bytes)
-        report = preview_report(source, records, json.loads(compiler.PACK_PATH.read_bytes()))
+        reference = json.loads(compiler.PACK_PATH.read_bytes())
+        report = preview_report(source, records, reference)
         attach_display_support(source["tree"], records, json.loads(mixed_bytes))
-        report["support"] = summarize_support(source["tree"])
+        report["support"] = summarize_support(source["tree"], reference)
         contents = json_bytes(source)
         tree.write_bytes(contents)
         subprocess.run([tests.resolve(), "--check-choice-tree", tree], check=True)

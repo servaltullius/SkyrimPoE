@@ -1134,6 +1134,29 @@ namespace SkyrimPoE::Core
             ++out.bowExtraPierce;
             return true;
         }
+        const auto applyPrefixed = [&](const PrefixStat& stat) {
+            if (!line.starts_with(stat.prefix) || !line.ends_with(stat.suffix) ||
+                !ParseLeadingNumber(line.substr(stat.prefix.size()), value, percent, tail) ||
+                percent != stat.percent || tail != stat.suffix) return false;
+            out.*stat.field += value * stat.sign;
+            return true;
+        };
+        if (out.choiceRules) {
+            static constexpr PrefixStat previewStats[]{
+                { "", "increased critical damage bonus against stunned enemies", &PassiveStatTotals::critBonusVsStunnedPct },
+                { "", "increased critical damage bonus against bleeding enemies", &PassiveStatTotals::critBonusVsBleedingPct },
+                { "", "increased critical damage bonus against enemies that are on low life", &PassiveStatTotals::critBonusVsLowLifePct },
+                { "bow attacks have ", "surpassing chance to fire an additional projectile", &PassiveStatTotals::bowExtraArrowChancePct },
+                { "", "surpassing chance for slam skills you use yourself to cause an aftershock", &PassiveStatTotals::aftershockChancePct },
+                { "", "surpassing chance for slam skills to cause an aftershock", &PassiveStatTotals::aftershockChancePct },
+                { "", "surpassing chance for mace slam skills you use yourself to cause an aftershock", &PassiveStatTotals::maceAftershockChancePct },
+                { "", "increased spell damage while wielding a martial weapon", &PassiveStatTotals::martialWeaponSpellDamageIncPct },
+                { "", "increased spirit reservation efficiency of skills", &PassiveStatTotals::spiritReservationEfficiencyPct },
+                { "", "increased attack speed per 20 dexterity, up to a maximum of 12%", &PassiveStatTotals::attackSpeedPer20DexUpTo12Pct },
+                { "critical hits break ", "increased armour", &PassiveStatTotals::armourBreakOnCritIncPct },
+            };
+            if (std::ranges::any_of(previewStats, applyPrefixed)) return true;
+        }
         static constexpr PrefixStat prefixed[]{
             { "skills have ", "chance to not remove charges but still count as consuming them", &PassiveStatTotals::chargeKeepChancePct },
             { "recover ", "of maximum life for each endurance charge consumed", &PassiveStatTotals::lifePerEnduranceConsumedPct },
@@ -1210,16 +1233,12 @@ namespace SkyrimPoE::Core
             out.additionalCharmSlots += static_cast<std::int32_t>(value);
             return true;
         }
-        for (const auto& stat : prefixed) {
-            if (line.starts_with(stat.prefix) && ParseLeadingNumber(line.substr(stat.prefix.size()), value, percent, tail) &&
-                percent == stat.percent && tail == stat.suffix) {
-                out.*stat.field += value * stat.sign;
-                return true;
-            }
-        }
+        if (std::ranges::any_of(prefixed, applyPrefixed)) return true;
         if (line.starts_with("gain ") && ParseLeadingNumber(line.substr(5), value, percent, tail) && percent) {
             auto& gain = out.extraDamage;
-            if (tail == "of cold damage as extra fire damage against frozen enemies") gain.coldAsFireAgainstFrozenPct += value;
+            if (tail == "of cold damage as extra fire damage against frozen enemies" ||
+                (out.choiceRules && tail == "of cold damage as extra fire damage against frozen targets"))
+                gain.coldAsFireAgainstFrozenPct += value;
             else if (tail == "of physical damage as extra fire damage against heavy stunned enemies") gain.physicalAsFireAgainstHeavyStunnedPct += value;
             else if (tail == "of physical damage as extra cold damage against dazed enemies") gain.physicalAsColdAgainstDazedPct += value;
             else if (tail == "of physical damage as extra lightning damage against dazed enemies") gain.physicalAsLightningAgainstDazedPct += value;
@@ -1342,8 +1361,10 @@ namespace SkyrimPoE::Core
         }
         for (const auto& [prefix, kind] : {
             std::pair{ std::string_view("ignites you inflict deal damage "), AilmentKind::Ignite },
-            { std::string_view("bleeding you inflict deals damage "), AilmentKind::Bleed }
+            { std::string_view("bleeding you inflict deals damage "), AilmentKind::Bleed },
+            { std::string_view("poisons you inflict deal damage "), AilmentKind::Poison }
         }) {
+            if (kind == AilmentKind::Poison && !out.choiceRules) continue;
             if (line.starts_with(prefix) && ParseLeadingNumber(line.substr(prefix.size()), value, percent, tail) &&
                 percent && tail == "faster") {
                 out.ailments[static_cast<std::size_t>(kind)].damageFasterPct += value;
@@ -1371,7 +1392,12 @@ namespace SkyrimPoE::Core
     }
 
     using PC = PassiveCondition;
-    struct ConditionalSuffix { std::string_view suffix; PassivePredicate predicate; };
+    struct ConditionalSuffix
+    {
+        std::string_view suffix;
+        PassivePredicate predicate;
+        bool requiresChoiceRules = false;
+    };
     static constexpr ConditionalSuffix kConditionalSuffixes[]{
             { " while you have arcane surge", { PC::ArcaneSurge } },
             { " if you have killed recently", { PC::Kill, kRecentlySeconds } },
@@ -1421,6 +1447,11 @@ namespace SkyrimPoE::Core
             { " if you've consumed an endurance charge recently", { PC::ConsumedEndurance, kRecentlySeconds } },
             { " if you've consumed a frenzy charge recently", { PC::ConsumedFrenzy, kRecentlySeconds } },
             { " if you've consumed a power charge recently", { PC::ConsumedPower, kRecentlySeconds } },
+            // 1.0 checks the last actual consumption. The separate four-second
+            // per-charge counter and other Recently conditions keep their rules.
+            { " if you've consumed an endurance charge in the past 8 seconds", { PC::ConsumedEndurance, 8.0 }, true },
+            { " if you've consumed a frenzy charge in the past 8 seconds", { PC::ConsumedFrenzy, 8.0 }, true },
+            { " if you've consumed a power charge in the past 8 seconds", { PC::ConsumedPower, 8.0 }, true },
             { " if you've gained a power charge recently", { PC::GainedPower, kRecentlySeconds } },
             { " if you have collected a remnant recently", { PC::CollectedRemnant, kRecentlySeconds } },
             { " per endurance charge consumed recently", { PC::RecentEnduranceConsumed } },
@@ -1556,6 +1587,7 @@ namespace SkyrimPoE::Core
         }
         for (const auto& entry : kConditionalSuffixes) {
             if (!line.ends_with(entry.suffix)) continue;
+            if (entry.requiresChoiceRules && !out.choiceRules) return false;
             predicate = entry.predicate;
             line.remove_suffix(entry.suffix.size());
             break;
@@ -1690,6 +1722,7 @@ namespace SkyrimPoE::Core
             line.starts_with("reserves ") || line.starts_with("you have no ") || line.starts_with("no inherent ") ||
             line.ends_with("are reflected back to you") ||
             line == "blind you inflict with hits against enemies is also applied to you" ||
+            line == "cannot inflict non-necrotic poison on targets already inflicted with non-necrotic poison" ||
             (line.starts_with("sand disks have ") && line.ends_with("% reduced area of effect")) ||
             (line.starts_with("skills have +") && line.ends_with(" to rage cost")) ||
             line == "your aura buffs do not affect allies" ||
@@ -1798,6 +1831,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(incSpellDamagePct);
         MAP_STAT(incAreaDamagePct);
         MAP_STAT(incAttackSpeedPct);
+        MAP_STAT(attackSpeedPer20DexUpTo12Pct);
         MAP_STAT(incMeleeAttackSpeedPct);
         MAP_STAT(incCastSpeedPct);
         MAP_STAT(incGlobalCritChancePct);
@@ -1891,6 +1925,9 @@ namespace SkyrimPoE::Core
         MAP_STAT(deflectReductionBonusPct);
         MAP_STAT(evasionAsExtraArmourPct);
         MAP_STAT(globalCritBonusIncPct);
+        MAP_STAT(critBonusVsStunnedPct);
+        MAP_STAT(critBonusVsBleedingPct);
+        MAP_STAT(critBonusVsLowLifePct);
         MAP_STAT(attackCritBonusIncPct);
         MAP_STAT(spellCritBonusIncPct);
         MAP_STAT(baseAttackCritPct);
@@ -1914,6 +1951,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(bowExtraArrowChancePct);
         MAP_STAT(bowExtraPierce);
         MAP_STAT(metaEnergyGainIncPct);
+        MAP_STAT(spiritReservationEfficiencyPct);
         MAP_STAT(metaReservationEfficiencyPct);
         MAP_STAT(immobilisationBuildupIncPct);
         MAP_STAT(coldResistReductionWhileFrozenPct);
@@ -1970,6 +2008,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(dualWieldAttackDamageIncPct);
         MAP_STAT(dualWieldAttackSpeedIncPct);
         MAP_STAT(meleeWeaponSpellDamageIncPct);
+        MAP_STAT(martialWeaponSpellDamageIncPct);
         MAP_STAT(lowLifeAttackDamageIncPct);
         MAP_STAT(lowLifeLifeRegenIncPct);
         MAP_STAT(lowLifePercentLifeRegen);
@@ -2003,6 +2042,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(armourBreakOnStunPct);
         MAP_STAT(armourBreakOnPinPct);
         MAP_STAT(armourBreakIncPct);
+        MAP_STAT(armourBreakOnCritIncPct);
         MAP_STAT(armourBreakAgainstAilmentsIncPct);
         MAP_STAT(armourBreakDurationIncPct);
         MAP_STAT(fullyBrokenEffectIncPct);

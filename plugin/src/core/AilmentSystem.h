@@ -18,6 +18,7 @@
 namespace SkyrimPoE::Core
 {
     struct TargetAilmentHitDamage;
+    struct TargetCriticalBonus;
     struct AilmentInstance
     {
         double magnitude = 0.0;  // DPS for damaging ailments, effect ratio otherwise
@@ -136,6 +137,9 @@ namespace SkyrimPoE::Core
     };
 
     void SetTargetAilmentConditions(PassiveObservations& observations, const ActorAilmentState* state) noexcept;
+    // Scale both packets by the same critical correction, without copying hit-only bonuses to ailments.
+    bool ApplyTargetCritical(DamagePacket& hit, DamagePacket& ailments, const TargetCriticalBonus& bonus,
+        bool staggered, bool lowLife, const ActorAilmentState* state) noexcept;
     bool ResolveTargetAilmentHit(DamagePacket& packet, const TargetAilmentHitDamage& modifiers,
         const ActorAilmentState* state, DamagePacket& ailmentDamage, PassiveObservations target = {}) noexcept;
 

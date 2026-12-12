@@ -574,9 +574,10 @@ SETUP = r"""
 const tree = JSON.parse(read(process.argv[2])).tree;
 const rules = createTreeRules(tree);
 const node = id => rules.nodeById.get(id);
-const hints = [36093, 2714, 56149, 65349];
-const branches = new Map([[19007, [52449,15479,29066,15234]], [19993, [40578,26959,54987,38214]],
-  [20051, [2349,5252,9029,62321]]]);
+const answers = JSON.parse(read("data/poe2/answers/p3-choices-1.0.json"));
+const parentsById = new Map(answers.parents.map(p => [p.nodeId, p]));
+const { hints, effects: warbands } = parentsById.get(635);
+const branches = new Map(warbands.map(e => [e.effectId, e.unlocks]));
 const children = [...branches.values()].flat();
 function start(id) {
   const asc = rules.ascById.get(node(id).asc);
@@ -644,13 +645,47 @@ assert.ok(!rules.isConnected(next, allocated));
 """)
 
 
+def test_three_preview_starter_paths():
+    run_node(r"""
+for (const [classContentId, path] of [
+  ["cls.Warrior", [3936,46325,33556]], ["cls.Ranger", [56651,35234,6789]],
+  ["cls.Sorceress", [4739,18845,1755]],
+]) {
+  const cls = tree.classes.find(c => c.contentId === classContentId);
+  const initial = { ...base, classId: cls.id, classContentId, availableNormalPoints: 2 };
+  assert.deepEqual(rules.computeShortestPath(initial, path.at(-1)), path);
+  assert.equal(rules.planAllocation(initial, path), null);
+  let state = { ...initial, availableNormalPoints: 3 };
+  for (const id of path) {
+    const plan = rules.planAllocation(state, [id]);
+    assert.ok(plan);
+    state = { ...state, ...plan, availableNormalPoints: state.availableNormalPoints - 1 };
+    const view = rules.resolveNode(node(id), state);
+    assert.ok(!view.deferred && !view.displayDeferred);
+    assert.ok((view.statSupport || []).every(line => line.status === "full"));
+  }
+  assert.equal(rules.pointUsage(state).normal, 3);
+  assert.equal(rules.planRefund(state, path[0], settings), null);
+  for (const id of [...path].reverse()) {
+    const refund = rules.planRefund(state, id, settings);
+    assert.ok(refund);
+    state = { ...state, ...refund, availableNormalPoints: state.availableNormalPoints + 1 };
+  }
+  assert.deepEqual(state.allocatedNodes, []);
+}
+""", preview=True)
+
+
 def test_all_preview_effects_and_atomic_paths():
     run_node(r"""
-const parents = tree.nodes.filter(n => n.choiceEffects), effects = parents.flatMap(n => n.choiceEffects);
+const parents = tree.nodes.filter(n => n.choiceEffects), effects = answers.parents.flatMap(n => n.effects);
 assert.equal(parents.length, 15);
 assert.equal(effects.length, 47);
 let accepted = 0;
 for (const parent of parents) {
+  const answer = parentsById.get(parent.id);
+  assert.equal(parent.asc, answer.asc);
+  assert.equal(parent.choiceEffects.length, answer.effects.length);
   const s = start(parent.id), original = JSON.stringify(s), path = rules.computeShortestPath(s, parent.id);
   assert.equal(path.at(-1), parent.id);
   const pairs = choices(path), other = pairs.slice(0, -1);
@@ -663,13 +698,18 @@ for (const parent of parents) {
   assert.equal(rules.planAllocation({ ...s, availableAscendancyPoints: 1 }, path, new Map(), pairs), null);
   for (const { effectId } of effects) {
     const result = plan([...other, { nodeId: parent.id, effectId }]);
-    const expected = parent.choiceEffects.find(e => e.effectId === effectId);
+    const expected = answer.effects.find(e => e.effectId === effectId);
     assert.equal(Boolean(result), Boolean(expected), parent.id + "/" + effectId);
     if (!result) continue;
     accepted++;
     assert.equal(result.choiceSelections[parent.id], effectId);
     const next = { ...s, ...result };
-    assert.deepEqual(rules.resolveNode(parent, next).stats, expected.stats);
+    const selected = parent.choiceEffects.find(e => e.effectId === effectId);
+    assert.deepEqual(selected.statValues, expected.statValues);
+    assert.equal(selected.grantSkill?.id, expected.grantSkill);
+    assert.equal(selected.grantStartClass, expected.grantStartClass);
+    assert.equal(selected.grantPts, expected.grantPts);
+    assert.deepEqual(rules.resolveNode(parent, next).stats, selected.stats);
     assert.equal(rules.pointUsage(next).ascendancy, path.length);
   }
   assert.equal(JSON.stringify(s), original);
@@ -945,7 +985,8 @@ def test_canvas_choices_and_modal_commands():
     const stones = tree.nodes.filter(n => n.k === 2);
     assert.equal(stones.filter(n => n.displayDeferred).length, 24);
     const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-    for (const [id, inactive] of [[14793,true],[55048,false],[16498,false],[59451,false],[14793,true]]) {
+    for (const [id, inactive] of [[14793,true],[55048,false],[16498,false],[59451,false],[14793,true],
+        ...[19802,12276,52800,45193,31172,5766,4627,41753,21070,22864,58939,64321].map(id => [id, false])]) {
       await locate(id);
       await page.mouse.move(center.x - 2, center.y);
       await page.mouse.move(center.x, center.y);
@@ -953,6 +994,18 @@ def test_canvas_choices_and_modal_commands():
       assert.equal(await tooltip.locator(".tt-title").innerText(), node(id).nameKo);
       assert.equal(await tooltip.locator(".tt-deferred").count(), inactive ? 1 : 0);
       assert.equal(await tooltip.locator(".tt-stat-inactive").count(), inactive ? node(id).stats.length : 0);
+    }
+    // Fissure and High Alert remain inactive next to aftershock and Low Life, respectively.
+    for (const id of [1466,61601]) {
+      await locate(id);
+      await page.mouse.move(center.x - 2, center.y);
+      await page.mouse.move(center.x, center.y);
+      await tooltip.waitFor({ state: "visible" });
+      assert.equal(await tooltip.locator(".tt-title").innerText(), node(id).nameKo);
+      assert.equal(await tooltip.locator(".tt-deferred").count(), 0);
+      assert.equal(await tooltip.locator(".tt-stat-inactive").count(), 1);
+      assert.ok((await tooltip.locator(".tt-stat-inactive").innerText()).includes(node(id).statsKo[0]));
+      assert.equal(await tooltip.locator(".tt-stat:not(.tt-stat-inactive)").innerText(), node(id).statsKo[1]);
     }
     assert.deepEqual(errors, []);
   } finally {

@@ -183,6 +183,69 @@ POE_TEST("Charges come from heavy stuns made with Enduring Impact")
     POE_CHECK(ChargeEngine({ "Gain an Endurance Charge when you Heavy Stun a Rare or Unique Enemy" }).With({})->passiveAilments.enduranceOnRareHeavyStun == 1);
 }
 
+POE_TEST("P3 1.0 charge windows refresh per type and do not multiply or extend Recently")
+{
+    using PC = PassiveCondition;
+    constexpr auto fire = "18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds";
+    constexpr auto crit = "20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds";
+    constexpr auto speed = "5% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds";
+    PassiveStatTotals old;
+    for (auto line : { fire, crit, speed }) POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, old));
+    POE_CHECK(!old.conditional);
+
+    ChargeEngine fixture;
+    auto& p = fixture.input->passives;
+    p.choiceRules = true;
+    fixture.input->armour = 100;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("10% increased Damage if you've consumed a Power Charge in the past 9 seconds", p));
+    for (auto line : { fire, crit, speed,
+            "10% increased Armour if you've consumed an Endurance Charge in the past 8 seconds",
+            "Gain 15% of Damage as Extra Fire Damage if you've consumed an Endurance Charge in the past 8 seconds",
+            "25% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds",
+            "20% increased maximum Energy Shield if you've consumed a Power Charge Recently" })
+        POE_CHECK(PassiveStatParser::ParsePoe2Line(line, p));
+    POE_CHECK(p.conditional && p.conditional->groups.size() == 4);
+    fixture.engine.SetLayer1(*fixture.input);
+    PassiveEventHistory history;
+    const auto sample = [&](double dt) {
+        fixture.engine.SetPassiveConditions(history.Advance(dt));
+        (void)fixture.engine.RebuildIfDirty(ChargePack(), fixture.config);
+        return fixture.engine.GetSnapshot();
+    };
+    const auto base = sample(0);
+    const auto check = [&](double dt, bool endurance, bool frenzy, bool power, bool recent) {
+        const auto snap = sample(dt);
+        const auto& stats = snap->passiveAilments;
+        POE_CHECK(stats.incFireDamagePct == (endurance ? 18 : 0));
+        POE_CHECK_NEAR(snap->armour, base->armour * (endurance ? 1.10 : 1.0), 1e-6);
+        const auto fireHit = snap->slotStats[0].baseHitDamage.byType[static_cast<std::size_t>(DamageType::Fire)].max;
+        POE_CHECK((fireHit > 0.0) == endurance);
+        POE_CHECK(stats.incGlobalDamagePct == (frenzy ? 25 : 0));
+        POE_CHECK(stats.incAttackSpeedPct == (frenzy ? 5 : 0));
+        POE_CHECK_NEAR(snap->slotStats[0].castSpeedMult, base->slotStats[0].castSpeedMult * (frenzy ? 1.05 : 1.0), 1e-6);
+        POE_CHECK(stats.globalCritBonusIncPct == (power ? 20 : 0));
+        POE_CHECK_NEAR(snap->poeMaxEnergyShield, base->poeMaxEnergyShield * (recent ? 1.20 : 1.0), 1e-6);
+    };
+    history.Record(PC::GainedPower);
+    check(0, false, false, false, false);
+    history.Record(PC::ConsumedPower);
+    history.Record(PC::ConsumedFrenzy);
+    history.Record(PC::ConsumedEndurance);
+    history.Record(PC::ConsumedEndurance);
+    check(3.875, true, true, true, true);
+    check(0.125, true, true, true, false);
+    history.Record(PC::ConsumedEndurance);
+    check(0.125, true, true, true, false);
+    check(3.75, true, true, true, false);
+    check(0.125, true, false, false, false);
+    check(0.125, true, false, false, false);
+    check(3.875, false, false, false, false);
+    history.Record(PC::ConsumedFrenzy);
+    check(0, false, true, false, false);
+    history = {};  // same transient state reset as PassiveRuntime::Reset on load
+    check(0, false, false, false, false);
+}
+
 POE_TEST("Charges consumed recently switch their passives on for four seconds")
 {
     ChargeEngine engine({ "20% increased maximum Energy Shield if you've consumed a Power Charge Recently",

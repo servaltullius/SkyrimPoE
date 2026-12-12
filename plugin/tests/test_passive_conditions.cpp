@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/AilmentSystem.h"
+#include "core/BowShotState.h"
 #include "core/EnergyShield.h"
 #include "core/StatEngine.h"
 #include "core/PeriodicGlory.h"
@@ -31,6 +32,159 @@ namespace
         if (!PassiveStatParser::ParsePoe2Line(line, totals))
             SkyrimPoE::Tests::Fail("ParsePoe2Line", __FILE__, __LINE__, std::string(line));
     }
+}
+
+POE_TEST("1.0 critical bonus uses pre-hit bleed, stagger or heavy stun, and the inclusive enemy life threshold")
+{
+    PassiveStatTotals legacy, p;
+    legacy.poe2 = p.poe2 = p.choiceRules = true;
+    for (auto line : {"15% increased Critical Damage Bonus against Stunned Enemies",
+                      "30% increased Critical Damage Bonus against Bleeding Enemies",
+                      "50% increased Critical Damage Bonus against Enemies that are on Low Life"}) {
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, legacy));
+        PassiveStatTotals node;
+        node.choiceRules = true;
+        Add(node, line);
+        p.Merge(node);
+    }
+    POE_CHECK(!p.globalCritBonusIncPct && !p.incGlobalDamagePct && !p.incGlobalCritChancePct);
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("25% increased Critical Damage Bonus against High Alert Enemies", p));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("15% increased Critical Damage Bonus against Poisoned Enemies", p));
+
+    // 100% base bonus, 20% unconditional increase, 30% less bonus. No second base critical.
+    const auto bonus = TargetCriticalBonus::From(p, 100, 20, 0.7);
+    AilmentSystem system;
+    const auto damage = [&](unsigned actor, bool stagger, double life) {
+        const auto low = TargetLifeFlags(life, 100, 0.35)[static_cast<std::size_t>(PC::TargetLow)];
+        return 184 * bonus.Factor(stagger, low, system.GetState(actor));
+    };
+    POE_CHECK_NEAR(damage(1, false, 35.01), 184, 1e-9);
+    POE_CHECK_NEAR(damage(1, false, 35.0), 219, 1e-9);
+    POE_CHECK_NEAR(damage(1, true, 36), 194.5, 1e-9);
+    HitAilmentInput in;
+    in.physHitPoe = 100;
+    in.heavyStunHitPoe = 1000;
+    in.bleedChancePct = 100;
+    in.bleedRoll01 = 0;
+    const double first = damage(1, false, 36);
+    const auto applied = system.ApplyHitAilmentsAt(1, in, 0, false);
+    POE_CHECK(applied.appliedBleed && applied.appliedHeavyStun);
+    POE_CHECK_NEAR(first, 184, 1e-9);
+    POE_CHECK_NEAR(damage(1, false, 36), 215.5, 1e-9);
+    POE_CHECK_NEAR(damage(1, true, 35), 250.5, 1e-9);
+    POE_CHECK_NEAR(damage(2, false, 36), 184, 1e-9);
+    system.ClearAilment(1, AilmentKind::Bleed);
+    POE_CHECK_NEAR(damage(1, false, 35), 229.5, 1e-9);
+    (void)system.TickActorAt(1, 60, false);
+    POE_CHECK_NEAR(damage(1, false, 36), 184, 1e-9);
+    const auto clamped = TargetCriticalBonus::From(p, 100, -120);
+    POE_CHECK_NEAR(clamped.Factor(true, false, nullptr), 1, 1e-9);
+    POE_CHECK_NEAR(clamped.Factor(false, true, nullptr), 1.30, 1e-9);
+    p.elementalOverload = true;
+    POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
+    p.elementalOverload = false;
+    p.resoluteTechnique = true;
+    POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
+    p.resoluteTechnique = p.choiceRules = false;
+    POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active());
+}
+
+POE_TEST("1.0 Spark, Cyclone and bound spells retain the attacker's critical terms across distinct targets")
+{
+    auto input = std::make_unique<Layer1Input>();
+    input->gemGeneration = 1;
+    input->slots[0] = { .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.Spark" } };
+    input->slots[1] = { .slotIndex = 1, .occupied = true, .gem = { .instanceId = 2, .gemId = "gem.Cyclone" } };
+    input->enforceGemReadiness = false;
+    auto& p = input->passives;
+    p.poe2 = p.choiceRules = true;
+    p.globalCritBonusIncPct = 20;
+    p.spellCritBonusIncPct = 10;
+    p.attackCritBonusIncPct = 5;
+    Add(p, "30% increased Critical Damage Bonus against Bleeding Enemies");
+    Add(p, "50% increased Damage with Hits against Bleeding Enemies");
+    StatEngine engine;
+    Config config;
+    config.enforceGemRequirements = false;
+    const auto& pack = PassiveTestPack();
+    engine.SetLayer1(*input);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    const auto snap = engine.GetSnapshot();
+    SkillSystem skills;
+    const auto cast = skills.TryBuildHandCastSpell(0, *snap, input->slots, 100, 100, pack, config);
+    POE_CHECK(cast && !cast->gen1.sources.empty());
+    const auto source = Gen1SourceHitCast(*cast, cast->gen1.sources.front());
+    POE_CHECK_NEAR(source.critMultiplierPct, 230, 1e-9);
+    ActorAilmentState bleeding;
+    bleeding.bleedRemaining = 1;
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, &bleeding) * source.critMultiplierPct, 260, 1e-9);
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, nullptr), 1, 1e-9);
+    const auto& cyclone = snap->slotStats[1];
+    POE_CHECK_NEAR(cyclone.targetCritical.Factor(false, false, &bleeding) * cyclone.critMultiplierPct, 255, 1e-9);
+
+    // The same rolled spell can hit multiple targets. Only the critical roll may take the extra bonus.
+    for (const bool crit : {false, true}) {
+        bool rolled = false;
+        const auto dealt = SkillSystem::RollTriggeredSpellSkyrimDamage(source, pack, config, 0.5, crit ? 0 : 1, rolled);
+        POE_CHECK(dealt > 0 && rolled == crit);
+        auto modifiers = source.targetAilmentHitDamage;
+        const auto mult = rolled ? source.critMultiplierPct / 100 : 1.0;
+        auto hit = RollSpellDamagePacket(source.poeBaseHitDamage, 0.5, mult);
+        modifiers.basis = RollSpellDamagePacket(modifiers.basis, 0.5, mult);
+        DamagePacket ailments;
+        POE_CHECK(ResolveTargetAilmentHit(hit, modifiers, &bleeding, ailments));
+        const auto base = source.poeBaseHitDamage.TotalAverage();
+        POE_CHECK(ApplyTargetCritical(hit, ailments, rolled ? source.targetCritical : TargetCriticalBonus{},
+            false, false, &bleeding) == crit);
+        POE_CHECK_NEAR(hit.TotalAverage(), base * 1.5 * (crit ? 2.6 : 1), 1e-8);
+        POE_CHECK_NEAR(ailments.TotalAverage(), base * (crit ? 2.6 : 1), 1e-8);
+    }
+    NativeSpellAugmentStats native;
+    native.critDamageBonusPct = 70;
+    const auto normal = ResolveNativeSpellCritical(native, snap.get());
+    const auto bound = NativeSpellTargetCritical(native, *snap);
+    POE_CHECK_NEAR((100 + normal.bonusPct) * bound.Factor(false, false, &bleeding), 212, 1e-9);
+    native.cannotCrit = true;
+    POE_CHECK(!NativeSpellTargetCritical(native, *snap).Active());
+    p.critBonusVsBleedingPct = 0;
+    engine.SetLayer1(*input);
+    POE_CHECK(engine.RebuildIfDirty(pack, config));
+    POE_CHECK(!engine.GetSnapshot()->slotStats[0].targetCritical.Active());
+    POE_CHECK_NEAR(source.targetCritical.Factor(false, false, &bleeding), 260.0 / 230, 1e-9);
+}
+
+POE_TEST("1.0 bow uses one critical roll, including the engine override and support's less modifier")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.baseWeaponCritChancePct = 10;
+    auto& p = input.passives;
+    p.poe2 = p.choiceRules = true;
+    p.attackCritBonusIncPct = 20;
+    p.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)].critBonusIncPct = 10;
+    Add(p, "50% increased Critical Damage Bonus against Enemies that are on Low Life");
+    auto& main = input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+    main.isWeapon = main.isTwoHanded = main.occupied = true;
+    input.mainWeaponTag = "Bow";
+    StatEngine engine;
+    const auto& pack = PassiveTestPack();
+    engine.SetLayer1(input);
+    POE_CHECK(engine.RebuildIfDirty(pack, {}));
+    BowShotSnapshot shot;
+    shot.stats = engine.GetSnapshot();
+    shot.gemStats = ResolveBowGemStats(pack, "gem.IceShot", 1);
+    shot.supports.critBonusMult = 0.7;
+    shot.criticalHit = ResolveBowCriticalHit(shot, 0);
+    const auto gem = BowImpactCritical(shot, false);
+    POE_CHECK(gem.critical);
+    POE_CHECK_NEAR(gem.damageMult, 1.91, 1e-9);
+    POE_CHECK_NEAR(gem.damageMult * gem.targetBonus.Factor(false, true, nullptr), 2.26, 1e-9);
+    POE_CHECK_NEAR(gem.targetBonus.Factor(false, false, nullptr), 1, 1e-9);
+    const auto engineCrit = BowImpactCritical(shot, true);
+    POE_CHECK(engineCrit.critical && engineCrit.damageMult == 1);
+    POE_CHECK_NEAR(210 * engineCrit.targetBonus.Factor(false, true, nullptr), 260, 1e-9);
+    POE_CHECK_NEAR(200 * EngineWeaponTargetCritical(*shot.stats, false).Factor(false, true, nullptr), 250, 1e-9);
+    POE_CHECK(!ResolveBowCriticalHit(shot, 100).targetBonus.Active());
 }
 
 POE_TEST("P3b event windows expire at the boundary and new casts refresh only their own spell")

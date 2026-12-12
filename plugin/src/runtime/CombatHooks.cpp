@@ -27,6 +27,7 @@
 #include "runtime/SkillExecution.h"
 
 #include <atomic>
+#include <mutex>
 #include <random>
 
 namespace SkyrimPoE::Runtime
@@ -178,6 +179,8 @@ namespace SkyrimPoE::Runtime
         struct NativeHitAccum
         {
             std::mutex mutex;
+            std::once_flag sampleCriticalTarget;
+            double criticalFactor = 1.0;
             std::array<double, static_cast<std::size_t>(Core::DamageType::Count)> ailmentRaw{};  // 상태 이상용 스카이림 피해(유형별)
             double critRaw = 0.0;      // 치명타 에너지용 스카이림 피해(모든 유형)
             double dealtRaw = 0.0;
@@ -899,7 +902,9 @@ namespace SkyrimPoE::Runtime
                         auto native = ResolveNativeHit(target, base, *snap,
                             { .attack = true, .melee = !projectileWeapon, .projectile = projectileWeapon, .area = link.slam,
                               .offHand = hit->flags.any(RE::HitData::Flag::kLeftHand) },
-                            false, maceWeapon, link.noElemental, link.noChaos);
+                            false, maceWeapon, link.noElemental, link.noChaos,
+                            bow ? bow->criticalHit.targetBonus : bowCritical ?
+                                Core::EngineWeaponTargetCritical(*snap, false) : Core::TargetCriticalBonus{});
                         baseHitDmg = native.hit.TotalAverage();
                         skillDamage = native.beforeTarget;
                         if (gem && !convertsType) {
@@ -1585,6 +1590,18 @@ namespace SkyrimPoE::Runtime
                             if (connected) {
                                 auto kind = augPtr->hitKind;
                                 kind.triggered = metaFired;
+                                if (nativeIsCrit && !dot && !poison && passives.choiceRules) {
+                                    const auto bonus = Core::NativeSpellTargetCritical(*augPtr, *snap);
+                                    if (nativeHitGroup) {
+                                        // All effects in a cast hitting this actor share its pre-hit state.
+                                        std::call_once(nativeHitGroup->sampleCriticalTarget, [&] {
+                                            nativeHitGroup->criticalFactor = TargetCriticalFactor(actor, bonus);
+                                        });
+                                        magDmg *= nativeHitGroup->criticalFactor;
+                                    } else {
+                                        magDmg *= TargetCriticalFactor(actor, bonus);
+                                    }
+                                }
                                 const auto base = Core::NativeSpellBasePacket(monDmgType, magDmg);
                                 if (dot || poison) {  // 지속 피해와 독은 유형 전환과 적중 조건 없이 증가만 받는다
                                     const auto increased = snap->nativeHits.IncreasedPct(kind);
@@ -2853,11 +2870,14 @@ namespace SkyrimPoE::Runtime
             (1.0 + (passives.thornsCritBonusIncPct + passives.globalCritBonusIncPct) / 100.0);
         const double poeDamage = snapshot.physicalThorns * (criticalThorns ? 1.0 + bonus / 100.0 : 1.0);
         const double damage = Core::ConvertOffenseHit(poeDamage, snapshot.exileLevel, *g_dataPack, *g_config);
-        g_queue->EnqueueForGeneration(generation, [handle = attacker->GetHandle(), damage,
+        const auto targetBonus = criticalThorns ? Core::TargetCriticalBonus::From(passives,
+            Core::ActiveRuleValues().critical.playerBonusPercent, passives.thornsCritBonusIncPct + passives.globalCritBonusIncPct)
+            : Core::TargetCriticalBonus{};
+        g_queue->EnqueueForGeneration(generation, [handle = attacker->GetHandle(), damage, targetBonus,
             leech = poeDamage * passives.thornsLifeLeechPct / 100.0, generation]() {
             if (const auto actor = handle.get(); actor && !actor->IsDead() && !MapDeviceRuntime::IsUninstallCleanupActive()) {
                 double dealt = 0.0;
-                if (SkillExecution::DealDirectSkillDamage(actor.get(), damage, Core::DamageType::Physical,
+                if (SkillExecution::DealDirectSkillDamage(actor.get(), damage * TargetCriticalFactor(actor.get(), targetBonus), Core::DamageType::Physical,
                     true, false, false, 1.0, nullptr, nullptr, nullptr, false, leech > 0.0 ? &dealt : nullptr) && dealt > 0.0) {
                     if (const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr) {
                         PassiveRuntime::RecordLifeLeech(*current, leech * dealt / damage, generation);

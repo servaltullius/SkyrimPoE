@@ -51,13 +51,18 @@ namespace SkyrimPoE::Core
         const double chance = std::clamp(shot.stats->bowBaseCritChancePct * shot.supports.critChanceMult, 0.0, 100.0);
         if (!(rollPct >= 0.0 && rollPct < chance)) return {};
         const double bonus = std::max(0.0, shot.stats->bowCritBonusPct * shot.supports.critBonusMult);
-        return { true, 1.0 + bonus / 100.0 };
+        auto target = shot.stats->bowTargetCritical;
+        target.baseBonusPct *= shot.supports.critBonusMult;
+        return { true, 1.0 + bonus / 100.0, target };
     }
 
     BowCriticalHit BowImpactCritical(const BowShotSnapshot& shot, bool engineCritical) noexcept
     {
         // 엔진 치명 피해는 HitData에 들어 있다. 젬 치명 배율을 또 곱하지 않는다.
-        if (engineCritical || !shot.gemStats) return { engineCritical, 1.0 };
+        if (engineCritical || !shot.gemStats) {
+            return { engineCritical, 1.0, engineCritical && shot.stats ?
+                EngineWeaponTargetCritical(*shot.stats, true) : TargetCriticalBonus{} };
+        }
         return shot.criticalHit;
     }
 
@@ -299,7 +304,7 @@ namespace SkyrimPoE::Core
             (actor && SuppressBowActorHit(arrow.flight.kind, targetIsPlayer, isHostile, repeated));
         if (source == ImpactSource::Contact || suppressed) {
             if (!actor) return std::nullopt;
-            BowArrowHit contact{ arrow.shotId, snapshot, arrow.flight, false, false, suppressed };
+            BowArrowHit contact{ arrow.shotId, snapshot, arrow.flight, false, {}, suppressed };
             if (source == ImpactSource::Contact && suppressed && !arrow.stoppedOnActor) {
                 contact.retryPastActor = repeated && IsBowRelaunch(arrow.flight.kind) &&
                     !arrow.flight.retriedBody && !arrow.hitTaken && !arrow.effectsTaken;
@@ -310,7 +315,7 @@ namespace SkyrimPoE::Core
         }
         if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
         if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect))) return std::nullopt;
-        BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit.critical };
+        BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit };
         if (actor) {
             arrow.hitTaken = true;
             if (auto* report = ReportFor(arrow.shotId)) {

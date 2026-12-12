@@ -28,6 +28,7 @@
 namespace SkyrimPoE::Core
 {
     class EnergyShieldPool;
+    struct ActorAilmentState;
 
     // 층 ①: 장비·패시브·젬·레벨 등 정적 입력(결정 117)
     struct Layer1Input
@@ -277,6 +278,22 @@ namespace SkyrimPoE::Core
         bool randomProjectileDirection = false;
     };
 
+    // Damage already includes the unconditional critical multiplier. At impact only
+    // replace its bonus term, keeping the attack/cast roll shared across targets.
+    struct TargetCriticalBonus
+    {
+        double stunnedPct = 0.0;
+        double bleedingPct = 0.0;
+        double lowLifePct = 0.0;
+        double baseBonusPct = 0.0;
+        double increasedPct = 0.0;
+
+        [[nodiscard]] static TargetCriticalBonus From(const PassiveStatTotals& p,
+            double baseBonus, double increased, double more = 1.0) noexcept;
+        [[nodiscard]] bool Active() const noexcept { return baseBonusPct > 0.0; }
+        [[nodiscard]] double Factor(bool staggered, bool lowLife, const ActorAilmentState* state) const noexcept;
+    };
+
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
     struct ComputedSkillStats
     {
@@ -296,6 +313,7 @@ namespace SkyrimPoE::Core
         double baseCritChancePct = 5.0;      // 무기 또는 주문 기본 치명타 + 추가 기본 치명타
         double critChanceIncPct = 0.0;       // 치명타 확률 증가 합
         double critMultiplierPct = 100.0;    // 치명타 피해 배율(%)
+        TargetCriticalBonus targetCritical;
         double areaMult = 1.0;               // 반경 배율: sqrt((1 + area_inc/100) * more)
         double poeManaCost = 0.0;            // PoE 단위 스킬 비용
         double poeLifeCost = 0.0;
@@ -453,6 +471,7 @@ namespace SkyrimPoE::Core
         double spellCritChanceMoreMult = 1.0;
         double spellCritBonusPct = 0.0;        // 기본 추가 피해에 더하는 값
         double spellCritBonusFactor = 1.0;
+        double spellCritLifeFactor = 1.0;
 
         [[nodiscard]] DamageTypeValues IncreasedPct(const NativeHitKind& kind) const noexcept;
         // 원본 공격은 애니메이션 대신 초당 피해로 공격 속도를 받는다(결정 393).
@@ -469,6 +488,7 @@ namespace SkyrimPoE::Core
         DamagePacket grantedAttackBase;
         double grantedAttackCritChancePct = 0;
         double grantedAttackCritMultiplier = 1.0;
+        TargetCriticalBonus grantedTargetCritical;
         double grantedAreaMultiplier = 1.0;
         double grantedDurationMultiplier = 1.0;
         std::uint32_t gemGeneration = 0;
@@ -645,6 +665,7 @@ namespace SkyrimPoE::Core
         double bowBaseCritChancePct = 0.0;
         double bowWeaponBaseCritChancePct = 0.0;
         double bowCritBonusPct = 0.0;
+        TargetCriticalBonus bowTargetCritical;
         double bowProjectileAilmentChanceIncPct = 0.0;
         std::unordered_map<std::uint64_t, ComputedSkillStats> triggeredSpellStats;
     };

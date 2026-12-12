@@ -628,8 +628,10 @@ namespace SkyrimPoE::Core
         std::uint32_t ApplySpiritReservationEfficiency(const SkillEffectDefinition& def, std::uint64_t baseSpirit,
             const PassiveStatTotals& p) noexcept
         {
-            const double efficiency = def.kind == GemKind::Herald ? p.heraldReservationEfficiencyPct :
+            // PoB 0.25.0 CalcDefence.lua:260-270 sums general and skill-specific efficiency before rounding.
+            const double specific = def.kind == GemKind::Herald ? p.heraldReservationEfficiencyPct :
                 def.kind == GemKind::Trigger ? p.metaReservationEfficiencyPct : 0.0;
+            const double efficiency = specific + (p.choiceRules ? p.spiritReservationEfficiencyPct : 0.0);
             if (efficiency == 0.0) {
                 return static_cast<std::uint32_t>(std::min<std::uint64_t>(
                     baseSpirit, std::numeric_limits<std::uint32_t>::max()));
@@ -724,6 +726,16 @@ namespace SkyrimPoE::Core
             return stats.contains(key);
         }
 
+        PassiveWeapon WeaponPassiveKind(std::string_view tag)
+        {
+            return tag.ends_with("Sword") ? PassiveWeapon::Sword :
+                tag.ends_with("Axe") ? PassiveWeapon::Axe :
+                tag.ends_with("Mace") ? PassiveWeapon::Mace :
+                tag == "Dagger" ? PassiveWeapon::Dagger :
+                tag == "Bow" ? PassiveWeapon::Bow :
+                tag == "Crossbow" ? PassiveWeapon::Crossbow : PassiveWeapon::Count;
+        }
+
         // 든 무기 종류에 붙는 패시브(양손·한손과 무기별)를 합친다.
         PassiveWeaponStats HeldWeaponPassives(const EquippedSlotInput& weapon, std::string_view tag, const PassiveStatTotals& p)
         {
@@ -731,12 +743,7 @@ namespace SkyrimPoE::Core
                 return {};
             }
             auto out = p.weapons[static_cast<std::size_t>(weapon.isTwoHanded ? PassiveWeapon::TwoHand : PassiveWeapon::OneHand)];
-            const auto type = tag.ends_with("Sword") ? PassiveWeapon::Sword :
-                tag.ends_with("Axe") ? PassiveWeapon::Axe :
-                tag.ends_with("Mace") ? PassiveWeapon::Mace :
-                tag == "Dagger" ? PassiveWeapon::Dagger :
-                tag == "Bow" ? PassiveWeapon::Bow :
-                tag == "Crossbow" ? PassiveWeapon::Crossbow : PassiveWeapon::Count;
+            const auto type = WeaponPassiveKind(tag);
             if (type != PassiveWeapon::Count) {
                 const auto& specific = p.weapons[static_cast<std::size_t>(type)];
                 out.damageIncPct += specific.damageIncPct;
@@ -808,8 +815,9 @@ namespace SkyrimPoE::Core
 
             out.spellCritChanceIncPct = l1.incCritChancePct + p.incGlobalCritChancePct + p.incSpellCritChancePct;
             out.spellCritBonusPct = p.globalCritMultiplierPct + p.spellCritMultiplierPct;
+            out.spellCritLifeFactor = l2.fullLife ? p.fullLifeCritBonusMult : lowLife ? p.lowLifeCritBonusMult : 1.0;
             out.spellCritBonusFactor = std::max(0.0, 1.0 + (p.globalCritBonusIncPct + p.spellCritBonusIncPct) / 100.0) *
-                (l2.fullLife ? p.fullLifeCritBonusMult : lowLife ? p.lowLifeCritBonusMult : 1.0);
+                out.spellCritLifeFactor;
             return out;
         }
 
@@ -1472,6 +1480,8 @@ namespace SkyrimPoE::Core
                 const double lifeFactor = l2.fullLife ? p.fullLifeCritBonusMult :
                     (!snap.chaosInoculation && l2.lowLife ? p.lowLifeCritBonusMult : 1.0);
                 const double critBonusMore = (l1.gemGeneration != 0) ? out.critDamageBonusMoreMult : 1.0;
+                if (l1.gemGeneration == 1 && !out.cannotCrit)
+                    out.targetCritical = TargetCriticalBonus::From(p, out.critMultiplierPct - 100.0, critInc, lifeFactor * critBonusMore);
                 out.critMultiplierPct = 100.0 + (out.critMultiplierPct - 100.0) *
                     std::max(0.0, 1.0 + critInc / 100.0) * lifeFactor * critBonusMore;
                 if (usePoe2Damage) {
@@ -1537,6 +1547,8 @@ namespace SkyrimPoE::Core
                 const bool stagedSpellBuffDamage = !isSpell && hasSpellType && !def->statSets.empty() &&
                     def->statSets.front().baseFlags.contains("spell") &&
                     lv->GetStat("arctic_armour_maximum_added_cold_damage_per_stack", 0.0) > 0.0;
+                if (stagedSpellBuffDamage && !out.cannotCrit)
+                    out.targetCritical = TargetCriticalBonus::From(p, out.critMultiplierPct - 100.0, 0.0);
                 if ((isSpell || stagedSpellBuffDamage) && !def->statSets.empty()) {
                     const double lowLifeDmgPenalty = (!snap.chaosInoculation && l2.lowLife) ? gear.reducedDamageOnLowLifePct : 0.0;
                     const double spellAreaDmgIncAll = p.incAreaDamagePct + gear.incAreaDamagePct + p.spellAreaDamageIncPct;
@@ -2118,6 +2130,17 @@ namespace SkyrimPoE::Core
                 p.AddScaled(condition.kind, bonus, std::floor(attribute / condition.threshold));
             }
         }
+        if (useGen1Gear && p.poe2 && p.choiceRules) {
+            // Cap only this source, after gear and attribute modifiers have settled.
+            p.incAttackSpeedPct += std::min(12.0, (finalDex / 20) * p.attackSpeedPer20DexUpTo12Pct);
+            const auto martial = [&](EquipSlot slot, std::string_view tag) {
+                const auto index = static_cast<std::size_t>(slot);
+                return gearActive[index] && l1.equippedGear[index].isWeapon &&
+                    WeaponPassiveKind(tag) != PassiveWeapon::Count;
+            };
+            if (martial(EquipSlot::MainHand, l1.mainWeaponTag) || martial(EquipSlot::OffHand, l1.offWeaponTag))
+                p.incSpellDamagePct += p.martialWeaponSpellDamageIncPct;
+        }
         // 활성 8칸 장비의 로컬 + 글로벌 스탯 합산 (검수 M3: 쌍수 평균 + 주무기 비활성 시 보조무기 폴백 + PoE1 쌍수 +20% 막기/+10% 공속 증폭)
         AggregatedGearStats gear{};
         struct LocalWeaponEval
@@ -2532,6 +2555,7 @@ namespace SkyrimPoE::Core
             const double bonusInc = p.globalCritBonusIncPct + p.attackCritBonusIncPct + weaponPassives.critBonusIncPct;
             const double lifeFactor = l2.fullLife ? p.fullLifeCritBonusMult :
                 (!snap.chaosInoculation && l2.lowLife ? p.lowLifeCritBonusMult : 1.0);
+            snap.bowTargetCritical = TargetCriticalBonus::From(p, baseBonus, bonusInc, lifeFactor);
             snap.bowCritBonusPct = p.elementalOverload ? 0.0 :
                 std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonusInc / 100.0) * lifeFactor;
             snap.bowProjectileAilmentChanceIncPct = p.projectileAilmentChanceIncPct;
@@ -2542,6 +2566,7 @@ namespace SkyrimPoE::Core
                 snap.grantedAttackCritChancePct = snap.resoluteTechnique ? 0.0 : std::clamp(
                     snap.bowWeaponBaseCritChancePct * (1.0 + crit / 100.0) * (1.0 + aura.critChanceMorePct / 100.0),
                     0.0, 100.0);
+                snap.grantedTargetCritical = TargetCriticalBonus::From(p, baseBonus, bonus, lifeFactor);
                 snap.grantedAttackCritMultiplier = p.elementalOverload ? 1.0 :
                     1.0 + std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonus / 100.0) * lifeFactor / 100.0;
                 snap.leylineAreaMultiplier = std::max(0.0, 1.0 + (p.incAreaOfEffectPct + gear.incAreaOfEffectPct) / 100.0);

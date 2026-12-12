@@ -17,6 +17,19 @@ namespace SkyrimPoE::Core
         constexpr std::int32_t kMaxChainCount = 12;
     }
 
+    unsigned SlamAftershockCount(const PassiveStatTotals& passives, bool mace,
+        double supportChancePct, double rollPct) noexcept
+    {
+        const double total = supportChancePct + passives.aftershockChancePct +
+            (mace ? passives.maceAftershockChancePct : 0.0);
+        if (!std::isfinite(total) || total <= 0.0) return 0;
+        // Bound the pending AoE queue even for malformed input. All current sources together give < 200%.
+        constexpr unsigned maxAftershocks = 4;
+        if (total >= maxAftershocks * 100.0) return maxAftershocks;
+        const auto guaranteed = static_cast<unsigned>(total / 100.0);
+        return guaranteed + (rollPct < total - guaranteed * 100.0 ? 1u : 0u);
+    }
+
     bool IsNativeSpellId(std::string_view gemId) noexcept
     {
         return gemId.starts_with(kNativeSpellPrefix) && gemId.size() > kNativeSpellPrefix.size();
@@ -516,6 +529,23 @@ namespace SkyrimPoE::Core
             out.bonusPct = std::max(0.0, (out.bonusPct + bonuses.spellCritBonusPct) * bonuses.spellCritBonusFactor);
         }
         return out;
+    }
+
+    TargetCriticalBonus NativeSpellTargetCritical(const NativeSpellAugmentStats& aug, const StatSnapshot& stats) noexcept
+    {
+        if (!stats.poe2Passives || aug.cannotCrit) return {};
+        const auto& p = stats.passiveAilments;
+        return TargetCriticalBonus::From(p, aug.critDamageBonusPct + stats.nativeHits.spellCritBonusPct,
+            p.globalCritBonusIncPct + p.spellCritBonusIncPct, stats.nativeHits.spellCritLifeFactor);
+    }
+
+    TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow) noexcept
+    {
+        // Skyrim has already applied its critical hit. Use the same reference bonus
+        // as the existing bow correction and never apply a second base critical.
+        const auto& p = stats.passiveAilments;
+        const double inc = bow ? p.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)].critBonusIncPct : 0.0;
+        return TargetCriticalBonus::From(p, ActiveRuleValues().critical.playerBonusPercent, inc);
     }
 
     double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept

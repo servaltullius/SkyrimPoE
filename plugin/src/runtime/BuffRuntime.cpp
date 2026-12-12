@@ -203,6 +203,7 @@ namespace SkyrimPoE::Runtime
                 cast.gemId = stats.gemId;
                 cast.exileLevel = snap.exileLevel;
                 cast.critMultiplierPct = stats.critMultiplierPct;
+                cast.targetCritical = stats.targetCritical;
                 cast.gen1 = data;
                 auto view = Core::Gen1SourceHitCast(cast, *source);
                 if (critOverride == 1 && view.effectiveCritChancePct <= 0.0) {
@@ -222,6 +223,9 @@ namespace SkyrimPoE::Runtime
                 double damage = std::lerp(burst.minColdDamagePoe, burst.maxColdDamagePoe, damageRoll);
                 if (crit) {
                     damage *= 1.0 + critBonusPct / 100.0;
+                    hit.targetCritical = Core::TargetCriticalBonus::From(p,
+                        Core::ActiveRuleValues().critical.playerBonusPercent + p.globalCritMultiplierPct + p.spellCritMultiplierPct,
+                        p.globalCritBonusIncPct + p.spellCritBonusIncPct);
                 }
                 hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Cold)] = { damage, damage };
                 hit.skyrimDamagePerPoe = Core::ConvertOffenseHit(1.0, snap.exileLevel, *g_dataPack, *g_config);

@@ -5,8 +5,6 @@ from copy import deepcopy
 import hashlib
 import json
 import math
-import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -317,46 +315,12 @@ def test_generation_one_id_baseline(pack):
         validate_id_baseline(changed, baseline)
 
 
-def default_build_roots():
-    """Build roots in priority order: the env override, the in-repo build folder,
-    then the default BUILD_ROOT that plugin/build.bat uses."""
-    roots = []
-    if os.environ.get("POE_PLUGIN_BUILD_ROOT"):
-        roots.append(Path(os.environ["POE_PLUGIN_BUILD_ROOT"]))
-    roots.append(ROOT / "build")
-    build_bat = ROOT / "plugin" / "build.bat"
-    if build_bat.is_file():
-        match = re.search(r'^set "BUILD_ROOT=([^"]+)"', build_bat.read_text(encoding="utf-8"), re.MULTILINE)
-        if match:
-            roots.append(Path(match.group(1)))
-    return roots
-
-
-def find_cpp_test_executable():
-    exe = os.environ.get("POE_PLUGIN_TEST_EXE")
-    if exe:
-        return Path(exe)
-    filenames = ("skyrimpoe_tests.exe", "skyrimpoe_tests")
-    for root in default_build_roots():
-        if not root.is_dir():
-            continue
-        candidates = [path for path in root.rglob("skyrimpoe_tests*") if path.is_file() and path.name in filenames]
-        if len(candidates) > 1:
-            raise AssertionError(f"Several C++ test executables under {root}; set POE_PLUGIN_TEST_EXE")
-        if candidates:
-            return candidates[0]
-    return None
-
-
-def test_cpp_js_parity(tmp_path):
+def test_cpp_js_parity(tmp_path, cpp_tests):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js unavailable for C++/JS passive tree parity")
-    tests = find_cpp_test_executable()
-    if tests is None:
-        pytest.skip("C++ test executable not built; set POE_PLUGIN_TEST_EXE or POE_PLUGIN_BUILD_ROOT")
     fixture = tmp_path / "tree-parity.json"
-    subprocess.run([tests.resolve(), "--write-passive-ui-fixture", fixture], check=True)
+    subprocess.run([cpp_tests, "--write-passive-ui-fixture", fixture], check=True)
     completed = subprocess.run([node, ROOT / "tools/ui-preview/test_tree_parity.js", fixture],
                                check=True, capture_output=True, text=True)
     assert re.fullmatch(r"Passive tree C\+\+/JS parity: \d+ cases passed\.\s*", completed.stdout)

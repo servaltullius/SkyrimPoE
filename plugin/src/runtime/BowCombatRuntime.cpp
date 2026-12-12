@@ -211,7 +211,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     double DamageScale(Core::BowArrowHit& hit, bool& critical)
     {
         const auto result = Core::BowImpactCritical(*hit.shot, critical);
-        critical = hit.critical = result.critical;
+        hit.criticalHit = result;
+        critical = result.critical;
         return Core::BowHitScale(hit, result.damageMult) * (kEngineDamageIncludesDraw ? 1.0 : hit.flight.power);
     }
 

@@ -124,7 +124,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t bowShardShotId = 0;
             std::shared_ptr<Core::BowShardGroup> bowShardGroup;
             Core::BowShardLimits bowShardLimits;
-            bool bowShardCritical = false;
+            Core::BowCriticalHit bowShardCritical;
             bool sampleBowShardDirection = false;
         };
 
@@ -447,7 +447,7 @@ namespace SkyrimPoE::Runtime
             if (bowParent) {
                 shot.bowShardShotId = bowParent->shotId;
                 shot.bowShardGroup = bowShardGroup;
-                shot.bowShardCritical = bowParent->critical;
+                shot.bowShardCritical = bowParent->criticalHit;
                 shot.sampleBowShardDirection = SaveLoad::IsTestSessionOpen();
                 shot.gen1.segmentOrigin = origin;
                 shot.gen1.lastPos = origin;

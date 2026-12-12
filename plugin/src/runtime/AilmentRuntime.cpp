@@ -390,6 +390,7 @@ namespace SkyrimPoE::Runtime
             const double critMultiplier = hit.isCrit ? std::max(1.0, source.critMultiplierPct / 100.0) : 1.0;
             static_cast<Core::DamagePacket&>(hit.poeDamage) =
                 Core::RollSpellDamagePacket(source.poeBaseHitDamage, damageRoll01, critMultiplier * damageMultiplier);
+            if (hit.isCrit) hit.targetCritical = source.targetCritical;
             targetHit = source.targetAilmentHitDamage;
             if (targetHit.HasModifiers()) {
                 targetHit.basis =
@@ -425,22 +426,41 @@ namespace SkyrimPoE::Runtime
         return Runtime::RollSpellHit(cast, damageRoll01, critRoll01, damageMultiplier, ignored);
     }
 
-    bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
-        const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage)
+    double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus)
     {
-        if (!target || (!modifiers.HasModifiers() &&
+        if (!target || !bonus.Active()) return 1.0;
+        const auto* actor = bonus.stunnedPct ? target->AsActorState() : nullptr;
+        const bool staggered = actor && actor->IsStaggered();
+        const bool low = bonus.lowLifePct && PassiveRuntime::TargetLife(target)[static_cast<std::size_t>(Core::PassiveCondition::TargetLow)];
+        const auto id = target->GetFormID();
+        const std::scoped_lock lock(g_mutex);
+        return bonus.Factor(staggered, low, g_ailments.GetState(id));
+    }
+
+    bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
+        const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage,
+        const Core::TargetCriticalBonus& critical)
+    {
+        if (!target || (!critical.Active() && !modifiers.HasModifiers() &&
             std::ranges::none_of(packet.targetAilmentExtra, [](const auto& range) { return range.max > 0.0; }))) {
             ailmentDamage = packet;
             return false;
         }
         const auto actorId = target->GetFormID();
-        const auto observations = modifiers.conditional ? PassiveRuntime::Target(target, PassiveRuntime::TargetLife(target), modifiers.conditional->needsTargetTraits) : Core::PassiveObservations{};
+        const auto* actor = critical.stunnedPct ? target->AsActorState() : nullptr;
+        const bool staggered = actor && actor->IsStaggered();
+        const auto life = modifiers.conditional || critical.lowLifePct ? PassiveRuntime::TargetLife(target) : Core::PassiveFlags{};
+        const auto observations = modifiers.conditional ? PassiveRuntime::Target(target, life, modifiers.conditional->needsTargetTraits) : Core::PassiveObservations{};
         const std::scoped_lock lock(g_mutex);
-        return Core::ResolveTargetAilmentHit(packet, modifiers, g_ailments.GetState(actorId), ailmentDamage, observations);
+        const auto* state = g_ailments.GetState(actorId);
+        const bool changed = Core::ResolveTargetAilmentHit(packet, modifiers, state, ailmentDamage, observations);
+        return Core::ApplyTargetCritical(packet, ailmentDamage, critical, staggered,
+            life[static_cast<std::size_t>(Core::PassiveCondition::TargetLow)], state) || changed;
     }
 
     NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
-        const Core::NativeHitKind& kind, bool isFireSpell, bool mace, bool noElemental, bool noChaos)
+        const Core::NativeHitKind& kind, bool isFireSpell, bool mace, bool noElemental, bool noChaos,
+        const Core::TargetCriticalBonus& critical)
     {
         NativeHitDamage out{ .hit = base };
         Core::TargetAilmentHitDamage targetHit;
@@ -453,7 +473,7 @@ namespace SkyrimPoE::Runtime
         Core::FilterDamagePacket(out.hit, noElemental, noChaos);
         Core::FilterDamagePacket(targetHit.basis, noElemental, noChaos);
         out.beforeTarget = out.hit.TotalAverage();
-        (void)ResolveTargetAilmentHit(target, out.hit, targetHit, out.ailments);
+        (void)ResolveTargetAilmentHit(target, out.hit, targetHit, out.ailments, critical);
         return out;
     }
 
@@ -681,7 +701,7 @@ namespace SkyrimPoE::Runtime
                     (res.appliedPin ? p.armourBreakOnPinPct : 0.0);
                 if (hitBreak > 0 || eventBreakPct > 0) {
                     const double threshold = Core::EnemyArmourBreakThreshold(breakLevel);
-                    const double increase = p.armourBreakIncPct + (hadAilment ? p.armourBreakAgainstAilmentsIncPct : 0.0);
+                    const double increase = p.ArmourBreakIncrease(hadAilment, in.isCrit);
                     // Game KeywordPopups: ArmourBreak gives triple break against normal and double against magic targets.
                     const double rarityFactor = in.isMapBoss || in.isBossOrDragon ? 1.0 :
                         in.targetRarity == Core::MonsterRarity::Normal ? 3.0 : in.targetRarity == Core::MonsterRarity::Magic ? 2.0 : 1.0;

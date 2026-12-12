@@ -186,6 +186,42 @@ namespace SkyrimPoE::Core
         return any;
     }
 
+    TargetCriticalBonus TargetCriticalBonus::From(const PassiveStatTotals& p, double baseBonus,
+        double increased, double more) noexcept
+    {
+        if (!p.choiceRules || !p.poe2 || p.resoluteTechnique || p.elementalOverload ||
+            !(baseBonus > 0 && more > 0) || !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct))
+            return {};
+        return { p.critBonusVsStunnedPct, p.critBonusVsBleedingPct, p.critBonusVsLowLifePct,
+            baseBonus * more, increased };
+    }
+
+    double TargetCriticalBonus::Factor(bool staggered, bool lowLife, const ActorAilmentState* state) const noexcept
+    {
+        if (!Active()) return 1.0;
+        const bool stunned = staggered || (state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0.0);
+        const double extra = (stunned ? stunnedPct : 0.0) + (lowLife ? lowLifePct : 0.0) +
+            (state && state->bleedRemaining > 0.0 ? bleedingPct : 0.0);
+        if (extra == 0.0) return 1.0;
+        // PoB CalcOffence.lua:4133-4140. Add the matching increases before clamping the bonus.
+        const auto total = [&](double inc) { return 100.0 + baseBonusPct * std::max(0.0, 1.0 + inc / 100.0); };
+        return total(increasedPct + extra) / total(increasedPct);
+    }
+
+    bool ApplyTargetCritical(DamagePacket& hit, DamagePacket& ailments, const TargetCriticalBonus& bonus,
+        bool staggered, bool lowLife, const ActorAilmentState* state) noexcept
+    {
+        const auto factor = bonus.Factor(staggered, lowLife, state);
+        if (factor == 1.0) return false;
+        for (auto* packet : { &hit, &ailments }) {
+            for (auto& range : packet->byType) {
+                range.min *= factor;
+                range.max *= factor;
+            }
+        }
+        return true;
+    }
+
     void SetTargetAilmentConditions(PassiveObservations& observations, const ActorAilmentState* state) noexcept
     {
         using enum PassiveCondition;
