@@ -19,6 +19,52 @@ python -m pytest tools/poe2 -q
 
 ## 판 비교와 1.0 반영
 
+### 2026-12-12 비교본 재현
+
+현재 세대 1 기준은 0.5입니다. [P7 1차 비교](../../docs/검토/2026-12-12-P7-1차-비교.md)에서 PoB 0.25.0에 새 트리와 옛 젬·장비 데이터가 섞인 것을 확인했습니다. 아래 명령은 보존한 게임 스냅숏을 읽고 비교본과 보고서를 로컬 `raw/` 아래에 다시 만듭니다. 기존 게임 스냅숏에 `extract_ggpk.py`를 다시 실행할 필요가 없습니다.
+
+```powershell
+$game05 = 'G:\poe\ggpk\out-0.5.5h'
+$game10 = 'G:\poe\ggpk\out-1.0'
+$pob05 = 'G:\poe\PathOfBuilding-PoE2-0.23.1'
+$pob10 = 'G:\poe\PathOfBuilding-PoE2-0.25.0'
+$raw05 = 'data/poe2/raw/0.5'
+$raw10 = 'data/poe2/raw/1.0-preview-pob-0.25.0'
+$name = 'data/poe2/raw/0.5-to-1.0-preview-pob-0.25.0'
+$packs = @('--packs', 'data/packs/gen1', '--packs', 'data/packs/rules.json')
+python -B -I tools/poe2/extract.py --pob $pob10 --tree-version 1_0 --game-version 1.0-preview --out $raw10 --summary "$raw10.summary.json"
+if ($LASTEXITCODE) { throw '비교 원천 추출 실패' }
+python -B -I tools/poe2/diffraw.py --old $raw05 --new $raw10 @packs --selection data/poe2/gem-effects.json --baseline data/poe2/id-baseline/gen1.json --out "$name.json" --md "$name.md"
+if ($LASTEXITCODE) { throw '원천 비교 실패' }
+python -B -I tools/poe2/diffinputs.py --old-raw $raw05 --new-raw $raw10 --old-pob $pob05 --new-pob $pob10 --old-game $game05 --new-game $game10 @packs --out "$name-inputs.json" --md "$name-inputs.md"
+if ($LASTEXITCODE) { throw '외부 입력 비교 실패' }
+```
+
+0.24.0·0.25.0에서는 반환 함수 안의 `itemBases`와 `skills` 대입을 읽습니다. 문자열 키와 표 선언만 허용하며 Lua를 실행하지 않습니다. `SkillAssets.lua`의 반환 표와 `Misc.lua`의 `return data`는 따로 읽습니다. 옛 추출기가 스킬 로더를 `skills.json`의 `fileReturns`에 `$function`으로 남긴 경우 비교를 중단합니다. 해당 판의 원천 팩을 다시 추출합니다.
+
+### P3 트리 1.0 형식 검증
+
+`preview_tree_poe2.py`는 PoB 0.25.0의 `TreeData/1_0/tree.lua`와 1.0.0 게임 표를 대조합니다. 기존 `skyrimpoe_tests.exe`가 필요합니다. 빌드 폴더가 다르면 `$tests`를 조정합니다. `--pob`과 `--game`으로 원본 위치를 지정할 수 있습니다.
+
+```powershell
+$tests = 'G:\skyrim-build\SkyrimPoE\build\release-msvc-14.44.35207\skyrimpoe_tests.exe'
+python -B tools/compiler/extract_tree_game10.py --check
+if ($LASTEXITCODE) { throw '1.0 트리 추가 표 대조 실패' }
+python -B tools/compiler/preview_tree_poe2.py --tests $tests
+if ($LASTEXITCODE) { throw '1.0 트리 비교본 생성 실패' }
+python -B tools/compiler/preview_tree_poe2.py --tests $tests --check
+if ($LASTEXITCODE) { throw '1.0 트리 비교본 재현 실패' }
+python -B tools/compiler/rebuild_tree_poe2.py --tests $tests --check
+if ($LASTEXITCODE) { throw '0.5 기준 트리 재현 실패' }
+python -B -m pytest tools/compiler/test_tree_preview.py tools/compiler/test_tree_poe2.py tools/compiler/test_tree_choices_ui.py tools/save/test_choice_trial.py -q
+```
+
+1.0 결과는 `data/poe2/raw/tree-1.0-preview-pob-0.25.0/`에만 씁니다. 처음에는 `extract_tree_game10.py`를 `--check` 없이 실행해 별도 폴더에 추가 표를 준비합니다. 이후 `--check`로 원본을 대조합니다. `review.json`의 `review.choiceEffects`와 `review.choicePrerequisites`에서 선택과 조건을 확인할 수 있습니다. `parsed.json`은 본 노드와 선택별 문구를 구별합니다. 문구 파싱, 경로 허용, 스킬 실행은 따로 확인합니다. [최초 형식 검증](../../docs/검토/2026-12-12-P3-트리-호환.md)과 [전직 구현·검증](../../docs/검토/2026-12-12-P3-전직-구현.md)에 지원 범위를 적었습니다.
+
+같은 파일의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
+
+`prepare_choice_trial.py`는 전용 게임 시험에만 사용합니다. 같은 빌드의 0.5 패키지와 C++ 시험 프로그램을 주고 별도 출력 폴더를 지정합니다. 일반 패키지와 라이브 모드 폴더에 비교본을 덮어쓰지 않습니다. `rebuild_tree_poe2.py`는 `--check`가 없으면 기존 0.5 정식 파일을 갱신합니다.
+
 ### 1.0 클라이언트 갱신 당일
 
 1. 클라이언트 갱신 전에 형식 2 추출기로 만든 0.5.5h 스냅숏 `G:\poe\ggpk\out-0.5.5h`를 기준으로 사용합니다. 갱신을 마친 뒤 새 클라이언트용 PoE2 DAT 스키마를 확보하고 새 판 태그를 확인합니다. 아래 예에서는 `G:\poe\ggpk\dl\schema-poe2-1.0.min.json`의 SHA-256을 표시하고 추출 매니페스트에 기록합니다.
@@ -68,6 +114,10 @@ python -m pytest tools/poe2 -q
    ```
 
 ### 보고서 읽기
+
+- `diffinputs.py`는 `game/mods.datc64.json` 양쪽의 `Id`가 유효할 때 `rows.usedAffixChanges`에 채택 어픽스의 변경 열이나 누락된 판을 기록합니다. 비교 범위는 `Stat1`~`Stat8`과 각 `Value`, `Level`, `GenerationType`, `Families`, `SpawnWeight_Tags`, `SpawnWeight_Values`입니다. 관련 없는 열이 추가돼도 이 목록에 넣지 않습니다.
+- `diffraw.py`는 트리 노드의 `stringId`가 `name`과 같은 경우만 중복으로 처리합니다. 노드 자체의 빈 `stats`와 생략된 `stats`는 같게 봅니다. 선택지 안의 `stats`는 구분하고 `id`와 `effectId` 변경을 모두 의미 변경으로 봅니다.
+- 베이스의 영문명 키와 `Metadata/…` 키를 비교할 때 표시명이 일대일이면 `matchBasis: displayName`과 양쪽 키를 남깁니다. 동명 그룹은 일반 집계에서 빼고 `kinds.bases.ambiguousNames`와 `triage.reopen.P5.ambiguousBaseNames`에 기록합니다. `adopted.baseKeyReview`는 값이 같은 경우까지 포함한 채택 ID 검토 목록입니다. 표시명끼리 연결한 결과는 게임 내부 ID와 별도로 대조해야 합니다.
 
 `--packs`에는 폴더(바로 아래의 `*.json`)나 JSON 파일을 지정합니다. 여러 번 지정할 수 있고 같은 파일은 한 번만 읽습니다. `--selection`과 `--baseline`은 각각 선택 사항이며 `--packs`와 함께 사용합니다. `--md`는 JSON 보고서의 한국어 요약을 별도 파일로 씁니다.
 
