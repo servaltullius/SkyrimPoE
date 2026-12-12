@@ -11,19 +11,21 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from extract import InputFiles, translations
+from extract import InputFiles, base_entries, misc_entries, skills, translations
+from luadata import field
 
 
 REPO = Path(__file__).resolve().parents[2]
 SCRATCH = REPO / "build"
 TOOLS = REPO / "tools" / "poe2"
 POB = Path("G:/poe/PathOfBuilding-PoE2-0.23.1")
+POB_1_0 = Path("G:/poe/PathOfBuilding-PoE2-0.25.0")
 SKELETAL_SNIPER = "Metadata/Items/Gems/SkillGemSkeletalSniper"
 
 
 def run_cli(script: str, *args):
     return subprocess.run(
-        [sys.executable, "-I", str(TOOLS / script), *map(str, args)], cwd=REPO,
+        [sys.executable, "-I", "-B", str(TOOLS / script), *map(str, args)], cwd=REPO,
         text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=120,
     )
 
@@ -46,6 +48,129 @@ class ScratchTest(unittest.TestCase):
 
 
 class ExtractionTests(ScratchTest):
+    def test_skill_loader_exports_entries_and_preserves_nested_functions(self):
+        directory = self.scratch / "Data/Skills"
+        directory.mkdir(parents=True)
+        (directory / "SkillAssets.lua").write_text("return { assets = {} }", encoding="utf-8")
+        (directory / "act_int.lua").write_text(
+            'return function(skills, mod, flag, skill)\n'
+            'skills["SparkPlayer"] = { name = "Spark", hook = function() return "end" end,\n'
+            '    mods = { mod("x"), flag("y"), skill("z") } }\nend', encoding="utf-8")
+        result = skills(InputFiles(self.scratch))
+        self.assertEqual(list(result["fileReturns"]), ["Data/Skills/SkillAssets.lua"])
+        row, = result["entries"]
+        self.assertEqual(row["key"], "SparkPlayer")
+        self.assertEqual(field(row["value"], "hook"), {"$function": 'function() return "end" end', "line": 2})
+        self.assertEqual([arg["$call"] for arg in field(row["value"], "mods")["$table"]["array"]],
+                         ["mod", "flag", "skill"])
+
+    def test_unsupported_skill_loaders_cannot_silently_become_file_returns(self):
+        path = self.scratch / "Data/Skills/act_int.lua"
+        path.parent.mkdir(parents=True)
+        for source in ("return function(skills) end", "return function(skills, mod, skill, flag) end",
+                       "return function(skills, mod, flag, skill) other['A'] = {} end",
+                       "return function(skills, mod, flag, skill) setup() end", "return {}"):
+            with self.subTest(source=source):
+                path.write_text(source, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"Data/Skills/act_int\.lua:"):
+                    skills(InputFiles(self.scratch))
+
+    def test_skill_assets_must_return_a_table(self):
+        path = self.scratch / "Data/Skills/SkillAssets.lua"
+        path.parent.mkdir(parents=True)
+        path.write_text("return function() end", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"Data/Skills/SkillAssets\.lua: expected a returned table"):
+            skills(InputFiles(self.scratch))
+
+    def test_base_loader_preserves_keys_fields_and_load_order(self):
+        bases = self.scratch / "Data/Bases"
+        bases.mkdir(parents=True)
+        (bases / "legacy.lua").write_text(
+            'local itemBases = ...\nitemBases["Band"] = { type = "Ring" }', encoding="utf-8")
+        (bases / "wrapped.lua").write_text(
+            '-- return function (other)\nreturn function (itemBases)\n'
+            'itemBases["Band"] = { type = "Ring", hidden = true };\n'
+            'itemBases["Metadata/Items/Rings/A"] = { name = "Band", tags = { ring = true } }\n'
+            'itemBases["Metadata/Items/Rings/B"] = { name = "Band", implicit = [[end]] }\n'
+            'end; -- trailer', encoding="utf-8")
+        (bases / "unused.lua").write_text(
+            'return function(itemBases) itemBases["Band"] = {} end', encoding="utf-8")
+        entries = base_entries(InputFiles(self.scratch), 'local itemTypes = { "legacy", "wrapped" }')
+        self.assertEqual([(entry["key"], entry["loaded"], entry["overrides"]) for entry in entries], [
+            ("Band", True, False), ("Band", True, True),
+            ("Metadata/Items/Rings/A", True, False), ("Metadata/Items/Rings/B", True, False),
+            ("Band", False, False),
+        ])
+        self.assertEqual(entries[2]["file"], "Data/Bases/wrapped.lua")
+        self.assertEqual([field(entry["value"], "name") for entry in entries], [None, None, "Band", "Band", None])
+        self.assertTrue(field(field(entries[2]["value"], "tags"), "ring"))
+        self.assertEqual(field(entries[3]["value"], "implicit"), "end")
+
+    def test_returned_base_loader_rejects_other_syntax(self):
+        path = self.scratch / "Data/Bases/ring.lua"
+        path.parent.mkdir(parents=True)
+        for source in (
+            'return function(other) itemBases["A"] = {} end',
+            'return function(itemBases, other) itemBases["A"] = {} end',
+            'return function(itemBases) local x = 0 end',
+            'return function(itemBases) other["A"] = {} end',
+            'return function(itemBases) itemBases[key] = {} end',
+            'return function(itemBases) itemBases["A"].tag = {} end',
+            'return function(itemBases) itemBases["A"] = factory() end',
+            'return function(itemBases) itemBases["A"] = {} action() end',
+            'return function(itemBases) itemBases["A"] = {}',
+            'return function(itemBases) end; itemBases["A"] = {}',
+        ):
+            with self.subTest(source=source):
+                path.write_text("-- header\n" + source, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"Data/Bases/ring\.lua:2:"):
+                    base_entries(InputFiles(self.scratch), 'local itemTypes = { "ring" }')
+
+    def test_misc_accepts_argument_and_returned_table_exports(self):
+        path = self.scratch / "Data/Misc.lua"
+        path.parent.mkdir(parents=True)
+        for source in ("local data = ...\ndata.a = 1", "local data = {}\ndata.a = 1\nreturn data"):
+            path.write_text(source, encoding="utf-8")
+            self.assertEqual(misc_entries(InputFiles(self.scratch)), [
+                {"file": "Data/Misc.lua", "key": "a", "value": 1},
+            ])
+        for source in ("local data = {}\ndata.a = 1", "local data = { a = 1 }\nreturn data",
+                       "local data = {}\nreturn other", "local data = {}\nlocal data = {}\nreturn data",
+                       "local data = {}\nother.a = 1\nreturn data", "local data = ...\nreturn data"):
+            with self.subTest(source=source):
+                path.write_text(source, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"Data/Misc\.lua:"):
+                    misc_entries(InputFiles(self.scratch))
+
+    @unittest.skipUnless(POB_1_0.is_dir(), "PoB 0.25.0 fixture is unavailable")
+    def test_actual_poe2_1_0_pack_preserves_metadata_keys_and_skill_links(self):
+        raw = self.scratch / "raw"
+        summary = self.scratch / "summary.json"
+        self.cli("extract.py", "--pob", POB_1_0, "--tree-version", "1_0", "--game-version", "1.0",
+                 "--out", raw, "--summary", summary, "--allow-out-anywhere")
+        info = read_json(summary)
+        self.assertEqual(info["meta"]["pobVersion"], "0.25.0")
+        skill_pack = read_json(raw / "skills.json")
+        self.assertEqual(list(skill_pack["fileReturns"]), ["Data/Skills/SkillAssets.lua"])
+        self.assertEqual(len(skill_pack["entries"]), 1444)
+        definitions = {row["key"]: row["file"] for row in skill_pack["entries"]}
+        self.assertEqual(len(definitions), 1441)
+        gems = {row["key"]: row["value"] for row in read_json(raw / "gems.json")}
+        for name in ("Spark", "Arc", "Fireball"):
+            effect_id = field(gems[f"Metadata/Items/Gems/SkillGem{name}"], "grantedEffectId")
+            self.assertEqual(effect_id, f"{name}Player")
+            self.assertEqual(definitions[effect_id], "Data/Skills/act_int.lua")
+        self.assertEqual(info["bases"]["overrides"], 0)
+        self.assertEqual(info["bases"]["effectiveKeys"], 1819)
+        entries = read_json(raw / "bases.json")
+        self.assertEqual(len(entries), 1832)
+        self.assertTrue(all(row["key"].startswith("Metadata/") and field(row["value"], "name")
+                            for row in entries))
+        names = {row["key"]: field(row["value"], "name") for row in entries}
+        self.assertEqual(names["Metadata/Items/Amulets/FourAmulet1"], "Crimson Amulet")
+        misc = {row["key"]: row["value"] for row in read_json(raw / "misc.json")}
+        self.assertEqual(misc["inevitableCritDamageBonusPerReroll"], -30)
+
     def test_public_directory_is_refused_by_default(self):
         outside = self.scratch / "bad-output"
         result = run_cli("extract.py", "--pob", self.scratch / "missing", "--tree-version", "0_5",

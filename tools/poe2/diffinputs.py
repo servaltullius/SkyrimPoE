@@ -273,6 +273,26 @@ def korean_name_usage(table, pack, before, english):
     return None, set()
 
 
+def used_affix_changes(packs, before, after):
+    """Separate changes to selected affix rolls from table-wide schema churn."""
+    ids = {row["id"] for pack in packs.values() for row in pack.get("affixes", [])
+           if isinstance(row.get("id"), str) and row["id"].startswith("affix.")}
+    fields = ("Level", "GenerationType", "Families", "SpawnWeight_Tags", "SpawnWeight_Values",
+              *(f"Stat{i}{suffix}" for i in range(1, 9) for suffix in ("", "Value")))
+    changes = []
+    for owner in sorted(ids):
+        key = owner.removeprefix("affix.")
+        if key not in before or key not in after:
+            changes.append({"id": owner, "absent": [side for side, rows in (("old", before), ("new", after))
+                                                    if key not in rows]})
+            continue
+        old, new = before[key], after[key]
+        changed = [name for name in fields if not equal_json(old.get(name), new.get(name))]
+        if changed:
+            changes.append({"id": owner, "fields": changed})
+    return changes
+
+
 def table_diff(before: bytes, after: bytes, relative: PurePosixPath, packs: dict, game: Path) -> dict:
     old, new = json.loads(before), json.loads(after)
     if any(not isinstance(rows, list) or any(row is not None and not isinstance(row, dict) for row in rows)
@@ -294,6 +314,9 @@ def table_diff(before: bytes, after: bytes, relative: PurePosixPath, packs: dict
               "exampleKeys": {kind: keys[:EXAMPLE_LIMIT] for kind, keys in groups.items()}}
     if key_reason:
         result["keyReason"] = key_reason
+    elif relative == BALANCE / "mods.datc64.json":
+        if changes := used_affix_changes(packs, old_by_key, new_by_key):
+            result["usedAffixChanges"] = changes
     if relative.parent == BALANCE / "korean":
         english = {}
         english_columns = {"baseitemtypes": "Name", "activeskills": "DisplayedName",
@@ -539,6 +562,12 @@ def markdown(report):
                     lines.append(f"- {label} 예시 {json.dumps(keys, ensure_ascii=False)}")
             for change in rows.get("usedKoreanNameChanges", []):
                 lines.append(f"- `{change['key']}` 한국어 표시값 {change['old']!r} → {change['new']!r}")
+            if affixes := rows.get("usedAffixChanges"):
+                lines.append(f"- 채택 어픽스의 스탯·수치·가중치·등급 조건 변경 또는 누락 {len(affixes)}개")
+                for affix in affixes:
+                    detail = (", ".join(affix["fields"]) if "fields" in affix
+                              else "누락 " + ", ".join(affix["absent"]))
+                    lines.append(f"  - `{affix['id']}` · {detail}")
         if counts := item.get("lines"):
             lines.extend((f"줄 내용 추가 {counts['added']} · 삭제 {counts['removed']}", ""))
             if stats := counts.get("statDescriptions"):

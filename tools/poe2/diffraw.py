@@ -29,7 +29,8 @@ LAYOUT_FIELDS = {"tree": TREE_LAYOUT | TREE_DISPLAY, "ascendancies": frozenset((
 IDENTITY_FIELDS = frozenset(("connections", "statOrder", "weightKey", "tags", "grantedEffectId"))
 IDENTITY_PATHS = {
     "classes": (("integerId",),),
-    "tree": (("skill",), ("unlockConstraint",), ("options", "*", "id"), ("options", "$array", "*", "id")),
+    "tree": (("skill",), ("unlockConstraint",), ("options", "*", "id"), ("options", "$array", "*", "id"),
+             ("options", "*", "effectId"), ("options", "$array", "*", "effectId")),
 }
 KINDS = ("gems", "skills", "tree", "bases", "mods", "uniques", "misc", "essences")
 OPTIONAL_KINDS = ("questRewards", "ko")
@@ -307,7 +308,19 @@ def display_key(key) -> str:
 
 
 def tree_value(node: dict) -> dict:
-    fields = [[key, value] for key, value in table_fields(node) if key != "connections"]
+    # PoB 0.25 repeats the node name in stringId and defaults missing node
+    # stats to {} in Classes/PassiveTree.lua. Keep distinct identifiers and
+    # non-empty stats. Options can inherit their parent stats, so leave them alone.
+    name = field(node, "name")
+    fields = []
+    for key, value in table_fields(node):
+        if key == "connections":
+            continue
+        if key == "stringId" and isinstance(name, str) and value == name:
+            continue
+        if key == "stats" and value == {"$table": {"array": [], "fields": []}}:
+            continue
+        fields.append([key, value])
     connections = field(node, "connections")
     if connections is None:
         return {"$table": {"array": table_array(node), "fields": fields}}
@@ -340,6 +353,11 @@ def kind_entries(name: str, value):
         return [([required_field(row, key) for key in ("Act", "Area", "Info")], row)
                 for row in numbered_values(value).values()]
     if name == "skills":
+        # An older extractor could return the whole loader as data and report
+        # all existing skills as deleted. Refuse such packs on either side.
+        for path, result in value.get("fileReturns", {}).items():
+            if isinstance(result, dict) and "$function" in result:
+                raise ValueError(f"{path}: unparsed skill loader in skills.json; re-extract the raw pack")
         value = value["entries"]
     if name == "bases":
         return [(row["key"], {"$table": {"array": table_array(row["value"]), "fields": [
@@ -410,6 +428,62 @@ def item_key(indexed, identity) -> dict:
     return result
 
 
+def base_names(index):
+    names = defaultdict(list)
+    for identity, (key, value) in index.items():
+        if not isinstance(key, str):
+            raise ValueError("base source key must be a string")
+        name = key
+        if key.startswith("Metadata/"):
+            fields = [child for label, child in table_fields(value) if label == "name"]
+            if len(fields) != 1 or not isinstance(fields[0], str) or not fields[0].strip():
+                raise ValueError(f"{key}: expected one non-empty base name")
+            name = fields[0]
+        names[name].append(identity)
+    return names
+
+
+def align_base_keys(old, new):
+    """Align the two PoB key formats in comparison indexes only, never in the source packs."""
+    before, after = base_names(old), base_names(new)
+    shared = old.keys() & new.keys()
+    repeated = {key for index in (old, new) for key, occurrence in index if occurrence > 1}
+    ambiguous = []
+    for name, left in before.items():
+        right = after.get(name, [])
+        sources = [identity for identity in left if identity not in shared]
+        targets = [identity for identity in right if identity not in shared]
+        if not sources or not targets:
+            continue
+        # A name is not identity between two Metadata releases. Same-format
+        # redefinitions continue to follow the normal last-declaration rule.
+        formats = {index[i][0].startswith("Metadata/")
+                   for index, keys in ((old, sources), (new, targets)) for i in keys}
+        if len(formats) == 1:
+            continue
+        # Two declarations of one Metadata key can even have different names.
+        if len(left) != 1 or len(right) != 1 or left[0][0] in repeated or right[0][0] in repeated:
+            ambiguous.append({"name": name, "old": [item_key(old, i) for i in sources],
+                              "new": [item_key(new, i) for i in targets]})
+            for index, keys in ((old, sources), (new, targets)):
+                for identity in keys:
+                    del index[identity]
+            continue
+
+        # Only the key representation moved. Keep the original keys and
+        # compare the remaining fields, including loader status, as usual.
+        identity = sources[0]
+        new[identity] = new.pop(targets[0])
+        metadata, legacy = (old, new) if old[identity][0].startswith("Metadata/") else (new, old)
+        key, value = metadata[identity]
+        if not any(label == "name" for label, _ in table_fields(legacy[identity][1])):
+            metadata[identity] = key, {"$table": {
+                "array": table_array(value),
+                "fields": [pair for pair in table_fields(value) if pair[0] != "name"],
+            }}
+    return ambiguous
+
+
 def compare_entries(old, new, *, kind) -> dict:
     rule_kind = "mods" if kind.startswith("Mod") else kind
     stat_rules = STAT_RULES.get(rule_kind, ())
@@ -432,6 +506,10 @@ def compare_entries(old, new, *, kind) -> dict:
             removed[fingerprint(old[identity][1], True, kind=kind)].append(key)
         else:
             key = item_key(old, identity)
+            if kind == "bases" and key["key"] != new[identity][0]:
+                new_key = new[identity][0]
+                name = new_key if key["key"].startswith("Metadata/") else key["key"]
+                key.update(newKey=new_key, name=name, matchBasis="displayName")
             scope = key["key"] if kind == "misc" else None
             rules = SEMANTIC_RULES.get((rule_kind, scope), ())
             layout_paths = set() if kind in LAYOUT_FIELDS else None
@@ -443,6 +521,10 @@ def compare_entries(old, new, *, kind) -> dict:
                 changes.update(dict.fromkeys(layout_paths, "layoutChange"))
             classes = set(changes.values())
             classification = next((name for name in PRIORITY if name in classes), "unchanged")
+        if kind == "bases" and "newKey" not in key and key["key"].startswith("Metadata/"):
+            key["name"] = field((old if identity in old else new)[identity][1], "name")
+            if identity in new and key["name"] != field(new[identity][1], "name"):
+                key["newName"] = field(new[identity][1], "name")
         counts[classification] += 1
         item = {**key, "classification": classification, "changedFields": [json_pointer(path) for path in changes]}
         if reviews:
@@ -455,6 +537,7 @@ def compare_entries(old, new, *, kind) -> dict:
 
 
 CANDIDATE_FIELDS = {
+    "bases": ("name",),
     "gems": ("name", "variantId", "gemFamily", "grantedEffectId", "nameStem"),
     "skills": ("name",),
     "tree": ("name",),
@@ -607,6 +690,8 @@ def triage_changes(report):
         if review_keys:
             milestone = "P5" if kind.startswith("Mod") else MILESTONES[kind]
             reopen.setdefault(milestone, {})[kind] = review_keys
+        if ambiguous := group.get("ambiguousNames"):
+            reopen.setdefault("P5", {})["ambiguousBaseNames"] = [row["name"] for row in ambiguous]
     if report["sources"].get("reopen", {}).get("P2"):
         modules = report["sources"]["modules"]
         reopen.setdefault("P2", {})["modules"] = sorted(
@@ -623,6 +708,9 @@ def triage_changes(report):
                             if any(item.get(key) for key in ("addedKeys", "removedKeys", "selectedRemoved",
                                                              "statSetAdded", "statSetRemoved"))]
     our_ids["newReferences"] = [item for item in adopted["pendingReferences"] if item["inNew"]]
+    if adopted.get("baseKeyReview"):
+        our_ids["baseKeyReview"] = sorted({owner for group in adopted["baseKeyReview"]
+                                           for owner in group["contentIds"]})
     return {"numericOnly": numeric, "reopen": reopen, "ourIds": our_ids}
 
 
@@ -635,7 +723,10 @@ def compare_folders(old: Path, new: Path, *, packs=None, selection=None, baselin
     def compare(kind, left, right):
         old_index = index_entries(left)
         new_index = index_entries(right)
+        ambiguous = align_base_keys(old_index, new_index) if kind == "bases" else []
         report["kinds"][kind] = compare_entries(old_index, new_index, kind=kind)
+        if ambiguous:
+            report["kinds"][kind]["ambiguousNames"] = ambiguous
         report["candidates"].extend(candidate_groups(kind, old_index, new_index))
         if packs is not None:
             old_entries[kind], new_entries[kind] = left, right
@@ -721,6 +812,20 @@ def markdown(report: dict) -> str:
     if "ko" in report["kinds"]:
         conflicts = report["kinds"]["ko"]["conflicts"]
         lines.extend(("", f"한국어 번역 충돌 원문 · 옛 팩 {conflicts['old']}개, 새 팩 {conflicts['new']}개"))
+
+    bases = report["kinds"].get("bases", {})
+    paired = [item for item in bases.get("items", []) if item.get("matchBasis") == "displayName"]
+    ambiguous = bases.get("ambiguousNames", [])
+    if paired or ambiguous:
+        lines.extend(("", "## 베이스 원천 키 검토", "",
+                      f"- 표시명으로만 연결한 {len(paired)}쌍은 값의 차이를 집계했습니다. ID 대응은 확인이 필요합니다.",
+                      f"- 동명 {len(ambiguous)}그룹은 표에서 제외했습니다. "
+                      f"옛 팩 {sum(len(row['old']) for row in ambiguous)}행, 새 팩 {sum(len(row['new']) for row in ambiguous)}행입니다."))
+        for row in ambiguous[:10]:
+            lines.append(f"- {markdown_keys([row['name']])} · 옛 팩 {len(row['old'])}행 · 새 팩 {len(row['new'])}행")
+        owners = report.get("triage", {}).get("ourIds", {}).get("baseKeyReview", [])
+        if owners:
+            lines.append(f"- 검토할 채택 ID {len(owners)}개 · {markdown_keys(owners[:10])}")
 
     lines.extend(("", "## 원천 파일 해시와 계산 모듈", ""))
     sources = report["sources"]

@@ -208,6 +208,116 @@ def write_pack(directory, name, value):
     (directory / f"{name}.json").write_bytes(json_bytes(value))
 
 
+def base(key, fields="", *, name=None, loaded=True):
+    display = f'name="{name}", ' if name is not None else ""
+    return {**entry(key, "{" + display + fields + "}"), "loaded": loaded}
+
+
+def test_base_key_format_change_preserves_source_and_compares_values(tmp_path):
+    before = [base("Bow", "damage=1"), base("Axe", "socketLimit=2"), base("Shield"), base("Gone")]
+    after = [base("Metadata/A", "socketLimit=3", name="Axe"), base("Metadata/B", "damage=2", name="Bow"),
+             base("Metadata/S", name="Shield"), base("Metadata/N", name="New")]
+    old, new = write_packs(tmp_path, "bases", before, after)
+    pack = {"bases": [{"id": "base.S", "nameEn": "Shield"}, {"id": "base.G", "nameEn": "Gone"},
+                      {"id": "base.B", "source": {"file": "Data/Bases/bow.lua", "key": "Bow"}}]}
+    baseline = {"contentGeneration": 1, "entries": {"base": {"base.B": {}, "base.G": {}, "base.S": {}}}}
+    report = compare_folders(old, new, packs=[pack], baseline=baseline)
+    bow, axe, shield, gone, added = report["kinds"]["bases"]["items"]
+    assert bow == {"key": "Bow", "newKey": "Metadata/B", "name": "Bow", "matchBasis": "displayName",
+                   "classification": "numericChange", "changedFields": ["/damage"]}
+    assert axe["semanticReview"] == [{"path": "/socketLimit", "rule": "baseCap"}]
+    assert shield["classification"] == "unchanged" and shield["changedFields"] == []
+    assert gone["classification"] == "removed" and added["classification"] == "added"
+    assert added["key"] == "Metadata/N" and added["name"] == "New"
+    assert report["triage"]["ourIds"]["baseKeyReview"] == ["base.B", "base.S"]
+    assert report["migrationInput"]["needsDecisionReasons"]["base"] == {
+        "base.B": ["baseKeyReview"], "base.G": ["removed"], "base.S": ["baseKeyReview"]}
+    assert read_json(old / "bases.json") == before and read_json(new / "bases.json") == after
+    reverse = compare_folders(new, old)["kinds"]["bases"]["items"]
+    assert reverse[0]["key"] == "Metadata/A" and reverse[0]["newKey"] == "Axe"
+    assert reverse[0]["changedFields"] == ["/socketLimit"]
+
+
+@pytest.mark.parametrize("old_count,new_count", [(1, 2), (2, 1), (2, 2)])
+def test_base_display_name_collision_keeps_all_candidates_for_review(tmp_path, old_count, new_count):
+    keys = ["Metadata/Ring/A", "Metadata/Ring/B"][:new_count]
+    old, new = write_packs(tmp_path, "bases", [base("Band") for _ in range(old_count)],
+                           [base(key, name="Band") for key in keys])
+    pack = {"bases": [{"id": "base.Band_1", "nameEn": "Band"}, {"id": "base.Band_2", "nameEn": "Band"}]}
+    report = compare_folders(old, new, packs=[pack])
+    group = report["kinds"]["bases"]
+    assert not group["items"] and not any(group["counts"].values())
+    collision, = group["ambiguousNames"]
+    assert collision == {"name": "Band",
+                         "old": [{"key": "Band", "occurrenceFromEnd": 2}, {"key": "Band"}][-old_count:],
+                         "new": [{"key": key} for key in keys]}
+    owners = ["base.Band_1", "base.Band_2"]
+    assert report["adopted"]["baseKeyReview"] == [{**collision, "contentIds": owners, "ambiguous": True}]
+    assert report["triage"]["ourIds"]["baseKeyReview"] == owners
+    assert report["triage"]["reopen"]["P5"]["ambiguousBaseNames"] == ["Band"]
+    assert not report["triage"]["ourIds"]["removed"]
+    assert "동명 1그룹" in diffraw.markdown(report)
+
+
+def test_stale_raw_skill_loader_is_not_a_mass_deletion(tmp_path):
+    old, new = write_packs(tmp_path, "skills", {"entries": [entry("Spark", "{}")]},
+                           {"entries": [], "fileReturns": {"act.lua": {"$function": "function() end"}}})
+    for before, after in ((old, new), (new, old)):
+        with pytest.raises(ValueError, match=r"act.lua: unparsed skill loader"):
+            compare_folders(before, after)
+
+
+def test_metadata_identity_precedes_the_name_and_preserves_renames(tmp_path):
+    old, new = write_packs(tmp_path, "bases",
+                           [base("Metadata/A", name="Band"), base("Metadata/B", name="Band")],
+                           [base("Metadata/C", name="Band"), base("Metadata/A", name="New Band")])
+    group = compare_folders(old, new)["kinds"]["bases"]
+    renamed, removed, added = group["items"]
+    assert renamed == {"key": "Metadata/A", "name": "Band", "newName": "New Band",
+                       "classification": "meaningChange", "changedFields": ["/name"]}
+    assert removed["key"] == "Metadata/B" and removed["classification"] == "removed"
+    assert added["key"] == "Metadata/C" and added["classification"] == "added"
+    assert "ambiguousNames" not in group
+
+
+def test_redeclared_metadata_path_with_two_names_keeps_occurrences(tmp_path):
+    old, new = write_packs(tmp_path, "bases", [base("First"), base("Second")],
+                           [base("Metadata/A", name="First"), base("Metadata/A", name="Second")])
+    group = compare_folders(old, new)["kinds"]["bases"]
+    assert group["items"] == []
+    assert group["ambiguousNames"] == [
+        {"name": "First", "old": [{"key": "First"}],
+         "new": [{"key": "Metadata/A", "occurrenceFromEnd": 2}]},
+        {"name": "Second", "old": [{"key": "Second"}], "new": [{"key": "Metadata/A"}]}]
+
+
+def test_metadata_path_change_with_same_name_is_only_a_candidate(tmp_path):
+    old, new = write_packs(tmp_path, "bases",
+                           [base("Metadata/A", 'type="Ring"', name="Band")],
+                           [base("Metadata/B", 'type="Belt"', name="Band")])
+    report = compare_folders(old, new)
+    assert [row["classification"] for row in report["kinds"]["bases"]["items"]] == ["removed", "added"]
+    assert report["candidates"] == [{"kind": "bases", "removed": ["Metadata/A"], "added": ["Metadata/B"],
+                                     "kept": [], "shape": "1:1", "evidence": ["name"]}]
+
+
+def test_same_legacy_base_keys_preserve_duplicate_declarations_and_report_shape(tmp_path):
+    rows = [base("Band", "height=1"), base("Band", "height=2")]
+    old, new = write_packs(tmp_path, "bases", rows, rows)
+    report = compare_folders(old, new, packs=[{"bases": [{"id": "base.Band", "nameEn": "Band"}]}])
+    assert report["kinds"]["bases"]["items"] == [
+        {"key": "Band", "occurrenceFromEnd": 2, "classification": "unchanged", "changedFields": []},
+        {"key": "Band", "classification": "unchanged", "changedFields": []}]
+    assert "baseKeyReview" not in report["adopted"] and not report["adopted"]["resolved"]
+
+
+@pytest.mark.parametrize("fields", ["", 'name=""', 'name="A",name="B"'])
+def test_metadata_base_rejects_missing_or_ambiguous_display_field(tmp_path, fields):
+    old, new = write_packs(tmp_path, "bases", [base("Bow")], [base("Metadata/Bow", fields)])
+    with pytest.raises(ValueError, match="Metadata/Bow"):
+        compare_folders(old, new)
+
+
 @pytest.mark.parametrize("scope", ["characterConstants", "gameConstants", "monsterConstants"])
 def test_misc_constant_cap_patterns(tmp_path, scope):
     keys = ["ResourceMax", "itemLimit", "effects_allowed", "number_of_tokens", "resource_cap", "ZoneStartLevel"]

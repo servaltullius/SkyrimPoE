@@ -72,9 +72,9 @@ def write_atomic(path: Path, contents: bytes):
 def returned(files: InputFiles, filename: str):
     path = Path(filename)
     statements = parse(files.lua(path), filename)
-    if len(statements) != 1 or statements[0].kind != "return":
+    if (len(statements) != 1 or statements[0].kind != "return"
+            or not isinstance(statements[0].value, dict) or "$table" not in statements[0].value):
         raise ValueError(f"{filename}: expected a returned table")
-    table_fields(statements[0].value)
     return statements[0].value
 
 
@@ -107,12 +107,44 @@ def skills(files: InputFiles) -> dict:
     returns = {}
     for path in files.files("Data/Skills", "*.lua"):
         name = path.as_posix()
-        statements = parse(files.lua(path), name)
-        if len(statements) == 1 and statements[0].kind == "return":
-            returns[name] = statements[0].value
+        if path.name == "SkillAssets.lua":
+            returns[name] = returned(files, name)
         else:
-            entries.extend(assignments(statements, path, "skills"))
+            entries.extend(loader_assignments(files.lua(path), path, "skills", "mod", "flag", "skill"))
     return {"entries": entries, "fileReturns": returns}
+
+
+def loader_assignments(source: str, path: Path, target: str, *parameters: str) -> list[dict]:
+    parser = Parser(source, path.as_posix())
+    if not parser.take("return"):
+        return assignments(parser.statements(), path, target)
+
+    # PoB 0.24+ wraps the assignments in a returned loader. Read its data
+    # directly, keeping the source key distinct from any display name.
+    parser.expect("function")
+    parser.expect("(")
+    parser.expect(target)
+    for parameter in parameters:
+        parser.expect(",")
+        parser.expect(parameter)
+    parser.expect(")")
+    entries = []
+    while not parser.take("end"):
+        if parser.take(";"):
+            continue
+        parser.expect(target)
+        parser.expect("[")
+        if parser.token.kind not in ("string", "long"):
+            raise parser.source.error(parser.token.start, f"expected a literal {target} key")
+        key = parser.primary()
+        parser.expect("]")
+        parser.expect("=")
+        parser.expect("{")
+        entries.append({"file": path.as_posix(), "key": key, "value": parser.table()})
+    parser.take(";")
+    if parser.token.kind != "eof":
+        raise parser.source.error(parser.token.start, f"unexpected statement after {target} loader")
+    return entries
 
 
 def base_entries(files: InputFiles, module_source: str) -> list[dict]:
@@ -122,8 +154,7 @@ def base_entries(files: InputFiles, module_source: str) -> list[dict]:
     load_order = table_array(Parser(module_source, "Modules/Data.lua", listing.end()).expression())
     by_file = {}
     for path in files.files("Data/Bases", "*.lua"):
-        source = parse(files.lua(path), path.as_posix())
-        by_file[path.stem] = assignments(source, path, "itemBases")
+        by_file[path.stem] = loader_assignments(files.lua(path), path, "itemBases")
     seen = set()
     result = []
     for name in load_order:
@@ -136,6 +167,29 @@ def base_entries(files: InputFiles, module_source: str) -> list[dict]:
     for entries in by_file.values():
         result.extend({**entry, "loaded": False, "overrides": False} for entry in entries)
     return result
+
+
+def misc_entries(files: InputFiles) -> list[dict]:
+    path = Path("Data/Misc.lua")
+    parser = Parser(files.lua(path), path.as_posix())
+    # PoB 0.23 mutates its argument. Later versions export a fresh table.
+    returns_table = False
+    if parser.take("local"):
+        parser.expect("data")
+        parser.expect("=")
+        if not parser.take("..."):
+            parser.expect("{")
+            parser.expect("}")
+            returns_table = True
+    statements = parser.statements()
+    if returns_table:
+        if not statements or statements[-1].kind != "return" or statements[-1].value != {"$name": "data"}:
+            raise ValueError("Data/Misc.lua: expected return data")
+        statements.pop()
+    for statement in statements:
+        if statement.kind == "local":
+            raise ValueError(f"Data/Misc.lua:{statement.line}: unexpected local declaration")
+    return assignments(statements, path, "data")
 
 
 def unique_entries(files: InputFiles) -> list[dict]:
@@ -202,7 +256,6 @@ def extract(pob: Path, tree_version: str, game_version: str, ko: Path | None, on
         module_source = files.lua(Path(module_path))
         for name in MODULES[1:]:
             files.read(Path(f"Modules/{name}.lua"))
-        misc_path = Path("Data/Misc.lua")
         pack.update({
             "gems": gem_entries(returned(files, "Data/Gems.lua")),
             "skills": skills(files),
@@ -210,7 +263,7 @@ def extract(pob: Path, tree_version: str, game_version: str, ko: Path | None, on
             "mods": {name: returned(files, f"Data/{name}.lua") for name in MODS},
             "essences": returned(files, "Data/Essence.lua"),
             "questRewards": returned(files, "Data/QuestRewards.lua"),
-            "misc": assignments(parse(files.lua(misc_path), misc_path.as_posix()), misc_path, "data"),
+            "misc": misc_entries(files),
             "uniques": unique_entries(files),
         })
         if ko is not None:

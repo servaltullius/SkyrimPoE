@@ -353,6 +353,24 @@ def test_pob_shadows_match_paths_without_case(snapshots):
     assert compare_inputs([packs], old, new)["newFiles"] == [{"path": priority, "shadows": DESCRIPTION}]
 
 
+def test_selected_affixes_compare_all_slots_by_id_and_ignore_new_unrelated_columns(tmp_path):
+    old = [{"Id": "A", "Stat8": {"Id": "old"}, "Stat8Value": [1, 3]},
+           {"Id": "B"}, {"Id": "C", "Level": 5}, {"Id": "Spare"}]
+    new = [{"Id": "Spare", "Level": 9}, {"Id": "C", "Level": 5, "IsUnscalable": False},
+           {"Id": "A", "Stat8": {"Id": "new"}, "Stat8Value": [1, 4], "SpawnWeight_Values": [2]}]
+    packs = {"items": {"affixes": [{"id": "affix." + key} for key in ("C", "B", "A")]}}
+    path = PurePosixPath(BALANCE + "mods.datc64.json")
+    diff = table_diff(json.dumps(old).encode(), json.dumps(new).encode(), path, packs, tmp_path)
+    assert diff["usedAffixChanges"] == [
+        {"id": "affix.A", "fields": ["SpawnWeight_Values", "Stat8", "Stat8Value"]},
+        {"id": "affix.B", "absent": ["new"]},
+    ]
+    # Invalid row keys should not decide which duplicate is the real affix.
+    new.append({"Id": "A"})
+    diff = table_diff(json.dumps(old).encode(), json.dumps(new).encode(), path, packs, tmp_path)
+    assert "usedAffixChanges" not in diff and diff["key"] == "ordinal"
+
+
 def test_words_use_wordlist_and_hash_as_key(tmp_path):
     words = [{"Wordlist": {"Id": group}, "HASH32": code, "Text": text}
              for group, code, text in (("ITEM_PREFIX", 12, "Old"), ("ITEM_SUFFIX", 34, "End"))]

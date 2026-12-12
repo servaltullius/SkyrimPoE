@@ -68,7 +68,7 @@ def numbered_values(table):
     return values
 
 
-def pack_links(packs):
+def pack_links(packs, *, legacy_bases=False):
     links = defaultdict(set)
     granted_references = defaultdict(set)
     pending_references = set()
@@ -88,6 +88,11 @@ def pack_links(packs):
         for owner, record in records(pack):
             ids.add(owner)
             source = record.get("source")
+            # The 0.5 items pack stored the original PoB display key as nameEn.
+            # Do not derive an ID from the name or guess a new Metadata path.
+            if (legacy_bases and source is None and owner.startswith("base.") and
+                    record.get("id") == owner and isinstance(record.get("nameEn"), str)):
+                links[("bases", key_token(record["nameEn"]))].add(owner)
             if isinstance(source, dict) and {"file", "key"} <= source.keys():
                 filename, key = source["file"], source["key"]
                 if not isinstance(filename, str):
@@ -260,7 +265,10 @@ def build_adopted(old_entries, new_entries, kinds, candidates, packs, selection,
     new = {kind: {key_token(key): (key, value) for key, value in entries}
            for kind, entries in new_entries.items()}
     old_skills, new_skills = old.get("skills", {}), new.get("skills", {})
-    links, ids, borrowed, unmapped, granted_references, pending_references = pack_links(packs)
+    legacy_bases = (any(not key.startswith("Metadata/") for key, _ in old_entries.get("bases", ())) and
+                    any(key.startswith("Metadata/") for key, _ in new_entries.get("bases", ())))
+    links, ids, borrowed, unmapped, granted_references, pending_references = pack_links(
+        packs, legacy_bases=legacy_bases)
     resolved = {}
     unresolved = []
     for kind, token in dict.fromkeys((*links, *granted_references)):
@@ -276,10 +284,22 @@ def build_adopted(old_entries, new_entries, kinds, candidates, packs, selection,
             if owners:
                 unresolved.append({"kind": kind, "key": json.loads(token), "contentIds": sorted(owners)})
     items = []
+    base_key_review = []
     changes = {"added": set(), "removed": set()}
     for kind, group in kinds.items():
+        for collision in group.get("ambiguousNames", []):
+            owners = {owner for row in collision["old"]
+                      for owner in resolved.get((kind, key_token(row["key"])), ())}
+            if owners:
+                base_key_review.append({**collision, "contentIds": sorted(owners), "ambiguous": True})
         for item in group["items"]:
             classification = item["classification"]
+            if item.get("matchBasis") == "displayName":
+                owners = resolved.get((kind, key_token(item["key"])))
+                if owners:
+                    base_key_review.append({"name": item["name"], "old": [{"key": item["key"]}],
+                                            "new": [{"key": item["newKey"]}], "contentIds": sorted(owners),
+                                            "ambiguous": False})
             if classification == "unchanged" or item.get("occurrenceFromEnd", 1) > 1:
                 continue
             source = (kind, key_token(item["key"]))
@@ -303,6 +323,7 @@ def build_adopted(old_entries, new_entries, kinds, candidates, packs, selection,
         "baselineCheck": baseline_check(ids, baseline) if baseline is not None else {},
         "uncoveredInputs": sorted(uncovered),
         "items": items,
+        **({"baseKeyReview": base_key_review} if base_key_review else {}),
         "candidates": adopted_candidates(candidates, resolved, changes, old_gems, new_gems),
         "selection": selection_changes(resolved, old_skills, new_skills, selection)
         if selection is not None else [],
@@ -325,6 +346,8 @@ def migration_input(baseline, our_ids, adopted):
         for item in our_ids[reason]:
             for owner in item["contentIds"]:
                 mark(owner, reason)
+    for owner in our_ids.get("baseKeyReview", []):
+        mark(owner, "baseKeyReview")
     for item in adopted["borrowed"]:
         mark(item["contentId"], "borrowed")
     for item in adopted["unresolved"]:
