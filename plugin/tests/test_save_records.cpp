@@ -317,6 +317,39 @@ POE_TEST("Damaged PRAT is preserved in either generation and CORE v3 still requi
     POE_CHECK(DecideSave(bad, false, pack).disposition == SaveDisposition::Preserve);
 }
 
+POE_TEST("Rain gem belongs only to dev saves and mixed CORE or GKEY is preserved before any write")
+{
+    auto dev = kGen1Pack;
+    dev.gameVersion = "1.0-dev";
+    auto clean = MakeSnapshot(90, 1);
+    clean.state.tree.masterySelections.clear();
+    clean.state.tree.classSelected = true;
+    clean.state.tree.classContentId = "cls.Duelist";
+    const auto normal = EncodeToMemory(clean, kGen1Pack);
+    POE_CHECK(normal.complete && DecideSave(normal, false, kGen1Pack).disposition == SaveDisposition::Normal);
+    for (const auto id : {"gem.RainOfArrows", "gem.HailstormRounds"}) for (const bool fromSlot : {false, true}) {
+        auto rain = clean;
+        auto& gem = fromSlot ? rain.state.slots[1].gem : rain.tracked.front().gem;
+        gem.gemId = id;
+        gem.level = 11;
+        const auto rejected = EncodeToMemory(rain, kGen1Pack);
+        POE_CHECK(!rejected.complete && rejected.records.empty());
+        const auto valid = EncodeToMemory(rain, dev);
+        POE_CHECK(valid.complete && DecideSave(valid, false, dev).disposition == SaveDisposition::Normal);
+        POE_CHECK(DecideSave(valid, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        auto mixed = normal;
+        const auto type = fromSlot ? kRecordCore : kRecordGemKeys;
+        auto dest = std::ranges::find(mixed.records, type, &RawSaveRecord::type);
+        auto source = std::ranges::find(valid.records, type, &RawSaveRecord::type);
+        POE_CHECK(dest != mixed.records.end() && source != valid.records.end());
+        *dest = *source;
+        POE_CHECK(DecideSave(mixed, false, kGen1Pack).disposition == SaveDisposition::Preserve);
+        FakeOutput output;
+        Replay(mixed, output);
+        POE_CHECK(output.records == mixed.records);
+    }
+}
+
 POE_TEST("Collect, classify and replay choice and 0.5 saves without modifying incompatible records")
 {
     auto trial = kGen1Pack;
@@ -345,6 +378,44 @@ POE_TEST("Collect, classify and replay choice and 0.5 saves without modifying in
         Replay(batch, replayed);
         POE_CHECK(replayed.records == source.records);
     };
+    auto release = trial;
+    release.gameVersion = "1.0.0";
+    auto dev = trial;
+    dev.gameVersion = "1.0-dev";
+    POE_CHECK(DecideSave({}, false, dev).disposition == SaveDisposition::Preserve);
+    POE_CHECK(DecideSave({}, true, dev).disposition == SaveDisposition::Normal);
+    const auto devRecords = EncodeToMemory(base, dev);
+    POE_CHECK(devRecords.complete);
+    roundTrip(devRecords, dev, SaveDisposition::Normal);
+    for (const auto& otherPack : { kGen1Pack, trial, release }) {
+        roundTrip(devRecords, otherPack, SaveDisposition::Preserve);
+    }
+    roundTrip(legacy, dev, SaveDisposition::Preserve);
+    roundTrip(current, dev, SaveDisposition::Preserve);
+    roundTrip(EncodeToMemory(base, release), dev, SaveDisposition::Preserve);
+    roundTrip(EncodeToMemory(MakeSnapshot(90, 0), kPack), dev, SaveDisposition::Preserve);
+    auto abbreviated = trial;
+    abbreviated.gameVersion = "1.0";
+    auto released = EncodeToMemory(base, release);
+    POE_CHECK(released.complete);
+    for (bool preview : {false, true}) {
+        auto source = preview ? current : released;
+        const auto& same = preview ? trial : release;
+        const auto& other = preview ? release : trial;
+        for (int order = 0; order < 2; ++order) {
+            roundTrip(source, same, SaveDisposition::Normal);
+            roundTrip(source, other, SaveDisposition::Preserve);
+            roundTrip(source, abbreviated, SaveDisposition::Preserve);
+            std::ranges::reverse(source.records);
+        }
+    }
+    roundTrip(legacy, abbreviated, SaveDisposition::Preserve);
+    tree.choiceSelections.clear();
+    tree.enabledGrantedSkills.clear();
+    const auto emptyTrial = EncodeToMemory(base, trial);
+    POE_CHECK(emptyTrial.complete);
+    roundTrip(emptyTrial, release, SaveDisposition::Preserve);
+    roundTrip(emptyTrial, trial, SaveDisposition::Normal);
     for (bool preview : { false, true }) {
         const auto& same = preview ? trial : kGen1Pack;
         const auto& other = preview ? kGen1Pack : trial;

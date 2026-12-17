@@ -37,7 +37,7 @@ namespace SkyrimPoE::Runtime
         if (!SkillExecution::DealDirectSkillDamage(target, skyrim, type, false, false, false,
                 Core::PhysicalDamageFraction(damage), &damage, nullptr, &snapshot, false, &dealt) ||
             generation != CombatHooks::CombatGeneration()) return 0;
-        PassiveRuntime::RecordHit(attack.critical, &snapshot, generation);
+        PassiveRuntime::RecordHit(attack.critical, &snapshot, generation, resolved.openingLife);
         Core::SkillAilmentModifiers modifiers;
         modifiers.cannotStun = kind == GrantedHit::SandDisk;
         modifiers.rageMeleeHit = kind == GrantedHit::BladeEruption;

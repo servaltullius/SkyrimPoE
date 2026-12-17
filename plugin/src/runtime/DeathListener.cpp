@@ -101,6 +101,8 @@ namespace SkyrimPoE::Runtime
                     const auto record = killedByPlayer ? g_killTracker->GetActorRecordSnapshot(actorId) : Core::ActorKillRecordSnapshot{};
                     if (killedByPlayer && record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed) {
                         PassiveRuntime::Record(Core::PassiveCondition::Kill, generation);
+                        if (const auto state = AilmentRuntime::GetStateCopy(actorId); state && state->bleedRemaining > 0.0)
+                            PassiveRuntime::Record(Core::PassiveCondition::KilledBleeding, generation);
                         RunicWardRuntime::OnEnemy(actor, true, generation);
                         const auto runId = MapDeviceRuntime::GetActiveRunId();
                         if (effects && g_queue && (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {

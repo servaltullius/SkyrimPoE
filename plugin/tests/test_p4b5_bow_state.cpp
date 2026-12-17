@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/BowShotState.h"
+#include "core/GearCombat.h"
 #include "core/BowEnchantmentHits.h"
 
 #include <limits>
@@ -18,6 +19,27 @@ namespace
         shot.gemStats = BowGemStats{ .effect = BowGemEffect::IceShards };
         shot.supports.physicalDamageMult = 1.25;
         return shot;
+    }
+}
+
+POE_TEST("Rain cannot consume Frenzy or start unpaid on a point-blank collision before settlement")
+{
+    for (bool terrain : {false, true}) {
+        auto shot = IceShot();
+        shot.input.gemId = "gem.RainOfArrows";
+        shot.gemStats->effect = BowGemEffect::ArrowRain;
+        shot.rain = std::make_shared<RainRelease>();
+        BowShotState shots;
+        shots.PublishResources(10, 100);
+        const auto id = shots.Begin(shot, 0);
+        POE_CHECK(id && shots.AttachArrow(id, 7, {}, 0));
+        shots.FinishLaunch(id);
+        const auto hit = terrain ? shots.TakeTerrainImpact(7, 0) : shots.TakeActorHit(7, 0, 42, false, true);
+        POE_CHECK(hit && hit->applyEffects);
+        shots.PublishResources(0, 1);
+        std::vector<std::shared_ptr<const BowShotSnapshot>> paid;
+        POE_CHECK(shots.TakeCommittedCost(&paid).magicka == 0);
+        POE_CHECK(paid.empty() && !shots.FindShot(id, 0));
     }
 }
 
@@ -48,6 +70,64 @@ POE_TEST("1.0 Projectile travel survives forks and chains without counting engin
     spark.Relaunch(25);
     spark.Advance(50, -1);
     POE_CHECK(spark.Total() == 525.0);
+}
+
+POE_TEST("1.0 bow chain support changes only the hit after a chain and never stacks across hops")
+{
+    const auto shot = std::make_shared<BowShotSnapshot>(IceShot());
+    shot->supports.hitDamageMult = 0.90;
+    shot->supports.piercedEnemyDamageMult = 0.80;
+    shot->supports.forkedDamageMult = 0.75;
+    shot->supports.afterChainDamageMult = 0.70;
+    BowArrowFlight first{ .remainingPierce = 1, .remainingChain = 2, .canFork = true };
+    const auto scale = shot->attackDamageMult * shot->supports.physicalDamageMult * shot->supports.hitDamageMult;
+    const auto check = [&](const BowArrowFlight& flight, double basis, double hitMult) {
+        const BowArrowHit hit{ .shot = shot, .flight = flight };
+        POE_CHECK_NEAR(BowHitScale(hit, 1.0), basis, 1e-9);
+        POE_CHECK_NEAR(BowAfterChainDamageMult(hit), hitMult, 1e-9);
+    };
+    check(first, scale, 1.0);
+    auto volley = first;
+    volley.kind = BowFlightKind::Volley;
+    check(volley, scale, 1.0);
+    const auto pierce = NextBowFlight(first, 7, 100.0);
+    POE_CHECK(pierce && pierce->kind == BowFlightKind::Pierce);
+    check(*pierce, scale * 0.80, 1.0);
+    const auto fork = NextBowFlight(*pierce, 8, 100.0);
+    POE_CHECK(fork && fork->kind == BowFlightKind::Fork);
+    check(*fork, scale * 0.75, 1.0);
+    const auto firstChain = NextBowFlight(*fork, 9, 100.0);
+    POE_CHECK(firstChain && firstChain->kind == BowFlightKind::Chain);
+    check(*firstChain, scale * 0.75, 0.70);
+    const auto secondChain = NextBowFlight(*firstChain, 10, 100.0);
+    POE_CHECK(secondChain && secondChain->kind == BowFlightKind::Chain);
+    check(*secondChain, scale * 0.75, 0.70);
+    const auto retry = RetryBowFlightPastActor(*secondChain, 10);
+    POE_CHECK(retry);
+    check(*retry, scale * 0.75, 0.70);
+
+    // The legacy hit-wide value is independent of the new, neutral-by-default multiplier.
+    shot->supports.hitDamageMult = 0.70;
+    shot->supports.afterChainDamageMult = NativeAttackAugmentStats{}.afterChainDamageMult;
+    const auto legacyScale = shot->attackDamageMult * shot->supports.physicalDamageMult * 0.70;
+    check(first, legacyScale, 1.0);
+    check(*secondChain, legacyScale * 0.75, 1.0);
+}
+
+POE_TEST("1.0 Lightning Arrow beam roots and later hops use the same non-stacking chain rule")
+{
+    const auto shot = std::make_shared<BowShotSnapshot>(IceShot());
+    shot->gemStats->effect = BowGemEffect::LightningBeams;
+    shot->supports.afterChainDamageMult = 0.70;
+    BowArrowHit hit{ .shot = shot };
+    POE_CHECK(BowAfterChainDamageMult(hit, 0) == 1.0);
+    POE_CHECK_NEAR(BowAfterChainDamageMult(hit, 1), 0.70, 1e-9);
+    POE_CHECK_NEAR(BowAfterChainDamageMult(hit, 4), 0.70, 1e-9);
+    hit.flight.kind = BowFlightKind::Chain;
+    POE_CHECK_NEAR(BowAfterChainDamageMult(hit, 0), 0.70, 1e-9);
+    POE_CHECK_NEAR(BowAfterChainDamageMult(hit, 4), 0.70, 1e-9);
+    shot->supports.afterChainDamageMult = NativeAttackAugmentStats{}.afterChainDamageMult;
+    POE_CHECK(BowAfterChainDamageMult(hit, 4) == 1.0);
 }
 
 POE_TEST("P4b5 missed and airborne arrows never claim a melee enchantment and crossbows keep the original path")
@@ -136,6 +216,115 @@ POE_TEST("P4b5 enchantment shock uses each arrow's projectile chance at release 
     };
     POE_CHECK(!shoot(1, 0.0));
     POE_CHECK(shoot(2, 100.0));
+}
+
+POE_TEST("1.0 aimed bolts capture distance scaling without gaining pierce or bow supports")
+{
+    BowShotState state;
+    auto stats = std::make_shared<StatSnapshot>();
+    stats->gemGeneration = 1;
+    stats->passiveAilments.choiceRules = true;
+    stats->passiveAilments.bowExtraPierce = 3;
+    stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)].aimedShot = true;
+    const auto shot = state.FindShot(state.BeginBolt(1, 2, stats, 0), 0);
+    POE_CHECK(shot && shot->nativeBolt && !shot->supports.pierceCount && !shot->input.slotIndex);
+    POE_CHECK(ProjectileDistanceScale(350) == 0 && ProjectileDistanceScale(525) == 0.5);
+    POE_CHECK(ProjectileDistanceScale(700) == 1 && ProjectileDistanceScale(900) == 1);
+    POE_CHECK(!ProjectileDistanceScale(-1) && !ProjectileDistanceScale(std::numeric_limits<double>::infinity()));
+}
+
+POE_TEST("1.0 jagged ground ends at four seconds and never compounds its own slowdown")
+{
+    JaggedGroundTime ground;
+    for (int i = 0; i < 39; ++i) POE_CHECK(ground.Advance(0.1));
+    POE_CHECK(!ground.Advance(0.1));
+    POE_CHECK(GroundSpeedDelta(0, 120, 0) == -48);
+    POE_CHECK(GroundSpeedDelta(-36, 72, -48) == -48);
+    POE_CHECK(GroundSpeedDelta(-95, 72, -48) == -95);
+    POE_CHECK(GroundSpeedDelta(-120, 0, -120) == -120);
+}
+
+POE_TEST("1.0 reckoning caps at ten and is spent once even when a strike misses")
+{
+    Reckoning buff;
+    buff.Gain(1, 7);
+    buff.Gain(2, 7);
+    POE_CHECK(buff.UseStrike(7) == 3 && buff.UseStrike(7) == 0);
+    for (int i = 0; i < 13; ++i) buff.Gain(1, 7);
+    POE_CHECK(buff.UseStrike(7) == 10);
+    buff.Gain(1, 7);
+    POE_CHECK(!buff.UseStrike(8));
+    buff.Gain(2, 8);
+    POE_CHECK(buff.UseStrike(8) == 2);
+}
+
+POE_TEST("1.0 attackStart converted into a power attack or cyclone returns unspent reckoning once")
+{
+    Reckoning buff;
+    buff.Gain(2, 3);
+    auto held = buff.UseStrike(3);
+    buff.Gain(1, 3);
+    buff.ConvertToPower(held, 3, 3);
+    buff.ConvertToPower(held, 3, 3);
+    POE_CHECK(!held && buff.UseStrike(3) == 3);
+    held = 4;
+    buff.ConvertToPower(held, 3, 4);
+    POE_CHECK(!held && !buff.UseStrike(4));
+}
+
+POE_TEST("1.0 reckoning groups distinct spell effects but counts repeated hits and different enemies")
+{
+    IncomingSpellHits hits;
+    POE_CHECK(hits.First(1, 2, 3, 1));
+    POE_CHECK(!hits.First(1, 2, 4, 1.01));
+    POE_CHECK(hits.First(1, 2, 3, 1.02));
+    POE_CHECK(hits.First(2, 2, 4, 1.03));
+    POE_CHECK(hits.First(1, 2, 4, 1.25));
+}
+
+POE_TEST("1.0 bolt pierces one target without bow input, supports, cost or bow report")
+{
+    BowShotState state;
+    auto stats = std::make_shared<StatSnapshot>();
+    stats->gemGeneration = 1;
+    auto& local = stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)];
+    local.pierceBolt = true;
+    POE_CHECK(!state.BeginBolt(1, 2, stats, 0));
+    stats->passiveAilments.choiceRules = true;
+    stats->passiveAilments.bowExtraPierce = 4;
+    stats->passiveAilments.bowExtraArrowChancePct = 100;
+    POE_CHECK(!state.BeginBolt(0, 2, stats, 0) && !state.BeginBolt(1, 0, stats, 0));
+    local.pierceBolt = false;
+    POE_CHECK(!state.BeginBolt(1, 2, stats, 0));
+    local.pierceBolt = true;
+    const auto id = state.BeginBolt(1, 2, stats, 0);
+    const auto shot = state.FindShot(id, 0);
+    POE_CHECK(shot && shot->nativeBolt && !shot->input.slotIndex && !shot->gemStats && !state.Begin(*shot, 0));
+    POE_CHECK(shot->supports.pierceCount == 1 && !shot->supports.additionalProjectiles &&
+        !shot->supports.chainCount && !shot->supports.pierceChancePct && !shot->supports.forkEnabled);
+    BowArrowFlight flight;
+    flight.remainingPierce = shot->supports.pierceCount;
+    POE_CHECK(state.AttachArrow(id, 11, flight, 0));
+    state.FinishLaunch(id);
+    POE_CHECK(!state.TakeActorHit(11, 0.1, 41, false, true, true));
+    const auto first = state.TakeActorHit(11, 0.1, 41, false, true);
+    POE_CHECK(first && first->applyEffects && !state.TakeActorHit(11, 0.1, 41, false, true));
+    const auto next = NextBowFlight(first->flight, 41, 0);
+    POE_CHECK(next && !next->remainingPierce && state.AttachArrow(id, 12, *next, 0.2));
+    POE_CHECK(state.AttachArrow(id, 13, *next, 0.2));
+    POE_CHECK(state.InspectContact(13, 0.21, 42, false, true, false)->suppressed);
+    POE_CHECK(state.TakeActorHit(13, 0.22, 42, false, true, true)->suppressed);
+    POE_CHECK(state.TakeActorHit(13, 0.23, 42, false, true)->suppressed);
+    POE_CHECK(state.AttachArrow(id, 14, *next, 0.2));
+    const auto repeated = state.InspectContact(14, 0.24, 41, false, true, false);
+    POE_CHECK(repeated && repeated->suppressed && repeated->retryPastActor);
+    POE_CHECK(!state.InspectContact(12, 0.25, 42, false, true, true)->suppressed);
+    const auto second = state.TakeActorHit(12, 0.3, 42, false, true);
+    POE_CHECK(second && !second->suppressed && !NextBowFlight(second->flight, 42, 0));
+    const auto cost = state.TakeCommittedCost();
+    POE_CHECK(!cost.health && !cost.magicka && !state.LatestReport().shotId);
+    state.Reset();
+    POE_CHECK(!state.FindShot(id, 0.4));
 }
 
 POE_TEST("Bow feedback observes only attached arrows and real hits, not retries, predictions or blocked contacts")
@@ -577,4 +766,166 @@ POE_TEST("P4b5 bow cost uses attack efficiency, fixed changes, Skyrim pools and 
     POE_CHECK(life.magicka == 0.0);
     POE_CHECK_NEAR(life.health, 5.0, 1e-9);
     POE_CHECK(!life.CanPayHealth(5.0) && life.CanPayHealth(6.0));
+}
+
+#include "core/CrossbowMagazine.h"
+
+POE_TEST("1.0 crossbow additional bolt extends one magazine and depletion starts automatic reload")
+{
+    CrossbowMagazine magazine;
+    POE_CHECK(magazine.Select(10, 21, 2, 1, 1.0));
+    POE_CHECK(magazine.Current().capacity == 3 && magazine.Current().loaded == 3);
+    POE_CHECK(magazine.Fire() && magazine.Fire());
+    POE_CHECK(magazine.Current().loaded == 1 && magazine.Current().CanFire());
+    POE_CHECK(magazine.Fire());
+    POE_CHECK(magazine.Current().loaded == 0 && magazine.Current().reloadRemaining == 1.0);
+    magazine.Advance(0.75);
+    POE_CHECK(!magazine.Fire() && !magazine.Reload());
+    magazine.Advance(0.25);
+    POE_CHECK(magazine.Current().loaded == 3 && magazine.Current().CanFire());
+
+    POE_CHECK(magazine.Select(10, 21, 2, 0, 1.0));
+    POE_CHECK(magazine.Current().capacity == 2 && magazine.Current().loaded == 2);
+    POE_CHECK(magazine.Select(10, 21, 2, 1, 1.0));
+    POE_CHECK(magazine.Current().capacity == 3 && magazine.Current().loaded == 2);
+    POE_CHECK(magazine.Reload());
+    magazine.Advance(1.0);
+    POE_CHECK(magazine.Current().loaded == 3);
+}
+
+POE_TEST("1.0 crossbow manual reload blocks firing and repeated input keeps the existing deadline")
+{
+    CrossbowMagazine magazine;
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 2.0));
+    POE_CHECK(!magazine.Reload() && magazine.Fire() && magazine.Reload());
+    magazine.Advance(0.5);
+    POE_CHECK(magazine.Current().loaded == 2 && !magazine.Current().CanFire());
+    POE_CHECK(!magazine.Reload() && !magazine.Fire());
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 1.0));
+    POE_CHECK(magazine.Current().reloadRemaining == 1.5);
+    magazine.Advance(1.5);
+    POE_CHECK(magazine.Current().loaded == 3 && magazine.Current().CanFire());
+
+    POE_CHECK(magazine.Fire() && magazine.Reload());
+    POE_CHECK(magazine.Current().reloadRemaining == 1.0);
+}
+
+POE_TEST("1.0 crossbow inactive ammunition refills after one uninterrupted reload time")
+{
+    CrossbowMagazine magazine;
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 2.0));
+    POE_CHECK(magazine.Fire());
+    POE_CHECK(magazine.Select(10, 22, 1, 1, 1.0));
+    POE_CHECK(magazine.Fire());
+    magazine.Advance(1.0);
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 2.0));
+    POE_CHECK(magazine.Current().loaded == 2 && magazine.Current().CanFire());
+    POE_CHECK(magazine.Select(10, 22, 1, 1, 1.0));
+    POE_CHECK(magazine.Current().loaded == 1);
+    magazine.Advance(1.0);
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 2.0));
+    POE_CHECK(magazine.Current().loaded == 2);
+    magazine.Advance(1.0);
+    POE_CHECK(magazine.Select(10, 22, 1, 1, 1.0));
+    POE_CHECK(magazine.Current().loaded == 2 && magazine.Fire() && magazine.Fire());
+    magazine.Advance(2.0);
+    POE_CHECK(magazine.Select(10, 21, 3, 0, 2.0));
+    POE_CHECK(magazine.Current().loaded == 3);
+}
+
+POE_TEST("1.0 crossbow weapon identities, deactivation and reset isolate ammunition")
+{
+    CrossbowMagazine magazine;
+    POE_CHECK(!magazine.Fire() && !magazine.Reload());
+    POE_CHECK(!magazine.Select(0, 21, 1, 1, 1.0));
+    POE_CHECK(!magazine.Select(10, 0, 1, 1, 1.0));
+    POE_CHECK(!magazine.Select(10, 21, 0, 1, 1.0));
+    POE_CHECK(!magazine.Select(10, 21, std::numeric_limits<std::uint32_t>::max(), 1, 1.0));
+    POE_CHECK(!magazine.Select(10, 21, 1, 1, std::numeric_limits<double>::infinity()));
+    POE_CHECK(magazine.Select(10, 21, 1, 1, 2.0) && magazine.Fire() && magazine.Fire());
+    POE_CHECK(!magazine.Select(11, 21, 1, 0, -1.0));
+    POE_CHECK(magazine.Current().capacity == 2 && magazine.Current().reloadRemaining == 2.0);
+    POE_CHECK(magazine.Select(11, 21, 1, 0, 2.0));
+    POE_CHECK(magazine.Current().loaded == 1 && magazine.Current().capacity == 1);
+    magazine.Advance(std::numeric_limits<double>::quiet_NaN());
+    magazine.Advance(-2.0);
+    POE_CHECK(magazine.Select(10, 21, 1, 1, 2.0));
+    POE_CHECK(!magazine.Current().CanFire() && magazine.Current().reloadRemaining == 2.0);
+    magazine.Deactivate();
+    POE_CHECK(!magazine.Current().CanFire() && !magazine.Fire() && !magazine.Reload());
+    magazine.Advance(2.0);
+    POE_CHECK(magazine.Select(10, 21, 1, 1, 2.0));
+    POE_CHECK(magazine.Current().loaded == 2 && magazine.Fire());
+    magazine.Reset();
+    POE_CHECK(magazine.Current().capacity == 0 && !magazine.Fire());
+    POE_CHECK(magazine.Select(10, 21, 1, 1, 2.0));
+    POE_CHECK(magazine.Current().loaded == 2 && magazine.Current().CanFire());
+}
+
+#include "core/HailReserve.h"
+#include "core/ArrowRain.h"
+
+POE_TEST("Hailstorm banks only whole bolts and spends a confirmed release once")
+{
+    HailReserve bank;
+    HailSource src{11, 3, 4, 8, {12, 7}, 51, 600};
+    bank.Advance(src, 0.239);
+    POE_CHECK(!bank.Available(src) && !bank.Reserve(1));
+    bank.Advance(src, 0.001);
+    POE_CHECK(bank.Reserve(2) == 1 && !bank.Reserve(3));
+    bank.Settle(false);
+    POE_CHECK(bank.Ready() == 1);
+    bank.Advance(src, 0.12);
+    POE_CHECK(bank.Reserve(4) == 1);
+    bank.Settle(true);
+    bank.Settle(true);
+    POE_CHECK(!bank.Ready());
+    bank.Advance(src, 0.12);
+    POE_CHECK(bank.Ready() == 1);
+    bank.Advance(src, 100);
+    POE_CHECK(bank.Ready() == 51 && bank.Reserve(5) == 51);
+    bank.Settle(false);
+    src.capacity = 50;
+    bank.Advance(src, 0);
+    POE_CHECK(bank.Ready() == 50);
+    src.capacity = 49;
+    POE_CHECK(bank.Available(src) && bank.Reserve(8) == 49);
+    src.capacity = 52;
+    src.reloadMs = 800;
+    POE_CHECK(src.SameOrigin(bank.Source()) && !bank.Available(src));
+    bank.Settle(true);
+    bank.Advance(src, 0.32);
+    POE_CHECK(bank.Ready() == 1 && bank.Reserve(9) == 1);
+    ++src.key.uniqueId;
+    bank.Advance(src, 0);
+    POE_CHECK(!bank.Ready() && !bank.Pending());
+    bank.Advance(src, 10);
+    ++src.gem;
+    bank.Advance(src, 0);
+    POE_CHECK(!bank.Ready());
+    bank.Advance(src, 10);
+    ++src.generation;
+    bank.Advance(src, 0);
+    POE_CHECK(!bank.Ready());
+}
+
+POE_TEST("Hailstorm consumes all stored bolts and spreads outward without normal projectile cap")
+{
+    for (auto ms : {600u, 800u, 1000u}) {
+        HailReserve bank;
+        HailSource src{74, 5, 1, 17, {}, 50, ms};
+        bank.Advance(src, ms / 2500.0 * 50);
+        POE_CHECK(bank.Ready() == 50);
+        const auto plan = MakeHailPlan({0, 0}, bank.Reserve(2), 1, 1);
+        POE_CHECK(plan && plan->arrowCount == 51 && plan->minimumTargetHitIntervalSec == 0.2);
+        const auto first = plan->ImpactAt(0, 0.9, 0);
+        const auto last = plan->ImpactAt(50, 0, 0);
+        POE_CHECK(first && first->position.x == 0 && first->offsetSec == 0.3);
+        POE_CHECK(last && last->position.x == plan->rainRadiusSkyrim);
+        POE_CHECK_NEAR(last->offsetSec, 5.3, 1e-8);
+        POE_CHECK(!plan->ImpactAt(51, 0, 0));
+        bank.Settle(true);
+        POE_CHECK(!bank.Ready());
+    }
+    POE_CHECK(!MakeHailPlan({}, 0, 1, 1));
 }

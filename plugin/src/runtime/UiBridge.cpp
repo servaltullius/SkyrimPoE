@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/UniqueIdUtil.h"
+#include "runtime/CycloneRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "core/BowSupports.h"
 #include "core/StarterChoice.h"
@@ -541,6 +542,7 @@ namespace SkyrimPoE::Runtime
         json SerializeComputedStats(const Core::ComputedSkillStats& cs, const Core::StatSnapshot& snap,
             bool triggered = false)
         {
+            const double rate = CycloneRuntime::CurrentRateMultiplier(cs);
             const auto lifeCost = snap.bloodMagic && !snap.poe2Passives && cs.poeLifeCost == 0.0
                 ? cs.poeManaCost : cs.poeLifeCost;
             const auto cooldown = cs.kind == Core::GemKind::Guard ? std::max(4.0, cs.cooldownSec)
@@ -548,8 +550,9 @@ namespace SkyrimPoE::Runtime
             return json{
                 { "avgDamage", std::round(cs.baseHitDamage.TotalAverage() * 10.0) / 10.0 },
                 { "critPct", std::round(cs.EffectiveCritChancePct() * 10.0) / 10.0 },
-                { "manaCost", snap.bloodMagic ? 0.0 : std::round(cs.poeManaCost * 10.0) / 10.0 },
-                { "lifeCost", std::round(lifeCost * 10.0) / 10.0 },
+                { "costPerSecond", cs.CostPerSecond() },
+                { "manaCost", snap.bloodMagic ? 0.0 : std::round(cs.poeManaCost * rate * 10.0) / 10.0 },
+                { "lifeCost", std::round(lifeCost * rate * 10.0) / 10.0 },
                 { "areaMult", std::round(cs.areaMult * 100.0) / 100.0 },
                 { "cooldownSec", cooldown },
                 { "spiritCost", cs.spiritCost },
@@ -557,6 +560,7 @@ namespace SkyrimPoE::Runtime
                 { "requirementMet", cs.requirementMet },
                 { "projectileCount", cs.projectileCount },
                 { "chainCount", cs.chainCount },
+                { "afterChainDamageMult", cs.afterChainDamageMult },
                 { "pierceCount", cs.pierceCount },
                 { "forkEnabled", cs.forkEnabled },
                 { "spellRepeatCount", cs.spellRepeatCount }
@@ -726,15 +730,25 @@ namespace SkyrimPoE::Runtime
         }
 
         json BowCostStatus(const std::optional<Core::BowGemStats>& gem, const Core::NativeAttackAugmentStats& augment,
-            const Core::StatSnapshot* stats, Core::InputReadiness readiness)
+            const Core::StatSnapshot* stats, Core::InputReadiness readiness, const Core::GemInstance& instance)
         {
             const auto view = BowCombatRuntime::DescribeCost(gem, augment, stats);
             const auto display = [](double value) { return std::round(value * 100.0) / 100.0; };
-            return { {"resourceKnown", view.known}, {"hooksMissing", !BowShotRuntime::HooksInstalled()},
+            json result{ {"resourceKnown", view.known}, {"hooksMissing", !BowShotRuntime::HooksInstalled()},
                 {"requirementUnmet", stats && readiness == Core::InputReadiness::RequirementNotMet},
                 {"notReady", readiness == Core::InputReadiness::NotReady},
                 {"magickaCost", display(view.cost.magicka)}, {"healthCost", display(view.cost.health)},
                 {"insufficientMagicka", view.insufficientMagicka}, {"insufficientHealth", view.insufficientHealth} };
+            result["hail"] = instance.gemId == "gem.HailstormRounds";
+            if (gem && gem->IsHail()) {
+                const auto ammo = BowCombatRuntime::HailStatus(instance.instanceId);
+                result["hail"] = true;
+                result["loadedBolts"] = ammo.loaded;
+                result["capacity"] = ammo.capacity ? ammo.capacity : gem->count + instance.quality / 4;
+                result["reloadMs"] = ammo.reloadMs;
+                result["extraRain"] = ammo.extra;
+            }
+            return result;
         }
 
         // 활은 표시 비용과 부족 여부가 달라질 때만 갱신한다.
@@ -755,9 +769,12 @@ namespace SkyrimPoE::Runtime
                         snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
                     const auto augment = Core::ComputeNativeAttackAugment(slot, *g_dataPack, gemGeneration, {},
                         g_config && g_config->enforceGemRequirements ? snap.get() : nullptr);
-                    entry["bow"] = BowCostStatus(gem, augment, snap.get(), BowCombatRuntime::Readiness(slot, snap.get()));
-                    entry["bow"]["weaponMismatch"] = EquipmentSync::ClassifyHeldWeapon(RE::PlayerCharacter::GetSingleton(), false).kind !=
-                        Core::SkyrimWeaponKind::Bow;
+                    entry["bow"] = BowCostStatus(gem, augment, snap.get(), BowCombatRuntime::Readiness(slot, snap.get()), slot.gem);
+                    if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
+                        entry["bow"]["weaponMismatch"] = view->weaponMismatch;
+                        entry["bow"]["resolved"] = view->resolved;
+                        entry["bow"]["resolvedSlot"] = view->resolvedSlot;
+                    }
                     include = true;
                 }
                 if (include) {
@@ -1430,6 +1447,7 @@ namespace SkyrimPoE::Runtime
             json root;
             root["activeTab"] = std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire)));
             root["uiBuildMismatch"] = g_uiBuildMismatch;
+            root["earlyPassiveRefund"] = Core::PassiveTree::HasEarlyRefund(state.tree.generation, state.exileLevel);
             root["freePassiveRefund"] = g_config->freePassiveRefund;
             // 7단계 G1(결정 239·248·249): 설치 패키지 세대로 꺼진 기능. UI는 이 값으로 빈 상태와 버튼을 정한다.
             {
@@ -1503,10 +1521,10 @@ namespace SkyrimPoE::Runtime
             treeJ["regretOrbCount"] = currencyCounts[static_cast<std::size_t>(Core::CurrencyKind::Regret)];
             treeJ["ascendancyRefundCost"] = g_config->freePassiveRefund ? 0u : g_config->ascendancyRefundCost;
             treeJ["refundAllCost"] = treeLoaded
-                ? Core::PassiveTree::GetRefundAllCost(*g_treeData, state.tree, false, *g_config)
+                ? Core::PassiveTree::GetRefundAllCost(*g_treeData, state.tree, false, state.exileLevel, *g_config)
                 : 0u;
             treeJ["refundAscCost"] = treeLoaded
-                ? Core::PassiveTree::GetRefundAllCost(*g_treeData, state.tree, true, *g_config)
+                ? Core::PassiveTree::GetRefundAllCost(*g_treeData, state.tree, true, state.exileLevel, *g_config)
                 : 0u;
             // 재검수 R-7: 노드 하나를 회수할 때의 실제 비용(자동 회수되는 마스터리 포함)을 C++ 계산 그대로 보낸다.
             // JS가 따로 근사하면 마스터리가 딸린 주요 패시브(1 + 자동 회수 수)와 AscendancyRefundCost=0일 때 어긋났다.
@@ -1516,14 +1534,14 @@ namespace SkyrimPoE::Runtime
                     auto dependents = Core::PassiveTree::RefundDependents(*g_treeData, state.tree, nid);
                     if (dependents.empty()) {
                         refundNodeCosts[std::to_string(nid)] =
-                            Core::PassiveTree::GetRefundNodeCost(*g_treeData, state.tree, nid, *g_config);
+                            Core::PassiveTree::GetRefundNodeCost(*g_treeData, state.tree, nid, state.exileLevel, *g_config);
                     } else {
                         refundNodeCosts[std::to_string(nid)] = { { "blockedBy", std::move(dependents) } };
                     }
                 }
                 for (const auto& [mNode, mEff] : state.tree.masterySelections) {
                     refundNodeCosts[std::to_string(mNode)] =
-                        Core::PassiveTree::GetRefundNodeCost(*g_treeData, state.tree, mNode, *g_config);
+                        Core::PassiveTree::GetRefundNodeCost(*g_treeData, state.tree, mNode, state.exileLevel, *g_config);
                 }
             }
             treeJ["refundNodeCosts"] = std::move(refundNodeCosts);
@@ -1734,6 +1752,7 @@ namespace SkyrimPoE::Runtime
                                 { "pierceChancePct", std::round(a.pierceChancePct) },
                                 { "forkEnabled", a.forkEnabled },
                                 { "chainCount", a.chainCount },
+                                { "afterChainDamageMult", a.afterChainDamageMult },
                                 { "echoCascades", a.echoCascades },
                                 { "maxSeals", a.maxSeals },
                                 { "castSpeedMult", std::round(Core::NativeCastSpeedMult(a, snap.get(), element) * 100.0) / 100.0 },
@@ -1762,7 +1781,8 @@ namespace SkyrimPoE::Runtime
                         }
                         const auto round2 = [](double v) { return std::round(v * 100.0) / 100.0; };
                         // 결정 410: 연결한 원본 공격이 받는 패시브·장비의 증가(공격 속도는 피해로 환산, 격노 포함).
-                        const auto passiveMult = [&](const Core::DamagePacket& base, const Core::NativeHitKind& kind) {
+                        const auto passiveMult = [&](const Core::DamagePacket& base, Core::NativeHitKind kind) {
+                            kind.supportDamage = augment.supportDamage;
                             return snap && snap->poe2Passives
                                 ? Core::NativeIncreaseMult(base, snap.get(), kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
                         };
@@ -1783,8 +1803,15 @@ namespace SkyrimPoE::Runtime
                         };
                         if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
                             if (view->input == Core::SkillInputSlot::BowRelease) {
-                                const auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
+                                auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
                                     snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
+                                if (gem && gem->IsHail() && snap && !view->weaponMismatch) {
+                                    auto* weapon = player->GetEquippedObject(false);
+                                    const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+                                    if (weapon && local.blackfireShare > 0 &&
+                                        EquipmentSync::MatchesRangedEffects(player, weapon->GetFormID(), local))
+                                        gem->hailFireShare = local.blackfireShare;
+                                }
                                 attack["input"] = "bowRelease";
                                 if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
                                     const auto menu = Core::CompareBowSupports(s, bowBag, *g_dataPack,
@@ -1794,16 +1821,19 @@ namespace SkyrimPoE::Runtime
                                         attack["lastShot"] = BowReportJson(BowCombatRuntime::LatestReport(s.gem.instanceId));
                                     }
                                 }
-                                attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness));
-                                const double bowPassive = passiveMult(gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
-                                    { .attack = true, .projectile = true });
+                                attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness, s.gem));
+                                const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment) :
+                                    gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
+                                    { .attack = true, .projectile = true, .area = gem && gem->IsRain() });
                                 attack["passiveDamageMult"] = round2(bowPassive);
                                 attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) *
-                                    Core::BowSupportScale(augment, false, false) * bowPassive);
+                                    Core::BowSupportScale(augment, false, false) * bowPassive *
+                                    (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
                                 attack["additionalProjectiles"] = augment.additionalProjectiles;
                                 attack["pierceCount"] = augment.pierceCount;
                                 attack["forkEnabled"] = augment.forkEnabled;
                                 attack["chainCount"] = augment.chainCount;
+                                attack["afterChainDamageMult"] = augment.afterChainDamageMult;
                                 attack["beamChain"] = gem && gem->arrowCannotChain;
                                 attack["critChanceMult"] = round2(augment.critChanceMult);
                                 attack["critBonusMult"] = round2(augment.critBonusMult);
@@ -2018,7 +2048,7 @@ namespace SkyrimPoE::Runtime
                     uj["count"] = stack.count;
 
                     std::vector<json> engraveRows;
-                    for (const auto& entry : Core::GemForms::kContentKeys) {
+                    for (const auto& entry : Core::GemForms::kKnownContent) {
                         const auto* def = g_dataPack->FindGem(std::string(entry.contentId), gemGeneration);
                         if (!def) {
                             continue;
@@ -3131,6 +3161,13 @@ namespace SkyrimPoE::Runtime
                         PushToastToJs(false, "패시브 트리 데이터가 로드되지 않았습니다.");
                         return;
                     }
+                    if (g_treeData->Generation() == 1 &&
+                        (op == "treeRefundNode" || op == "treeRefundAll" || op == "treeSetAttribute") &&
+                        (player->IsInCombat() || MapDeviceRuntime::IsActiveMapRun())) {
+                        PushToastToJs(false, "전투나 지도 회차를 마친 뒤 회수하거나 능력치를 변경할 수 있습니다.");
+                        PushPanelStateToJs();
+                        return;
+                    }
                     // 5단계 주얼 소켓 장착·탈착 및 주얼 반환 포함 노드/전체 회수는 CraftingRuntime으로 위임(결정 105·164)
                     const auto rebuildTreeStats = []() {
                         auto* charms = ModState::AllowsGameplay() ? Gen1CharmRuntime::System() : nullptr;
@@ -3199,11 +3236,9 @@ namespace SkyrimPoE::Runtime
                                 for (const auto id : dependents) {
                                     treeRes.message += " #" + std::to_string(id);
                                 }
-                            } else if (expectedCost != Core::PassiveTree::GetRefundNodeCost(
-                                *g_treeData, state.tree, nodeId, *g_config)) {
-                                treeRes.message = "노드 회수 비용이 달라졌습니다. 다시 확인해 주세요.";
                             } else {
-                                treeRes = CraftingRuntime::RefundPassiveNodeWithRegret(nodeId);
+                                treeRes = CraftingRuntime::RefundPassiveNodeWithRegret(
+                                    nodeId, nullptr, static_cast<std::uint32_t>(expectedCost));
                                 if (treeRes.ok) {
                                     rebuildTreeStats();
                                     if (AutoTest::IsChoiceTrial()) AutoTest::OnChoiceTrialUpdate(true);
@@ -3223,15 +3258,9 @@ namespace SkyrimPoE::Runtime
                             treeRes.message = "회수 범위와 비용을 다시 확인해 주세요.";
                         } else {
                             const bool ascOnly = scope->get<bool>();
-                            const auto state = SaveLoad::GetStateCopy();
-                            if (expectedCost != Core::PassiveTree::GetRefundAllCost(*g_treeData, state.tree, ascOnly, *g_config)) {
-                                treeRes.message = "전체 회수 비용이 달라졌습니다. 다시 확인해 주세요.";
-                            } else {
-                                treeRes = CraftingRuntime::RefundAllPassivesWithRegret(ascOnly);
-                                if (treeRes.ok) {
-                                    rebuildTreeStats();
-                                }
-                            }
+                            treeRes = CraftingRuntime::RefundAllPassivesWithRegret(
+                                ascOnly, static_cast<std::uint32_t>(expectedCost));
+                            if (treeRes.ok) rebuildTreeStats();
                         }
                         PushToastToJs(treeRes.ok, treeRes.message);
                         PushPanelStateToJs();
@@ -3346,7 +3375,7 @@ namespace SkyrimPoE::Runtime
                                 return;
                             }
                             treeRes = Core::PassiveTree::ChangeAttribute(*g_treeData, working.tree,
-                                static_cast<std::uint32_t>(nodeId), static_cast<std::uint32_t>(optionId), *g_config, availOrbs);
+                                static_cast<std::uint32_t>(nodeId), static_cast<std::uint32_t>(optionId), working.exileLevel, *g_config, availOrbs);
                             if (treeRes.ok && expectedCost != treeRes.regretOrbsConsumed) {
                                 treeRes = { false, "능력치 변경 비용이 달라졌습니다. 다시 확인해 주세요." };
                             }
@@ -3709,7 +3738,7 @@ namespace SkyrimPoE::Runtime
                                 (void)Core::UnassignInput(cur.inputAssignments, *input);
                             }
                         });
-                        const std::string label = inputName == "bowRelease" ? "활 발사" : inputName == "powerAttack" ? "강공격" : "일반 공격";
+                        const std::string label = inputName == "bowRelease" ? "활·석궁 발사" : inputName == "powerAttack" ? "강공격" : "일반 공격";
                         txRes = { assigned.ok, !assigned.ok
                             ? std::format("{} 배정 실패: {}", label, assigned.reason)
                             : op == "assignInput" ? std::format("{}을(를) 칸 {}에 배정했습니다.", label, inputSlot + 1)

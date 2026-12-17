@@ -283,7 +283,13 @@ POE_TEST("Choice tree: a double path commits once, all failed attempts leave no 
     POE_CHECK(Tree::ComputeShortestPath(tree, state, 9).empty());
     POE_CHECK(Tree::AllocatePath(tree, state, { 30, 31 }, 1, cfg).ok);
     POE_CHECK(!Tree::RefundAll(tree, state, true, 1, cfg, 100).ok);
-    POE_CHECK(Tree::RefundAll(tree, state, false, 1, cfg, 100).regretOrbsConsumed == 17);
+    // Three paid ascendancy nodes remain. Only the two normal nodes get the early waiver.
+    auto later = state;
+    POE_CHECK(Tree::GetRefundAllCost(tree, later, false, 11, cfg) == 17);
+    POE_CHECK(Tree::RefundAll(tree, later, false, 11, cfg, 17).regretOrbsConsumed == 17);
+    POE_CHECK(Tree::GetRefundAllCost(tree, state, false, 1, cfg) == 15);
+    POE_CHECK(!Tree::RefundAll(tree, state, false, 1, cfg, 14).ok);
+    POE_CHECK(Tree::RefundAll(tree, state, false, 1, cfg, 15).regretOrbsConsumed == 15);
     POE_CHECK(state.choiceSelections.empty() && state.allocatedNodes.empty());
     POE_CHECK(Tree::ClearAscendancy(tree, state).ok);
     POE_CHECK(Tree::SelectClass(tree, state, "cls.Other").ok);
@@ -460,6 +466,12 @@ POE_TEST("1.0 passive effects keep bow, poison, break and slam conditions separa
     POE_CHECK(SlamAftershockCount(p, false, 25, 35) == 0);
     POE_CHECK(SlamAftershockCount(p, true, 25, 35) == 1);
     POE_CHECK(SlamAftershockCount(p, true, 25, 43) == 0);
+    p.empoweredSlamAftershockChancePct = 25;
+    POE_CHECK(SlamAftershockCount(p, true, 25, 43, false) == 0);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 67.99, true) == 1);
+    POE_CHECK(SlamAftershockCount(p, true, 25, 68, true) == 0);
+    POE_CHECK(SlamAftershockCount(p, true, 90, 32.99, true) == 2);
+    p.empoweredSlamAftershockChancePct = 0;
     p.aftershockChancePct = 75;
     POE_CHECK(SlamAftershockCount(p, false, 25, 0) == 1);
     POE_CHECK(SlamAftershockCount(p, true, 25, 7.99) == 2);
@@ -908,7 +920,8 @@ namespace
             PassiveTreeState state;
             Config config;
             config.freePassiveRefund = true;
-            POE_CHECK(Tree::SelectClass(data, state, cls).ok);
+            if (cls.starts_with("asc.")) state = Start(data, cls);
+            else POE_CHECK(Tree::SelectClass(data, state, cls).ok);
             const auto path = Tree::ComputeShortestPath(data, state, target);
             POE_CHECK(!path.empty() && path.back() == target);
             const auto level = static_cast<std::uint32_t>(path.size() + 1);
@@ -938,6 +951,17 @@ namespace
         check("cls.Shadow", 28371, 24, [](const auto& p) { return p.OpeningBlowIncrease(); });
         check("cls.Shadow", 60560, 24, [](const auto& p) { return p.OpeningBlowIncrease(); });
         check("cls.Shadow", 29527, 60, [](const auto& p) { return p.OpeningBlowIncrease(); });
+        check("cls.Shadow", 52630, 30, [](const auto& p) { return p.critBonusOpeningPct; });
+        check("cls.Shadow", 61800, 30, [](const auto& p) { return p.critBonusOpeningPct; });
+        check("cls.Shadow", 21380, 45, [](const auto& p) { return p.critBonusOpeningPct; });
+        check("cls.Shadow", 7344, 10, [](const auto& p) { return p.OpeningLifeGain(); });
+        check("cls.Monk", 7344, 0, [](const auto& p) { return p.OpeningLifeGain(); });
+        check("cls.Shadow", 28441, 30, [](const auto& p) { return p.blindEnemyCritReductionPct; });
+        check("cls.Shadow", 32683, 4, [](const auto& p) { return p.intimidateOnImmobiliseSeconds; });
+        check("cls.Shadow", 22532, 4, [](const auto& p) { return p.intimidateOnImmobiliseSeconds; });
+        check("asc.Infiltrator", 27091, 30, [](const auto& p) { return p.blindEnemyCritReductionPct; });
+        check("cls.Ranger", 58183, 15, [](const auto& p) { return p.physicalAsExtraVsPinnedPct; });
+        check("cls.Ranger", 43720, 8, [](const auto& p) { return p.manaLeechFasterPct; });
         check("cls.Ranger", 27999, 5, [](const auto& p) { return p.projectileHitDamagePerPiercePct; });
         check("cls.Ranger", 45777, 15, [](const auto& p) { return p.projectileHitDamagePerPiercePct; });
         check("cls.Sorceress", 58939, 50, [](const auto& p) { return p.critBonusVsLowLifePct; });
@@ -995,12 +1019,8 @@ namespace
     }
 }
 
-// 1.0 비교본은 정식 팩과 분리되어 있으므로 명시적으로 전달됐을 때만 실물을 검사한다.
-int CheckChoiceTree(const std::filesystem::path& source)
+int CheckChoiceTreeData(const json& root, const DataPack& gems)
 {
-    std::ifstream in(source, std::ios::binary);
-    POE_CHECK(in.good());
-    const auto root = json::parse(in);
     const auto data = Load(root.at("tree"));
     const auto answers = CheckChoiceAnswers(root.at("tree"), data);
     CheckStarterPaths(data);
@@ -1061,7 +1081,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
         input->passives = PassiveStatParser::AggregateTree(data, state);
         input->grantedSkills = BuildGrantedSkills(data, state, input->exileLevel);
         sweepEngine->SetLayer1(*input);
-        (void)sweepEngine->RebuildIfDirty(Gems(), {});
+        (void)sweepEngine->RebuildIfDirty(gems, {});
         const auto stats = sweepEngine->GetSnapshot();
         POE_CHECK(stats);
         const auto issue = SkyrimPoE::Runtime::ChoiceTrial::CheckEffects(data, state, *stats);
@@ -1262,7 +1282,7 @@ int CheckChoiceTree(const std::filesystem::path& source)
             Config paid;
             paid.freePassiveRefund = false;
             paid.ascendancyRefundCost = 7;
-            const auto cost = Tree::GetRefundNodeCost(data, state, id, paid);
+            const auto cost = Tree::GetRefundNodeCost(data, state, id, 100, paid);
             POE_CHECK(cost == (parent->freeAlloc ? 0u : paid.ascendancyRefundCost));
             auto paidCopy = state;
             if (cost) {
@@ -1322,4 +1342,14 @@ int CheckChoiceTree(const std::filesystem::path& source)
               << ", keystone paths " << paths << ", grants " << grants << ", skills " << granted.size()
               << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths " << combatPaths << '\n';
     return 0;
+}
+
+// 1.0 비교본은 정식 팩과 분리되어 있으므로 명시적으로 전달됐을 때만 실물을 검사한다.
+int CheckChoiceTree(const std::filesystem::path& source)
+{
+    std::ifstream in(source, std::ios::binary);
+    POE_CHECK(in.good());
+    const auto root = json::parse(in);
+    POE_CHECK(!root.contains("core"));
+    return CheckChoiceTreeData(root, Gems());
 }

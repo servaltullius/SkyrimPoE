@@ -91,6 +91,7 @@ namespace SkyrimPoE::Core
         data.penetrationPct = stats.penetrationPct;
         data.projectileProximity = stats.projectileProximity;
         data.forkCountMax = stats.forkCountMax;
+        data.afterChainDamageMult = stats.afterChainDamageMult;
         data.forkedProjectileDamageMult = stats.forkedProjectileDamageMult;
         data.supportPierceChancePct = stats.supportPierceChancePct;
         data.piercedEnemyDamageMult = stats.piercedEnemyDamageMult;

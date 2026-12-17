@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import socket
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -205,7 +206,12 @@ def main():
             if send_body:
                 self.wfile.write(body)
 
-    with ThreadingHTTPServer(("127.0.0.1", args.port), PreviewHandler) as server:
+    # Edge opens parallel connections for the panel scripts on each navigation.
+    # The default queue of five can reject a script before it reaches do_GET.
+    class PreviewServer(ThreadingHTTPServer):
+        request_queue_size = socket.SOMAXCONN
+
+    with PreviewServer(("127.0.0.1", args.port), PreviewHandler) as server:
         print(f"http://127.0.0.1:{server.server_port}/?game=poe2", flush=True)
         try:
             server.serve_forever()

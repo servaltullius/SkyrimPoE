@@ -546,7 +546,7 @@ namespace SkyrimPoE::Runtime
                 diagnostics.preReturnCounts.emplace_back(runtimeId, player->GetItemCount(form));
             }
         };
-        for (const auto& entry : Core::GemForms::kPhysicalForms) {
+        for (const auto& entry : Core::GemForms::kKnownPhysical) {
             recordPreReturnForm(FormIds::Lookup<RE::TESObjectMISC>(entry.localFormId));
         }
         for (const auto localId : FormIds::kCurrencyOrbForms) {

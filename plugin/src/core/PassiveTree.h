@@ -139,22 +139,27 @@ namespace SkyrimPoE::Core
             const std::unordered_map<std::uint32_t, std::uint32_t>& attributeChoices = {},
             const std::unordered_map<std::uint32_t, std::uint32_t>& choices = {});
 
+        [[nodiscard]] static constexpr bool HasEarlyRefund(std::uint32_t generation, std::uint32_t exileLevel) noexcept
+        {
+            return generation == 1 && exileLevel >= 1 && exileLevel <= 10;
+        }
+
         static PassiveTreeOpResult ChangeAttribute(
             const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t nodeId,
-            std::uint32_t optionId, const Config& config, std::uint32_t availableRegretOrbs = 0);
+            std::uint32_t optionId, std::uint32_t exileLevel, const Config& config, std::uint32_t availableRegretOrbs = 0);
 
         // 4단계(결정 152, 158): 후회의 오브 필요 비용 조회(FreePassiveRefund=true면 0)
         [[nodiscard]] static std::uint32_t GetRefundNodeCost(
             const PassiveTreeData& data,
             const PassiveTreeState& state,
             std::uint32_t nodeId,
-            const Config& config);
+            std::uint32_t exileLevel, const Config& config);
 
         [[nodiscard]] static std::uint32_t GetRefundAllCost(
             const PassiveTreeData& data,
             const PassiveTreeState& state,
             bool ascendancyOnly,
-            const Config& config);
+            std::uint32_t exileLevel, const Config& config);
 
         [[nodiscard]] static std::uint32_t GetSelectMasterySwapCost(
             const PassiveTreeState& state,

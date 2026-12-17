@@ -11,6 +11,24 @@
 
 namespace SkyrimPoE::Core::GemForms
 {
+    // Only the isolated 1.0 ESP supplies this MISC. Enumerate through the
+    // loaded pack (engraving) or an actual form lookup (inventory).
+    inline constexpr ContentGemKey kRainKey{ "gem.RainOfArrows", 0x000948, true, GemExecution::S7 };
+    inline constexpr GemForm kRainForm{ kRainKey.localFormId, GemFormStatus::Staged, "", kRainKey.contentId };
+    inline constexpr ContentGemKey kHailKey{ "gem.HailstormRounds", 0x000949, true, GemExecution::S7 };
+    inline constexpr GemForm kHailForm{ kHailKey.localFormId, GemFormStatus::Staged, "", kHailKey.contentId };
+    constexpr bool DevelopmentOnly(std::string_view id) { return id == kRainKey.contentId || id == kHailKey.contentId; }
+    template<class T, std::size_t N>
+    constexpr auto WithRain(const std::array<T, N>& base, T rain)
+    {
+        std::array<T, N + 1> result{};
+        std::ranges::copy(base, result.begin());
+        result.back() = rain;
+        return result;
+    }
+    inline constexpr auto kKnownContent = WithRain(WithRain(kContentKeys, kRainKey), kHailKey);
+    inline constexpr auto kKnownPhysical = WithRain(WithRain(kPhysicalForms, kRainForm), kHailForm);
+
     inline constexpr std::size_t kStage5GemStartIndex = 9;
     inline constexpr std::size_t kMaxStarterGrantedRecordIds = 256;
     inline constexpr std::uint8_t kGen1StarterSockets = 2;
@@ -71,6 +89,8 @@ namespace SkyrimPoE::Core::GemForms
 
     [[nodiscard]] constexpr const GemForm* FindPhysical(std::uint32_t localId) noexcept
     {
+        if (localId == kRainForm.localFormId) return &kRainForm;
+        if (localId == kHailForm.localFormId) return &kHailForm;
         const auto it = std::ranges::find(kPhysicalForms, localId, &GemForm::localFormId);
         return it == kPhysicalForms.end() ? nullptr : &*it;
     }
@@ -83,6 +103,8 @@ namespace SkyrimPoE::Core::GemForms
 
     [[nodiscard]] constexpr const ContentGemKey* FindContent(std::string_view contentId) noexcept
     {
+        if (contentId == kRainKey.contentId) return &kRainKey;
+        if (contentId == kHailKey.contentId) return &kHailKey;
         const auto it = std::ranges::find(kContentKeys, contentId, &ContentGemKey::contentId);
         return it == kContentKeys.end() ? nullptr : &*it;
     }

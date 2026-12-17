@@ -3,6 +3,7 @@
 #include "core/ItemData.h"
 #include "core/Types.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -41,6 +42,10 @@ namespace SkyrimPoE::Core
         bool isDeadly = false;
         bool isHasted = false;
         double critChanceIncPct = 0.0;  // 결정 170: 공격자 소속 회차의 치명타 확률 증가
+        [[nodiscard]] double DeadlyCritChance() const noexcept
+        {
+            return std::clamp(0.20 * (1.0 + critChanceIncPct / 100.0), 0.0, 0.50);
+        }
     };
 
     struct MonsterHitResistance
@@ -53,6 +58,8 @@ namespace SkyrimPoE::Core
         std::array<double, static_cast<std::size_t>(DamageType::Count)> armourBreakHitDamageTakenPct{};
         double chaosTakenIncPct{};
         double witheredDotTakenPct{};
+        double intimidateTakenPct{};
+        double holyflameTakenPct{};
         bool witheringDisintegration = false;
         bool painAttunementActive = false;
         bool crusadeDamage = false;

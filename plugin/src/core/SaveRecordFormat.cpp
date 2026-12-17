@@ -58,6 +58,18 @@ namespace SkyrimPoE::Core::SaveRecord
                 [intfc](const void* data, std::uint32_t size) { return intfc->WriteRecordData(data, size); }, str);
         }
 
+        bool AllowsRain(const SaveGeneration& generation) noexcept
+        {
+            return generation.contentGeneration == 1 && generation.gameVersion == "1.0-dev";
+        }
+
+        bool ContainsRain(const GemInstance& gem, unsigned depth = 0)
+        {
+            if (GemForms::DevelopmentOnly(gem.gemId)) return true;
+            return depth < kMaxGemDepth && std::ranges::any_of(gem.socketedGems,
+                [depth](const auto& child) { return ContainsRain(child, depth + 1); });
+        }
+
         bool ValidGemKey(std::uint32_t generation, std::string_view key, bool allowNativeKey = false) noexcept
         {
             // Legacy cleanup reads raw keys, including keys unknown to the current catalog.
@@ -489,6 +501,8 @@ namespace SkyrimPoE::Core::SaveRecord
             std::optional<GemForms::GemExecution> currentExecution;
             if (validation) {
                 if (validation->generation == 1) {
+                    if (!validation->allowDevelopmentGems && GemForms::DevelopmentOnly(out.gemId))
+                        validation->valid = false;
                     const bool isNativeSpell = ParseSpellBindingId(out.gemId).has_value();
                     const auto nativeAttack = ParseAttackBindingId(out.gemId);
                     const bool isNativeRoot = (isNativeSpell || nativeAttack) && depth == 0 && allowNativeRoot;
@@ -1000,13 +1014,17 @@ namespace SkyrimPoE::Core::SaveRecord
             return { SaveDisposition::Preserve, "세대 기록(GENR)이 없는 CORE v3 이상 세이브입니다." };
         }
         const auto decision = DecideSaveGeneration(input);
+        // Never clean up or migrate a pre-existing world in an isolated development build.
+        if (!isNewGame && pack.gameVersion == "1.0-dev" &&
+            decision.disposition != SaveDisposition::Normal)
+            return { SaveDisposition::Preserve, "1.0 시험판은 다른 저장을 정리하거나 이전하지 않습니다." };
         if (isNewGame) {
             return decision;
         }
         if (decision.disposition != SaveDisposition::Preserve) {
             const auto generation = input.generation.status == GenerationRecordStatus::Valid
                 ? input.generation.value.contentGeneration : 0;
-            GemKeyValidation keys{ generation };
+            GemKeyValidation keys{ generation, true, AllowsRain(input.generation.value) };
             bool sawGemKeys = false;
             for (const auto& record : batch.records) {
                 if (generation == 0 && ((record.type == kRecordItems && record.version >= kItemsV3Version) ||
@@ -1046,8 +1064,8 @@ namespace SkyrimPoE::Core::SaveRecord
         const bool choiceTree = UsesTreeChoices(pack.contentGeneration, pack.gameVersion);
         if (needsGenerationRecords) {
             const auto& source = input.generation.value;
-            if (choiceTree != UsesTreeChoices(source.contentGeneration, source.gameVersion)) {
-                return { SaveDisposition::Preserve, "0.5와 1.0의 전직 선택 기록은 서로 호환되지 않습니다." };
+            if (pack.contentGeneration == 1 && source.gameVersion != pack.gameVersion) {
+                return { SaveDisposition::Preserve, "세이브와 현재 팩의 PoE2 버전이 다릅니다. 원본을 보존합니다." };
             }
             if (std::ranges::find(batch.records, kRecordPlayerRates, &RawSaveRecord::type) == batch.records.end()) {
                 return { SaveDisposition::Preserve, "세대 1 이상 세이브에 필수 PRAT 레코드가 없습니다." };
@@ -1122,6 +1140,12 @@ namespace SkyrimPoE::Core::SaveRecord
         const Report& reportWarning, const Report& reportOmission)
     {
         const auto& [state, tracked, trackedItems, savedWorldDrops, savedMapState, savedSpeedMods, gen1Equipment] = snapshot;
+        if (!AllowsRain(generation) &&
+            (std::ranges::any_of(state.slots, [](const auto& slot) { return slot.occupied && ContainsRain(slot.gem); }) ||
+             std::ranges::any_of(tracked, [](const auto& entry) { return ContainsRain(entry.gem); }))) {
+            if (reportOmission) reportOmission("SaveLoad: incompatible development gem before record emission.");
+            return false;
+        }
         const bool choiceTree = UsesTreeChoices(generation.contentGeneration, generation.gameVersion);
         if (choiceTree ? !ValidChoiceRecord(state.tree) :
             (!state.tree.choiceSelections.empty() || !state.tree.enabledGrantedSkills.empty())) {

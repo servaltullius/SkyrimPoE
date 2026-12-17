@@ -24,6 +24,10 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool CanPayHealth(double currentHealth) const noexcept;
     };
 
+    [[nodiscard]] double CycloneRateMultiplier(const ComputedSkillStats& stats, double weaponSpeed) noexcept;
+    [[nodiscard]] SkillResourceCost ComputeCycloneCycleCost(
+        const ComputedSkillStats& stats, const StatSnapshot& snapshot, double baseSkyrimMaxMagicka,
+        double skyrimMaxHealth, double weaponSpeed) noexcept;
     [[nodiscard]] SkillResourceCost ComputeSkillResourceCost(
         const ComputedSkillStats& stats, const StatSnapshot& snapshot, double baseSkyrimMaxMagicka,
         double skyrimMaxHealth, double magickaCostMultiplier = 1.0) noexcept;

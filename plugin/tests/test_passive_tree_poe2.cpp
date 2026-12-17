@@ -158,10 +158,26 @@ POE_TEST("PoE2 path allocation requires every new attribute option and swaps it 
     POE_CHECK(PassiveTree::AllocatePath(tree, state, path, 100, config, 0, { { 1140, strength.id } }).ok);
     AllocateTo(state, 15507, config);
     POE_CHECK(PassiveTree::ResolveNode(*node, state).stats.front() == "+5 to Strength");
-    POE_CHECK(!PassiveTree::ChangeAttribute(tree, state, 1140, dexterity.id, config).ok);
+    for (auto level : { 1u, 10u, 11u }) {
+        auto trial = state;
+        const bool early = level <= 10;
+        const auto change = PassiveTree::ChangeAttribute(tree, trial, 1140, dexterity.id, level, config);
+        POE_CHECK(change.ok == early && change.regretOrbsConsumed == 0);
+        POE_CHECK(trial.attributeSelections.at(1140) == (early ? dexterity.id : strength.id));
+        POE_CHECK(!PassiveTree::RefundNode(tree, trial, 1140, level, config, 1).ok);
+        POE_CHECK(PassiveTree::GetRefundNodeCost(tree, trial, 15507, level, config) == (early ? 0u : 1u));
+        const auto single = PassiveTree::RefundNode(tree, trial, 15507, level, config);
+        POE_CHECK(single.ok == early && single.regretOrbsConsumed == 0);
+        const auto quote = PassiveTree::GetRefundAllCost(tree, trial, false, level, config);
+        POE_CHECK((quote == 0) == early);
+        const auto all = PassiveTree::RefundAll(tree, trial, false, level, config);
+        POE_CHECK(all.ok == early && all.regretOrbsConsumed == 0);
+        POE_CHECK(trial.allocatedNodes.empty() == early);
+    }
+    POE_CHECK(!PassiveTree::ChangeAttribute(tree, state, 1140, dexterity.id, 100, config).ok);
     POE_CHECK(state.attributeSelections.at(1140) == strength.id);
-    POE_CHECK(PassiveTree::ChangeAttribute(tree, state, 1140, strength.id, config).regretOrbsConsumed == 0);
-    const auto swap = PassiveTree::ChangeAttribute(tree, state, 1140, dexterity.id, config, 1);
+    POE_CHECK(PassiveTree::ChangeAttribute(tree, state, 1140, strength.id, 100, config).regretOrbsConsumed == 0);
+    const auto swap = PassiveTree::ChangeAttribute(tree, state, 1140, dexterity.id, 100, config, 1);
     POE_CHECK(swap.ok && swap.regretOrbsConsumed == 1);
     POE_CHECK(PassiveTree::ResolveNode(*node, state).stats.front() == "+5 to Dexterity");
     POE_CHECK(state.IsAllocated(15507));
@@ -169,7 +185,7 @@ POE_TEST("PoE2 path allocation requires every new attribute option and swaps it 
     POE_CHECK(state.attributeSelections.at(1140) == dexterity.id);
 
     POE_CHECK(PassiveTree::RefundNode(tree, state, 15507, 100, config, 1).ok);
-    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, state, 1140, config) == 1);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, state, 1140, 100, config) == 1);
     const auto refund = PassiveTree::RefundNode(tree, state, 1140, 100, config, 1);
     POE_CHECK(refund.ok && refund.regretOrbsConsumed == 1 && !state.attributeSelections.contains(1140));
 }
@@ -190,6 +206,10 @@ POE_TEST("Oracle 5571 gates hidden paths, blocks dependent refunds, and is check
     AllocateTo(state, 5571, config);
     AllocateTo(state, 479, config);
     POE_CHECK(state.IsAllocated(479));
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, state, 5571, 10, config) == 5);
+    POE_CHECK(PassiveTree::GetRefundAllCost(tree, state, false, 10, config) ==
+        PassiveTree::GetRefundAllCost(tree, state, true, 10, config));
+    POE_CHECK(!PassiveTree::RefundAll(tree, state, false, 10, config, 0, 0xFFFF).ok);
     POE_CHECK(!PassiveTree::RefundNode(tree, state, 5571, 100, config, 5, 0xFFFF).ok);
     POE_CHECK(!PassiveTree::RefundAll(tree, state, true, 100, config, 10, 0xFFFF).ok);
     POE_CHECK(state.IsAllocated(5571) && state.IsAllocated(479));
@@ -209,7 +229,7 @@ POE_TEST("Oracle 5571 gates hidden paths, blocks dependent refunds, and is check
             POE_CHECK(PassiveTree::RefundNode(tree, state, id, 100, config, 1, 0xFFFF).ok);
         }
     }
-    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, state, 5571, config) == 5);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, state, 5571, 100, config) == 5);
     POE_CHECK(!PassiveTree::RefundNode(tree, state, 5571, 100, config, 4, 0xFFFF).ok);
     POE_CHECK(PassiveTree::RefundNode(tree, state, 5571, 100, config, 5, 0xFFFF).regretOrbsConsumed == 5);
 }
@@ -557,7 +577,7 @@ namespace
                     kFixtureLevel, config, orbs, kFixtureAtlas);
                 refunds.push_back({
                     { "ascendancyOnly", ascendancyOnly },
-                    { "quote", PassiveTree::GetRefundAllCost(tree, state, ascendancyOnly, config) },
+                    { "quote", PassiveTree::GetRefundAllCost(tree, state, ascendancyOnly, kFixtureLevel, config) },
                     { "cost", result.regretOrbsConsumed },
                     { "state", result.ok ? UiTreeState(tree, afterRefund, config) : json(nullptr) },
                 });
@@ -569,7 +589,7 @@ namespace
             if (state.IsAllocated(target) && !node->attrOptions.empty()) {
                 for (const auto& option : node->attrOptions) {
                     auto changed = state;
-                    const auto change = PassiveTree::ChangeAttribute(tree, changed, target, option.id, config, orbs);
+                    const auto change = PassiveTree::ChangeAttribute(tree, changed, target, option.id, kFixtureLevel, config, orbs);
                     attributeChanges.push_back({ { "option", option.id }, { "cost", change.regretOrbsConsumed },
                         { "state", change.ok ? UiTreeState(tree, changed, config) : json(nullptr) } });
                 }
@@ -585,7 +605,7 @@ namespace
                 { "state", UiTreeState(tree, state, config) },
                 { "paths", candidates },
                 { "refund", refund.ok ? UiTreeState(tree, refunded, config) : json(nullptr) },
-                { "refundCost", PassiveTree::GetRefundNodeCost(tree, state, refundNode, config) },
+                { "refundCost", PassiveTree::GetRefundNodeCost(tree, state, refundNode, kFixtureLevel, config) },
                 { "refundDependents", PassiveTree::RefundDependents(tree, state, refundNode) },
                 { "refundAll", refunds },
                 { "attributeChanges", attributeChanges },

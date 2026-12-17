@@ -98,6 +98,7 @@ namespace SkyrimPoE::Core
         {
             double damagePercentPerMinute{};
             double durationSeconds{};
+            double playerDurationSeconds{};
             double movingOrAggravatedMultiplier{};
         } bleed;
 

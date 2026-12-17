@@ -177,6 +177,28 @@ def mark_choice_hints(nodes, passive):
     return sorted(hints)
 
 
+def pinned_bonus_text(tables, passive, nodes):
+    """PoB 0.25.0 omits the client's cap. Keep the source line intact and expose the difference."""
+    tag = "critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds"
+    csd = tables.read("stat_descriptions.csd", extra=False).decode("utf-16")
+    pattern = rf'(?m)^\s*1 {re.escape(tag)}\s+2\s+1\|# "([^"]+)"'
+    template, = re.findall(pattern, csd)
+    detail = {}
+    for key, node in nodes.items():
+        tags = ids(passive[key]["Stats"])
+        if tag not in tags:
+            continue
+        value = passive[key][f"Stat{tags.index(tag) + 1}Value"]
+        client = game_display_text(template.replace("{0}", str(value)))
+        base = f"{value}% increased Critical Damage Bonus for each Enemy you've Pinned in the past 8 seconds"
+        if client != base + ", up to 50%" or node["stats"] not in ([base], [client]):
+            raise ValueError(f"Review Pin bonus and cap at {key}")
+        # The 1.0.0 CSD has no Korean row for this stat.
+        node["statsKo"] = [f"지난 8초 이내 고정한 적 1명당 치명타 피해 보너스 {value}% 증가, 최대 50%"]
+        detail[str(key)] = {"stat": tag, "client": client, "translation": "project"}
+    return detail
+
+
 def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
     tree, meta, korean = load_inputs(pob, game)
     nodes = {key: node for key, node in tree["nodes"].items() if key != "root" and not node.get("isOnlyImage")}
@@ -250,6 +272,7 @@ def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
         "omittedStats": omitted_stats, "inheritedReplacements": shared,
         "choiceHints": mark_choice_hints(packed, korean.passive),
         "chargeWindows": charge_windows(korean.passive),
+        "pinnedBonus": pinned_bonus_text(tables, korean.passive, packed),
         "variantGroups": groups,
         "choiceKorean": choice_text(tables, korean, templates, groups, packed),
         "keystoneKorean": keystone_text(tables, korean, templates, packed, compiler.KIND_KEYSTONE),

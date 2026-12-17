@@ -328,10 +328,13 @@ class TestStamp(unittest.TestCase):
 
     def test_deploy_clean_verifies_target_hashes(self) -> None:
         target = self.deployed_copy()
+        extra = target / UI / "keep-on-failure.js"
+        extra.write_bytes(b"keep")
         (target / UI / "style.css").write_bytes(b"body []\n")
         self.assert_failure(
             self.run_cli("deploy-clean", "--target", str(target)), "style.css: sha256 불일치",
         )
+        self.assertEqual(extra.read_bytes(), b"keep")
 
 
 if __name__ == "__main__":

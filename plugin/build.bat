@@ -76,6 +76,7 @@ if errorlevel 1 (
     echo PATH에서 Python을 찾지 못했습니다. 배치 검사에 Python이 필요합니다.
     exit /b 1
 )
+python -I "%~dp0..\tools\package\stamp.py" verify --package "%BUILD_ROOT%\package" --release || exit /b 1
 robocopy "%BUILD_ROOT%\package" "%MO2_MODS%\%MOD_NAME%" /e /njh /njs /ndl /nc /ns >nul
 if errorlevel 8 (
     echo 배치 중 복사에 실패했습니다.

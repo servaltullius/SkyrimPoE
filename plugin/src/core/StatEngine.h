@@ -137,12 +137,26 @@ namespace SkyrimPoE::Core
         double enemyResist, double penetrationPct, double minPen = 0.0) noexcept;
 
     // 세대 1(PoE2) 보조 젬 1건의 해석된 효과(StatEngine 계산과 단위 시험 공용)
+    struct SupportDamage
+    {
+        double gainAsPhysicalPct = 0.0;
+        double elementalMult = 1.0;
+        void Include(const GemLevelData& level) noexcept;
+        [[nodiscard]] bool Active() const noexcept { return gainAsPhysicalPct != 0.0 || elementalMult != 1.0; }
+        [[nodiscard]] double Factor(DamageType type) const noexcept
+        {
+            return type == DamageType::Fire || type == DamageType::Cold || type == DamageType::Lightning
+                ? elementalMult : 1.0;
+        }
+    };
+
     struct Gen1SupportEffectSummary
     {
         double poisonChancePct = 0.0;
         HeavyStunCharges heavyStunCharges;
         bool projectilesFork = false;
         double forkedProjectileDamageMorePct = 0.0;
+        double afterChainDamageMult = 1.0;
         double forkedProjectileDamageMult = 1.0;
 
         std::int32_t additionalChains = 0;
@@ -211,6 +225,11 @@ namespace SkyrimPoE::Core
         double againstFrozenPct = 0.0;
         double projectileHitDamagePerPiercePct = 0.0;
         double openingBlowDamageIncPct = 0.0;
+        double openingLife = 0.0;
+        [[nodiscard]] bool NeedsOpening(double criticalIncrease) const noexcept
+        {
+            return openingBlowDamageIncPct != 0.0 || openingLife != 0.0 || criticalIncrease != 0.0;
+        }
         unsigned piercedEnemies = 0;
         std::shared_ptr<const ConditionalPassives> conditional;
         bool isAttack = false;
@@ -315,6 +334,7 @@ namespace SkyrimPoE::Core
         double fullyBrokenPct = 0.0;
         double baseBonusPct = 0.0;
         double increasedPct = 0.0;
+        double openingPct = 0.0;
 
         [[nodiscard]] static TargetCriticalBonus From(const PassiveStatTotals& p,
             double baseBonus, double increased, double more = 1.0) noexcept;
@@ -327,6 +347,7 @@ namespace SkyrimPoE::Core
     {
         double supportPoisonChancePct = 0.0;
         HeavyStunCharges supportHeavyStunCharges;
+        SupportDamage supportDamage;
         std::uint64_t gemInstanceId = 0;
         double gloryCost = 0.0;
         std::string gemId;
@@ -342,7 +363,10 @@ namespace SkyrimPoE::Core
         double critChanceIncPct = 0.0;       // 치명타 확률 증가 합
         double critMultiplierPct = 100.0;    // 치명타 피해 배율(%)
         TargetCriticalBonus targetCritical;
+        double supportAreaDamageMult = 1.0;
         double areaMult = 1.0;               // 반경 배율: sqrt((1 + area_inc/100) * more)
+        double channelBaseSpeed = 0.0;     // 0은 회당 비용, 양수는 공속 보정 전의 초당 비용을 사용
+        [[nodiscard]] bool CostPerSecond() const noexcept { return channelBaseSpeed > 0.0; }
         double poeManaCost = 0.0;            // PoE 단위 스킬 비용
         double poeLifeCost = 0.0;
         double cooldownSec = 0.0;            // 쿨다운(초)
@@ -392,11 +416,13 @@ namespace SkyrimPoE::Core
         double exactAreaOfEffectMod = 1.0;
 
         // 스킬별 원소 관통(저항 감소 %, 스냅숏 전역 관통과 별도)
+        bool elementalPenetration = false;
         DamageTypeValues penetrationPct{};
 
         // 적중 시점 조건부 배율(기본 피해에 미리 곱하지 않음)
         std::uint8_t forkCountMax = 0;
         double forkedProjectileDamageMorePct = 0.0;
+        double afterChainDamageMult = 1.0;
         double forkedProjectileDamageMult = 1.0;
         double supportPierceChancePct = 0.0;
         double piercedEnemyDamageMorePct = 0.0;
@@ -476,6 +502,7 @@ namespace SkyrimPoE::Core
         bool triggered = false;
         bool offHand = false;  // 쌍수의 왼손 적중
         unsigned piercedEnemies = 0;
+        SupportDamage supportDamage;
     };
 
     // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
@@ -537,6 +564,7 @@ namespace SkyrimPoE::Core
         std::uint32_t intel = 20;
 
         bool mainHandMace = false;
+        bool twoHandMelee = false;
         bool mainHandAxe = false;
         std::uint16_t rage = 0;
         RageParameters rageParameters;
@@ -609,6 +637,7 @@ namespace SkyrimPoE::Core
         }
         double lifeRegenPerSec = 0.0;      // 4단계 검수 C2: 장비 생명력 재생
         double incManaRegenPct = 0.0;      // 4단계 검수 C2: 장비 마나 재생 속도 증가(%)
+        double armourMovementPenaltyPct = 0.0;
         double incMovementSpeedPct = 0.0;  // 4단계 검수 C2: 장비 이동 속도 증가(%)
         double incSprintingMovementSpeedPct = 0.0;
         double incEsMovementSpeedPct = 0.0;

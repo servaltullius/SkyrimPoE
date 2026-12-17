@@ -1,4 +1,5 @@
 #include "core/SkillSystem.h"
+#include "core/CycloneState.h"
 #include "core/GemForms.h"
 
 #include <algorithm>
@@ -14,6 +15,28 @@ namespace SkyrimPoE::Core
     bool SkillResourceCost::CanPayHealth(double currentHealth) const noexcept
     {
         return health <= 0.0 || (std::isfinite(currentHealth) && currentHealth - health >= 1.0);
+    }
+
+    double CycloneRateMultiplier(const ComputedSkillStats& stats, double weaponSpeed) noexcept
+    {
+        if (!stats.CostPerSecond()) return 1.0;
+        // attack_speed_modifiers_apply_to_over_time_cost: only the change in actual
+        // frequency counts. Apply the same engine limits to both periods.
+        return CycloneStateMachine::ComputeCyclePeriod(weaponSpeed, stats.channelBaseSpeed) /
+            CycloneStateMachine::ComputeCyclePeriod(weaponSpeed, stats.attackSpeedMult);
+    }
+
+    SkillResourceCost ComputeCycloneCycleCost(const ComputedSkillStats& stats, const StatSnapshot& snapshot,
+        double baseSkyrimMaxMagicka, double skyrimMaxHealth, double weaponSpeed) noexcept
+    {
+        auto costs = ComputeSkillResourceCost(stats, snapshot, baseSkyrimMaxMagicka, skyrimMaxHealth);
+        if (stats.CostPerSecond()) {
+            // Rate multiplier times the paid period reduces to the base period.
+            const auto period = CycloneStateMachine::ComputeCyclePeriod(weaponSpeed, stats.channelBaseSpeed);
+            costs.magicka *= period;
+            costs.health *= period;
+        }
+        return costs;
     }
 
     SkillResourceCost ComputeSkillResourceCost(

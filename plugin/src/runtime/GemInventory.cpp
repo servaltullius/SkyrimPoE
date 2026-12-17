@@ -53,7 +53,7 @@ namespace SkyrimPoE::Runtime
         {
             static const auto forms = [] {
                 GemFormCache cache;
-                for (const auto& entry : Core::GemForms::kPhysicalForms) {
+                for (const auto& entry : Core::GemForms::kKnownPhysical) {
                     if (auto* misc = FormIds::Lookup<RE::TESObjectMISC>(entry.localFormId); misc && misc->GetFormID() != 0) {
                         cache.emplace(misc->GetFormID(), &entry);
                     }
@@ -886,7 +886,7 @@ namespace SkyrimPoE::Runtime
         }
 
         // 2. 순정 젬(ExtraUniqueID 없는 겹침 아이템) 수량 집계
-        for (const auto& entry : Core::GemForms::kPhysicalForms) {
+        for (const auto& entry : Core::GemForms::kKnownPhysical) {
             const auto id = Core::GemForms::InventoryId(gemGeneration, entry);
             if (id.empty()) continue;
             auto* misc = FormIds::Lookup<RE::TESObjectMISC>(entry.localFormId);

@@ -3,6 +3,7 @@
 #include "core/KillTracker.h"
 
 #include <cmath>
+#include <limits>
 
 using namespace SkyrimPoE::Core;
 
@@ -156,4 +157,27 @@ POE_TEST("KillTracker: effective monster level, PoB 2.68.1 lower-enemy penalty, 
     maxSlots[0].gem = GemInstance{ 99, "Cyclone", static_cast<std::uint8_t>(kMaxGemLevel), 0, 0, 3, {} };
     const auto maxGemSum = KillTracker::ApplyGemXpToSlots(maxSlots, 500);
     POE_CHECK(maxGemSum.gemsGainedXp == 0 && maxGemSum.gemLevelsGained == 0 && maxSlots[0].gem.level == kMaxGemLevel);
+}
+
+POE_TEST("Exile growth: baseline and trial thresholds, carry and maximum XP")
+{
+    Config cfg;
+    std::uint64_t baseline = 0, trial = 0;
+    for (std::uint32_t level = 1; level < kMaxExileLevel; ++level) {
+        baseline += KillTracker::RequiredXpForNextExileLevel(level, cfg);
+        // Trial only. Do not replace the live curve before measuring equipment and gem progression.
+        trial += 100 * (4 + (level - 1) / 3);
+        switch (level + 1) {
+        case 2: POE_CHECK(baseline == 1000 && trial == 400); break;
+        case 10: POE_CHECK(baseline == 16200 && trial == 4500); break;
+        case 20: POE_CHECK(baseline == 53200 && trial == 12700); break;
+        case 55: POE_CHECK(baseline == 340200 && trial == 67500); break;
+        case 58: POE_CHECK(baseline == 376200 && trial == 74100); break;
+        case 100: POE_CHECK(baseline == 1069200 && trial == 198000); break;
+        }
+    }
+    std::uint32_t level = 1, points = 0;
+    std::uint64_t xp = 1;
+    const auto up = KillTracker::ApplyExileXp(level, xp, points, std::numeric_limits<std::uint64_t>::max(), cfg);
+    POE_CHECK(level == kMaxExileLevel && up.levelsGained == 99 && points == 99 && xp == 0);
 }

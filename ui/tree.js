@@ -357,12 +357,12 @@
     function attributeChangeCost(state, nodeId, optionId, freeRefund) {
       return freeRefund || state.attributeSelections?.[nodeId] === optionId ? 0 : 1;
     }
-    function planAttributeChange(state, nodeId, optionId, { freeRefund, regretOrbCount }) {
+    function planAttributeChange(state, nodeId, optionId, { freeRefund, earlyRefund, regretOrbCount }) {
       const node = nodeById.get(nodeId);
       if (!canUseTree(state) || node?.k !== KIND_ATTRIBUTE || !state.allocatedNodes.includes(nodeId) ||
           state.attributeSelections?.[nodeId] === undefined ||
           !node.attrOptions.some((option) => option.id === optionId)) return null;
-      const cost = attributeChangeCost(state, nodeId, optionId, freeRefund);
+      const cost = attributeChangeCost(state, nodeId, optionId, freeRefund || earlyRefund);
       if (regretOrbCount < cost) return null;
       return { attributeSelections: { ...state.attributeSelections, [nodeId]: optionId }, cost };
     }
@@ -376,12 +376,13 @@
       }
       return orphaned;
     }
-    function refundNodeCost(state, nodeId, { freeRefund, ascendancyRefundCost }) {
+    function refundNodeCost(state, nodeId, { freeRefund, earlyRefund, ascendancyRefundCost }) {
       if (freeRefund || !canUseTree(state)) return 0;
       if (state.masterySelections?.[nodeId] !== undefined) return 1;
       const node = nodeById.get(nodeId);
       if (!node || node.freeAlloc || !state.allocatedNodes.includes(nodeId)) return 0;
       if (ascendancyOf(node, state)) return Math.max(1, ascendancyRefundCost);
+      if (earlyRefund) return 0;
       const remaining = new Set(state.allocatedNodes);
       remaining.delete(nodeId);
       return 1 + pruneMasteries(state, remaining, { ...state.masterySelections });
@@ -400,7 +401,7 @@
       });
     }
 
-    function planRefund(state, nodeId, { freeRefund, ascendancyRefundCost, regretOrbCount }) {
+    function planRefund(state, nodeId, { freeRefund, earlyRefund, ascendancyRefundCost, regretOrbCount }) {
       if (!canUseTree(state)) return null;
       const allocated = new Set(state.allocatedNodes);
       const masteries = { ...state.masterySelections };
@@ -422,7 +423,7 @@
         const delta = after.granted - before.granted + before.normal - after.normal;
         if (delta < 0 && state.availableNormalPoints + delta < 0) return null;
         if (!freeRefund && !node.freeAlloc) {
-          cost = ascendancyOf(node, state) ? Math.max(1, ascendancyRefundCost) : 1 + orphaned;
+          cost = ascendancyOf(node, state) ? Math.max(1, ascendancyRefundCost) : earlyRefund ? 0 : 1 + orphaned;
         }
       }
       if (regretOrbCount < cost) return null;
@@ -432,10 +433,10 @@
       };
     }
 
-    function refundAllCost(state, ascendancyOnly, { freeRefund, ascendancyRefundCost }) {
+    function refundAllCost(state, ascendancyOnly, { freeRefund, earlyRefund, ascendancyRefundCost }) {
       if (freeRefund || !canUseTree(state)) return 0;
       const usage = pointUsage(state);
-      return usage.ascendancy * Math.max(1, ascendancyRefundCost) + (ascendancyOnly ? 0 : usage.normal);
+      return usage.ascendancy * Math.max(1, ascendancyRefundCost) + (ascendancyOnly || earlyRefund ? 0 : usage.normal);
     }
 
     function planRefundAll(state, ascendancyOnly, settings) {
@@ -1786,7 +1787,7 @@
       btnAttributeApply.disabled = !ready;
       if (changingNode && ready) {
         const cost = rules.attributeChangeCost(treeState, changingNode.id, attributes.get(changingNode.id),
-          Boolean(panelData?.freePassiveRefund));
+          Boolean(panelData?.freePassiveRefund || panelData?.earlyPassiveRefund));
         request.expectedRegretCost = cost;
         btnAttributeApply.textContent = cost ? `변경 (후회의 오브 ${cost}개)` : "변경 (무료)";
       } else if (parents.length) {
@@ -1988,7 +1989,8 @@
     const freeRefund = Boolean(panelData && panelData.freePassiveRefund);
     if (regretPillEl && regretCountEl) {
       regretPillEl.classList.toggle("hidden", freeRefund);
-      regretCountEl.textContent = String(treeState.regretOrbCount ?? 0);
+      const notice = panelData?.earlyPassiveRefund ? " · 일반 회수 10레벨까지 무료" : "";
+      regretCountEl.textContent = String(treeState.regretOrbCount ?? 0) + notice;
     }
 
     // C-27: 회수 버튼에 실제 소모될 후회의 오브 수량 표시

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Charges.h"
 #include "core/Types.h"
 
 #include <algorithm>
@@ -19,12 +20,12 @@ namespace SkyrimPoE::Core
     {
         Kill, Hit, IncomingHit, Crit, NonCrit, MeleeHit, StunEnemy, Stunned, Trigger,
         IgniteEnemy, ShockEnemy, ChillEnemy, Attacked, Cast, ShieldBlock, RechargeStart, PinEnemy, Block,
-        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, EventCount,
+        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, KilledBleeding, TwoHandStun, InflictedDamaging, EventCount,
         FullLife, LowLife, FullMana, LowMana, FullEs, HasEs, Bleeding, Shocked, Ignited,
         Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, SingleRareNearby, Surrounded, Leeching, LeechingLife,
         TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,
         TargetPoisoned, TargetDistance, TargetHeavyStunned, TargetBlinded, TargetDazed, TargetHindered, TargetMaimed, TargetPinned, TargetIncision, TargetImmobilised, TargetUndead, TargetDemon, TargetHumanoid, TargetBeast,
-        TargetFullyBroken, TargetOpeningBlow, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, PerRage, Count
+        TargetFullyBroken, TargetOpeningBlow, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, RecentPinnedEnemies, BlindedNearby, RecentKills, PerRage, Count
     };
 
     enum class DistanceFilter : std::uint8_t { None, Within, Further };
@@ -38,6 +39,10 @@ namespace SkyrimPoE::Core
     };
 
     using PassiveFlags = std::bitset<static_cast<std::size_t>(PassiveCondition::Count)>;
+    [[nodiscard]] inline bool IsOpening(const PassiveFlags& flags) noexcept
+    {
+        return flags[static_cast<std::size_t>(PassiveCondition::TargetOpeningBlow)];
+    }
     struct PassiveObservations
     {
         PassiveFlags flags;
@@ -47,6 +52,7 @@ namespace SkyrimPoE::Core
         unsigned recentStuns = 0, recentHits = 0;
         unsigned recentBlocks = 0;
         unsigned recentEnduranceConsumed = 0;
+        unsigned pinnedEnemies = 0, blindedEnemies = 0, recentKills = 0;
         std::array<double, static_cast<std::size_t>(PassiveCondition::EventCount)> ages;
         PassiveObservations() { ages.fill(std::numeric_limits<double>::infinity()); }
 
@@ -66,6 +72,9 @@ namespace SkyrimPoE::Core
             if (predicate.kind == PassiveCondition::RecentIncomingHits) return std::min<double>(recentHits, predicate.threshold);
             if (predicate.kind == PassiveCondition::RecentBlocks) return recentBlocks;
             if (predicate.kind == PassiveCondition::RecentEnduranceConsumed) return recentEnduranceConsumed;
+            if (predicate.kind == PassiveCondition::RecentPinnedEnemies) return pinnedEnemies;
+            if (predicate.kind == PassiveCondition::BlindedNearby) return blindedEnemies;
+            if (predicate.kind == PassiveCondition::RecentKills) return std::min<double>(recentKills, predicate.threshold);
             if (predicate.kind == PassiveCondition::DifferentSpells) return differentSpells;
             return predicate.kind < PassiveCondition::TargetLow && Matches(predicate) ? 1.0 : 0.0;
         }
@@ -81,6 +90,7 @@ namespace SkyrimPoE::Core
     inline constexpr double kLowPoolFraction = 0.35;
     inline constexpr double kBlockCountWindow = 10.0;
     inline constexpr double kDifferentSpellWindow = 8.0;
+    inline constexpr double kPinnedEnemyWindow = 8.0;
     inline constexpr double kRecentlySeconds = 4.0;
     inline constexpr double kPainAttunementSeconds = 8.0;
     // PoB CalcDefence.lua (Arcane Surge), CalcPerform.lua (Onslaught), and the base buff durations.
@@ -109,12 +119,22 @@ namespace SkyrimPoE::Core
             return { first || natural, first };
         }
 
+        // A proxy cast runs after the frame delta was sampled but before Advance.
+        // Only the newest power consumption matters for this time window.
+        void RecordProxyPowerConsumption() noexcept { proxyPowerConsumed_ = true; }
+
         void Record(PassiveCondition event)
         {
             observations_.ages[static_cast<std::size_t>(event)] = 0;
             if (event == PassiveCondition::IncomingHit) hitTimes_.push_back(now_);
+            if (event == PassiveCondition::Kill) killTimes_.push_back(now_);
             if (event == PassiveCondition::Stunned) stunTimes_.push_back(now_);
             if (event == PassiveCondition::ConsumedEndurance) enduranceTimes_.push_back(now_);
+        }
+        void RecordPin(std::uint32_t actor)
+        {
+            Record(PassiveCondition::PinEnemy);
+            pinTimes_[actor] = now_;
         }
         void RecordSpell(std::string id)
         {
@@ -136,7 +156,8 @@ namespace SkyrimPoE::Core
         }
         void GrantArcaneSurge() noexcept { arcaneSurgeRemaining_ = kArcaneSurgeSeconds; }
         void GrantOnslaught() noexcept { onslaughtRemaining_ = kOnslaughtSeconds; }
-        PassiveObservations Advance(double seconds, double buffExpirySlowerPct = 0.0, bool keepPainAttunement = true)
+        PassiveObservations Advance(double seconds, double buffExpirySlowerPct = 0.0, bool keepPainAttunement = true,
+            const PerCharge<unsigned>& consumed = {})
         {
             now_ += seconds;
             painAttunementRemaining_ = keepPainAttunement ? std::max(0.0, painAttunementRemaining_ - seconds) : 0.0;
@@ -146,7 +167,21 @@ namespace SkyrimPoE::Core
             observations_.Set(PassiveCondition::ArcaneSurge, arcaneSurgeRemaining_ > 0.0);
             observations_.Set(PassiveCondition::Onslaught, onslaughtRemaining_ > 0.0);
             for (auto& age : observations_.ages) age += seconds;
+            if (proxyPowerConsumed_) {
+                Record(PassiveCondition::ConsumedPower);
+                proxyPowerConsumed_ = false;
+            }
+            // 이번 갱신 끝에 소모한 충전은 나이 0으로 같은 갱신의 관측값에 포함한다.
+            using PC = PassiveCondition;
+            constexpr PerCharge<PC> events{ PC::ConsumedEndurance, PC::ConsumedFrenzy, PC::ConsumedPower };
+            for (std::size_t i = 0; i < consumed.size(); ++i)
+                for (unsigned n = 0; n < consumed[i]; ++n) Record(events[i]);
+
             std::erase_if(castTimes_, [&](const auto& cast) { return now_ - cast.second >= kDifferentSpellWindow; });
+            std::erase_if(pinTimes_, [&](const auto& pin) { return now_ - pin.second >= kPinnedEnemyWindow; });
+            while (!killTimes_.empty() && now_ - killTimes_.front() >= kRecentlySeconds) killTimes_.pop_front();
+            observations_.pinnedEnemies = static_cast<unsigned>(pinTimes_.size());
+            observations_.recentKills = static_cast<unsigned>(killTimes_.size());
             while (!blockTimes_.empty() && now_ - blockTimes_.front() >= kBlockCountWindow) blockTimes_.pop_front();
             while (!stunTimes_.empty() && now_ - stunTimes_.front() >= kRecentlySeconds) stunTimes_.pop_front();
             while (!hitTimes_.empty() && now_ - hitTimes_.front() >= kRecentlySeconds) hitTimes_.pop_front();
@@ -163,18 +198,27 @@ namespace SkyrimPoE::Core
         double arcaneSurgeRemaining_ = 0.0;
         double onslaughtRemaining_ = 0.0;
         double painAttunementRemaining_ = 0.0;
+        bool proxyPowerConsumed_ = false;
         PassiveObservations observations_;
         std::map<std::string, double> castTimes_;
+        std::map<std::uint32_t, double> pinTimes_;
+        std::deque<double> killTimes_;
         std::deque<double> blockTimes_, stunTimes_, hitTimes_, enduranceTimes_;
     };
+
+    [[nodiscard]] inline bool AtOrBelowFraction(double current, double maximum, double fraction) noexcept
+    {
+        // Compare ratios so an inclusive boundary such as 63/180 is not rounded down by multiplication.
+        return maximum > 0 ? current / maximum <= fraction : current <= maximum * fraction;
+    }
 
     inline void SetResourceConditions(PassiveObservations& obs, double mana, double maxMana, bool bloodMagic,
         double es, double maxEs)
     {
         using enum PassiveCondition;
         obs.Set(FullMana, maxMana > 0 && mana >= maxMana && !bloodMagic);
-        obs.Set(LowMana, bloodMagic || mana <= maxMana * kLowPoolFraction);
-        obs.Set(LowEs, maxEs > 0 && es <= maxEs * kLowPoolFraction);
+        obs.Set(LowMana, bloodMagic || AtOrBelowFraction(mana, maxMana, kLowPoolFraction));
+        obs.Set(LowEs, maxEs > 0 && AtOrBelowFraction(es, maxEs, kLowPoolFraction));
         obs.Set(FullEs, maxEs > 0 && es >= maxEs);
         obs.Set(HasEs, es > 0);
     }
@@ -227,7 +271,7 @@ namespace SkyrimPoE::Core
     inline PassiveFlags TargetLifeFlags(double current, double maximum, double lowFraction)
     {
         PassiveObservations obs;
-        obs.Set(PassiveCondition::TargetLow, maximum > 0 && current <= maximum * lowFraction);
+        obs.Set(PassiveCondition::TargetLow, maximum > 0 && AtOrBelowFraction(current, maximum, lowFraction));
         obs.Set(PassiveCondition::TargetFull, maximum > 0 && current >= maximum);
         return obs.flags;
     }

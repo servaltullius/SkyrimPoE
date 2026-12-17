@@ -1,6 +1,7 @@
 #include "core/NativeBinding.h"
 
 #include "core/Gen1SpellDelivery.h"
+#include "core/DamageConversion.h"
 #include "core/GemForms.h"
 #include "core/RulesPack.h"
 
@@ -18,9 +19,10 @@ namespace SkyrimPoE::Core
     }
 
     unsigned SlamAftershockCount(const PassiveStatTotals& passives, bool mace,
-        double supportChancePct, double rollPct) noexcept
+        double supportChancePct, double rollPct, bool empowered) noexcept
     {
         const double total = supportChancePct + passives.aftershockChancePct +
+            (empowered && passives.choiceRules ? passives.empoweredSlamAftershockChancePct : 0.0) +
             (mace ? passives.maceAftershockChancePct : 0.0);
         if (!std::isfinite(total) || total <= 0.0) return 0;
         // Bound the pending AoE queue even for malformed input. All current sources together give < 200%.
@@ -133,17 +135,23 @@ namespace SkyrimPoE::Core
                 continue;
             }
 
+            const bool unifiedPenetration = level->GetStat("base_penetrate_elemental_resistances_%") > 0;
+            if (unifiedPenetration) {
+                out.elementalPenetration = true;
+                const auto pen = SummarizeGen1SupportEffect(*level).penetrationPct;
+                for (std::size_t i = 0; i < pen.size(); ++i) out.penetrationPct[i] += pen[i];
+            }
             if (bow) {
                 const auto effect = SummarizeGen1SupportEffect(*level);
                 if (!bowGem && (effect.critChanceMult != 1.0 || effect.critDamageBonusMult != 1.0)) {
                     row.reason = "적용 안 됨 · 원본 활은 스카이림 무기의 치명 판정을 사용합니다.";
                     continue;
                 }
-                bool applicablePenetration = false;
+                bool applicablePenetration = unifiedPenetration;
                 for (const auto& [element, type] : { std::pair{ "Fire", DamageType::Fire },
                          std::pair{ "Cold", DamageType::Cold }, std::pair{ "Lightning", DamageType::Lightning } }) {
                     const auto index = static_cast<std::size_t>(type);
-                    if (effect.penetrationPct[index] != 0.0 && baseTypes.contains(element)) {
+                    if (!unifiedPenetration && effect.penetrationPct[index] != 0.0 && baseTypes.contains(element)) {
                         out.penetrationPct[index] += effect.penetrationPct[index];
                         applicablePenetration = true;
                     }
@@ -166,12 +174,14 @@ namespace SkyrimPoE::Core
                     out.chainCount + effect.additionalChains, 0, kMaxChainCount));
                 out.forkEnabled |= effect.projectilesFork;
                 out.forkedDamageMult *= effect.forkedProjectileDamageMult;
+                out.afterChainDamageMult *= effect.afterChainDamageMult;
                 piercePct += effect.pierceChancePct;
                 flatPierce += static_cast<std::int32_t>(std::llround(level->GetStat("projectile_base_number_of_targets_to_pierce")));
                 out.piercedEnemyDamageMult *= effect.piercedEnemyDamageMult;
             }
             row.applied = true;
             extraTypes.insert(def->addSkillTypes.begin(), def->addSkillTypes.end());
+            out.supportDamage.Include(*level);
             out.physicalDamageMult *= 1.0 + level->GetStat("support_brutality_physical_damage_+%_final") / 100.0;
             out.physicalDamageMult *= 1.0 + level->GetStat("support_melee_physical_damage_+%_final") / 100.0;
             out.attackSpeedMult *= 1.0 + level->GetStat("support_melee_physical_damage_attack_speed_+%_final") / 100.0;
@@ -391,6 +401,7 @@ namespace SkyrimPoE::Core
             }
             const auto s = SummarizeGen1SupportEffect(*supLv);
             if (generation == 1) {
+                out.hitKind.supportDamage.Include(*supLv);
                 out.poisonChancePct += s.poisonChancePct;
                 out.heavyStunCharges += s.heavyStunCharges;
                 out.cannotPoison |= supLv->GetStat("base_deal_no_chaos_damage") != 0.0;
@@ -402,6 +413,7 @@ namespace SkyrimPoE::Core
                 forkDmgMult *= (1.0 + s.forkedProjectileDamageMorePct / 100.0);
             }
             addChains += s.additionalChains;
+            out.afterChainDamageMult *= s.afterChainDamageMult;
             if (s.hitDamageMorePct != 0.0) {
                 dmgMore *= (1.0 + s.hitDamageMorePct / 100.0);
             }
@@ -498,7 +510,9 @@ namespace SkyrimPoE::Core
         out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));
         out.repeatDamageMult = std::clamp(repeatDmgMult, 0.10, 5.0);
         out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
-        out.hitKind = { .projectile = desc.isProjectile, .area = desc.isArea, .channelling = !desc.isRepeatable };
+        out.hitKind.projectile = desc.isProjectile;
+        out.hitKind.area = desc.isArea;
+        out.hitKind.channelling = !desc.isRepeatable;
         return out;
     }
 
@@ -553,6 +567,13 @@ namespace SkyrimPoE::Core
         const double total = base.TotalAverage();
         if (!stats || !stats->poe2Passives || !(total > 0.0)) {
             return 1.0;
+        }
+        if (kind.supportDamage.Active()) {
+            auto packet = base;
+            TargetAilmentHitDamage target;
+            ApplyNativeHitBonuses(packet, *stats, kind, !kind.attack &&
+                base.byType[static_cast<std::size_t>(DamageType::Fire)].Average() == total, false, target);
+            return packet.TotalAverage() / total;
         }
         const auto increased = stats->NativeHits(kind.offHand).IncreasedPct(kind);
         double scaled = 0.0;

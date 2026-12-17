@@ -105,6 +105,33 @@ namespace
     }
 }
 
+POE_TEST("PoE2 equipment bleeding immunity does not grant chaos immunity")
+{
+    PassiveStatTotals equipment;
+    POE_CHECK(PassiveStatParser::ParsePoe2Effect("You are Immune to Bleeding", equipment));
+    POE_CHECK(equipment.bleedImmune && !equipment.chaosAndBleedImmune);
+
+    auto input = CombatInput();
+    input.gemGeneration = 1;
+    const auto body = static_cast<std::size_t>(EquipSlot::Body);
+    input.equippedGear[body].occupied = true;
+    input.equippedGear[body].reqLevel = 1;
+    const auto before = Snapshot(input);
+    POE_CHECK(!before->bleedImmune && !before->chaosImmune);
+    input.gen1GearPassives[body] = equipment;
+    const auto equipped = Snapshot(input);
+    POE_CHECK(equipped->bleedImmune && !equipped->chaosImmune);
+    POE_CHECK(equipped->gen1BleedImmuneBeforeCharms);
+    auto refreshed = *equipped;
+    ApplyGen1CharmBonuses(refreshed, {});
+    POE_CHECK(refreshed.bleedImmune && !refreshed.chaosImmune);
+    PassiveStatTotals combined;
+    POE_CHECK(PassiveStatParser::ParsePoe2Effect("Immune to Chaos Damage and Bleeding", combined, true));
+    input.passives.Merge(combined);
+    const auto both = Snapshot(input);
+    POE_CHECK(both->bleedImmune && both->chaosImmune);
+}
+
 POE_TEST("PoE2 Avatar of Fire converts 75 percent of non-fire hit damage and removes the remainder")
 {
     auto input = CombatInput();

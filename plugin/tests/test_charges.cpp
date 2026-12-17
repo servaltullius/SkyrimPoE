@@ -263,3 +263,53 @@ POE_TEST("Charges consumed recently switch their passives on for four seconds")
     POE_CHECK_NEAR(after->poeMaxEnergyShield, before->poeMaxEnergyShield, 1e-9);
     POE_CHECK_NEAR(after->passiveAilments.incFireDamagePct, before->passiveAilments.incFireDamagePct, 1e-9);
 }
+
+POE_TEST("Regulation starts the four and eight second windows on the consumption tick")
+{
+    using enum PassiveCondition;
+    ChargePool pool;
+    ChargeParameters rules;
+    rules.regulationSeconds = 10;
+    PassiveEventHistory history;
+    for (auto kind : {ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power})
+        (void)pool.Gain(kind, 1, rules, kNever);
+
+    constexpr double dt = 0.0625;
+    for (int tick = 1; tick <= 288; ++tick) {
+        const auto consumed = pool.Advance(dt, rules, kNever);
+        const auto obs = history.Advance(dt, 0, true, consumed);
+        if (tick < 160) {
+            POE_CHECK(!obs.Matches({ConsumedPower, 8}) && obs.recentEnduranceConsumed == 0);
+            continue;
+        }
+        POE_CHECK(pool.Counts()[kEndurance] == 0);
+        for (auto event : {ConsumedEndurance, ConsumedFrenzy, ConsumedPower}) {
+            POE_CHECK_NEAR(obs.ages[static_cast<std::size_t>(event)], (tick - 160) * dt, 0);
+            POE_CHECK(obs.Matches({event, 8}) == (tick < 288));
+        }
+        POE_CHECK(obs.recentEnduranceConsumed == (tick < 224 ? 1u : 0u));
+    }
+}
+
+POE_TEST("Proxy power consumption starts on the same tick as regulation without delaying native casts")
+{
+    using enum PassiveCondition;
+    PassiveEventHistory proxy, regulation, native;
+    constexpr double dt = 0.0625;
+    native.Record(ConsumedPower);
+    proxy.RecordProxyPowerConsumption();
+    for (int tick = 0; tick <= 128; ++tick) {
+        const auto a = proxy.Advance(dt);
+        const auto b = regulation.Advance(dt, 0, true, {0, 0, tick == 0 ? 1u : 0u});
+        const auto c = native.Advance(dt);
+        for (int limit : {4, 8}) {
+            const PassivePredicate window{ConsumedPower, static_cast<double>(limit)};
+            POE_CHECK(a.Matches(window) == (tick * dt < limit));
+            POE_CHECK(a.Matches(window) == b.Matches(window));
+            POE_CHECK(c.Matches(window) == ((tick + 1) * dt < limit));
+        }
+    }
+    proxy.RecordProxyPowerConsumption();
+    proxy = {};
+    POE_CHECK(!proxy.Advance(dt).Matches({ConsumedPower, 8}));
+}

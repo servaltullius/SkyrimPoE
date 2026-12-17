@@ -7015,12 +7015,17 @@ namespace SkyrimPoE::Runtime
                         std::format("분기 투사체 피해 배율 {}(기대 {})", after.forkedProjectileDamageMult, E::kForkedDamageMult));
                     info = std::format("분기 최대 {}회", after.forkCountMax);
                     break;
-                case SpellsCheck::SupChain:
+                case SpellsCheck::SupChain: {
                     expect(aP->chainCount == bP->chainCount + E::kAdditionalChains,
                         std::format("연쇄 {} -> {}(기대 +{})", bP->chainCount, aP->chainCount, E::kAdditionalChains));
-                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), E::kChainHitDamageMult),
-                        std::format("피해 MORE {} -> {}(기대 ×{})", bP->damageMoreMult, aP->damageMoreMult, E::kChainHitDamageMult));
+                    const auto pack = SaveLoad::GetContentGeneration();
+                    const bool conditional = pack && pack->gameVersion == "1.0-dev";
+                    expect(nearRel(ratio(aP->damageMoreMult, bP->damageMoreMult), conditional ? 1.0 : E::kChainHitDamageMult),
+                        std::format("첫 명중 MORE {} -> {}", bP->damageMoreMult, aP->damageMoreMult));
+                    expect(nearRel(after.afterChainDamageMult, conditional ? E::kChainHitDamageMult : 1.0),
+                        std::format("연쇄 후 명중 배율 {}", after.afterChainDamageMult));
                     break;
+                }
                 case SpellsCheck::SupPierce:
                     expect(nearRel(after.supportPierceChancePct - before.supportPierceChancePct, E::kPierceChancePct),
                         std::format("보조 관통 확률 {} -> {}", before.supportPierceChancePct, after.supportPierceChancePct));
@@ -7103,8 +7108,13 @@ namespace SkyrimPoE::Runtime
                 case SpellsCheck::SupLightningPen: {
                     const auto type = plan.check == SpellsCheck::SupFirePen ? Core::DamageType::Fire
                         : plan.check == SpellsCheck::SupColdPen ? Core::DamageType::Cold : Core::DamageType::Lightning;
+                    const auto pack = SaveLoad::GetContentGeneration();
+                    const bool unified = pack && pack->gameVersion == "1.0-dev";
                     for (std::size_t i = 0; i < after.penetrationPct.size(); ++i) {
-                        const double want = before.penetrationPct[i] + (i == static_cast<std::size_t>(type) ? E::kPenetrationPct : 0.0);
+                        const auto element = static_cast<Core::DamageType>(i);
+                        const bool applies = unified ? (element == Core::DamageType::Fire || element == Core::DamageType::Cold ||
+                            element == Core::DamageType::Lightning) : element == type;
+                        const double want = before.penetrationPct[i] + (applies ? E::kPenetrationPct : 0.0);
                         expect(nearRel(after.penetrationPct[i], want),
                             std::format("관통[{}] {} -> {}(기대 {})", i, before.penetrationPct[i], after.penetrationPct[i], want));
                     }
@@ -12278,12 +12288,25 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        bool UsesTypedBrutality()
+        {
+            const auto* gem = g_dataPack ? g_dataPack->FindGem("sup.Brutality1", 1) : nullptr;
+            const auto* level = gem ? gem->GetLevel(1) : nullptr;
+            return level && level->GetStat("non_skill_base_all_damage_%_to_gain_as_physical") == 25.0;
+        }
+
+        bool CorrectBrutality(const Core::SupportDamage& support)
+        {
+            return UsesTypedBrutality() ? support.gainAsPhysicalPct == 25.0 && support.elementalMult == 0.5
+                                        : !support.Active();
+        }
+
         void CheckMeleeStrikeSupports()
         {
             const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
-            constexpr double kExpected = 1.25 * 1.35 * 0.9;  // 포악함 × 묵직한 휘두르기 × 공격 속도 환산(결정 393)
+            const double kExpected = (UsesTypedBrutality() ? 1.0 : 1.25) * 1.35 * 0.9;  // 포악함 × 묵직한 휘두르기 × 공격 속도 환산(결정 393)
             const bool ok = d.boostedHits > 0 && d.lastInput == static_cast<int>(Core::SkillInputSlot::NormalAttack) &&
-                d.lastSlot == 7 && std::abs(d.lastMultiplier - kExpected) < 1e-6;
+                d.lastSlot == 7 && CorrectBrutality(d.lastSupportDamage) && std::abs(d.lastMultiplier - kExpected) < 1e-6;
             CheckMelee(MeleeCheck::StrikeSupports, ok, std::format(
                 "배율 적중 {}·일반 적중 {}, 마지막 입력 {}(기대 0 일반 공격)·칸 {}(기대 7)·배율 {:.5f}(기대 {:.5f}).",
                 d.boostedHits, d.plainHits, d.lastInput, d.lastSlot, d.lastMultiplier, kExpected));
@@ -12292,11 +12315,11 @@ namespace SkyrimPoE::Runtime
         void CheckMeleeSlamSupportsAndCost()
         {
             const auto d = NativeAttackRuntime::GetDiagnosticsForTest();
-            constexpr double kExpected = 1.25;  // 포악함 I
+            const double kExpected = UsesTypedBrutality() ? 1.0 : 1.25;  // 속성별 추가분은 별도 검사
             constexpr double kCostMult = 1.2;   // 포악함 I 비용 배수(결정 322)
             const double expectedExtra = d.lastEngineCost * (kCostMult - 1.0);
             const bool ok = d.boostedHits > 0 && d.lastInput == static_cast<int>(Core::SkillInputSlot::PowerAttack) &&
-                d.lastSlot == 8 && std::abs(d.lastMultiplier - kExpected) < 1e-6 && d.lastEngineCost > 0.0f &&
+                d.lastSlot == 8 && CorrectBrutality(d.lastSupportDamage) && std::abs(d.lastMultiplier - kExpected) < 1e-6 && d.lastEngineCost > 0.0f &&
                 std::abs(d.lastExtraStamina - expectedExtra) < 0.5 && d.unaffordableAttacks == 0;
             CheckMelee(MeleeCheck::SlamSupportsAndCost, ok, std::format(
                 "배율 적중 {}·일반 적중 {}, 마지막 입력 {}(기대 1 강공격)·칸 {}(기대 8)·배율 {:.5f}(기대 {:.5f}), 엔진 강공격 기력 {:.1f}, "
@@ -21033,7 +21056,7 @@ namespace SkyrimPoE::Runtime
             const auto refundCmd = [](std::uint32_t nodeId) {
                 const auto st = SaveLoad::GetStateCopy();
                 return json{ { "op", "treeRefundNode" }, { "nodeId", nodeId },
-                    { "expectedRegretCost", Core::PassiveTree::GetRefundNodeCost(*g_treeData, st.tree, nodeId, *g_config) } };
+                    { "expectedRegretCost", Core::PassiveTree::GetRefundNodeCost(*g_treeData, st.tree, nodeId, st.exileLevel, *g_config) } };
             };
             SendUiCmd(refundCmd(bridgeId));
             const auto stBridge = SaveLoad::GetStateCopy();
@@ -21594,12 +21617,13 @@ namespace SkyrimPoE::Runtime
             if (remRegret > 0) {
                 (void)CraftingRuntime::ConsumeCurrency(player, Core::CurrencyKind::Regret, remRegret);
             }
-            const std::uint32_t expectedRefundCost = g_config->freePassiveRefund ? 0u : 1u;
+            const std::uint32_t expectedRefundCost = g_config->freePassiveRefund ||
+                Core::PassiveTree::HasEarlyRefund(stAfterJew.tree.generation, stAfterJew.exileLevel) ? 0u : 1u;
             std::uint32_t leafNodeId = 0;
             for (const auto nid : stAfterJew.tree.allocatedNodes) {
                 const auto* nd = g_treeData->FindNode(nid);
                 if (nd && nd->ascendancyId.empty() &&
-                    Core::PassiveTree::GetRefundNodeCost(*g_treeData, stAfterJew.tree, nid, *g_config) == expectedRefundCost) {
+                    Core::PassiveTree::GetRefundNodeCost(*g_treeData, stAfterJew.tree, nid, stAfterJew.exileLevel, *g_config) == expectedRefundCost) {
                     auto probeTree = stAfterJew.tree;
                     if (Core::PassiveTree::RefundNode(*g_treeData, probeTree, nid, stAfterJew.exileLevel, *g_config, expectedRefundCost).ok) {
                         leafNodeId = nid;
@@ -21609,7 +21633,7 @@ namespace SkyrimPoE::Runtime
             }
             bool regretOk = false;
             if (leafNodeId != 0) {
-                if (!g_config->freePassiveRefund) {
+                if (expectedRefundCost != 0) {
                     const auto failZero = CraftingRuntime::RefundPassiveNodeWithRegret(leafNodeId);
                     (void)CraftingRuntime::GrantCurrency(player, Core::CurrencyKind::Regret, 1);
                     const auto okOne = CraftingRuntime::RefundPassiveNodeWithRegret(leafNodeId);

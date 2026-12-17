@@ -28,6 +28,7 @@ namespace SkyrimPoE::Runtime
         const Core::DamagePacket* hitTypes = nullptr;
         const Core::StatSnapshot* snapshot = nullptr;
         double* outDamageBeforeDifficulty = nullptr;
+        Core::DamageTypeValues penetrationPct{};
     };
 
     class ScopedCycloneHitContext
@@ -41,7 +42,7 @@ namespace SkyrimPoE::Runtime
             bool* outAbsorbedByMonsterEs = nullptr,
             const Core::DamagePacket* hitTypes = nullptr,
             const Core::StatSnapshot* snapshot = nullptr,
-            double* outDamageBeforeDifficulty = nullptr) noexcept;
+            double* outDamageBeforeDifficulty = nullptr, Core::DamageTypeValues penetrationPct = {}) noexcept;
         ~ScopedCycloneHitContext() noexcept;
         ScopedCycloneHitContext(const ScopedCycloneHitContext&) = delete;
         ScopedCycloneHitContext& operator=(const ScopedCycloneHitContext&) = delete;

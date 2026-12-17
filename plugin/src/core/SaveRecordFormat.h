@@ -129,6 +129,7 @@ namespace SkyrimPoE::Core::SaveRecord
     {
         std::uint32_t generation;
         bool valid = true;
+        bool allowDevelopmentGems = true;  // Standalone decoding has no GENR. DecideSave supplies the actual version.
     };
 
     struct ClearedInputAssignment

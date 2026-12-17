@@ -3,9 +3,27 @@
 #include "core/AilmentSystem.h"
 #include "core/Config.h"
 #include "core/ContentCheck.h"
+#include "core/PassiveTreeData.h"
+#include "core/ItemData.h"
+#include "core/Gen1ItemRecord.h"
+#include "core/Gen1ItemRoll.h"
+#include "core/Gen1ItemStats.h"
+#include "core/Gen1SpellDelivery.h"
 #include "core/DamageConversion.h"
+#include "core/GearCombat.h"
+#include "core/BowShotState.h"
+#include "core/ArrowRain.h"
 #include "core/EnergyShield.h"
+#include "core/Gen1ItemRoll.h"
+#include "core/CycloneTrial.h"
+#include "core/CycloneState.h"
+#include "core/UncutGems.h"
+#include "core/HeraldCore.h"
+#include "core/NativeBinding.h"
+#include "core/GemHelp.h"
+#include "core/MonsterModSystem.h"
 #include "core/ItemAffixParser.h"
+#include <iostream>
 #include "core/KillTracker.h"
 #include "core/MapSystem.h"
 #include "core/RulesPack.h"
@@ -78,6 +96,32 @@ const RulesPack* SkyrimPoE::Core::GetRulesPack() noexcept
         return loaded;
     }();
     return &pack;
+}
+
+POE_TEST("1.0 holyflame cooldown, damage conservation and light stagger boundary")
+{
+    HolyflameCooldown timer;
+    POE_CHECK(timer.TryBoost(1, 3) && !timer.TryBoost(8.999, 3) && timer.TryBoost(9, 3));
+    POE_CHECK(timer.TryBoost(0, 4));
+    DamagePacket packet;
+    packet.byType[0] = {10, 20};
+    auto& fire = packet.byType[static_cast<std::size_t>(DamageType::Fire)];
+    fire = {2, 7};
+    ConvertHolyflame(packet);
+    POE_CHECK(fire.min == 12 && fire.max == 27 && !packet.byType[0].max);
+    ConvertHolyflame(packet);
+    POE_CHECK_NEAR(packet.TotalAverage(), 19.5, 0);
+    POE_CHECK(LightHitStagger(0.5f) && !LightHitStagger(0.501f));
+    POE_CHECK(!LightHitStagger(-1) && !LightHitStagger(0));
+    MonsterHitResistance resistance;
+    resistance.poe2 = true;
+    resistance.shockTakenIncPct = 20;
+    resistance.intimidateTakenPct = 10;
+    resistance.holyflameTakenPct = 20;
+    POE_CHECK_NEAR(1.2 * MonsterModSystem::IncomingDamageMultiplier({}, DamageType::Fire, resistance), 1.5, 1e-9);
+    resistance.holyflameTakenPct = 10;
+    resistance.isDamageOverTime = true;
+    POE_CHECK_NEAR(1.2 * MonsterModSystem::IncomingDamageMultiplier({}, DamageType::Physical, resistance), 1.4, 1e-9);
 }
 
 POE_TEST("RulesPack: player base maximum resistance is used for snapshots and expected damage")
@@ -819,6 +863,11 @@ POE_TEST("ContentCheck: the rules meta and manifest hash participate in four-pac
         });
     }
     POE_CHECK(CheckContent(meta, manifest, files, std::nullopt).identity);
+    for (auto& entry : meta) {
+        entry["playable"] = false;
+        POE_CHECK(!CheckContent(meta, manifest, files, std::nullopt).identity);
+        entry.erase("playable");
+    }
     const auto savedMeta = meta[3];
     meta[3] = nullptr;
     POE_CHECK(!CheckContent(meta, manifest, files, std::nullopt).identity);
@@ -1229,4 +1278,971 @@ POE_TEST("P2b enemy rules: a zero lightning roll cannot borrow cold damage")
     AilmentSystem ailments;
     const auto result = ailments.ApplyHitAilments(1, hit);
     POE_CHECK(result.appliedFreeze && !result.appliedShock);
+}
+
+static void CheckMorningStar()
+{
+    PassiveStatTotals p;
+    p.poe2 = p.choiceRules = true;
+    EnemyArmourBreaks state;
+    state.Clear(7);
+    POE_CHECK(!state.TrySunder(1, 7, 20, 0));
+    POE_CHECK(!state.Accumulate(1, 7, 100, 50, p));
+    POE_CHECK(!state.TrySunder(1, 7, 20, 0));
+    POE_CHECK(state.Accumulate(1, 7, 100, 50, p));
+    const auto physical = [&] { return state.DamageTakenMultiplier(1, 7, DamageType::Physical, false); };
+    POE_CHECK(physical() == 1.25);
+    state.Advance(10, 7);
+    POE_CHECK(!state.TrySunder(1, 6, 20, 0) && !state.TrySunder(1, 7, 20, 20));
+    POE_CHECK(state.TrySunder(1, 7, 20, 19.99) && physical() == 1.50);
+    POE_CHECK(!state.Accumulate(1, 7, 100, 100, p));
+    POE_CHECK(state.DamageTakenMultiplier(1, 7, DamageType::Fire, false) == 1.0);
+    POE_CHECK(state.DamageTakenMultiplier(1, 7, DamageType::Physical, true) == 1.0);
+    state.Advance(10, 7);
+    POE_CHECK(state.TrySunder(1, 7, 15, 0) && physical() == 1.50);
+    POE_CHECK(state.TrySunder(1, 7, 120, 99.99) && !state.TrySunder(1, 7, 120, 100));
+    POE_CHECK(physical() == 1.50);
+    state.Advance(15, 7);
+    POE_CHECK(physical() == 1.0 && !state.TrySunder(1, 7, 20, 0));
+    p.fullyBrokenFire = true;
+    p.fullyBrokenEffectIncPct = 20;
+    p.armourBreakDurationIncPct = 100;
+    POE_CHECK(state.Accumulate(1, 7, 100, 100, p));
+    POE_CHECK(state.TrySunder(1, 7, 20, 0));
+    state.Advance(29, 7);
+    POE_CHECK_NEAR(state.DamageTakenMultiplier(1, 7, DamageType::Fire, false), 1.60, 1e-9);
+    state.Advance(1, 7);
+    POE_CHECK(physical() == 1.0);
+    ArmourBreakState player;
+    player.ApplyFullyBroken(0, true);
+    POE_CHECK(!player.Sunder(1));
+}
+
+POE_TEST("1.0 presence armour mitigates only physical damage and never increases an unprotected hit")
+{
+    const auto standard = ScaleBolt(0, 20, 30);
+    POE_CHECK(standard.multiplier == 1.5 && standard.fireShare == 0);
+    POE_CHECK_NEAR(AllyArmourDamage(100, 60, 66, 50), 40 + 60 * ArmourPassRatio(66, 50), 1e-8);
+    POE_CHECK(AllyArmourDamage(100, 0, 66, 50) == 100);
+    POE_CHECK(AllyArmourDamage(100, 60, 0, 50) == 100);
+    POE_CHECK_NEAR(AllyArmourDamage(100, 300, 66, 50), 100 * ArmourPassRatio(66, 50), 1e-8);
+}
+
+POE_TEST("P2 1.0 client trial: target duration, refresh, partial last tick and armour hit scope")
+{
+    const auto answer = ReadData("poe2/answers/p2-combat-1.0.json");
+    POE_CHECK(answer.at("tag") == "poe2_production/tags/1.0.0");
+    const auto& v = answer.at("values");
+    const auto* baseline = GetRulesPack();
+    POE_CHECK_NEAR(ActiveRuleValues().bleed.durationSeconds, 5.0, 0);
+    POE_CHECK_NEAR(ActiveRuleValues().bleed.playerDurationSeconds, 5.0, 0);
+    {
+        auto fixture = RulesFixture();
+        for (const auto section : {"armour", "ignite", "poison"})
+            fixture.at(section).update(v.at(section));
+        fixture.at("bleed").at("damagePercentPerMinute") = v.at("bleed").at("damagePercentPerMinute");
+        fixture.at("bleed").at("durationSeconds") = v.at("bleed").at("enemySeconds");
+        fixture["bleed"]["playerDurationSeconds"] = v.at("bleed").at("playerSeconds");
+        Reject(fixture.dump(), "unsupported rules");
+        fixture["meta"].update({{"game","poe2"}, {"gameVersion","1.0-preview"}, {"schemaVersion",2},
+            {"contentGeneration",1}, {"playable",false}});
+        auto bad = fixture;
+        bad["bleed"].erase("playerDurationSeconds");
+        Reject(bad.dump(), "unsupported rules");
+        const ScopedRulesOverride trial(fixture);
+        CheckMorningStar();
+        const auto& loaded = ActiveRuleValues();
+        POE_CHECK_NEAR(loaded.bleed.durationSeconds, 8, 0);
+        POE_CHECK_NEAR(loaded.bleed.playerDurationSeconds, 5, 0);
+        POE_CHECK_NEAR(loaded.bleed.damagePercentPerMinute, 1800, 0);
+        POE_CHECK_NEAR(loaded.ignite.durationSeconds, 5, 0);
+        POE_CHECK_NEAR(loaded.poison.durationSeconds, 4, 0);
+        for (const bool player : {false, true}) {
+            ArmourBreakState broken;
+            broken.ApplyFullyBroken(1.0, player);
+            const double end = player ? 5.0 : 16.0;
+            POE_CHECK(broken.IsFullyBroken(end - 0.01) && !broken.IsFullyBroken(end));
+            POE_CHECK_NEAR(broken.DamageTakenMultiplier(2, DamageType::Physical, false), player ? 1.0 : 1.25, 0);
+            POE_CHECK_NEAR(broken.DamageTakenMultiplier(2, DamageType::Physical, true), 1.0, 0);
+            POE_CHECK_NEAR(broken.DamageTakenMultiplier(2, DamageType::Fire, false), 1.0, 0);
+        }
+        AilmentSystem system;
+        HitAilmentInput hit;
+        hit.physHitPoe = hit.fireHitPoe = 100;
+        hit.bleedChancePct = hit.igniteChancePct = hit.poisonChancePct = 100;
+        const auto applied = system.ApplyHitAilments(1, hit);
+        POE_CHECK(applied.appliedBleed && applied.appliedIgnite && applied.appliedPoison);
+        const auto first = system.TickActor(1, 3.75, false);
+        POE_CHECK_NEAR(first.physPoeDamage, 112.5, 1e-8);
+        POE_CHECK_NEAR(first.firePoeDamage, 75, 1e-8);
+        POE_CHECK_NEAR(first.chaosPoeDamage, 75, 1e-8);
+        const auto last = system.TickActor(1, 6.0, false);
+        POE_CHECK_NEAR(last.physPoeDamage, 127.5, 1e-8);
+        POE_CHECK_NEAR(last.firePoeDamage, 25, 1e-8);
+        POE_CHECK_NEAR(last.chaosPoeDamage, 5, 1e-8);
+        POE_CHECK_NEAR(system.TickActor(1, 1, true).TotalPoe(), 0, 0);
+
+        hit.skill.blackfireBolt = true;
+        const auto blackfire = system.ApplyHitAilments(3, hit);
+        POE_CHECK(blackfire.appliedIgnite);
+        POE_CHECK_NEAR(blackfire.igniteTotalPoe, 120, 1e-8);
+        POE_CHECK_NEAR(system.TickActor(3, 5, false).firePoeDamage, 100, 1e-8);
+        POE_CHECK_NEAR(system.TickActor(3, 2, false).firePoeDamage, 20, 1e-8);
+        hit.skill.blackfireBolt = false;
+        hit.skill.holyflameStrike = true;
+        POE_CHECK(system.ApplyHitAilments(4, hit).appliedIgnite);
+        POE_CHECK(system.GetState(4)->debuffs.holyflameIgnite);
+        (void)system.TickActor(4, 4, false);
+        hit.skill.holyflameStrike = false;
+        POE_CHECK(system.ApplyHitAilments(4, hit).appliedIgnite);
+        (void)system.TickActor(4, 1, false);
+        POE_CHECK(system.GetState(4) && !system.GetState(4)->debuffs.holyflameIgnite);
+        POE_CHECK(system.ApplyHitAilmentsAt(5, hit, 0, false).appliedIgnite);
+        hit.skill.holyflameStrike = true;
+        POE_CHECK(system.ApplyHitAilmentsAt(5, hit, 0.125, false).appliedIgnite);
+        const auto onset = system.TickActorAt(5, 0.25, false);
+        POE_CHECK_NEAR(onset.firePoeDamage, 5, 1e-8);
+        POE_CHECK_NEAR(onset.holyFire, 2.5, 1e-8);
+        (void)system.TickActorAt(5, 5, false);
+        const auto end = system.TickActorAt(5, 5.25, false);
+        POE_CHECK_NEAR(end.holyFire, 2.5, 1e-8);
+        POE_CHECK_NEAR(end.holyBleed, 3.75, 1e-8);
+        hit.skill.holyflameStrike = false;
+        hit.igniteChancePct = hit.poisonChancePct = hit.fireHitPoe = 0;
+        POE_CHECK(system.ApplyHitAilments(2, hit).appliedBleed);
+        POE_CHECK_NEAR(system.TickActor(2, 7.5, true).physPoeDamage, 450, 1e-8);
+        hit.physHitPoe = 50;
+        POE_CHECK(system.ApplyHitAilments(2, hit).appliedBleed);
+        POE_CHECK_NEAR(system.TickActor(2, 1, false).physPoeDamage, 22.5, 1e-8);
+        POE_CHECK_NEAR(system.TickActor(2, 8, false).physPoeDamage, 105, 1e-8);
+    }
+    POE_CHECK(GetRulesPack() == baseline);
+    POE_CHECK_NEAR(ActiveRuleValues().bleed.damagePercentPerMinute, 900, 0);
+    POE_CHECK_NEAR(ActiveRuleValues().poison.durationSeconds, 2, 0);
+    POE_CHECK_NEAR(ActiveRuleValues().ignite.durationSeconds, 4, 0);
+}
+
+void CheckTrialPenetrationSockets(const DataPack& pack);
+
+namespace
+{
+    void CheckBlackfireAndPresence(const Gen1ItemPack& pack)
+    {
+        Gen1ItemRecord bolt;
+        bolt.baseId = "base.Blackfire_Crossbow";
+        bolt.itemLevel = 80;
+        const Gen1EquipmentCategory crossbow{Gen1ItemFamily::Crossbow, std::nullopt};
+        const auto base = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
+        POE_CHECK(base && base->local.weapon.physMin == 11 && base->local.weapon.physMax == 66);
+        POE_CHECK(base->local.fire.min == 6 && base->local.fire.max == 36);
+        POE_CHECK_NEAR(base->local.weaponLocal.blackfireShare, 42.0 / 119.0, 1e-9);
+        for (auto level : {44u, 45u, 66u, 67u}) {
+            const auto curve = ComputeGen1ItemStats(pack, crossbow, level);
+            POE_CHECK(curve && (curve->local.weaponLocal.blackfireShare > 0) == (level >= 45 && level <= 66));
+        }
+        bolt.rarity = Gen1Rarity::Magic;
+        bolt.affixes.push_back({"affix.LocalAddedPhysicalDamage1", Gen1AffixType::Prefix, {2, 5}});
+        const auto added = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
+        POE_CHECK(added && added->local.weapon.physMin == 13 && added->local.weapon.physMax == 71);
+        POE_CHECK_NEAR(added->local.weaponLocal.blackfireShare, 42.0 / 126.0, 1e-9);
+        const auto boltScale = ScaleBolt(added->local.weaponLocal.blackfireShare, 0, 100);
+        auto damage = boltScale.Split(126 * boltScale.multiplier);
+        POE_CHECK_NEAR(damage.byType[0].Average(), 168, 1e-8);
+        POE_CHECK_NEAR(damage.byType[1].Average(), 42, 1e-8);
+        PassiveStatTotals passives;
+        passives.convertToFirePct = 50;
+        ConvertGlobalHitDamage(damage, passives, false);
+        POE_CHECK_NEAR(damage.byType[0].Average(), 84, 1e-8);
+        POE_CHECK_NEAR(damage.byType[1].Average(), 126, 1e-8);
+        bolt.implicitValues = {20};
+        const auto stale = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
+        POE_CHECK(stale && !stale->local.weaponLocal.TracksBolt());
+
+        Gen1ItemRecord chest;
+        chest.baseId = "base.Champion_Cuirass";
+        chest.itemLevel = 80;
+        const Gen1EquipmentCategory body{Gen1ItemFamily::Body, Gen1Defence::Heavy};
+        for (const double roll : {10.0, 15.0}) {
+            chest.implicitValues = {roll};
+            std::vector<std::uint8_t> bytes;
+            Gen1ItemRecord decoded;
+            POE_CHECK(WriteGen1ItemRecord(chest, bytes) && ReadGen1ItemRecord(bytes, decoded) && decoded == chest);
+            const auto armour = ComputeGen1ItemStats(pack, body, 80, &decoded);
+            POE_CHECK(armour && armour->local.armour == 446 && armour->global.allyPresenceArmour == (roll == 10 ? 44 : 66));
+            const auto card = BuildGen1EquipmentPayload(pack, decoded);
+            POE_CHECK(card && card->at("implicit").at(0).at("rollable") == true);
+        }
+        chest.rarity = Gen1Rarity::Magic;
+        chest.affixes.push_back({"affix.LocalIncreasedPhysicalDamageReductionRating1", Gen1AffixType::Prefix, {24}});
+        const auto bonus = ComputeGen1ItemStats(pack, body, 80, &chest);
+        POE_CHECK(bonus && bonus->local.armour == 470 && bonus->global.allyPresenceArmour == 70);
+        chest.implicitValues.clear();
+        const auto legacy = ComputeGen1ItemStats(pack, body, 80, &chest);
+        POE_CHECK(legacy && !legacy->global.allyPresenceArmour);
+    }
+
+    void CheckDevArmour(const Gen1ItemPack& pack)
+    {
+        CheckMorningStar();
+        CheckBlackfireAndPresence(pack);
+        std::mt19937_64 rng(123);
+        {
+            Gen1ItemRecord vest;
+            vest.baseId = "base.Exquisite_Vest";
+            vest.itemLevel = 80;
+            const Gen1EquipmentCategory body{Gen1ItemFamily::Body, Gen1Defence::Light};
+            const auto stats = ComputeGen1ItemStats(pack, body, 80, &vest);
+            POE_CHECK(stats && stats->global.armourMovementPenaltyPct == 3 &&
+                stats->global.ignoreArmourMovementPenalties == 1 && !stats->local.weaponLocal.skillMovementPenaltyReductionPct);
+            const auto card = BuildGen1EquipmentPayload(pack, vest);
+            POE_CHECK(card && card->at("implicit").at(0).at("rollable") == true);
+            const auto untracked = ComputeGen1ItemStats(pack, {Gen1ItemFamily::Body, Gen1Defence::Heavy}, 68);
+            POE_CHECK(untracked && untracked->global.armourMovementPenaltyPct == 5 &&
+                !untracked->global.ignoreArmourMovementPenalties);
+            Gen1ItemRecord shield;
+            shield.baseId = "base.Aureate_Targe";
+            shield.itemLevel = 80;
+            const auto shieldStats = ComputeGen1ItemStats(pack, {Gen1ItemFamily::Shield, std::nullopt}, 80, &shield);
+            POE_CHECK(shieldStats && shieldStats->global.armourMovementPenaltyPct == 1.5);
+            PassiveStatTotals merged = stats->global;
+            merged.Merge(shieldStats->global);
+            POE_CHECK(merged.armourMovementPenaltyPct == 4.5 && merged.ignoreArmourMovementPenalties == 1);
+        }
+        {
+            Gen1ItemRecord alloy;
+            alloy.baseId = "base.Alloy_Crossbow";
+            alloy.itemLevel = 80;
+            const Gen1EquipmentCategory crossbow{Gen1ItemFamily::Crossbow, std::nullopt};
+            std::vector<std::uint8_t> bytes;
+            Gen1ItemRecord saved;
+            POE_CHECK(WriteGen1ItemRecord(alloy, bytes) && ReadGen1ItemRecord(bytes, saved) && saved == alloy);
+            POE_CHECK(ValidateGen1ItemAgainstPack(pack, saved));
+            const auto prior = ComputeGen1ItemStats(pack, crossbow, 80, &saved);
+            POE_CHECK(prior && prior->isTracked && !prior->local.weaponLocal.skillMovementPenaltyReductionPct);
+            const auto priorCard = BuildGen1EquipmentPayload(pack, saved);
+            POE_CHECK(priorCard && priorCard->at("implicit").at(0).at("rollable") == false);
+            const auto* base = pack.FindBase(alloy.baseId);
+            POE_CHECK(base && base->implicitLines.size() == 1);
+            saved.implicitValues = RollGen1ItemValues(base->implicitLines, rng);
+            POE_CHECK(saved.implicitValues.size() == 1 && saved.implicitValues.front() >= 10 &&
+                saved.implicitValues.front() <= 15);
+            for (const double roll : {9., 10., 10.5, 15., 16.}) {
+                saved.implicitValues = {roll};
+                const bool valid = roll == 10 || roll == 15;
+                const auto stats = ComputeGen1ItemStats(pack, crossbow, 80, &saved);
+                POE_CHECK(stats && stats->local.weaponLocal.skillMovementPenaltyReductionPct == (valid ? roll : 0) &&
+                    !stats->global.armourMovementPenaltyPct && !stats->global.ignoreArmourMovementPenalties);
+                const auto card = BuildGen1EquipmentPayload(pack, saved);
+                POE_CHECK(card && card->at("implicit").at(0).at("rollable") == valid);
+            }
+        }
+        for (const auto id : {"base.Artillery_Bow", "base.Obliterator_Bow", "base.Lumen_Mace", "base.Colosseum_Plate", "base.Execratus_Hammer", "base.Dedalian_Crossbow", "base.Conqueror_Plate", "base.Construct_Hammer", "base.Fortified_Hammer",
+                 "base.Corvus_Mantle", "base.Devout_Garb", "base.Elegant_Crossbow", "base.Piercing_Crossbow",
+                 "base.Bleak_Crossbow", "base.Engraved_Crossbow", "base.Varnished_Crossbow",
+                 "base.Dyad_Crossbow", "base.Gemini_Crossbow", "base.Twin_Crossbow",
+                 "base.Enlightened_Robe", "base.Heroic_Armour", "base.Revered_Vestments"}) {
+            const auto* base = pack.FindBase(id);
+            POE_CHECK(base && base->implicitLines.size() == 1);
+            const auto& line = base->implicitLines.front();
+            const bool plate = base->id == "base.Conqueror_Plate";
+            POE_CHECK(line.ranges.empty());
+            const bool bolt = base->id == "base.Elegant_Crossbow" || base->id == "base.Piercing_Crossbow";
+            const bool aimed = base->id == "base.Dedalian_Crossbow";
+            const bool ground = base->id == "base.Construct_Hammer" || base->id == "base.Fortified_Hammer";
+            const bool reckoning = base->id == "base.Execratus_Hammer";
+            const bool holy = base->id == "base.Lumen_Mace";
+            const bool light = base->id == "base.Colosseum_Plate";
+            const bool rain = base->id == "base.Artillery_Bow" || base->id == "base.Obliterator_Bow";
+            const bool extraBolt = base->id == "base.Bleak_Crossbow" || base->id == "base.Engraved_Crossbow" ||
+                base->id == "base.Varnished_Crossbow";
+            const bool extraRain = base->id == "base.Dyad_Crossbow" || base->id == "base.Gemini_Crossbow" ||
+                base->id == "base.Twin_Crossbow";
+            const bool crossbow = extraBolt || extraRain;
+            const bool active = crossbow || rain || holy || light || plate || bolt || aimed || ground || reckoning;
+            if (crossbow) {
+                POE_CHECK(base->family == Gen1ItemFamily::Crossbow && line.scope == Gen1LineScope::Local);
+                POE_CHECK(line.statKey == (extraBolt ? "local.additionalBolts" : "local.rainAdditionalCount"));
+            }
+            if (!active) {
+                POE_CHECK(line.statKey.empty() && !line.textTemplateKo.empty());
+                POE_CHECK(line.text.contains("[Inactive]"));
+            }
+            Gen1ItemRecord item;
+            item.baseId = base->id;
+            item.itemLevel = 80;
+            item.implicitValues = RollGen1ItemValues(base->implicitLines, rng);
+            POE_CHECK(item.implicitValues.empty());
+            std::vector<std::uint8_t> bytes;
+            Gen1ItemRecord decoded;
+            POE_CHECK(WriteGen1ItemRecord(item, bytes) && ReadGen1ItemRecord(bytes, decoded) && decoded == item);
+            const Gen1EquipmentCategory category{ base->family, std::nullopt };
+            const auto stats = ComputeGen1ItemStats(pack, category, 80, &decoded);
+            POE_CHECK(stats && stats->global.intimidateWhenHitSeconds == (plate ? 4 : 0));
+            POE_CHECK(stats->local.weaponLocal.pierceBolt == bolt);
+            POE_CHECK(stats->local.weaponLocal.aimedShot == aimed);
+            POE_CHECK(stats->local.weaponLocal.holyflame == holy);
+            POE_CHECK(stats->local.weaponLocal.bowRainIncreasedPct == (rain ? 50 : 0));
+            POE_CHECK(stats->local.weaponLocal.additionalBolts == (extraBolt ? 1 : 0));
+            POE_CHECK(stats->local.weaponLocal.rainAdditionalCount == (extraRain ? 1 : 0));
+            if (extraRain || extraBolt) {
+                const unsigned reload = extraRain ? 800 : base->id == "base.Bleak_Crossbow" ? 1000 : 600;
+                POE_CHECK(stats->local.weaponLocal.reloadMs == reload);
+            }
+            POE_CHECK(stats->global.avoidLightStun == (light ? 1 : 0));
+            if (holy || light || crossbow) {
+                DataPack core;
+                POE_CHECK(core.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+                Layer1Input input;
+                input.exileLevel = 80;
+                input.gemGeneration = 1;
+                input.passives.poe2 = input.passives.choiceRules = true;
+                const auto slot = static_cast<std::size_t>(crossbow ? EquipSlot::MainHand : holy ? EquipSlot::OffHand : EquipSlot::Body);
+                auto& gear = input.equippedGear[slot];
+                gear.occupied = gear.isCrafted = true;
+                gear.isWeapon = holy || crossbow;
+                gear.baseWeaponPhysMin = 1;
+                gear.baseWeaponPhysMax = 2;
+                input.gen1GearPassives[slot] = stats->global;
+                if (gear.isWeapon) input.gen1WeaponLocal[slot] = stats->local.weaponLocal;
+                const auto check = [&](bool activeGear) {
+                    StatEngine engine;
+                    engine.SetLayer1(input);
+                    POE_CHECK(engine.RebuildIfDirty(core, Config{}));
+                    const auto snap = engine.GetSnapshot();
+                    POE_CHECK(!snap->weaponLocal[0].holyflame);
+                    POE_CHECK(snap->weaponLocal[1].holyflame == (activeGear && holy));
+                    POE_CHECK(snap->weaponLocal[0].additionalBolts == (activeGear && extraBolt ? 1 : 0));
+                    POE_CHECK(snap->weaponLocal[0].rainAdditionalCount == (activeGear && extraRain ? 1 : 0));
+                    POE_CHECK(!snap->weaponLocal[1].additionalBolts && !snap->weaponLocal[1].rainAdditionalCount);
+                    POE_CHECK(snap->passiveAilments.avoidLightStun == (activeGear && light ? 1 : 0));
+                };
+                check(true);
+                gear.reqStr = 10000;
+                check(false);
+                gear.reqStr = 0;
+                gear.occupied = false;
+                check(false);
+            }
+            POE_CHECK(stats->global.slamJaggedGroundChancePct == (ground ? 25 : 0));
+            POE_CHECK(stats->global.reckoningWhenHit == (reckoning ? 1 : 0));
+            const auto& g = stats->global;
+            POE_CHECK(!g.flatLife && !g.flatSpirit && !g.chaosResist && !g.incManaRegenPct && !g.stunThresholdIncPct);
+            POE_CHECK(!g.dazeChancePct && !g.projectilePierceChancePct && !g.maxFireResistBonus &&
+                      !g.maxColdResistBonus && !g.maxLightningResistBonus);
+            const auto card = BuildGen1EquipmentPayload(pack, decoded);
+            POE_CHECK(card && card->at("implicit").size() == 1);
+            const auto& effect = card->at("implicit").at(0);
+            POE_CHECK(effect.at("rollable") == active && effect.at("textKo") == line.textTemplateKo);
+            decoded.implicitValues = { 35 };
+            const auto stale = ComputeGen1ItemStats(pack, category, 80, &decoded);
+            POE_CHECK(stale && stale->global.intimidateWhenHitSeconds == 0 && !stale->local.weaponLocal.TracksBolt() &&
+                !stale->local.weaponLocal.bowRainIncreasedPct && !stale->local.weaponLocal.holyflame &&
+                !stale->local.weaponLocal.additionalBolts && !stale->local.weaponLocal.rainAdditionalCount &&
+                !stale->global.avoidLightStun && !stale->global.slamJaggedGroundChancePct && !stale->global.reckoningWhenHit);
+            const auto staleCard = BuildGen1EquipmentPayload(pack, decoded);
+            POE_CHECK(staleCard && staleCard->at("implicit").at(0).at("rollable") == false);
+        }
+        for (const auto id : {"base.Morning_Star", "base.Crown_Mace", "base.Plated_Mace", "base.Marching_Mace"}) {
+            const auto* base = pack.FindBase(id);
+            POE_CHECK(base && base->implicitLines.size() == 1);
+            const bool local = base->id == "base.Morning_Star";
+            const double low = local ? 15 : 20;
+            Gen1ItemRecord item;
+            item.baseId = id;
+            item.itemLevel = 80;
+            const Gen1EquipmentCategory category{base->family, std::nullopt};
+            const auto prior = ComputeGen1ItemStats(pack, category, 80, &item);
+            POE_CHECK(prior && !prior->global.empoweredSlamAftershockChancePct && !prior->local.weaponLocal.sunderChancePct);
+            item.implicitValues = RollGen1ItemValues(base->implicitLines, rng);
+            POE_CHECK(item.implicitValues.size() == 1 && item.implicitValues.front() >= low && item.implicitValues.front() <= low + 5);
+            std::vector<std::uint8_t> data;
+            Gen1ItemRecord saved;
+            POE_CHECK(WriteGen1ItemRecord(item, data) && ReadGen1ItemRecord(data, saved) && saved == item);
+            for (double roll : {low - 1, low, low + 0.5, low + 5, low + 6}) {
+                saved.implicitValues = {roll};
+                const bool valid = roll == low || roll == low + 5;
+                const auto stats = ComputeGen1ItemStats(pack, category, 80, &saved);
+                POE_CHECK(stats && stats->local.weaponLocal.sunderChancePct == (valid && local ? roll : 0));
+                POE_CHECK(stats->global.empoweredSlamAftershockChancePct == (valid && !local ? roll : 0));
+                const auto card = BuildGen1EquipmentPayload(pack, saved);
+                POE_CHECK(card && card->at("implicit").at(0).at("rollable") == valid);
+            }
+        }
+        for (const auto level : {68u, 69u}) {
+            const auto untracked = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Body, Gen1Defence::Heavy }, level);
+            POE_CHECK(untracked && untracked->baseId == "base.Conqueror_Plate" &&
+                untracked->global.intimidateWhenHitSeconds == 4 && !untracked->global.stunThresholdIncPct);
+        }
+        for (const auto level : {36u, 44u, 79u, 100u}) {
+            const auto untracked = ComputeGen1ItemStats(pack, { Gen1ItemFamily::OneHandMelee, std::nullopt }, level);
+            POE_CHECK(untracked && untracked->baseId == (level < 79 ? "base.Construct_Hammer" : "base.Fortified_Hammer"));
+            POE_CHECK(!untracked->global.dazeChancePct && untracked->global.slamJaggedGroundChancePct == 25);
+        }
+        for (const auto level : {33u, 34u, 35u}) {
+            const auto stats = ComputeGen1ItemStats(pack, {Gen1ItemFamily::OneHandMelee, std::nullopt}, level);
+            POE_CHECK(stats && stats->baseId == "base.Brigand_Mace" && stats->local.weaponLocal.flatArmourBreak == 15);
+        }
+        for (const bool high : {false, true}) {
+            const auto* base = pack.FindBase(high ? "base.Marauding_Mace" : "base.Brigand_Mace");
+            POE_CHECK(base && base->implicitLines.size() == 1);
+            const auto& line = base->implicitLines.front();
+            POE_CHECK(line.scope == Gen1LineScope::Local && line.statKey == "local.flatArmourBreak");
+            const double low = high ? 150 : 15, top = high ? 250 : 25;
+            Gen1ItemRecord item;
+            item.baseId = base->id;
+            item.itemLevel = 80;
+            const Gen1EquipmentCategory category{ Gen1ItemFamily::OneHandMelee, std::nullopt };
+            const auto prior = ComputeGen1ItemStats(pack, category, 80, &item);
+            POE_CHECK(prior && !prior->local.weaponLocal.flatArmourBreak);
+            item.implicitValues = RollGen1ItemValues(base->implicitLines, rng);
+            POE_CHECK(item.implicitValues.size() == 1 && item.implicitValues[0] >= low && item.implicitValues[0] <= top);
+            std::vector<std::uint8_t> bytes;
+            Gen1ItemRecord decoded;
+            POE_CHECK(WriteGen1ItemRecord(item, bytes) && ReadGen1ItemRecord(bytes, decoded) && decoded == item);
+            for (double value : {item.implicitValues.front(), low, top, low - 1, top + 1, low + 0.5}) {
+                decoded.implicitValues = {value};
+                const auto stats = ComputeGen1ItemStats(pack, category, 80, &decoded);
+                const bool valid = value >= low && value <= top && value == std::floor(value);
+                POE_CHECK(stats && stats->local.weaponLocal.flatArmourBreak == (valid ? value : 0));
+                POE_CHECK(!stats->global.armourBreakHitPct);
+                const auto card = BuildGen1EquipmentPayload(pack, decoded);
+                POE_CHECK(card && card->at("implicit").at(0).at("rollable") == valid);
+            }
+        }
+        const auto* tribal = pack.FindBase("base.Tribal_Bow");
+        POE_CHECK(tribal != nullptr);
+        Gen1ItemRecord bow;
+        bow.baseId = tribal->id;
+        bow.itemLevel = 80;
+        bow.implicitValues = RollGen1ItemValues(tribal->implicitLines, rng);
+        POE_CHECK(bow.implicitValues.size() == 1 && bow.implicitValues.front() == 1);
+        const auto bowStats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Bow, std::nullopt }, 80, &bow);
+        POE_CHECK(bowStats && bowStats->global.additionalPoisonStacks == 1);
+        const auto* vest = pack.FindBase("base.Armoured_Vest");
+        POE_CHECK(vest != nullptr);
+        Gen1ItemRecord fresh;
+        fresh.baseId = vest->id;
+        fresh.itemLevel = 80;
+        fresh.implicitValues = RollGen1ItemValues(vest->implicitLines, rng);
+        POE_CHECK(fresh.implicitValues.empty());
+        std::vector<std::uint8_t> encoded;
+        Gen1ItemRecord restored;
+        POE_CHECK(WriteGen1ItemRecord(fresh, encoded));
+        POE_CHECK(ReadGen1ItemRecord(encoded, restored) && restored == fresh);
+        const auto vestStats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Body, std::nullopt }, 80, &restored);
+        POE_CHECK(vestStats && vestStats->global.bleedImmune && !vestStats->global.chaosAndBleedImmune);
+        POE_CHECK(vestStats->global.elementalAilmentThresholdIncPct == 0);
+        for (const bool robe : { true, false }) {
+            const auto* base = pack.FindBase(robe ? "base.Arcane_Raiment" : "base.Mail_Coat");
+            POE_CHECK(base != nullptr);
+            Gen1ItemRecord item;
+            item.baseId = base->id;
+            item.itemLevel = 80;
+            item.implicitValues = RollGen1ItemValues(base->implicitLines, rng);
+            POE_CHECK(item.implicitValues.size() == 1);
+            const double roll = item.implicitValues.front();
+            POE_CHECK(robe ? (roll >= 25 && roll <= 35) : (roll >= 15 && roll <= 25));
+            std::vector<std::uint8_t> bytes;
+            Gen1ItemRecord reloaded;
+            POE_CHECK(WriteGen1ItemRecord(item, bytes));
+            POE_CHECK(ReadGen1ItemRecord(bytes, reloaded) && reloaded == item);
+            const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::Body, std::nullopt }, 80, &reloaded);
+            POE_CHECK(stats.has_value());
+            POE_CHECK(stats->global.arcaneSurgeEffectIncPct == (robe ? roll : 0));
+            POE_CHECK(stats->global.charmEffectIncPct == (robe ? 0 : roll));
+            POE_CHECK(stats->global.incEsRechargeRatePct == 0 && stats->global.incomingSlowPotencyRedPct == 0);
+        }
+    }
+
+    void CheckDevRain(const DataPack& pack)
+    {
+        {
+            const std::string hail = "gem.HailstormRounds";
+            const auto* def = pack.FindGem(hail, 1);
+            POE_CHECK(def && def->craftingTier == 11 && def->skillTypes.contains("Rain") && def->skillTypes.contains("CrossbowSkill"));
+            POE_CHECK(GemForms::ActiveForm(1, hail) == 0x949 && !GemForms::ActiveForm(0, hail));
+            POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Skill, 10}, hail, pack).ok);
+            POE_CHECK(UncutGems::CanEngraveGem({UncutGemKind::Skill, 11}, hail, pack).ok);
+            const auto low = ResolveBowGemStats(pack, hail, 1);
+            const auto high = ResolveBowGemStats(pack, hail, 20);
+            POE_CHECK(low && low->IsHail() && low->count == 32 && low->manaCost == 24);
+            POE_CHECK(high && high->IsRain() && high->count == 50 && high->manaCost == 163);
+            POE_CHECK_NEAR(high->DamageAtEngineSpeed(), 1.254, 1e-9);
+            POE_CHECK(high->primaryAilments.freezeBuildupMorePct == 157 && high->primaryAilments.chillEffectMorePct == 157);
+            auto damage = BowSecondaryHitPacket(*high, 100, {});
+            POE_CHECK(damage.byType[static_cast<std::size_t>(DamageType::Cold)].Average() == 80);
+            POE_CHECK(damage.byType[static_cast<std::size_t>(DamageType::Physical)].Average() == 20);
+            std::array<SkillSlot, kSkillSlotCount> pair{};
+            pair[0].occupied = pair[1].occupied = true;
+            pair[0].gem.gemId = "gem.RainOfArrows";
+            pair[1].gem.gemId = hail;
+            auto keys = MakeEmptyInputAssignments();
+            constexpr auto release = SkillInputSlot::BowRelease;
+            POE_CHECK(ResolveInput(keys, pair, release, {SkyrimWeaponKind::Crossbow}, {}, pack).slotIndex == 1);
+            POE_CHECK(ResolveInput(keys, pair, release, {SkyrimWeaponKind::Bow}, {}, pack).slotIndex == 0);
+            POE_CHECK(AssignInput(keys, pair, release, 1, {}, &pack).ok);
+            POE_CHECK(ResolveInput(keys, pair, release, {SkyrimWeaponKind::Bow}, {}, pack).disabledReason == InputDisabledReason::WeaponMismatch);
+            auto input = ResolveInput(keys, pair, release, {SkyrimWeaponKind::Crossbow}, {}, pack);
+            POE_CHECK(input.disabledReason == InputDisabledReason::None);
+            BowShotState shots;
+            BowShotSnapshot shot{.input = input, .level = 20, .weaponId = 1, .ammoId = 2,
+                .cost = {.magicka = 10}, .gemStats = high, .rain = std::make_shared<RainRelease>()};
+            shots.PublishResources(10, 100);
+            const auto cancel = shots.Begin(shot, 0);
+            POE_CHECK(cancel && shots.AttachArrow(cancel, 12, {}, 0));
+            shots.CancelUnpaid(cancel);
+            POE_CHECK(!shots.TracksArrow(12, 0) && shots.TakeCommittedCost().magicka == 0);
+            const auto fire = shots.Begin(shot, 1);
+            POE_CHECK(fire && shots.AttachArrow(fire, 13, {}, 1));
+            POE_CHECK(shots.TakeTerrainImpact(13, 1) && !shots.TakeTerrainImpact(13, 1));
+            std::vector<std::shared_ptr<const BowShotSnapshot>> paid;
+            POE_CHECK(shots.TakeCommittedCost(&paid).magicka == 10 && paid.size() == 1);
+        }
+        const std::string id = "gem.RainOfArrows";
+        const auto* gem = pack.FindGem(id, 1);
+        POE_CHECK(gem && gem->craftingTier == 9 && gem->kind == GemKind::AttackBow);
+        POE_CHECK(gem->skillTypes.contains("Rain") && gem->skillTypes.contains("Bow"));
+        POE_CHECK(GemForms::ActiveForm(1, id) == 0x948 && GemForms::ActiveForm(0, id) == 0);
+        POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Skill, 8}, id, pack).ok);
+        POE_CHECK(UncutGems::CanEngraveGem({UncutGemKind::Skill, 9}, id, pack).ok);
+        const auto choices = UncutGems::ListEngravableGems({UncutGemKind::Skill, 9}, pack);
+        POE_CHECK(std::ranges::count(choices, id) == 1);
+        std::array<SkillSlot, kSkillSlotCount> slots{};
+        slots[1].occupied = true;
+        slots[1].gem.gemId = id;
+        slots[1].gem.level = 20;
+        slots[1].gem.instanceId = 117;
+        InputAssignments assignments{};
+        constexpr auto release = SkillInputSlot::BowRelease;
+        POE_CHECK(AssignInput(assignments, slots, release, 1, {}, &pack).ok);
+        const auto input = ResolveInput(assignments, slots, release, {SkyrimWeaponKind::Bow}, {}, pack);
+        POE_CHECK(input.slotIndex == 1 && input.disabledReason == InputDisabledReason::None);
+        POE_CHECK(ResolveInput(assignments, slots, release, {SkyrimWeaponKind::Crossbow}, {}, pack).disabledReason ==
+            InputDisabledReason::WeaponMismatch);
+        const auto base = ResolveBowGemStats(pack, id, 1);
+        const auto top = ResolveBowGemStats(pack, id, 20);
+        POE_CHECK(base && base->IsRain() && base->count == 30 && base->manaCost == 15);
+        POE_CHECK(top && top->IsRain() && top->count == 39 && top->manaCost == 103);
+        POE_CHECK_NEAR(top->DamageAtEngineSpeed(), 1.448, 1e-9);
+        const auto help = BuildGemHelpText(*gem, 20);
+        POE_CHECK(help.find("39") != std::string::npos && help.find('{') == std::string::npos);
+        BowShotState shots;
+        BowShotSnapshot shot{.input = input, .level = 20, .weaponId = 1, .ammoId = 2,
+            .cost = {.magicka = 10}, .gemStats = top, .rain = std::make_shared<RainRelease>()};
+        std::vector<std::shared_ptr<const BowShotSnapshot>> paid;
+        shots.PublishResources(9, 100);
+        POE_CHECK(!shots.Begin(shot, 0));
+        shots.PublishResources(10, 100);
+        const auto failed = shots.Begin(shot, 0);
+        shots.FinishLaunch(failed);
+        POE_CHECK(shots.TakeCommittedCost(&paid).magicka == 0 && paid.empty());
+        const auto seq = shots.Begin(shot, 1);
+        POE_CHECK(seq && shots.AttachArrow(seq, 12, {}, 1));
+        shots.FinishLaunch(seq);
+        POE_CHECK(shots.TakeCommittedCost(&paid).magicka == 10 && paid.size() == 1);
+        POE_CHECK(shots.TakeCommittedCost(&paid).magicka == 0 && paid.size() == 1);
+        POE_CHECK(!shots.TakeActorHit(12, 1, 14, false, true, true));
+        const auto direct = shots.TakeActorHit(12, 1, 14, false, true);
+        POE_CHECK(direct && direct->applyEffects && !shots.TakeTerrainImpact(12, 1));
+        const auto repeat = shots.TakeActorHit(12, 1, 14, false, true);
+        POE_CHECK(repeat && repeat->suppressed);
+        shots.Reset();
+        shots.PublishResources(10, 100);
+        const auto terrain = shots.Begin(shot, 2);
+        POE_CHECK(shots.AttachArrow(terrain, 13, {}, 2));
+        const auto ground = shots.TakeTerrainImpact(13, 2);
+        POE_CHECK(ground && ground->applyEffects && !shots.TakeTerrainImpact(13, 2));
+    }
+
+    void CheckDevCyclone(const DataPack& pack)
+    {
+        const auto* gem = pack.FindGem("gem.Cyclone", 1);
+        POE_CHECK(gem && gem->GetLevel(1) && gem->GetLevel(20));
+        POE_CHECK(gem->GetLevel(1)->manaCostPerMinute == 438);
+        POE_CHECK(gem->GetLevel(20)->manaCostPerMinute == 2957);
+        Layer1Input input;
+        input.gemGeneration = 1;
+        input.slots[0] = SkillSlot{ .occupied = true, .gem = { .instanceId = 8, .gemId = "gem.Cyclone", .level = 1 } };
+        Config config;
+        config.enforceGemRequirements = false;
+        for (bool blood : {false, true}) {
+            input.bloodMagic = blood;
+            input.incAttackSpeedPct = 0;
+            StatEngine engine;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            const auto snap = engine.GetSnapshot();
+            const auto& stats = snap->slotStats[0];
+            POE_CHECK(stats.CostPerSecond());
+            POE_CHECK_NEAR(stats.poeManaCost, blood ? 0.0 : 7.3, 1e-8);
+            POE_CHECK_NEAR(stats.poeLifeCost, blood ? 7.3 : 0.0, 1e-8);
+            for (double weaponSpeed : {0.6, 1.0, 2.0}) {
+                const auto cost = ComputeCycloneCycleCost(stats, *snap, snap->expectedPoeMana, snap->poeMaxLife, weaponSpeed);
+                const double period = CycloneStateMachine::ComputeCyclePeriod(weaponSpeed, stats.attackSpeedMult);
+                POE_CHECK_NEAR(cost.magicka, stats.poeManaCost * period, 1e-8);
+                POE_CHECK_NEAR(cost.health, stats.poeLifeCost * period, 1e-8);
+            }
+            input.incAttackSpeedPct = 50;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            const auto fastSnap = engine.GetSnapshot();
+            const auto& fast = fastSnap->slotStats[0];
+            POE_CHECK_NEAR(CycloneRateMultiplier(fast, 1.0) * (fast.poeManaCost + fast.poeLifeCost), 7.3 * 1.5, 1e-8);
+            POE_CHECK_NEAR(CycloneRateMultiplier(fast, 10.0), 1.0, 1e-8);
+            const auto normalCost = ComputeCycloneCycleCost(stats, *snap, snap->expectedPoeMana, snap->poeMaxLife, 1);
+            const auto fastCost = ComputeCycloneCycleCost(fast, *fastSnap, fastSnap->expectedPoeMana, fastSnap->poeMaxLife, 1);
+            POE_CHECK_NEAR(fastCost.magicka, normalCost.magicka, 1e-8);
+            POE_CHECK_NEAR(fastCost.health, normalCost.health, 1e-8);
+        }
+    }
+
+    void CheckDevBrutality(const DataPack& pack)
+    {
+        const auto* gem = pack.FindGem("sup.Brutality1", 1);
+        POE_CHECK(gem && gem->GetLevel(1));
+        const auto& row = *gem->GetLevel(1);
+        POE_CHECK(!row.GetStat("deal_no_elemental_damage") && !row.GetStat("base_deal_no_chaos_damage"));
+        POE_CHECK(!row.GetStat("support_brutality_physical_damage_+%_final"));
+        POE_CHECK(BuildGemHelpText(*gem, 1).find("50%") != std::string::npos);
+        Layer1Input input;
+        input.gemGeneration = 1;
+        auto& linked = input.slots[1];
+        linked = { .occupied = true, .gem = { .instanceId = 21, .gemId = "gem.Fireball", .level = 1, .socketCount = 1 } };
+        input.slots[0] = linked;
+        input.slots[0].gem.instanceId = 20;
+        linked.gem.socketedGems.push_back({ .instanceId = 22, .gemId = "sup.Brutality1", .level = 1 });
+        Config config;
+        config.enforceGemRequirements = false;
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(pack, config));
+        const auto stats = engine.GetSnapshot();
+        const auto* plain = stats->slotStats[0].FindDamageSource(1);
+        const auto* boosted = stats->slotStats[1].FindDamageSource(1);
+        POE_CHECK(plain && boosted && !stats->slotStats[1].dealNoChaos);
+        const double fire = plain->hitDamage.byType[1].Average();
+        POE_CHECK(fire > 0);
+        POE_CHECK_NEAR(boosted->hitDamage.byType[1].Average(), fire * 0.5, 1e-8);
+        POE_CHECK_NEAR(boosted->hitDamage.byType[0].Average(), fire * 0.25, 1e-8);
+
+        StatSnapshot neutral;
+        neutral.poe2Passives = true;
+        neutral.passiveAilments.poe2 = true;
+        linked.gem.gemId = "spell:Skyrim.esm|01C789";
+        NativeSpellDescriptor desc{ .bindingId = linked.gem.gemId, .hasDamage = true, .isFire = true };
+        const auto spell = ComputeNativeSpellAugment(linked, desc, pack, &neutral, false);
+        POE_CHECK(spell.valid && !spell.cannotPoison);
+        const auto raw = NativeSpellBasePacket(DamageType::Fire, 100);
+        POE_CHECK_NEAR(NativeIncreaseMult(raw, &neutral, spell.hitKind), 0.75, 1e-8);
+        for (const auto id : {"attack:Bow", "attack:MeleeStrike", "attack:MeleeSlam"}) {
+            linked.gem.gemId = id;
+            const auto aug = ComputeNativeAttackAugment(linked, pack);
+            POE_CHECK(!aug.dealNoElemental && !aug.dealNoChaos && aug.physicalDamageMult == 1);
+            POE_CHECK(aug.supportDamage.gainAsPhysicalPct == 25 && aug.supportDamage.elementalMult == 0.5);
+            NativeHitKind kind{ .attack = true, .supportDamage = aug.supportDamage };
+            DamagePacket mixed;
+            mixed.byType[0] = {40, 40};
+            mixed.byType[1] = {40, 40};
+            mixed.byType[4] = {20, 20};
+            TargetAilmentHitDamage target;
+            ApplyNativeHitBonuses(mixed, neutral, kind, false, false, target);
+            POE_CHECK(mixed.byType[0].Average() == 65 && mixed.byType[1].Average() == 20 && mixed.byType[4].Average() == 20);
+            for (const auto type : {DamageType::Cold, DamageType::Fire, DamageType::Lightning}) {
+                const auto herald = HeraldAttackDamage(type, 100, 1.0, 1.0, neutral, aug.supportDamage, true, false);
+                POE_CHECK(herald.TotalAverage() == 75 && herald.byType[0].Average() == 25);
+            }
+            auto untyped = NativeSpellBasePacket(DamageType::Count, 100);
+            ApplyNativeHitBonuses(untyped, neutral, spell.hitKind, false, false, target);
+            POE_CHECK_NEAR(untyped.byType[0].Average(), 25, 1e-8);
+            POE_CHECK_NEAR(untyped.TotalAverage(), 75, 1e-8);
+            auto gained = raw;
+            auto bonus = neutral;
+            bonus.passiveAilments.extraDamage.randomElementGainPct = 20;
+            bonus.passiveAilments.extraDamage.coldAsFireAgainstFrozenPct = 30;
+            auto cold = NativeSpellBasePacket(DamageType::Cold, 100);
+            ApplyNativeHitBonuses(cold, bonus, kind, false, false, target);
+            POE_CHECK(cold.randomElementExtra[0].Average() == 10 && cold.targetAilmentExtra[0].Average() == 15);
+            bonus.passiveAilments.extraDamage.gain[1][4] = 100;
+            ApplyNativeHitBonuses(gained, bonus, kind, false, false, target);
+            POE_CHECK(gained.byType[0].Average() == 25 && gained.byType[4].Average() == 100);
+            neutral.passiveAilments.dealOnlyFire = true;
+            for (const auto type : {DamageType::Cold, DamageType::Fire, DamageType::Lightning}) {
+                const auto herald = HeraldAttackDamage(type, 100, 1.0, 1.0, neutral, aug.supportDamage, true, false);
+                POE_CHECK(herald.TotalAverage() == (type == DamageType::Fire ? 50 : 0));
+            }
+            auto restricted = raw;
+            ApplyNativeHitBonuses(restricted, neutral, kind, false, false, target);
+            POE_CHECK(restricted.TotalAverage() == 50 && restricted.byType[0].Average() == 0);
+            neutral.passiveAilments.dealOnlyFire = false;
+        }
+    }
+
+    void CheckDevChain(const DataPack& pack)
+    {
+        Layer1Input input;
+        input.gemGeneration = 1;
+        input.slots[0] = SkillSlot{ .occupied = true, .gem = { .instanceId = 5, .gemId = "gem.Arc", .socketCount = 1 } };
+        input.slots[1] = input.slots[0];
+        input.slots[1].gem.instanceId = 6;
+        input.slots[1].gem.socketedGems.push_back({ .instanceId = 7, .gemId = "sup.Chain1" });
+        Config config;
+        config.enforceGemRequirements = false;
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(pack, config));
+        const auto snap = engine.GetSnapshot();
+        const auto& plain = snap->slotStats[0];
+        const auto& linked = snap->slotStats[1];
+        POE_CHECK(linked.chainCount == plain.chainCount + 1);
+        POE_CHECK(plain.FindDamageSource(1) && linked.FindDamageSource(1));
+        POE_CHECK_NEAR(plain.FindDamageSource(1)->damageMoreMult, linked.FindDamageSource(1)->damageMoreMult, 1e-8);
+        auto cast = BuildGen1CastData(linked);
+        POE_CHECK_NEAR(cast.ChainHitFactor(), 1.0, 1e-8);
+        POE_CHECK_NEAR(cast.ChainHitFactor(true), 0.7, 1e-8);
+        cast.chained = true;
+        POE_CHECK_NEAR(cast.ChainHitFactor(), 0.7, 1e-8);
+        POE_CHECK_NEAR(cast.ChainHitFactor(true), 0.7, 1e-8);
+        input.slots[1].gem.gemId = "attack:Bow";
+        auto bow = ComputeNativeAttackAugment(input.slots[1], pack);
+        POE_CHECK_NEAR(bow.hitDamageMult, 1.0, 1e-8);
+        POE_CHECK_NEAR(bow.afterChainDamageMult, 0.7, 1e-8);
+    }
+
+    void CheckTrialSkills(const DataPack& pack, const json& cyclone)
+    {
+        using namespace std::chrono_literals;
+        const auto& rates = cyclone.at("costPerMinuteByLevel");
+        for (int level = 1; level <= 20; ++level) {
+            const auto* row = pack.FindGem("gem.Cyclone", 1)->GetLevel(static_cast<std::uint8_t>(level));
+            POE_CHECK(row && rates.at(std::to_string(level)) == row->manaCostPerMinute);
+        }
+        POE_CHECK(rates.at("1") == 438 && rates.at("20") == 2957 && rates.at("40") == 11528);
+        for (const int fps : {24, 60, 144}) {
+            for (const auto& [key, value] : rates.items()) {
+                const auto rate = value.get<std::uint32_t>();
+                double mana = 0;
+                for (int frame = 0; frame < 60 * fps; ++frame)
+                    mana += CycloneTrialManaBetween(rate, frame * 1000ms / fps, (frame + 1) * 1000ms / fps);
+                POE_CHECK_NEAR(mana, rate, 1e-6);
+            }
+        }
+        CheckTrialPenetrationSockets(pack);
+        for (const auto id : {"sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration"}) {
+            const auto* gem = pack.FindGem(id, 1);
+            POE_CHECK(gem && gem->name == "원소 관통" && gem->gemFamily == "Elemental Penetration");
+            POE_CHECK(BuildGemHelpText(*gem, 1).find("30%") != std::string::npos);
+            POE_CHECK(pack.CanSupportApply(id, "gem.HeraldOfAsh", nullptr, 1));
+            POE_CHECK(!pack.CanSupportApply(id, "gem.TimeOfNeed", nullptr, 1));
+            const auto pen = SummarizeGen1SupportEffect(*gem->GetLevel(1)).penetrationPct;
+            for (auto type : {DamageType::Physical, DamageType::Fire, DamageType::Cold, DamageType::Lightning, DamageType::Chaos}) {
+                const auto amount = pen[static_cast<std::size_t>(type)];
+                const bool elemental = type != DamageType::Physical && type != DamageType::Chaos;
+                POE_CHECK(amount == (elemental ? 30 : 0));
+                POE_CHECK(MonsterModSystem::ApplyResistancePenetration(50, amount) == (elemental ? 20 : 50));
+            }
+        }
+        for (const auto tier : { 1, 2, 3 }) {
+            const UncutGemSpec spec{ UncutGemKind::Support, static_cast<std::uint8_t>(tier) };
+            const auto choices = UncutGems::ListEngravableGems(spec, pack);
+            for (const auto id : { "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration" }) {
+                const bool allowed = tier >= 2 && std::string_view(id) == "sup.ColdPenetration";
+                POE_CHECK(UncutGems::CanEngraveGem(spec, id, pack).ok == allowed);
+                POE_CHECK(std::ranges::count(choices, id) == (allowed ? 1 : 0));
+            }
+        }
+        SkillSlot slot{ .occupied = true, .gem = { .instanceId = 1, .gemId = "attack:MeleeStrike", .socketCount = 2 } };
+        slot.gem.socketedGems.push_back({.instanceId = 2, .gemId = "sup.ColdPenetration"});
+        slot.gem.socketedGems.push_back({.instanceId = 3, .gemId = "sup.FirePenetration1"});
+        for (const auto id : {"attack:MeleeStrike", "attack:Bow", "gem.LightningArrow"}) {
+            slot.gem.gemId = id;
+            const auto native = ComputeNativeAttackAugment(slot, pack);
+            POE_CHECK(native.elementalPenetration);
+            POE_CHECK(native.penetrationPct[static_cast<std::size_t>(DamageType::Lightning)] == 30);
+            POE_CHECK_NEAR(native.costMult, 1.2, 1e-8);
+        }
+        slot.gem.socketedGems.erase(slot.gem.socketedGems.begin());
+        POE_CHECK(ComputeNativeAttackAugment(slot, pack).penetrationPct[static_cast<std::size_t>(DamageType::Fire)] == 30);
+
+        for (const bool first : {true, false}) {
+            const auto id = first ? "sup.EnduringImpact1" : "sup.EnduringImpact2";
+            const auto* support = pack.FindGem(id, 1);
+            POE_CHECK(support && support->GetLevel(1));
+            POE_CHECK(pack.CanSupportApply(id, "gem.HeraldOfAsh", nullptr, 1));
+            POE_CHECK(pack.CanSupportApply(id, "gem.Cyclone", nullptr, 1));
+            const auto charges = SummarizeGen1SupportEffect(*support->GetLevel(1)).heavyStunCharges;
+            POE_CHECK(charges.chancePct == (first ? 10 : 15) && charges.uniqueCount == (first ? 2 : 3));
+            POE_CHECK(BuildGemHelpText(*support, 1).find(first ? "10%" : "15%") != std::string::npos);
+        }
+        ActiveHeralds active;
+        active.ashLevel = 1;
+        KillEvent event{.source = KillSource::WeaponHit, .killingBlowDamage = 119, .lifeBeforeBlow = 100, .victimMaxLife = 100};
+        POE_CHECK(!EvaluateHeraldKill(event, active, pack).ashAttack);
+        event.killingBlowDamage = 120;
+        auto result = EvaluateHeraldKill(event, active, pack);
+        POE_CHECK(!result.ash && result.ashAttack && result.ashAttack->radius == 12);
+        POE_CHECK_NEAR(result.ashAttack->fireDamage, 6, 1e-8);
+        active.ashLevel = 20;
+        result = EvaluateHeraldKill(event, active, pack);
+        POE_CHECK(result.ashAttack);
+        POE_CHECK_NEAR(result.ashAttack->fireDamage, 9.8, 1e-8);
+        AilmentSystem system;
+        HitAilmentInput hit;
+        hit.fireHitPoe = result.ashAttack->fireDamage;
+        hit.skill.alwaysIgnite = true;
+        hit.igniteRoll01 = 0.99;
+        hit.targetAilmentThresholdPoe = 1e6;
+        POE_CHECK(system.ApplyHitAilments(1, hit).appliedIgnite);
+        POE_CHECK(system.FlammabilityChancePercent(1) < 1);
+        hit.targetElementalImmune = true;
+        POE_CHECK(!system.ApplyHitAilments(2, hit).appliedIgnite);
+        hit.targetElementalImmune = false;
+        hit.skill.alwaysIgnite = false;
+        POE_CHECK(!system.ApplyHitAilments(1, hit).appliedIgnite);
+        POE_CHECK_NEAR(system.TickActor(1, 6, false).firePoeDamage, 9.8, 1e-8);
+        active.iceLevel = active.thunderLevel = 1;
+        event.victimFrozen = event.victimShocked = true;
+        event.source = KillSource::SecondaryAttack;
+        const auto secondary = EvaluateHeraldKill(event, active, pack);
+        POE_CHECK(secondary.ashAttack && !secondary.ice && !secondary.thunder && !secondary.ash);
+        POE_CHECK_NEAR(secondary.ashAttack->fireDamage, 9.8, 1e-8);
+        for (const auto source : {KillSource::Spell, KillSource::HeraldEffect, KillSource::DamageOverTime}) {
+            event.source = source;
+            POE_CHECK(!EvaluateHeraldKill(event, active, pack).ashAttack);
+        }
+    }
+}
+
+int CheckChoiceTreeData(const json& root, const DataPack& gems);
+
+// Test process only. No package, game installation or persistence hooks are involved.
+int CheckClientTrial(const std::filesystem::path& source)
+{
+    std::ifstream in(source, std::ios::binary);
+    const auto root = json::parse(in);
+    POE_CHECK(root.at("schema") == "skyrimpoe.clientTrial/1" && root.at("playable") == false);
+    for (const auto section : {"tree", "core", "items", "rules"}) {
+        const auto& meta = root.at(section).at("meta");
+        POE_CHECK(meta.at("game") == "poe2" && meta.at("contentGeneration") == 1);
+        POE_CHECK(meta.at("gameVersion") == "1.0-preview" && meta.at("playable") == false);
+        POE_CHECK(!meta.contains("buildId"));
+    }
+    const ScopedRulesOverride trial(root.at("rules"));
+    const auto& rules = ActiveRuleValues();
+    POE_CHECK(rules.bleed.durationSeconds == 8 && rules.bleed.playerDurationSeconds == 5);
+    POE_CHECK(rules.poison.durationSeconds == 4 && rules.ignite.durationSeconds == 5);
+    DataPack core;
+    Gen1ItemPack items;
+    std::string error;
+    if (!core.LoadFromJsonString(root.at("core").dump(), &error)) throw std::runtime_error("core: " + error);
+    if (!items.LoadFromJsonString(root.at("items").dump(), &error)) throw std::runtime_error("items: " + error);
+    CheckDevRain(core);
+    CheckDevCyclone(core);
+    CheckDevChain(core);
+    CheckDevBrutality(core);
+    CheckDevArmour(items);
+    CheckTrialSkills(core, root.at("core").at("meta").at("gemSource").at("cyclone"));
+    POE_CHECK(core.ExpectedDefense(80).bestArmour == 1411);
+    const auto* cuirass = items.FindBase("base.Abyssal_Cuirass");
+    POE_CHECK(cuirass && cuirass->armour == 570 && cuirass->implicitLines.empty());
+    const auto* iceShot = core.FindGem("gem.IceShot", 1);
+    POE_CHECK(iceShot && iceShot->craftingTier == 5);
+    const auto* fireball = core.FindGem("gem.Fireball", 1);
+    POE_CHECK(fireball && fireball->FindStatSet(1));
+    const auto* row = fireball->FindStatSet(1)->GetLevel(1);
+    POE_CHECK(row && row->GetStat("spell_minimum_base_fire_damage") == 9);
+    POE_CHECK(row->GetStat("spell_maximum_base_fire_damage") == 13);
+    AilmentSystem system;
+    HitAilmentInput hit;
+    Layer1Input layer;
+    layer.gemGeneration = 1;
+    layer.slots[0] = SkillSlot{ .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.Fireball" } };
+    layer.slots[1] = SkillSlot{ .occupied = true, .gem = { .instanceId = 2, .gemId = "gem.HeraldOfAsh", .socketCount = 1 } };
+    layer.slots[1].gem.socketedGems.push_back({ .instanceId = 3, .gemId = "sup.ColdPenetration" });
+    StatEngine engine;
+    engine.SetLayer1(layer);
+    Config config;
+    config.enforceGemRequirements = false;
+    POE_CHECK(engine.RebuildIfDirty(core, config));
+    const auto snapshot = engine.GetSnapshot();
+    POE_CHECK(snapshot->slotStats[1].elementalPenetration);
+    POE_CHECK(snapshot->slotStats[1].penetrationPct[static_cast<std::size_t>(DamageType::Fire)] == 30);
+    const auto* delivery = snapshot->slotStats[0].FindDamageSource(1);
+    POE_CHECK(delivery);
+    const auto& fire = delivery->baseDamage.byType[static_cast<std::size_t>(DamageType::Fire)];
+    POE_CHECK(fire.min == 9 && fire.max == 13);
+    hit.fireHitPoe = fire.max;
+    hit.igniteChancePct = 100;
+    POE_CHECK(system.ApplyHitAilments(1, hit).appliedIgnite);
+    POE_CHECK_NEAR(system.TickActor(1, 6, false).firePoeDamage, 13, 1e-8);
+    POE_CHECK_NEAR(system.TickActor(1, 1, false).firePoeDamage, 0, 0);
+    std::mt19937_64 rng(486);
+    unsigned identified = 0;
+    for (unsigned level = 1; level <= 100; ++level) {
+        POE_CHECK(core.ExpectedDefense(level).level == level);
+        for (auto family : {Gen1ItemFamily::Ring, Gen1ItemFamily::Bow, Gen1ItemFamily::Jewel}) {
+            for (auto rarity : {Gen1Rarity::Magic, Gen1Rarity::Rare}) {
+                const auto item = IdentifyGen1Item(items, family, {}, level, rarity, rng);
+                const bool eligible = CanIdentifyGen1Item(items, family, {}, level, rarity);
+                POE_CHECK(item.has_value() == eligible);
+                if (!item) continue;
+                const auto* base = items.FindBase(item->baseId);
+                POE_CHECK(base && base->family == family && base->req.level <= level);
+                if (family == Gen1ItemFamily::Jewel) POE_CHECK(base->dropLevel <= level);
+                POE_CHECK(!item->affixes.empty());
+                for (const auto& affix : item->affixes) {
+                    const auto* definition = items.FindAffix(affix.affixId);
+                    POE_CHECK(definition && definition->level <= level);
+                }
+                ++identified;
+            }
+        }
+    }
+    POE_CHECK(identified == 562);
+    std::cout << "Fireball 9-13, ignite 13 over 5s, Ice Shot tier 5, identified " << identified << "/600\n";
+    return CheckChoiceTreeData(root, core);
+}
+
+
+// The offline builder separately checks the generation GLOB in the binary ESP.
+int CheckDevPackage(const std::filesystem::path& root)
+{
+    std::array<ContentFile, 5> files{{
+        { "SKSE/Plugins/SkyrimPoE/packs/core.json", {} }, { "SKSE/Plugins/SkyrimPoE/packs/tree.json", {} },
+        { "SKSE/Plugins/SkyrimPoE/packs/items.json", {} }, { "SKSE/Plugins/SkyrimPoE/packs/rules.json", {} },
+        { "SkyrimPoE.esp", {} }
+    }};
+    std::array<json, 4> meta;
+    DataPack core;
+    PassiveTreeData tree;
+    ItemData items;
+    Gen1ItemPack gen1;
+    RulesPack rules;
+    auto load = [&](std::size_t i, auto& pack) {
+        auto bytes = ReadContentFile(root / files[i].path);
+        files[i].sha256 = ContentSha256(bytes);
+        meta[i] = json::parse(bytes).at("meta");
+        std::string error;
+        if (!pack.LoadFromJsonString(bytes, &error)) throw std::runtime_error(std::string(files[i].path) + ": " + error);
+        if (i == 2 && !gen1.LoadFromJsonString(bytes, &error)) throw std::runtime_error(error);
+    };
+    load(0, core);
+    load(1, tree);
+    load(2, items);
+    load(3, rules);
+    files.back().sha256 = ContentSha256(ReadContentFile(root / files.back().path));
+    const auto manifest = json::parse(ReadContentFile(root / kContentManifestPath));
+    const auto check = CheckContent(meta, manifest, files, 1u);
+    for (const auto& reason : check.reasons) std::cerr << reason << "\n";
+    POE_CHECK(check.identity && check.identity->gameVersion == "1.0-dev" && tree.UsesChoiceRules());
+    POE_CHECK(core.Generation() == 1 && items.Generation() == 1);
+    POE_CHECK(rules.Values() && rules.Values()->bleed.durationSeconds == 8 && rules.Values()->bleed.playerDurationSeconds == 5);
+    const ScopedRulesOverride overrideRules(json::parse(ReadContentFile(root / files[3].path)));
+    CheckDevRain(core);
+    CheckDevCyclone(core);
+    CheckDevChain(core);
+    CheckDevBrutality(core);
+    CheckDevArmour(gen1);
+    CheckTrialSkills(core, meta[0].at("gemSource").at("cyclone"));
+    std::cout << "Verified development build " << check.identity->buildId << "\n";
+    return 0;
 }

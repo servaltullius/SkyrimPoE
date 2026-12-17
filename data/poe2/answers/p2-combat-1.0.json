@@ -1,0 +1,24 @@
+{
+  "tag": "poe2_production/tags/1.0.0",
+  "keywordSha256": "08f9aedd43099d733d5439d364acfccfd347796f5c72f0395feb37d275a490d8",
+  "values": {
+    "bleed": {
+      "damagePercentPerMinute": 1800,
+      "enemySeconds": 8,
+      "playerSeconds": 5
+    },
+    "ignite": {
+      "damagePercentPerMinute": 1200,
+      "durationSeconds": 5
+    },
+    "poison": {
+      "damagePercentPerMinute": 1200,
+      "durationSeconds": 4
+    },
+    "armour": {
+      "brokenEnemyDurationSeconds": 15,
+      "brokenPlayerDurationSeconds": 4,
+      "brokenEnemyHitDamageTakenPercent": 25
+    }
+  }
+}

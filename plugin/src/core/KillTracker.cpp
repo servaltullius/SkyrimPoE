@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace SkyrimPoE::Core
 {
@@ -335,7 +336,7 @@ namespace SkyrimPoE::Core
             return out;
         }
 
-        exileXp += gainedXp;
+        exileXp += std::min(gainedXp, std::numeric_limits<std::uint64_t>::max() - exileXp);
         while (exileLevel < kMaxExileLevel) {
             const auto req = RequiredXpForNextExileLevel(exileLevel, config);
             if (exileXp < req) {

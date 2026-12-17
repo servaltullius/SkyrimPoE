@@ -2,17 +2,18 @@
 
 #include "core/AilmentSystem.h"
 #include "core/NativeBinding.h"
+#include "core/ProjectileStats.h"
 #include "core/SkillSystem.h"
 
 #include <unordered_set>
 
 namespace SkyrimPoE::Core
 {
-    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt };
+    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt, ArrowRain, Hailstorm };
 
     [[nodiscard]] constexpr bool BowGemUsesTerrainImpact(BowGemEffect effect) noexcept
     {
-        return effect == BowGemEffect::LightningBeams || effect == BowGemEffect::StormcallerBolt;
+        return effect == BowGemEffect::Hailstorm || effect == BowGemEffect::ArrowRain || effect == BowGemEffect::LightningBeams || effect == BowGemEffect::StormcallerBolt;
     }
 
     struct StormcallerBoltStats
@@ -32,6 +33,7 @@ namespace SkyrimPoE::Core
         double manaCost = 0.0;
         double primaryElementFraction = 0.0;
         double effectElementFraction = 0.0;
+        double hailFireShare = 0.0;
         SkillAilmentModifiers primaryAilments{};
         double radiusSkyrim = 0.0;
         unsigned count = 0;
@@ -41,6 +43,8 @@ namespace SkyrimPoE::Core
         double shardSpeedVariation = 0.0;
         double poisonDurationSec = 0.0;
         std::optional<StormcallerBoltStats> stormcallerBolt;
+        [[nodiscard]] bool IsHail() const noexcept { return effect == BowGemEffect::Hailstorm; }
+        [[nodiscard]] bool IsRain() const noexcept { return effect == BowGemEffect::ArrowRain || IsHail(); }
     };
 
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(
@@ -66,6 +70,44 @@ namespace SkyrimPoE::Core
         return modifiers;
     }
     [[nodiscard]] double IceShardYaw(const BowGemStats& stats, unsigned index, unsigned count) noexcept;
+
+    struct RangedProjectileModifiers
+    {
+        double bowRainIncreasedPct = 0.0;
+        std::uint8_t rainAdditionalCount = 0;
+        double mergingDoubleChancePct = 0.0;
+    };
+
+    // Use the projectile-emitting effect's client skill types, not the ammo-loading skill's types.
+    // Resolve once per release before any of its projectiles are emitted.
+    template <class Roll>
+    [[nodiscard]] std::uint16_t RollRangedProjectileCount(const std::unordered_set<std::string>& skillTypes,
+        std::uint8_t initialCount, bool countLocked, const RangedProjectileModifiers& modifiers, Roll&& roll)
+    {
+        if (countLocked || initialCount == 0) {
+            return initialCount;
+        }
+
+        int count = initialCount;
+        if (skillTypes.contains("Rain")) {
+            const auto increased = modifiers.bowRainIncreasedPct;
+            const double bowMultiplier = skillTypes.contains("Bow") && std::isfinite(increased) && increased > 0.0
+                ? 1.0 + increased / 100.0 : 1.0;
+            if (modifiers.rainAdditionalCount > 0 || bowMultiplier > 1.0) {
+                const double scaled = (count + modifiers.rainAdditionalCount) * bowMultiplier;
+                count = static_cast<int>(std::min<double>(scaled, kMaxCastProjectiles));
+            }
+        }
+
+        const auto mergingChance = modifiers.mergingDoubleChancePct;
+        // Merging counts fragments, not separate spell casts. The three 10-fragment
+        // crossbow effects must produce 20 on success, before combining target hits.
+        if (skillTypes.contains("Merging") && std::isfinite(mergingChance) &&
+            RollProjectileChance(mergingChance, roll)) {
+            count *= 2;
+        }
+        return static_cast<std::uint16_t>(count);
+    }
 
     // 같은 화살이 만든 파편끼리 공유한다. 직격 대상과 먼저 맞은 적은 다른 파편의 피해를 받지 않는다.
     struct BowShardGroup

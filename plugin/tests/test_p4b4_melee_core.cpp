@@ -684,6 +684,35 @@ POE_TEST("P4b4 elemental weapon enchantment keeps a normal enemy frozen at the k
     }
 }
 
+POE_TEST("P4b4 Herald of Ash non-weapon hit keeps global stun buildup without melee or weapon bonuses")
+{
+    PassiveStatTotals passives;
+    passives.stunBuildupIncPct = 25.0;
+    passives.meleeStunBuildupIncPct = 60.0;
+    passives.projectileStunBuildupIncPct = 35.0;
+    passives.maceStunBuildupIncPct = 45.0;
+    constexpr double weaponStun = 80.0;
+    const SkillAilmentModifiers melee;
+    POE_CHECK_NEAR(melee.StunBuildupIncrease(passives, true, weaponStun, true), 210.0, 0.0);
+    const SkillAilmentModifiers projectile{ .projectile = true };
+    POE_CHECK_NEAR(projectile.StunBuildupIncrease(passives, true, weaponStun, true), 140.0, 0.0);
+    POE_CHECK_NEAR(projectile.StunBuildupIncrease(passives, false, weaponStun, true), 60.0, 0.0);
+    const SkillAilmentModifiers ash{ .nonWeaponNonMelee = true };
+    POE_CHECK_NEAR(ash.StunBuildupIncrease(passives, true, weaponStun, true), 25.0, 0.0);
+    POE_CHECK_NEAR(ash.StunBuildupIncrease(passives, true, 0.0, false), 25.0, 0.0);
+
+    HitAilmentInput hit;
+    hit.attackHit = true;
+    hit.heavyStunHitPoe = 40.0;
+    hit.targetPoiseThresholdPoe = 50.0;
+    hit.stunBuildupIncPct = melee.StunBuildupIncrease(passives, true, weaponStun, true);
+    AilmentSystem ailments;
+    POE_CHECK(ailments.ApplyHitAilments(1, hit).appliedHeavyStun);
+    hit.skill = ash;
+    hit.stunBuildupIncPct = ash.StunBuildupIncrease(passives, true, weaponStun, true);
+    POE_CHECK(!ailments.ApplyHitAilments(2, hit).appliedHeavyStun);
+}
+
 POE_TEST("P4b4 gem help text fills every placeholder of every ready gem from pack data")
 {
     std::size_t checked = 0;

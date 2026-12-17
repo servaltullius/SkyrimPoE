@@ -476,7 +476,8 @@ namespace SkyrimPoE::Runtime
         bool isDamageOverTime,
         bool isAttack,
         const Core::StatSnapshot* hitSnapshot,
-        const Core::DamageTypeValues* skillPenetrationPct, bool extractsImpale, double shockMultiplier)
+        const Core::DamageTypeValues* skillPenetrationPct, bool extractsImpale, double shockMultiplier,
+        std::optional<double> holyflameDotFraction)
     {
         double adjustedDmg = std::max(0.0, std::isfinite(rawSkyrimDamage) ? rawSkyrimDamage : 0.0);
         const auto current = g_statEngine && (!hitSnapshot || hitSnapshot->passiveAilments.choiceRules)
@@ -524,9 +525,12 @@ namespace SkyrimPoE::Runtime
             }
         }
         if (resistance.poe2 && (dominantType == Core::DamageType::Physical || dominantType == Core::DamageType::Chaos ||
-                hitTypes || (isDamageOverTime && snap->passiveAilments.choiceRules))) {
+                hitTypes || snap->passiveAilments.choiceRules)) {
             const auto debuffs = AilmentRuntime::Debuffs(actorId);
             resistance.physicalTakenIncPct = debuffs.incision * debuffs.physicalTakenPerIncision;
+            resistance.intimidateTakenPct = debuffs.IntimidatePct();
+            resistance.holyflameTakenPct = isDamageOverTime && holyflameDotFraction ?
+                20.0 * std::clamp(*holyflameDotFraction, 0.0, 1.0) : (debuffs.holyflameIgnite ? 20.0 : 0.0);
             if (debuffs.witherSeconds > 0) {
                 resistance.chaosTakenIncPct = debuffs.chaosTakenPct;
                 resistance.witheredDotTakenPct = debuffs.witheredDotTakenPct;
@@ -637,7 +641,9 @@ namespace SkyrimPoE::Runtime
             }
         }
         const auto debuffs = AilmentRuntime::Debuffs(actorId);
-        if (debuffs.witherSeconds > 0) out.damageMultiplier *= std::max(0.0, 1.0 - debuffs.witheredDamageReductionPct / 100.0);
+        const double reducedDamage = debuffs.IntimidatePct() +
+            (debuffs.witherSeconds > 0 ? debuffs.witheredDamageReductionPct : 0.0);
+        out.damageMultiplier *= std::max(0.0, 1.0 - reducedDamage / 100.0);
         // 결정 170: 희귀도와 무관하게 공격자 소속 회차의 피해 배율과 지도 어픽스를 적용한다.
         Core::MapModSummary mods{};
         const auto scaling = MapDeviceRuntime::GetMapActorScaling(actorId, &mods);
@@ -659,6 +665,11 @@ namespace SkyrimPoE::Runtime
                 out.isDeadly = true;
             }
             out.critChanceIncPct = mods.monsterCritChanceIncPct;
+        }
+        if (debuffs.blind.seconds > 0.0 && g_statEngine) {
+            const auto stats = g_statEngine->GetSnapshot();
+            if (stats && stats->poe2Passives && stats->passiveAilments.choiceRules)
+                out.critChanceIncPct -= stats->passiveAilments.blindEnemyCritReductionPct;
         }
         return out;
     }

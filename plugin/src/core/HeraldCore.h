@@ -1,17 +1,24 @@
 #pragma once
 
+#include "core/Types.h"
 #include <array>
+#include <cstddef>
 #include <optional>
 
 namespace SkyrimPoE::Core
 {
     class DataPack;
     struct StatSnapshot;
+    struct SupportDamage;
 
-    enum class HeraldEffect { Ice, Thunder, Ash, Plague };
+    // The elemental and gained physical portions share one critical roll.
+    [[nodiscard]] DamagePacket HeraldAttackDamage(DamageType element, double base, double elementalFactor,
+        double critFactor, const StatSnapshot& stats, const SupportDamage& support, bool connected, bool opening) noexcept;
+
+    enum class HeraldEffect { Ice, Thunder, Ash, Plague, AshAttack };
     [[nodiscard]] double HeraldRadius(const StatSnapshot* stats, double radius, HeraldEffect effect) noexcept;
 
-    enum class KillSource { WeaponHit, Spell, HeraldEffect, DamageOverTime, Other };
+    enum class KillSource { WeaponHit, Spell, HeraldEffect, DamageOverTime, Other, SecondaryAttack };
 
     struct KillEvent
     {
@@ -35,6 +42,7 @@ namespace SkyrimPoE::Core
         bool thunderDeadly = false;
         std::optional<int> plagueLevel;
         std::array<int, 3> requiredAttributeSkillLevels{};
+        std::optional<std::size_t> ashSlot, iceSlot, thunderSlot;
     };
 
     struct HeraldHit
@@ -70,6 +78,12 @@ namespace SkyrimPoE::Core
     {
         std::optional<HeraldHit> ice;
         std::optional<HeraldIgnite> ash;
+        struct AshAttack
+        {
+            double fireDamage;  // Same units as the killing blow, including difficulty.
+            double radius;
+        };
+        std::optional<AshAttack> ashAttack;
         std::optional<ThunderSetup> thunder;
         std::optional<HeraldPoisonSpread> plague;
     };

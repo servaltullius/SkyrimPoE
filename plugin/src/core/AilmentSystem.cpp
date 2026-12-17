@@ -12,6 +12,13 @@ namespace SkyrimPoE::Core
     {
         constexpr double kPercentPerMinuteToRatioPerSecond = 1.0 / (100.0 * 60.0);
         constexpr double kHinderDurationSec = 4.0;
+        constexpr std::size_t kMaxInstances = 16;
+
+        std::size_t PoisonStackLimit(std::uint32_t additional) noexcept
+        {
+            return static_cast<std::size_t>(std::min<std::uint64_t>(kMaxInstances,
+                std::uint64_t{ ActiveRuleValues().poison.baseMaxStacks } + additional));
+        }
 
         double Positive(double value) noexcept
         {
@@ -42,7 +49,6 @@ namespace SkyrimPoE::Core
 
         bool AddInstance(std::vector<AilmentInstance>& instances, AilmentInstance instance)
         {
-            constexpr std::size_t kMaxInstances = 16;
             if (instances.size() < kMaxInstances) {
                 instances.push_back(instance);
                 return true;
@@ -61,7 +67,8 @@ namespace SkyrimPoE::Core
         }
 
         double DamageDuring(std::vector<AilmentInstance>& instances, double deltaSec,
-            std::size_t maxActive, double movementMultiplier, bool moving, double* chaosDamage = nullptr)
+            std::size_t maxActive, double movementMultiplier, bool moving, double& covered, double holyUntil,
+            double* chaosDamage = nullptr, double* coveredChaos = nullptr)
         {
             const auto effectiveDps = [movementMultiplier, moving](const AilmentInstance& instance) {
                 return instance.magnitude * ((moving || instance.aggravated) ? movementMultiplier : 1.0);
@@ -85,6 +92,9 @@ namespace SkyrimPoE::Core
                     end = std::min(end, instance.remaining);
                 }
                 if (active == 0) break;
+                const double overlap = std::max(0.0, std::min(end, holyUntil) - start);
+                covered += dps * overlap;
+                if (coveredChaos) *coveredChaos += chaosDps * overlap;
                 if (chaosDamage) *chaosDamage += chaosDps * (end - start);
                 damage += dps * (end - start);
                 start = end;
@@ -169,14 +179,15 @@ namespace SkyrimPoE::Core
         return rolled;
     }
 
-    bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled, bool stunned, bool dazed) noexcept
+    bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled, bool stunned, bool dazed, bool pinned) noexcept
     {
-        const std::array active{ frozen, shocked, chilled, stunned, dazed, dazed };
+        const std::array active{ frozen, shocked, chilled, stunned, dazed, dazed, pinned };
         bool any = false;
         for (std::size_t i = 0; i < active.size(); ++i) {
             const auto& extra = packet.targetAilmentExtra[i];
             if (active[i] && extra.max > 0.0) {
-                auto& damage = packet.byType[static_cast<std::size_t>(DamageType::Fire) + i % 3];
+                auto& damage = packet.byType[i == 6 ? static_cast<std::size_t>(DamageType::Physical) :
+                    static_cast<std::size_t>(DamageType::Fire) + i % 3];
                 damage.min += extra.min;
                 damage.max += extra.max;
                 any = true;
@@ -191,10 +202,10 @@ namespace SkyrimPoE::Core
     {
         if (!p.choiceRules || !p.poe2 || p.resoluteTechnique || p.elementalOverload ||
             !(baseBonus > 0 && more > 0) ||
-            !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct || p.critBonusVsFullyBrokenPct))
+            !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct || p.critBonusVsFullyBrokenPct || p.critBonusOpeningPct))
             return {};
         return { p.critBonusVsStunnedPct, p.critBonusVsBleedingPct, p.critBonusVsLowLifePct,
-            p.critBonusVsFullyBrokenPct, baseBonus * more, increased };
+            p.critBonusVsFullyBrokenPct, baseBonus * more, increased, p.critBonusOpeningPct };
     }
 
     double TargetCriticalBonus::Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state) const noexcept
@@ -202,6 +213,7 @@ namespace SkyrimPoE::Core
         if (!Active()) return 1.0;
         const bool stunned = staggered || (state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0.0);
         const double extra = (stunned ? stunnedPct : 0.0) +
+            (IsOpening(target) ? openingPct : 0.0) +
             (target[static_cast<std::size_t>(PassiveCondition::TargetLow)] ? lowLifePct : 0.0) +
             (target[static_cast<std::size_t>(PassiveCondition::TargetFullyBroken)] ? fullyBrokenPct : 0.0) +
             (state && state->bleedRemaining > 0.0 ? bleedingPct : 0.0);
@@ -268,7 +280,8 @@ namespace SkyrimPoE::Core
         const bool chilled = state && state->chillRemaining > 0.0;
         const bool stunned = state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0;
         const bool dazed = state && state->debuffs.dazeSeconds > 0;
-        const bool hasExtra = ResolveTargetAilmentExtra(packet, frozen, shocked, chilled, stunned, dazed);
+        const bool pinned = state && state->poise[Index(PoiseKind::Pin)].activeRemaining > 0.0;
+        const bool hasExtra = ResolveTargetAilmentExtra(packet, frozen, shocked, chilled, stunned, dazed, pinned);
         ailmentDamage = packet;
         if (!modifiers.HasModifiers()) {
             return hasExtra;
@@ -302,7 +315,7 @@ namespace SkyrimPoE::Core
             return hasExtra;
         }
         auto basis = modifiers.basis;
-        (void)ResolveTargetAilmentExtra(basis, frozen, shocked, chilled, stunned, dazed);
+        (void)ResolveTargetAilmentExtra(basis, frozen, shocked, chilled, stunned, dazed, pinned);
         for (std::size_t i = 0; i < packet.byType.size(); ++i) {
             const double delta = HitIncreaseDelta(modifiers.increasedPct[i], bonusPct);
             if (ailmentIncrease != 0) {
@@ -388,7 +401,7 @@ namespace SkyrimPoE::Core
         const double poiseThreshold = Positive(in.targetPoiseThresholdPoe) *
             rules.poise.ThresholdMultiplier(in.targetRarity, unique, in.isMapBoss);
         auto& st = states_[targetActorId];
-        st.AdvanceTo(now, isMoving);
+        st.AdvanceTo(now, isMoving, in.additionalPoisonStacks);
         const auto add = [&st, &in, &rules, &res, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
             const auto& mods = in.modifiers[Index(kind)];
             const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
@@ -402,7 +415,8 @@ namespace SkyrimPoE::Core
                 magnitude = chillPercent / 100.0 * rules.chill.SlowEffectMultiplier(in.targetRarity, unique);
             }
             if (magnitude <= 0.0 || duration <= 0.0) return false;
-            const AilmentInstance instance{ magnitude, duration, aggravated, kind == AilmentKind::Ignite && in.igniteDealsChaos };
+            AilmentInstance instance{ magnitude, duration, aggravated, kind == AilmentKind::Ignite && in.igniteDealsChaos };
+            instance.holyflame = kind == AilmentKind::Ignite && in.skill.holyflameStrike;
             const bool applied = AddInstance(st.instances[Index(kind)], instance);
             if (applied && kind == AilmentKind::Shock) res.shock = instance;
             return applied;
@@ -414,11 +428,12 @@ namespace SkyrimPoE::Core
             if (fireHit > 0.0) {
                 st.flammability.AddHit(fireHit, ailmentThreshold, rules.ignite.flammabilityEnemyDurationSeconds,
                     in.igniteChancePct, chanceInc(AilmentKind::Ignite) + in.flammabilityIncPct);
-                if (RollsHit(st.flammability.ChancePercent(), in.igniteRoll01)) {
+                if (in.skill.alwaysIgnite || RollsHit(st.flammability.ChancePercent(), in.igniteRoll01)) {
                     const double dps = fireHit * (rules.ignite.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
-                    res.appliedIgnite = add(AilmentKind::Ignite, dps, rules.ignite.durationSeconds);
+                    const double duration = rules.ignite.durationSeconds * (in.skill.blackfireBolt ? 1.2 : 1.0);
+                    res.appliedIgnite = add(AilmentKind::Ignite, dps, duration);
                     if (res.appliedIgnite) {
-                        res.igniteTotalPoe = dps * rules.ignite.durationSeconds;
+                        res.igniteTotalPoe = dps * duration;
                     }
                 }
             }
@@ -477,10 +492,15 @@ namespace SkyrimPoE::Core
         if (res.appliedBleed) st.debuffs.incision = 0;
         if (const auto* p = in.debuffPassives) {
             auto& debuffs = st.debuffs;
+            if (in.targetIsEnemy && p->choiceRules && p->intimidateOnImmobiliseSeconds > 0.0 &&
+                (res.appliedFreeze || res.appliedPin || res.appliedHeavyStun || res.appliedElectrocute))
+                debuffs.intimidateSeconds = p->intimidateOnImmobiliseSeconds;
             if (RollsHit(p->blindChancePct + (in.attackHit ? p->attackBlindChancePct : 0.0), in.blindRoll)) {
                 debuffs.blind = { 4.0 * std::max(0.0, 1.0 + p->blindDurationIncPct / 100.0),
                     0.20 * std::max(0.0, 1.0 + p->blindEffectIncPct / 100.0) };
-                if (in.targetIsEnemy && p->choiceRules && p->shareBlindOnHit) res.sharedBlind = debuffs.blind;
+                if (in.targetIsEnemy && p->choiceRules && p->shareBlindOnHit &&
+                    !p->blindImmune && !(p->blindImmuneAtFullLife && in.playerOnFullLife))
+                    res.sharedBlind = debuffs.blind;
             }
             if (RollsHit(in.dazeChancePct, in.dazeRoll)) {
                 debuffs.Daze(*p);
@@ -519,11 +539,12 @@ namespace SkyrimPoE::Core
     }
 
     bool AilmentSystem::ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
-        const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving)
+        const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
+        std::optional<std::uint32_t> additionalPoisonStacks)
     {
         if (!actorId || !(physicalAndChaosPoe > 0.0) || !(baseDuration > 0.0)) return false;
         auto& state = states_[actorId];
-        state.AdvanceTo(now, isMoving);
+        state.AdvanceTo(now, isMoving, additionalPoisonStacks);
         const bool applied = AddPoison(state.instances[Index(AilmentKind::Poison)], physicalAndChaosPoe, baseDuration,
             modifiers, magnitudeIncPct);
         state.RefreshActive();
@@ -547,12 +568,13 @@ namespace SkyrimPoE::Core
     }
 
     bool AilmentSystem::ApplySpreadPoisonAt(std::uint32_t actorId, const AilmentInstance& source, double hinderChancePct,
-        double hinderRoll01, double hinderDurationIncPct, double now, bool moving)
+        double hinderRoll01, double hinderDurationIncPct, double now, bool moving,
+        std::optional<std::uint32_t> additionalPoisonStacks)
     {
         if (!actorId || !source.poisonSpreadTargets || source.poisonSpreadTargets->contains(actorId) ||
             !Positive(source.magnitude) || !Positive(source.originalDuration)) return false;
         auto& state = states_[actorId];
-        state.AdvanceTo(now, moving);
+        state.AdvanceTo(now, moving, additionalPoisonStacks);
         auto poison = source;
         // 전파는 같은 원천의 새 상태 이상을 부여한다. 원래 강도와 지속 시간을 쓴다.
         poison.remaining = source.originalDuration;
@@ -611,9 +633,16 @@ namespace SkyrimPoE::Core
         st.RefreshActive();
     }
 
-    void AilmentSystem::TrackedActor::AdvanceTo(double now, bool isMoving)
+    void AilmentSystem::TrackedActor::AdvanceTo(double now, bool isMoving,
+        std::optional<std::uint32_t> nextAdditionalPoisonStacks)
     {
-        if (!std::isfinite(now) || now <= advancedThroughSec) {
+        if (!std::isfinite(now) || now < advancedThroughSec) {
+            return;
+        }
+        const auto previousPoisonStacks = additionalPoisonStacks;
+        // A newly observed equipment state starts at this boundary, never in the preceding interval.
+        additionalPoisonStacks = nextAdditionalPoisonStacks.value_or(additionalPoisonStacks);
+        if (now == advancedThroughSec) {
             return;
         }
         const double deltaSec = now - advancedThroughSec;
@@ -622,12 +651,16 @@ namespace SkyrimPoE::Core
 
         // Integrate to the hit/tick boundary before inserting new effects. A winner
         // that expires inside this interval can hand over for the rest of the interval.
-        pendingDamage.firePoeDamage += DamageDuring(instances[Index(AilmentKind::Ignite)], deltaSec, 1, 1.0, false,
-            &pendingDamage.chaosIgnitePoeDamage);
+        double holyUntil = 0;
+        auto& ignites = instances[Index(AilmentKind::Ignite)];
+        for (const auto& i : ignites)
+            if (i.holyflame) holyUntil = std::max(holyUntil, i.remaining);
+        pendingDamage.firePoeDamage += DamageDuring(ignites, deltaSec, 1, 1.0, false,
+            pendingDamage.holyFire, holyUntil, &pendingDamage.chaosIgnitePoeDamage, &pendingDamage.holyChaosIgnite);
         pendingDamage.physPoeDamage += DamageDuring(instances[Index(AilmentKind::Bleed)], deltaSec, 1,
-            rules.bleed.movingOrAggravatedMultiplier, isMoving);
+            rules.bleed.movingOrAggravatedMultiplier, isMoving, pendingDamage.holyBleed, holyUntil);
         pendingDamage.chaosPoeDamage += DamageDuring(instances[Index(AilmentKind::Poison)], deltaSec,
-            rules.poison.baseMaxStacks, 1.0, false);
+            PoisonStackLimit(previousPoisonStacks), 1.0, false, pendingDamage.holyPoison, holyUntil);
         for (auto& group : instances) {
             for (auto& instance : group) {
                 instance.remaining -= deltaSec;
@@ -656,6 +689,9 @@ namespace SkyrimPoE::Core
         igniteDps = ignite.magnitude;
         igniteRemaining = ignite.remaining;
         igniteDealsChaos = ignite.chaosIgnite;
+        const auto& ignites = instances[Index(AilmentKind::Ignite)];
+        debuffs.holyflameIgnite = std::any_of(ignites.begin(), ignites.end(),
+            [](const auto& i) { return i.holyflame && i.remaining > 0; });
 
         const auto chill = Strongest(instances[Index(AilmentKind::Chill)]);
         chillRatio = chill.magnitude;
@@ -669,8 +705,7 @@ namespace SkyrimPoE::Core
         bleedDps = bleed.magnitude;
         bleedRemaining = bleed.remaining;
         bleedAggravated = bleed.aggravated;
-        activePoisonCount = std::min(instances[Index(AilmentKind::Poison)].size(),
-            static_cast<std::size_t>(ActiveRuleValues().poison.baseMaxStacks));
+        activePoisonCount = std::min(instances[Index(AilmentKind::Poison)].size(), PoisonStackLimit(additionalPoisonStacks));
     }
 
     bool AilmentSystem::TrackedActor::IsEmpty() const noexcept
@@ -698,12 +733,13 @@ namespace SkyrimPoE::Core
         return TickActorAt(actorId, it->second.lastTickSec + deltaSec, isMoving);
     }
 
-    AilmentTickDamage AilmentSystem::TickActorAt(std::uint32_t actorId, double now, bool isMoving)
+    AilmentTickDamage AilmentSystem::TickActorAt(std::uint32_t actorId, double now, bool isMoving,
+        std::optional<std::uint32_t> additionalPoisonStacks)
     {
         const auto it = states_.find(actorId);
         if (it == states_.end()) return {};
         auto& st = it->second;
-        st.AdvanceTo(now, isMoving);
+        st.AdvanceTo(now, isMoving, additionalPoisonStacks);
         st.lastTickSec = now;
         st.RefreshActive();
         const auto damage = std::exchange(st.pendingDamage, {});
@@ -776,6 +812,14 @@ namespace SkyrimPoE::Core
     {
         const auto* state = GetState(actorId);
         return state ? state->flammability.ChancePercent() : 0.0;
+    }
+
+    void AilmentSystem::IntimidateWhenHit(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving)
+    {
+        if (!actorId || !passives.choiceRules || passives.intimidateWhenHitSeconds <= 0.0) return;
+        auto& actor = states_[actorId];
+        actor.AdvanceTo(now, moving);
+        actor.debuffs.intimidateSeconds = std::max(actor.debuffs.intimidateSeconds, passives.intimidateWhenHitSeconds);
     }
 
     void AilmentSystem::DazeOnBlock(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving)

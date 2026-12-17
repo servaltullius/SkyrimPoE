@@ -1,0 +1,442 @@
+"""The offline gem trial only applies verified values the Skyrim schema can read."""
+
+from copy import deepcopy
+import hashlib
+from pathlib import Path
+
+import pytest
+
+import compile_gems_game10 as compiler
+
+
+@pytest.fixture(scope="module")
+def candidate():
+    review = compiler.review
+    if not (review.DEFAULT_GAME / "extract-manifest.json").is_file() or not review.DEFAULT_EXTRA.is_dir():
+        pytest.skip("Local 1.0 client snapshots unavailable")
+    return compiler.build_trial()
+
+
+def stats(gem, level):
+    effect = gem["effects"][0]
+    stat_set = effect["statSets"][0]
+    return dict(zip(stat_set["stats"], stat_set["levels"][str(level)]["values"]))
+
+
+def test_trial_metadata_ids_and_deferred_effects(candidate):
+    source = compiler.review.gems.PACK_PATH
+    baseline = compiler.review.read(source)
+    meta = candidate["meta"]
+    assert (meta["gameVersion"], meta["clientVersion"], meta["playable"]) == ("1.0-preview", "1.0.0", False)
+    assert meta["baselinePackSha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    before, after = baseline["gems"], candidate["gems"]
+    added = {"gem.RainOfArrows", "gem.HailstormRounds"}
+    assert before.keys() | added == after.keys() and len(after) == 56
+    assert meta["trialAddedGems"] == sorted(added)
+    assert {k for k in before if before[k] != after[k]} | added == set(meta["trialApplied"])
+    assert len(meta["trialApplied"]) == 24
+    for key in ("gem.Archmage", "gem.PoisonBurstArrow",
+                "sup.PinpointCritical"):
+        assert after[key] == before[key]
+        assert key in meta["trialDeferred"]
+    for key in ("gem.Arc", "gem.BallLightning", "gem.Fireball"):
+        assert before[key]["effects"][0]["statSets"][1:] == after[key]["effects"][0]["statSets"][1:]
+        assert before[key]["effects"][0]["levels"] == after[key]["effects"][0]["levels"]
+
+
+def test_rain_of_arrows_uses_the_client_variant_and_effect_curve(candidate):
+    gem = candidate["gems"]["gem.RainOfArrows"]
+    assert (gem["nameKo"], gem["shape"], gem["defaultInput"], gem["ready"]) == ("화살비", "S7", "bowRelease", True)
+    assert gem["source"]["Tier"] == 9 and gem["attributeMultipliers"] == {"reqStr": 0, "reqDex": 100, "reqInt": 0}
+    assert (gem["naturalMaxLevel"], gem["calculationLevelCount"]) == (20, 40)
+    effect, = gem["effects"]
+    assert (effect["grantedEffectId"], effect["color"], effect["weaponTypes"]) == ("RainOfArrowsPlayer", 2, ["Bow"])
+    assert {"Rain", "Attack", "Hit", "Area", "ProjectileNumber", "ProjectileNoCollision"} <= set(effect["skillTypes"])
+    assert {"Projectile", "Triggerable", "Repeatable", "Barrageable"}.isdisjoint(effect["skillTypes"])
+    stat_set, = effect["statSets"]
+    assert stat_set["index"] == 1 and stat_set["statDescriptionScope"] == "rain_of_arrows_new"
+    constants = dict(stat_set["constantStats"])
+    assert constants["active_skill_base_area_of_effect_radius"] == 36
+    assert constants["active_skill_base_secondary_area_of_effect_radius"] == 7
+    assert constants["rain_of_arrows_projectile_count_multiplier_per_frenzy_charge"] == 150
+    assert [constants[k] for k in ("rain_of_arrows_delay_per_arrow", "rain_hit_delay_ms",
+                                   "rain_of_arrows_target_delay_ms", "base_number_of_arrow_rains_allowed")] == [80, 120, 1200, 1]
+    # Independently match the level landmarks in PoB 0.26.0; the candidate uses client rows.
+    for level, mana, multi, requirement, dexterity, arrows in [
+        ("1", 15, .5, 32, 58, 30), ("9", 40, .93, 32, 58, 34), ("20", 103, 1.81, 90, 157, 39),
+    ]:
+        row = effect["levels"][level]
+        assert row == {"attackSpeedMultiplier": -20, "baseMultiplier": multi, "levelRequirement": requirement,
+                       "cost": {"Mana": mana}, "requirements": {"reqStr": 0, "reqDex": dexterity, "reqInt": 0}}
+        assert stat_set["levels"][level]["values"] == [arrows]
+    assert effect["levels"]["40"]["cost"] == {"Mana": 404}
+    assert effect["levels"]["40"]["baseMultiplier"] == 6.58
+
+
+def test_rain_of_arrows_client_curve_matches_pob_reference(candidate):
+    from extract import assignments
+    from luadata import parse
+
+    review = compiler.review
+    path = Path("Data/Skills/act_dex.lua")
+    source = Path("G:/poe/PathOfBuilding-PoE2-0.26.0/src") / path
+    if not source.is_file():
+        pytest.skip("Local PoB 0.26.0 reference unavailable")
+    marker = 'skills["RainOfArrowsPlayer"] = {'
+    block = source.read_text(encoding="utf-8-sig").split(marker, 1)[1].split("\n}\n", 1)[0]
+    exported, = assignments(parse(marker + block + "\n}\n", str(path)), path, "skills")
+    gem = candidate["gems"]["gem.RainOfArrows"]
+    reference = review.gems.compile_effect(exported, gem["attributeMultipliers"])
+    effect, = gem["effects"]
+    assert set(effect["skillTypes"]) == set(reference["skillTypes"])
+    assert effect["weaponTypes"] == reference["weaponTypes"]
+    stat_set, = effect["statSets"]
+    source_set, = reference["statSets"]
+    assert stat_set["constantStats"] == source_set["constantStats"]
+    assert stat_set["stats"] == source_set["stats"]
+    for level, row in reference["levels"].items():
+        actual = effect["levels"][level]
+        for key in ("attackSpeedMultiplier", "baseMultiplier", "cost"):
+            assert actual[key] == row[key]
+        assert actual["levelRequirement"] == max(32, row["levelRequirement"])
+        assert stat_set["levels"][level]["values"] == source_set["levels"][level]["values"]
+
+
+@pytest.mark.parametrize(("table", "selector", "field", "replacement", "error"), [
+    ("activeskills", lambda row: row["Id"] == "rain_of_arrows_new",
+     "ActiveSkillTypes", {"Ids": ["Attack", "Projectile"]}, "client identity"),
+    ("grantedeffectstatsets", lambda row: row["Id"] == "RainOfArrowsPlayer",
+     "ConstantStatsValues", [36, 7, 100, -70, 160, 50, 1, 80, 120, 1, 1200], "client stat set"),
+    ("grantedeffectsperlevel", lambda row: (row["GrantedEffect"] or {}).get("Id") == "RainOfArrowsPlayer"
+     and row["Level"] == 1, "CostAmounts", [0], "client level 1"),
+])
+def test_rain_of_arrows_rejects_changed_client_contract(candidate, table, selector, field, replacement, error):
+    review = compiler.review
+    tables, hashes = review.read_indexed_tables(review.DEFAULT_GAME, review.DEFAULT_EXTRA)
+    tables[table] = [dict(row, **{field: replacement}) if selector(row) else row for row in tables[table]]
+    with pytest.raises(ValueError, match=error):
+        compiler.rain_game10.build_rain_of_arrows(tables, review.DEFAULT_GAME, review.DEFAULT_EXTRA, hashes)
+
+
+def test_hailstorm_rounds_uses_one_gem_for_distinct_ammo_and_attack_effects(candidate):
+    gem = candidate["gems"]["gem.HailstormRounds"]
+    assert (gem["nameKo"], gem["shape"], gem["defaultInput"], gem["ready"]) == ("우박폭풍 탄환", "S7", "bowRelease", True)
+    assert (gem["naturalMaxLevel"], gem["calculationLevelCount"], gem["source"]["Tier"]) == (20, 40, 11)
+    assert gem["attributeMultipliers"] == {"reqStr": 50, "reqDex": 50, "reqInt": 0}
+    assert gem["grantedEffectDisplayOrder"] == [1, 0]
+    ammo, attack = gem["effects"]
+    assert (ammo["grantedEffectId"], attack["grantedEffectId"]) == ("HailstormRoundsAmmoPlayer", "HailstormRoundsPlayer")
+    assert ammo["weaponTypes"] == attack["weaponTypes"] == ["Crossbow"]
+    assert ammo["color"] == attack["color"] == 4
+    assert "CrossbowAmmoSkill" in ammo["skillTypes"] and "Rain" not in ammo["skillTypes"]
+    assert {"Attack", "CrossbowSkill", "Hit", "Rain", "Cold", "ProjectileNumber"} <= set(attack["skillTypes"])
+    assert "CrossbowAmmoSkill" not in attack["skillTypes"]
+    ammo_set, = ammo["statSets"]
+    attack_set, = attack["statSets"]
+    assert (ammo_set["index"], attack_set["index"]) == (1, 2)
+    assert {"active_skill_cannot_manually_reload", "crossbow_ammo_skill_passively_reloads_incrementally",
+            "base_deal_no_damage"} <= set(ammo_set["stats"])
+    assert dict(ammo_set["constantStats"])["active_skill_reload_speed_+%_final"] == 150
+    assert ammo["qualityStats"] == [["base_number_of_crossbow_bolts", .25, []]]
+    constants = dict(attack_set["constantStats"])
+    assert [constants[key] for key in ("active_skill_base_physical_damage_%_to_convert_to_cold",
+                                       "active_skill_base_area_of_effect_radius",
+                                       "active_skill_base_secondary_area_of_effect_radius",
+                                       "siege_cascade_fall_time_ms", "rain_hit_delay_ms")] == [80, 10, 40, 300, 200]
+    for level, mana, mult, bolts, ailment in [
+        ("1", 24, .63, 32, 100), ("9", 63, 1.18, 38, 124), ("20", 163, 2.28, 50, 157),
+        ("40", 638, 8.29, 78, 202),
+    ]:
+        assert "cost" not in ammo["levels"][level] and "baseMultiplier" not in ammo["levels"][level]
+        row = attack["levels"][level]
+        assert (row["cost"], row["baseMultiplier"], row["attackSpeedMultiplier"]) == ({"Mana": mana}, mult, -45)
+        assert ammo_set["levels"][level]["values"] == [bolts]
+        assert attack_set["levels"][level]["values"] == [ailment, ailment]
+    assert ammo["levels"]["11"]["levelRequirement"] == attack["levels"]["11"]["levelRequirement"] == 42
+    assert ammo["levels"]["11"]["requirements"] == {"reqStr": 42, "reqDex": 42, "reqInt": 0}
+
+
+def test_hailstorm_rounds_client_effects_match_pob_curves_and_quality(candidate):
+    from extract import assignments
+    from luadata import parse
+
+    path = Path("Data/Skills/act_str.lua")
+    source = Path("G:/poe/PathOfBuilding-PoE2-0.26.0/src") / path
+    if not source.is_file():
+        pytest.skip("Local PoB 0.26.0 reference unavailable")
+    lua = source.read_text(encoding="utf-8-sig")
+    gem = candidate["gems"]["gem.HailstormRounds"]
+    for effect in gem["effects"]:
+        marker = f'skills["{effect["grantedEffectId"]}"] = {{'
+        block = lua.split(marker, 1)[1].split("\n}\n", 1)[0]
+        exported, = assignments(parse(marker + block + "\n}\n", str(path)), path, "skills")
+        reference = compiler.review.gems.compile_effect(exported, gem["attributeMultipliers"])
+        for key in ("skillTypes", "weaponTypes", "qualityStats", "altQualityStats"):
+            assert effect[key] == reference[key]
+        stat_set, = effect["statSets"]
+        source_set, = reference["statSets"]
+        assert stat_set["constantStats"] == source_set["constantStats"]
+        assert stat_set["stats"] == source_set["stats"]
+        assert len(reference["levels"]) == len(effect["levels"]) == 40
+        for level, row in reference["levels"].items():
+            for key in ("baseMultiplier", "attackSpeedMultiplier", "cost"):
+                assert effect["levels"][level].get(key) == row.get(key)
+            assert stat_set["levels"][level]["values"] == source_set["levels"][level]["values"]
+
+
+def test_hailstorm_rounds_rejects_moving_attack_cost_to_ammunition(candidate):
+    review = compiler.review
+    tables, hashes = review.read_indexed_tables(review.DEFAULT_GAME, review.DEFAULT_EXTRA)
+    tables["grantedeffectsperlevel"] = [
+        dict(row, CostAmounts=[24]) if (row["GrantedEffect"] or {}).get("Id") == "HailstormRoundsAmmoPlayer"
+        and row["Level"] == 1 else row for row in tables["grantedeffectsperlevel"]
+    ]
+    with pytest.raises(ValueError, match="level 1: HailstormRoundsAmmoPlayer"):
+        compiler.hail_game10.build_hailstorm_rounds(tables, review.DEFAULT_GAME, review.DEFAULT_EXTRA, hashes)
+
+
+def test_trial_resolved_damage_named_stats_and_speed(candidate):
+    gems = candidate["gems"]
+    for key, element, expected in (
+        ("gem.Arc", "lightning", (31, 585)),
+        ("gem.BallLightning", "lightning", (6, 119)),
+        ("gem.Fireball", "fire", (266, 399)),
+    ):
+        row = stats(gems[key], 20)
+        assert tuple(row[f"spell_{bound}_base_{element}_damage"] for bound in ("minimum", "maximum")) == expected
+    assert stats(gems["gem.LightningArrow"], 19)["lightning_arrow_maximum_number_of_extra_targets"] == 3
+    assert stats(gems["gem.LightningArrow"], 20)["lightning_arrow_maximum_number_of_extra_targets"] == 4
+    assert stats(gems["gem.ChargeRegulation"], 20)["charge_mastery_skill_speed_+%_with_frenzy_charges"] == 19
+    assert gems["gem.IceShot"]["source"]["Tier"] == 5
+    for key in compiler.ATTACK_SPEED:
+        levels = gems[key]["effects"][0]["levels"]
+        assert {row["attackSpeedMultiplier"] for row in levels.values()} == {
+            -10 if key == "gem.StormcallerArrow" else 0,
+        }
+    arctic = dict(gems["gem.ArcticArmour"]["effects"][0]["statSets"][0]["constantStats"])
+    assert arctic["active_skill_chill_effect_+%_final"] == 300
+    assert arctic["active_skill_hit_damage_freeze_multiplier_+%_final"] == 200
+
+
+def test_rejects_unowned_or_non_damage_stats_and_fixed_attack_time():
+    target = {"stats": ["min", "max"], "levels": {"1": {"values": [1, 2]}}}
+    client = {"GrantedEffects": {"Ids": ["Other"]}, "FloatStats": {"Ids": ["min", "max"]},
+              "BaseResolvedValues": [3, 4], "InterpolationBases": {"Ids": ["DamageValue", "DamageValue"]}}
+    with pytest.raises(ValueError, match="stat-set owner"):
+        compiler.apply_level_stats(target, {1: client}, "Effect", ("min", "max"), resolved=True)
+    client["GrantedEffects"]["Ids"] = ["Effect"]
+    client["InterpolationBases"]["Ids"][0] = "Cost"
+    with pytest.raises(ValueError, match="base damage unit"):
+        compiler.apply_level_stats(target, {1: client}, "Effect", ("min", "max"), resolved=True)
+    packed = {"effects": [{"grantedEffectId": "Effect", "statSets": [{"index": 1}],
+                           "levels": {"1": {"attackSpeedMultiplier": -20}}}]}
+    source = {"clientIdentity": {}, "playableIdentity": {}, "effects": {"Effect": {"statSetIds": ["Effect"]}}}
+    with pytest.raises(ValueError, match="attack timing"):
+        compiler.apply_attack_speed(packed, source, "Effect", {1: {"AttackTime": 500, "AttackSpeedMultiplier": 0}})
+
+
+def test_ash_activation_and_burst_are_separate(candidate):
+    effect = candidate["gems"]["gem.HeraldOfAsh"]["effects"][0]
+    activation, burst = effect["statSets"]
+    assert "Attack" in effect["skillTypes"] and "Hit" in effect["skillTypes"]
+    assert activation["stats"] == ["base_deal_no_damage"]
+    assert "always_ignite" in burst["stats"]
+    assert burst["stats"][0] == compiler.ASH_DAMAGE
+    assert len(burst["levels"]) == 40
+    assert [burst["levels"][level]["values"] for level in ("1", "20")] == [[30], [49]]
+
+
+def test_elemental_penetration_shared_family_and_cost(candidate):
+    for key in ("sup.ColdPenetration", "sup.FirePenetration1", "sup.LightningPenetration"):
+        gem = candidate["gems"][key]
+        effect = gem["effects"][0]
+        assert gem["nameKo"] == "원소 관통" and gem["source"]["gemFamily"] == gem["name"]
+        assert effect["gemFamily"] == ["ElementalPenetrationSupport"]
+        assert effect["color"] == 3 and effect["levels"]["1"]["costMultiplier"] == 1.2
+        assert effect["statSets"][0]["constantStats"] == [[compiler.ELEMENTAL, 30]]
+        assert gem["source"]["Tier"] == (2 if key == "sup.ColdPenetration" else 0)
+        assert gem["source"]["gameId"].endswith("SupportGemElementalPenetration") == (key == "sup.ColdPenetration")
+    before = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"]
+    assert before["sup.ColdPenetration"]["effects"][0]["color"] == 3
+
+
+def test_client_resource_projection_updates_both_runtime_multiplier_fields():
+    client = {"cost": {"Mana": 8}, "reservation": 0, "costMultiplierPercent": 100,
+              "reservationMultiplierPercent": 100}
+    spell = {"cost": {"Mana": 5}}
+    compiler.apply_resource_level(spell, client, False, "spell/1")
+    assert spell == {"cost": {"Mana": 8}}
+    support = {"manaMultiplier": 50, "costMultiplier": 1.5, "spiritReservationFlat": 20}
+    client.update(cost={}, reservation=15, costMultiplierPercent=120)
+    compiler.apply_resource_level(support, client, True, "support/1")
+    assert support == {"manaMultiplier": 20, "costMultiplier": 1.2, "spiritReservationFlat": 15}
+
+
+@pytest.mark.parametrize(("override", "message"), [
+    ({"cost": {"ManaPerMinute": 438}}, "resource unit"),
+    ({"cost": {"Mana": True}}, "resource unit"),
+    ({"reservation": 10}, "reservation"),
+    ({"reservationMultiplierPercent": 90}, "reservation"),
+    ({"costMultiplierPercent": 110}, "cost multiplier"),
+])
+def test_client_resource_projection_rejects_unhandled_sources(override, message):
+    source = {"cost": {}, "reservation": 0, "costMultiplierPercent": 100,
+              "reservationMultiplierPercent": 100, **override}
+    target = {"cost": {"Mana": 5}}
+    with pytest.raises(ValueError, match=message):
+        compiler.apply_resource_level(target, source, False, "spell/1")
+    assert target == {"cost": {"Mana": 5}}
+
+
+def test_client_resources_preserve_verified_archmage_rates_and_skip_unowned_levels(candidate):
+    meta = candidate["meta"]
+    assert meta["trialResources"] == {
+        "verifiedRuntimeRows": 1226,
+        "clientOnlyLevels": {"SupportPinpointCriticalPlayer": [2, 3]},
+        "archmageRates": {"gainAsLightningPer100Mana": 4,
+                          "additionalManaPerMyriad": {"1": 800, "20": 610, "40": 410}},
+        "pinpointCritical": {
+            "clientExperienceType": "GemProgressionSingleLevel",
+            "clientCraftingTier": 0,
+            "trialCraftingTier": 2,
+            "clientStatLevels": [1],
+            "clientCostLevels": [1, 2, 3],
+            "constantStats": compiler.PINPOINT_CRIT_STATS,
+            "acquisition": "Existing Skyrim tier-2 support engraving; 1.0 replacement acquisition unverified",
+        },
+    }
+    assert meta["trialApplied"]["gem.IronWard"] == {"changedResourceRows": {"IronWardNovaPlayer": 40}}
+    gems = candidate["gems"]
+    spark, = gems["gem.Spark"]["effects"]
+    assert [spark["levels"][level]["cost"]["Mana"] for level in ("1", "20")] == [5, 56]
+    assert gems["gem.Archmage"]["effects"][0]["levels"]["1"]["spiritReservationFlat"] == 100
+    assert gems["sup.DeadlyHerald"]["effects"][0]["levels"]["1"]["spiritReservationFlat"] == 20
+    nova = next(r for r in gems["gem.IronWard"]["effects"] if r["grantedEffectId"] == "IronWardNovaPlayer")
+    assert all("cost" not in row for row in nova["levels"].values())
+
+
+def test_chain_uses_client_followup_penalty_and_keeps_existing_eligibility(candidate):
+    baseline = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"]["sup.Chain1"]
+    gem = candidate["gems"]["sup.Chain1"]
+    old, = baseline["effects"]
+    effect, = gem["effects"]
+    assert candidate["meta"]["trialApplied"]["sup.Chain1"] == {
+        "effect": "SupportChainPlayer",
+        "constantStats": {"number_of_chains": 1, compiler.CHAIN_FOLLOWUP_PENALTY: -30},
+    }
+    assert effect["statSets"][0]["constantStats"] == [
+        ["number_of_chains", 1], [compiler.CHAIN_FOLLOWUP_PENALTY, -30],
+    ]
+    assert dict(old["statSets"][0]["constantStats"])[compiler.CHAIN_BASELINE_PENALTY] == -30
+    assert "연쇄 후 명중 피해" in gem["helpKo"]
+    assert all(effect[key] == old[key] for key in (
+        "grantedEffectId", "requireSkillTypes", "excludeSkillTypes", "addSkillTypes", "levels",
+    ))
+
+
+def test_pinpoint_has_one_stat_level_despite_three_client_cost_rows(candidate):
+    gem = candidate["gems"]["sup.PinpointCritical"]
+    effect, = gem["effects"]
+    stat_set, = effect["statSets"]
+    assert gem["source"]["Tier"] == 2
+    assert gem["naturalMaxLevel"] == gem["calculationLevelCount"] == 1
+    assert effect["levels"].keys() == stat_set["levels"].keys() == {"1"}
+    assert dict(stat_set["constantStats"]) == compiler.PINPOINT_CRIT_STATS
+
+
+def test_brutality_preserves_hit_and_pure_damage_over_time_eligibility(candidate):
+    key = "sup.Brutality1"
+    gem = candidate["gems"][key]
+    effect, = gem["effects"]
+    stat_set, = effect["statSets"]
+    expected = {compiler.BRUTALITY_GAIN: 25, compiler.BRUTALITY_ELEMENTAL: -50}
+    assert dict(stat_set["constantStats"]) == expected
+    assert stat_set["stats"] == [] and "statMap" not in stat_set
+    assert set(effect["requireSkillTypes"]) == {"Attack", "Damage", "DamageOverTime", "CrossbowAmmoSkill"}
+    assert candidate["meta"]["trialApplied"][key]["clientSkillTypes"] == ["Hit", "DamageOverTime"]
+    assert not effect["excludeSkillTypes"] and not effect["addSkillTypes"]
+    assert "추가 획득" in gem["helpKo"] and "원소 피해가" in gem["helpKo"]
+    assert "카오스" not in gem["helpKo"]
+
+
+def test_brutality_rejects_a_client_variant_without_the_damage_over_time_gate():
+    effect_id = "SupportBrutalityPlayer"
+    gem = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"]["sup.Brutality1"]
+    owned = {"activeSkill": None, "isSupport": True, "supportsGemsOnly": False, "statSetIds": [effect_id],
+             "allowedSkillTypes": ["Hit"], "excludedSkillTypes": [], "addedSkillTypes": []}
+    client = {"clientIdentity": {}, "playableIdentity": {}, "effects": {effect_id: owned}}
+    client_set = {"Id": effect_id, "ImplicitStats": [], "ConstantStatsValues": [25, -50],
+                  "ConstantStats": {"Ids": [compiler.BRUTALITY_GAIN, compiler.BRUTALITY_ELEMENTAL]}}
+    with pytest.raises(ValueError, match="support eligibility"):
+        compiler.apply_brutality_support(gem, client, client_set)
+    owned["allowedSkillTypes"].append("DamageOverTime")
+    client_set["ImplicitStats"] = {"Ids": ["deal_no_elemental_damage"]}
+    with pytest.raises(ValueError, match="gain and elemental"):
+        compiler.apply_brutality_support(gem, client, client_set)
+
+
+def test_chain_rejects_changed_client_gate_or_unconditional_client_penalty():
+    effect_id = "SupportChainPlayer"
+    gem = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"]["sup.Chain1"]
+    source = {"activeSkill": None, "isSupport": True, "supportsGemsOnly": False, "statSetIds": [effect_id],
+              "allowedSkillTypes": ["Chains", "Projectile"], "excludedSkillTypes": ["CannotChain"], "addedSkillTypes": []}
+    client = {"clientIdentity": {}, "playableIdentity": {}, "effects": {effect_id: source}}
+    client_set = {"Id": effect_id, "ImplicitStats": [],
+                  "ConstantStats": {"Ids": ["number_of_chains", compiler.CHAIN_FOLLOWUP_PENALTY]},
+                  "ConstantStatsValues": [1, -30]}
+    with pytest.raises(ValueError, match="support eligibility"):
+        compiler.apply_chain_support(gem, client, client_set)
+    source["excludedSkillTypes"].append("ProjectileNoCollision")
+    client_set["ConstantStats"]["Ids"][1] = compiler.CHAIN_BASELINE_PENALTY
+    with pytest.raises(ValueError, match="follow-up stats"):
+        compiler.apply_chain_support(gem, client, client_set)
+
+
+def test_cyclone_uses_per_minute_cost_only_at_existing_runtime_levels(candidate):
+    key = "gem.Cyclone"
+    baseline = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"][key]
+    trial = deepcopy(candidate["gems"][key])
+    evidence = candidate["meta"]["cyclone"]
+    base_active, other_active = evidence["activeSkillRows"]
+    assert (base_active["id"], base_active["weaponRequirement"]) == ("cyclone", "Dual or Two Hand Swords")
+    assert (other_active["id"], other_active["weaponRequirement"]) == ("cyclone_channelled", "Any Axe")
+    assert base_active["effectBackReference"] == other_active["effectBackReference"] == "CyclonePlayer"
+    assert set(evidence["statSets"]) == {"CyclonePlayer", "CycloneSandPlayer", "CycloneBloodPlayer"}
+    assert candidate["meta"]["trialApplied"][key] == {
+        "effect": "CyclonePlayer", "costType": "ManaPerMinute", "runtimeLevels": list(range(1, 21)),
+        "sourceOnlyLevels": list(range(21, 41)),
+    }
+    assert [evidence["costPerMinuteByLevel"][level] for level in ("1", "20", "40")] == [438, 2957, 11528]
+    for level, row in trial["effects"][0]["levels"].items():
+        assert row["cost"].pop("ManaPerMinute") == evidence["costPerMinuteByLevel"][level]
+    assert trial == baseline
+
+
+@pytest.mark.parametrize(("unit", "level", "value", "message"), [
+    (1, "20", 2957, "resource binding"),
+    (60, "20", None, "Missing client"),
+    (60, "20", 0, "Unexpected Cyclone mana rate"),
+    (60, "20", True, "Unexpected Cyclone mana rate"),
+])
+def test_cyclone_rejects_unmapped_rate_without_altering_existing_rows(unit, level, value, message):
+    gem = compiler.review.read(compiler.review.gems.PACK_PATH)["gems"]["gem.Cyclone"]
+    unchanged = deepcopy(gem)
+    rates = {str(i): 10 for i in range(1, 41)}
+    if value is None:
+        rates.pop(level)
+    else:
+        rates[level] = value
+    evidence = {"grantedEffectId": "CyclonePlayer", "costType": "ManaPerMinute",
+                "secondsPerCostUnit": unit, "costPerMinuteByLevel": rates}
+    with pytest.raises(ValueError, match=message):
+        compiler.apply_cyclone_mana_per_minute(gem, evidence)
+    assert gem == unchanged
+
+
+def test_enduring_impact_uses_monster_power(candidate):
+    for tier, chance in ((1, 10), (2, 15)):
+        gem = candidate["gems"][f"sup.EnduringImpact{tier}"]
+        effect, = gem["effects"]
+        assert effect["statSets"][0]["constantStats"] == [[compiler.STUN_POWER, chance]]
+        assert effect["addSkillTypes"] == ["GeneratesCharges"]
+        assert f"{chance // 5}개" in gem["helpKo"]

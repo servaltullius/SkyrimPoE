@@ -42,6 +42,7 @@ namespace SkyrimPoE::Core
         std::uint32_t reqDex = 0;
         std::uint32_t reqInt = 0;
         double manaCost = 0.0;
+        std::uint32_t manaCostPerMinute = 0;
         double manaMultiplier = 0.0;          // +20 -> ×1.20
         double costMultiplier = 1.0;          // PoE2 비용 배수(예: 1.5)
         double attackSpeedMultiplier = 0.0;   // +200 -> ×3.00

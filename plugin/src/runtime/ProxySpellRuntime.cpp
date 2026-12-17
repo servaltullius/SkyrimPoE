@@ -659,7 +659,7 @@ namespace SkyrimPoE::Runtime
         }
 
         PassiveRuntime::RecordSpell(castOpt->gemId);
-        if (const double power = PassiveRuntime::ConsumePowerForSpell(*snap); power != 1.0)
+        if (const double power = PassiveRuntime::ConsumePowerForSpell(*snap, PassiveRuntime::SpellSource::Proxy); power != 1.0)
             Core::ScaleGen1Cast(castOpt->gen1, power, 1.0);
         // C-24: 이중 시전(양손 합동 시전) 시 엔진 매지카 이중 소모에 대응해 피해 1.5배·범위 1.15배 반영
         if (dualCast) {

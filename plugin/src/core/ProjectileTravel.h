@@ -9,13 +9,19 @@ namespace SkyrimPoE::Core
 {
     enum class ProjectileProximity : std::uint8_t { None, FarShot, PointBlank };
 
+    [[nodiscard]] inline double ProjectileDistanceScale(double travelledSkyrim) noexcept
+    {
+        if (!std::isfinite(travelledSkyrim)) return 0.0;
+        constexpr double first = 35.0 * kPoe2ToSkyrimDistanceScale;
+        constexpr double last = 70.0 * kPoe2ToSkyrimDistanceScale;
+        return std::clamp((travelledSkyrim - first) / (last - first), 0.0, 1.0);
+    }
+
     // 거리 단위는 결정 284. 플레이어와 표적 간 직선거리가 아니라 발사 이후 실제 궤적을 쓴다.
     [[nodiscard]] inline double ProjectileHitFactor(ProjectileProximity kind, double travelledSkyrim) noexcept
     {
         if (!std::isfinite(travelledSkyrim) || travelledSkyrim < 0.0) return 1.0;
-        constexpr double first = 35.0 * kPoe2ToSkyrimDistanceScale;
-        constexpr double last = 70.0 * kPoe2ToSkyrimDistanceScale;
-        const double scale = std::clamp((travelledSkyrim - first) / (last - first), 0.0, 1.0);
+        const double scale = ProjectileDistanceScale(travelledSkyrim);
         switch (kind) {
         case ProjectileProximity::FarShot: return 1.0 + 0.20 * scale;
         case ProjectileProximity::PointBlank: return 1.0 + 0.20 * (1.0 - scale);

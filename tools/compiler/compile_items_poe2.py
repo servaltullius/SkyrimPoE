@@ -419,7 +419,7 @@ def best_curve_rows(ordered_bases: list[dict]):
         yield next((base for base in ordered_bases if base["req"]["level"] <= level), None)
 
 
-def compile_curves(bases: list[dict], source_by_id: dict[str, Base], expected: dict) -> tuple[dict, dict]:
+def build_curves(bases: list[dict], source_by_id: dict[str, Base]) -> dict:
     grouped = defaultdict(list)
     for base in bases:
         grouped[base["family"]].append(base)
@@ -435,22 +435,6 @@ def compile_curves(bases: list[dict], source_by_id: dict[str, Base], expected: d
                 for base in best_curve_rows(candidates)
             ]
 
-    armour_families = [family for family in DEFENCE_FAMILIES if family != "Shield"]
-    if [row["level"] for row in expected["rows"]] != list(range(1, 101)):
-        raise ValueError("Expected defence table must contain levels 1 through 100 in order")
-    max_differences: dict[str, dict] = {}
-    for row in expected["rows"]:
-        level = row["level"]
-        for key, (_, pob_key, _) in DEFENCES.items():
-            points = [defence[family][key][level - 1] for family in armour_families]
-            total = sum(point["value"] for point in points if point is not None)
-            previous = row[f"best{pob_key}"]
-            if total > previous:
-                raise ValueError(f"Defence sum exceeds decision 252 for {key} at level {level}: {total} > {previous}")
-            percent = (previous - total) / previous * 100 if previous else 0.0
-            if key not in max_differences or percent > max_differences[key]["percent"]:
-                max_differences[key] = {"level": level, "decision252": previous, "pool": total, "percent": percent}
-
     weapons = {}
     for family in WEAPON_FAMILIES:
         candidates = [
@@ -464,7 +448,27 @@ def compile_curves(bases: list[dict], source_by_id: dict[str, Base], expected: d
             {"baseId": base["id"], **{key: base[key] for key in WEAPON_VALUES}, "req": base["req"]}
             if base is not None else None for base in best_curve_rows(candidates)
         ]
-    return {"defence": defence, "weapons": weapons}, max_differences
+    return {"defence": defence, "weapons": weapons}
+
+
+def compile_curves(bases: list[dict], source_by_id: dict[str, Base], expected: dict) -> tuple[dict, dict]:
+    curves = build_curves(bases, source_by_id)
+    armour_families = [family for family in DEFENCE_FAMILIES if family != "Shield"]
+    if [row["level"] for row in expected["rows"]] != list(range(1, 101)):
+        raise ValueError("Expected defence table must contain levels 1 through 100 in order")
+    max_differences: dict[str, dict] = {}
+    for row in expected["rows"]:
+        level = row["level"]
+        for key, (_, pob_key, _) in DEFENCES.items():
+            points = [curves["defence"][family][key][level - 1] for family in armour_families]
+            total = sum(point["value"] for point in points if point is not None)
+            previous = row[f"best{pob_key}"]
+            if total > previous:
+                raise ValueError(f"Defence sum exceeds decision 252 for {key} at level {level}: {total} > {previous}")
+            percent = (previous - total) / previous * 100 if previous else 0.0
+            if key not in max_differences or percent > max_differences[key]["percent"]:
+                max_differences[key] = {"level": level, "decision252": previous, "pool": total, "percent": percent}
+    return curves, max_differences
 
 
 def first_weight(weights: list[tuple[str, int]], tags: frozenset[str]) -> int:

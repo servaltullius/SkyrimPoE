@@ -384,7 +384,15 @@
     }
   }
 
+  function channelCost(stats, bloodMagic) {
+    const costs = [];
+    if (stats.manaCost > 0 || (!bloodMagic && !stats.lifeCost)) costs.push(`마나 ${stats.manaCost}`);
+    if (stats.lifeCost > 0 || bloodMagic) costs.push(`생명 ${stats.lifeCost}`);
+    return costs.join(" + ");
+  }
+
   function formatSkillCost(stats, bloodMagic) {
+    if (stats.costPerSecond) return "초당 " + channelCost(stats, bloodMagic);
     if (stats.lifeCost > 0 || bloodMagic) {
       return stats.manaCost > 0
         ? `마나 비용 ${stats.manaCost} + 생명 비용 ${stats.lifeCost}`
@@ -1268,20 +1276,35 @@
     return { normalAttack: "일반 공격", powerAttack: "강공격", bowRelease: "활 발사" }[input] || "";
   }
 
+  function isHailGem(gem) {
+    return gem.gemId === "gem.HailstormRounds";
+  }
+
+  function hailAmmoStatus(attack) {
+    if (attack.hail !== true || !attack.resolved || attack.weaponMismatch ||
+        !Number.isInteger(attack.loadedBolts) || !Number.isInteger(attack.capacity) ||
+        attack.capacity <= 0 || attack.loadedBolts < 0 || attack.loadedBolts > attack.capacity) return null;
+    return `${attack.loadedBolts}/${attack.capacity}발`;
+  }
+
   // 원본 공격·활 젬 칸이 입력을 맡았는지와 발사 시 적용 상태.
   function nativeAttackStatus(slot) {
     const a = slot.nativeAttack;
     if (!a || !a.input) return null;
-    const label = attackInputLabel(a.input);
+    const hail = isHailGem(slot.gem);
+    const label = hail && a.input === "bowRelease" ? "석궁 발사" : attackInputLabel(a.input);
     if (a.input === "bowRelease") {
-      if (a.hooksMissing) return { text: "활 기능 연결 실패 · 평범한 화살", warn: true };
-      if (!a.resolved && a.resolvedSlot >= 0) return { text: `활 발사는 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
-      if (a.weaponMismatch) return { text: "활 필요", warn: true };
-      if (a.notReady) return { text: "미준비 · 평범한 화살", warn: true };
-      if (a.requirementUnmet) return { text: "요구치 미달 · 평범한 화살", warn: true };
+      const weapon = hail ? "석궁" : "활";
+      const fallback = hail ? "평범한 볼트" : "평범한 화살";
+      if (a.hooksMissing) return { text: `${weapon} 기능 연결 실패 · ${fallback}`, warn: true };
+      if (a.weaponMismatch) return { text: `${weapon} 필요`, warn: true };
+      if (!a.resolved && a.resolvedSlot >= 0) return { text: `${label}는 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
+      if (a.notReady) return { text: `미준비 · ${fallback}`, warn: true };
+      if (a.requirementUnmet) return { text: `요구치 미달 · ${fallback}`, warn: true };
       if (slot.gem.kind === "attack_bow" && !a.resourceKnown) return { text: "발사 비용 확인 중", warn: false };
-      if (a.insufficientMagicka) return { text: "매지카 부족 · 평범한 화살", warn: true };
-      if (a.insufficientHealth) return { text: "생명 부족 · 평범한 화살", warn: true };
+      if (a.insufficientMagicka) return { text: `매지카 부족 · ${fallback}`, warn: true };
+      if (a.insufficientHealth) return { text: `생명 부족 · ${fallback}`, warn: true };
+      if (hail && a.resolved && a.loadedBolts === 0) return { text: "탄약 비축 중 · 평범한 볼트", warn: true };
     }
     if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
     if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
@@ -1513,6 +1536,8 @@
         box.dataset.bowMetrics = String(slot.slotIndex);
         if (a.magickaCost > 0 || !a.healthCost) box.appendChild(numText("매지카", a.resourceKnown ? String(a.magickaCost) : "…"));
         if (a.healthCost > 0) box.appendChild(numText("생명", String(a.healthCost)));
+        const ammo = isHailGem(gem) ? hailAmmoStatus(a) : null;
+        if (ammo !== null) box.appendChild(numText("탄약", ammo));
       }
       if ((slot.nativeAttack.costMult ?? 1) > 1 && slot.nativeAttack.input === "powerAttack") {
         box.appendChild(numText("기력", `×${slot.nativeAttack.costMult}`));
@@ -1526,6 +1551,10 @@
     }
     box.appendChild(numText("피해", c.avgDamage));
     box.appendChild(numText("치명", c.critPct, "%"));
+    if (c.costPerSecond) {
+      box.appendChild(numText("초당", channelCost(c, data.stats?.bloodMagic)));
+      return box;
+    }
     const cost = (c.lifeCost > 0 || data.stats?.bloodMagic) ? `생명 ${c.lifeCost}` : `${c.manaCost}`;
     box.appendChild(numText((c.lifeCost > 0 || data.stats?.bloodMagic) ? "비용" : "마나", cost));
     return box;
@@ -1634,7 +1663,7 @@
     nameLine.appendChild(el("span", "sk2-name-text", gem.name));
     if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", gemLevelLabel(gem)));
     names.appendChild(nameLine);
-    const sub = el("div", "sk2-sub", gemKindLabel(gem.kind));
+    const sub = el("div", "sk2-sub", isHailGem(gem) ? "석궁 공격" : gemKindLabel(gem.kind));
     const attackStatus = nativeAttackStatus(slot);
     if (attackStatus) {
       const status = el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text);
@@ -1934,6 +1963,13 @@
       grid.appendChild(el("span", "sk2-kv-k", k));
       grid.appendChild(el("span", "sk2-kv-v", v));
     };
+    const chainStats = (stats, title = "연쇄") => {
+      if (!(stats.chainCount > 0)) return;
+      add(title, `+${stats.chainCount}`);
+      if (Number.isFinite(stats.afterChainDamageMult) && stats.afterChainDamageMult !== 1) {
+        add("연쇄 후 명중 피해", `×${Number(stats.afterChainDamageMult.toFixed(2))}`);
+      }
+    };
     const gem = slot.gem;
     if (gem.kind === "nativeSpell" && slot.nativeComputed) {
       const nc = slot.nativeComputed;
@@ -1944,6 +1980,7 @@
       if (Number.isFinite(nc.castSpeedMult)) add("시전 속도", `×${nc.castSpeedMult}`);
       if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
       if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
+      chainStats(nc);
       if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨");
       return grid;
     }
@@ -1955,15 +1992,27 @@
       if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
       if (na.input === "bowRelease") {
         grid.dataset.bowDetails = String(slot.slotIndex);
-        add("필요 무기", na.weaponMismatch ? "활 · 장착 필요" : "활 · 장착 중");
+        const hail = isHailGem(gem);
+        const weapon = hail ? "석궁" : "활";
+        add("필요 무기", `${weapon} · 장착 ${na.weaponMismatch ? "필요" : "중"}`);
         if (gem.kind === "attack_bow" && (na.magickaCost > 0 || !na.healthCost))
           add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중");
         if (na.healthCost > 0) add("발사당 생명", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`);
         if (!na.resolved && (na.requirementUnmet || na.notReady)) add("사용 조건", na.notReady ? "미준비" : "요구치 미달");
-        if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
-        if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`);
-        if (na.forkEnabled) add("갈래", "적중 후 두 발");
-        if (na.chainCount > 0) add(na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄", `+${na.chainCount}`);
+        if (hail) {
+          const ammo = hailAmmoStatus(na);
+          if (ammo !== null) {
+            add("탄약", ammo);
+            if (Number.isInteger(na.reloadMs) && na.reloadMs > 0) add("볼트 생성", `${na.reloadMs / 1000}초마다 1발`);
+          }
+          add("일제사격", "장전한 볼트 전부 발사");
+          if (!na.weaponMismatch && na.extraRain === 1) add("추가 비 투사체", "+1발");
+        } else {
+          if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
+          if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`);
+          if (na.forkEnabled) add("갈래", "적중 후 두 발");
+          chainStats(na, na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄");
+        }
         if (na.critChanceMult !== undefined && na.critChanceMult !== 1) add("치명타 확률", `×${na.critChanceMult}`);
         if (na.critBonusMult !== undefined && na.critBonusMult !== 1) add("치명타 추가 피해", `×${na.critBonusMult}`);
       }
@@ -1992,7 +2041,7 @@
     add("범위", `×${c.areaMult}`);
     if (c.gloryCost > 0) add("영광", `${c.glory ?? 0} / ${c.gloryCost}`);
     if ((c.projectileCount ?? 1) > 1) add("투사체", String(c.projectileCount));
-    if ((c.chainCount ?? 0) > 0) add("연쇄", `+${c.chainCount}`);
+    chainStats(c);
     if ((c.pierceCount ?? 0) > 0) add("관통", `+${c.pierceCount}`);
     return grid;
   }
@@ -2202,7 +2251,8 @@
       const t = el("div", "sk2-detail-title");
       const nm = el("h2", "sk2-side-title", gem.name);
       t.appendChild(nm);
-      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${gemKindLabel(gem.kind)}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
+      const kind = isHailGem(gem) ? "석궁 공격" : gemKindLabel(gem.kind);
+      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${kind}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
       head.appendChild(t);
       const comparing = Boolean(slot.nativeAttack?.comparison);
       const scroll = el("div", "sk2-side-scroll");
@@ -2223,11 +2273,11 @@
       // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
       if (slot.nativeAttack && slot.nativeAttack.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned)) {
         const na = slot.nativeAttack;
-        const label = attackInputLabel(na.input);
+        const label = isHailGem(slot.gem) ? "석궁 발사" : attackInputLabel(na.input);
         const line = el("div", "sk2-assign");
         line.appendChild(el("span", "sk2-assign-text", na.assigned
           ? `이 칸을 ${label}에 직접 배정했습니다.`
-          : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 번호가 가장 낮은 칸을 사용합니다.`));
+          : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 ${na.input === "bowRelease" ? "현재 무기에 맞는 칸 중 " : ""}번호가 가장 낮은 칸을 사용합니다.`));
         const btn = el("button", "sk2-text-btn", na.assigned ? "자동으로" : "이 칸에 배정");
         btn.type = "button";
         btn.onclick = () => sendSlotCommand(na.assigned
@@ -3049,6 +3099,7 @@
         const slot = lastPanelData.slots[upd.slotIndex];
         if (!slot || !slot.occupied || !slot.gem) continue;
         if (skillsGen1 && upd.bow && slot.nativeAttack?.input === "bowRelease" &&
+            (upd.bow.hail === undefined || (upd.bow.hail === true) === isHailGem(slot.gem)) &&
             Object.entries(upd.bow).some(([key, value]) => slot.nativeAttack[key] !== value)) {
           Object.assign(slot.nativeAttack, upd.bow);
           const comparison = sk2Selected === slot.slotIndex && sk2SideEl.querySelector(".bow-state");

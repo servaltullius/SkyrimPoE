@@ -9,6 +9,8 @@ Outputs under data/vfx/:
   - slam_burst.nif     : ground cracks + low shockwave ring + dust wall + grit + impact flash (P4b-4 aftershock)
   - arc_bolt.nif       : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
   - frost_dart.nif     : sharp 6-sided crystal ice lance + speed rays + frost wisp trail + trailing ice sparkles
+  - arrow_rain.nif     : descending gold arrow and sparks at a single rain impact point
+  - hailstorm.nif      : descending blue-white ice shard, frost pulse and scattering fragments
 
 All geometry and animation keyframes are procedurally generated from scratch and
 reference only vanilla Skyrim effect DDS paths (Skyrim - Textures5.bsa).
@@ -343,6 +345,29 @@ class NifBuilder:
             next_controller, flags, 1.0, 0.0, 0.0, duration, target_shader_idx, interp_idx, variable
         )
         return self.add_block("BSEffectShaderPropertyFloatController", ctrl_payload)
+
+    def add_one_shot_transform(
+        self,
+        *,
+        target_idx: int,
+        duration: float,
+        position_keys: Sequence[tuple[float, tuple[float, float, float]]] = (),
+        scale_keys: Sequence[tuple[float, float]] = (),
+    ) -> int:
+        parts = [struct.pack("<II", 0, len(position_keys))]  # No animated rotation.
+        if position_keys:
+            parts.append(struct.pack("<I", 1))  # Linear keys.
+            parts.extend(struct.pack("<f3f", time, *position) for time, position in position_keys)
+        parts.append(struct.pack("<I", len(scale_keys)))
+        if scale_keys:
+            parts.append(struct.pack("<I", 1))
+            parts.extend(struct.pack("<ff", time, scale) for time, scale in scale_keys)
+        data = self.add_block("NiTransformData", b"".join(parts))
+        interp = self.add_block("NiTransformInterpolator", struct.pack("<8Ii", *([0xFF7FFFFF] * 8), data))
+        return self.add_block(
+            "NiTransformController",
+            struct.pack("<iHffffii", -1, CTRL_APPINIT_CLAMP, 1.0, 0.0, 0.0, duration, target_idx, interp),
+        )
 
     def build(self) -> bytes:
         block_types: list[str] = []
@@ -2096,6 +2121,146 @@ def build_slam_burst() -> bytes:
     return nb.build()
 
 
+RAIN_CONTACT_TIME = 0.20
+
+
+def make_rain_arrow():
+    """Gold-pointed arrow at local z=0, with a shaft and three swept fletchings."""
+    tip = (255, 249, 208, 255)
+    edge = (255, 181, 65, 255)
+    dark = (166, 87, 24, 230)
+    # The lance primitive runs along +Y; map its point to local -Z.
+    point, faces = make_ice_lance(-13.0, -10.0, 0.0, 5.5, 4, tip, edge, dark)
+    vertices = [((x, z, -y), uv, color) for (x, y, z), uv, color in point]
+    for i in range(3):
+        angle = i * math.tau / 3
+        ca, sa = math.cos(angle), math.sin(angle)
+        start = len(vertices)
+        vertices.extend([
+            ((1.4 * ca, 1.4 * sa, 9.0), (0.5, 0.5), edge),
+            ((1.4 * ca, 1.4 * sa, 58.0), (0.5, 0.5), dark),
+            ((0.0, 0.0, 58.0), (0.5, 0.5), edge),
+            ((0.0, 0.0, 9.0), (0.5, 0.5), tip),
+            ((7.4 * ca, 7.4 * sa, 64.0), (0.5, 0.5), edge),
+            ((5.0 * ca, 5.0 * sa, 52.0), (0.5, 0.5), dark),
+        ])
+        faces.extend((start + a, start + b, start + c) for a, b, c in (
+            (0, 1, 3), (1, 2, 3), (2, 1, 5), (2, 5, 4),
+        ))
+    return vertices, faces
+
+
+def make_rain_fragments(ice: bool):
+    """Different lengths, radial spreads, and inclinations for sparks and ice chips."""
+    vertices, triangles = [], []
+    count = 11 if ice else 8
+    for i in range(count):
+        angle = i * math.tau / count + 0.24 * math.sin(i * 7.0)
+        ca, sa = math.cos(angle), math.sin(angle)
+        distance = 18.0 + 5.0 * (i * 7 % 9)
+        height = 5.0 + 5.0 * (i * 11 % 7)
+        size = (4.0 if ice else 2.0) + i % 3
+        edge = (160, 228, 255, 240) if ice else (255, 152, 42, 230)
+        tip = (237, 252, 255, 255) if ice else (255, 240, 164, 255)
+        verts, faces = make_ice_lance(-size, 0.0, 2.0 * size, size * (0.55 if ice else 0.22),
+                                     5 if ice else 4, tip, edge, (*edge[:3], 65))
+        start = len(vertices)
+        vertices.extend(((ca * (distance + y) - sa * x, sa * (distance + y) + ca * x,
+                          height + 0.48 * y + z), uv, color) for (x, y, z), uv, color in verts)
+        triangles.extend((start + a, start + b, start + c) for a, b, c in faces)
+    return vertices, triangles
+
+
+def build_rain_impact(*, ice: bool) -> bytes:
+    """One hit at the model origin. Spawn 0.20 s ahead of the gameplay hit."""
+    nb = NifBuilder()
+    root = nb.reserve("BSFadeNode")
+    name = "Hailstorm" if ice else "ArrowRain"
+    contact = RAIN_CONTACT_TIME
+    duration = 0.62 if ice else 0.47
+    bsx = nb.add_bsx_flags()
+    alpha = nb.add_alpha_property()
+    glow = r"textures\effects\FXGlowSpotLinearAlpha.dds"
+    rim = (147, 221, 255, 220) if ice else (255, 173, 57, 210)
+    pale = (225, 249, 255, 255) if ice else (255, 231, 152, 255)
+
+    def layer(label, meshes, alpha_keys, strength, position_keys=(), scale_keys=(), rotation=IDENTITY_MAT):
+        shader = nb.reserve("BSEffectShaderProperty")
+        fade = nb.add_shader_float_controller(
+            target_shader_idx=shader, variable=SHADER_VAR_ALPHA_MULT, duration=duration,
+            keys=alpha_keys,
+        )
+        nb.set_block(shader, "BSEffectShaderProperty", nb.pack_effect_shader(
+            source_texture=glow, greyscale_texture="", base_color=(1.0, 1.0, 1.0, alpha_keys[0][1]),
+            base_color_scale=strength, slsf1=SLSF1_ZBUFFER_TEST, controller=fade,
+        ))
+        children = []
+        for suffix, verts, tris in meshes:
+            # Use the flat center of a stock glow; authored vertex data controls color and fade.
+            vertices = [(xyz, (0.5, 0.5), color) for xyz, _, color in verts]
+            children.append(nb.add_trishape(f"{name}{label}{suffix}", vertices, tris, shader_idx=shader, alpha_idx=alpha))
+        node = nb.reserve("NiNode")
+        transform = nb.add_one_shot_transform(target_idx=node, duration=duration,
+                                              position_keys=position_keys, scale_keys=scale_keys)
+        nb.set_block(node, "NiNode", nb.pack_node(
+            f"{name}{label}Node", flags=0x0000000E, controller=transform, rotation=rotation, children=children,
+            translation=position_keys[0][1] if position_keys else (0.0, 0.0, 0.0),
+            scale=scale_keys[0][1] if scale_keys else 1.0,
+        ))
+        return node
+
+    if ice:
+        lance, triangles = make_ice_lance(-41.0, -16.0, 0.0, 9.3, 5, pale, rim, (179, 232, 255, 195))
+        # Assign alternating luminous faces to the shard itself; its sides read even without lighting.
+        body, body_faces = [], []
+        for i, face in enumerate(triangles):
+            first = len(body)
+            for vertex in face:
+                (x, y, z), uv, color = lance[vertex]
+                intensity = (1.0, 0.74, 0.91, 0.50, 0.83)[i // 2]
+                body.append(((x, z, -y), uv, (*(round(c * intensity) for c in color[:3]), color[3])))
+            body_faces.append((first, first + 1, first + 2))
+        meshes = [("Crystal", body, body_faces)]
+    else:
+        meshes = [("Arrow", *make_rain_arrow())]
+    for i in range(2):
+        ribbon, tris = make_tapered_trail_ribbon(
+            y_tail=-122.0 if ice else -151.0, y_head=-15.0 if ice else -12.0,
+            w_head=19.0 if ice else 12.0, w_tail=1.0, roll_rad=i * math.pi * 0.5,
+            color_head=(*rim[:3], 120 if ice else 155), color_tail=(*rim[:3], 0),
+        )
+        meshes.append((f"Trail{i}", [((x, z, -y), uv, color) for (x, y, z), uv, color in ribbon], tris))
+    lean = -0.10 if ice else 0.14
+    fall_keys = [(time, (height * math.tan(lean), 0.0, 3.0 + height))
+                 for time, height in ((0.0, 330.0), (0.065, 255.0), (0.128, 149.0), (contact, 0.0))]
+    fall = layer("Fall", meshes,
+                 [(0.0, 1.0), (contact, 1.0), (contact + 0.014, 0.0), (duration, 0.0)],
+                 1.45, position_keys=fall_keys, rotation=rot_matrix_xyz(0.0, lean, 0.0))
+
+    radius = 64.0 if ice else 42.0
+    clear_rim = (*rim[:3], 0)
+    ring = make_expanding_ring(
+        radius * (0.51 if ice else 0.67), radius, segments=34, z_height=6.0,
+        jagged_outer=7.0 if ice else 2.0, c_in=clear_rim, c_mid=rim, c_out=clear_rim,
+    )
+    pulse = layer("Pulse", [("Ring", *ring)],
+                  [(0.0, 0.0), (contact, 0.0), (contact + 0.021, 0.86),
+                   (contact + 0.095, 0.52), (duration, 0.0)],
+                  1.15, scale_keys=[(0.0, 0.06), (contact, 0.10), (contact + 0.12, 0.76), (duration, 1.16)])
+    burst = layer("Burst", [("Fragments", *make_rain_fragments(ice))],
+                  [(0.0, 0.0), (contact, 0.0), (contact + 0.013, 1.0),
+                   (contact + 0.11, 0.77), (duration, 0.0)],
+                  1.65, scale_keys=[(0.0, 0.04), (contact, 0.10), (contact + 0.12, 0.74), (duration, 1.11)])
+    flash = make_uv_sphere(19.0 if ice else 12.0, stacks=5, slices=10, color=(*pale[:3], 170))
+    core = layer("Flash", [("Core", *flash)],
+                 [(0.0, 0.0), (contact, 0.0), (contact + 0.009, 0.95), (contact + 0.065, 0.0)],
+                 1.4, scale_keys=[(0.0, 0.09), (contact, 0.18), (contact + 0.032, 1.0)])
+    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (contact, "impact"), (duration, "end")])
+    nb.set_block(root, "BSFadeNode", nb.pack_node(f"{name}Root", extra_data=[bsx, text_keys],
+                                               children=[fall, pulse, burst, core]))
+    return nb.build()
+
+
 ALL_BUILDERS = (
     ("ball_lightning.nif", build_ball_lightning),
     ("spark_proj.nif", build_spark_proj),
@@ -2105,6 +2270,8 @@ ALL_BUILDERS = (
     ("slam_burst.nif", build_slam_burst),
     ("arc_bolt.nif", build_arc_bolt),
     ("frost_dart.nif", build_frost_dart),
+    ("arrow_rain.nif", lambda: build_rain_impact(ice=False)),
+    ("hailstorm.nif", lambda: build_rain_impact(ice=True)),
 )
 
 

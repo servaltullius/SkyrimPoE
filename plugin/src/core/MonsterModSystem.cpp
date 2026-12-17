@@ -81,11 +81,13 @@ namespace SkyrimPoE::Core
         if (profile.rarity == MonsterRarity::Magic) mult *= 0.75;
         else if (profile.rarity == MonsterRarity::Rare) mult *= 0.55;
 
-        if (resistance.poe2 && (dominantType < DamageType::Count ||
+        if (resistance.poe2 && (dominantType < DamageType::Count || resistance.intimidateTakenPct > 0.0 || resistance.holyflameTakenPct > 0.0 ||
                 (resistance.isDamageOverTime && resistance.witheredDotTakenPct > 0.0))) {
             // PoB Modules/CalcPerform.lua puts the break effect in the damage-taken INC bucket.
-            double takenInc = resistance.isDamageOverTime ? resistance.witheredDotTakenPct :
-                resistance.armourBreakHitDamageTakenPct[static_cast<std::size_t>(dominantType)];
+            double takenInc = resistance.intimidateTakenPct + resistance.holyflameTakenPct;
+            if (resistance.isDamageOverTime) takenInc += resistance.witheredDotTakenPct;
+            else if (dominantType < DamageType::Count)
+                takenInc += resistance.armourBreakHitDamageTakenPct[static_cast<std::size_t>(dominantType)];
             if (dominantType == DamageType::Physical) takenInc += resistance.physicalTakenIncPct;
             if (dominantType == DamageType::Chaos) takenInc += resistance.chaosTakenIncPct;
             if (resistance.witheringDisintegration && dominantType == DamageType::Chaos && !resistance.isDamageOverTime)

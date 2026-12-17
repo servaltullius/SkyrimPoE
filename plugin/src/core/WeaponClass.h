@@ -43,6 +43,19 @@ namespace SkyrimPoE::Core
         double manaLeechPct = 0.0;
         double lifePerHit = 0.0;
         double stunBuildupIncPct = 0.0;
+        double flatArmourBreak = 0.0;
+        double sunderChancePct = 0.0;
+        double bowRainIncreasedPct = 0.0;
+        bool pierceBolt = false;
+        bool aimedShot = false;
+        // Native Skyrim hits carry one damage value. Preserve the local base split at launch.
+        double blackfireShare = 0.0;
+        bool holyflame{};
+        std::uint8_t additionalBolts = 0;
+        std::uint8_t rainAdditionalCount = 0;
+        std::uint32_t reloadMs = 0;
+        double skillMovementPenaltyReductionPct = 0.0;
+        [[nodiscard]] bool TracksBolt() const noexcept { return pierceBolt || aimedShot || blackfireShare > 0; }
 
         bool operator==(const WeaponLocalStats&) const = default;
     };

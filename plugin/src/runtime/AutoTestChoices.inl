@@ -224,6 +224,23 @@ void TickChoicePanel(bool ready, double elapsed)
             stage, UiBridge::IsDomReady(), UiBridge::IsPanelOpen(), UiHost::ViewHoldsUiMode(), scene.requested));
         return;
     }
+    if (!scene.result && !scene.requested &&
+        (step == Step::Sand || step == Step::Blades || step == Step::Restraint)) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsInCombat()) {
+            if (elapsed >= kHCombatStopWaitSec)
+                FinishAndScheduleQuit(std::format("전직 시험 {} 회수 전 전투 해제 대기 시간 초과.", stage));
+            return;
+        }
+        if (step == Step::Sand) {
+            const auto target = scene.target.get();
+            if (!target || target->GetFormID() != scene.targetId || target->IsDead() || !target->Is3DLoaded() ||
+                !(BloodLossRuntime::AmountForTest(scene.targetId) > 0.0)) {
+                FinishAndScheduleQuit("전직 회수 전 혈손실이 남은 시험 표적을 확인할 수 없습니다.");
+                return;
+            }
+        }
+    }
     if (!scene.result) {
         if (!UiBridge::IsPanelOpen()) {
             if (scene.requested) {
@@ -462,6 +479,7 @@ void TickChoiceCombat(RE::PlayerCharacter* player, double elapsed)
             if (!CheckChoiceTrial(ok, std::format("GRNT 재로드 후 물리 명중. 전송={}, 실제 체력 손실={:.3f}, 혈손실={:.3f}.",
                 sent, lost, pool))) return;
             // Keep this actor alive until refund, so the next step can check the accumulated loss was dropped.
+            ptr->StopCombat();
             NextFirstInstall(FirstInstallStep::Sand);
         } else if (zap) {
             // Simulate one linked Slam contact, followed by a real charging callback. No extra save.
@@ -491,6 +509,7 @@ void TickChoiceCombat(RE::PlayerCharacter* player, double elapsed)
             hp < scene.beforeHp && blade.damage > 0;
         if (!CheckChoiceTrial(passed, std::format("칼날 생성={}, 충전={}, 주변={}, 분출 명중={}, 방전 명중={}, 체력={:.2f}→{:.2f}.",
             blade.created, blade.charged, snap->nearbyBlades, blade.eruptions, blade.zaps, scene.beforeHp, hp))) return;
+        ptr->StopCombat();
         QueueTestActorDelete(std::exchange(scene.target, {}));
         NextFirstInstall(FirstInstallStep::Restraint);
         return;
@@ -502,5 +521,6 @@ void TickChoiceCombat(RE::PlayerCharacter* player, double elapsed)
     if (!CheckChoiceTrial(ok, std::format("사구의 모래. 원반={}, 명중={}, 난이도 전 피해={:.2f}, 체력={:.2f}→{:.2f}.",
         probe.created, probe.hits, probe.dealt, scene.beforeHp, hp))) return;
     SandDiskRuntime::ObserveForTest(0);
+    ptr->StopCombat();
     NextFirstInstall(FirstInstallStep::Blades);
 }

@@ -109,3 +109,23 @@ def test_bow_hud_reports_successful_launches(preview_page):
         line.querySelector('.hud-bow-hits').getBoundingClientRect().top""")
     assert js("draw(null);line.offsetHeight===0 && !line.textContent")
     assert not errors, errors
+
+
+def test_after_chain_is_not_a_first_hit_penalty(preview_page):
+    origin, c, js, wait, _, errors = preview_page
+    c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+    c("Page.navigate", url=origin + "/?game=poe2&panel=skills&compare=1")
+    wait("!!document.querySelector('[data-bow-details]')")
+    js("""window.pushChain=poeUpdatePanel;
+        window.poeUpdatePanel=s=>{
+            window.model=JSON.parse(s);
+            const bow=model.slots[0].nativeAttack;
+            Object.assign(bow, {chainCount: 1, afterChainDamageMult: 0.7, hitDamageMult: 1});
+            pushChain(JSON.stringify(model));
+        };
+        poeCommand(JSON.stringify({op:'refresh'}))""")
+    wait("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해')")
+    assert js("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해×0.7')")
+    js("model.slots[0].nativeAttack.afterChainDamageMult=1; pushChain(JSON.stringify(model))")
+    assert not js("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해')")
+    assert not errors

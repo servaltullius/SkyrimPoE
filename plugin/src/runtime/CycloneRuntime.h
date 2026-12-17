@@ -27,6 +27,7 @@ namespace SkyrimPoE::Runtime
     class CycloneRuntime
     {
     public:
+        [[nodiscard]] static double CurrentRateMultiplier(const Core::ComputedSkillStats& stats);
         static bool Install(
             Core::CommandQueue* queue,
             Core::StatEngine* statEngine,

@@ -29,13 +29,14 @@ namespace SkyrimPoE::Core
             recoup_[static_cast<std::size_t>(resource)].Add(amount, seconds);
         }
 
-        void AddLeech(RecoveryResource resource, double amount, double maximum, double rateMultiplier)
+        void AddLeech(RecoveryResource resource, double amount, double maximum, double rateMultiplier, double fasterPct = 0.0)
         {
             if (!std::isfinite(maximum) || maximum <= 0.0 || rateMultiplier <= 0.0) return;
             const double baseRate = maximum * kLeechInstanceRate;
             const double instance = std::min(amount, maximum * kLeechMaxInstanceFraction);
             // CalcOffence.lua getLeechInstances uses the base rate for duration.
-            leech_[static_cast<std::size_t>(resource)].Add(instance * rateMultiplier, instance / baseRate);
+            leech_[static_cast<std::size_t>(resource)].Add(instance * rateMultiplier,
+                instance / (baseRate * std::max(0.01, 1.0 + fasterPct / 100.0)));
         }
 
         // 1.0 KeywordPopups Leech and FlamesOfChayula: a flame grants leech of the specified

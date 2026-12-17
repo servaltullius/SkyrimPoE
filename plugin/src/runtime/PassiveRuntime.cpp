@@ -11,6 +11,7 @@
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ModState.h"
+#include "runtime/NativeAttackRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
@@ -59,16 +60,13 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         constexpr double kNearbyInterval = 0.25;
         std::atomic_bool resetNearby{true};
         // Only the main update and AutoTest access the scan cache.
-        Core::PassiveFlags nearby;
+        Core::PassiveObservations nearby;
         NearbySample lastScan;
         double untilScan = 0.0;
 
         // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다.
-        void NoteConsumed(const Core::StatSnapshot& stats, const Core::PerCharge<unsigned>& consumed)
+        void QueueConsumptionRecovery(const Core::StatSnapshot& stats, const Core::PerCharge<unsigned>& consumed)
         {
-            constexpr Core::PerCharge<PC> events{ PC::ConsumedEndurance, PC::ConsumedFrenzy, PC::ConsumedPower };
-            for (std::size_t i = 0; i < consumed.size(); ++i)
-                for (unsigned n = 0; n < consumed[i]; ++n) history.Record(events[i]);
             const auto& p = stats.passiveAilments;
             using Core::ChargeKind;
             pendingInstantRecovery[0] += stats.poeMaxLife * p.lifePerEnduranceConsumedPct / 100.0 * consumed[Index(ChargeKind::Endurance)];
@@ -108,7 +106,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             return Core::PassiveRadius(Core::kPresenceRadiusBase, stats.presenceAreaIncPct, Core::kPoe2ToSkyrimDistanceScale);
         }
 
-        void ObserveNearby(RE::PlayerCharacter* player, const Core::PassiveStatTotals& p, Core::PassiveObservations& obs)
+        void ObserveNearby(RE::PlayerCharacter* player, const Core::PassiveStatTotals& p, Core::PassiveObservations& obs, bool countBlind)
         {
             const auto* lists = RE::ProcessLists::GetSingleton();
             if (!lists) return;
@@ -127,6 +125,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 if (SkillExecution::IsAllyOfPlayer(player, actor)) {
                     counts.ObserveAlly(distance, actor->IsPlayerTeammate(), actor->IsSummonedByPlayer());
                 } else if (actor->IsHostileToActor(player)) {
+                    if (countBlind && distance <= presence && AilmentRuntime::Debuffs(actor->GetFormID()).blind.seconds > 0.0)
+                        ++obs.blindedEnemies;
                     if (p.witherPresenceSeconds > 0 && distance <= presence) {
                         inside.insert(actor->GetFormID());
                         if (!enemiesInWitherPresence.contains(actor->GetFormID())) AilmentRuntime::WitherOnEntry(actor, p);
@@ -149,13 +149,14 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (auto* source = SKSE::GetActionEventSource()) source->AddEventSink(&attackEvents);
     }
 
-    void RecordHit(bool critical, const Core::StatSnapshot* stats, std::uint64_t generation)
+    void RecordHit(bool critical, const Core::StatSnapshot* stats, std::uint64_t generation, double openingLife)
     {
         if (SaveLoad::WorldGemGeneration() != 1) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         history.Record(PC::Hit);
         history.Record(critical ? PC::Crit : PC::NonCrit);
+        if (openingLife > 0.0) pendingInstantRecovery[0] += openingLife;
         if (critical && stats && stats->passiveAilments.arcaneSurgeOnCritChancePct > 0.0) {
             static thread_local std::mt19937 rng{std::random_device{}()};
             if (std::uniform_real_distribution<double>(0.0, 100.0)(rng) < stats->passiveAilments.arcaneSurgeOnCritChancePct)
@@ -189,6 +190,12 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         history.Record(event);
+    }
+
+    void RecordPin(std::uint32_t actor, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) history.RecordPin(actor);
     }
 
     void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -263,17 +270,29 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         NoteGained(charges.GainFromCombatFrenzy(stats.chargeRules, RollPercent));
     }
 
-    double ConsumePowerForSpell(const Core::StatSnapshot& stats)
+    bool ConsumeRainFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration() ||
+            !charges.Consume(Core::ChargeKind::Frenzy, stats.chargeRules, RollPercent)) return false;
+        history.Record(PC::ConsumedFrenzy);
+        QueueConsumptionRecovery(stats, { 0, 1, 0 });
+        return true;
+    }
+
+    double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source)
     {
         const double more = stats.passiveAilments.powerChargeSpellMorePct;
         if (more <= 0.0) return 1.0;
         std::scoped_lock lock(historyMutex);
         if (!charges.Consume(Core::ChargeKind::Power, stats.chargeRules, RollPercent)) return 1.0;
-        NoteConsumed(stats, { 0, 0, 1 });
+        if (source == SpellSource::Proxy) history.RecordProxyPowerConsumption();
+        else history.Record(PC::ConsumedPower);
+        QueueConsumptionRecovery(stats, { 0, 0, 1 });
         return 1.0 + more / 100.0;
     }
 
-    void QueueBlockOrCharmRecovery(double lifePoe, double manaPoe, std::uint64_t generation)
+    void QueueInstantRecovery(double lifePoe, double manaPoe, std::uint64_t generation)
     {
         if (!(lifePoe > 0.0 || manaPoe > 0.0)) return;
         std::scoped_lock lock(historyMutex);
@@ -345,6 +364,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
 
     void ClearCombatResources(Core::StatEngine* engine)
     {
+        NativeAttackRuntime::ClearReckoning();
         {
             std::scoped_lock lock(historyMutex);
             history = {};
@@ -404,7 +424,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         recovery.AddLeech(Life, life, stats.poeMaxLife, std::max(0.0, 1.0 + p.lifeLeechRateIncPct / 100.0));
-        recovery.AddLeech(Mana, mana, stats.poeMaxMana, 1.0);
+        recovery.AddLeech(Mana, mana, stats.poeMaxMana, 1.0, p.choiceRules ? p.manaLeechFasterPct : 0.0);
         pendingInstantRecovery[0] += perHit;
     }
 
@@ -509,6 +529,16 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         return obs;
     }
 
+    double AllyArmour(RE::PlayerCharacter* player, RE::Actor* target, const Core::StatSnapshot& snapshot)
+    {
+        const auto& p = snapshot.passiveAilments;
+        if (!p.choiceRules || p.allyPresenceArmour <= 0 || !player || player->IsDead() || !target ||
+            target == player || !SkillExecution::IsAllyOfPlayer(player, target) ||
+            !SamePlace(player, target) || target->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p))
+            return 0.0;
+        return p.allyPresenceArmour;
+    }
+
     double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot)
     {
         const auto& p = snapshot.passiveAilments;
@@ -530,10 +560,11 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         Core::RecoveryAmounts instant{};
         {
             std::scoped_lock lock(historyMutex);
-            NoteConsumed(snapshot, charges.Advance(dt, snapshot.chargeRules, RollPercent));
+            const auto consumed = charges.Advance(dt, snapshot.chargeRules, RollPercent);
+            QueueConsumptionRecovery(snapshot, consumed);
             chargeCounts = charges.Counts();
             obs = history.Advance(dt, snapshot.passiveAilments.buffExpirySlowerPct,
-                snapshot.passiveAilments.HasPainAttunementOnHit());
+                snapshot.passiveAilments.HasPainAttunementOnHit(), consumed);
             rageCount = rage.Advance(dt, snapshot.rageParameters);
             rageChanged = std::exchange(publishedRage, rageCount) != rageCount;
             if (!snapshot.passiveAilments.HasAbundance()) overflow = {};
@@ -546,11 +577,11 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         const auto& p = snapshot.passiveAilments;
         if (resetNearby.exchange(false)) {
             untilScan = 0;
-            nearby.reset();
+            nearby = {};
             enemiesInWitherPresence.clear();
             lastScan = {};
         }
-        const bool observesConditions = p.conditional || p.witherPresenceSeconds > 0.0 ||
+        const bool observesConditions = p.conditional || p.stolenSight || p.witherPresenceSeconds > 0.0 ||
             p.arcaneSurgeOnCritChancePct > 0.0 || p.onslaughtOnAxeKillChancePct > 0.0 ||
             snapshot.arcaneSurgeActive || snapshot.onslaughtActive;
         if (!observesConditions && !hasRecovery && instant[0] == 0.0 && instant[1] == 0.0) { untilScan = 0; enemiesInWitherPresence.clear(); return; }
@@ -643,17 +674,18 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             !EquipmentSync::IsTwoHandedWeapon(leftWeapon) && !EquipmentSync::IsTwoHandedWeapon(rightWeapon));
         obs.Set(PC::Shield, armour && armour->IsShield());
         obs.Set(PC::Channel, CycloneRuntime::IsActive());
-        if (p.witherPresenceSeconds > 0 || (p.conditional && std::ranges::any_of(p.conditional->groups, [](const auto& entry) {
+        const bool countBlind = p.stolenSight || (p.conditional && p.conditional->groups.contains({PC::BlindedNearby}));
+        if (countBlind || p.witherPresenceSeconds > 0 || (p.conditional && std::ranges::any_of(p.conditional->groups, [](const auto& entry) {
             return entry.first.kind >= PC::Companion && entry.first.kind <= PC::Surrounded;
         }))) {
             untilScan -= dt;
             if (untilScan <= 0) {
-                Core::PassiveObservations scanned;
-                ObserveNearby(player, p, scanned);
-                nearby = scanned.flags;
+                nearby = {};
+                ObserveNearby(player, p, nearby, countBlind);
                 untilScan = kNearbyInterval;
             }
-            obs.flags |= nearby;
+            obs.flags |= nearby.flags;
+            obs.blindedEnemies = nearby.blindedEnemies;
         } else {
             enemiesInWitherPresence.clear();
             untilScan = 0;

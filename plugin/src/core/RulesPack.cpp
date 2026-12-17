@@ -122,7 +122,14 @@ namespace SkyrimPoE::Core
         {
             const auto& meta = root.at("meta");
             const auto& version = meta.at("schemaVersion");
-            if (meta.at("schema") != "skyrimpoe.rules" || !version.is_number_integer() || version != 1) {
+            const bool dev = meta.value("gameVersion", "") == "1.0-dev";
+            const bool splitBleed = version == 2 && meta.contains("playable") &&
+                ((dev && meta.at("playable") == true && meta.at("developmentOnly") == true) ||
+                 (meta.value("gameVersion", "") == "1.0-preview" && meta.at("playable") == false)) &&
+                meta.value("game", "") == "poe2" &&
+                meta.at("contentGeneration").is_number_integer() && meta.at("contentGeneration") == 1;
+            if (meta.at("schema") != "skyrimpoe.rules" || !version.is_number_integer() ||
+                ((version != 1 || dev) && !splitBleed) || root.at("bleed").contains("playerDurationSeconds") != splitBleed) {
                 throw std::runtime_error("unsupported rules pack schema");
             }
 
@@ -216,6 +223,7 @@ namespace SkyrimPoE::Core
                 rules.bleed = {
                     .damagePercentPerMinute = Number(object, "damagePercentPerMinute", kPositive),
                     .durationSeconds = Number(object, "durationSeconds", kPositive),
+                    .playerDurationSeconds = Number(object, splitBleed ? "playerDurationSeconds" : "durationSeconds", kPositive),
                     .movingOrAggravatedMultiplier = Number(object, "movingOrAggravatedMultiplier", kPositive),
                 };
             }

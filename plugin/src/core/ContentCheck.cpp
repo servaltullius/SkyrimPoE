@@ -87,6 +87,10 @@ namespace SkyrimPoE::Core
                 { "skyrimpoe.core", 2 }, { "skyrimpoe.tree", 2 },
                 { "skyrimpoe.items", 5 }, { "skyrimpoe.rules", 1 },
             }} },
+            { "poe2", 1, "1.0-dev", {{
+                { "skyrimpoe.core", 2 }, { "skyrimpoe.tree", 2 },
+                { "skyrimpoe.items", 5 }, { "skyrimpoe.rules", 2 },
+            }} },
         };
 
         const json* FindField(const json& object, std::string_view key)
@@ -169,13 +173,16 @@ namespace SkyrimPoE::Core
             const auto matchesGame = [&](const SupportedContent& supported) {
                 return fields.game && supported.game == *fields.game;
             };
+            const auto* requestedVersion = ReadText(meta, "gameVersion");
             const auto compatible = std::ranges::find_if(kSupportedContents, [&](const SupportedContent& supported) {
-                return matchesGame(supported) && fields.generation == supported.generation;
+                return matchesGame(supported) && fields.generation == supported.generation &&
+                    requestedVersion && *requestedVersion == supported.gameVersion;
             });
             const auto end = std::ranges::end(kSupportedContents);
             if (fields.game && !std::ranges::any_of(kSupportedContents, matchesGame)) {
                 reasons.push_back(std::format("{}: unsupported game '{}'.", path, *fields.game));
-            } else if (fields.game && fields.generation && compatible == end) {
+            } else if (fields.game && fields.generation && !std::ranges::any_of(kSupportedContents,
+                [&](const SupportedContent& row) { return matchesGame(row) && fields.generation == row.generation; })) {
                 reasons.push_back(std::format("{}: unsupported contentGeneration {} for {}.",
                     path, *fields.generation, *fields.game));
             }
@@ -245,6 +252,7 @@ namespace SkyrimPoE::Core
         auto& reasons = result.reasons;
         PackageFields common;
         const std::string* gameVersion = nullptr;
+        const std::string* devSource = nullptr;
         for (std::size_t pack = 0; pack < packMeta.size(); ++pack) {
             const auto& meta = packMeta[pack];
             const auto path = files[pack].path;
@@ -252,10 +260,26 @@ namespace SkyrimPoE::Core
                 reasons.push_back(std::format("{}: missing or invalid meta object.", path));
                 continue;
             }
+            if (meta.contains("playable") && meta.at("playable") != true) {
+                reasons.push_back(std::format("{}: non-playable content.", path));
+            }
             const auto fields = ReadPackageFields(meta, path, reasons);
             CheckPackSchema(meta, fields, pack, path, reasons);
 
             const auto* version = ReadText(meta, "gameVersion");
+            if (version && *version == "1.0-dev") {
+                const auto* source = ReadText(meta, "devSource");
+                const auto* esp = ReadText(meta, "devEspSha256");
+                if (!meta.contains("developmentOnly") || meta.at("developmentOnly") != true ||
+                    !meta.contains("playable") || meta.at("playable") != true ||
+                    !source || !IsLowercaseHex(*source, 64) || (devSource && *source != *devSource) ||
+                    !esp || *esp != files.back().sha256) {
+                    reasons.push_back(std::format("{}: invalid development package identity.", path));
+                }
+                if (source) devSource = source;
+            } else if (meta.contains("developmentOnly") || meta.contains("devSource") || meta.contains("devEspSha256")) {
+                reasons.push_back(std::format("{}: unexpected development marker.", path));
+            }
             if (!version) {
                 reasons.push_back(std::format("{}: missing or invalid gameVersion.", path));
             } else if (!gameVersion) {
@@ -281,7 +305,10 @@ namespace SkyrimPoE::Core
             const auto supported = std::ranges::find_if(kSupportedContents, [&](const SupportedContent& content) {
                 return content.game == *common.game && content.generation == *common.generation;
             });
-            if (supported != std::ranges::end(kSupportedContents) && supported->gameVersion != *gameVersion) {
+            if (supported != std::ranges::end(kSupportedContents) &&
+                !std::ranges::any_of(kSupportedContents, [&](const SupportedContent& row) {
+                    return row.game == *common.game && row.generation == *common.generation && row.gameVersion == *gameVersion;
+                })) {
                 reasons.push_back(std::format("packs: unsupported gameVersion {} for {} generation {} (expected {}).",
                     *gameVersion, *common.game, *common.generation, supported->gameVersion));
             }

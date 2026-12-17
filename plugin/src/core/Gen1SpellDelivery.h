@@ -106,6 +106,12 @@ namespace SkyrimPoE::Core
 
         // 적중 시점 배율(기본 피해에 미리 곱하지 않음)
         std::uint8_t forkCountMax = 0;
+        double afterChainDamageMult = 1.0;
+        bool chained = false;
+        [[nodiscard]] double ChainHitFactor(bool arcHop = false) const noexcept
+        {
+            return chained || arcHop ? afterChainDamageMult : 1.0;
+        }
         double forkedProjectileDamageMult = 1.0;
         double supportPierceChancePct = 0.0;
         double piercedEnemyDamageMult = 1.0;

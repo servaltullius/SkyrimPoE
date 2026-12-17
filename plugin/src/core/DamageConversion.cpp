@@ -1,4 +1,5 @@
 #include "core/DamageConversion.h"
+#include "core/PassiveConditions.h"
 #include "core/RulesPack.h"
 
 #include <algorithm>
@@ -22,6 +23,28 @@ namespace SkyrimPoE::Core
         {
             return std::floor(percent + ActiveRuleValues().armour.roundingOffset);
         }
+    }
+
+    BoltDamage ScaleBolt(double fireShare, double damageInc, double physicalInc) noexcept
+    {
+        const double fire = fireShare * std::max(0.0, 1.0 + damageInc / 100.0);
+        const double phys = (1.0 - fireShare) * std::max(0.0, 1.0 + (damageInc + physicalInc) / 100.0);
+        return {phys + fire, phys + fire > 0.0 ? fire / (phys + fire) : 0.0};
+    }
+
+    DamagePacket BoltDamage::Split(double damage) const noexcept
+    {
+        DamagePacket result{};
+        const double fire = damage * fireShare;
+        result.byType[static_cast<std::size_t>(DamageType::Physical)] = {damage - fire, damage - fire};
+        result.byType[static_cast<std::size_t>(DamageType::Fire)] = {fire, fire};
+        return result;
+    }
+
+    double AllyArmourDamage(double total, double physical, double armour, double poePhysical) noexcept
+    {
+        if (!(total > 0 && physical > 0 && armour > 0 && poePhysical > 0)) return total;
+        return total - std::min(total, physical) * (1.0 - ArmourPassRatio(armour, poePhysical));
     }
 
     double ExpectedHitDamage(
@@ -98,7 +121,10 @@ namespace SkyrimPoE::Core
     void ArmourBreakState::ApplyFullyBroken(double nowSeconds, bool targetIsPlayer) noexcept
     {
         const auto& rule = ActiveRuleValues().armour;
-        expiresAt_ = nowSeconds + (targetIsPlayer ? rule.brokenPlayerDurationSeconds : rule.brokenEnemyDurationSeconds);
+        if (sundered_ && Active(nowSeconds)) return;
+        sundered_ = false;
+        brokenDuration_ = targetIsPlayer ? rule.brokenPlayerDurationSeconds : rule.brokenEnemyDurationSeconds;
+        expiresAt_ = nowSeconds + brokenDuration_;
         targetIsPlayer_ = targetIsPlayer;
         fullyBroken_ = true;
         hitDamageTakenPct_ = {};
@@ -125,6 +151,7 @@ namespace SkyrimPoE::Core
         if (!Active(nowSeconds)) {
             accumulated_ = 0.0;
             fullyBroken_ = false;
+            sundered_ = false;
         }
         const double durationFactor = std::max(0.0, 1.0 + stats.armourBreakDurationIncPct / 100.0);
         if (durationFactor == 0.0) return false;
@@ -135,7 +162,8 @@ namespace SkyrimPoE::Core
         }
 
         ApplyFullyBroken(nowSeconds, false);
-        expiresAt_ = nowSeconds + (expiresAt_ - nowSeconds) * durationFactor;
+        brokenDuration_ *= durationFactor;
+        expiresAt_ = nowSeconds + brokenDuration_;
         // PoB Modules/CalcPerform.lua: FullyBrokenArmourEffect and per-type flags.
         const double effect = hitDamageTakenPct_[0] * std::max(0.0, 1.0 + stats.fullyBrokenEffectIncPct / 100.0);
         hitDamageTakenPct_[0] = effect;
@@ -151,6 +179,14 @@ namespace SkyrimPoE::Core
         return true;
     }
 
+    bool ArmourBreakState::Sunder(double nowSeconds) noexcept
+    {
+        if (targetIsPlayer_ || !IsFullyBroken(nowSeconds)) return false;
+        sundered_ = true;
+        expiresAt_ = nowSeconds + brokenDuration_;
+        return true;
+    }
+
     bool ArmourBreakState::IsFullyBroken(double nowSeconds) const noexcept
     {
         return fullyBroken_ && Active(nowSeconds);
@@ -161,7 +197,8 @@ namespace SkyrimPoE::Core
         if (targetIsPlayer_ || type >= DamageType::Count || isDamageOverTime || !IsFullyBroken(nowSeconds)) {
             return 1.0;
         }
-        return 1.0 + hitDamageTakenPct_[static_cast<std::size_t>(type)] / 100.0;
+        // SunderedArmour inherits the original fully broken modifiers, once per debuff.
+        return 1.0 + hitDamageTakenPct_[static_cast<std::size_t>(type)] * (sundered_ ? 2.0 : 1.0) / 100.0;
     }
 
     bool EnemyArmourBreaks::SetGenerationLocked(std::uint64_t generation)
@@ -199,6 +236,14 @@ namespace SkyrimPoE::Core
         if (actor == 0 || !std::isfinite(amount) || amount <= 0 || armour <= 0) return false;
         std::scoped_lock lock(mutex_);
         return SetGenerationLocked(generation) && targets_[actor].Accumulate(nowSeconds_, armour, amount, stats);
+    }
+
+    bool EnemyArmourBreaks::TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct)
+    {
+        if (!std::isfinite(chancePct) || !(rollPct >= 0 && rollPct < std::min(chancePct, 100.0))) return false;
+        std::scoped_lock lock(mutex_);
+        const auto target = targets_.find(actor);
+        return generation == generation_ && target != targets_.end() && target->second.Sunder(nowSeconds_);
     }
 
     bool EnemyArmourBreaks::IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const
@@ -383,6 +428,7 @@ namespace SkyrimPoE::Core
             damage.targetAilmentExtra[element] = {};
             damage.targetAilmentExtra[3 + element] = {};
         }
+        damage.targetAilmentExtra[6] = {};
     }
 
     void ScaleDamagePacket(DamagePacket& damage, const DamageTypeValues& multipliers) noexcept
@@ -400,11 +446,12 @@ namespace SkyrimPoE::Core
             scale(damage.targetAilmentExtra[i], multipliers[fireIndex + i]);
             scale(damage.targetAilmentExtra[3 + i], multipliers[fireIndex + i]);
         }
+        scale(damage.targetAilmentExtra[6], multipliers[static_cast<std::size_t>(DamageType::Physical)]);
     }
 
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile) noexcept
+        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile, SupportDamage support) noexcept
     {
         ConvertGlobalHitDamage(damage, passives, isFireSpell);
         // Gain uses the converted base ranges simultaneously. An extra result cannot itself feed another gain.
@@ -416,7 +463,8 @@ namespace SkyrimPoE::Core
             total.max += source.max;
             for (std::size_t to = 0; to < converted.size(); ++to) {
                 const double skillGain = isAttack ? extraDamage.attackGain[to] : extraDamage.spellGain[to];
-                const double gain = std::max(0.0, extraDamage.gain[from][to] + skillGain) / 100.0;
+                const double linkedGain = to == static_cast<std::size_t>(DamageType::Physical) ? support.gainAsPhysicalPct : 0.0;
+                const double gain = std::max(0.0, extraDamage.gain[from][to] + skillGain + linkedGain) / 100.0;
                 damage.byType[to].min += source.min * gain;
                 damage.byType[to].max += source.max * gain;
             }
@@ -433,13 +481,18 @@ namespace SkyrimPoE::Core
         addAgainstAilment(0, DamageType::Cold, extraDamage.coldAsFireAgainstFrozenPct);
         addAgainstAilment(1, DamageType::Physical, extraDamage.physicalAsColdAgainstShockedPct);
         addAgainstAilment(2, DamageType::Physical, extraDamage.physicalAsLightningAgainstChilledPct);
+        const double pinned = passives.poe2 && passives.choiceRules ? passives.physicalAsExtraVsPinnedPct / 100.0 : 0.0;
+        damage.targetAilmentExtra[6] = { total.min * pinned, total.max * pinned };
         for (auto& extra : damage.randomElementExtra) {
             extra = { total.min * randomGain, total.max * randomGain };
         }
         if (passives.dealOnlyFire) {
             RestrictToFire(damage);
         }
-        ScaleDamagePacket(damage, moreMultipliers);
+        auto more = moreMultipliers;
+        for (const auto type : {DamageType::Fire, DamageType::Cold, DamageType::Lightning})
+            more[static_cast<std::size_t>(type)] *= support.elementalMult;
+        ScaleDamagePacket(damage, more);
         if (targetHit) {
             *targetHit = {
                 .againstElementalAilmentsPct = passives.hitDamageIncAgainstElementalAilmentsPct,
@@ -450,6 +503,7 @@ namespace SkyrimPoE::Core
                 .projectileHitDamagePerPiercePct = isProjectile && passives.poe2 && passives.choiceRules ?
                     passives.projectileHitDamagePerPiercePct : 0.0,
                 .openingBlowDamageIncPct = passives.OpeningBlowIncrease(),
+                .openingLife = passives.OpeningLifeGain(),
                 .conditional = passives.conditional && passives.conditional->hasTargetDamage ? passives.conditional : nullptr,
                 .isAttack = isAttack,
                 .isProjectile = isProjectile,
@@ -471,7 +525,7 @@ namespace SkyrimPoE::Core
     {
         if (noElemental) {
             damage.randomElementExtra = {};
-            damage.targetAilmentExtra = {};
+            std::fill_n(damage.targetAilmentExtra.begin(), 6, DamageRange{});
             damage.byType[static_cast<std::size_t>(DamageType::Fire)] = {};
             damage.byType[static_cast<std::size_t>(DamageType::Cold)] = {};
             damage.byType[static_cast<std::size_t>(DamageType::Lightning)] = {};
@@ -510,7 +564,7 @@ namespace SkyrimPoE::Core
         DamageTypeValues more;
         more.fill(1.0);
         ConvertPassiveHitDamage(damage, stats.passiveAilments, isFireSpell, stats.passiveAilments.extraDamage,
-            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile);
+            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile, kind.supportDamage);
         targetHit.piercedEnemies = kind.piercedEnemies;
         targetHit.isMelee = kind.attack && kind.melee;
         targetHit.isMace = kind.attack && mace;
@@ -546,7 +600,7 @@ namespace SkyrimPoE::Core
         const double lowLifeMax = snapshot.poe2Passives ? currentMaxLife : permanentMaxLife;
         const double lowLifeFraction = snapshot.poe2Passives ? ActiveRuleValues().lowLifeFraction : 0.50;
         return {
-            !snapshot.chaosInoculation && lowLifeMax > 0.0 && currentLife <= lowLifeMax * lowLifeFraction,
+            !snapshot.chaosInoculation && lowLifeMax > 0.0 && AtOrBelowFraction(currentLife, lowLifeMax, lowLifeFraction),
             snapshot.poe2Passives && currentMaxLife > 0.0 && currentLife >= currentMaxLife
         };
     }

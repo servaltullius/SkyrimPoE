@@ -28,6 +28,7 @@ namespace SkyrimPoE::Core
         double originalDuration = 0.0;
         // 중독 한 건의 전파가 같은 액터로 되돌아오지 않도록 복제본끼리 공유한다.
         std::shared_ptr<std::unordered_set<std::uint32_t>> poisonSpreadTargets;
+        bool holyflame{};
     };
 
     class Flammability
@@ -52,7 +53,7 @@ namespace SkyrimPoE::Core
         double base = 0.0, double increased = 0.0, double more = 1.0) noexcept;
     [[nodiscard]] double RawChillPercent(double coldDamage, double ailmentThreshold) noexcept;
     [[nodiscard]] DamagePacket RollSpellDamagePacket(const DamagePacket& packet, double roll01, double multiplier) noexcept;
-    [[nodiscard]] bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled, bool stunned = false, bool dazed = false) noexcept;
+    [[nodiscard]] bool ResolveTargetAilmentExtra(DamagePacket& packet, bool frozen, bool shocked, bool chilled, bool stunned = false, bool dazed = false, bool pinned = false) noexcept;
     [[nodiscard]] bool HasElementalHitDamage(const DamagePacket& packet) noexcept;
 
     enum class PoiseKind : std::uint8_t { Freeze, Electrocute, HeavyStun, Pin, Count };
@@ -91,6 +92,10 @@ namespace SkyrimPoE::Core
         double maimAfterUnpinSeconds{};
         double maimSeconds{}, hinderSeconds{};
         double witherSeconds{}, chaosTakenPct{}, witheredDamageReductionPct{};
+        double intimidateSeconds{};
+        bool holyflameIgnite{};
+        // KeywordPopups.Intimidate. The same timed effect increases damage taken and reduces damage dealt.
+        [[nodiscard]] double IntimidatePct() const noexcept { return intimidateSeconds > 0.0 ? 10.0 : 0.0; }
         double witheredDotTakenPct{};  // PoE2 1.0, applied to player-owned DoT of any damage type.
         unsigned incision{};
         double physicalTakenPerIncision{};
@@ -106,10 +111,11 @@ namespace SkyrimPoE::Core
             blind.Advance(dt);
             dazeSeconds = std::max(0.0, dazeSeconds - dt);
             witherSeconds = std::max(0.0, witherSeconds - dt);
+            intimidateSeconds = std::max(0.0, intimidateSeconds - dt);
             maimSeconds = std::max(0.0, maimSeconds - dt);
             hinderSeconds = std::max(0.0, hinderSeconds - dt);
         }
-        bool Active() const noexcept { return blind.seconds || dazeSeconds || maimSeconds || hinderSeconds || witherSeconds || incision; }
+        bool Active() const noexcept { return blind.seconds || dazeSeconds || maimSeconds || hinderSeconds || witherSeconds || intimidateSeconds || incision; }
         double AccuracyFactor() const noexcept { return blind.Factor(); }
     };
 
@@ -154,21 +160,47 @@ namespace SkyrimPoE::Core
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
         bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
         bool cannotStun = false;            // cannot_stun: 이 적중은 다른 적중 효과를 유지한다.
+        bool nonWeaponNonMelee = false;     // 공격 조건은 유지하되 무기·근접 기절 축적은 제외한다.
         AttackHand hand = AttackHand::Main;  // 무기 자체의 기절 축적을 고르는 손
         std::optional<bool> offHandMace;
         bool projectile = false;
         double poisonChancePct = 0.0;
+        bool blackfireBolt = false;
+        bool holyflameStrike{};
+        bool alwaysIgnite = false;  // This hit only. Never add a forced roll to flammability.
         bool cannotPoison = false;         // 카오스 피해 금지는 물리 피해 기반의 중독도 금지한다.
         HeavyStunCharges heavyStunCharges;
+        bool twoHandMelee = false;
         bool rageMeleeHit = false;
         bool rageAxeHit = false;
         std::optional<double> damageDealtPoe;
+        // Snapshot the hand at impact, before a queued hit can observe different equipment.
+        double weaponArmourBreak = 0.0;
+        double weaponSunderChancePct = 0.0;
+
+        [[nodiscard]] double HitArmourBreak(const PassiveStatTotals& p, bool attack, double damage) const noexcept
+        {
+            const double local = p.choiceRules && attack && !skipHeavyStun && !nonWeaponNonMelee && !projectile
+                ? weaponArmourBreak : 0.0;
+            return local + damageDealtPoe.value_or(damage) * p.armourBreakHitPct / 100.0;
+        }
+
+        [[nodiscard]] double StunBuildupIncrease(const PassiveStatTotals& passives, bool attack,
+            double weaponLocalPct, bool mainHandMace) const noexcept
+        {
+            const bool weaponAttack = attack && !nonWeaponNonMelee;
+            const bool melee = weaponAttack && !projectile;
+            return passives.stunBuildupIncPct +
+                (projectile ? passives.projectileStunBuildupIncPct : melee ? passives.meleeStunBuildupIncPct : 0.0) +
+                (weaponAttack ? weaponLocalPct : 0.0) +
+                (melee && offHandMace.value_or(mainHandMace) ? passives.maceStunBuildupIncPct : 0.0);
+        }
 
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
                 shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !cannotStun && !projectile &&
-                poisonChancePct == 0.0 && !cannotPoison;
+                poisonChancePct == 0.0 && !cannotPoison && !blackfireBolt && !holyflameStrike && !alwaysIgnite && !nonWeaponNonMelee;
         }
     };
 
@@ -279,6 +311,7 @@ namespace SkyrimPoE::Core
         double shockChancePct = 0.0;
         double bleedChancePct = 0.0;
         double poisonChancePct = 0.0;
+        std::optional<std::uint32_t> additionalPoisonStacks;
         double igniteRoll01 = 0.5;
         double shockRoll01 = 0.5;
         double bleedRoll01 = 0.5;
@@ -291,6 +324,7 @@ namespace SkyrimPoE::Core
         const PassiveStatTotals* debuffPassives{};  // borrowed for the synchronous ApplyHit only
         bool attackHit{};
         bool targetIsEnemy{};
+        bool playerOnFullLife{};
         double dazeChancePct{};
         double maimChancePct{};
         double blindRoll{}, dazeRoll{}, maimRoll{}, hinderRoll{}, incisionRoll{}, tenIncisionRoll{};
@@ -326,6 +360,9 @@ namespace SkyrimPoE::Core
         double chaosPoeDamage = 0.0;
         double chaosIgnitePoeDamage = 0.0;
 
+        // Pre-mitigation damage accumulated while a Holyflame Ignite was present.
+        double holyFire{}, holyBleed{}, holyPoison{}, holyChaosIgnite{};
+
         [[nodiscard]] double TotalPoe() const noexcept
         {
             return firePoeDamage + physPoeDamage + chaosPoeDamage + chaosIgnitePoeDamage;
@@ -342,11 +379,13 @@ namespace SkyrimPoE::Core
             double now, bool isMoving);
         // 독 폭발은 적중 피해·기절·적중 시 발동 없이 같은 중독 인스턴스만 더한다.
         bool ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
-            const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving);
+            const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
+            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
         bool ApplySpreadShockAt(std::uint32_t actorId, const AilmentInstance& shock, double now, bool moving);
         [[nodiscard]] std::optional<AilmentInstance> CapturePoisonForSpread(std::uint32_t actorId, double now, bool moving);
         bool ApplySpreadPoisonAt(std::uint32_t actorId, const AilmentInstance& source, double hinderChancePct,
-            double hinderRoll01, double hinderDurationIncPct, double now, bool moving);
+            double hinderRoll01, double hinderDurationIncPct, double now, bool moving,
+            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
 
         // Berek's Respite 등 처치 시 점화·감전 전파
         void ProliferateIgniteAndShock(
@@ -359,7 +398,8 @@ namespace SkyrimPoE::Core
 
         // 단일 액터 시간 진행 및 DoT 피해 산출(만료 시 자동 정리)
         AilmentTickDamage TickActor(std::uint32_t actorId, double deltaSec, bool isMoving);
-        AilmentTickDamage TickActorAt(std::uint32_t actorId, double now, bool isMoving);
+        AilmentTickDamage TickActorAt(std::uint32_t actorId, double now, bool isMoving,
+            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
         void AdvanceActorTo(std::uint32_t actorId, double now, bool isMoving);
 
         void ClearAilment(std::uint32_t actorId, AilmentKind kind);
@@ -374,6 +414,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsFrozen(std::uint32_t actorId) const noexcept;
         // AutoTest 전용: 대상의 동결을 바로 건다(지속 초). now는 상태 이상 시계(대상의 시간 진행 기준).
         // 감전은 ProliferateIgniteAndShock로 건다.
+        void IntimidateWhenHit(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving);
         void DazeOnBlock(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving);
         void WitherOnEntry(std::uint32_t actorId, double now, const PassiveStatTotals& passives, bool moving);
         void ForceFreezeForTest(std::uint32_t actorId, double now, double durationSec);
@@ -387,8 +428,10 @@ namespace SkyrimPoE::Core
             AilmentTickDamage pendingDamage;
             double lastTickSec = 0.0;
             double advancedThroughSec = 0.0;
+            std::uint32_t additionalPoisonStacks = 0;
 
-            void AdvanceTo(double now, bool isMoving);
+            void AdvanceTo(double now, bool isMoving,
+                std::optional<std::uint32_t> nextAdditionalPoisonStacks = std::nullopt);
             void RefreshActive();
             [[nodiscard]] bool IsEmpty() const noexcept;
         };

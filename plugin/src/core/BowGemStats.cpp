@@ -16,7 +16,13 @@ namespace SkyrimPoE::Core
         const auto* row = def->GetCalculationRow(level);
         const auto* primary = def->FindStatSet(1);
         const auto* secondary = def->FindStatSet(2);
-        if (!row || !primary || !secondary) return std::nullopt;
+        if (gemId == "gem.HailstormRounds") {
+            const auto* attack = def->FindAdditionalEffect("HailstormRoundsPlayer");
+            if (!attack || !attack->levels.contains(level)) return std::nullopt;
+            row = &attack->levels.at(level);
+            secondary = attack->FindStatSet(2);
+        }
+        if (!row || !primary || (!secondary && gemId != "gem.RainOfArrows")) return std::nullopt;
 
         BowGemStats stats{};
         stats.attackDamageMult = row->baseMultiplier;
@@ -24,7 +30,34 @@ namespace SkyrimPoE::Core
         stats.manaCost = row->manaCost;
         const auto first = [&](const std::string& key) { return primary->GetEffectiveStat(level, key); };
         const auto second = [&](const std::string& key) { return secondary->GetEffectiveStat(level, key); };
-        if (gemId == "gem.LightningArrow") {
+        if (gemId == "gem.HailstormRounds") {
+            const auto cap = first("base_number_of_crossbow_bolts");
+            if (cap < 32 || cap > 78 || cap != std::floor(cap) || first("active_skill_reload_speed_+%_final") != 150 ||
+                second("base_number_of_projectiles") != 1 || second("siege_cascade_fall_time_ms") != 300 ||
+                second("active_skill_base_area_of_effect_radius") != 10 || second("active_skill_base_secondary_area_of_effect_radius") != 40 ||
+                second("active_skill_base_physical_damage_%_to_convert_to_cold") != 80 || second("rain_hit_delay_ms") != 200 ||
+                !(stats.manaCost > 0 && stats.attackDamageMult > 0 && row->attackSpeedMultiplier == -45)) return std::nullopt;
+            stats.effect = BowGemEffect::Hailstorm;
+            stats.count = static_cast<unsigned>(cap);
+            stats.effectElementFraction = 0.8;
+            stats.radiusSkyrim = 40 * kPoe2ToSkyrimDistanceScale;
+            stats.primaryAilments.chillEffectMorePct = second("active_skill_chill_effect_+%_final");
+            stats.primaryAilments.freezeBuildupMorePct = second("active_skill_hit_damage_freeze_multiplier_+%_final");
+            stats.arrowCannotChain = true;
+        } else if (gemId == "gem.RainOfArrows") {
+            const auto count = first("base_number_of_projectiles");
+            if (count < 30 || count > 49 || count != std::floor(count) ||
+                first("active_skill_base_area_of_effect_radius") != 36 ||
+                first("active_skill_base_secondary_area_of_effect_radius") != 7 ||
+                first("rain_of_arrows_projectile_count_multiplier_per_frenzy_charge") != 150 ||
+                first("rain_of_arrows_delay_per_arrow") != 80 || first("rain_hit_delay_ms") != 120 ||
+                first("rain_of_arrows_target_delay_ms") != 1200 || first("base_number_of_arrow_rains_allowed") != 1)
+                return std::nullopt;
+            stats.effect = BowGemEffect::ArrowRain;
+            stats.count = static_cast<unsigned>(count);
+            stats.radiusSkyrim = 36 * kPoe2ToSkyrimDistanceScale;
+            stats.arrowCannotChain = true;
+        } else if (gemId == "gem.LightningArrow") {
             stats.effect = BowGemEffect::LightningBeams;
             stats.primaryElementFraction = first("active_skill_base_physical_damage_%_to_convert_to_lightning") / 100.0;
             stats.effectElementFraction = second("active_skill_base_physical_damage_%_to_convert_to_lightning") / 100.0;
@@ -83,11 +116,16 @@ namespace SkyrimPoE::Core
         {
             DamagePacket packet;
             if (!std::isfinite(damage) || !(damage > 0.0)) return packet;
+            if (stats.IsHail() && stats.hailFireShare > 0) {
+                const double fire = damage * std::min(stats.hailFireShare, 1.0);
+                if (allowElement) packet.byType[static_cast<std::size_t>(DamageType::Fire)] = {fire, fire};
+                damage -= fire;
+            }
             const double elemental = damage * std::clamp(fraction, 0.0, 1.0);
             const double physical = damage - elemental;
             packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
             if (allowElement && elemental > 0.0) {
-                const auto element = stats.effect == BowGemEffect::IceShards ? DamageType::Cold : DamageType::Lightning;
+                const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ? DamageType::Cold : DamageType::Lightning;
                 packet.byType[static_cast<std::size_t>(element)] = { elemental, elemental };
             }
             return packet;

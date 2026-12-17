@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/SaveLoad.h"
+#include "core/InputAssignment.h"
 #include "runtime/GridProvider.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/AilmentRuntime.h"
@@ -2214,6 +2215,32 @@ namespace SkyrimPoE::Runtime
                 snap ? snap->poeMaxLife : 0.0,
                 snap ? snap->poeMaxMana : 0.0);
         });
+    }
+
+    std::optional<Core::SkillSlot> SaveLoad::SelectedRain(bool bolt)
+    {
+        std::scoped_lock lock(g_stateMutex);
+        if (!g_dataPack) return {};
+        const auto input = Core::ResolveInput(g_state.inputAssignments, g_state.slots, Core::SkillInputSlot::BowRelease,
+            {bolt ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow},
+            [](const auto&) { return Core::InputReadiness::Ready; }, *g_dataPack);
+        if (!input.slotIndex || input.disabledReason != Core::InputDisabledReason::None) return {};
+        const auto& slot = g_state.slots[*input.slotIndex];
+        if (slot.gem.gemId != (bolt ? "gem.HailstormRounds" : "gem.RainOfArrows")) return {};
+        return slot;
+    }
+
+    SaveLoad::HailGem SaveLoad::EquippedHail()
+    {
+        std::scoped_lock lock(g_stateMutex);
+        const auto binding = g_state.inputAssignments[static_cast<std::size_t>(Core::SkillInputSlot::BowRelease)];
+        for (std::size_t i = 0; i < g_state.slots.size(); ++i) {
+            if (binding != Core::kUnassignedSkillSlot && binding != i) continue;
+            const auto& slot = g_state.slots[i];
+            if (slot.occupied && slot.gem.gemId == "gem.HailstormRounds")
+                return {slot.gem.instanceId, slot.gem.level, slot.gem.quality};
+        }
+        return {};
     }
 
     PersistentState SaveLoad::GetStateCopy()

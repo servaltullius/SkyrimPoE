@@ -36,7 +36,12 @@ namespace SkyrimPoE::Runtime
             const Core::Config* config);
 
         static void InstallNativePierceTracking();
-        [[nodiscard]] static unsigned NativePiercedEnemies(const RE::MagicItem* spell) noexcept;
+        struct NativeImpact
+        {
+            unsigned piercedEnemies = 0;
+            double chainHitFactor = 1.0;
+        };
+        [[nodiscard]] static NativeImpact CurrentNativeImpact(const RE::MagicItem* spell) noexcept;
 
         [[nodiscard]] static bool HasSpellDelivery(std::uint32_t generation, std::string_view gemId) noexcept;
         // 주 갱신에서 실제 냉기 투사체를 쏜다. 맞은 액터를 발사자로 써서 자신과 곧바로 충돌하지 않게 한다.

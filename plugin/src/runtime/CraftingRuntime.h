@@ -191,8 +191,9 @@ namespace SkyrimPoE::Runtime
 
         // 후회의 오브 연동 패시브 트리 회수/마스터리 교체(FreePassiveRefund=true면 비용 0, 소켓 주얼 자동 반환)
         [[nodiscard]] static Core::PassiveTreeOpResult RefundPassiveNodeWithRegret(std::uint32_t nodeId,
-        Core::InventoryItemKey* returnedKey = nullptr);
-        [[nodiscard]] static Core::PassiveTreeOpResult RefundAllPassivesWithRegret(bool ascendancyOnly);
+            Core::InventoryItemKey* returnedKey = nullptr, std::optional<std::uint32_t> expectedCost = std::nullopt);
+        [[nodiscard]] static Core::PassiveTreeOpResult RefundAllPassivesWithRegret(
+            bool ascendancyOnly, std::optional<std::uint32_t> expectedCost = std::nullopt);
         [[nodiscard]] static Core::PassiveTreeOpResult SelectMasteryWithRegret(
             std::uint32_t masteryNodeId,
             std::uint32_t effectId);

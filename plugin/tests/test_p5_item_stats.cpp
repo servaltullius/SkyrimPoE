@@ -332,7 +332,7 @@ POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that 
     input.exileLevel = 100;
     input.gemGeneration = 1;
     input.passives.poe2 = true;
-    const WeaponLocalStats off{ .manaLeechPct = 5.0, .lifePerHit = 4.0 };
+    const WeaponLocalStats off{ .manaLeechPct = 5.0, .lifePerHit = 4.0, .flatArmourBreak = 21.0 };
     const auto compute = [&] {
         StatEngine engine;
         engine.SetLayer1(input);
@@ -350,6 +350,7 @@ POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that 
     POE_CHECK_NEAR(both.lifeLeechPct, 3.25, 1e-9);
     POE_CHECK_NEAR(both.manaLeechPct, 2.5, 1e-9);
     POE_CHECK_NEAR(both.lifePerHit, 3.0, 1e-9);
+    POE_CHECK_NEAR(both.flatArmourBreak, 10.5, 1e-9);
 
     // 요구치를 채우지 못한 무기는 옵션도 꺼지고, 사이클론은 남은 무기만 쓴다.
     input.equippedGear[offHand].isCrafted = true;
@@ -357,6 +358,16 @@ POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that 
     hands = compute();
     POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Off)] == WeaponLocalStats{});
     POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)] == main);
+    input.gen1WeaponLocal[mainHand].flatArmourBreak = 150;
+    input.gen1WeaponLocal[mainHand].sunderChancePct = 20;
+    hands = compute();
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)].flatArmourBreak == 150);
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)].sunderChancePct == 20);
+    input.equippedGear[offHand].reqStr = 0;
+    input.gen1WeaponLocal[offHand].flatArmourBreak = 15;
+    hands = compute();
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)].flatArmourBreak == 82.5);
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)].sunderChancePct == 10);
 }
 
 POE_TEST("P5 Skyrim equipment classification feeds token identification by kind and item level")

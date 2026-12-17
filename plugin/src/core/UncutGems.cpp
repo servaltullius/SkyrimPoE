@@ -355,7 +355,7 @@ namespace SkyrimPoE::Core
         if (!IsValidUncutGemSpec(uncut)) {
             return ids;
         }
-        for (const auto& entry : GemForms::kContentKeys) {
+        for (const auto& entry : GemForms::kKnownContent) {
             const auto* def = pack.FindGem(std::string(entry.contentId), 1);
             if (!def) {
                 continue;

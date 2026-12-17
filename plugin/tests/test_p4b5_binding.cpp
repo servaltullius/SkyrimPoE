@@ -630,3 +630,36 @@ POE_TEST("P4b5 linked bow critical uses the attack snapshot with and without Pin
     const auto noCrit = ResolveBowCriticalHit(shot, 0.0);
     POE_CHECK(!noCrit.critical && noCrit.damageMult == 1.0);
 }
+
+POE_TEST("Hailstorm uses crossbow and two-hand critical bonuses exactly once")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.baseWeaponCritChancePct = 10.0;
+    input.passives.poe2 = true;
+    input.passives.choiceRules = true;
+    input.mainWeaponTag = "Crossbow";
+    auto& hand = input.equippedGear[static_cast<std::size_t>(EquipSlot::MainHand)];
+    hand.isWeapon = hand.isTwoHanded = true;
+    StatEngine engine;
+    const auto readStats = [&] {
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(BowPack(), Config{}));
+        return engine.GetSnapshot();
+    };
+    const auto base = readStats();
+    input.passives.weapons[static_cast<std::size_t>(PassiveWeapon::TwoHand)].critBonusIncPct = 20;
+    input.passives.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)].critBonusIncPct = 90;
+    input.passives.weapons[static_cast<std::size_t>(PassiveWeapon::Crossbow)].critBonusIncPct = 15;
+    auto stats = readStats();
+    POE_CHECK(base->bowCritBonusPct > 0);
+    POE_CHECK_NEAR(stats->bowCritBonusPct, base->bowCritBonusPct * 1.35, 1e-6);
+    BowShotSnapshot shot;
+    shot.stats = stats;
+    shot.gemStats = BowGemStats{.effect = BowGemEffect::Hailstorm, .effectElementFraction = 0.8, .hailFireShare = 0.25};
+    POE_CHECK(!ResolveBowCriticalHit(shot, 15).critical && ResolveBowCriticalHit(shot, 15, 1).critical);
+    const auto packet = BowSecondaryHitPacket(*shot.gemStats, 100, {});
+    POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Physical)].Average() == 15);
+    POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Cold)].Average() == 60);
+    POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Fire)].Average() == 25);
+}

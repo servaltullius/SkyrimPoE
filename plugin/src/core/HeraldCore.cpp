@@ -8,6 +8,24 @@
 
 namespace SkyrimPoE::Core
 {
+    DamagePacket HeraldAttackDamage(DamageType element, double base, double elementalFactor,
+        double critFactor, const StatSnapshot& stats, const SupportDamage& support, bool connected, bool opening) noexcept
+    {
+        DamagePacket packet;
+        if (stats.passiveAilments.dealOnlyFire && element != DamageType::Fire) return packet;
+        const double elemental = base * elementalFactor * support.elementalMult;
+        packet.byType[static_cast<std::size_t>(element)] = { elemental, elemental };
+        const auto& p = stats.passiveAilments;
+        if (support.gainAsPhysicalPct > 0.0 && !p.dealOnlyFire) {
+            const double attack = connected ? stats.nativeHits.IncreasedPct({ .attack = true, .area = true })[
+                static_cast<std::size_t>(DamageType::Physical)] : 0.0;
+            const auto increase = p.heraldDamageIncPct + attack + (connected && opening ? p.OpeningBlowIncrease() : 0.0);
+            const double physical = base * (support.gainAsPhysicalPct / 100.0) * critFactor * std::max(0.0, 1.0 + increase / 100.0);
+            packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
+        }
+        return packet;
+    }
+
     namespace
     {
         constexpr std::uint32_t kHeraldGeneration = 1;
@@ -53,7 +71,7 @@ namespace SkyrimPoE::Core
         double inc = stats->passiveAilments.heraldAreaIncPct;
         // Ice and Thunder have both Area and Attack. Plague is a spread distance, not an Area skill.
         if (effect != HeraldEffect::Plague) inc += stats->globalAreaIncPct;
-        if (effect == HeraldEffect::Ice || effect == HeraldEffect::Thunder) inc += stats->attackOnlyAreaIncPct;
+        if (effect == HeraldEffect::Ice || effect == HeraldEffect::Thunder || effect == HeraldEffect::AshAttack) inc += stats->attackOnlyAreaIncPct;
         return inc == 0.0 ? radius : PassiveRadius(radius, inc, 1.0);
     }
 
@@ -71,11 +89,10 @@ namespace SkyrimPoE::Core
                 }
             }
         }
-        if (event.source != KillSource::WeaponHit) {
-            return out;
-        }
+        const bool weaponHit = event.source == KillSource::WeaponHit;
+        if (!weaponHit && event.source != KillSource::SecondaryAttack) return out;
 
-        if (event.victimFrozen) {
+        if (weaponHit && event.victimFrozen) {
             if (const auto* ice = FindActiveHerald(pack, "gem.HeraldOfIce", active.iceLevel)) {
                 if (const auto* proc = ice->FindStatSet(kProcStatSet)) {
                     out.ice = ReadHeraldHit(*proc, ice->CalculationLevel(
@@ -95,17 +112,25 @@ namespace SkyrimPoE::Core
                 const auto threshold = activation->GetEffectiveStat(level, "herald_of_ash_overkill_threshold_%");
                 const double overkill = std::max(event.killingBlowDamage - event.lifeBeforeBlow, 0.0);
                 if (threshold > 0.0 && std::isfinite(overkill) && overkill >= event.victimMaxLife * (threshold / 100.0)) {
-                    const auto perMinute = proc->GetEffectiveStat(level, "herald_of_ash_burning_%_overkill_damage_per_minute");
-                    // PoB herald_of_ash.lua:82,99 converts percent per minute to percent per second.
-                    out.ash = HeraldIgnite{ overkill, overkill * (perMinute / 6000.0),
-                        proc->GetEffectiveStat(level, "base_skill_effect_duration") / 1000.0,
-                        proc->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius"),
-                        DeadlyHeraldMultiplier(active.ashDeadly, pack) };
+                    const double fire = proc->GetEffectiveStat(level,
+                        "herald_of_ash_%_overkill_damage_as_fire_attack_damage");
+                    if (fire > 0 && proc->GetEffectiveStat(level, "always_ignite") > 0) {
+                        out.ashAttack = HeraldKillResult::AshAttack{
+                            overkill * (fire / 100.0) * DeadlyHeraldMultiplier(active.ashDeadly, pack),
+                            proc->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius") };
+                    } else if (weaponHit) {
+                        const auto perMinute = proc->GetEffectiveStat(level, "herald_of_ash_burning_%_overkill_damage_per_minute");
+                        // PoB herald_of_ash.lua:82,99 converts percent per minute to percent per second.
+                        out.ash = HeraldIgnite{ overkill, overkill * (perMinute / 6000.0),
+                            proc->GetEffectiveStat(level, "base_skill_effect_duration") / 1000.0,
+                            proc->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius"),
+                            DeadlyHeraldMultiplier(active.ashDeadly, pack) };
+                    }
                 }
             }
         }
 
-        if (event.victimShocked) {
+        if (weaponHit && event.victimShocked) {
             if (const auto* thunder = FindActiveHerald(pack, "gem.HeraldOfThunder", active.thunderLevel)) {
                 const auto level = thunder->CalculationLevel(
                     static_cast<std::uint8_t>(*active.thunderLevel), active.requiredAttributeSkillLevels);

@@ -243,7 +243,7 @@ namespace
         spdlog::set_default_logger(std::move(logger));
     }
 
-    std::string VerifyEspForms(std::uint32_t contentGeneration)
+    std::string VerifyEspForms(std::uint32_t contentGeneration, std::string_view version)
     {
         using namespace Runtime::FormIds;
         auto* data = RE::TESDataHandler::GetSingleton();
@@ -270,6 +270,13 @@ namespace
             const auto key = entry.legacyId.empty() ? entry.contentId : entry.legacyId;
             check(RE::TESObjectMISC::FORMTYPE, key, entry.localFormId);
         });
+        if (contentGeneration == 1 && version == "1.0-dev") {
+            const auto& rain = Core::GemForms::kRainForm;
+            check(RE::TESObjectMISC::FORMTYPE, rain.contentId, rain.localFormId);
+            check(RE::TESGlobal::FORMTYPE, "SPOE_RainMotion", kRainMotion);
+            const auto& hail = Core::GemForms::kHailForm;
+            check(RE::TESObjectMISC::FORMTYPE, hail.contentId, hail.localFormId);
+        }
         check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_IceNova", kVfxIceNova);
         check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_ShockNova", kVfxShockNova);
 
@@ -405,7 +412,7 @@ namespace
         }
 
         if (generation && g_serializationInstalled) {
-            if (auto reason = VerifyEspForms(generation->contentGeneration); !reason.empty()) {
+            if (auto reason = VerifyEspForms(generation->contentGeneration, generation->gameVersion); !reason.empty()) {
                 PreserveStartup(std::move(reason));
                 generation.reset();
             } else {
@@ -558,6 +565,7 @@ namespace
                 OnDataLoaded();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame: {
+                Runtime::BowCombatRuntime::ClearRainMotion();
                 Runtime::GridProvider::ResetWorld();
                 Runtime::SkyUiTooltip::ResetWorld();
                 Runtime::BowShotRuntime::Reset();
@@ -573,6 +581,7 @@ namespace
                 break;
             }
             case SKSE::MessagingInterface::kNewGame:
+                Runtime::BowCombatRuntime::ClearRainMotion();
                 Runtime::GridProvider::ResetWorld();
                 Runtime::SkyUiTooltip::ResetWorld();
                 Runtime::SaveLoad::SchedulePostLoadOrNewGameInit(true);
@@ -581,6 +590,7 @@ namespace
                 }
                 break;
             case SKSE::MessagingInterface::kPostLoadGame: {
+                Runtime::BowCombatRuntime::ClearRainMotion();
                 const bool notifyAutoTest = std::exchange(g_autoTestLoadStarted, false) || Runtime::AutoTest::UsesTestSession();
                 Runtime::SaveLoad::OnGameLoadFinished(msg->data != nullptr);
                 if (notifyAutoTest) {

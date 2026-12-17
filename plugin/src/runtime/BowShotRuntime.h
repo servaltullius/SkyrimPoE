@@ -34,7 +34,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
         float power{};
         Hit hit{};
         std::string tag;
-        double rawDamage{}, scaledDamage{}, amount{};
+        double rawDamage{}, scaledDamage{}, typedDamage{}, amount{};
         Core::BowFlightKind flightKind = Core::BowFlightKind::Primary;
         bool critical{}, engineDamageBlocked{};
         std::uint32_t shooter{}, actorCause{}, aggressor{}, sourceRef{}, flags{};
@@ -50,7 +50,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
     bool AttachChild(std::uint64_t shot, std::uint32_t handle, Core::BowArrowFlight flight);
     void RecordShooterRestore(std::uint32_t handle, std::uint32_t before, std::uint32_t shooter, std::uint32_t actorCause);
     void RecordDamage(std::uint32_t handle, std::uint32_t target, const Core::BowArrowHit* tracked,
-        double raw, double scaled, bool critical);
+        double raw, double scaled, bool critical, double typedDamage = 0.0);
     void RecordCost(double amount);
     std::uint32_t HitSource(RE::Actor* target, const RE::HitData& hit, std::uint64_t epoch) noexcept;
     void RecordHitData(std::size_t site, RE::Actor* target, const RE::HitData& hit, std::uint32_t handle, bool blocked) noexcept;

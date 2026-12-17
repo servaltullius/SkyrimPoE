@@ -49,25 +49,29 @@ def restamp(package: Path) -> list[str]:
     return [*stamp.stamp(package, "SkyrimPoE.esp"), *stamp.write_manifest(package)]
 
 
-def edit_pack(package: Path, name: str, edit) -> None:
+def edit_pack(package: Path, name: str, edit, *, apply_stamp=True) -> None:
     path = package / PACKS / name
     data = json.loads(path.read_bytes())
-    data["meta"].pop("buildId", None)
+    if apply_stamp:
+        data["meta"].pop("buildId", None)
     edit(data)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    assert restamp(package) == []
+    if apply_stamp:
+        assert restamp(package) == []
 
 
 def test_python_allowlist_matches_the_dll_allowlist():
     source = (ROOT / "plugin/src/core/ContentCheck.cpp").read_text(encoding="utf-8")
     body = source[source.index("kSupportedContents[] = {"):source.index("};", source.index("kSupportedContents[] = {"))]
-    rows = re.findall(r'\{ "(\w+)", (\d+), "([\d.]+)", \{\{(.*?)\}\} \}', body, re.S)
+    rows = re.findall(r'\{ "(\w+)", (\d+), "([\d.a-z-]+)", \{\{(.*?)\}\} \}', body, re.S)
     dll = {}
     for game, generation, game_version, schemas in rows:
         pairs = re.findall(r'\{ "skyrimpoe\.(\w+)", (\d+) \}', schemas)
-        dll[(game, int(generation))] = {"gameVersion": game_version, "schemas": {
+        dll[(game, int(generation), game_version)] = {"gameVersion": game_version, "schemas": {
             kind: (f"skyrimpoe.{kind}", int(version)) for kind, version in pairs}}
-    assert dll == stamp.SUPPORTED_CONTENTS
+    expected = {(game, gen, spec["gameVersion"]): spec for (game, gen), spec in stamp.SUPPORTED_CONTENTS.items()}
+    expected[("poe2", 1, stamp.DEV_VERSION)] = {"gameVersion": stamp.DEV_VERSION, "schemas": stamp.DEV_SCHEMAS}
+    assert len(rows) == len(expected) and dll == expected
 
 
 @pytest.mark.parametrize("generation", [0, 1])
@@ -230,3 +234,34 @@ def test_rejects_generation_one_tree_ids_outside_the_baseline(packages, tmp_path
         first["adj"].append(999999)
     problems = sources_after_source_edit(packages, tmp_path, pack_dir / "tree.json", add_node)
     assert any("기준선에 없는 node ID" in p for p in problems), problems
+
+
+@pytest.mark.parametrize("kind", ["core", "tree", "items", "rules"])
+def test_trial_must_not_be_restamped_as_playable(packages, tmp_path, kind):
+    package = copy_package(packages[1], tmp_path)
+    edit_pack(package, f"{kind}.json", lambda data: data["meta"].update(playable=False), apply_stamp=False)
+    before = {path: path.read_bytes() for path in (package / PACKS).glob("*.json")}
+    assert any("playable" in e for e in stamp.stamp(package, "SkyrimPoE.esp"))
+    assert all(path.read_bytes() == raw for path, raw in before.items())
+    assert any("playable" in e for e in stamp.verify(package, release=True))
+    assert stamp.check_sources(package)
+
+
+def test_trial_rules_identity_cannot_be_stripped(packages, tmp_path):
+    package = copy_package(packages[1], tmp_path)
+    edit_pack(package, "rules.json", lambda data: data["meta"].update(gameVersion="1.0-preview"), apply_stamp=False)
+    assert stamp.stamp(package, "SkyrimPoE.esp")
+    assert json.loads((package / PACKS / "rules.json").read_bytes())["meta"]["gameVersion"] == "1.0-preview"
+
+
+def test_rehashed_trial_bleed_cannot_pass_release_verify(packages, tmp_path):
+    package = copy_package(packages[1], tmp_path)
+    edit_pack(package, "rules.json", lambda d: d["bleed"].update(
+        durationSeconds=8, playerDurationSeconds=5), apply_stamp=False)
+    manifest = json.loads((package / stamp.MANIFEST).read_bytes())
+    entry = next(row for row in manifest["files"] if row["path"] == stamp.RULES_PACK)
+    entry.update(stamp.file_entry(stamp.RULES_PACK, package / stamp.RULES_PACK))
+    (package / stamp.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    problems = stamp.verify(package, release=True)
+    assert len(problems) == 1 and "출혈" in problems[0]
+    assert stamp.check_sources(package)

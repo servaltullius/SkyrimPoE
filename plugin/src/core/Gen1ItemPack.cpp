@@ -264,6 +264,17 @@ namespace SkyrimPoE::Core
                 ReadNameKo(row),
                 NonemptyString(row.at("nameEn"), "nameEn")
             };
+            if (const auto reload = row.find("reloadMs"); reload != row.end()) {
+                if (base.family != Gen1ItemFamily::Crossbow) Invalid("reloadMs");
+                base.reloadMs = ReadUInt(*reload, "reloadMs");
+            }
+            if (const auto penalty = row.find("armourMovementPenaltyPct"); penalty != row.end()) {
+                const double value = ReadNumber(*penalty, "armourMovementPenaltyPct");
+                const bool body = base.family == Gen1ItemFamily::Body && (value == 3 || value == 4 || value == 5);
+                const bool shield = base.family == Gen1ItemFamily::Shield && (value == 1.5 || value == 3);
+                if (!body && !shield) Invalid("armourMovementPenaltyPct");
+                base.armourMovementPenaltyPct = value;
+            }
             for (const auto& tag : Array(row.at("skyrimDefence"), "skyrimDefence")) {
                 const auto defence = ReadEnum<Gen1Defence>(tag.get<std::string>(), kSkyrimDefences, "skyrimDefence");
                 if (std::ranges::find(base.skyrimDefence, defence) != base.skyrimDefence.end()) {

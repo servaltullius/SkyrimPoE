@@ -57,7 +57,8 @@ namespace SkyrimPoE::Runtime
             double skyrimDamage,
             RE::FormID vfxExplosionLocalId,
             Core::DamageType dominantType = Core::DamageType::Cold,
-            const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0);
+            const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
+            const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr);
 
         // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
@@ -71,6 +72,7 @@ namespace SkyrimPoE::Runtime
             float lifetimeSec = 0.0f);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
+        enum class Origin { Other, SecondaryAttack };
         static bool DealDirectSkillDamage(
             RE::Actor* target,
             double rawSkyrimDamage,
@@ -82,6 +84,7 @@ namespace SkyrimPoE::Runtime
             const Core::DamagePacket* hitTypes = nullptr,
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
             const Core::StatSnapshot* attackSnapshot = nullptr, bool sendHitReaction = true,
-            double* damageDealtBeforeDifficulty = nullptr);
+            double* damageDealtBeforeDifficulty = nullptr, Origin origin = Origin::Other,
+            std::optional<double> holyflameDotFraction = std::nullopt);
     };
 }

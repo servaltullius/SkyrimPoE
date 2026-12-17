@@ -33,6 +33,7 @@ namespace SkyrimPoE::Core
         double outroSec = 0.15;
         double currentHealth = 1.0;
         double cycleHealthCost = 0.0;
+        bool timeBasedCost = false;
     };
 
     struct CycloneTickOutput
@@ -41,7 +42,7 @@ namespace SkyrimPoE::Core
         bool stopOar = false;
         bool consumeMagicka = false;
         double magickaToConsume = 0.0;
-        bool performAreaHit = false;
+        std::uint32_t areaHits = 0;
         double spinRadiansDelta = 0.0;
         bool ended = false;
         std::string_view endReason;
@@ -84,9 +85,10 @@ namespace SkyrimPoE::Core
         [[nodiscard]] static bool IsPowerAttackStartEvent(std::string_view eventName);
         [[nodiscard]] static bool IsStaggerStartEvent(std::string_view eventName);
 
-    private:
         [[nodiscard]] static double ComputeCyclePeriod(double weaponSpeed, double poeAttackSpeedMult) noexcept;
 
+    private:
+        double paidPeriod_ = 0.0;
         CyclonePhase phase_ = CyclonePhase::Idle;
         double elapsedSec_ = 0.0;
         double cycleElapsedSec_ = 0.0;

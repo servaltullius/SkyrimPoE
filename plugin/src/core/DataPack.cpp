@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace SkyrimPoE::Core
@@ -175,6 +176,13 @@ namespace SkyrimPoE::Core
                 values.reqInt = requirements.at("reqInt").get<std::uint32_t>();
                 if (const auto cost = row.find("cost"); cost != row.end()) {
                     values.manaCost = cost->value("Mana", 0.0);
+                    if (const auto rate = cost->find("ManaPerMinute"); rate != cost->end()) {
+                        if (id != "gem.Cyclone" || !rate->is_number_integer() || *rate <= 0 ||
+                            *rate > std::numeric_limits<std::uint32_t>::max()) {
+                            throw std::runtime_error("Invalid ManaPerMinute at level " + levelStr + ": " + id);
+                        }
+                        values.manaCostPerMinute = rate->get<std::uint32_t>();
+                    }
                 }
                 if (requireSpellMana && !(values.manaCost > 0.0)) {
                     throw std::runtime_error("Ready spell has no mana cost at level " + levelStr + ": " + id);
@@ -210,9 +218,10 @@ namespace SkyrimPoE::Core
             return levels;
         }
 
-        std::unordered_map<std::string, SkillEffectDefinition> ParseGen1Gems(const nlohmann::json& gems)
+        std::unordered_map<std::string, SkillEffectDefinition> ParseGen1Gems(const nlohmann::json& gems, bool channelRates)
         {
-            if (!gems.is_object() || gems.size() != GemForms::kContentKeys.size()) {
+            if (!gems.is_object() || gems.size() != GemForms::kContentKeys.size() + (channelRates ? 2u : 0u) ||
+                gems.contains("gem.HailstormRounds") != channelRates || gems.contains("gem.RainOfArrows") != channelRates) {
                 throw std::runtime_error("Invalid generation-one gem catalog");
             }
             std::unordered_map<std::string, SkillEffectDefinition> nextGems;
@@ -317,6 +326,14 @@ namespace SkyrimPoE::Core
                     key->ready && def.kind == GemKind::Spell,
                     key->ready,
                     id);
+                if (id == "gem.Cyclone") {
+                    for (const auto& [level, row] : def.levels) {
+                        if ((row.manaCostPerMinute != 0) != channelRates ||
+                            (channelRates && !(row.attackSpeedMultiplier > -100.0))) {
+                            throw std::runtime_error("Cyclone rate does not match pack version at level " + std::to_string(level));
+                        }
+                    }
+                }
 
                 for (std::size_t idx = 1; idx < effectsJson.size(); ++idx) {
                     const auto& effJson = effectsJson.at(idx);
@@ -350,6 +367,17 @@ namespace SkyrimPoE::Core
                     def.additionalEffects.push_back(std::move(addEff));
                 }
 
+                if (id == "gem.HailstormRounds") {
+                    const auto* attack = def.FindAdditionalEffect("HailstormRoundsPlayer");
+                    if (primaryId != "HailstormRoundsAmmoPlayer" || !attack || !attack->FindStatSet(2) ||
+                        !attack->skillTypes.contains("Rain") || !attack->skillTypes.contains("CrossbowSkill") ||
+                        attack->weaponTypes != std::unordered_set<std::string>{"Crossbow"} ||
+                        attack->levels.size() != def.levels.size())
+                        throw std::runtime_error("Invalid Hailstorm Rounds effects");
+                    // Supports and input checks concern the damaging release, not the free load action.
+                    def.skillTypes = attack->skillTypes;
+                    def.weaponTypes = attack->weaponTypes;
+                }
                 nextGems.emplace(id, std::move(def));
             }
             return nextGems;
@@ -718,7 +746,8 @@ namespace SkyrimPoE::Core
             }
 
             if (gen1) {
-                auto nextGems = ParseGen1Gems(root.at("gems"));
+                const auto version = meta->value("gameVersion", std::string{});
+                auto nextGems = ParseGen1Gems(root.at("gems"), version == "1.0-preview" || version == "1.0-dev");
                 constants_ = nextConst;
                 expectedDefense_ = std::move(nextDef);
                 classes_.clear();

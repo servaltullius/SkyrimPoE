@@ -539,7 +539,7 @@ namespace SkyrimPoE::Runtime
         // 다음 프레임에 실을 때까지 주문에 배율을 걸어 둔다. 망토·위험 지대·자기 중심 주문 등은 다음 시전까지 주문에 건다.
         const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         const double power = stats && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration ?
-            PassiveRuntime::ConsumePowerForSpell(*stats) : 1.0;
+            PassiveRuntime::ConsumePowerForSpell(*stats, PassiveRuntime::SpellSource::Native) : 1.0;
         const bool shotPower = power != 1.0 && Core::NativeShotCarriesPower(bound->desc);
         const auto carriedPower = shotPower ? CarryPowerToJustLaunchedShot(bound->spell, power) : std::nullopt;
         const bool carried = carriedPower.has_value();

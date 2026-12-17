@@ -8,6 +8,9 @@
 int WritePassiveParseReport(const std::filesystem::path& tree, const std::filesystem::path& output,
     const std::filesystem::path& mixedOutput);
 int WritePassiveUiFixture(const std::filesystem::path& output);
+int CompareClientSupportTypes(const std::filesystem::path& source);
+int CheckDevPackage(const std::filesystem::path& source);
+int CheckClientTrial(const std::filesystem::path& source);
 int CheckChoiceTree(const std::filesystem::path& source);
 
 int wmain(int argc, wchar_t** argv)
@@ -18,8 +21,17 @@ int wmain(int argc, wchar_t** argv)
     if (argc == 3 && std::wstring_view(argv[1]) == L"--write-passive-ui-fixture") {
         return WritePassiveUiFixture(argv[2]);
     }
-    if (argc == 3 && std::wstring_view(argv[1]) == L"--check-choice-tree") {
+    if (argc == 3 && (std::wstring_view(argv[1]) == L"--check-dev-package" ||
+                      std::wstring_view(argv[1]) == L"--check-client-trial" ||
+                      std::wstring_view(argv[1]) == L"--check-choice-tree" ||
+                      std::wstring_view(argv[1]) == L"--compare-support-types")) {
         try {
+            if (std::wstring_view(argv[1]) == L"--check-dev-package") return CheckDevPackage(argv[2]);
+            if (std::wstring_view(argv[1]) == L"--check-client-trial") {
+                return CheckClientTrial(argv[2]);
+            }
+            if (std::wstring_view(argv[1]) == L"--compare-support-types")
+                return CompareClientSupportTypes(argv[2]);
             return CheckChoiceTree(argv[2]);
         } catch (const std::exception& e) {
             std::cerr << "[FAIL] " << e.what() << "\n";
@@ -28,7 +40,7 @@ int wmain(int argc, wchar_t** argv)
     }
     if (argc != 1) {
         std::cerr << "Usage: skyrimpoe_tests [--write-passive-parse-report tree.json output.json [mixed.json]"
-                     " | --write-passive-ui-fixture output.json | --check-choice-tree source.json]\n";
+                     " | --write-passive-ui-fixture output.json | --check-choice-tree source.json | --compare-support-types client-gems.json | --check-client-trial trial.json | --check-dev-package directory]\n";
         return 2;
     }
     const auto& tests = SkyrimPoE::Tests::Registry();

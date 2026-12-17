@@ -129,6 +129,14 @@ POE_TEST("P3b3 separate leech and recoup pools honor hit caps, elapsed time, and
     POE_CHECK_NEAR(recovery.Advance(2.0, caps)[0], 4.0, 1e-9);
     POE_CHECK(!recovery.Active());
 
+    // Faster leech shortens each instance, preserving its total and the separate ceiling.
+    recovery.AddLeech(Mana, 8.0, 100.0, 1.0, 18.0);
+    POE_CHECK_NEAR(recovery.Advance(1.0, caps)[1], 2.36, 1e-9);
+    POE_CHECK_NEAR(recovery.Advance(2.5, caps)[1], 5.64, 1e-9);
+    POE_CHECK(!recovery.IsLeeching(Mana));
+    for (int i = 0; i < 20; ++i) recovery.AddLeech(Mana, 8.0, 100.0, 1.0, 18.0);
+    POE_CHECK_NEAR(recovery.Advance(1.0, caps)[1], 20.0, 1e-9);
+    recovery.StopLeech(Mana);
     recovery.AddLeech(Life, 8.0, 100.0, 0.5);
     POE_CHECK_NEAR(recovery.Advance(1.0, caps)[0], 1.0, 1e-9);
     recovery.StopLeech(Life);

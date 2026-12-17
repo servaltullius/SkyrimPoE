@@ -894,7 +894,7 @@ namespace SkyrimPoE::Core
 
     PassiveTreeOpResult PassiveTree::ChangeAttribute(
         const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t nodeId,
-        std::uint32_t optionId, const Config& config, std::uint32_t availableRegretOrbs)
+        std::uint32_t optionId, std::uint32_t exileLevel, const Config& config, std::uint32_t availableRegretOrbs)
     {
         const auto* node = data.FindNode(nodeId);
         const auto current = state.attributeSelections.find(nodeId);
@@ -904,7 +904,7 @@ namespace SkyrimPoE::Core
             return { false, "할당한 능력치 노드의 선택지만 변경할 수 있습니다." };
         }
         // PoE2는 일반 회수보다 낮은 금화 비용을 받는다. 여기서는 최소 결제 단위가 오브 1개다.
-        const std::uint32_t cost = config.freePassiveRefund || current->second == optionId ? 0u : 1u;
+        const std::uint32_t cost = config.freePassiveRefund || HasEarlyRefund(state.generation, exileLevel) || current->second == optionId ? 0u : 1u;
         if (availableRegretOrbs < cost) {
             return { false, "능력치를 변경하려면 후회의 오브가 1개 필요합니다." };
         }
@@ -916,7 +916,7 @@ namespace SkyrimPoE::Core
         const PassiveTreeData& data,
         const PassiveTreeState& state,
         std::uint32_t nodeId,
-        const Config& config)
+        std::uint32_t exileLevel, const Config& config)
     {
         if (config.freePassiveRefund || !state.classSelected || state.generation != data.Generation()) {
             return 0;
@@ -935,6 +935,7 @@ namespace SkyrimPoE::Core
         if (!AscendancyOf(*node, state).empty()) {
             return std::max<std::uint32_t>(1, config.ascendancyRefundCost);
         }
+        if (HasEarlyRefund(state.generation, exileLevel)) return 0;
         auto nextAlloc = alloc;
         nextAlloc.erase(nodeId);
         PassiveTreeState temp = state;
@@ -946,7 +947,7 @@ namespace SkyrimPoE::Core
         const PassiveTreeData& data,
         const PassiveTreeState& state,
         bool ascendancyOnly,
-        const Config& config)
+        std::uint32_t exileLevel, const Config& config)
     {
         if (config.freePassiveRefund || !state.classSelected || state.generation != data.Generation()) {
             return 0;
@@ -957,7 +958,7 @@ namespace SkyrimPoE::Core
             const auto* node = data.FindNode(nid);
             if (!node || node->freeAlloc) continue;
             if (AscendancyOf(*node, state).empty()) {
-                if (!ascendancyOnly) {
+                if (!ascendancyOnly && !HasEarlyRefund(state.generation, exileLevel)) {
                     cost += 1;
                 }
             } else {
@@ -1095,7 +1096,7 @@ namespace SkyrimPoE::Core
         if (!config.freePassiveRefund && !targetNode->freeAlloc) {
             if (!AscendancyOf(*targetNode, state).empty()) {
                 orbCost = std::max<std::uint32_t>(1, config.ascendancyRefundCost);
-            } else {
+            } else if (!HasEarlyRefund(state.generation, exileLevel)) {
                 orbCost = static_cast<std::uint32_t>(1 + autoRefunded);
             }
             if (availableRegretOrbs < orbCost) {
@@ -1125,7 +1126,7 @@ namespace SkyrimPoE::Core
             return { false, "선택된 클래스가 없습니다.", 0, 0 };
         }
 
-        const std::uint32_t orbCost = GetRefundAllCost(data, state, ascendancyOnly, config);
+        const std::uint32_t orbCost = GetRefundAllCost(data, state, ascendancyOnly, exileLevel, config);
         if (!ascendancyOnly) {
             if (!config.freePassiveRefund && orbCost > 0 && availableRegretOrbs < orbCost) {
                 return { false, "후회의 오브가 부족합니다 (필요: " + std::to_string(orbCost) + "개).", 0, 0 };

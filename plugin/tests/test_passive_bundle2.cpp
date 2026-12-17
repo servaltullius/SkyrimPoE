@@ -95,6 +95,15 @@ POE_TEST("PoE2 1.0 Sand in the Eyes mirrors only a successful hostile blind and 
     POE_CHECK(self.seconds == 6 && self.Factor() == 0.75);
     self.Advance(6);
     POE_CHECK(self.Factor() == 1);
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Cannot be Blinded while on Full Life", p));
+    hit.playerOnFullLife = true;
+    POE_CHECK(system.ApplyHitAilmentsAt(3, hit, 8, false).sharedBlind.seconds == 0);
+    POE_CHECK(system.GetState(3)->debuffs.AccuracyFactor() == 0.75);
+    hit.playerOnFullLife = false;
+    POE_CHECK(system.ApplyHitAilmentsAt(4, hit, 9, false).sharedBlind.seconds == 6);
+    POE_CHECK(PassiveStatParser::ParsePoe2Line("Cannot be Blinded", p));
+    POE_CHECK(system.ApplyHitAilmentsAt(5, hit, 10, false).sharedBlind.seconds == 0);
+    p.blindImmune = false;
     p.shareBlindOnHit = false;
     POE_CHECK(system.ApplyHitAilmentsAt(2, hit, 14, false).sharedBlind.Factor() == 1);
     POE_CHECK(system.GetState(2)->debuffs.AccuracyFactor() == 0.75);

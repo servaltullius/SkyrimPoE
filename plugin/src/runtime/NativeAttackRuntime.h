@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/InputAssignment.h"
+#include "core/StatEngine.h"
 #include "core/AilmentSystem.h"
+#include "core/PassiveStatParser.h"
 #include "core/Types.h"
 
 #include <cstddef>
@@ -49,11 +51,22 @@ namespace SkyrimPoE::Runtime
             bool slam = false;
             bool noElemental = false;  // 보조 젬의 피해 유형 금지
             bool noChaos = false;
+            Core::DamageTypeValues penetrationPct{};
+            Core::SupportDamage supportDamage;
+            float splashRadius{};
+            Core::SkillAilmentModifiers splashModifiers{};
         };
+        void QueueSplash(RE::Actor* primary, const AttackLink& link, double attackDamage, bool critical,
+            bool mace, bool offHand, std::shared_ptr<const Core::StatSnapshot> stats, std::uint64_t generation);
 
         // 플레이어가 공격자인 실제 무기 적중(주 스레드, 사이클론 제외). 엔진 피해에 곱할 배율을 돌려준다(연결 없으면 1).
         [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit,
-            Core::SkillAilmentModifiers* modifiers = nullptr, AttackLink* link = nullptr);
+            Core::SkillAilmentModifiers* modifiers = nullptr, AttackLink* link = nullptr,
+            std::optional<std::uint64_t> generation = {});
+        void GainReckoning(double amount, std::uint64_t generation, std::uint32_t caster = 0,
+            std::uint32_t spell = 0, std::uint32_t effect = 0);
+        void ConvertStrikeToPower(bool left);
+        void ClearReckoning();
 
         // 주 갱신(주 스레드). 강공격 비용 추가 차감, 예약된 여진.
         void Tick(bool gamePaused);
@@ -67,7 +80,7 @@ namespace SkyrimPoE::Runtime
         void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
             std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage,
-            double openingExtra = 0.0);
+            double openingExtra = 0.0, double openingLife = 0.0);
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,
@@ -79,6 +92,7 @@ namespace SkyrimPoE::Runtime
         // 적중마다 원소별로 한 번만 돌려준다(효과가 여러 개이거나 지속 시간이 있어도 한 번). 세대 0이면 없음.
         [[nodiscard]] std::optional<double> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
         // 무기 적중이 아닌 플레이어 피해(DLL 직접·원본 주문·지속 피해). 전령 효과가 낸 피해는 전령 효과로 기록된다.
+        void NoteSecondaryAttack(RE::FormID targetId, double lifeBefore, double healthDamage);
         void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
         // 사망 시작(TESDeathEvent dead=false, 결정타 시점). 죽는 동작이 끝나는 사망 확정(dead=true)은 몇 초 늦을 수 있어, 결정타 출처·
         // 초과 피해·동결·감전·위치를 이때 묶는다. 전령이 발동할 수 있는 처치면 주 갱신에서 부를 함수를 돌려준다(아니면 빈 함수).
@@ -120,9 +134,10 @@ namespace SkyrimPoE::Runtime
         void SetAftershockRollForTest(std::optional<double> rollPct) noexcept;
         struct DiagnosticsForTest
         {
-            std::uint64_t boostedHits = 0;      // 배율 ≠ 1을 곱한 적중 수
+            std::uint64_t boostedHits = 0;      // 직접 배율 또는 속성별 피해 보정이 있는 적중 수
             std::uint64_t plainHits = 0;        // 연결이 없거나 배율 1인 근접 적중 수
             double lastMultiplier = 1.0;
+            Core::SupportDamage lastSupportDamage;
             int lastInput = -1;                 // Core::SkillInputSlot
             int lastSlot = -1;
             float lastEngineCost = 0.0f;        // 마지막으로 잰 엔진 강공격 기력

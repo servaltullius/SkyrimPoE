@@ -83,6 +83,7 @@ namespace SkyrimPoE::Core
     {
         const bool wasActive = (phase_ != CyclonePhase::Idle);
         phase_ = CyclonePhase::Idle;
+        paidPeriod_ = 0.0;
         elapsedSec_ = 0.0;
         cycleElapsedSec_ = 0.0;
         hitFiredInCycle_ = false;
@@ -116,8 +117,10 @@ namespace SkyrimPoE::Core
             return out;
         }
 
-        const double dt = (std::isfinite(in.deltaSec) && in.deltaSec > 0.0) ? std::min(in.deltaSec, 0.1) : 0.0;
-        const double period = ComputeCyclePeriod(in.weaponSpeed, in.poeAttackSpeedMult);
+        const double dt = (std::isfinite(in.deltaSec) && in.deltaSec > 0.0) ? std::min(in.deltaSec, in.timeBasedCost ? 0.25 : 0.1) : 0.0;
+        const double nextPeriod = ComputeCyclePeriod(in.weaponSpeed, in.poeAttackSpeedMult);
+        // A speed change cannot shorten or extend a rotation already paid for by time.
+        const double period = paidPeriod_ > 0.0 ? paidPeriod_ : nextPeriod;
         const double cost = (std::isfinite(in.cycleMagickaCost) && in.cycleMagickaCost > 0.0) ? in.cycleMagickaCost : 0.0;
         const double healthCost = (std::isfinite(in.cycleHealthCost) && in.cycleHealthCost > 0.0) ? in.cycleHealthCost : 0.0;
         const bool sufficientHealth = healthCost == 0.0 || in.currentHealth - healthCost >= 1.0;
@@ -132,6 +135,7 @@ namespace SkyrimPoE::Core
                 return out;
             }
             phase_ = CyclonePhase::Channeling;
+            paidPeriod_ = in.timeBasedCost ? nextPeriod : 0.0;
             elapsedSec_ = 0.0;
             // 단일 주기 경과 시간으로 반 주기 타격·주기 종료 비용의 1:1 위상을 고정한다.
             cycleElapsedSec_ = 0.0;
@@ -160,11 +164,13 @@ namespace SkyrimPoE::Core
         }
 
         // 3. 채널링 진행 중
-        elapsedSec_ += dt;
-        out.spinRadiansDelta = kTwoPi * turnsPerSec * dt;
-
-        // 버튼이 떼졌고 최소 채널링 시간을 채웠으면 마무리 구간으로 전환(추가 비용·타격 없음).
-        if (!in.buttonHeld && elapsedSec_ >= std::max(0.0, in.minChannelSec)) {
+        const double minimum = std::max(0.0, in.minChannelSec);
+        const double tolerance = in.timeBasedCost ? 1e-12 : 0.0;
+        const bool releasing = !in.buttonHeld && elapsedSec_ + dt + tolerance >= minimum;
+        const double activeDt = releasing && in.timeBasedCost ? std::max(0.0, minimum - elapsedSec_) : dt;
+        elapsedSec_ += activeDt;
+        out.spinRadiansDelta = kTwoPi * turnsPerSec * activeDt;
+        const auto release = [&]() {
             phase_ = CyclonePhase::Outro;
             outroRemainingSec_ = std::max(0.0, in.outroSec);
             if (outroRemainingSec_ <= 0.0) {
@@ -173,37 +179,48 @@ namespace SkyrimPoE::Core
                 out.ended = true;
                 out.endReason = "released";
             }
+        };
+        if (releasing && (!in.timeBasedCost || activeDt <= 0.0)) {
+            release();
             return out;
         }
 
-        // 단일 주기 모델: 비용이 지불된 주기당 반 주기(0.5*period)에 타격 정확히 1회, 주기 말(period)에 다음 비용 판정.
-        cycleElapsedSec_ += dt;
-        if (!hitFiredInCycle_ && cycleElapsedSec_ >= period * 0.5) {
-            out.performAreaHit = true;
-            hitFiredInCycle_ = true;
-        }
+        // A slow frame can span five full 50 ms cycles. Retain each paid hit and
+        // check remaining resources before buying another cycle in the same frame.
+        cycleElapsedSec_ += activeDt;
+        double activePeriod = period;
+        for (;;) {
+            if (!hitFiredInCycle_ && cycleElapsedSec_ + tolerance >= activePeriod * 0.5) {
+                ++out.areaHits;
+                hitFiredInCycle_ = true;
+            }
+            if (cycleElapsedSec_ + tolerance < activePeriod) break;
 
-        if (cycleElapsedSec_ >= period) {
-            if (in.currentMagicka + 1e-6 < cost || !sufficientHealth) {
+            // A release at the exact cycle boundary must not buy another rotation.
+            if (releasing && cycleElapsedSec_ <= activePeriod + 1e-12) break;
+            const bool lifeLeft = healthCost == 0.0 || in.currentHealth - out.healthToConsume - healthCost >= 1.0;
+            if (in.currentMagicka + 1e-6 < out.magickaToConsume + cost || !lifeLeft) {
                 ForceStop();
                 out.stopOar = true;
                 out.ended = true;
-                out.endReason = sufficientHealth ? "out_of_magicka" : "out_of_health";
+                out.endReason = lifeLeft ? "out_of_magicka" : "out_of_health";
                 return out;
             }
-            if (cost > 0.0) {
-                out.consumeMagicka = true;
-                out.magickaToConsume = cost;
-            }
-            out.healthToConsume = healthCost;
-            // 프레임 스파이크(dt >= period)에서도 반 주기 위상이 깨지지 않도록 잔여 시간을 [0, 0.5*period)로 제한한다.
-            cycleElapsedSec_ = std::fmod(cycleElapsedSec_, period);
-            if (cycleElapsedSec_ >= period * 0.5) {
-                cycleElapsedSec_ = 0.0;
-            }
+            out.consumeMagicka = cost > 0.0;
+            out.magickaToConsume += cost;
+            out.healthToConsume += healthCost;
+            cycleElapsedSec_ = std::max(0.0, cycleElapsedSec_ - activePeriod);
             hitFiredInCycle_ = false;
+            if (!in.timeBasedCost) {
+                // Legacy channels can fire at most once per update.
+                cycleElapsedSec_ = std::fmod(cycleElapsedSec_, activePeriod);
+                if (cycleElapsedSec_ >= activePeriod * 0.5) cycleElapsedSec_ = 0.0;
+                paidPeriod_ = 0.0;
+                break;
+            }
+            paidPeriod_ = activePeriod = nextPeriod;
         }
-
+        if (releasing) release();
         return out;
     }
 

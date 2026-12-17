@@ -181,6 +181,8 @@ namespace SkyrimPoE::Runtime
             unsigned piercedEnemies = 0;
             bool sealRepeat = false;
             // 처음 쏜 때(엔진 0번 발이면 그 발을 잡은 때)의 칸 배율과, 엔진이 준 기본 power(이중 시전 등). 재발사가 이어받는다.
+            double afterChainMult = 1.0;
+            double chainHitFactor = 1.0;
             double forkedMult = 1.0;
             double piercedMult = 1.0;
             double repeatMult = 1.0;
@@ -199,12 +201,12 @@ namespace SkyrimPoE::Runtime
         std::unordered_map<std::uint64_t, TrackedNativeShot> g_nativeShots;
         // AddImpact retires the flight before ProcessImpacts applies its spell. Keep the prior
         // pierces with the same bounded, versioned handle used for duplicate impact suppression.
-        std::unordered_map<std::uint32_t, unsigned> g_nativeImpactedHandles;
+        std::unordered_map<std::uint32_t, ProjectileRuntime::NativeImpact> g_nativeImpactedHandles;
         std::deque<std::uint32_t> g_nativeImpactedOrder;
 
-        bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal, unsigned piercedEnemies = 0)
+        bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal, ProjectileRuntime::NativeImpact impact = {})
         {
-            const auto [it, inserted] = g_nativeImpactedHandles.emplace(handleVal, piercedEnemies);
+            const auto [it, inserted] = g_nativeImpactedHandles.emplace(handleVal, impact);
             if (!inserted) {
                 return false;
             }
@@ -542,7 +544,7 @@ namespace SkyrimPoE::Runtime
 
         // 피해원 하나를 굴린다. damageMult는 적중 시점 배율(분기·관통 뒤, 아크 남은 연쇄).
         Gen1RolledHit RollGen1Hit(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source,
-            double damageMult, double chainTravelSkyrim = -1.0)
+            double damageMult, double chainTravelSkyrim = -1.0, bool arcHop = false)
         {
             const auto view = Core::Gen1SourceHitCast(cast, source);
             Gen1RolledHit out;
@@ -552,9 +554,11 @@ namespace SkyrimPoE::Runtime
                 // in sync while leaving the ailment and conditional source packets unchanged.
                 out.hit.projectileHitFactor = Core::ProjectileHitFactor(cast.gen1.projectileProximity,
                     chainTravelSkyrim >= 0.0 ? chainTravelSkyrim : cast.gen1.projectileTravelSkyrim);
-                out.hit.skyrimDamage *= out.hit.projectileHitFactor;
-                out.hit.skyrimDamagePerPoe *= out.hit.projectileHitFactor;
             }
+            // Only the hit is reduced. Leave the packet used for ailments unchanged.
+            out.hit.projectileHitFactor *= cast.gen1.ChainHitFactor(arcHop);
+            out.hit.skyrimDamage *= out.hit.projectileHitFactor;
+            out.hit.skyrimDamagePerPoe *= out.hit.projectileHitFactor;
             out.hit.poeDamage.skillAilments = source.ailments;
             out.hit.poeDamage.skillAilments.projectile = source.isProjectile;
             out.hit.poeDamage.skillPenetrationPct = cast.gen1.penetrationPct;
@@ -1026,6 +1030,7 @@ namespace SkyrimPoE::Runtime
                     // A new projectile follows the simulated 45-degree arc, not the parent path.
                     g_pendingGen1Areas.back().cast.gen1.projectileTravelSkyrim = landing.ArcLength();
                     g_pendingGen1Areas.back().cast.gen1.piercedEnemies = 0;
+                    g_pendingGen1Areas.back().cast.gen1.chained = false;
                     if (g_testHitTarget != 0) {
                         ++g_testHitResult.gen1IceChunks;
                     }
@@ -1177,7 +1182,7 @@ namespace SkyrimPoE::Runtime
                 const double arcMore = 1.0 + static_cast<double>(remainingChains) * (cast.arcRemainingChainMorePct / 100.0);
 
                 if (gen1Primary) {
-                    const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore, chainTravel);
+                    const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore, chainTravel, hop != 0);
                     SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
                     const bool dealt = DealGen1RolledHit(target, rolled, hop == 0, cast.gemId).dealt;
                     TraceGen1("arc {} hop {}/{} target {} dealt={}", cast.gemId, hop, totalChains,
@@ -1500,6 +1505,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 if (bestChainTarget) {
+                    shot.cast.gen1.chained = true;
                     CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Chains);
                     const auto chainDir = NormalizeVec(ActorAimCenter(bestChainTarget) - trajectoryPoint);
                     const auto nextOrigin = trajectoryPoint + chainDir * clearance;
@@ -1719,9 +1725,12 @@ namespace SkyrimPoE::Runtime
             double repeat = 1.0;
             float basePower = 1.0f;
 
+            double afterChain = 1.0;
+            double chainHitFactor = 1.0;
+
             [[nodiscard]] static NativeShotMults From(const Core::NativeSpellAugmentStats& aug, float basePower) noexcept
             {
-                return aug.valid ? NativeShotMults{ aug.forkedDamageMult, aug.piercedEnemyDamageMult, aug.repeatDamageMult, basePower }
+                return aug.valid ? NativeShotMults{ aug.forkedDamageMult, aug.piercedEnemyDamageMult, aug.repeatDamageMult, basePower, aug.afterChainDamageMult }
                                  : NativeShotMults{ 1.0, 1.0, 1.0, basePower };
             }
         };
@@ -1841,6 +1850,8 @@ namespace SkyrimPoE::Runtime
             shot.piercedEnemies = flags.piercedEnemies;
             shot.sealRepeat = flags.sealRepeat;
             shot.metaFired = flags.metaFired;
+            shot.afterChainMult = mults.afterChain;
+            shot.chainHitFactor = mults.chainHitFactor;
             shot.forkedMult = mults.forked;
             shot.piercedMult = mults.pierced;
             shot.repeatMult = mults.repeat;
@@ -1885,7 +1896,7 @@ namespace SkyrimPoE::Runtime
             if (!hitActor || hitActor->IsDead() || hitAlly) {
                 return;
             }
-            const NativeShotMults mults{ shot.forkedMult, shot.piercedMult, shot.repeatMult, shot.basePower };
+            const NativeShotMults mults{ shot.forkedMult, shot.piercedMult, shot.repeatMult, shot.basePower, shot.afterChainMult, shot.chainHitFactor };
             if (std::ranges::find(shot.alreadyHit, hitActor->GetFormID()) != shot.alreadyHit.end()) {
                 return;
             }
@@ -1948,9 +1959,12 @@ namespace SkyrimPoE::Runtime
                 if (bestTarget) {
                     const auto chainDir = NormalizeVec(ActorAimCenter(bestTarget) - location);
                     const auto nextOrigin = location + chainDir * clearance;
+                    // Only the synchronous hit is reduced. Engine power would also scale later damage ticks.
+                    auto chained = mults;
+                    chained.chainHitFactor = mults.afterChain;
                     LaunchSingleNativeSpellMissile(shot.spell, nextOrigin, chainDir, player,
                         0, 0.0, false, static_cast<std::uint8_t>(shot.remainingChain - 1), nextGen, std::move(nextHitList),
-                        NativeShotFlags{ shot.forked, shot.piercedEnemies, shot.sealRepeat, shot.metaFired }, mults, hitActor);
+                        NativeShotFlags{ shot.forked, shot.piercedEnemies, shot.sealRepeat, shot.metaFired }, chained, hitActor);
                 }
             }
         }
@@ -2061,7 +2075,8 @@ namespace SkyrimPoE::Runtime
                             // 검수: 추적 투사체도 g_nativeImpactedHandles에 즉시 등록해 중복 AddImpact 시 generation=0 재생성을 원천 차단한다.
                             const auto sit = g_nativeShots.find(nit->second);
                             (void)MarkNativeHandleImpactedLocked(handleVal,
-                                sit != g_nativeShots.end() ? sit->second.piercedEnemies : 0u);
+                                sit != g_nativeShots.end() ? ProjectileRuntime::NativeImpact{ sit->second.piercedEnemies,
+                                    sit->second.chainHitFactor } : ProjectileRuntime::NativeImpact{});
                             if (sit != g_nativeShots.end() && !sit->second.impacted) {
                                 sit->second.impacted = true;
                                 nativeShot = std::move(sit->second);
@@ -2098,6 +2113,7 @@ namespace SkyrimPoE::Runtime
                                     fresh.generation = 0;
                                     // 엔진이 쏜 0번 발: 잡은 때의 칸 배율과 그 발의 power(이중 시전 등)를 재발사가 이어받는다.
                                     const auto m = NativeShotMults::From(bound->aug, SanePower(rt.power));
+                                    fresh.afterChainMult = m.afterChain;
                                     fresh.forkedMult = m.forked;
                                     fresh.piercedMult = m.pierced;
                                     fresh.repeatMult = m.repeat;
@@ -2181,32 +2197,32 @@ namespace SkyrimPoE::Runtime
         using Hook = MissileProcessImpactsHook;
         if (Hook::original.address()) return;
         if (REL::Module::get().version() != Addresses::kSupportedAeVersion) {
-            SKSE::log::warn("Native spell pierce hit bonus disabled on unverified runtime.");
+            SKSE::log::warn("Native spell pierce bonus and after-chain hit modifier disabled on unverified runtime.");
             return;
         }
         REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_MissileProjectile[0] };
         constexpr auto slot = Addresses::kMissileProcessImpactsSlot;
         if (reinterpret_cast<const std::uintptr_t*>(vtable.address())[slot] !=
             REL::ID(Addresses::kAeMissileProcessImpactsId).address()) {
-            SKSE::log::warn("Native spell pierce hit bonus disabled: MissileProjectile::ProcessImpacts already modified.");
+            SKSE::log::warn("Native spell pierce bonus and after-chain hit modifier disabled: MissileProjectile::ProcessImpacts already modified.");
             return;
         }
         Hook::original = vtable.write_vfunc(slot, Hook::Thunk);
-        SKSE::log::info("ProjectileRuntime: installed native spell pierce tracking for choice rules.");
+        SKSE::log::info("ProjectileRuntime: installed native spell pierce and chain tracking for choice rules.");
     }
 
-    unsigned ProjectileRuntime::NativePiercedEnemies(const RE::MagicItem* spell) noexcept
+    ProjectileRuntime::NativeImpact ProjectileRuntime::CurrentNativeImpact(const RE::MagicItem* spell) noexcept
     {
         auto* missile = MissileProcessImpactsHook::current;
-        if (!spell || !missile || missile->GetProjectileRuntimeData().spell != spell) return 0;
+        if (!spell || !missile || missile->GetProjectileRuntimeData().spell != spell) return {};
         const auto handle = missile->GetHandle().native_handle();
         std::scoped_lock lk(g_shotMutex);
         if (const auto active = g_nativeHandleToShotId.find(handle); active != g_nativeHandleToShotId.end()) {
             const auto shot = g_nativeShots.find(active->second);
-            return shot != g_nativeShots.end() ? shot->second.piercedEnemies : 0;
+            return shot != g_nativeShots.end() ? NativeImpact{ shot->second.piercedEnemies, shot->second.chainHitFactor } : NativeImpact{};
         }
         const auto hit = g_nativeImpactedHandles.find(handle);
-        return hit != g_nativeImpactedHandles.end() ? hit->second : 0;
+        return hit != g_nativeImpactedHandles.end() ? hit->second : NativeImpact{};
     }
 
     bool ProjectileRuntime::Install(

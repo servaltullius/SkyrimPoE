@@ -331,22 +331,80 @@ def test_real_opening_blow_damage_against_client(combat_report):
     assert re.findall(r"(Normal|Magic|Rare|Unique)[^%]*?(\d+)%", popup["Definition"]) == [
         ("Normal", "65"), ("Magic", "80"), ("Rare", "90"), ("Unique", "95")]
     levels, _, _ = preview.ordinary_support(tree)
-    found = {}
+    fields = {
+        "opening_strike_damage_+%": "openingBlowDamageIncPct",
+        "opening_strike_critical_damage_bonus_+": "critBonusOpeningPct",
+        "cannot_be_blinded_while_on_full_life": "blindImmuneAtFullLife",
+        "recover_x_life_on_hit_with_opening_strike_against_target": "lifePerOpeningBlow",
+    }
+    found = Counter()
+    shadow = next(n for n in tree["nodes"] if n["id"] == 7344)["variants"]["cls.Shadow"]
     for row in tables.table("passiveskills"):
         for index, key in enumerate(client.ids(row["Stats"]), 1):
-            if key != "opening_strike_damage_+%":
+            if key not in fields:
                 continue
             node_id = row["PassiveSkillGraphId"]
+            if node_id == shadow["sourceId"]:
+                lines = records["7344"]["variants"]["cls.Shadow"]
+                node_id = 7344
+            else:
+                lines = records[str(node_id)]["node"]
+            expected = {fields[key]: row[f"Stat{index}Value"]}
+            assert [s["status"] for s in lines if s["stats"] == expected] == ["full"], (node_id, key)
+            assert levels[node_id] == "full"
+            found[fields[key]] += 1
+    assert found == {"openingBlowDamageIncPct": 3, "critBonusOpeningPct": 3,
+                     "blindImmuneAtFullLife": 1, "lifePerOpeningBlow": 1}
+    assert all("lifePerOpeningBlow" not in s["stats"] for s in records["7344"]["variants"]["cls.Monk"])
+
+
+def test_real_combat_windows_and_debuffs_against_client(source, combat_report):
+    tree, records = combat_report
+    tables = client.GameTables(preview.DEFAULT_GAME, preview.DEFAULT_EXTRA, deepcopy(tree["meta"]))
+    nodes = {node["id"]: node for node in tree["nodes"]}
+    fields = {
+        "enemies_you_blind_have_critical_strike_chance_+%": "blindEnemyCritReductionPct",
+        "you_have_stolen_sight_while_blind_enemy_in_your_presence": "stolenSight",
+        "cannot_be_blinded": "blindImmune",
+        "base_mana_leech_rate_+%": "manaLeechFasterPct",
+        "non_skill_base_all_damage_%_to_gain_as_physical_against_pinned_enemies": "physicalAsExtraVsPinnedPct",
+        "critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds": "globalCritBonusIncPct",
+        "physical_damage_+%_per_blind_enemy_in_your_presence": "incPhysicalDamagePct",
+        "area_of_effect_+%_if_enemy_stunned_with_two_handed_melee_weapon_recently": "incAreaOfEffectPct",
+        "damage_+%_for_4_seconds_when_you_kill_a_bleeding_enemy": "incGlobalDamagePct",
+        "damage_+%_if_applied_damage_ailment_past_8_seconds": "incGlobalDamagePct",
+        "block_chance_+%_if_blocked_with_active_block_recently": "incBlockChancePct",
+        "enemies_intimidated_x_seconds_when_immobilised": "intimidateOnImmobiliseSeconds",
+        "sword_notable_attack_speed_+%_per_enemy_killed_recently_with_cap": "swordSpeedIncPct",
+        "sword_notable_area_of_effect_+%_per_enemy_killed_recently_with_cap": "swordAreaIncPct",
+    }
+    shadows = {nodes[i]["variants"]["cls.Shadow"]["sourceId"]: i for i in (32683, 36479)}
+    found = set()
+    for row in tables.table("passiveskills"):
+        graph = row["PassiveSkillGraphId"]
+        tags = client.ids(row["Stats"])
+        for index, tag in enumerate(tags, 1):
+            if tag not in fields:
+                continue
+            lines = (records[str(shadows[graph])]["variants"]["cls.Shadow"] if graph in shadows
+                     else records[str(graph)]["node"])
             value = row[f"Stat{index}Value"]
-            lines = records[str(node_id)]["node"]
-            assert [s["stats"] for s in lines if s["status"] == "full"] == [{"openingBlowDamageIncPct": value}]
-            found[node_id] = (value, levels[node_id])
-    assert found == {28371: (24, "full"), 60560: (24, "full"), 29527: (60, "partial")}
-    # First Approach's separate blind immunity, critical bonuses and Reaping's life gain stay inactive.
-    assert records["29527"]["node"][0]["status"] == "unsupported"
-    for graph_id in ("21380", "52630", "61800"):
-        assert records[graph_id]["node"][0]["status"] == "unsupported"
-    assert records["7344"]["variants"]["cls.Shadow"][1]["status"] == "unsupported"
+            if fields[tag] == "blindEnemyCritReductionPct":
+                assert value < 0
+                value = -value
+            field, = [s for line in lines if line["status"] == "full"
+                      for s, v in line["stats"].items() if s.split(".")[-1] == fields[tag] and v == value]
+            if tag.endswith("_with_cap"):
+                cap = row[f"Stat{tags.index(tag.replace('_with_cap', '_cap')) + 1}Value"]
+                assert f"up to {cap / value:g} stacks" in field
+            found.add(tag)
+    assert found == fields.keys()
+    assert source["preview"]["pinnedBonus"]["5284"]["client"] == nodes[5284]["stats"][0] + ", up to 50%"
+    assert nodes[5284]["statsKo"][0].endswith("최대 50%")
+    assert [s["status"] for s in records["36479"]["variants"]["cls.Shadow"]] == ["unsupported", "full", "full"]
+    assert [s["status"] for s in records["42347"]["node"]] == ["unsupported", "full"]
+    assert "10% increased damage taken and 10% reduced damage dealt" in next(
+        r["Definition"] for r in tables.table("keywordpopups") if r["Id"] == "Intimidate")
 
 
 def test_real_target_critical_bonus_against_client(combat_report):
@@ -391,7 +449,8 @@ def test_real_charge_windows_against_cpp_report(source, combat_report):
     assert (compare["common"], compare["added"], compare["removed"]) == (3813, 448, 96)
     lost = {row["id"]: row for row in compare["lostFull"]}
     assert not set(lost).intersection(map(int, expected))
-    assert lost[7344] == {"id": 7344, "status": "partial", "baseTextChanged": False, "affectedVariants": ["cls.Shadow"]}
+    assert 7344 not in lost
+    assert lost[36479] == {"id": 36479, "status": "partial", "baseTextChanged": False, "affectedVariants": ["cls.Shadow"]}
     assert lost[535]["baseTextChanged"]
 
 

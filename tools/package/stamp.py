@@ -72,6 +72,10 @@ SUPPORTED_CONTENTS = {
         "items": ("skyrimpoe.items", 5), "rules": ("skyrimpoe.rules", 1),
     }},
 }
+DEV_VERSION = "1.0-dev"
+DEV_SCHEMAS = {**SUPPORTED_CONTENTS[("poe2", 1)]["schemas"], "rules": ("skyrimpoe.rules", 2)}
+DEV_KEYS = ("developmentOnly", "devSource", "devEspSha256")
+
 # 결정 246: 세대마다 패키지에 넣는 원천(팩 폴더와 ESP).
 GENERATION_SOURCES = {
     0: (ROOT / "data/packs/gen0", ROOT / "esp/gen0/SkyrimPoE.esp"),
@@ -172,9 +176,10 @@ def identity(meta: dict, stamped: bool) -> dict:
 
 
 def read_packs(
-    files: dict[str, Path], problems: list[str], *, stamped: bool, expected: dict | None = None,
+    files: dict[str, Path], problems: list[str], *, stamped: bool, expected: dict | None = None, dev: bool = False,
 ) -> tuple[dict, dict]:
     packs = {}
+    dev_source = None
     for relative in sorted(files.keys() - set(PACK_PATHS)):
         path = PurePosixPath(relative)
         if relative.casefold().startswith(f"{PACK_DIR.casefold()}/") and path.suffix.lower() == ".json":
@@ -189,8 +194,35 @@ def read_packs(
                 raise ValueError("meta 객체가 없습니다")
             packs[relative] = (raw, data)
             meta = data["meta"]
-            if relative == RULES_PACK and not stamped:
-                continue
+            if "playable" in meta and meta["playable"] is not True:
+                raise ValueError("playable 표식이 정식 패키지를 허용하지 않습니다")
+            if meta.get("gameVersion") == "1.0-preview":
+                raise ValueError("gameVersion 1.0-preview는 시험 전용입니다")
+            if dev:
+                kind = PurePosixPath(relative).stem
+                if (meta.get("gameVersion") != DEV_VERSION or meta.get("game") != "poe2"
+                        or meta.get("contentGeneration") != 1 or meta.get("developmentOnly") is not True
+                        or meta.get("playable") is not True or type(meta.get("schemaVersion")) is not int
+                        or (meta.get("schema"), meta.get("schemaVersion")) != DEV_SCHEMAS[kind]):
+                    raise ValueError("Invalid development pack")
+                source = meta.get("devSource")
+                if (not isinstance(source, str) or not re.fullmatch("[0-9a-f]{64}", source)
+                        or (dev_source is not None and source != dev_source) or "SkyrimPoE.esp" not in files
+                        or meta.get("devEspSha256") != hashlib.sha256(files["SkyrimPoE.esp"].read_bytes()).hexdigest()):
+                    raise ValueError("Mismatched development source or ESP")
+                dev_source = source
+                if relative == RULES_PACK:
+                    bleed = data.get("bleed")
+                    if not isinstance(bleed, dict) or (bleed.get("durationSeconds"), bleed.get("playerDurationSeconds")) != (8, 5):
+                        raise ValueError("Invalid development bleed durations")
+            elif meta.get("gameVersion") == DEV_VERSION or any(key in meta for key in DEV_KEYS):
+                raise ValueError("Development package requires the isolated builder")
+            elif relative == RULES_PACK:
+                bleed = data.get("bleed", {})
+                if not isinstance(bleed, dict) or "playerDurationSeconds" in bleed:
+                    raise ValueError("공용 규칙에 잘못된 출혈 형식이 있습니다")
+                if not stamped:
+                    continue
             actual = identity(meta, stamped)
         except (OSError, ValueError) as error:
             problems.append(f"{relative}: {error}")
@@ -217,10 +249,10 @@ def esp_generation(path: Path) -> int | None:
     return int(value)
 
 
-def stamp(package: Path, esp_name: str) -> list[str]:
+def stamp(package: Path, esp_name: str, *, dev: bool = False) -> list[str]:
     files = list_files(package)
     problems: list[str] = []
-    packs, common = read_packs(files, problems, stamped=False)
+    packs, common = read_packs(files, problems, stamped=False, dev=dev)
     if "/" in esp_name or "\\" in esp_name or esp_name not in files:
         problems.append(f"패키지 루트에 ESP가 없습니다: {esp_name}")
     else:
@@ -243,7 +275,7 @@ def stamp(package: Path, esp_name: str) -> list[str]:
     for relative, path in files.items():
         if relative in packs:
             raw, data = packs[relative]
-            if relative == RULES_PACK:
+            if relative == RULES_PACK and not dev:
                 # The rules source is independent of the content generation.
                 for key in (*PACK_IDENTITY_KEYS, "buildId"):
                     data["meta"].pop(key, None)
@@ -258,7 +290,7 @@ def stamp(package: Path, esp_name: str) -> list[str]:
 
     build_id = build_digest.hexdigest()[:16]
     for relative, (_, data) in packs.items():
-        if relative == RULES_PACK:
+        if relative == RULES_PACK and not dev:
             data["meta"].update({key: common[key] for key in PACK_IDENTITY_KEYS})
         data["meta"]["buildId"] = build_id
         if files[relative].is_symlink():
@@ -269,10 +301,10 @@ def stamp(package: Path, esp_name: str) -> list[str]:
     return []
 
 
-def wrap_tree(package: Path) -> list[str]:
+def wrap_tree(package: Path, *, dev: bool = False) -> list[str]:
     files = list_files(package)
     problems: list[str] = []
-    packs, _ = read_packs(files, problems, stamped=True)
+    packs, _ = read_packs(files, problems, stamped=True, dev=dev)
     if TREE_PACK not in packs:
         problems.append(f"트리 팩이 없습니다: {TREE_PACK}")
     if not problems:
@@ -281,10 +313,10 @@ def wrap_tree(package: Path) -> list[str]:
     return problems
 
 
-def write_manifest(package: Path) -> list[str]:
+def write_manifest(package: Path, *, dev: bool = False) -> list[str]:
     files = list_files(package)
     problems = missing_licenses(files)
-    _, common = read_packs(files, problems, stamped=True)
+    _, common = read_packs(files, problems, stamped=True, dev=dev)
     if problems:
         return problems
 
@@ -354,8 +386,9 @@ def compare_files(entries: dict[str, dict], files: dict[str, Path], *, deployed:
     return problems
 
 
-def verify(package: Path, *, release: bool = False) -> list[str]:
-    del release
+def verify(package: Path, *, release: bool = False, dev: bool = False) -> list[str]:
+    if dev and release:
+        return ["Development package cannot be released"]
     common, entries, _ = read_manifest(package / MANIFEST)
     files = list_files(package)
     problems = compare_files(entries, files)
@@ -364,7 +397,7 @@ def verify(package: Path, *, release: bool = False) -> list[str]:
     ):
         problems.append(f"{LEGACY_GEN1_GEMS_PREP}: 패키지에는 옛 준비 파일을 넣을 수 없습니다")
     problems.extend(f"목록 밖 파일: {relative}" for relative in sorted(files.keys() - entries.keys()))
-    read_packs(files, problems, stamped=True, expected=common)
+    read_packs(files, problems, stamped=True, expected=common, dev=dev)
     if not problems:
         print(f"패키지 검사 통과 ({len(entries)}개 파일, 빌드 ID {common['buildId']})")
     return problems
@@ -591,14 +624,23 @@ def remove_empty_legacy_folders(target: Path) -> list[str]:
 def deploy_clean(package: Path, target: Path) -> list[str]:
     if not target.is_dir():
         return [f"배치 대상 폴더가 없습니다: {target}"]
-    _, entries, manifest_bytes = read_manifest(package / MANIFEST)
+    identity_fields, entries, manifest_bytes = read_manifest(package / MANIFEST)
+    if identity_fields["gameVersion"] == DEV_VERSION:
+        return ["Development packages cannot be deployed"]
     target_manifest = target / MANIFEST
     if not target_manifest.is_file():
         return [f"배치 대상에 manifest가 없습니다: {target_manifest}"]
 
+    if problems := verify(package, release=True):
+        return problems
     files = list_files(target)
     if includes_dll(files) and not includes_dll(entries):
         return [f"{DLL_PATH}: 배치 대상에 DLL이 있지만 manifest에 없습니다"]
+    problems = compare_files(entries, files, deployed=True)
+    if target_manifest.read_bytes() != manifest_bytes:
+        problems.append("배치 대상의 manifest가 패키지의 manifest와 다릅니다")
+    if problems:
+        return problems
     expected = {os.path.normcase(relative) for relative in entries.keys()}
     managed = tuple(os.path.normcase(f"{directory}/") for directory in (PLUGIN_DIR, UI_DIR, LEGACY_UI_DIR))
     problems: list[str] = []

@@ -298,15 +298,28 @@ namespace SkyrimPoE::Runtime
             return std::nullopt;
         }
 
+        [[nodiscard]] double RightWeaponSpeed(RE::PlayerCharacter* player, RE::FormID& id)
+        {
+            if (auto* form = player->GetEquippedObject(false)) {
+                if (auto* weapon = form->As<RE::TESObjectWEAP>()) {
+                    id = weapon->GetFormID();
+                    const float speed = weapon->GetSpeed();
+                    if (std::isfinite(speed) && speed > 0.0f) return speed;
+                }
+            }
+            return 1.0;
+        }
+
         [[nodiscard]] Core::SkillResourceCost ComputeCycleResourceCost(
             RE::PlayerCharacter* player,
             const Core::StatSnapshot& snap,
-            std::uint8_t cycloneSlotIdx)
+            std::uint8_t cycloneSlotIdx, double weaponSpeed)
         {
             const auto& stats = snap.slotStats[cycloneSlotIdx];
             const auto* avOwner = player->AsActorValueOwner();
             const double maxHealth = avOwner ? avOwner->GetPermanentActorValue(RE::ActorValue::kHealth) : 100.0;
-            return Core::ComputeSkillResourceCost(stats, snap, CombatHooks::GetBaseSkyrimMaxMagicka(player), maxHealth);
+            return Core::ComputeCycloneCycleCost(stats, snap,
+                CombatHooks::GetBaseSkyrimMaxMagicka(player), maxHealth, weaponSpeed);
         }
 
         [[nodiscard]] float GetSkyrimCritWithPerks(RE::PlayerCharacter* player, RE::Actor* target)
@@ -404,7 +417,7 @@ namespace SkyrimPoE::Runtime
                     targetHit.basis = Core::ResolveRandomElementExtra(targetHit.basis, chosen);
                 }
                 Core::DamagePacket ailmentDamage;
-                const auto life = PassiveRuntime::TargetLife(target.get(), targetHit.openingBlowDamageIncPct != 0.0);
+                const auto life = PassiveRuntime::TargetLife(target.get(), targetHit.NeedsOpening(isCrit ? cycStats.targetCritical.openingPct : 0.0));
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage,
                     isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{}, &life);
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
@@ -416,13 +429,14 @@ namespace SkyrimPoE::Runtime
                 double dealtBeforeDifficulty = 0.0;
                 {
                     const ScopedCycloneHitContext hitCtx(convertedSkyrimDmg, Core::PhysicalDamageFraction(poeHit),
-                        isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty);
+                        isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty,
+                        cycStats.elementalPenetration ? cycStats.penetrationPct : Core::DamageTypeValues{});
                     CallDealDamage(player, target.get(), nullptr, false);
                 }
                 const float healthAfter = targetAv->GetActorValue(RE::ActorValue::kHealth);
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
-                    PassiveRuntime::RecordHit(isCrit, &snap);
+                    PassiveRuntime::RecordHit(isCrit, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0);
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
                     if (isCrit) {
                         g_telCritHits.fetch_add(1, std::memory_order_relaxed);
@@ -432,12 +446,18 @@ namespace SkyrimPoE::Runtime
                     }
                     // 5단계(결정 163): 사이클론 타격 시 원소·출혈·중독 상태이상 적용
                     Core::SkillAilmentModifiers modifiers;
+                    modifiers.twoHandMelee = snap.twoHandMelee;
                     modifiers.poisonChancePct = cycStats.supportPoisonChancePct;
                     modifiers.heavyStunCharges = cycStats.supportHeavyStunCharges;
                     modifiers.cannotPoison = cycStats.dealNoChaos;
                     modifiers.rageMeleeHit = true;
                     modifiers.rageAxeHit = snap.mainHandAxe;
                     modifiers.hand = Core::AttackHand::Both;
+                    if (snap.passiveAilments.choiceRules) {
+                        const auto& local = snap.weaponLocal[static_cast<std::size_t>(modifiers.hand)];
+                        modifiers.weaponArmourBreak = local.flatArmourBreak;
+                        modifiers.weaponSunderChancePct = local.sunderChancePct;
+                    }
                     if (convertedSkyrimDmg > 0.0) {
                         const double dealtPoe = poeHit.TotalAverage() * dealtBeforeDifficulty / convertedSkyrimDmg;
                         modifiers.damageDealtPoe = dealtPoe;
@@ -446,7 +466,8 @@ namespace SkyrimPoE::Runtime
                     (void)AilmentRuntime::ApplyPlayerHitAilments(
                         target.get(), ailmentDamage,
                         isCrit, AilmentRuntime::HitKind::Attack,
-                        cycStats.igniteChancePct, snap.starforgeShock, 0.0, 0.0, 0.0, false, 0.0, modifiers, nullptr, true, life);
+                        cycStats.igniteChancePct, snap.starforgeShock, 0.0, 0.0, 0.0, false, 0.0, modifiers,
+                        cycStats.elementalPenetration ? &cycStats.penetrationPct : nullptr, true, life);
                     if (isCrit) {
                         // P4b-3: 사이클론 치명타는 치명타 시 시전 에너지를 만든다(MetaRuntime은 세대 1에서만 처리).
                         MetaRuntime::ReportCrit(target.get(), poeHit.TotalAverage(), false);
@@ -659,7 +680,8 @@ namespace SkyrimPoE::Runtime
                         const bool allowed = gemReqOk && IsPlayerAllowedForCyclone(player);
                         const double currentMagicka = values->GetActorValue(RE::ActorValue::kMagicka);
                         const double currentHealth = values->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
-                        const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot);
+                        RE::FormID rightId = 0;
+                        const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot, RightWeaponSpeed(player, rightId));
 
                         bool accepted = false;
                         {
@@ -668,6 +690,7 @@ namespace SkyrimPoE::Runtime
                                 true, false, allowed, currentMagicka, costs.magicka, currentHealth, costs.health);
                         }
                         if (accepted) {
+                            NativeAttackRuntime::ConvertStrikeToPower(evName.find("LeftHand") != std::string_view::npos);
                             PassiveRuntime::Record(Core::PassiveCondition::Attacked);
                             return false;  // 강공격 모션 대신 첫 주 갱신에서 사이클론 시작(결정 128)
                         }
@@ -801,6 +824,14 @@ namespace SkyrimPoE::Runtime
         };
     }
 
+    double CycloneRuntime::CurrentRateMultiplier(const Core::ComputedSkillStats& stats)
+    {
+        if (!stats.CostPerSecond()) return 1.0;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        RE::FormID id = 0;
+        return Core::CycloneRateMultiplier(stats, player ? RightWeaponSpeed(player, id) : 1.0);
+    }
+
     bool CycloneRuntime::Install(
         Core::CommandQueue* queue,
         Core::StatEngine* statEngine,
@@ -913,23 +944,14 @@ namespace SkyrimPoE::Runtime
         const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
             snap->slotStats[*cycSlot].requirementMet;
 
-        double weaponSpeed = 1.0;
         RE::FormID currentRightWeaponId = 0;
-        if (auto* form = player->GetEquippedObject(false)) {
-            if (auto* weap = form->As<RE::TESObjectWEAP>()) {
-                currentRightWeaponId = weap->GetFormID();
-                const float spd = weap->GetSpeed();
-                if (std::isfinite(spd) && spd > 0.0f) {
-                    weaponSpeed = static_cast<double>(spd);
-                }
-            }
-        }
+        const double weaponSpeed = RightWeaponSpeed(player, currentRightWeaponId);
         // C-13: 채널링 도중 오른손 무기가 다른 FormID로 바뀌면 즉시 종료
         const bool weaponSwitched = (g_activeRightWeaponId != 0 && currentRightWeaponId != g_activeRightWeaponId);
         const bool allowed = !yielding && !weaponSwitched && gemReqOk && IsPlayerAllowedForCyclone(player);
 
         auto* avOwner = player->AsActorValueOwner();
-        const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot);
+        const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot, weaponSpeed);
 
         // C-13: 마무리 시간은 0.15초 고정이 아니라 현재 회전 주기의 남은 바퀴(최대 약 1/3초)로 산출
         const double effectiveRate = std::max(0.25, weaponSpeed * snap->slotStats[*cycSlot].attackSpeedMult);
@@ -947,6 +969,7 @@ namespace SkyrimPoE::Runtime
         in.cycleMagickaCost = costs.magicka;
         in.currentHealth = avOwner ? avOwner->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player) : 0.0;
         in.cycleHealthCost = costs.health;
+        in.timeBasedCost = snap->slotStats[*cycSlot].CostPerSecond();
         in.minChannelSec = g_config->minChannelSeconds;
         in.outroSec = computedOutroSec;
 
@@ -995,7 +1018,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        if (out.performAreaHit) {
+        for (std::uint32_t hit = 0; hit < out.areaHits; ++hit) {
             g_telAreaHitTicks.fetch_add(1, std::memory_order_relaxed);
             ExecuteCycloneAreaHit(player, *cycSlot, state, *snap);
         }

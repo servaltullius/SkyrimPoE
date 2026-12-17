@@ -14,6 +14,15 @@ namespace SkyrimPoE::Core
     enum class VanillaHitSource { Attack, MagicEffect, BoundNativeSpell };
     [[nodiscard]] bool CanInflictPoEAilments(VanillaHitSource source) noexcept;
 
+    inline void ConvertHolyflame(DamagePacket& packet) noexcept
+    {
+        auto& physical = packet.byType[0];
+        auto& fire = packet.byType[static_cast<std::size_t>(DamageType::Fire)];
+        fire.min += physical.min;
+        fire.max += physical.max;
+        physical = {};
+    }
+
     struct MagickaScalingResult
     {
         double skyrimMaxMagicka = 100.0;
@@ -37,6 +46,7 @@ namespace SkyrimPoE::Core
     struct ArmourBreakState
     {
         void ApplyFullyBroken(double nowSeconds, bool targetIsPlayer) noexcept;
+        [[nodiscard]] bool Sunder(double nowSeconds) noexcept;
         [[nodiscard]] bool Accumulate(double nowSeconds, double armour, double amount,
             const PassiveStatTotals& stats) noexcept;
         [[nodiscard]] bool Active(double nowSeconds) const noexcept { return expiresAt_ > nowSeconds; }
@@ -46,6 +56,8 @@ namespace SkyrimPoE::Core
     private:
         double expiresAt_ = 0.0;
         double accumulated_ = 0.0;
+        double brokenDuration_ = 0.0;
+        bool sundered_ = false;
         DamageTypeValues hitDamageTakenPct_{};
         bool fullyBroken_ = false;
         bool targetIsPlayer_ = false;
@@ -55,6 +67,7 @@ namespace SkyrimPoE::Core
     {
     public:
         void ApplyFullyBroken(std::uint32_t actorHandle, std::uint64_t generation);
+        bool TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct);
         [[nodiscard]] bool Accumulate(std::uint32_t actor, std::uint64_t generation, double armour,
             double amount, const PassiveStatTotals& stats);
         [[nodiscard]] bool IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const;
@@ -77,6 +90,16 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] EnemyArmourBreaks& ActiveEnemyArmourBreaks() noexcept;
     [[nodiscard]] double EnemyArmourBreakThreshold(std::uint32_t monsterLevel) noexcept;
+    // Scale the two parts separately, then normalize the native hit after critical bonuses.
+    struct BoltDamage
+    {
+        double multiplier = 1.0;
+        double fireShare = 0.0;
+        [[nodiscard]] DamagePacket Split(double damage) const noexcept;
+    };
+    [[nodiscard]] BoltDamage ScaleBolt(double fireShare, double damageInc, double physicalInc) noexcept;
+    [[nodiscard]] double AllyArmourDamage(double total, double physical, double armour, double poePhysical) noexcept;
+
     [[nodiscard]] double PhysicalDamageFraction(const DamagePacket& packet) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double postDeflectionDamage, double maxHealth) noexcept;
     [[nodiscard]] bool PlayerHitMeetsAilmentThreshold(double damage, double maxHealth, const StatSnapshot& snapshot,
@@ -126,7 +149,8 @@ namespace SkyrimPoE::Core
     void ScaleDamagePacket(DamagePacket& damage, const DamageTypeValues& multipliers) noexcept;
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit = nullptr, bool isProjectile = false) noexcept;
+        bool isAttack, TargetAilmentHitDamage* targetHit = nullptr, bool isProjectile = false,
+        SupportDamage support = {}) noexcept;
     void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept;
     // 결정 410: 연결한 원본 적중에 PoE 스킬과 같은 전환·추가 피해·증가를 적용하고 대상 조건을 targetHit에 남긴다.
     void ApplyNativeHitBonuses(DamagePacket& damage, const StatSnapshot& stats, const NativeHitKind& kind, bool isFireSpell,

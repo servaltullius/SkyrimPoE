@@ -35,8 +35,10 @@ namespace SkyrimPoE::Core
             }
             option.arrows = 1u + aug.additionalProjectiles;
             option.pierces = aug.pierceCount;
-            option.first = BowSupportScale(aug, false, false);
-            if (option.pierces) option.afterPierce = BowSupportScale(aug, false, true);
+            // The quick comparison is for a plain physical bow, before character bonuses.
+            const double physical = 1.0 + aug.supportDamage.gainAsPhysicalPct / 100.0;
+            option.first = BowSupportScale(aug, false, false) * physical;
+            if (option.pierces) option.afterPierce = BowSupportScale(aug, false, true) * physical;
             return option;
         }
     }

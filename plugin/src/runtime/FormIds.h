@@ -36,6 +36,7 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr std::size_t kStage5GemStartIndex = Core::GemForms::kStage5GemStartIndex;
     inline constexpr std::size_t kStage5GemCount = kAllGemForms.size() - kStage5GemStartIndex;
 
+    inline constexpr RE::FormID kRainMotion = 0x00094A;
     inline constexpr RE::FormID kVfxIceNova = 0x00081D;
     inline constexpr RE::FormID kVfxShockNova = 0x00081E;
 

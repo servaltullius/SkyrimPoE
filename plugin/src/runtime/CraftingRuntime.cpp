@@ -2157,7 +2157,7 @@ namespace SkyrimPoE::Runtime
     }
 
     Core::PassiveTreeOpResult CraftingRuntime::RefundPassiveNodeWithRegret(std::uint32_t nodeId,
-        Core::InventoryItemKey* returnedKey)
+        Core::InventoryItemKey* returnedKey, std::optional<std::uint32_t> expectedCost)
     {
         Core::PassiveTreeOpResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2174,6 +2174,11 @@ namespace SkyrimPoE::Runtime
             res = Core::PassiveTree::RefundNode(
                 *g_treeData, working.tree, nodeId, working.exileLevel, *g_config, availOrbs, working.atlas.completedTierMask);
             if (!res.ok) {
+                return;
+            }
+            // Compare the committed price on the working copy before any inventory effects.
+            if (expectedCost && *expectedCost != res.regretOrbsConsumed) {
+                res = { false, "노드 회수 비용이 달라졌습니다. 다시 확인해 주세요." };
                 return;
             }
             if (res.regretOrbsConsumed > 0 &&
@@ -2214,7 +2219,8 @@ namespace SkyrimPoE::Runtime
         return res;
     }
 
-    Core::PassiveTreeOpResult CraftingRuntime::RefundAllPassivesWithRegret(bool ascendancyOnly)
+    Core::PassiveTreeOpResult CraftingRuntime::RefundAllPassivesWithRegret(
+        bool ascendancyOnly, std::optional<std::uint32_t> expectedCost)
     {
         Core::PassiveTreeOpResult res;
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2230,6 +2236,11 @@ namespace SkyrimPoE::Runtime
             res = Core::PassiveTree::RefundAll(
                 *g_treeData, working.tree, ascendancyOnly, working.exileLevel, *g_config, availOrbs, working.atlas.completedTierMask);
             if (!res.ok) {
+                return;
+            }
+            // Compare the committed price on the working copy before any inventory effects.
+            if (expectedCost && *expectedCost != res.regretOrbsConsumed) {
+                res = { false, "전체 회수 비용이 달라졌습니다. 다시 확인해 주세요." };
                 return;
             }
             if (res.regretOrbsConsumed > 0 &&

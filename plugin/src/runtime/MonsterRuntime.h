@@ -82,7 +82,8 @@ namespace SkyrimPoE::Runtime
             bool isAttack = false,
             const Core::StatSnapshot* hitSnapshot = nullptr,
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
-            bool extractsImpale = false, double shockMultiplier = 1.0);
+            bool extractsImpale = false, double shockMultiplier = 1.0,
+            std::optional<double> holyflameDotFraction = std::nullopt);
         static void TryApplySpellImpale(RE::Actor* target, const Core::StatSnapshot& snapshot, double physicalDamage,
             std::uint64_t generation = CombatHooks::CombatGeneration());
         [[nodiscard]] static Core::MonsterOutgoingModifier GetOutgoingModifier(RE::FormID actorId);

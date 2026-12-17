@@ -213,6 +213,7 @@ namespace SkyrimPoE::Runtime
                 Core::TargetAilmentHitDamage rolled;
                 hit = RollSpellHit(view, damageRoll, critRoll, static_cast<double>(burst.stages), rolled);
                 // Keep the existing burst's other target conditions unchanged.
+                targetHit.openingLife = rolled.openingLife;
                 if (rolled.openingBlowDamageIncPct != 0.0) {
                     targetHit.basis = rolled.basis;
                     targetHit.increasedPct = rolled.increasedPct;
@@ -237,6 +238,7 @@ namespace SkyrimPoE::Runtime
                 }
                 hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Cold)] = { damage, damage };
                 targetHit.openingBlowDamageIncPct = p.OpeningBlowIncrease();
+                targetHit.openingLife = p.OpeningLifeGain();
                 if (targetHit.openingBlowDamageIncPct != 0.0) targetHit.basis = hit.poeDamage;
                 hit.skyrimDamagePerPoe = Core::ConvertOffenseHit(1.0, snap.exileLevel, *g_dataPack, *g_config);
                 hit.skyrimDamage = Core::ConvertOffenseHit(damage, snap.exileLevel, *g_dataPack, *g_config);
@@ -442,7 +444,8 @@ namespace SkyrimPoE::Runtime
         const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier *
             std::sqrt(snap->GlobalAreaMultiplier()));
         const double openingExtra = damage * snap->passiveAilments.OpeningBlowIncrease() / 100.0;
-        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical, {}, openingExtra);
+        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical, {}, openingExtra,
+            snap->passiveAilments.OpeningLifeGain());
         ++ward->releases;
         PublishViews();
         return true;

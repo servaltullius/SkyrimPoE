@@ -82,6 +82,7 @@ struct BowHitSample
     double raw{}, scaled{}, healthLoss{}, power{};
     std::uint32_t targetId{};
     bool critical{};
+    double typedDamage{};
 };
 struct BowHealth
 {
@@ -924,7 +925,7 @@ void JudgeBowCase(RE::PlayerCharacter* player)
             actorImpact, lostHealth, target->IsDead(), test == BowCase::CrossbowEnchant ? "석궁 볼트 발사·양의 엔진 HitData" : "양의 배율 처리"), !actorImpact);
     }
     const auto hp = BowHealth::Read(target.get());
-    BowHitSample sample{ primary->rawDamage, primary->scaledDamage, hp.LostSince(c.healthBefore[0]), primary->power, anchorId, primary->critical };
+    BowHitSample sample{ primary->rawDamage, primary->scaledDamage, hp.LostSince(c.healthBefore[0]), primary->power, anchorId, primary->critical, primary->typedDamage };
     const bool ratioCase = test == BowCase::Control || test == BowCase::Brutality || test == BowCase::Removed ||
         test == BowCase::ShortDraw || test == BowCase::FullDraw || test == BowCase::Pierce || test == BowCase::Fork || test == BowCase::Chain;
     if (ratioCase && test != BowCase::ShortDraw && !c.fullyDrawn) {
@@ -949,7 +950,8 @@ void JudgeBowCase(RE::PlayerCharacter* player)
     const auto more = [&](const std::string& key) { return supportRow ? 1.0 + supportRow->GetStat(key) / 100.0 : 0.0; };
     const double expectedPrimary = test == BowCase::Chain ? more("support_chain_hit_damage_+%_final") : 1.0;
     const double expectedChild = test == BowCase::Fork ? more("support_fork_forked_projectile_damage_+%_final") :
-        test == BowCase::Pierce ? more("support_pierce_projectile_damage_+%_final_if_pierced_enemy") : expectedPrimary;
+        test == BowCase::Pierce ? more("support_pierce_projectile_damage_+%_final_if_pierced_enemy") :
+        test == BowCase::Chain ? expectedPrimary * more("support_chain_hit_damage_+%_final_after_chaining") : expectedPrimary;
     bool childRatiosMatch = true, bystanderTouched = false, bystanderHurt = false;
     std::vector<std::string> childRatios;
     for (const auto& e : events) {
@@ -1024,12 +1026,22 @@ void JudgeBowCase(RE::PlayerCharacter* player)
             const auto* brutality = root.FindGem("sup.Brutality1", 1);
             const auto expected = brutality && brutality->GetLevel(1) ?
                 1.0 + brutality->GetLevel(1)->GetStat("support_brutality_physical_damage_+%_final") / 100.0 : 0.0;
+            const bool typed = brutality && brutality->GetLevel(1) &&
+                brutality->GetLevel(1)->GetStat("non_skill_base_all_damage_%_to_gain_as_physical") == 25;
             const double before = c.control.raw > 0.0 ? c.control.scaled / c.control.raw : 0.0;
             const double linked = c.boosted.raw > 0.0 ? c.boosted.scaled / c.boosted.raw : 0.0;
             success &= c.boosted.targetId == sample.targetId && c.control.targetId == sample.targetId &&
                 c.control.healthLoss > 0 && c.boosted.healthLoss > 0 &&
                 std::abs(before - 1.0) < kBowFloatTolerance && std::abs(linked - expected) < kBowFloatTolerance;
-            extra = std::format(" 보조 전·장착·제거 HitData 배율 {:.3f}/{:.3f}/{:.3f}, 보조 기대 {:.3f}, 생명 손실 {:.2f}/{:.2f}/{:.2f}.",
+            if (typed) {
+                const auto ratio = [](const BowHitSample& hit) { return hit.raw > 0.0 ? hit.typedDamage / hit.raw : 0.0; };
+                const auto plain = ratio(c.control);
+                success &= plain > 0.0 && std::abs(ratio(c.boosted) / plain - 1.25) < kBowFloatTolerance &&
+                    std::abs(ratio(sample) / plain - 1.0) < kBowFloatTolerance;
+                extra = std::format(" 속성 계산 후 대상 보정 전 배율 {:.3f}/{:.3f}/{:.3f}.",
+                    plain, ratio(c.boosted), ratio(sample));
+            }
+            extra += std::format(" 보조 전·장착·제거 HitData 배율 {:.3f}/{:.3f}/{:.3f}, 보조 기대 {:.3f}, 생명 손실 {:.2f}/{:.2f}/{:.2f}.",
                 before, linked, scale, expected, c.control.healthLoss, c.boosted.healthLoss, sample.healthLoss);
         }
         break;

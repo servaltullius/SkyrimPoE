@@ -32,6 +32,8 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 틱: 0.25s 주기 DoT 적용 및 SpeedMult 동기화/원복
         static void Tick(double deltaSec, bool gamePaused);
+        static void CreateJaggedGround(RE::Actor* target, float radius, std::uint64_t generation);
+        static void CreateConsecratedGround(RE::Actor* target, std::uint64_t generation);
 
         // 전역 확률에 더하는 공격·주문 한정 확률을 고른다.
         enum class HitKind : std::uint8_t
@@ -89,7 +91,8 @@ namespace SkyrimPoE::Runtime
             const Core::SkillAilmentModifiers& skillAilments = {},
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
             bool generatesMetaEnergy = false, Core::PassiveFlags preHitLife = {},
-            std::uint64_t generation = CombatHooks::CombatGeneration());
+            std::uint64_t generation = CombatHooks::CombatGeneration(),
+            std::shared_ptr<const Core::StatSnapshot> launchStats = {});
         static Core::AilmentApplyResult ApplyPlayerHitAilments(
             RE::Actor* target, const SpellDamage& damage, bool isCrit, HitKind kind,
             double igniteChancePct, bool starforgeShock, bool generatesMetaEnergy = false, Core::PassiveFlags preHitLife = {});
@@ -134,6 +137,7 @@ namespace SkyrimPoE::Runtime
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;
+        static void IntimidateWhenHit(RE::Actor* enemy, const Core::PassiveStatTotals& passives, std::uint64_t generation);
         static void DazeOnBlock(RE::Actor* attacker, const Core::PassiveStatTotals& passives, std::uint64_t generation);
         static void WitherOnEntry(RE::Actor* actor, const Core::PassiveStatTotals& passives);
         static Core::EnemyDebuffs Debuffs(RE::FormID actorId);
@@ -168,7 +172,8 @@ namespace SkyrimPoE::Runtime
         static void ResetOnRevert();
         static void RefreshChoiceEffects(const Core::StatSnapshot* stats);
     };
-    [[nodiscard]] double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus);
+    [[nodiscard]] double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus,
+        const Core::PassiveFlags* preHitLife = nullptr);
     bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
         const Core::TargetAilmentHitDamage& modifiers, Core::DamagePacket& ailmentDamage,
         const Core::TargetCriticalBonus& critical = {}, const Core::PassiveFlags* preHitLife = nullptr);
@@ -179,6 +184,7 @@ namespace SkyrimPoE::Runtime
         Core::DamagePacket ailments;   // 적중 피해에만 붙는 증가는 뺀다
         double beforeTarget = 0.0;     // 대상 조건을 더하기 전 적중 피해
         double aftershockOpeningExtra = 0.0;
+        double openingLife = 0.0;
     };
     [[nodiscard]] NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
         const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false,

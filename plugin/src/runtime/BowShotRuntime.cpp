@@ -40,7 +40,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
         {
             std::uint64_t session{}, number{};
             std::uint64_t bound{};
-            std::uint32_t actor{}, weapon{};
+            std::uint32_t actor{}, weapon{}, boltAmmo{};
             bool volleyQueued{};
             std::optional<std::uint64_t> epoch;
         };
@@ -187,8 +187,14 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                 shot.number = session && player ? ++g_nextShot : 0;
                 shot.actor = Id(actor);
                 shot.weapon = Id(weapon);
-                if (player && weapon && weapon->IsBow() && HooksInstalled())
-                    shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(ammo), *shot.epoch);
+                if (player && weapon && HooksInstalled()) {
+                    if (weapon->IsBow()) {
+                        shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(ammo), *shot.epoch);
+                    } else if (weapon->IsCrossbow() && ammo && ammo->IsBolt() && actor->GetEquippedObject(false) == weapon) {
+                        shot.boltAmmo = Id(ammo);
+                        shot.bound = BowCombatRuntime::Begin(shot.weapon, shot.boltAmmo, *shot.epoch, true);
+                    }
+                }
             } catch (...) {
                 // 엔진 발사는 아래에서 정확히 한 번 호출한다.
             }
@@ -216,7 +222,8 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
             if (!result || !*result) return result;
             try {
                 Entry e{ .kind = Kind::Launch, .shot = CurrentShot(session), .actor = Id(data.shooter), .weapon = Id(data.weaponSource) };
-                const auto bound = e.actor == g_shot.actor && e.weapon == g_shot.weapon ? g_shot.bound : 0;
+                const auto bound = e.actor == g_shot.actor && e.weapon == g_shot.weapon &&
+                    (!g_shot.boltAmmo || g_shot.boltAmmo == Id(data.ammoSource)) ? g_shot.bound : 0;
                 e.handle = result->native_handle();
                 const bool playerWeapon = data.shooter && data.shooter->IsPlayerRef() && data.weaponSource;
                 if (!bound && !session && !playerWeapon) {
@@ -243,7 +250,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     if (playerWeapon && e.arrow && HooksInstalled()) {
                         const auto* enchant = projectile->As<RE::ArrowProjectile>()->GetArrowRuntimeData().enchantItem;
                         if (!enchant) enchant = data.enchantItem ? data.enchantItem : data.weaponSource->formEnchanting;
-                        if (enchant) NativeAttackRuntime::NoteBowEnchantedArrow(e.handle,
+                        if (enchant && (!shot || !shot->rain)) NativeAttackRuntime::NoteBowEnchantedArrow(e.handle,
                             Core::ToSkyrimWeaponKind(WeaponType(data.weaponSource)), e.weapon, Id(enchant), epoch,
                             shot ? std::optional{shot->projectileAilmentChanceIncPct} : std::nullopt);
                     }
@@ -259,7 +266,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (shot) {
                             auto flight = BowProjectileRuntime::CaptureFirst(bound, *shot, data, *projectile);
                             flight.source.speedMultiplier = speedMultiplier;
-                            const bool volley = !g_shot.volleyQueued && shot->supports.additionalProjectiles != 0;
+                            const bool volley = !shot->rain && !g_shot.volleyQueued && shot->supports.additionalProjectiles != 0;
                             if (BowCombatRuntime::Attach(bound, e.handle, std::move(flight), volley))
                                 g_shot.volleyQueued |= volley;
                         }
@@ -323,7 +330,10 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (player && actor && HooksInstalled()) {
                             const bool selfHit = actor == player;
                             const bool hostile = !SkillExecution::IsAllyOfPlayer(player, actor) && actor->IsHostileToActor(player);
-                            child = BowCombatRuntime::InspectContact(e.handle, contact.target, selfHit, hostile, epoch);
+                            // Latch premature bolt collisions until HitData too, including delayed damage.
+                            const bool playerOwned = contact.shooter == Id(player) && rt.actorCause &&
+                                rt.actorCause->actor.native_handle() == player->GetHandle().native_handle();
+                            child = BowCombatRuntime::InspectContact(e.handle, contact.target, selfHit, hostile, epoch, playerOwned);
                             if (child && child->retryPastActor) {
                                 targetHandle = actor->GetHandle();
                                 // C 인자는 충돌의 역방향이다(BW10). 멈춘 화살도 실제 진행 방향을 보존한다.
@@ -332,7 +342,15 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                                     child->flight.source.direction);
                                 travel = {d[0], d[1], d[2]};
                             }
-                            if (child && child->suppressed) {
+                            if (child && child->shot->rain && !child->suppressed && playerOwned && !selfHit &&
+                                !SkillExecution::IsAllyOfPlayer(player, actor)) {
+                                // Treat the first contact like terrain before the engine applies
+                                // block, armour, poison or enchantment to the targeting arrow.
+                                auto center = point;
+                                center.z = actor->GetPosition().z;
+                                BowCombatRuntime::Terrain(e.handle, center, epoch, engineDistance);
+                            }
+                            if (child && (child->suppressed || child->shot->rain)) {
                                 // 엔진이 물리 HitData와 별도로 적용하는 마법부여·독도 이 파생 화살에서 끝낸다.
                                 auto& arrow = self->GetArrowRuntimeData();
                                 arrow.enchantItem = nullptr;
@@ -530,7 +548,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
         const auto event = flight.retriedBody ? Kind::RetryLaunch : Kind::ChildLaunch;
         if (!BowCombatRuntime::Attach(shot, handle, std::move(flight), false)) return false;
         if (enchantment) {
-            if (const auto snapshot = BowCombatRuntime::Find(shot))
+            if (const auto snapshot = BowCombatRuntime::Find(shot); snapshot && !snapshot->nativeBolt)
                 NativeAttackRuntime::NoteBowEnchantedArrow(handle, Core::SkyrimWeaponKind::Bow, snapshot->weaponId,
                     enchantment, epoch, snapshot->projectileAilmentChanceIncPct);
         }
@@ -551,11 +569,11 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
     }
 
     void RecordDamage(std::uint32_t handle, std::uint32_t target, const Core::BowArrowHit* tracked,
-        double raw, double scaled, bool critical)
+        double raw, double scaled, bool critical, double typedDamage)
     {
         if (const auto session = g_session.load()) Record(session, { .kind = Kind::ArrowDamage,
             .shot = tracked ? tracked->shotId : 0, .handle = handle, .target = target, .arrow = true,
-            .power = tracked ? tracked->flight.power : 0.0f, .rawDamage = raw, .scaledDamage = scaled,
+            .power = tracked ? tracked->flight.power : 0.0f, .rawDamage = raw, .scaledDamage = scaled, .typedDamage = typedDamage,
             .flightKind = tracked ? tracked->flight.kind : Core::BowFlightKind::Primary, .critical = critical });
     }
 

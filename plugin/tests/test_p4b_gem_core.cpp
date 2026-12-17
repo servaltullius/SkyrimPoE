@@ -2,6 +2,7 @@
 
 #include "core/CleanupVerification.h"
 #include "core/DataPack.h"
+#include "core/ElementalInfusions.h"
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
 #include "core/NativeBinding.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -1331,4 +1333,121 @@ POE_TEST("Decision 308: support slot checks for the picker match SocketSubGem re
     // 빈 칸과 세대 0은 거절한다.
     POE_CHECK(!GemTransaction::EvaluateSupportForSlot(slots[5], "sup.Chain1", pack, 1, false, kAllGen1Ready).ok);
     POE_CHECK(!GemTransaction::EvaluateSupportForSlot(slots[1], "sup.Chain1", pack, 0, false, kAllGen1Ready).ok);
+}
+
+// Compare primary skill/support type expressions in memory. This does not certify
+// delivery, sockets, granted skills, additional effects or a playable 1.0 pack.
+int CompareClientSupportTypes(const std::filesystem::path& source)
+{
+    using nlohmann::json;
+    const auto report = LoadJsonFile(source);
+    POE_CHECK(report.at("schema") == "skyrimpoe.clientGemReview");
+    POE_CHECK(report.at("clientTag") == "poe2_production/tags/1.0.0");
+    POE_CHECK(report.at("playable") == false);
+    const auto& catalog = report.at("gems");
+    const auto original = LoadGen1Pack();
+    auto trial = LoadJsonFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs" / "gen1" / "core.json");
+    auto& gems = trial.at("gems");
+    POE_CHECK(gems.size() == catalog.size());
+    std::vector<std::string> supports, actives;
+    for (auto& [id, gem] : gems.items()) {
+        const auto& row = catalog.at(id);
+        const auto& previous = row.at("playableIdentity");
+        for (const auto* field : {"gameId", "variantId", "grantedEffectId"})
+            POE_CHECK(previous.at(field) == gem.at("source").at(field));
+        const auto& effect = row.at("effects").at(row.at("clientIdentity").at("grantedEffectId").get<std::string>());
+        auto& primary = gem.at("effects").at(0);
+        POE_CHECK(primary.at("support") == effect.at("isSupport"));
+        if (effect.at("isSupport").get<bool>()) {
+            supports.push_back(id);
+            primary.at("requireSkillTypes") = effect.at("allowedSkillTypes");
+            primary.at("excludeSkillTypes") = effect.at("excludedSkillTypes");
+        } else {
+            actives.push_back(id);
+            primary.at("skillTypes") = effect.at("activeSkill").at("skillTypes");
+        }
+    }
+    DataPack candidate;
+    std::string error;
+    if (!candidate.LoadFromJsonString(trial.dump(), &error)) throw std::runtime_error(error);
+    json result = {{"playable", false}, {"pairs", supports.size() * actives.size()},
+                   {"added", json::array()}, {"removed", json::array()}};
+    for (const auto& support : supports) {
+        for (const auto& active : actives) {
+            const bool before = original.CanSupportApply(support, active, nullptr, 1);
+            const bool after = candidate.CanSupportApply(support, active, nullptr, 1);
+            if (before != after) result[after ? "added" : "removed"].push_back({support, active});
+        }
+    }
+    std::cout << result.dump() << "\n";
+    return 0;
+}
+
+
+void CheckTrialPenetrationSockets(const DataPack& pack)
+{
+    auto slots = MakeEmptySlots();
+    std::uint64_t next = 1;
+    MockGen1GemInventory inv;
+    inv.plainCounts["gem.Fireball"] = 1;
+    inv.plainCounts["gem.Spark"] = 1;
+    for (const auto key : {"sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration"}) {
+        inv.plainCounts[key] = 1;
+    }
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, next, 0, {}, "gem.Fireball", 2, pack, inv, 1, kAllGen1Ready).ok);
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, next, 1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
+    const auto socket = [&](int index, const char* id) {
+        return GemTransaction::SocketSubGem(slots, next, index, -1, {}, id, 2, pack, inv, 1, kAllGen1Ready);
+    };
+    POE_CHECK(socket(0, "sup.FirePenetration1").ok);
+    const auto calls = inv.takeCalls;
+    POE_CHECK(!socket(0, "sup.ColdPenetration").ok);
+    POE_CHECK(!socket(0, "sup.LightningPenetration").ok);
+    POE_CHECK(calls == inv.takeCalls && slots[0].gem.socketedGems.size() == 1);
+    POE_CHECK(socket(1, "sup.ColdPenetration").ok);
+}
+
+POE_TEST("1.0 infusions expire independently and pay separately for each skill occurrence")
+{
+    using Kind = InfusionKind;
+    constexpr std::array kinds{Kind::Fire, Kind::Cold, Kind::Lightning, Kind::Verisium};
+    ElementalInfusions state;
+    POE_CHECK(state.Maximum() == 3);
+    for (unsigned i = 0; i < 3; ++i) {
+        for (const auto kind : kinds) POE_CHECK(state.Grant(kind, i));
+    }
+    for (const auto kind : kinds) POE_CHECK(!state.Grant(kind, 3.0));
+    state.SetAdditionalMaximum(1, 4.0);
+    POE_CHECK(state.Maximum() == 4);
+    for (const auto kind : kinds) POE_CHECK(state.Grant(kind, 4.0));
+    for (const auto kind : kinds) POE_CHECK(!state.Grant(kind, 5.0));
+    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 20.0) == 3);
+    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 21.0) == 2);
+    POE_CHECK(state.Count(Kind::Fire, 23.0) == 1);
+    POE_CHECK(state.Consume(Kind::Fire, 23.0) == Kind::Fire);
+    POE_CHECK(state.Count(Kind::Verisium, 23.0) == 1);
+    const std::array firestorm{Kind::Fire, Kind::Cold, Kind::Lightning};
+    auto consumed = state.ConsumeForCast(firestorm, 23.0);
+    POE_CHECK(consumed[0] == Kind::Verisium && consumed[1] == Kind::Cold && consumed[2] == Kind::Lightning);
+    consumed = state.ConsumeForCast(firestorm, 23.0);
+    POE_CHECK(!consumed[0] && !consumed[1] && !consumed[2]);
+    POE_CHECK(state.Grant(Kind::Cold, 23.0));
+    POE_CHECK(!state.Consume(Kind::Verisium, 23.0));
+    POE_CHECK(state.Consume(Kind::Cold, 23.0) == Kind::Cold);
+    POE_CHECK(state.Grant(Kind::Verisium, 23.0));
+    POE_CHECK(!state.Consume(Kind::Fire, 43.0));
+
+    for (unsigned i = 0; i < 4; ++i) POE_CHECK(state.Grant(Kind::Cold, 44.0 + i));
+    state.SetAdditionalMaximum(0, 48.0);
+    POE_CHECK(state.Maximum() == 3 && state.Count(Kind::Cold, 48.0) == 3);
+    POE_CHECK(state.Count(Kind::Cold, 64.0) == 3);
+    state.SetAdditionalMaximum(1, 64.0);
+    state.Reset();
+    POE_CHECK(state.Maximum() == 3);
+    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 0.0) == 0);
+    POE_CHECK(state.Grant(Kind::Fire, 0.0));
+    POE_CHECK(state.Grant(Kind::Fire, 0.0));
+    constexpr std::array duplicate{Kind::Fire, Kind::Fire};
+    POE_CHECK(state.ConsumeForCast(duplicate, 0.0)[0] == Kind::Fire);
+    POE_CHECK(state.Count(Kind::Fire, 0.0) == 1);
 }

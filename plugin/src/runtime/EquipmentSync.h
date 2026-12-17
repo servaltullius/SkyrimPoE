@@ -73,6 +73,7 @@ namespace SkyrimPoE::Runtime
             const Core::ItemData& itemData);
 
         // 주 갱신 스레드 전용: 플레이어 착용 장비 재스캔 후 SaveLoad::SyncStateToStatEngine 호출
+        [[nodiscard]] static bool MatchesRangedEffects(RE::PlayerCharacter* player, RE::FormID weapon, const Core::WeaponLocalStats& local, Core::InventoryItemKey* matchedKey = nullptr);
         static void MarkDirty() noexcept;
         static void FlushIfDirty();
         static void RefreshFromPlayerNow();

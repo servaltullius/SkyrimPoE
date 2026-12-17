@@ -105,6 +105,8 @@ namespace SkyrimPoE::Core
         std::uint32_t dropLevel;
         std::optional<std::string> nameKo;
         std::string nameEn;
+        std::uint32_t reloadMs = 0;
+        double armourMovementPenaltyPct = 0.0;
     };
 
     struct Gen1Affix

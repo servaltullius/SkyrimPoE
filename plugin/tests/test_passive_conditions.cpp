@@ -9,6 +9,7 @@
 #include "core/PeriodicGlory.h"
 #include "core/MonsterModSystem.h"
 
+#include <cmath>
 #include <filesystem>
 
 using namespace SkyrimPoE::Core;
@@ -539,7 +540,7 @@ POE_TEST("P3 1.0 periodic Glory belongs to eligible gem instances and has no ina
     auto stats = std::make_unique<StatSnapshot>();
     auto& p = stats->passiveAilments;
     p.choiceRules = true;
-    Add(p, "Skills which require Glory generate 3 Glory every 2 seconds");
+    p.periodicGlory = 3;
     PeriodicGlory balances;
     auto& slots = stats->slotStats;
     slots[0].gemInstanceId = 1;
@@ -557,13 +558,105 @@ POE_TEST("P3 1.0 periodic Glory belongs to eligible gem instances and has no ina
     slots[3] = {};
     balances.Advance(*stats, 12.5);
     POE_CHECK(balances.Current(1) == 20 && balances.Current(2) == 21);
-    Add(p, "Skills which require Glory generate 1 Glory every 2 seconds");
+    p.periodicGlory += 1;
     slots[1].gemInstanceId = 4;
     balances.Advance(*stats, 1.5);
     POE_CHECK(balances.Current(1) == 0 && balances.Current(2) == 25 && balances.Current(4) == 0);
     p.periodicGlory = 0;
     balances.Advance(*stats, 0);
-    POE_CHECK(balances.Current(2) == 0);
+    POE_CHECK(balances.Current(2) == 25);
+}
+
+POE_TEST("1.0 Glory events deduplicate slots and rate-limit each enemy separately per skill instance")
+{
+    auto stats = std::make_unique<StatSnapshot>();
+    stats->passiveAilments.choiceRules = true;
+    auto& slots = stats->slotStats;
+    slots[0].gemInstanceId = 1;
+    slots[0].gloryCost = 10;
+    slots[1] = slots[0];
+    slots[2].gemInstanceId = 2;
+    slots[2].gloryCost = 20;
+    slots[3].gemInstanceId = 3;
+    PeriodicGlory balances;
+
+    POE_CHECK(balances.Gain(*stats, 1, 3, 101) == 1);
+    POE_CHECK(balances.Gain(*stats, 0, 4, 101) == 1);
+    POE_CHECK(balances.Current(1) == 3 && balances.Current(2) == 4 && balances.Current(3) == 0);
+    POE_CHECK(balances.Gain(*stats, 0, 2, 102) == 2);
+    POE_CHECK(balances.Gain(*stats, 0, 0, 103) == 0);
+    POE_CHECK(balances.Gain(*stats, 0, std::numeric_limits<double>::infinity(), 103) == 0);
+    balances.Advance(*stats, 0.25);
+    POE_CHECK(balances.Gain(*stats, 0, 10, 101) == 0);
+    balances.Advance(*stats, 0.25);
+    POE_CHECK(balances.Gain(*stats, 1, 10, 101) == 1);
+    POE_CHECK(balances.Current(1) == 10 && balances.Current(2) == 6);
+    POE_CHECK(!balances.TrySpend(*stats, 2) && balances.Current(2) == 6);
+    POE_CHECK(balances.TrySpend(*stats, 1) && balances.Current(1) == 0);
+    POE_CHECK(!balances.TrySpend(*stats, 1) && !balances.TrySpend(*stats, 0));
+    POE_CHECK(balances.Gain(*stats, 1, 10, 101) == 0);
+    POE_CHECK(balances.Gain(*stats, 2, 20) == 1 && balances.TrySpend(*stats, 2));
+}
+
+POE_TEST("1.0 Glory loses only time beyond the grace period and pauses decay on a new gain")
+{
+    auto stats = std::make_unique<StatSnapshot>();
+    stats->passiveAilments.choiceRules = true;
+    auto& slot = stats->slotStats[0];
+    slot.gemInstanceId = 1;
+    slot.gloryCost = 20;
+    PeriodicGlory batched;
+    PeriodicGlory stepped;
+
+    POE_CHECK(batched.Gain(*stats, 0, 20, 101) == 1 && stepped.Gain(*stats, 0, 20, 101) == 1);
+    batched.Advance(*stats, 15.125);
+    stepped.Advance(*stats, 14.75);
+    POE_CHECK(stepped.Current(1) == 20);
+    stepped.Advance(*stats, 0.25);
+    POE_CHECK(stepped.Current(1) == 20);
+    stepped.Advance(*stats, 0.125);
+    POE_CHECK(batched.Current(1) == 19.75 && stepped.Current(1) == batched.Current(1));
+
+    POE_CHECK(batched.Gain(*stats, 1, 1) == 1);
+    batched.Advance(*stats, 15.5);
+    POE_CHECK(batched.Current(1) == 19);
+    batched.Advance(*stats, 100);
+    POE_CHECK(batched.Current(1) == 0);
+}
+
+POE_TEST("1.0 Glory blocks all copies of an active non-Banner skill and keeps Banner generation")
+{
+    auto stats = std::make_unique<StatSnapshot>();
+    stats->passiveAilments.choiceRules = true;
+    auto& slots = stats->slotStats;
+    slots[0].gemInstanceId = 1;
+    slots[0].gemId = "gem.SlamWithGlory";
+    slots[0].gloryCost = 10;
+    slots[1] = slots[0];
+    slots[1].gemInstanceId = 2;
+    slots[2].gemInstanceId = 3;
+    slots[2].gemId = "gem.BannerWithGlory";
+    slots[2].gloryCost = 20;
+    PeriodicGlory balances;
+    POE_CHECK(balances.Gain(*stats, 1, 10) == 1 && balances.TrySpend(*stats, 1));
+    balances.SetActive(*stats, 1, true);
+    balances.SetActive(*stats, 3, true, true);
+    POE_CHECK(balances.Gain(*stats, 0, 3, 101) == 1);
+    POE_CHECK(balances.Current(1) == 0 && balances.Current(2) == 0 && balances.Current(3) == 3);
+    stats->passiveAilments.periodicGlory = 2;
+    balances.Advance(*stats, 2.0);
+    POE_CHECK(balances.Current(1) == 0 && balances.Current(2) == 0 && balances.Current(3) == 5);
+
+    slots[0] = {};
+    POE_CHECK(balances.Gain(*stats, 2, 3, 101) == 0);
+    balances.SetActive(*stats, 1, false);
+    POE_CHECK(balances.Gain(*stats, 2, 3, 101) == 1);
+    POE_CHECK(balances.Current(1) == 0 && balances.Current(2) == 3);
+    slots[1].gemInstanceId = 4;
+    POE_CHECK(balances.Gain(*stats, 4, 5, 101) == 1);
+    POE_CHECK(balances.Current(2) == 0 && balances.Current(4) == 5);
+    stats->passiveAilments.choiceRules = false;
+    POE_CHECK(balances.Gain(*stats, 0, 10) == 0 && balances.Current(3) == 0 && balances.Current(4) == 0);
 }
 
 POE_TEST("P3b a summon is an ally, a companion is a follower, and surrounded requires five enemies inside its own radius")
@@ -602,6 +695,242 @@ POE_TEST("P3b full, low, and empty resource predicates switch at their inclusive
     POE_CHECK(!obs.Matches({PC::FullEs}) && !obs.Matches({PC::LowEs}) && !obs.Matches({PC::HasEs}));
 }
 
+POE_TEST("1.0 Opening critical bonus and life gain independently request pre-hit life")
+{
+    StatSnapshot stats;
+    auto& p = stats.passiveAilments;
+    p.poe2 = true;
+    const auto critical = "Opening Blows have 30% increased Critical Damage Bonus";
+    const auto life = "Gain 10 Life on dealing an Opening Blow";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(critical, p));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(life, p));
+    p.choiceRules = true;
+    Add(p, critical);
+    Add(p, critical);
+    Add(p, "Opening Blows have 45% increased Critical Damage Bonus");
+    const auto bonus = TargetCriticalBonus::From(p, 100, 20);
+    TargetAilmentHitDamage mods;
+    POE_CHECK(!mods.NeedsOpening(0) && mods.NeedsOpening(bonus.openingPct));
+    PassiveObservations target;
+    POE_CHECK(bonus.Factor(false, target.flags, nullptr) == 1);
+    target.Set(PC::TargetOpeningBlow, true);
+    POE_CHECK_NEAR(220 * bonus.Factor(false, target.flags, nullptr), 325.0, 1e-9);
+    Add(p, life);
+    DamagePacket hit;
+    hit.byType[0] = {100, 100};
+    ApplyNativeHitBonuses(hit, stats, {.attack = true}, false, false, mods);
+    POE_CHECK(mods.NeedsOpening(0) && mods.openingLife == 10 && hit.TotalAverage() == 100);
+    p.choiceRules = false;
+    POE_CHECK(!TargetCriticalBonus::From(p, 100, 0).Active() && p.OpeningLifeGain() == 0);
+}
+
+POE_TEST("1.0 Pin uses converted damage once and routes its extra through physical scaling and restrictions")
+{
+    StatSnapshot stats;
+    auto& p = stats.passiveAilments;
+    p.poe2 = p.choiceRules = true;
+    Add(p, "Gain 15% of Damage as Extra Physical Damage against Pinned Enemies");
+    stats.nativeHits.attackIncPct[0] = 100.0;
+    ActorAilmentState state;
+    state.poise[static_cast<std::size_t>(PoiseKind::Pin)].activeRemaining = 1.0;
+    const auto check = [&](bool pin, bool noElemental, double expected) {
+        DamagePacket hit, ailments;
+        hit.byType[0] = {60, 60};
+        hit.byType[static_cast<std::size_t>(DamageType::Fire)] = {40, 40};
+        TargetAilmentHitDamage mods;
+        ApplyNativeHitBonuses(hit, stats, {.attack = true}, false, false, mods);
+        FilterDamagePacket(hit, noElemental, false);
+        (void)ResolveTargetAilmentHit(hit, mods, pin ? &state : nullptr, ailments);
+        POE_CHECK_NEAR(hit.TotalAverage(), expected, 1e-9);
+        POE_CHECK_NEAR(ailments.TotalAverage(), expected, 1e-9);
+        POE_CHECK(!ResolveTargetAilmentExtra(hit, false, false, false, false, false, true));
+    };
+    check(false, false, 160);
+    check(true, false, 190);
+    check(true, true, 150);
+    p.dealOnlyFire = true;
+    check(true, false, 40);
+}
+
+POE_TEST("1.0 Intimidate begins on immobilisation, does not extend on ordinary hits and adds to damage taken")
+{
+    PassiveStatTotals p;
+    const auto text = "Enemies are Intimidated for 4 seconds when you Immobilise them";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, p));
+    p.choiceRules = p.poe2 = true;
+    Add(p, text);
+    Add(p, text);
+    HitAilmentInput hit;
+    hit.targetPoiseThresholdPoe = 100;
+    hit.pinHitPoe = 500;
+    hit.debuffPassives = &p;
+    AilmentSystem system;
+    POE_CHECK(system.ApplyHitAilmentsAt(1, hit, 1, false).appliedPin);
+    POE_CHECK(system.GetState(1)->debuffs.IntimidatePct() == 0);
+    hit.targetIsEnemy = true;
+    POE_CHECK(system.ApplyHitAilmentsAt(2, hit, 1, false).appliedPin);
+    const auto& debuffs = system.GetState(2)->debuffs;
+    POE_CHECK(debuffs.intimidateSeconds == 4 && debuffs.IntimidatePct() == 10);
+    MonsterHitResistance resistance;
+    resistance.poe2 = true;
+    resistance.shockTakenIncPct = 20;
+    resistance.intimidateTakenPct = debuffs.IntimidatePct();
+    resistance.armourBreakHitDamageTakenPct[0] = 15;
+    POE_CHECK_NEAR(1.2 * MonsterModSystem::IncomingDamageMultiplier({}, DamageType::Physical, resistance), 1.45, 1e-9);
+    resistance.isDamageOverTime = true;
+    POE_CHECK_NEAR(1.2 * MonsterModSystem::IncomingDamageMultiplier({}, DamageType::Physical, resistance), 1.30, 1e-9);
+    hit.pinHitPoe = 0;
+    POE_CHECK(!system.ApplyHitAilmentsAt(2, hit, 3, false).appliedPin);
+    POE_CHECK(system.GetState(2)->debuffs.intimidateSeconds == 2);
+    system.AdvanceActorTo(2, 5, false);
+    POE_CHECK(!system.GetState(2) || system.GetState(2)->debuffs.IntimidatePct() == 0);
+}
+
+POE_TEST("1.0 local Armour Break adds once to melee hits before increases and rarity")
+{
+    PassiveStatTotals p;
+    p.armourBreakHitPct = 10;
+    SkillAilmentModifiers hit;
+    hit.weaponArmourBreak = 25;
+    POE_CHECK(hit.HitArmourBreak(p, true, 100) == 10);
+    p.choiceRules = true;
+    POE_CHECK(hit.HitArmourBreak(p, true, 100) == 35);
+    hit.damageDealtPoe = 50;
+    POE_CHECK(hit.HitArmourBreak(p, true, 100) == 30);
+    POE_CHECK(hit.HitArmourBreak(p, false, 100) == 5);
+    for (bool* exclude : {&hit.projectile, &hit.nonWeaponNonMelee, &hit.skipHeavyStun}) {
+        *exclude = true;
+        POE_CHECK(hit.HitArmourBreak(p, true, 100) == 5);
+        *exclude = false;
+    }
+    p.armourBreakHitPct = 0;
+    POE_CHECK(hit.HitArmourBreak(p, true, 100) == 25);
+}
+
+POE_TEST("1.0 Conqueror Plate refreshes a single Intimidate only on the attacker")
+{
+    AilmentSystem system;
+    PassiveStatTotals gear;
+    gear.intimidateWhenHitSeconds = 4;
+    system.IntimidateWhenHit(42, 1, gear, false);
+    POE_CHECK(!system.GetState(42));
+    gear.choiceRules = true;
+    system.IntimidateWhenHit(0, 1, gear, false);
+    POE_CHECK(!system.GetState(0));
+    system.IntimidateWhenHit(42, 1, gear, false);
+    POE_CHECK(system.GetState(42)->debuffs.IntimidatePct() == 10);
+    system.IntimidateWhenHit(42, 3, gear, true);
+    POE_CHECK(system.GetState(42)->debuffs.intimidateSeconds == 4);
+    gear.intimidateWhenHitSeconds = 0;
+    system.IntimidateWhenHit(42, 5, gear, false);
+    system.AdvanceActorTo(42, 6.75, false);
+    POE_CHECK(system.GetState(42)->debuffs.intimidateSeconds == 0.25);
+    system.AdvanceActorTo(42, 7, false);
+    POE_CHECK(!system.GetState(42) || system.GetState(42)->debuffs.IntimidatePct() == 0);
+}
+
+POE_TEST("1.0 active block checks a successful block with a raised shield")
+{
+    PassiveStatTotals p;
+    const auto line = "25% increased Chance to Block if you've Blocked a Hit with a Blocking Skill Recently";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+    p.choiceRules = p.poe2 = true;
+    Add(p, line);
+    const PassivePredicate condition{PC::ShieldBlock, kRecentlySeconds};
+    POE_CHECK(p.conditional->groups.at(condition).incBlockChancePct == 25);
+    PassiveEventHistory history;
+    history.RecordBlock(false);
+    POE_CHECK(!history.Advance(0).Matches(condition));
+    history.RecordBlock(true);
+    POE_CHECK(history.Advance(3.9).Matches(condition));
+    POE_CHECK(!history.Advance(0.2).Matches(condition));
+}
+
+POE_TEST("1.0 combat windows count distinct pins and capped kills, refreshing and expiring independently")
+{
+    auto input = std::make_unique<Layer1Input>();
+    input->gemGeneration = 1;
+    input->evasion = 100;
+    auto& p = input->passives;
+    p.poe2 = true;
+    for (const auto* line : {
+        "30% increased Damage if you've killed a Bleeding Enemy Recently",
+        "20% increased Area of Effect if you've Stunned an Enemy with a Two Handed Melee Weapon Recently",
+        "16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds",
+        "10% increased Critical Damage Bonus for each Enemy you've Pinned in the past 8 seconds",
+        "5% increased Physical Damage per Blinded Enemy in your Presence",
+        "2% increased Attack Speed with Swords per Enemy killed Recently, up to a maximum of 20%",
+        "Sword Skills have 3% increased Area of Effect per Enemy killed Recently, up to a maximum of 30%",
+        "Enemies Blinded by you have 30% reduced Critical Hit Chance",
+        "You have Stolen Sight while a Blinded enemy is in your Presence",
+        "Leech Mana 8% faster" }) {
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+        p.choiceRules = true;
+        Add(p, line);
+        p.choiceRules = false;
+    }
+    p.choiceRules = true;
+    p.blindEffectIncPct = 50;
+    POE_CHECK(p.manaLeechFasterPct == 8);
+    PassiveStatTotals scaled;
+    scaled.choiceRules = true;
+    Add(scaled, "4% increased Attack Speed with Swords per Enemy killed Recently, up to a maximum of 18%");
+    PassiveObservations count;
+    count.recentKills = 5;
+    const auto& [predicate, bonus] = *scaled.conditional->groups.begin();
+    POE_CHECK(scaled.AddScaled(predicate.kind, bonus, count.PlayerStacks(predicate)));
+    POE_CHECK(scaled.swordSpeedIncPct == 18);
+    MonsterOutgoingModifier mods;
+    mods.critChanceIncPct = -p.blindEnemyCritReductionPct;
+    POE_CHECK_NEAR(mods.DeadlyCritChance(), 0.14, 1e-9);
+    mods.critChanceIncPct = -120;
+    POE_CHECK(mods.DeadlyCritChance() == 0);
+    auto engine = std::make_unique<StatEngine>();
+    engine->SetLayer1(*input);
+    Config cfg;
+    POE_CHECK(engine->RebuildIfDirty(PassiveTestPack(), cfg));
+    const auto base = engine->GetSnapshot();
+    PassiveEventHistory history;
+    history.RecordPin(1);
+    history.RecordPin(2);
+    history.Record(PC::InflictedDamaging);
+    history.Record(PC::TwoHandStun);
+    history.Record(PC::KilledBleeding);
+    for (int i = 0; i < 12; ++i) history.Record(PC::Kill);
+    (void)history.Advance(2);
+    history.RecordPin(2);
+    auto obs = history.Advance(0);
+    POE_CHECK(obs.PlayerStacks({PC::BlindedNearby}) == 0);
+    POE_CHECK(base->passiveAilments.incPhysicalDamagePct == 0);
+    obs.blindedEnemies = 2;
+    POE_CHECK(obs.PlayerStacks({PC::BlindedNearby}) == 2);
+    engine->SetPassiveConditions(obs);
+    POE_CHECK(engine->RebuildIfDirty(PassiveTestPack(), cfg));
+    const auto active = engine->GetSnapshot();
+    const auto& a = active->passiveAilments;
+    POE_CHECK(a.incGlobalDamagePct == 46 && a.incAreaOfEffectPct == 20);
+    POE_CHECK(a.globalCritBonusIncPct == 20 && a.incPhysicalDamagePct == 10);
+    POE_CHECK(a.swordAreaIncPct == 30 && a.weapons[static_cast<std::size_t>(PassiveWeapon::Sword)].speedIncPct == 20);
+    POE_CHECK(a.weapons[static_cast<std::size_t>(PassiveWeapon::Axe)].speedIncPct == 0);
+    POE_CHECK(a.incGlobalCritChancePct == 45);
+    POE_CHECK_NEAR(active->evasion, base->evasion * 1.30, 1e-6);
+    engine->SetPassiveConditions(history.Advance(2));
+    POE_CHECK(engine->RebuildIfDirty(PassiveTestPack(), cfg));
+    const auto expired = engine->GetSnapshot();
+    const auto& b = expired->passiveAilments;
+    POE_CHECK(b.incGlobalDamagePct == 16 && b.incAreaOfEffectPct == 0 && b.swordAreaIncPct == 0);
+    POE_CHECK(b.incGlobalCritChancePct == 0 && b.globalCritBonusIncPct == 20);
+    engine->SetPassiveConditions(history.Advance(4));
+    POE_CHECK(engine->RebuildIfDirty(PassiveTestPack(), cfg));
+    const auto last = engine->GetSnapshot();
+    POE_CHECK(last->passiveAilments.incGlobalDamagePct == 0 && last->passiveAilments.globalCritBonusIncPct == 10);
+    POE_CHECK(history.Advance(2).pinnedEnemies == 0);
+    for (std::uint32_t id = 1; id <= 6; ++id) history.RecordPin(id);
+    engine->SetPassiveConditions(history.Advance(0));
+    POE_CHECK(engine->RebuildIfDirty(PassiveTestPack(), cfg));
+    POE_CHECK(engine->GetSnapshot()->passiveAilments.globalCritBonusIncPct == 50);
+}
+
 POE_TEST("1.0 Opening Blows use inclusive pre-hit life per target, including promoted bosses")
 {
     using enum MonsterRarity;
@@ -630,7 +959,7 @@ POE_TEST("1.0 Opening Blows add to hit increases before the clamp, never to the 
     p.poe2 = true;
     POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
     p.choiceRules = true;
-    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Opening Blows have 30% increased Critical Damage Bonus", p));
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line("Opening Blows have 30% increased Critical Hit Chance", p));
     POE_CHECK(!PassiveStatParser::ParsePoe2Line("Opening Blows deal 24% increased Damage over Time", p));
     PassiveStatTotals node;
     node.poe2 = node.choiceRules = true;
@@ -749,4 +1078,38 @@ POE_TEST("P3b4 Arcane Surge and Onslaught expire independently and cannot be rev
     POE_CHECK(halfway.Matches({PC::Onslaught}));
     POE_CHECK(!history.Advance(2.0).Matches({PC::Onslaught}));
     POE_CHECK(!history.Advance(1.0, 100.0).Matches({PC::ArcaneSurge}));
+}
+
+POE_TEST("Low target life includes 63 of 180 for the critical damage bonus")
+{
+    PassiveStatTotals p;
+    p.choiceRules = p.poe2 = true;
+    p.critBonusVsLowLifePct = 50;
+    const auto bonus = TargetCriticalBonus::From(p, 100, 0);
+    const auto damage = [&](double life) {
+        return 200 * bonus.Factor(false, TargetLifeFlags(life, 180, ActiveRuleValues().lowLifeFraction), nullptr);
+    };
+    POE_CHECK_NEAR(damage(std::nextafter(63.0f, 62.0f)), 250, 1e-9);
+    POE_CHECK(AtOrBelowFraction(35, 100, 0.35));
+    POE_CHECK(!AtOrBelowFraction(std::nextafter(35.0f, 36.0f), 100, 0.35));
+    POE_CHECK_NEAR(damage(63), 250, 1e-9);
+    POE_CHECK_NEAR(damage(std::nextafter(63.0f, 64.0f)), 200, 1e-9);
+    POE_CHECK(TargetLifeFlags(90, 180, 0.5)[static_cast<std::size_t>(PC::TargetLow)]);
+}
+
+POE_TEST("Player low life includes 63 of 180")
+{
+    StatSnapshot stats;
+    stats.poe2Passives = true;
+    POE_CHECK(GetPlayerLifeConditions(63, 200, 180, stats).lowLife);
+    POE_CHECK(!GetPlayerLifeConditions(std::nextafter(63.0f, 64.0f), 200, 180, stats).lowLife);
+}
+
+POE_TEST("Low mana and low energy shield include 63 of 180")
+{
+    PassiveObservations obs;
+    SetResourceConditions(obs, 63, 180, false, 63, 180);
+    POE_CHECK(obs.Matches({PC::LowMana}) && obs.Matches({PC::LowEs}));
+    SetResourceConditions(obs, std::nextafter(63.0f, 64.0f), 180, false, std::nextafter(63.0f, 64.0f), 180);
+    POE_CHECK(!obs.Matches({PC::LowMana}) && !obs.Matches({PC::LowEs}));
 }

@@ -3,6 +3,7 @@
 import base64
 import itertools
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -13,8 +14,40 @@ import urllib.request
 import pytest
 
 
+def _stop_process(process):
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        # Edge runs renderers and other helpers under the preview process.
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                check=True,
+                capture_output=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logging.warning("Could not stop preview process tree %s: %s", process.pid, exc)
+            process.kill()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            logging.error("Preview process %s still pending after forced shutdown", process.pid)
+            raise
+
+
+@pytest.fixture
+def preview_browser_factory():
+    return _preview_browser
+
+
 @pytest.fixture
 def preview_browser(tmp_path):
+    yield from _preview_browser(tmp_path)
+
+
+def _preview_browser(tmp_path):
     websocket = pytest.importorskip("websocket")
     edge = (
         Path(os.environ.get("ProgramFiles(x86)", ""))
@@ -79,11 +112,9 @@ def preview_browser(tmp_path):
             finally:
                 ws.close()
         finally:
-            browser.terminate()
-            browser.wait(timeout=15)
+            _stop_process(browser)
     finally:
-        server.terminate()
-        server.wait(timeout=15)
+        _stop_process(server)
 
 
 @pytest.fixture

@@ -286,6 +286,29 @@ namespace SkyrimPoE::Runtime
         return out;
     }
 
+    bool EquipmentSync::MatchesRangedEffects(RE::PlayerCharacter* player, RE::FormID weapon, const Core::WeaponLocalStats& local, Core::InventoryItemKey* matchedKey)
+    {
+        // Two copies can share the same Skyrim form but have different identified bases.
+        // Read the worn instance before locking the published gear snapshot.
+        auto* entry = player ? player->GetEquippedEntryData(false) : nullptr;
+        if (!entry || !entry->object || entry->object->GetFormID() != weapon || !entry->extraLists) return false;
+        for (auto* extra : *entry->extraLists) {
+            if (!extra || !extra->HasType<RE::ExtraWorn>()) continue;
+            const auto* uid = extra->GetByType<RE::ExtraUniqueID>();
+            Core::InventoryItemKey key{};
+            if (uid && uid->baseID == player->GetFormID() && uid->uniqueID)
+                key = Core::InventoryItemKey{uid->baseID, uid->uniqueID};
+            constexpr auto main = static_cast<std::size_t>(Core::EquipSlot::MainHand);
+            std::scoped_lock lock(g_gearMutex);
+            if (matchedKey) *matchedKey = key;
+            return g_meta[main].occupied && g_meta[main].baseFormId == weapon && g_meta[main].key == key &&
+                (key.IsValid() || (!g_meta[main].gen1Record && (local.blackfireShare > 0 || local.bowRainIncreasedPct > 0 ||
+                    local.additionalBolts || local.rainAdditionalCount || local.reloadMs))) &&
+                g_equipment.gen1WeaponLocal[main] == local;
+        }
+        return false;
+    }
+
     void EquipmentSync::MarkDirty() noexcept
     {
         GridProvider::Invalidate();

@@ -6,12 +6,16 @@
 namespace SkyrimPoE::Runtime::BowCombatRuntime
 {
     void Initialize(const Core::DataPack* pack, const Core::StatEngine* engine, const Core::Config* config);
+    double ActionMovementFactor();
+    void ClearRainMotion();
     void Reset();
     void Tick(double deltaSec, bool paused);
     std::uint64_t Epoch() noexcept;
     std::shared_ptr<const Core::StatSnapshot> Snapshot();
+    struct HailView { unsigned loaded{}, capacity{}, reloadMs{}, extra{}; };
+    HailView HailStatus(std::uint64_t gem);
     Core::BowShotReport LatestReport(std::uint64_t binding = 0);
-    std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch);
+    std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch, bool bolt = false);
     void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch);
     void Finish(std::uint64_t shot);
     std::shared_ptr<const Core::BowShotSnapshot> Find(std::uint64_t shot);
@@ -20,7 +24,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     std::optional<Core::BowArrowHit> TakeHit(std::uint32_t handle, std::uint32_t targetId,
         bool targetIsPlayer, bool isHostile, std::uint64_t epoch, bool predicted);
     std::optional<Core::BowArrowHit> InspectContact(std::uint32_t handle, std::uint32_t targetId,
-        bool targetIsPlayer, bool isHostile, std::uint64_t epoch);
+        bool targetIsPlayer, bool isHostile, std::uint64_t epoch, bool playerOwned);
     void Impact(const Core::BowArrowHit& hit, RE::Actor* target, const RE::NiPoint3& point,
         const RE::NiPoint3& direction, double scaledDamage, std::uint64_t epoch);
     void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch, double engineDistance);

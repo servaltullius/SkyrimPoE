@@ -84,10 +84,11 @@ namespace SkyrimPoE::Core
 
     // The 1.0 tree and Slam support contribute to one roll on the first power-attack hit.
     [[nodiscard]] unsigned SlamAftershockCount(const PassiveStatTotals& passives, bool mace,
-        double supportChancePct, double rollPct) noexcept;
+        double supportChancePct, double rollPct, bool empowered = false) noexcept;
 
     struct NativeAttackAugmentStats
     {
+        SupportDamage supportDamage;
         double physicalDamageMult = 1.0;
         double attackSpeedMult = 1.0;
         double costMult = 1.0;
@@ -104,12 +105,14 @@ namespace SkyrimPoE::Core
         double critBonusMult = 1.0;
         double areaMult = 1.0;       // 범위 반경 배율
         double areaDamageMult = 1.0;
+        bool elementalPenetration = false;
         DamageTypeValues penetrationPct{};
         std::uint8_t additionalProjectiles = 0;
         std::uint8_t pierceCount = 0;
         double pierceChancePct = 0.0;  // 확정 관통을 제외한 확률
         double piercedEnemyDamageMult = 1.0;
         bool forkEnabled = false;
+        double afterChainDamageMult = 1.0;
         double forkedDamageMult = 1.0;
         std::uint8_t chainCount = 0;
         std::vector<NativeSupportEvalRow> supportRows;
@@ -137,6 +140,7 @@ namespace SkyrimPoE::Core
         double pierceChancePct = 0.0;
         double piercedEnemyDamageMult = 1.0;
         bool forkEnabled = false;
+        double afterChainDamageMult = 1.0;
         double forkedDamageMult = 1.0;
         std::uint8_t chainCount = 0;
 

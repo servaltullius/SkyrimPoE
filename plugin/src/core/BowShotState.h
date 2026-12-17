@@ -20,6 +20,18 @@ namespace SkyrimPoE::Core
     };
 
     // A에서 확정한다. 발사 뒤 장비·칸·젬을 바꿔도 이 값은 바뀌지 않는다.
+    // Paid on the main tick. Hooks only pass this token through to the impact queue.
+    struct RainRelease
+    {
+        std::uint64_t generation{}, run{};
+        std::uint8_t quality{};
+        double bowRainIncreasedPct{};
+        bool paid{}, frenzy{};
+        unsigned loadedBolts{}, extraRain{}, reloadMs{};
+        double movementReductionPct{}, releasedAt{};
+        std::uint64_t hailShot{};
+        double aimedRoll = -1;
+    };
     struct BowShotSnapshot
     {
         ResolvedInput input;
@@ -33,10 +45,12 @@ namespace SkyrimPoE::Core
         std::optional<BowGemStats> gemStats;
         std::shared_ptr<const StatSnapshot> stats;
         BowCriticalHit criticalHit;
+        bool nativeBolt = false;
+        std::shared_ptr<RainRelease> rain;
     };
 
     // 엔진은 자기 치명타를 이미 계산한다. 연결한 공격의 PoE 치명타는 발사 때의 능력치로 따로 판정한다.
-    [[nodiscard]] BowCriticalHit ResolveBowCriticalHit(const BowShotSnapshot& shot, double rollPct) noexcept;
+    [[nodiscard]] BowCriticalHit ResolveBowCriticalHit(const BowShotSnapshot& shot, double rollPct, double distanceScale = 0) noexcept;
     [[nodiscard]] BowCriticalHit BowImpactCritical(const BowShotSnapshot& shot, bool engineCritical) noexcept;
     [[nodiscard]] constexpr bool BowHooksAvailable(bool fire, bool launch, bool impact, bool damage) noexcept
     {
@@ -114,6 +128,8 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] double BowSupportScale(const NativeAttackAugmentStats& supports, bool forked, bool pierced) noexcept;
     [[nodiscard]] double BowHitScale(const BowArrowHit& hit, double critMult) noexcept;
+    // Apply after capturing the ailment basis. A lightning beam starts at hop zero.
+    [[nodiscard]] double BowAfterChainDamageMult(const BowArrowHit& hit, unsigned lightningBeamHop = 0) noexcept;
 
     // 관통 → 갈래 → 연쇄 순서로 다음 화살에 넘길 남은 예산과 적중 이력을 확정한다.
     [[nodiscard]] std::optional<BowArrowFlight> NextBowFlight(const BowArrowFlight& parent,
@@ -133,28 +149,33 @@ namespace SkyrimPoE::Core
         void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch) noexcept;
         // A에서 1회. 0이면 이번에는 엔진 화살만 나간다.
         [[nodiscard]] std::uint64_t Begin(BowShotSnapshot snapshot, double now);
+        [[nodiscard]] std::uint64_t BeginBolt(std::uint32_t weapon, std::uint32_t ammo,
+            std::shared_ptr<const StatSnapshot> stats, double now);
         [[nodiscard]] std::shared_ptr<const BowShotSnapshot> FindShot(std::uint64_t shotId, double now) const noexcept;
 
         // B가 유효한 화살 핸들을 돌려줘야 차감할 비용이 된다. 같은 발사의 추가 화살은 무료다.
         bool AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now);
         [[nodiscard]] bool TracksArrow(std::uint32_t handle, double now) const noexcept;
         [[nodiscard]] bool OwnsChild(std::uint64_t shotId, std::uint32_t handle, double now) const noexcept;
+        void CancelUnpaid(std::uint64_t shotId) noexcept;
         void FinishLaunch(std::uint64_t shotId) noexcept;  // A 복귀. 화살 없는 발사의 예약 취소.
         void FinishVolley(std::uint64_t shotId, double now) noexcept;
         [[nodiscard]] BowShotReport LatestReport(std::uint64_t binding = 0) const noexcept;
         // 주 틱에서 실제 잔액을 알린 뒤 정산한다. 이미 적중한 발사는 남은 자원까지 지불한다.
-        [[nodiscard]] SkillResourceCost TakeCommittedCost() noexcept;
+        [[nodiscard]] SkillResourceCost TakeCommittedCost(
+            std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases = nullptr);
 
         // 모든 화살의 피해·액터 효과는 실제 HitData에서만 확정한다.
         [[nodiscard]] std::optional<BowArrowHit> TakeActorHit(std::uint32_t handle, double now,
             std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool predicted = false);
         [[nodiscard]] std::optional<BowArrowHit> InspectContact(std::uint32_t handle, double now,
-            std::uint32_t targetId, bool targetIsPlayer, bool isHostile);
+            std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool playerOwned = true);
         [[nodiscard]] std::optional<BowArrowHit> TakeTerrainImpact(std::uint32_t handle, double now);
         void Expire(double now);
         void Reset() noexcept;
 
     private:
+        std::uint64_t RegisterShot(BowShotSnapshot snapshot, double now);
         static constexpr std::size_t kRecentShots = 12;
         std::array<BowShotReport, kRecentShots> reports_{};
         BowShotReport* ReportFor(std::uint64_t shotId) noexcept;
@@ -177,7 +198,7 @@ namespace SkyrimPoE::Core
         };
         enum class ImpactSource { HitData, Prediction, Contact, Terrain };
         std::optional<BowArrowHit> TakeImpact(std::uint32_t handle, double now, ImpactSource source,
-            std::uint32_t targetId, bool targetIsPlayer, bool isHostile);
+            std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool playerOwned = true);
 
         std::uint64_t nextShot_ = 0;  // Reset 뒤에 복귀한 옛 훅이 새 발사를 찾지 못하게 계속 증가한다.
         std::map<std::uint64_t, Shot> shots_;  // B가 돌아오는 순서와 무관하게 A 발사 순서로 잔액을 배정한다.

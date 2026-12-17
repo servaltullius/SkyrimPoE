@@ -1,4 +1,6 @@
 #include "test_harness.h"
+#include "core/ArrowRain.h"
+#include "core/WeaponClass.h"
 #include "core/BowGemStats.h"
 #include "core/CleanupVerification.h"
 #include "core/RulesPack.h"
@@ -8,6 +10,57 @@
 #include <numbers>
 
 using namespace SkyrimPoE::Core;
+
+POE_TEST("P4b5 rain gear uses the actual Rain and Bow attack types")
+{
+    constexpr RangedProjectileModifiers gear{.bowRainIncreasedPct = 50.0, .rainAdditionalCount = 1,
+        .mergingDoubleChancePct = 20.0};
+    int rolls = 0;
+    const auto roll = [&rolls] { ++rolls; return 0.0; };
+    const std::unordered_set<std::string> rainOfArrows{"Attack", "Rain", "Bow", "ProjectileNumber"};
+    const std::unordered_set<std::string> rainOfSteel{"Attack", "Rain", "ProjectileNumber"};
+    const std::unordered_set<std::string> lightningArrow{"Attack", "Bow", "Projectile", "CanBecomeArrowRain"};
+    const std::unordered_set<std::string> basicCrossbow{"Attack", "Projectile", "ProjectilesFromUser"};
+    POE_CHECK(RollRangedProjectileCount(rainOfArrows, 4, false, gear, roll) == 7);
+    POE_CHECK(RollRangedProjectileCount(rainOfArrows, 3, false, {.bowRainIncreasedPct = 50.0}, roll) == 4);
+    POE_CHECK(RollRangedProjectileCount(rainOfSteel, 4, false, gear, roll) == 5);
+    POE_CHECK(RollRangedProjectileCount(lightningArrow, 4, false, gear, roll) == 4);
+    POE_CHECK(RollRangedProjectileCount(basicCrossbow, 4, false, gear, roll) == 4);
+    POE_CHECK(RollRangedProjectileCount(rainOfArrows, 4, true, gear, roll) == 4);
+    POE_CHECK(RollRangedProjectileCount(rainOfArrows, 0, false, gear, roll) == 0);
+    POE_CHECK(RollRangedProjectileCount(rainOfArrows, 15, false, gear, roll) == kMaxCastProjectiles);
+    POE_CHECK(rolls == 0);
+}
+
+POE_TEST("P4b5 merging rolls once per shot on the firing effect and doubles the projectile count")
+{
+    constexpr RangedProjectileModifiers gear{.mergingDoubleChancePct = 20.0};
+    const std::unordered_set<std::string> fragmentationRounds{"Attack", "Projectile", "Merging"};
+    const std::unordered_set<std::string> loadFragmentationRounds{"Attack", "CrossbowAmmoSkill"};
+    int rolls = 0;
+    double random = 0.19;
+    const auto roll = [&] { ++rolls; return random; };
+    POE_CHECK(RollRangedProjectileCount(loadFragmentationRounds, 5, false, gear, roll) == 5);
+    POE_CHECK(RollRangedProjectileCount(fragmentationRounds, 5, true, gear, roll) == 5);
+    POE_CHECK(rolls == 0);
+    POE_CHECK(RollRangedProjectileCount(fragmentationRounds, 5, false, gear, roll) == 10);
+    POE_CHECK(rolls == 1);
+    random = 0.20;
+    POE_CHECK(RollRangedProjectileCount(fragmentationRounds, 5, false, gear, roll) == 5);
+    POE_CHECK(rolls == 2);
+    POE_CHECK(RollRangedProjectileCount(fragmentationRounds, 9, false,
+        {.mergingDoubleChancePct = 100.0}, roll) == 18);
+    POE_CHECK(rolls == 2);
+    random = 0.149;
+    for (const auto base : {8, 10, 16, 255}) {
+        POE_CHECK(RollRangedProjectileCount(fragmentationRounds, static_cast<std::uint8_t>(base), false,
+            {.mergingDoubleChancePct = 15.0}, roll) == base * 2);
+    }
+    POE_CHECK(rolls == 6);
+    random = 0.15;
+    POE_CHECK(RollRangedProjectileCount(fragmentationRounds, 10, false,
+        {.mergingDoubleChancePct = 15.0}, roll) == 10);
+}
 
 POE_TEST("P4b5 Ice Shot discards subthreshold chill but builds freeze before and after the chill threshold")
 {
@@ -216,4 +269,50 @@ POE_TEST("P4b5 poison burst applies only poison and uses the source damage and s
     PassiveAilmentStats mods{ .magnitudeIncPct = 25.0, .damageFasterPct = 100.0 };
     POE_CHECK(ailments.ApplyPoisonWithoutHitAt(5, base, stats->poisonDurationSec, mods, 25.0, 0.0, false));
     POE_CHECK_NEAR(ailments.TickActorAt(5, 20.0, false).chaosPoeDamage, dps * stats->poisonDurationSec * 1.5, 1e-9);
+}
+
+POE_TEST("1.0 Rain of Arrows keeps its actual volley size and separate impact timestamps")
+{
+    POE_CHECK(std::abs(RainMovementFactor(0.4, 0.8, 0) - 0.3) < 1e-8);
+    POE_CHECK(std::abs(RainMovementFactor(0, 0.8, 15) - 0.405) < 1e-8);
+    POE_CHECK(std::abs(RainMovementFactor(0.6, 0.8, 10) - 0.69) < 1e-8);
+    POE_CHECK(RainMovementFactor(0.8, 0.8, 15) == 1.0);
+    POE_CHECK(RainMovementFactor(0.65, 0.6, 0) == 1.0);
+    POE_CHECK(std::abs(RainMovementFactor(0.65, 0.8, 0) - 0.70) < 1e-8);
+    WeaponLocalStats alloy10, alloy15;
+    alloy10.skillMovementPenaltyReductionPct = 10;
+    alloy15.skillMovementPenaltyReductionPct = 15;
+    POE_CHECK(alloy10 != alloy15);
+    POE_CHECK(std::abs(RainMovementFactor(0, 0.6, alloy10.skillMovementPenaltyReductionPct) - 0.37) < 1e-8);
+    const auto plain = MakeArrowRainPlan({.baseArrows = 30});
+    POE_CHECK(plain && plain->arrowCount == 30);
+    POE_CHECK(ArrowRainPlan::kMaximumActiveRains == 1);
+    POE_CHECK_NEAR(plain->rainRadiusSkyrim, 360.0, 1e-9);
+    POE_CHECK_NEAR(plain->impactRadiusSkyrim, 70.0, 1e-9);
+    POE_CHECK_NEAR(plain->firstImpactDelaySec, 1.2, 1e-9);
+    POE_CHECK_NEAR(plain->impactIntervalSec, 0.08, 1e-9);
+    POE_CHECK_NEAR(plain->minimumTargetHitIntervalSec, 0.12, 1e-9);
+    const auto last = plain->ImpactAt(29, 1.0, 0.0);
+    POE_CHECK(last);
+    POE_CHECK_NEAR(last->offsetSec, 3.52, 1e-9);
+    POE_CHECK(!plain->ImpactAt(30, 0.5, 0.5));
+    POE_CHECK(!plain->ImpactAt(0, -0.1, 0.5));
+
+    const auto modified = MakeArrowRainPlan({.center = {130.0, 250.0}, .baseArrows = 39,
+        .additionalArrows = 2, .increasedArrowCountPct = 50.0, .consumedFrenzy = true,
+        .projectileSpeedMultiplier = 2.0, .radiusMultiplier = 1.5});
+    POE_CHECK(modified && modified->arrowCount == 153);
+    POE_CHECK_NEAR(modified->rainRadiusSkyrim, 540.0, 1e-9);
+    POE_CHECK_NEAR(modified->impactRadiusSkyrim, 105.0, 1e-9);
+    POE_CHECK_NEAR(modified->minimumTargetHitIntervalSec, 0.12, 1e-9);
+    const auto center = modified->ImpactAt(0, 0.0, 0.9);
+    const auto offset = modified->ImpactAt(1, 0.25, 0.25);
+    POE_CHECK(center && offset);
+    POE_CHECK_NEAR(center->position.x, 130.0, 1e-9);
+    POE_CHECK_NEAR(center->position.y, 250.0, 1e-9);
+    POE_CHECK_NEAR(center->offsetSec, 1.2, 1e-9);
+    POE_CHECK_NEAR(offset->position.x, 130.0, 1e-9);
+    POE_CHECK_NEAR(offset->position.y, 520.0, 1e-9);
+    POE_CHECK_NEAR(offset->offsetSec, 1.24, 1e-9);
+    POE_CHECK(!MakeArrowRainPlan({.baseArrows = 30, .projectileSpeedMultiplier = 0.0}));
 }

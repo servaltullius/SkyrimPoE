@@ -10,6 +10,6 @@ namespace SkyrimPoE::Core
     [[nodiscard]] constexpr bool UsesTreeChoices(
         std::uint32_t generation, std::string_view gameVersion) noexcept
     {
-        return generation == 1 && (gameVersion == "1.0-preview" || gameVersion == "1.0.0");
+        return generation == 1 && (gameVersion == "1.0-preview" || gameVersion == "1.0.0" || gameVersion == "1.0-dev");
     }
 }

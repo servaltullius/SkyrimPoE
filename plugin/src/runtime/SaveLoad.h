@@ -121,6 +121,9 @@ namespace SkyrimPoE::Runtime
         // kNewGame / 성공한 kPostLoadGame 시 판정 및 주 갱신 스레드의 초기화를 예약한다.
         static void SchedulePostLoadOrNewGameInit(bool isNewGame);
 
+        struct HailGem { std::uint64_t id{}; std::uint8_t level{}, quality{}; };
+        [[nodiscard]] static HailGem EquippedHail();
+        [[nodiscard]] static std::optional<Core::SkillSlot> SelectedRain(bool bolt);
         [[nodiscard]] static PersistentState GetStateCopy();
         [[nodiscard]] static std::optional<Core::SaveGeneration> GetContentGeneration();
         [[nodiscard]] static std::uint32_t WorldGemGeneration() noexcept;

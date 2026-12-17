@@ -16,7 +16,10 @@
       isJewel: true, baseFormId: 1, uniqueId: 1, jewelColor: "crimson", rarity: "magic",
       title: jewelName, card: { title: jewelName, rarityBadge: "[마법]", affixLines: [{ textKo: "힘 +5" }] },
     };
+    const level = Number(options.get("level") ?? 100);
+    const exileLevel = Number.isInteger(level) && level >= 1 && level <= 100 ? level : 100;
     const settings = {
+      earlyRefund: rules.generation === 1 && exileLevel <= 10,
       freeRefund: options.get("freeRefund") === "1", ascendancyRefundCost: 5, regretOrbCount: 100,
     };
     const tree = {
@@ -26,7 +29,6 @@
       earnedAscendancyPoints: 8, ascendancyMilestonesBitmask: 15,
       bossKillCount: 30, dragonKillCount: 6, atlasTierPoints: 16,
     };
-    const exileLevel = 100;
     const pointSettings = {
       exileLevel, atlasCompletedTierMask: 0xffff, bonusPassivePoints: 0, bonusAscendancyPoints: 0,
     };
@@ -94,7 +96,7 @@
         ...(preview10 ? { gemGeneration: 1, grantedSkills: grantedSkills(),
           slots: Array.from({ length: 9 }, (_, slotIndex) => ({ slotIndex, occupied: false })) } : {}),
         className: cls ? cls.nameKo || cls.name : "미선택",
-        unallocatedPoints: tree.availableNormalPoints, freePassiveRefund: settings.freeRefund, tree,
+        unallocatedPoints: tree.availableNormalPoints, freePassiveRefund: settings.freeRefund, earlyPassiveRefund: settings.earlyRefund, tree,
         ...(rules.generation === 1 ? { gen1Gear: { equippedSlots: [], tokens: [], bagItems:
           Object.keys(tree.socketedJewels).length ? [] : [{ ...jewel,
             item: { name: jewelName, rarity: jewel.rarity, affixes: jewel.card.affixLines } }] } } : {}),

@@ -365,3 +365,28 @@ POE_TEST("UiBuildCheck: rejects an absent or differing UI protocol")
     POE_CHECK(differing.reason == "UI protocol mismatch");
     POE_CHECK(!Evaluate(buildId, 0, buildId, 1).match);
 }
+
+
+POE_TEST("Development packs require a matching version, source and ESP on every pack")
+{
+    auto dev = GenerationOneFixture();
+    dev.manifest["gameVersion"] = "1.0-dev";
+    dev.meta[3]["schemaVersion"] = 2;
+    for (auto& meta : dev.meta) {
+        meta.update({ {"gameVersion","1.0-dev"}, {"developmentOnly",true}, {"playable",true},
+                      {"devSource",std::string(64, '1')}, {"devEspSha256",std::string(64, 'd')} });
+    }
+    POE_CHECK(dev.Check(1u).identity);
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (const auto key : {"devSource", "developmentOnly", "playable", "devEspSha256", "gameVersion"}) {
+            auto bad = dev;
+            bad.meta[i].erase(key);
+            POE_CHECK(!bad.Check(1u).identity);
+        }
+        auto mixed = dev;
+        mixed.meta[i]["devSource"] = std::string(64, '2');
+        POE_CHECK(!mixed.Check(1u).identity);
+    }
+    dev.meta[3]["schemaVersion"] = 1;
+    POE_CHECK(!dev.Check(1u).identity);
+}

@@ -1,0 +1,60 @@
+import pytest
+
+from check_client_ids import choice_links, compare, index
+
+
+def test_reused_branch_id_requires_its_own_parent_and_grant():
+    parent = {"id": 1, "choiceEffects": [{"effectId": 2, "grantSkill": {"id": "X", "active": "x"}}]}
+    branch = {"id": 3, "requiresChoice": [{"nodeId": 1, "effectId": 2}]}
+    tree = {"nodes": [parent, branch],
+            "choiceSkillData": {"effects": {"X": {"active": "x", "statSets": ["Y"]}}, "statSets": {"Y": {}}}}
+    assert choice_links(tree) == [{"node": 1, "effect": 2, "deferred": False, "grant": "X"}]
+    branch["requiresChoice"][0]["nodeId"] = 3
+    with pytest.raises(ValueError, match="Broken branch"):
+        choice_links(tree)
+    tree["choiceSkillData"]["effects"]["X"]["active"] = "other"
+    with pytest.raises(ValueError, match="Broken skill grant"):
+        choice_links(tree)
+
+
+def test_distinguishes_removed_added_changed_and_duplicate():
+    assert compare({"1": "a", "2": "b"}, {"2": "c", "3": "a"}) == {
+        "added": ["3"], "removed": ["1"], "changed": ["2"]}
+    with pytest.raises(ValueError, match="Duplicate"):
+        index([{"id": "a"}, {"id": "a"}])
+
+
+def test_penetration_form_patch_preserves_inventory_ids_and_source():
+    import json
+    from check_client_ids import ROOT, gem_forms
+    ledger = json.loads((ROOT / "esp/formid-ledger.json").read_bytes())
+    records = json.loads((ROOT / "esp/records.json").read_bytes())
+    before = json.dumps(records)
+    keys = ("sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration")
+    gems = {key: {"contentId": key, "nameKo": "원소 관통", "effects": [{"color": 3}],
+                  "source": {"variantId": "ElementalPenetrationSupport"}} for key in keys}
+    result = gem_forms(gems, ledger, records)
+    assert json.dumps(records) == before
+    assert len({v["formId"] for v in result["forms"].values()}) == 3
+    for key in keys:
+        delta = result["recordChanges"][key]
+        assert delta["Name"]["after"] == "보조 젬: 원소 관통"
+        assert ("Model.File" in delta) == (key != "sup.ColdPenetration")
+        if "Model.File" in delta:
+            assert delta["Model.File"]["after"].endswith("Sapphire.nif")
+    with pytest.raises(ValueError, match="Missing gem form"):
+        gem_forms(gems, {"entries": []}, records)
+    with pytest.raises(ValueError, match="Invalid gem form"):
+        gem_forms(gems, {"entries": ledger["entries"] * 2}, records)
+
+
+def test_rain_development_identity_and_colliding_form():
+    from check_client_ids import RAIN, RAIN_FORM, gem_forms
+    candidate = {RAIN: {"contentId": RAIN, "nameKo": "화살비", "shape": "S7", "ready": True,
+                        "source": {"grantedEffectId": "RainOfArrowsPlayer"}, "effects": [{"color": 2}]}}
+    assert gem_forms(candidate, {"entries": []}, [])["forms"] == {RAIN: RAIN_FORM}
+    with pytest.raises(ValueError, match="Rain of Arrows"):
+        gem_forms(candidate, {"entries": [dict(RAIN_FORM, contentId="occupied")]}, [])
+    candidate[RAIN]["ready"] = False
+    with pytest.raises(ValueError, match="Rain of Arrows"):
+        gem_forms(candidate, {"entries": []}, [])

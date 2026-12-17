@@ -444,6 +444,22 @@ namespace SkyrimPoE::Core
         const auto normalized = ToLowerAscii(Trim(statLine));
         const std::string_view line = normalized;
         if (out.choiceRules && !keystone) {
+            if (line == "enemies are intimidated for 4 seconds when you immobilise them") {
+                out.intimidateOnImmobiliseSeconds = 4.0;
+                return true;
+            }
+            if (line == "you have stolen sight while a blinded enemy is in your presence") {
+                out.stolenSight = true;
+                return true;
+            }
+            if (line == "cannot be blinded while on full life") {
+                out.blindImmuneAtFullLife = true;
+                return true;
+            }
+            if (line == "cannot be blinded") {
+                out.blindImmune = true;
+                return true;
+            }
             if (line == "blind you inflict with hits against enemies is also applied to you") {
                 out.shareBlindOnHit = true;
                 return true;
@@ -734,6 +750,7 @@ namespace SkyrimPoE::Core
         }
 
         if (line == "energy shield does not recharge") { out.esCannotRecharge = true; return true; }
+        if (line == "you are immune to bleeding") { out.bleedImmune = true; return true; }
         if (line == "deflected hits cannot inflict bleeding on you") { out.deflectPreventsBleed = true; return true; }
         if (line == "skills gain a base life cost equal to base mana cost") { out.matchingBaseLifeCost = true; return true; }
         if (line == "skills fire an additional projectile") { out.additionalProjectiles += 1.0; return true; }
@@ -1144,6 +1161,11 @@ namespace SkyrimPoE::Core
         if (out.choiceRules) {
             static constexpr PrefixStat previewStats[]{
                 { "opening blows deal ", "increased damage", &PassiveStatTotals::openingBlowDamageIncPct },
+                { "opening blows have ", "increased critical damage bonus", &PassiveStatTotals::critBonusOpeningPct },
+                { "gain ", "life on dealing an opening blow", &PassiveStatTotals::lifePerOpeningBlow, false },
+                { "enemies blinded by you have ", "reduced critical hit chance", &PassiveStatTotals::blindEnemyCritReductionPct },
+                { "leech mana ", "faster", &PassiveStatTotals::manaLeechFasterPct },
+                { "gain ", "of damage as extra physical damage against pinned enemies", &PassiveStatTotals::physicalAsExtraVsPinnedPct },
                 { "projectiles deal ", "increased damage with hits for each time they have pierced", &PassiveStatTotals::projectileHitDamagePerPiercePct },
                 { "", "increased critical damage bonus against stunned enemies", &PassiveStatTotals::critBonusVsStunnedPct },
                 { "", "increased critical damage bonus against bleeding enemies", &PassiveStatTotals::critBonusVsBleedingPct },
@@ -1403,6 +1425,12 @@ namespace SkyrimPoE::Core
         bool requiresChoiceRules = false;
     };
     static constexpr ConditionalSuffix kConditionalSuffixes[]{
+            { " if you've killed a bleeding enemy recently", { PC::KilledBleeding, kRecentlySeconds }, true },
+            { " if you've stunned an enemy with a two handed melee weapon recently", { PC::TwoHandStun, kRecentlySeconds }, true },
+            { " if you've inflicted a damaging ailment in the past 8 seconds", { PC::InflictedDamaging, 8.0 }, true },
+            { " for each enemy you've pinned in the past 8 seconds", { PC::RecentPinnedEnemies, kPinnedEnemyWindow }, true },
+            { " for each enemy you've pinned in the past 8 seconds, up to 50%", { PC::RecentPinnedEnemies, kPinnedEnemyWindow }, true },
+            { " per blinded enemy in your presence", { PC::BlindedNearby }, true },
             { " while you have arcane surge", { PC::ArcaneSurge } },
             { " if you have killed recently", { PC::Kill, kRecentlySeconds } },
             { " if you've killed recently", { PC::Kill, kRecentlySeconds } },
@@ -1463,6 +1491,7 @@ namespace SkyrimPoE::Core
             { " if you haven't attacked recently", { PC::Attacked, kRecentlySeconds, true } },
             { " if you've cast a spell recently", { PC::Cast, kRecentlySeconds } },
             { " if you've blocked with a raised shield recently", { PC::ShieldBlock, kRecentlySeconds } },
+            { " if you've blocked a hit with a blocking skill recently", { PC::ShieldBlock, kRecentlySeconds }, true },
             { " for each time you've blocked in the past 10 seconds", { PC::RecentBlocks, kBlockCountWindow } },
             { " for each different spell you've cast in the last eight seconds", { PC::DifferentSpells, kDifferentSpellWindow } },
             { " while on low energy shield", { PC::LowEs } },
@@ -1517,6 +1546,10 @@ namespace SkyrimPoE::Core
             {PC::DifferentSpells, &PassiveStatTotals::incCastSpeedPct},
             {PC::RecentBlocks, &PassiveStatTotals::incMovementSpeedPct},
             {PC::RecentEnduranceConsumed, &PassiveStatTotals::incFireDamagePct},
+            {PC::RecentPinnedEnemies, &PassiveStatTotals::globalCritBonusIncPct},
+            {PC::BlindedNearby, &PassiveStatTotals::incPhysicalDamagePct},
+            {PC::RecentKills, &PassiveStatTotals::swordSpeedIncPct},
+            {PC::RecentKills, &PassiveStatTotals::swordAreaIncPct},
             {PC::PerRage, &PassiveStatTotals::incPhysicalDamagePct},
             {PC::PerRage, &PassiveStatTotals::incFireDamagePct},
             {PC::PerRage, &PassiveStatTotals::incArmourPct},
@@ -1528,7 +1561,9 @@ namespace SkyrimPoE::Core
         bool matched = false;
         for (const auto& entry : supported) {
             if (source == entry.source && bonus.*entry.stat != 0.0) {
-                this->*entry.stat += count * (bonus.*entry.stat);
+                // 1.0 stat_descriptions.csd includes the 50% cap omitted by PoB 0.25.0.
+                const double increase = count * (bonus.*entry.stat);
+                this->*entry.stat += source == PC::RecentPinnedEnemies ? std::min(50.0, increase) : increase;
                 matched = true;
             }
         }
@@ -1608,6 +1643,22 @@ namespace SkyrimPoE::Core
             predicate = PassivePredicate{PC::TargetDistance, metres, false, filter};
             line = line.substr(0, pos);
         }
+        constexpr std::string_view killCount = " per enemy killed recently, up to a maximum of ";
+        constexpr std::string_view swordArea = "sword skills have ";
+        double perKill = 0.0;
+        if (const auto pos = line.find(killCount); !predicate && pos != line.npos) {
+            double cap;
+            bool percent;
+            std::string_view tail;
+            const auto stat = line.substr(0, pos);
+            const bool area = stat.starts_with(swordArea);
+            if (!out.choiceRules || !ParseLeadingNumber(stat.substr(area ? swordArea.size() : 0), perKill, percent, tail) ||
+                !percent || perKill <= 0 || tail != (area ? "increased area of effect" : "increased attack speed with swords") ||
+                !ParseLeadingNumber(line.substr(pos + killCount.size()), cap, percent, tail) || !percent || !tail.empty() || cap <= 0)
+                return false;
+            predicate = PassivePredicate{PC::RecentKills, cap / perKill};
+            line = stat;
+        }
         constexpr std::string_view hitCount = " for each time you've been hit by an enemy recently, up to ";
         if (const auto pos = line.find(hitCount); !predicate && pos != line.npos) {
             double perHit, cap;
@@ -1679,6 +1730,10 @@ namespace SkyrimPoE::Core
             if (line == "regenerate 2% of maximum life per second") bonus.percentLifeRegen = 2;
             else if (line == "regenerate 2% of maximum mana per second") bonus.percentManaRegen = 2;
             else return false;
+        }
+        else if (predicate->kind == PC::RecentKills) {
+            if (line.starts_with(swordArea)) bonus.swordAreaIncPct = perKill;
+            else bonus.swordSpeedIncPct = perKill;
         }
         else if (crusade && line == "15% more damage") bonus.crusadeDamage = true;
         else if (crusade && line == "15% less damage taken") bonus.crusadeProtection = true;
@@ -1859,6 +1914,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(shockChancePct);
         MAP_STAT(bleedChancePct);
         MAP_STAT(poisonChancePct);
+        MAP_STAT(additionalPoisonStacks);
         MAP_STAT(attackIgniteChancePct);
         MAP_STAT(attackBleedChancePct);
         MAP_STAT(attackPoisonChancePct);
@@ -1900,6 +1956,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(chaosFireSpellIgniteMagnitude);
         MAP_STAT(fireSpellIgniteDealsChaos);
         MAP_STAT(chaosAndBleedImmune);
+        MAP_STAT(bleedImmune);
         MAP_STAT_AS(moreOneHandEmptyOffHandSpeedPct, Override);
         MAP_STAT_AS(convertEsToManaPct, Override);
         MAP_STAT(convertLifeToEsPct);
@@ -1933,6 +1990,18 @@ namespace SkyrimPoE::Core
         MAP_STAT(critBonusVsBleedingPct);
         MAP_STAT(critBonusVsLowLifePct);
         MAP_STAT(critBonusVsFullyBrokenPct);
+        MAP_STAT(critBonusOpeningPct);
+        MAP_STAT(lifePerOpeningBlow);
+        MAP_STAT(manaLeechFasterPct);
+        MAP_STAT(blindEnemyCritReductionPct);
+        MAP_STAT_AS(intimidateOnImmobiliseSeconds, Override);
+        MAP_STAT_AS(intimidateWhenHitSeconds, Override);
+        MAP_STAT(physicalAsExtraVsPinnedPct);
+        MAP_STAT(blindImmuneAtFullLife);
+        MAP_STAT(blindImmune);
+        MAP_STAT(stolenSight);
+        MAP_STAT(swordAreaIncPct);
+        MAP_STAT(swordSpeedIncPct);
         MAP_STAT(attackCritBonusIncPct);
         MAP_STAT(spellCritBonusIncPct);
         MAP_STAT(baseAttackCritPct);
@@ -1990,6 +2059,9 @@ namespace SkyrimPoE::Core
         MAP_STAT(manaOnBlock);
         MAP_STAT(aftershockChancePct);
         MAP_STAT(maceAftershockChancePct);
+        MAP_STAT(empoweredSlamAftershockChancePct);
+        MAP_STAT(slamJaggedGroundChancePct);
+        MAP_STAT(reckoningWhenHit);
         MAP_STAT(aftershockAreaIncPct);
         MAP_STAT(heraldDamageIncPct);
         MAP_STAT(heraldAreaIncPct);
@@ -2095,6 +2167,8 @@ namespace SkyrimPoE::Core
         MAP_STAT(presenceAreaIncPct);
         MAP_STAT(surroundedAreaIncPct);
         MAP_STAT(allyPresenceDamageIncPct);
+        MAP_STAT(avoidLightStun);
+        MAP_STAT(allyPresenceArmour);
         MAP_STAT(reducedIncomingCritBonusPct);
         MAP_STAT(reducedIncomingIgniteMagnitudePct);
         MAP_STAT(reducedIncomingShockMagnitudePct);
@@ -2108,6 +2182,8 @@ namespace SkyrimPoE::Core
         MAP_STAT(flatSpirit);
         MAP_STAT(incSpiritPct);
         MAP_STAT(incMovementSpeedPct);
+        MAP_STAT(armourMovementPenaltyPct);
+        MAP_STAT(ignoreArmourMovementPenalties);
         MAP_STAT(incSprintingMovementSpeedPct);
         MAP_STAT(incDualWieldMovementSpeedPct);
         MAP_STAT(incCharmMovementSpeedPct);
@@ -2378,7 +2454,9 @@ namespace SkyrimPoE::Core
             for (const auto& [condition, bonus] : totals.conditional->groups) {
                 const auto suffix = std::ranges::find(kConditionalSuffixes, condition, &ConditionalSuffix::predicate);
                 std::string name;
-                if (suffix != std::end(kConditionalSuffixes)) {
+                if (condition.kind == PC::RecentPinnedEnemies) name = "per enemy pinned in the past 8 seconds, up to 50%";
+                else if (condition.kind == PC::RecentKills) name = std::format("per kill recently, up to {} stacks", condition.threshold);
+                else if (suffix != std::end(kConditionalSuffixes)) {
                     name = Trim(suffix->suffix);
                 } else {
                     switch (condition.kind) {

@@ -396,7 +396,8 @@ POE_TEST("Stage4 LootTable tier mapping and PassiveTree Orb of Regret cost model
     const auto firstNode = clsDef->startNeighbors.front();
     POE_CHECK(PassiveTree::AllocatePath(tree, st, { firstNode }, 30, paidCfg).ok);
 
-    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, firstNode, paidCfg) == 1);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, firstNode, 30, paidCfg) == 1);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, firstNode, 10, paidCfg) == 1);
     // 0 orbs -> rejected, state unchanged
     const auto failRes = PassiveTree::RefundNode(tree, st, firstNode, 30, paidCfg, 0);
     POE_CHECK(!failRes.ok);
@@ -439,7 +440,7 @@ POE_TEST("Stage4 LootTable tier mapping and PassiveTree Orb of Regret cost model
     POE_CHECK(swapOk.ok && swapOk.regretOrbsConsumed == 1 && st.masterySelections[masteryId] == effB);
 
     // Refunding the sole notable unlocking that mastery must cost 1 + 1 = 2 regret orbs!
-    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, notableId, paidCfg) == 2);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, notableId, 50, paidCfg) == 2);
     POE_CHECK(!PassiveTree::RefundNode(tree, st, notableId, 50, paidCfg, 1).ok);
     POE_CHECK(st.masterySelections.contains(masteryId));
     const auto orphanOk = PassiveTree::RefundNode(tree, st, notableId, 50, paidCfg, 2);
@@ -454,13 +455,13 @@ POE_TEST("Stage4 LootTable tier mapping and PassiveTree Orb of Regret cost model
     POE_CHECK(ascStart != nullptr && !ascStart->adjacency.empty());
     const auto ascNode1 = ascStart->adjacency.front();
     POE_CHECK(PassiveTree::AllocatePath(tree, st, { ascNode1 }, 50, paidCfg).ok);
-    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, ascNode1, paidCfg) == 5);
+    POE_CHECK(PassiveTree::GetRefundNodeCost(tree, st, ascNode1, 50, paidCfg) == 5);
     POE_CHECK(!PassiveTree::RefundNode(tree, st, ascNode1, 50, paidCfg, 4).ok);
-    POE_CHECK(PassiveTree::GetRefundAllCost(tree, st, true, paidCfg) == 5);
+    POE_CHECK(PassiveTree::GetRefundAllCost(tree, st, true, 50, paidCfg) == 5);
     POE_CHECK(!PassiveTree::RefundAll(tree, st, true, 50, paidCfg, 4).ok);
     const auto ascAllOk = PassiveTree::RefundAll(tree, st, true, 50, paidCfg, 5);
     POE_CHECK(ascAllOk.ok && ascAllOk.regretOrbsConsumed == 5 && st.ascendancyId.empty());
-    const auto fullCost = PassiveTree::GetRefundAllCost(tree, st, false, paidCfg);
+    const auto fullCost = PassiveTree::GetRefundAllCost(tree, st, false, 50, paidCfg);
     POE_CHECK(fullCost == st.allocatedNodes.size());
     POE_CHECK(PassiveTree::RefundAll(tree, st, false, 50, paidCfg, fullCost).ok);
     POE_CHECK(st.allocatedNodes.empty());

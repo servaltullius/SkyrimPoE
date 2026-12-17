@@ -7,6 +7,7 @@
 #include "core/StatEngine.h"
 
 #include <filesystem>
+#include <limits>
 
 using namespace SkyrimPoE::Core;
 
@@ -50,7 +51,7 @@ POE_TEST("CycloneState: start magicka check, pending start shortfall, single-cyc
     const auto failStart = sm.Tick(in);
     POE_CHECK(!failStart.startOar);
     POE_CHECK(!failStart.consumeMagicka);
-    POE_CHECK(!failStart.performAreaHit);
+    POE_CHECK(!failStart.areaHits);
     POE_CHECK(failStart.ended);
     POE_CHECK(!sm.IsActive());
 
@@ -61,16 +62,16 @@ POE_TEST("CycloneState: start magicka check, pending start shortfall, single-cyc
     POE_CHECK(startOut.startOar);
     POE_CHECK(startOut.consumeMagicka);
     POE_CHECK_NEAR(startOut.magickaToConsume, 10.0, 1e-9);
-    POE_CHECK(!startOut.performAreaHit);
+    POE_CHECK(!startOut.areaHits);
     POE_CHECK(sm.Phase() == CyclonePhase::Channeling);
 
     // 반 주기 경과 -> 첫 타격 발생, 아직 두 번째 비용 시점 전
     in.currentMagicka = 0.0;  // 1회분 소비 완료
     in.deltaSec = 0.10;
     const auto mid1 = sm.Tick(in);
-    POE_CHECK(!mid1.performAreaHit);
+    POE_CHECK(!mid1.areaHits);
     const auto mid2 = sm.Tick(in);  // 누적 0.20s > 0.1667s -> 첫 타격!
-    POE_CHECK(mid2.performAreaHit);
+    POE_CHECK(mid2.areaHits);
     POE_CHECK(!mid2.consumeMagicka);
 
     // 4. 약한 경직(<= 0.5)은 삼키고, 큰 경직(> 0.5)은 즉시 종료 후 통과(결정 56, 150 ③)
@@ -96,13 +97,13 @@ POE_TEST("CycloneState: start magicka check, pending start shortfall, single-cyc
     in.deltaSec = 0.05;
     const auto toOutro = sm.Tick(in);
     POE_CHECK(sm.Phase() == CyclonePhase::Outro);
-    POE_CHECK(!toOutro.consumeMagicka && !toOutro.performAreaHit);
+    POE_CHECK(!toOutro.consumeMagicka && !toOutro.areaHits);
 
     const auto inOutro1 = sm.Tick(in);
-    POE_CHECK(!inOutro1.consumeMagicka && !inOutro1.performAreaHit);
+    POE_CHECK(!inOutro1.consumeMagicka && !inOutro1.areaHits);
     in.deltaSec = 0.10;
     const auto endOutro = sm.Tick(in);
-    POE_CHECK(!endOutro.consumeMagicka && !endOutro.performAreaHit);
+    POE_CHECK(!endOutro.consumeMagicka && !endOutro.areaHits);
     POE_CHECK(endOutro.stopOar && endOutro.ended && !sm.IsActive());
 
     // 이벤트 이름 판별
@@ -138,7 +139,7 @@ POE_TEST("CycloneState: high attack speed phase stability, out_of_magicka during
     in.deltaSec = 0.08;
     for (int i = 0; i < 4; ++i) {
         const auto out = sm.Tick(in);
-        if (out.performAreaHit) ++hits;
+        hits += out.areaHits;
         if (out.consumeMagicka) ++costs;
     }
     POE_CHECK(hits == 4);
@@ -303,7 +304,7 @@ POE_TEST("CycloneState: both resource costs are approved together at start and r
 
     input.currentMagicka = 0.0;
     const auto renewal = cyclone.Tick(input);
-    POE_CHECK(renewal.ended && renewal.performAreaHit && !renewal.consumeMagicka);
+    POE_CHECK(renewal.ended && renewal.areaHits && !renewal.consumeMagicka);
     POE_CHECK_NEAR(renewal.healthToConsume, 0.0, 1e-9);
 }
 
@@ -383,4 +384,98 @@ POE_TEST("SkillSystem: triggered spell and guard power charge both resources tog
     POE_CHECK(activation.ok && skills.GuardSnapshot().active);
     POE_CHECK_NEAR(activation.skyrimMagickaCost, 8.0, 1e-9);
     POE_CHECK_NEAR(activation.skyrimHealthCost, 12.0, 1e-9);
+}
+
+POE_TEST("Cyclone rate keeps paid hits across slow frames, speed changes and insufficient resources")
+{
+    CycloneTickInput in;
+    in.buttonHeld = true;
+    in.timeBasedCost = true;
+    in.poeAttackSpeedMult = 20;
+    in.cycleMagickaCost = 2;
+    in.currentMagicka = 1000;
+    for (int fps : {4, 10, 24, 60, 144}) {
+        CycloneStateMachine channel;
+        POE_CHECK(channel.TryBeginFromPowerAttack(true, false, true, 1000, 2));
+        POE_CHECK(channel.Tick(in).magickaToConsume == 2);
+        in.deltaSec = 1.0 / fps;
+        int hits = 0;
+        double consumed = 0;
+        for (int frame = 0; frame < fps; ++frame) {
+            const auto out = channel.Tick(in);
+            hits += out.areaHits;
+            consumed += out.magickaToConsume;
+        }
+        POE_CHECK(hits == 20 && consumed == 40);
+    }
+    for (int fps : {4, 10, 24, 60, 144}) {
+        CycloneStateMachine early;
+        POE_CHECK(early.TryBeginFromPowerAttack(true, false, true, 1000, 2));
+        in.deltaSec = 1.0 / fps;
+        double paid = early.Tick(in).magickaToConsume;
+        in.buttonHeld = false;
+        int hits = 0;
+        for (int i = 0; i < fps && early.Phase() == CyclonePhase::Channeling; ++i) {
+            const auto tick = early.Tick(in);
+            paid += tick.magickaToConsume;
+            hits += tick.areaHits;
+        }
+        POE_CHECK(hits == 12 && paid == 24);
+        POE_CHECK(early.Phase() == CyclonePhase::Outro);
+        in.buttonHeld = true;
+    }
+    CycloneStateMachine changing;
+    POE_CHECK(changing.TryBeginFromPowerAttack(true, false, true, 1000, 2));
+    POE_CHECK(changing.Tick(in).startOar);
+    in.deltaSec = 0.04;
+    POE_CHECK(changing.Tick(in).areaHits == 1);
+    in.poeAttackSpeedMult = 5;
+    in.deltaSec = 0.08;
+    const auto slower = changing.Tick(in);
+    POE_CHECK(slower.magickaToConsume == 2 && slower.areaHits == 0);
+    in.deltaSec = 0.03;
+    POE_CHECK(changing.Tick(in).areaHits == 1);
+    for (bool blood : {false, true}) {
+        CycloneStateMachine poor;
+        POE_CHECK(poor.TryBeginFromPowerAttack(true, false, true, 1000, 2));
+        in.poeAttackSpeedMult = 20;
+        in.currentHealth = 100;
+        in.currentMagicka = 100;
+        in.cycleHealthCost = blood ? 2 : 0;
+        in.cycleMagickaCost = blood ? 0 : 2;
+        POE_CHECK(poor.Tick(in).startOar);
+        in.deltaSec = 0.25;
+        in.currentMagicka = 2;
+        in.currentHealth = 3;
+        const auto last = poor.Tick(in);
+        POE_CHECK(last.ended && last.areaHits == 2);
+        POE_CHECK(last.magickaToConsume == in.cycleMagickaCost && last.healthToConsume == in.cycleHealthCost);
+    }
+}
+
+POE_TEST("Cyclone channel bounds invalid speeds, stalled frames and sub-hit taps")
+{
+    for (const double speed : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+             std::numeric_limits<double>::infinity()}) {
+        POE_CHECK_NEAR(CycloneStateMachine::ComputeCyclePeriod(speed, speed), 1.0 / 3.0, 1e-9);
+    }
+    CycloneStateMachine channel;
+    CycloneTickInput in;
+    in.buttonHeld = in.timeBasedCost = true;
+    in.deltaSec = 0.5;
+    in.currentMagicka = 10;
+    in.cycleMagickaCost = 1;
+    in.poeAttackSpeedMult = 20;
+    POE_CHECK(channel.TryBeginFromPowerAttack(true, false, true, 10, 1));
+    POE_CHECK(channel.Tick(in).magickaToConsume == 1);
+    const auto stalled = channel.Tick(in);
+    POE_CHECK(stalled.areaHits == 5 && stalled.magickaToConsume == 5);
+    POE_CHECK_NEAR(channel.ElapsedSec(), 0.25, 1e-9);
+    POE_CHECK(channel.ForceStop());
+    in.minChannelSec = 0.01;
+    in.buttonHeld = false;
+    POE_CHECK(channel.TryBeginFromPowerAttack(true, false, true, 10, 1));
+    POE_CHECK(channel.Tick(in).magickaToConsume == 1);
+    const auto tap = channel.Tick(in);
+    POE_CHECK(!tap.areaHits && !tap.consumeMagicka && channel.Phase() == CyclonePhase::Outro);
 }

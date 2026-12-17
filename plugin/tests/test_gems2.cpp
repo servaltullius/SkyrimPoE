@@ -3,6 +3,7 @@
 #include "core/BowShotState.h"
 #include "core/CleanupVerification.h"
 #include "core/GemTransaction.h"
+#include "core/Gen1ItemStats.h"
 #include "core/Gen1SpellDelivery.h"
 #include "core/HeraldCore.h"
 #include "core/NativeBinding.h"
@@ -11,7 +12,9 @@
 #include "core/WeaponClass.h"
 #include "runtime/AutoTest.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 
 using namespace SkyrimPoE::Core;
@@ -170,6 +173,81 @@ POE_TEST("Gems2 Poison adds one hit roll and respects guaranteed poison and Brut
     const auto brutal = ComputeNativeAttackAugment(Slot("attack:Bow", { "sup.Brutality1", "sup.Poison1" }), pack);
     hit.skill = BowPrimaryAilmentModifiers(std::nullopt, brutal);
     POE_CHECK(brutal.dealNoChaos && !ailments.ApplyHitAilmentsAt(5, hit, 1.0, false).appliedPoison);
+}
+
+POE_TEST("1.0 Tribal Bow raises the shared poison cap at the observed equipment boundary")
+{
+    constexpr std::string_view text = "Targets can be affected by +1 of your Poisons at the same time";
+    PassiveStatTotals tree;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(text, tree));
+    POE_CHECK(tree.additionalPoisonStacks == 0.0);
+
+    const std::filesystem::path itemsFile = std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/items.json";
+    std::ifstream stream(itemsFile, std::ios::binary);
+    POE_CHECK(stream.good());
+    auto packJson = nlohmann::json::parse(stream);
+    auto& bases = packJson.at("bases");
+    const auto bow = std::find_if(bases.begin(), bases.end(), [](const auto& base) {
+        return base.at("id") == "base.Tribal_Bow";
+    });
+    POE_CHECK(bow != bases.end() && bow->at("implicitLines").empty());
+    Gen1ItemRecord record;
+    record.baseId = "base.Tribal_Bow";
+    record.itemLevel = 30;
+    const Gen1EquipmentCategory category{ Gen1ItemFamily::Bow, std::nullopt };
+    Gen1ItemPack baseline;
+    POE_CHECK(baseline.LoadFromJsonString(packJson.dump()));
+    const auto legacyItem = ComputeGen1ItemStats(baseline, category, 30, &record);
+    POE_CHECK(legacyItem && legacyItem->global.additionalPoisonStacks == 0.0);
+    bow->at("implicitLines").push_back({
+        { "scope", "global" }, { "statKey", "additionalPoisonStacks" },
+        { "template", "Targets can be affected by +# of your Poisons at the same time" },
+        { "text", std::string(text) }, { "ranges", {{1, 1}} },
+    });
+    Gen1ItemPack trial;
+    POE_CHECK(trial.LoadFromJsonString(packJson.dump()));
+    record.implicitValues = {1};
+    const auto item = ComputeGen1ItemStats(trial, category, 30, &record);
+    POE_CHECK(item);
+    PassiveStatTotals equipped;
+    equipped.Merge(item->global);
+    POE_CHECK(equipped.additionalPoisonStacks == 1.0);
+    const auto bonus = static_cast<std::uint32_t>(equipped.additionalPoisonStacks);
+    const auto& rules = ActiveRuleValues();
+    POE_CHECK(rules.poison.baseMaxStacks == 1);
+    const auto damageRatio = rules.poison.damagePercentPerMinute / 6000.0;
+    const auto duration = rules.poison.durationSeconds;
+
+    AilmentSystem ailments;
+    HitAilmentInput hit;
+    hit.physHitPoe = 100;
+    hit.poisonChancePct = 100;
+    hit.additionalPoisonStacks = bonus;
+    POE_CHECK(ailments.ApplyHitAilmentsAt(1, hit, 0, false).appliedPoison);
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 70, duration, {}, 0, 0, false, bonus));
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 40, duration, {}, 0, 0, false, bonus));
+    POE_CHECK(ailments.GetState(1)->activePoisonCount == 2);
+    // Removing the bow never changes damage already accrued. Weaker poisons remain in the normal buffer.
+    POE_CHECK_NEAR(ailments.TickActorAt(1, 0.25, false, 0).chaosPoeDamage, 170 * damageRatio * 0.25, 1e-9);
+    POE_CHECK(ailments.GetState(1)->activePoisonCount == 1);
+    POE_CHECK_NEAR(ailments.TickActorAt(1, 0.50, false, bonus).chaosPoeDamage, 100 * damageRatio * 0.25, 1e-9);
+    POE_CHECK(ailments.GetState(1)->activePoisonCount == 2);
+    POE_CHECK_NEAR(ailments.TickActorAt(1, 0.75, false, bonus).chaosPoeDamage, 170 * damageRatio * 0.25, 1e-9);
+
+    // Herald spreads the strongest poison only. Its damage shares the recipient's current cap with other poisons.
+    const auto source = ailments.CapturePoisonForSpread(1, 0.75, false);
+    POE_CHECK(source);
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(2, 70, duration, {}, 0, 0.75, false));
+    POE_CHECK(ailments.ApplySpreadPoisonAt(2, *source, 0, 1, 0, 0.75, false, bonus));
+    POE_CHECK(ailments.GetState(2)->activePoisonCount == 2);
+    POE_CHECK_NEAR(ailments.TickActorAt(2, 1.00, false).chaosPoeDamage, 170 * damageRatio * 0.25, 1e-9);
+
+    // Both packs keep the base cap when there is no additional equipment bonus.
+    hit.additionalPoisonStacks.reset();
+    POE_CHECK(ailments.ApplyHitAilmentsAt(3, hit, 0, false).appliedPoison);
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(3, 70, duration, {}, 0, 0, false));
+    POE_CHECK(ailments.GetState(3)->activePoisonCount == 1);
+    POE_CHECK_NEAR(ailments.TickActorAt(3, 0.25, false).chaosPoeDamage, 100 * damageRatio * 0.25, 1e-9);
 }
 
 POE_TEST("Gems2 Brutality alone blocks passive poison on physical spell hits")

@@ -1,0 +1,38 @@
+{
+  "name": "Hailstorm Rounds",
+  "description": "Third-person release for the selected rain skill.",
+  "priority": 2000000012,
+  "interruptible": false,
+  "conditions": [
+    {
+      "condition": "IsActorBase",
+      "requiredVersion": "1.0.0.0",
+      "Actor base": {
+        "pluginName": "Skyrim.esm",
+        "formID": "7"
+      }
+    },
+    {
+      "condition": "IsEquippedType",
+      "requiredVersion": "1.0.0.0",
+      "Type": {
+        "value": 9.0
+      },
+      "Left hand": false
+    },
+    {
+      "condition": "CompareValues",
+      "requiredVersion": "1.0.0.0",
+      "Value A": {
+        "form": {
+          "pluginName": "SkyrimPoE.esp",
+          "formID": "94A"
+        }
+      },
+      "Comparison": "==",
+      "Value B": {
+        "value": 2.0
+      }
+    }
+  ]
+}

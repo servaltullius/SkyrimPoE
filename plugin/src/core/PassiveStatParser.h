@@ -143,6 +143,7 @@ namespace SkyrimPoE::Core
         double shockChancePct = 0.0;
         double bleedChancePct = 0.0;
         double poisonChancePct = 0.0;
+        double additionalPoisonStacks = 0.0;
         // 재검수 R-1: 공격·주문 한정 문구("Attacks have N% chance to Ignite", "... Poison on Hit with Attacks/Spell Damage")
         double attackIgniteChancePct = 0.0;
         double attackBleedChancePct = 0.0;
@@ -220,6 +221,7 @@ namespace SkyrimPoE::Core
         bool chaosFireSpellIgniteMagnitude = false;
         bool fireSpellIgniteDealsChaos = false;
         bool chaosAndBleedImmune = false;
+        bool bleedImmune = false;
         double moreOneHandEmptyOffHandSpeedPct = 0.0;
         double convertEsToManaPct = 0.0;
         double convertLifeToEsPct = 0.0;
@@ -262,6 +264,22 @@ namespace SkyrimPoE::Core
         double critBonusVsBleedingPct = 0.0;
         double critBonusVsLowLifePct = 0.0;
         double critBonusVsFullyBrokenPct = 0.0;
+        double critBonusOpeningPct = 0.0;
+        double lifePerOpeningBlow = 0.0;
+        double manaLeechFasterPct = 0.0;
+        double blindEnemyCritReductionPct = 0.0;
+        double intimidateOnImmobiliseSeconds = 0.0;
+        double intimidateWhenHitSeconds = 0.0;
+        double physicalAsExtraVsPinnedPct = 0.0;
+        bool blindImmuneAtFullLife = false;
+        bool blindImmune = false;
+        bool stolenSight = false;
+        double swordAreaIncPct = 0.0;
+        double swordSpeedIncPct = 0.0;
+        [[nodiscard]] double OpeningLifeGain() const noexcept
+        {
+            return poe2 && choiceRules ? lifePerOpeningBlow : 0.0;
+        }
         double attackCritBonusIncPct = 0.0;
         double spellCritBonusIncPct = 0.0;
         double baseAttackCritPct = 0.0;
@@ -324,6 +342,9 @@ namespace SkyrimPoE::Core
         double manaOnBlock = 0.0;
         double aftershockChancePct = 0.0;
         double maceAftershockChancePct = 0.0;
+        double empoweredSlamAftershockChancePct = 0.0;
+        double slamJaggedGroundChancePct = 0.0;
+        double reckoningWhenHit = 0.0;
         double aftershockAreaIncPct = 0.0;
         double heraldDamageIncPct = 0.0;
         double heraldAreaIncPct = 0.0;
@@ -383,6 +404,8 @@ namespace SkyrimPoE::Core
         double flatSpirit = 0.0;
         double incSpiritPct = 0.0;
         double incMovementSpeedPct = 0.0;
+        double armourMovementPenaltyPct = 0.0;
+        double ignoreArmourMovementPenalties = 0.0;
         double incSprintingMovementSpeedPct = 0.0;
         double incDualWieldMovementSpeedPct = 0.0;
         double incCharmMovementSpeedPct = 0.0;
@@ -563,6 +586,8 @@ namespace SkyrimPoE::Core
         double presenceAreaIncPct = 0.0;
         double surroundedAreaIncPct = 0.0;
         double allyPresenceDamageIncPct = 0.0;
+        double avoidLightStun{};
+        double allyPresenceArmour = 0.0;
 
         std::size_t parsedStatLines = 0;
         std::size_t unparsedStatLines = 0;
