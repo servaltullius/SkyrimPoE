@@ -34,5 +34,5 @@
 ## 환경
 
 - MO2 인스턴스 `G:\TAKEALOOK` (게임 경로 `G:\TAKEALOOK\Stock Game`, AE 1.6.1170). houseCARL이 이 인스턴스를 읽습니다.
-- 기준 PoB 데이터(PoE2, 결정 189) `G:\poe\PathOfBuilding-PoE2-0.23.1\`(게임 0.5 데이터). PoE2 1.0(2026-12-11)용 PoB가 나오면 바꿉니다. 지금 코드가 쓰는 예전 기준(PoE1 3.30, 결정 104)은 `G:\poe\PathOfBuilding-2.68.1\`, 그 전(3.29)은 `G:\poe\PathOfBuilding-2.67.2\`. 예전 3.27 한글판은 `G:\poe\POE1 한글 POB (2025.10.31)\`에 참고용으로 있습니다.
+- 기준 PoB 데이터(PoE2, 결정 189) `G:\poe\PathOfBuilding-PoE2-0.23.1\`(게임 0.5 데이터). 1.0 이후에는 PoB를 기준으로 올리지 않습니다(결정 485·486, 클라이언트 표 우선·계산은 게임 설명과 실측 대조). 지금 코드가 쓰는 예전 기준(PoE1 3.30, 결정 104)은 `G:\poe\PathOfBuilding-2.68.1\`, 그 전(3.29)은 `G:\poe\PathOfBuilding-2.67.2\`. 예전 3.27 한글판은 `G:\poe\POE1 한글 POB (2025.10.31)\`에 참고용으로 있습니다.
 - 그 밖의 경로와 관련 프로젝트는 `docs/설계-현황.md` 6장에 있습니다.
