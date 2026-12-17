@@ -42,6 +42,19 @@ if ($LASTEXITCODE) { throw '외부 입력 비교 실패' }
 
 0.24.0·0.25.0에서는 반환 함수 안의 `itemBases`와 `skills` 대입을 읽습니다. 문자열 키와 표 선언만 허용하며 Lua를 실행하지 않습니다. `SkillAssets.lua`의 반환 표와 `Misc.lua`의 `return data`는 따로 읽습니다. 옛 추출기가 스킬 로더를 `skills.json`의 `fileReturns`에 `$function`으로 남긴 경우 비교를 중단합니다. 해당 판의 원천 팩을 다시 추출합니다.
 
+### P4 젬과 P5 장비의 1.0 비교 보고서
+
+위 두 버전의 원천과 배포본이 필요합니다. 다음 명령은 [젬 재컴파일과 마나 비용](../../docs/검토/2026-12-12-P7-1차-비교.md#recompiled-gems), [장비의 첫 어픽스 후보](../../docs/검토/2026-12-12-P7-1차-비교.md#first-roll)를 대조합니다.
+
+```powershell
+python -B -I tools/compiler/preview_gems_poe2.py --old-pob $pob05 --pob $pob10 --game $game10
+if ($LASTEXITCODE) { throw '젬 비교 실패' }
+python -B -I tools/compiler/preview_items_poe2.py --old-pob $pob05 --pob $pob10 --old-game $game05 --game $game10
+if ($LASTEXITCODE) { throw '장비 비교 실패' }
+```
+
+출력은 `data/poe2/raw/` 아래 `gems-1.0-preview-pob-0.25.0/review.json`과 `items-1.0-preview-pob-0.25.0/review.json`입니다. 같은 명령 끝에 `--check`를 붙이면 파일을 쓰지 않고 기존 결과와 바이트 단위로 대조합니다. 두 보고서의 `playable`은 항상 거짓입니다. 기존 팩과 ID 기준선은 유지합니다.
+
 <a id="p3-preview"></a>
 
 ### P3 트리 1.0 형식 검증
@@ -70,7 +83,7 @@ python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tr
 
 `review.json`의 `chargeWindows`는 충전 소모 8초의 게임 표와 C++ 파서 대조에 사용한 기대값입니다. `support.fromPlayable.lostFull`에는 0.5에서 완전 지원이던 공통 ID 중 1.0에서 일부만 적용되거나 보류된 노드와 영향을 받는 변형이 기록됩니다.
 
-[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat), [치명타 피해 보너스 4조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical), [관통 횟수별 명중 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-pierce), [양손 효과 범위](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-two-hand-area), [최초 타격 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-opening-blow)는 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 21개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 같은 노드들의 툴팁, [#2511 작렬](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-sundering)의 두 줄, #27999·#45777과 #11410·#61487, #28371·#60560의 한국어 설명, #1466·#61601·#29527의 일부 적용 표시를 확인합니다. #41210은 듀얼리스트의 ‘완전 무장’과 머서너리의 ‘튕겨 쏘기’를 각각 확인합니다.
+[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat), [치명타 피해 보너스 4조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical), [관통 횟수별 명중 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-pierce), [양손 효과 범위](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-two-hand-area), [최초 타격 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-opening-blow), [최초 타격 치명타와 전투 조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat-windows)은 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 32개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 대표 경로의 툴팁, [#2511 작렬](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-sundering)의 두 줄, #27999·#45777과 #11410·#61487, #28371·#60560·#29527의 한국어 설명, #1466·#61601의 일부 적용 표시를 확인합니다. #7344는 쉐도우와 몽크의 서로 다른 효과를 비교합니다. #5284는 PoB에 없는 최대 50%를 게임 표에서 대조하고 `pinnedBonus`에 게임 문구와 자체 번역 출처를 남깁니다. #41210은 듀얼리스트의 ‘완전 무장’과 머서너리의 ‘튕겨 쏘기’를 각각 확인합니다.
 
 `review.json`의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
 
@@ -161,3 +174,56 @@ python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tr
 후보와 `migrationInput`을 검토해 대응을 확정하고 `data/migrations/README.md` 형식으로 대응표를 작성할 수 있습니다. 대응표 작성과 적용, 환불은 별도 절차입니다.
 
 `data/poe2/raw/`의 원천 팩과 비교 보고서는 로컬에 둡니다. 공개 저장소에는 도구와 판·개수·해시만 담은 `*.summary.json`을 넣습니다. PoB 데이터의 권리는 Grinding Gear Games와 해당 배포본의 권리자에게 있습니다.
+
+<a id="client-trial"></a>
+## 1.0 클라이언트 비교 재현
+
+저장소 루트와 PowerShell 7.4 이상에서 실행합니다. 로컬 클라이언트 추출본과 빌드된 시험 실행 파일이 필요합니다. 경로는 설치된 빌드에 맞춥니다. 두 JSON은 판정 근거를 포함하는 로컬 검토용입니다. 보고서의 수치와 한계는 [P7 검토](../../docs/검토/2026-12-12-P7-1차-비교.md#client-trial)에 있습니다.
+
+```powershell
+$build = 'G:/skyrim-build/SkyrimPoE/build'
+$tests = "$build/release-msvc-14.44.35207/skyrimpoe_tests.exe"
+python -B tools/poe2/combat_answers.py
+python -B tools/compiler/preview_gems_poe2.py --client10 > "$build/client-gems.json" && & $tests --compare-support-types "$build/client-gems.json"
+python -B tools/compiler/preview_items_poe2.py --client --stdout > "$build/client-items.json"
+python -B tools/compiler/extract_tree_game10.py --check
+python -B -I tools/compiler/choice_answers.py
+python -B tools/compiler/preview_tree_poe2.py --tests $tests --check
+python -B tools/compiler/rebuild_tree_poe2.py --tests $tests --check
+```
+
+젬 비교 시 로컬 PoB 0.26.0과도 대조하려면 리디렉션 앞에 `--compare-pob026`을 추가합니다. 젬·장비 도구의 단독 `--check`는 기존 PoB 0.25.0 비교본 재현에 사용합니다. 시험 실행 파일은 메모리에서만 기본 스킬 유형을 바꿉니다.
+
+<a id="offline-bundle"></a>
+## 1.0 오프라인 통합 시험
+
+위의 `$tests`와 같은 실행 파일을 사용합니다. 0.5 원본·클라이언트 0.5.5h 및 1.0.0 추출본, 검증한 트리 비교 입력이 필요합니다. 장비 비교는 1.0 추출 매니페스트가 가리키는 로컬 GGPK와 추출 폴더 상위의 `dl/LibGGPK3-v2.7.5-win-x64.zip`, `native/oo2core.dll`, PowerShell 7을 사용합니다. 도구와 무기·방패 표의 해시를 검사하고 원본은 읽기만 합니다. 첫 두 명령은 외부 빌드 폴더에 `trial-gems.json`과 `trial-items.json`을 씁니다. 기존 트리 비교본이 없다면 먼저 `preview_tree_poe2.py --tests $tests`로 생성합니다.
+
+```powershell
+python -B tools/compiler/compile_gems_game10.py
+python -B tools/compiler/compile_items_game10.py
+python -B tools/poe2/client_trial.py --tests $tests
+python -B tools/compiler/check_client_ids.py
+python -B tools/poe2/client_trial.py --tests $tests --check
+python -B tools/compiler/check_client_ids.py --check
+```
+
+`client-trial.json`은 네 입력을 조립해 네이티브 시험을 통과한 뒤에만 기록합니다. `trial-ids.json`은 통합본의 해시, 바뀐 ID와 선택 연결, 젬 실물 폼과 1.0에서 필요한 이름·모델 변경 전후 값을 기록합니다. 실제 ESP를 변경하지 않습니다. 두 파일은 시험 전용이며 패키지 폴더에 넣지 않습니다. `POE_PLUGIN_TEST_EXE` 환경 변수에 시험 실행 파일 경로를 지정하고 `python -B -m pytest tools/poe2/test_client_trial.py`를 실행하면 혼합 입력 거부도 확인합니다.
+
+
+<a id="dev-package"></a>
+### 1.0 개발판 만들기
+
+[화살비](../../docs/검토/2026-12-12-P7-1차-비교.md#rain-10)와 [우박폭풍 탄환](../../docs/검토/2026-12-12-P7-1차-비교.md#hail-10)은 1.0 전용입니다. 기존 54개 젬 폼을 유지하고 개발판 ESP 사본에만 MISC 0x948과 0x949를 추가합니다. 원본 ESP와 장부는 수정하지 않습니다. 기존 후보를 재사용할 때는 두 젬을 포함한 젬 56개와 석궁 26종의 장전 시간을 담아 다시 생성하세요.
+
+`plugin/build.bat gen1`과 [오프라인 통합 시험](#offline-bundle)을 마친 뒤 같은 빌드의 실행 파일을 사용합니다. 모션용 `$stockData`는 로컬 Skyrim Data 폴더, `$motionGen`과 `$hkxc`는 [모션 제작 환경](../../prototypes/03-cyclone-clip/README.md)의 도구 폴더와 변환기 실행 파일입니다. 개발판은 자체 제작한 3인칭 발사 HKX 6개의 SHA-256을 대조합니다. 모션 원천이 바뀌면 발사·장전 이벤트, 뼈와 자세를 다시 검수한 뒤 개발판 해시를 갱신합니다. 다음 명령은 게임이나 MO2를 실행하지 않습니다.
+
+```powershell
+# 최초 생성 시 로컬 도구 경로를 지정한다. 기본 생성 폴더와 원본 파일은 배치하지 않는다.
+python -B prototypes/03-cyclone-clip/gen_rain_release.py --archive "$stockData/Skyrim - Animations.bsa" --motion-gen "$motionGen" --hkxc "$hkxc" --out "G:/skyrim-build/SkyrimPoE/build/rain-motion"
+python -B tools/vfx/build_vfx_nifs.py --check
+python -B tools/package/dev10.py --tests $tests
+python -B tools/package/dev10.py --tests $tests --check
+```
+
+출력은 외부 빌드 폴더의 `package-1.0-dev-<빌드 ID>`입니다. 같은 경로가 있으면 덮어쓰지 않고 전체 파일과 재생성된 목록을 대조합니다. 출력된 경로를 `POE_DEV_PACKAGE` 환경 변수로 지정하고 `python -B -m pytest tools/package/test_dev10.py`를 실행하면 패키지에 들어간 트리, 세 직업의 시작 경로와 파일 교체 거부를 확인합니다. 일반 배치나 공개용 검사는 개발판을 거부합니다. 기존 캐릭터에는 사용하지 않습니다. Armoured Vest와 Tribal Bow 외에 [방어구·철퇴·활·석궁 14종](../../docs/검토/2026-12-12-P7-1차-비교.md#fixed-gear)도 고정 효과를 교체하면서 저장하는 값의 개수가 달라졌습니다. 후속 전환에서도 [강화 강타 철퇴 세 종류와 모닝스타](../../docs/검토/2026-12-12-P7-1차-비교.md#gear-effects-10), [챔피언 흉갑](../../docs/검토/2026-12-12-P7-1차-비교.md#gear-blackfire-10)에 굴림값이 하나씩 추가됐습니다. 검은불 석궁은 추가 굴림값이 없습니다. 같은 판의 다른 빌드는 자동 차단되지 않으므로 [개발판별 새 시험 저장](../../docs/검토/2026-12-12-P7-1차-비교.md#channel-rate)을 사용합니다.
