@@ -29,9 +29,31 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: python
         with:
-          python-version: '3.13'
+          python-version: '3.15' # UTF-8 for isolated (-I) subprocesses, including Korean CLI help
       - name: Install the CTest Python dependency
-        run: python -m pip install pytest==8.4.1
+        run: python -m pip install pytest==9.2.0
+      - name: Check out Path of Building 2.68.1 compiler inputs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: PathOfBuildingCommunity/PathOfBuilding
+          ref: a41fec6c20f822a658ae5df1273e8c69d5969bac
+          path: pob
+          sparse-checkout: |
+            src/Data
+            src/Modules
+            src/TreeData/3_30
+          persist-credentials: false
+      - name: Map the test paths on the hosted runner
+        shell: pwsh
+        run: |
+          # The extractor resolves both protected drive roots even for mock data.
+          foreach ($drive in 'F', 'G') {
+            $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/fixture-$drive"
+            subst.exe "${drive}:" $dir.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          New-Item -ItemType Directory -Path 'G:/poe'
+          New-Item -ItemType Junction -Path 'G:/poe/PathOfBuilding-2.68.1' -Target "$env:GITHUB_WORKSPACE/pob/src"
       - name: Check out the vcpkg baseline from plugin/vcpkg.json
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +70,7 @@ jobs:
           key: vcpkg-v143-x64-static-md-${{ hashFiles('project/plugin/vcpkg.json') }}
       - name: Bootstrap vcpkg
         run: ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
-      - name: Build the Gen 1 DLL and core tests
+      - name: Run Gen 1 core and Python tests, then build the DLL
         shell: pwsh
         env:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg-archives
@@ -67,6 +89,8 @@ jobs:
             "-DPOE_BUILD_ROOT=$env:RUNNER_TEMP/output" `
             -DPOE_CONTENT_GENERATION=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --parallel 4 --target SkyrimPoE skyrimpoe_tests
-      - name: Run core tests and Python suites
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+          cmake --build build --parallel 4 --target skyrimpoe_tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build --output-on-failure --no-tests=error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --parallel 4 --target SkyrimPoE
