@@ -38,6 +38,8 @@ jobs:
           repository: microsoft/vcpkg
           ref: ee12231b20c95013c6638d845d04c91559a1d1ff
           path: vcpkg
+          # Version constraints can reference port trees older than the baseline.
+          fetch-depth: 0
           persist-credentials: false
       - name: Cache vcpkg binary packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
