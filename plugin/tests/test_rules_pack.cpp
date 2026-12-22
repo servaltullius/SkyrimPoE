@@ -3,6 +3,7 @@
 #include "core/AilmentSystem.h"
 #include "core/Config.h"
 #include "core/ContentCheck.h"
+#include "core/SaveGeneration.h"
 #include "core/PassiveTreeData.h"
 #include "core/ItemData.h"
 #include "core/Gen1ItemRecord.h"
@@ -2204,6 +2205,8 @@ int CheckClientTrial(const std::filesystem::path& source)
 
 
 // The offline builder separately checks the generation GLOB in the binary ESP.
+void CheckDev10Starter(const DataPack& pack, const SaveGeneration& dev);
+
 int CheckDevPackage(const std::filesystem::path& root)
 {
     std::array<ContentFile, 5> files{{
@@ -2237,6 +2240,8 @@ int CheckDevPackage(const std::filesystem::path& root)
     POE_CHECK(core.Generation() == 1 && items.Generation() == 1);
     POE_CHECK(rules.Values() && rules.Values()->bleed.durationSeconds == 8 && rules.Values()->bleed.playerDurationSeconds == 5);
     const ScopedRulesOverride overrideRules(json::parse(ReadContentFile(root / files[3].path)));
+    CheckDev10Starter(core, { check.identity->game, check.identity->contentGeneration,
+        check.identity->gameVersion, check.identity->buildId, "0.1.0" });
     CheckDevRain(core);
     CheckDevCyclone(core);
     CheckDevChain(core);

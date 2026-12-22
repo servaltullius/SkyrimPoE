@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/AutoTest.h"
 #include "runtime/ChoiceTrialChecks.h"
+#include "runtime/Dev10Trial.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "core/BloodLoss.h"
@@ -675,6 +676,7 @@ namespace SkyrimPoE::Runtime
         bool g_sessionUnexpectedLoad = false;  // g_msgMutex
         std::uint64_t g_sessionLoadStarts = 0; // g_msgMutex
         std::uint64_t g_newGameCount = 0;      // g_msgMutex
+        bool g_dev10ExpectNewGame = false;     // g_msgMutex
         // items 진행 중 새 게임(kNewGame)이 오면 세운다. 새 게임은 로드 시작 수를 올리지 않아 따로 막는다(g_msgMutex).
         bool g_itemsUnexpectedNewGame = false;
         std::uint64_t g_newGameFrame = 0;      // g_msgMutex
@@ -898,13 +900,20 @@ namespace SkyrimPoE::Runtime
         // 새 게임 진입 시험(-Only newgame, 결정 247·263·C6): 메인 메뉴의 StartNewGame 콜백으로 세대 1 새 게임 진입을 검증.
         // 캐릭터 생성 창은 사람이 마쳐야 한다(시작 모드에 따라 흐름이 다름).
         enum class NewGameCheck : std::size_t {
-            NewGameReceived, Decision, StarterGems, PoE1CurrencyZero, StarterRecord, TreeGenOne, SaveOut, ReloadOut
+            NewGameReceived, Decision, StarterGems, PoE1CurrencyZero, StarterRecord, TreeGenOne, SaveOut, ReloadOut,
+            NoBulkGrant = StarterGems, FirstBowSupport = PoE1CurrencyZero, SecondBowSupport = StarterRecord,
+            BowShot = TreeGenOne
         };
         constexpr std::array kNewGameChecks{
             "N0_NewGameReceived", "N1_NewGameDecision", "N2_StarterGems", "N3_PoE1CurrencyZero",
             "N4_StarterRecord", "N5_TreeGenerationOne", "N6_SaveOut", "N7_ReloadOut"
         };
         static_assert(kNewGameChecks.size() == static_cast<std::size_t>(NewGameCheck::ReloadOut) + 1);
+        constexpr std::array kDev10Checks{
+            "D10_0_NewGame", "D10_1_DevPack", "D10_2_NoBulkGrant", "D10_3_FirstBowSupport",
+            "D10_4_SecondBowSupport", "D10_5_BowShot", "D10_6_FreshSave", "D10_7_Reload"
+        };
+        static_assert(kDev10Checks.size() == kNewGameChecks.size());
 
         enum class NewGameStep { Prepare, Menu, AwaitWorld, WaitGrant, Save, Reload };
         constexpr std::array kNewGameStepNames{
@@ -914,6 +923,12 @@ namespace SkyrimPoE::Runtime
 
         struct NewGameTestState
         {
+            Dev10Trial trial;
+            std::string trialError;
+            std::uint32_t savedLevel{};
+            Core::InputAssignments savedInputs{};
+            bool requestedSave{};
+            bool promptedSecond{};
             NewGameStep step = NewGameStep::Prepare;
             Clock::time_point since{};
             std::optional<Clock::time_point> mainMenuSince;
@@ -2611,7 +2626,7 @@ namespace SkyrimPoE::Runtime
         {
             const auto index = static_cast<std::size_t>(check);
             if (!std::exchange(g_newGame.checked[index], true)) {
-                Check(kNewGameChecks[index], passed, detail);
+                Check(g_cfg.dev10 ? kDev10Checks[index] : kNewGameChecks[index], passed, detail);
             }
         }
 
@@ -2755,6 +2770,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.mapOnly ? " (세대 1 지도)" :
                 g_cfg.bowOnly ? " (활 발사 탐침)" :
                 g_cfg.meleeOnly ? " (melee probe run)" :
+                g_cfg.dev10 ? " (1.0-dev starter bow)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
                 g_cfg.choiceTrial ? " (1.0-preview choices)" :
@@ -3887,7 +3903,7 @@ namespace SkyrimPoE::Runtime
                 g_postLoadSignaled = false;
                 g_postLoadSucceeded = false;
             }
-            if (g_cfg.UsesTestSession()) {
+            if (g_cfg.UsesTestSession() && !g_cfg.dev10) {
                 (void)RestoreSessionSaveGuard();
             }
             // 누락 모드 경고 모달로 멈추지 않도록 a_checkForMods=false로 로드한다.
@@ -4289,8 +4305,8 @@ namespace SkyrimPoE::Runtime
                     }
                 }
                 // 새 게임 모드는 지킬 입력 세이브가 없고, 캐릭터 생성 흐름이 엔진의 저장 금지 플래그를 바꾼다(2026-11-26 실행).
-                // 그래서 수동 저장 차단 해제는 기록만 하고 위반으로 세지 않는다(예상 밖 저장은 따로 잡는다).
-                const bool manualGuardOk = manualStillBlocked || g_cfg.newGameOnly;
+                // 기존 newgame에서만 차단 해제를 기록으로 남기고, dev10은 첫 수령 이후 해제도 실패다.
+                const bool manualGuardOk = manualStillBlocked || (g_cfg.newGameOnly && !g_cfg.dev10);
                 const bool allIntact = allBaselinesIntact && autoSaveRestored && manualGuardOk &&
                     !unexpectedLoad && !unexpectedSave;
                 const auto report = std::format(
@@ -10601,6 +10617,8 @@ namespace SkyrimPoE::Runtime
             g_preLoadMatched = g_postLoadSignaled = g_postLoadSucceeded = false;
         }
 
+#include "AutoTestDev10.inl"
+
         void TickNewGameOnly()
         {
             using Step = NewGameStep;
@@ -10632,12 +10650,26 @@ namespace SkyrimPoE::Runtime
             auto* ui = RE::UI::GetSingleton();
             const auto stepName = kNewGameStepNames[static_cast<std::size_t>(g_newGame.step)];
             const auto fail = [&](std::string_view detail) {
-                FinishAndScheduleQuit(std::format("[newgame:{}] {}", stepName, detail));
+                if (g_cfg.dev10 && g_newGame.trial.step == Dev10Trial::Step::Shoot) {
+                    const auto shot = BowCombatRuntime::LatestReport(g_newGame.trial.binding);
+                    LogInfo(std::format("dev10: 마지막 발사={}, 기본={}, 추가={}/{}, 적중={}, 관통={}, 보조 적용={}/{}.",
+                        shot.shotId, shot.primary, shot.extra, shot.plannedExtra, shot.hits, shot.pierces,
+                        shot.multishot, shot.pierce));
+                }
+                FinishAndScheduleQuit(std::format("[{}:{}] {}", g_cfg.dev10 ? "dev10" : "newgame", stepName, detail));
             };
-            if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || elapsed > 90.0 ||
+            const bool awaitingSaveRequest = g_cfg.dev10 && g_newGame.step == Step::Save && !g_newGame.requestedSave;
+            const bool interactive = g_cfg.dev10 && (g_newGame.step == Step::AwaitWorld ||
+                g_newGame.step == Step::WaitGrant || awaitingSaveRequest || (g_newGame.step == Step::Reload && loadStartedInStep));
+            if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || (!interactive && elapsed > 90.0) ||
                 std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
                 fail((unexpectedLoad || unexpectedSave) ? "새 게임 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
                     signaled && !succeeded ? "새 게임 출력 세이브 재로드에 실패했습니다." : "새 게임 시험 대기 시간이 초과되었습니다.");
+                return;
+            }
+            if (g_cfg.dev10 && (!g_newGame.trialError.empty() ||
+                (g_newGame.step != Step::Prepare && !SaveLoad::IsTestSessionOpen()))) {
+                fail(g_newGame.trialError.empty() ? "시험 세션이 닫혔습니다." : g_newGame.trialError);
                 return;
             }
             const bool ready = IsPlayerReadyInWorld() && ui && !ui->GameIsPaused() && player && !player->IsDead();
@@ -10648,7 +10680,24 @@ namespace SkyrimPoE::Runtime
                     !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
             const auto generation = SaveLoad::WorldGemGeneration();
 
+            if (g_cfg.dev10 && player && !loading && newGameCount > g_newGame.newGameCountBefore &&
+                g_newGame.step >= Step::AwaitWorld) {
+                // 시작 모드가 캐릭터 생성 직후 저장을 다시 켤 수 있다. 첫 수령 전까지 매 틱 다시 차단한다.
+                if (signaled && succeeded && g_session.saveGuardLoad != currentLoadStarts) {
+                    // 로딩 화면이 아직 열려 있어도 새 월드에 즉시 차단을 건다.
+                    g_session.engineSavingWasDisabled.reset();
+                    BlockSessionManualSaves(*player);
+                    LogInfo(std::format("dev10: 재로드 후 시험 차단을 다시 걸기 전 kDisableSaving={}.",
+                        *g_session.engineSavingWasDisabled));
+                } else if (g_newGame.trial.step == Dev10Trial::Step::FirstClaim) {
+                    BlockSessionManualSaves(*player);
+                } else if (!g_session.engineSavingWasDisabled || !ObserveAndEnforceManualSaveGuard() || player->IsDead()) {
+                    fail("수동 저장 차단이 해제되었거나 캐릭터가 사망했습니다.");
+                    return;
+                }
+            }
             if (!signaled && g_newGame.step == Step::Reload) {
+                if (g_cfg.dev10 && g_newGame.retry.Attempts() != 0) return;
                 CloseGemsDialogue(ui);
                 const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                 if (loadStartedInStep || !engineIdle || dialogue || !(mainMenu || ready) || (manager && manager->GetRuntimeData().thread.isBusy)) {
@@ -10660,6 +10709,7 @@ namespace SkyrimPoE::Runtime
                     const bool sent = RequestLoadSave(g_newGame.outSlot, &loadReason);
                     LogInfo(std::format("NewGame {} load request {} for '{}', sent={} ({}).",
                         stepName, g_newGame.retry.Attempts(), g_newGame.outSlot, sent, loadReason));
+                    if (g_cfg.dev10 && !sent) fail("개발판 시험 슬롯 로드 요청이 거부되었습니다.");
                     break;
                 }
                 case Action::Exhausted: fail(g_newGame.retry.ExhaustionMessage("Reload start")); break;
@@ -10672,6 +10722,15 @@ namespace SkyrimPoE::Runtime
             case Step::Prepare: {
                 const auto pack = SaveLoad::GetContentGeneration();
                 const bool isGen1 = pack && IsGen1Target(*pack) && ModState::AllowsGameplay();
+                if (g_cfg.dev10) {
+                    const auto files = ObserveSaveFiles(fs::path{ g_newGame.outSlot });
+                    if (!pack || !Dev10Trial::Accepts(*pack) || !g_treeData || !g_treeData->UsesChoiceRules() ||
+                        !files || files->essBefore || files->cosaveBefore) {
+                        fail("1.0-dev 선택 규칙과 비어 있는 시험 슬롯(.ess와 .skse 모두 없음)이 필요합니다.");
+                        break;
+                    }
+                    LogInfo(std::format("dev10: 1.0-dev buildId={}, slot={}.", pack->buildId, g_newGame.outSlot));
+                }
                 // A10: newgame의 N2·N4 기대는 독립 기대표 전체이므로 GiveStarterGems가 꺼져 있으면 N1 전에 입력 조건 실패.
                 if (!g_config || !g_config->giveStarterGems) {
                     CheckNewGame(CheckId::NewGameReceived, false, "입력 조건: GiveStarterGems가 꺼져 있음.");
@@ -10738,6 +10797,10 @@ namespace SkyrimPoE::Runtime
                     // 엔진의 FxDelegate::Callback은 args[0]을 응답 ID로 읽는다(GameDelegate.call과 같음). 인자를 비우면
                     // 널 주소를 읽어 튕긴다(2026-11-26 실행). 응답이 필요 없으므로 빈 값 하나를 응답 ID 자리에 넘긴다.
                     const RE::GFxValue responseId{};
+                    if (g_cfg.dev10) {
+                        std::scoped_lock lock(g_msgMutex);
+                        g_dev10ExpectNewGame = true;
+                    }
                     menu->fxDelegate->Callback(menu->uiMovie.get(), newGameCallback.c_str(), &responseId, 1);
                     NextNewGame(Step::AwaitWorld);
                 }
@@ -10778,11 +10841,18 @@ namespace SkyrimPoE::Runtime
                     load.decision->reason == "새 게임입니다." && !load.receivedLoad;
                 const bool normal = ModState::Get()->mode == ModMode::Normal;
                 const bool noCleanup = !SaveLoad::GetMigrationCandidate(player);
-                const bool decisionOk = isNewGameDecision && normal && generation == 1 && noCleanup;
-                CheckNewGame(CheckId::Decision, decisionOk, std::format(
+                bool decisionOk = isNewGameDecision && normal && generation == 1 && noCleanup;
+                auto decisionDetail = std::format(
                     "decision={} ({}), receivedLoad={}, worldGen={}, normalMode={}, cleanupCandidate={}.",
                     load.decision ? SaveDispositionName(load.decision->disposition) : "none",
-                    load.decision ? load.decision->reason : "", load.receivedLoad, generation, normal, !noCleanup));
+                    load.decision ? load.decision->reason : "", load.receivedLoad, generation, normal, !noCleanup);
+                if (g_cfg.dev10) {
+                    const auto pack = SaveLoad::GetContentGeneration();
+                    decisionOk = decisionOk && pack && Dev10Trial::Accepts(*pack) && pack->buildId == g_newGame.buildId;
+                    decisionDetail += std::format(" gameVersion={}, buildId={}.",
+                        pack ? pack->gameVersion : "none", pack ? pack->buildId : "none");
+                }
+                CheckNewGame(CheckId::Decision, decisionOk, decisionDetail);
                 if (!decisionOk) {
                     fail("새 게임 진입 판정이 세대 1 NewGame / Normal이 아닙니다.");
                     break;
@@ -10791,6 +10861,10 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::WaitGrant: {
+                if (g_cfg.dev10) {
+                    if (ready) TickDev10Play(player, engineIdle && !dialogue);
+                    break;
+                }
                 if (!ready) {
                     break;
                 }
@@ -10906,18 +10980,32 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::Save: {
-                CloseDialogueWhileAwaitingSave(ui);
+                if (!g_cfg.dev10) CloseDialogueWhileAwaitingSave(ui);
                 const auto write = SaveLoad::GetLastSaveDiagnostics();
                 if (!saveMatched || write.sequence == before) {
-                    if (elapsed >= kScenarioASaveTimeoutSec) {
+                    if (!awaitingSaveRequest && elapsed >= kScenarioASaveTimeoutSec) {
                         fail("새 게임 출력 슬롯 저장이 코세이브 콜백에 도달하지 못했습니다.");
-                    } else if (!saveMatched && ready && engineIdle && !dialogue) {
+                    } else if (!saveMatched && ready && engineIdle && !dialogue && !g_newGame.requestedSave) {
+                        if (g_cfg.dev10 && (player->IsInCombat() || UiBridge::IsPanelOpen())) break;
                         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
                         if (manager && manager->GetRuntimeData().thread.isBusy) break;
                         if (DelaySaveForTestActorDeletes(elapsed)) break;
                         switch (g_newGame.retry.Poll(elapsed)) {
                         case Action::Request:
-                            if (!RequestSessionSave(g_newGame.outSlot)) fail("새 게임 출력 슬롯 저장 요청에 실패했습니다.");
+                            if (g_cfg.dev10) {
+                                const auto state = SaveLoad::GetStateCopy();
+                                if (!g_newGame.trial.Matches(state) || !Dev10NoLooseCopies(player)) {
+                                    fail("저장 직전 젬 개체 또는 연결이 변경되었습니다.");
+                                    break;
+                                }
+                                g_newGame.savedLevel = state.exileLevel;
+                                g_newGame.savedInputs = state.inputAssignments;
+                                g_newGame.afterGrant = CaptureAllGemAndCurrencyCounts(player);
+                                g_newGame.requestedSave = true;
+                                // 전투 재진입·메뉴 대기 시간을 출력 파일 생성 제한에 포함하지 않는다.
+                                g_newGame.since = Clock::now();
+                            }
+                            if (!RequestSessionSave(g_newGame.outSlot, g_cfg.dev10)) fail("새 게임 출력 슬롯 저장 요청에 실패했습니다.");
                             break;
                         case Action::Exhausted: fail(g_newGame.retry.ExhaustionMessage("NewGame out save")); break;
                         case Action::Wait: break;
@@ -10932,6 +11020,7 @@ namespace SkyrimPoE::Runtime
                 const bool hasStarterRec = std::ranges::find(write.recordTypes, Core::SaveRecord::kRecordStarter) != write.recordTypes.end();
                 const bool callback = write.sequence == before + 1 && write.complete && write.failedRecords == 0 &&
                     !write.replayed && write.generation && IsGen1Target(*write.generation) &&
+                    (!g_cfg.dev10 || (write.wroteGeneration && Dev10Trial::Accepts(*write.generation))) &&
                     write.generation->buildId == g_newGame.buildId && hasStarterRec &&
                     std::ranges::find(write.recordTypes, Core::kRecordMigration) == write.recordTypes.end();
                 if (callback && !(ess && skse) && elapsed < kScenarioASaveTimeoutSec) break;
@@ -10949,32 +11038,42 @@ namespace SkyrimPoE::Runtime
                 if (!signaled || !ready) {
                     break;
                 }
-                BlockSessionManualSaves(*player);
+                if (!g_cfg.dev10) BlockSessionManualSaves(*player);
+                if (!g_newGame.worldReadySince) g_newGame.worldReadySince = now;
+                const double initElapsed = g_cfg.dev10 ?
+                    std::chrono::duration<double>(now - *g_newGame.worldReadySince).count() : elapsed;
                 // A2·A9: 재로드 뒤 주 갱신 스레드 PostLoadInit 완료를 진단으로 확인한 뒤 판정한다.
                 const auto postInit = SaveLoad::GetLastPostLoadInitDiagnostics();
                 const bool postInitDone = postInit.sequence > g_newGame.postLoadSeqBeforeReload;
-                if (!postInitDone && elapsed < 15.0) {
+                if (!postInitDone && initElapsed < 15.0) {
                     break;
                 }
                 const auto load = SaveLoad::GetLastLoadDiagnostics();
                 const bool normal = load.decision && load.decision->disposition == Core::SaveDisposition::Normal &&
                     load.receivedLoad && load.collectionComplete && ModState::AllowsGameplay() && generation == 1;
                 const bool genr = load.generation && load.generation->status == Core::GenerationRecordStatus::Valid &&
-                    IsGen1Target(load.generation->value);
+                    IsGen1Target(load.generation->value) && (!g_cfg.dev10 ||
+                        (Dev10Trial::Accepts(load.generation->value) && load.generation->value.buildId == g_newGame.buildId));
                 // 결정 263: 재로드 뒤 패널을 다시 열어도 이미 받은 시작 젬은 다시 주지 않는다.
                 const auto panelSeqBefore = SaveLoad::GetLastPanelStarterGrantDiagnostics().sequence;
                 const bool panelOpened = UiBridge::TryOpenPanelOnMainThread("skills");
-                if (!panelOpened && elapsed < 20.0) {
+                if (!panelOpened && initElapsed < 20.0) {
                     break;
                 }
                 const auto panelGrant = SaveLoad::GetLastPanelStarterGrantDiagnostics();
-                const bool panelZero = panelOpened && panelGrant.sequence > panelSeqBefore && panelGrant.grantedCount == 0;
+                const bool panelZero = panelOpened && (g_cfg.dev10 ?
+                    panelGrant.sequence == panelSeqBefore && !SaveLoad::IsStarterGrantPendingForPanel() &&
+                        !postInit.starterDeferredToPanel && !postInit.isNewGame && !postInit.afterCleanup && Dev10PanelRestored() :
+                    panelGrant.sequence > panelSeqBefore && panelGrant.grantedCount == 0);
                 if (panelOpened) {
                     UiBridge::ClosePanelOnMainThread();
                 }
                 const auto items = CaptureAllGemAndCurrencyCounts(player);
                 const auto state = SaveLoad::GetStateCopy();
-                const bool strtKept = state.starterGrantedIds == g_newGame.starterIdsAfterGrant;
+                const bool strtKept = g_cfg.dev10 ?
+                    g_newGame.trial.Matches(state) && Dev10NoLooseCopies(player) &&
+                        state.exileLevel == g_newGame.savedLevel && state.inputAssignments == g_newGame.savedInputs :
+                    state.starterGrantedIds == g_newGame.starterIdsAfterGrant;
                 const bool treeGenKept = state.tree.generation == 1;
                 const bool zeroNewGrant = postInitDone && postInit.starterGrantedCount == 0 && panelZero;
                 const bool newGameCountStable = (newGameCount - g_newGame.newGameCountBefore) == 1;
@@ -10986,8 +11085,9 @@ namespace SkyrimPoE::Runtime
                         differences += std::format(" {:08X}={}->{}", formId, saved, actualCount);
                     }
                 }
-                CheckNewGame(CheckId::ReloadOut,
-                    normal && genr && strtKept && treeGenKept && zeroNewGrant && newGameCountStable && differences.empty(),
+                const bool passed = normal && genr && strtKept && treeGenKept && zeroNewGrant &&
+                    newGameCountStable && differences.empty() && (!g_cfg.dev10 || items == g_newGame.afterGrant);
+                CheckNewGame(CheckId::ReloadOut, passed,
                     std::format(
                         "save='{}', decision={}, receivedLoad={}, GENR poe2/1={}, postInitDone={} (frame={}, granted={}), "
                         "panel(opened={}, granted={}), kNewGameDelta={}, STRT유지={}, treeGen={}, 수량변화=[{} ].",
@@ -10996,8 +11096,9 @@ namespace SkyrimPoE::Runtime
                         load.receivedLoad, genr, postInitDone, postInit.frame, postInit.starterGrantedCount,
                         panelOpened, panelGrant.sequence > panelSeqBefore ? panelGrant.grantedCount : 0,
                         newGameCount - g_newGame.newGameCountBefore, strtKept, state.tree.generation, differences));
-                g_session.completedNormally = true;
-                FinishAndScheduleQuit("세대 1 새 게임 진입 시험을 마쳤습니다.");
+                g_session.completedNormally = !g_cfg.dev10 || passed;
+                FinishAndScheduleQuit(g_cfg.dev10 ? "1.0 개발판 새 게임·활·저장 복원 시험을 마쳤습니다." :
+                    "세대 1 새 게임 진입 시험을 마쳤습니다.");
                 break;
             }
             }
@@ -19119,6 +19220,7 @@ namespace SkyrimPoE::Runtime
     }
 
     void AutoTest::Install(
+        const Core::SaveGeneration& content,
         Core::CommandQueue* queue,
         Core::StatEngine* statEngine,
         Core::EnergyShieldPool* esPool,
@@ -19161,12 +19263,16 @@ namespace SkyrimPoE::Runtime
 
         if (parsed->consumeMarker) {
             const bool consumed = fs::remove(markerPath, ec);
-            if (parsed->choiceTrial && !consumed) {
-                SKSE::log::warn("AutoTest: could not consume choice trial marker, ignoring.");
+            if ((parsed->choiceTrial || parsed->dev10) && !consumed) {
+                SKSE::log::warn("AutoTest: could not consume trial marker, ignoring.");
                 return;
             }
         }
 
+        if (parsed->dev10 && !Dev10Trial::Accepts(content)) {
+            SKSE::log::warn("AutoTest: dev10 requires an isolated 1.0-dev package. Skipping test.");
+            return;
+        }
         g_cfg = std::move(*parsed);
         g_reportPath = *logDir / kReportFilename;
         const auto prevPath = *logDir / kPrevReportFilename;
@@ -19174,6 +19280,10 @@ namespace SkyrimPoE::Runtime
             fs::rename(g_reportPath, prevPath, ec);
         }
         g_report.open(g_reportPath, std::ios::out | std::ios::trunc);
+        if (g_cfg.dev10 && !g_report) {
+            SKSE::log::warn("AutoTest: cannot open dev10 report. Skipping test.");
+            return;
+        }
 
         g_passCount = 0;
         g_hChecksReported.fill(false);
@@ -19302,6 +19412,21 @@ namespace SkyrimPoE::Runtime
         return IsEnabled() && g_cfg.choiceTrial;
     }
 
+    bool AutoTest::IsDev10Trial() noexcept
+    {
+        return IsEnabled() && g_cfg.dev10;
+    }
+
+    void AutoTest::OnDev10Starter(bool linked)
+    {
+        if (!IsDev10Trial() || !SaveLoad::IsTestSessionOpen()) return;
+        try {
+            ObserveDev10Starter(linked);
+        } catch (const std::exception& e) {
+            g_newGame.trialError = e.what();
+        }
+    }
+
     void AutoTest::OnChoiceTrialUpdate(bool refund)
     {
         if (!IsChoiceTrial() || !SaveLoad::IsTestSessionOpen() || g_phase != Phase::FirstInstallOnly ||
@@ -19367,7 +19492,7 @@ namespace SkyrimPoE::Runtime
                 std::scoped_lock lock(g_msgMutex);
                 ++g_sessionLoadStarts;
                 g_preLoadMatched = !g_expectedLoadStem.empty() && SameSaveStem(stem, g_expectedLoadStem);
-                unexpected = !g_preLoadMatched;
+                unexpected = !g_preLoadMatched || (g_cfg.dev10 && g_sessionLoadStarts != 1);
                 g_sessionUnexpectedLoad |= unexpected;
                 g_postLoadSignaled = g_postLoadSucceeded = false;
             }
@@ -19395,7 +19520,10 @@ namespace SkyrimPoE::Runtime
             ++g_newGameCount;
             ++g_worldEpoch;
             g_newGameFrame = frame;
-            if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
+            if (g_cfg.dev10 && !std::exchange(g_dev10ExpectNewGame, false)) {
+                g_sessionUnexpectedLoad = true;
+                inputWorldChanged = true;
+            } else if (g_cfg.itemsOnly && g_phase == Phase::ItemsOnly) {
                 g_itemsUnexpectedNewGame = true;
                 inputWorldChanged = true;
             } else if (g_cfg.bowOnly || g_cfg.mapOnly || g_cfg.passiveOnly || g_cfg.TooltipScene() || g_cfg.NamesScene() || g_cfg.GearScene()) {

@@ -16,6 +16,7 @@ param(
     # gems이면 세대별 Spark 손 시전(세대 1은 거부 셋·저장 재로드 포함)만 돈다.
     # firstinstall이면 모드 기록 없는 세이브의 세대 1 최초 설치와 저장 재로드만 돈다.
     # newgame이면 메인 메뉴의 StartNewGame 콜백으로 세대 1 새 게임에 들어가(캐릭터 생성 창은 사람이 마침) 패널을 처음 열 때의 시작 지급·저장 재로드를 돈다(-Save 금지, -OutSave 필수).
+    # dev10은 1.0 개발판 새 게임에서 시작 젬 선택·활 발사·저장 재로드를 시험한다(-OutSave dev10_<숫자> 필수, 기본 1800초).
     # preserve이면 -PreserveSaves 목록을 차례로 불러와 보존 판정·무정리·무지급·<stem>_out 저장을 돈다(-Save 금지).
     # gen1gate이면 세대 1 게이트(C5)·세대 0 양성 대조를 돈다(-Save 필수, 세대 1 패키지는 -OutSave 필수·세대 0 패키지는 -OutSave 금지).
     # spells이면 세대 1 주문 6종 시전·주문 보조 14종·미가공 보조 젬 새기기(P4b-2, SP·SPS·SPR)와 저장 재로드를 돈다(-Save 필수, 세대 1 패키지).
@@ -36,7 +37,7 @@ param(
     # gear-dualwield는 쌍수 단검에 패널이 보낸 UID와 UID 0의 손 지정·거절을 시험하고 입력 세이브로 원복한다(-Save 필수, 저장 없음).
     # gear-foreign-uid는 NPC에게서 옮긴 단검과 다른 주인의 UID를 붙인 장비에서 미리 보기·착용 대상 적용·오브 1개 차감을 검증한다.
     # 보호 UID를 단 착용 투구는 미리 보기·사용 모두 거절하고 오브와 두 투구를 보존하는지도 확인한다(-Save p4b_save, 저장 없음).
-    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "choices", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
+    [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "choices", "newgame", "dev10", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @()
@@ -144,7 +145,14 @@ switch ($Action) {
         if ($Only -in "cleanup", "gems", "firstinstall", "choices", "save", "es", "react", "newgame", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names" -and -not $Quit) {
             throw "Refusing to arm AutoTest: -Only $Only requires -Quit:`$true."
         }
-        if ($Only -eq "newgame") {
+        if ($Only -eq "dev10") {
+            if ($PSBoundParameters.ContainsKey("Save") -or $PSBoundParameters.ContainsKey("PreserveSaves")) {
+                throw 'AutoTest dev10 starts a new game and does not accept -Save or -PreserveSaves.'
+            }
+            if ($cleanOut -cnotmatch '\Adev10_[0-9]{1,12}\z' -or -not $Quit) {
+                throw 'AutoTest dev10 requires -OutSave dev10_<1 to 12 digits> and -Quit:$true.'
+            }
+        } elseif ($Only -eq "newgame") {
             if (-not [string]::IsNullOrWhiteSpace($cleanSave)) {
                 throw "Refusing to arm AutoTest: -Only newgame does not accept -Save."
             }
@@ -214,6 +222,9 @@ switch ($Action) {
         if ($PSBoundParameters.ContainsKey("TimeoutSec")) {
             $lines += "timeout_sec=$TimeoutSec"
             $timeoutDisplay = "$($TimeoutSec)s"
+        } elseif ($Only -eq "dev10") {
+            $lines += "timeout_sec=1800"
+            $timeoutDisplay = "1800s"
         }
         if ($WhatIfPreference) {
             $lines | Write-Output
@@ -222,7 +233,16 @@ switch ($Action) {
             if (-not (Test-Path $skseDir)) {
                 New-Item -ItemType Directory -Path $skseDir -Force | Out-Null
             }
-            [System.IO.File]::WriteAllLines($markerPath, $lines, [System.Text.UTF8Encoding]::new($false))
+            $utf8 = [System.Text.UTF8Encoding]::new($false)
+            if ($Only -eq "dev10") {
+                # SKSE 로그 폴더는 공유한다. 다른 시험이 준비한 표지는 덮어쓰지 않는다.
+                $bytes = $utf8.GetBytes(($lines -join [Environment]::NewLine) + [Environment]::NewLine)
+                $file = [System.IO.File]::Open($markerPath, [System.IO.FileMode]::CreateNew,
+                    [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                try { $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
+            } else {
+                [System.IO.File]::WriteAllLines($markerPath, $lines, $utf8)
+            }
             Write-Host "Armed AutoTest marker: $markerPath"
             $onlyDisplay = if ($Only) { $Only } else { "all" }
             $outDisplay = if ($cleanOut) { ", out_save=$cleanOut" } else { "" }

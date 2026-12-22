@@ -8,6 +8,7 @@
 #include "core/KillTracker.h"
 #include "core/PassiveTreeData.h"
 #include "core/SkillSystem.h"
+#include "core/SaveGeneration.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
@@ -22,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,7 @@ namespace SkyrimPoE::Runtime
             bool choiceTrial = false;
             // "newgame": 메인 메뉴 StartNewGame 콜백으로 세대 1 새 게임 진입, 패널을 처음 열 때의 시작 지급(결정 247·263, C6).
             bool newGameOnly = false;
+            bool dev10 = false; // newgame의 보호·재로드 경로에서 직접 시작 젬을 고르는 개발판 시험
             // "preserve": 보존 음성·세대 불일치 세이브 목록을 차례로 불러와 보존·무정리·무지급·<stem>_out 저장 확인(결정 256).
             bool preserveOnly = false;
             // "gen1gate": 세대 1 게이트(C5·결정 248·249·259)와 세대 0 양성 대조.
@@ -318,6 +321,8 @@ namespace SkyrimPoE::Runtime
             bool firstLine = true;
             bool explicitQuit = false;
             bool hasOutSave = false;
+            std::unordered_set<std::string> fields;
+            bool ambiguous = false;
             while (std::getline(input, line)) {
                 if (firstLine) {
                     firstLine = false;
@@ -335,10 +340,13 @@ namespace SkyrimPoE::Runtime
                 }
                 const auto eq = trimmed.find('=');
                 if (eq == std::string::npos) {
+                    ambiguous = true;
                     continue;
                 }
                 const auto key = ToLowerAscii(Trim(std::string_view(trimmed).substr(0, eq)));
                 const auto val = Trim(std::string_view(trimmed).substr(eq + 1));
+                if (!fields.insert(key).second || (key == "consume_marker" && !ParseBool(val, false)))
+                    ambiguous = true;
                 if (key == "save") {
                     if (HasInvalidSaveStemChars(val)) {
                         return std::nullopt;
@@ -396,7 +404,7 @@ namespace SkyrimPoE::Runtime
                         mode == "names-uninstall-write" ||
                         mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
                     if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
-                        mode != "firstinstall" && mode != "choices" && mode != "react" && mode != "newgame" && mode != "preserve" &&
+                        mode != "firstinstall" && mode != "choices" && mode != "react" && mode != "newgame" && mode != "dev10" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
                         mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
@@ -412,7 +420,7 @@ namespace SkyrimPoE::Runtime
                         (out.cleanupOnly && mode != "cleanup") ||
                         (out.gemsOnly && mode != "gems") ||
                         (out.firstInstall && mode != (out.choiceTrial ? "choices" : "firstinstall")) ||
-                        (out.newGameOnly && mode != "newgame") ||
+                        (out.newGameOnly && mode != (out.dev10 ? "dev10" : "newgame")) ||
                         (out.preserveOnly && mode != "preserve") ||
                         (out.gen1GateOnly && mode != "gen1gate") ||
                         (out.spellsOnly && mode != "spells") ||
@@ -440,7 +448,8 @@ namespace SkyrimPoE::Runtime
                     out.gemsOnly = mode == "gems";
                     out.choiceTrial = mode == "choices";
                     out.firstInstall = out.choiceTrial || mode == "firstinstall";
-                    out.newGameOnly = mode == "newgame";
+                    out.dev10 = mode == "dev10";
+                    out.newGameOnly = out.dev10 || mode == "newgame";
                     out.preserveOnly = mode == "preserve";
                     out.gen1GateOnly = mode == "gen1gate";
                     out.spellsOnly = mode == "spells";
@@ -464,13 +473,20 @@ namespace SkyrimPoE::Runtime
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "timeout_sec") {
                     try {
-                        const double sec = std::stod(val);
+                        std::size_t consumed = 0;
+                        const double sec = std::stod(val, &consumed);
+                        if (consumed != val.size()) ambiguous = true;
                         // 기본값(kDefaultAutoTestTimeoutSec)보다 넉넉히 늘릴 수 있게 상한을 둔다. tools/autotest.ps1과 같은 범위.
                         if (std::isfinite(sec) && sec >= 30.0 && sec <= kMaxAutoTestTimeoutSec) {
                             out.globalTimeoutSec = sec;
+                        } else {
+                            ambiguous = true;
                         }
                     } catch (...) {
+                        ambiguous = true;
                     }
+                } else {
+                    ambiguous = true;
                 }
             }
             if (out.UsesTestSession() && !out.quitWhenDone) {
@@ -480,6 +496,12 @@ namespace SkyrimPoE::Runtime
             if ((needsP4bSave || out.gridOnly) && out.baselineSave.empty()) out.baselineSave = "p4b_save";
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {
                 return std::nullopt;
+            }
+            if (out.dev10) {
+                if (ambiguous || !explicitQuit || !out.consumeMarker || fields.contains("save") ||
+                    !out.outSave.starts_with("dev10_") || out.outSave.size() < 7 || out.outSave.size() > 18 ||
+                    out.outSave.find_first_not_of("0123456789", 6) != std::string::npos) return std::nullopt;
+                if (!fields.contains("timeout_sec")) out.globalTimeoutSec = 1800;
             }
             if (out.choiceTrial && (!explicitQuit || !out.quitWhenDone || !out.consumeMarker ||
                 !out.outSave.starts_with("p3_choice_") || out.outSave.size() <= 10 ||
@@ -573,6 +595,7 @@ namespace SkyrimPoE::Runtime
     public:
         static void ObserveBeforePostLoadInit(RE::PlayerCharacter* player) noexcept;
         static void Install(
+            const Core::SaveGeneration& content,
             Core::CommandQueue* queue,
             Core::StatEngine* statEngine,
             Core::EnergyShieldPool* esPool,
@@ -587,6 +610,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool IsEnabled() noexcept;
         [[nodiscard]] static bool IsPassiveProbeActive() noexcept;
         [[nodiscard]] static bool IsChoiceTrial() noexcept;
+        [[nodiscard]] static bool IsDev10Trial() noexcept;
+        static void OnDev10Starter(bool linked);
         static void OnChoiceTrialUpdate(bool refund);
         static void OnChoiceTrialResult(std::string_view stage, bool passed, std::string_view detail);
         [[nodiscard]] static bool UsesTestSession() noexcept;

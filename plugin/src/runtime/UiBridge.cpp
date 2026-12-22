@@ -796,7 +796,8 @@ namespace SkyrimPoE::Runtime
         {
             return g_config && g_config->giveStarterGems && g_dataPack && g_queue && !g_uiBuildMismatch &&
                 SaveLoad::WorldGemGeneration() == 1 && ModState::AllowsGameplay() &&
-                !MapDeviceRuntime::IsUninstallCleanupArmed() && !SaveLoad::IsTestSessionOpen();
+                !MapDeviceRuntime::IsUninstallCleanupArmed() &&
+                (!SaveLoad::IsTestSessionOpen() || AutoTest::IsDev10Trial());
         }
 
         Core::StarterContext StarterInputs(RE::PlayerCharacter* player, const PersistentState& state,
@@ -3022,6 +3023,7 @@ namespace SkyrimPoE::Runtime
                             });
                         }, true);
                     }
+                    if (result.ok && AutoTest::IsDev10Trial()) AutoTest::OnDev10Starter(link);
                     if (result.ok && link) {
                         SaveLoad::SyncStateToStatEngine();
                         (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);

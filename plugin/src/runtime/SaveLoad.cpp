@@ -2036,7 +2036,7 @@ namespace SkyrimPoE::Runtime
             bool starterDeferredToPanel = false;
             if (worldGeneration >= 1) {
                 // 기존 설치·첫 패널 전체 지급 회귀 시험만 유지한다. 일반 플레이는 직접 선택한다.
-                if (!afterCleanup && SaveLoad::IsTestSessionOpen()) {
+                if (!afterCleanup && SaveLoad::IsTestSessionOpen() && !AutoTest::IsDev10Trial()) {
                     bool firstInstall = false;
                     {
                         std::scoped_lock cosaveLock(g_cosaveMutex);

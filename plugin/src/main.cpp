@@ -478,7 +478,7 @@ namespace
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
         Runtime::BreachRuntime::Initialize(&g_statEngine);
-        Runtime::AutoTest::Install(
+        Runtime::AutoTest::Install(*generation,
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, legacyCharms);
         if (Runtime::AutoTest::IsChoiceTrial()) LoadChoiceTrial(*generation);

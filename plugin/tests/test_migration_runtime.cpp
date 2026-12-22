@@ -1053,6 +1053,32 @@ POE_TEST("Decision 258: GiveStarterGems off then on grants only missing ready ID
     POE_CHECK((grantedIds == std::vector<std::string>{ "gem.Spark", "gem.Fireball", "sup.Fork" }));
 }
 
+POE_TEST("dev10 only accepts a single fresh-game trial and a numbered private output")
+{
+    const auto parse = [](const std::string& text) {
+        std::istringstream in(text);
+        return ParseMarker(in);
+    };
+    const std::string prefix = "only=dev10\nquit=true\nout_save=";
+    const std::string valid = prefix + "dev10_1.ess\n";
+    const auto cfg = parse(valid);
+    POE_CHECK(cfg && cfg->newGameOnly && cfg->dev10 && cfg->globalTimeoutSec == 1800 &&
+        cfg->UsesTestSession() && cfg->consumeMarker &&
+        cfg->EffectiveOutSave() == "dev10_1" && cfg->baselineSave.empty());
+    POE_CHECK(parse(prefix + "dev10_123456789012\nconsume_marker=true\ntimeout_sec=1800\n"));
+    for (const auto* stem : {"", "dev10_", "dev10_-1", "dev10_1a", "dev10_1234567890123",
+            "DEV10_1", "dev10_1.ess.ess", "p4b_save", "../dev10_1"}) {
+        POE_CHECK(!parse(prefix + stem));
+    }
+    for (const auto* extra : {"only=newgame", "only=choices", "only=dev10", "quit=false",
+            "consume_marker=false", "save=old", "save=", "preserve_saves=old", "out_save=dev10_2",
+            "timeout_sec=29", "timeout_sec=7201", "timeout_sec=40s", "timeout_sec=nan", "unknown=1", "save"}) {
+        POE_CHECK(!parse(valid + extra));
+        POE_CHECK(!parse(std::string(extra) + "\n" + valid));
+    }
+    POE_CHECK(!parse("only=dev10\nout_save=dev10_1"));
+}
+
 POE_TEST("ParseMarker validates newgame and preserve modes and still rejects gen1gate")
 {
     // newgame: save 없이 out_save 필수, quit=true 필수, preserve_saves 거부.

@@ -7,6 +7,7 @@
 #include "core/NativeBinding.h"
 #include "core/SaveRecordFormat.h"
 #include "core/StarterChoice.h"
+#include "runtime/Dev10Trial.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -116,9 +117,10 @@ namespace
         SkyrimPoE::Runtime::PersistentState state;
         BowBagMock bag;
         StatSnapshot stats;
-        StarterContext ctx{ BowPack(), stats, 12, { SkyrimWeaponKind::Bow }, {}, true, true,
-            true, true, true, true, [](std::string_view id) { return GemForms::ActiveForm(1, id) != 0; } };
-        StarterTrial()
+        StarterContext ctx;
+        explicit StarterTrial(const DataPack& pack = BowPack()) :
+            ctx{ pack, stats, 12, { SkyrimWeaponKind::Bow }, {}, true, true,
+                true, true, true, true, [](std::string_view id) { return GemForms::ActiveForm(1, id) != 0; } }
         {
             state.tree.generation = 1;
             stats.gemGeneration = 1;
@@ -162,6 +164,86 @@ POE_TEST("Starter choices grant before linking, preserve another slot, and only 
     POE_CHECK(again.size() == 1 && t.Link(again[0]).ok);
     POE_CHECK(t.Menu().empty() && t.state.slots[1].gem.socketedGems.size() == 2 && t.bag.items.empty());
     POE_CHECK(ComputeNativeAttackAugment(t.state.slots[1], BowPack()).pierceCount == 1);
+}
+
+void CheckDev10Starter(const DataPack& pack, const SaveGeneration& dev)
+{
+    using SkyrimPoE::Runtime::Dev10Trial;
+    POE_CHECK(Dev10Trial::Accepts(dev));
+    for (const auto version : {"0.5", "1.0-preview", "1.0.0"}) {
+        auto wrong = dev;
+        wrong.gameVersion = version;
+        POE_CHECK(!Dev10Trial::Accepts(wrong));
+    }
+    for (unsigned first : {0u, 1u}) {
+        StarterTrial t(pack);
+        Dev10Trial trial;
+        POE_CHECK(!trial.Observe(t.state, false, nullptr));
+        for (unsigned i = 0; i < 2; ++i) {
+            t.state.exileLevel = i + 1;
+            const auto options = t.Menu();
+            POE_CHECK(options.size() == 2 - i && t.Claim(options[i ? 0 : first]).ok);
+            const auto& item = t.bag.items.at(t.bag.uid);
+            POE_CHECK(!trial.Observe(t.state, true, nullptr));
+            POE_CHECK(!trial.Observe(t.state, false, nullptr));
+            auto wrong = item;
+            ++wrong.instanceId;
+            POE_CHECK(!trial.Observe(t.state, false, &wrong));
+            POE_CHECK(trial.Observe(t.state, false, &item));
+            POE_CHECK(!trial.Observe(t.state, false, &item));
+            const auto links = t.Menu(item.instanceId);
+            POE_CHECK(links.size() == 1 && t.Link(links.front()).ok);
+            POE_CHECK(!trial.Observe(t.state, true, &wrong));
+            POE_CHECK(trial.Observe(t.state, true, nullptr));
+        }
+        POE_CHECK(trial.Matches(t.state));
+        const auto supports = ComputeNativeAttackAugment(t.state.slots[trial.slot], pack);
+        POE_CHECK(supports.pierceCount > 0 && supports.additionalProjectiles > 0);
+        trial.previousShot = 42;
+        const BowShotReport ok{ .shotId = 43, .binding = trial.binding, .slot = trial.slot,
+            .primary = 1, .extra = 2, .plannedExtra = 2, .pierces = 1, .hits = 1,
+            .multishot = true, .pierce = true };
+        POE_CHECK(trial.Fired(ok));
+        for (unsigned i = 0; i < 9; ++i) {
+            auto bad = ok;
+            switch (i) {
+            case 0: --bad.shotId; break;
+            case 1: ++bad.binding; break;
+            case 2: ++bad.slot; break;
+            case 3: bad.volleyPending = true; break;
+            case 4: --bad.extra; break;
+            case 5: bad.pierces = 0; break;
+            case 6: bad.hits = 0; break;
+            case 7: bad.multishot = false; break;
+            case 8: bad.pierce = false; break;
+            }
+            POE_CHECK(!trial.Fired(bad));
+        }
+        Snapshot save;
+        save.state = t.state;
+        const auto batch = WriteBowSave(save, dev);
+        POE_CHECK(batch.complete && DecideSave(batch, false, dev).disposition == SaveDisposition::Normal);
+        const auto strt = std::ranges::find(batch.records, kRecordStarter, &RawSaveRecord::type);
+        const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
+        const auto tree = std::ranges::find(batch.records, kRecordTree, &RawSaveRecord::type);
+        POE_CHECK(strt != batch.records.end() && core != batch.records.end() && tree != batch.records.end());
+        SkyrimPoE::Runtime::PersistentState restored;
+        POE_CHECK(ReadCoreRecord(*core, restored));
+        POE_CHECK(ReadStarterRecord(*strt, restored.starterGrantedIds, &restored.starterInstances));
+        POE_CHECK(ReadTreeRecord(*tree, restored.tree));
+        POE_CHECK(trial.Matches(restored));
+        POE_CHECK(restored.inputAssignments == t.state.inputAssignments && restored.exileLevel == 2);
+        restored.slots[2] = restored.slots[0];
+        POE_CHECK(!trial.Matches(restored));
+        restored.slots[2] = {};
+        ++restored.slots[0].gem.socketedGems[1].instanceId;
+        POE_CHECK(!trial.Matches(restored));
+    }
+}
+
+POE_TEST("dev10 observes both real starter transactions, a fresh bow shot and the same saved sockets")
+{
+    CheckDev10Starter(BowPack(), { "poe2", 1, "1.0-dev", "1234567890abcdef", "0.1.0" });
 }
 
 POE_TEST("Starter eligibility uses current hand, real support rules, a known charged projectile, and verified fallback")
