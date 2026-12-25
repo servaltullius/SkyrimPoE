@@ -1,6 +1,7 @@
 #include "test_harness.h"
 
 #include "core/AttackLungeHold.h"
+#include "core/ChannelResume.h"
 #include "core/CycloneSpin.h"
 #include "core/CycloneState.h"
 
@@ -170,4 +171,85 @@ POE_TEST("Asking whether Cyclone can begin gives the same answer as beginning it
             }
         }
     }
+}
+
+namespace
+{
+    // The engine's own tries to turn a held button into a power attack (AttackBlockHandler, AE 1.6.1170 ID 42435).
+    struct EngineTries
+    {
+        static constexpr double kFirst = 0.3, kNext = 2.0;
+        int tries = 0;
+
+        bool Due(double heldSec)
+        {
+            if (heldSec <= kFirst + kNext * tries) return false;
+            ++tries;
+            return true;
+        }
+    };
+}
+
+POE_TEST("Cyclone starts when a stagger ends if the button is still held (decision 547)")
+{
+    using SkyrimPoE::Core::ChannelResume;
+    constexpr double kNoSwap = -9.0;
+    for (const double frame : { 1.0 / 144.0, 1.0 / 60.0, 1.0 / 20.0 }) {
+        for (double from = -1.0; from < 3.0; from += 0.13) {       // when the stagger starts, counted from the press
+            for (double length = 0.1; length < 3.0; length += 0.17) {
+                // A weapon swapped in at the start of the stagger may take longer to draw than the stagger lasts.
+                for (const double draw : { kNoSwap, length - 0.05, length + 0.05, length + 0.8 }) {
+                    const double to = from + std::max(length, draw);
+                    if (from + length <= frame) continue;          // over before the press
+                    ChannelResume resume;
+                    EngineTries engine;
+                    double startedAt = -1.0;
+                    int resumes = 0;
+                    bool spinning = false;
+                    for (double t = from - 0.5; t < to + 2.5; t += frame) {
+                        const bool held = t >= 0.0, reeling = t >= from && t < from + length;
+                        const bool weaponOut = t < from || t >= from + draw;
+                        const bool resumed = resume.Update(held, t, EngineTries::kFirst, reeling, weaponOut);
+                        const bool tried = held && engine.Due(t), able = !reeling && weaponOut;
+                        if (!able) spinning = false;
+                        resumes += resumed;
+                        if (able && t >= to && !spinning && (tried || resumed)) startedAt = t;
+                        if (able && (tried || resumed)) spinning = true;
+                    }
+                    POE_CHECK(resumes <= 1);
+                    POE_CHECK(startedAt >= to && startedAt <= std::max(to, EngineTries::kFirst) + 2.0 * frame);
+                }
+            }
+        }
+    }
+}
+
+POE_TEST("Cyclone goes on after a weapon swap cuts the spin off")
+{
+    SkyrimPoE::Core::ChannelResume resume;
+    POE_CHECK(!resume.Update(true, 1.0, 0.3, true, false));  // the spin stops as the new weapon is drawn
+    POE_CHECK(!resume.Update(true, 1.1, 0.3, false, false));
+    POE_CHECK(resume.Update(true, 1.6, 0.3, false, true));
+    POE_CHECK(!resume.Update(true, 1.7, 0.3, false, true));
+}
+
+POE_TEST("Cyclone does not start by itself after a stagger when nothing asked for it")
+{
+    using SkyrimPoE::Core::ChannelResume;
+    ChannelResume resume;
+    // No stagger: the engine alone decides, however long the button is held.
+    for (double t = 0.0; t < 5.0; t += kFrame) POE_CHECK(!resume.Update(true, t, 0.3, false, true));
+    // Holding the button while an ordinary draw finishes is not a spin that was cut off.
+    for (double t = 0.0; t < 5.0; t += kFrame) POE_CHECK(!resume.Update(true, t, 0.3, false, t > 0.7));
+    // Let go during the stagger, or just as it ends.
+    (void)resume.Update(true, 1.0, 0.3, true, true);
+    (void)resume.Update(false, 0.0, 0.3, true, true);
+    POE_CHECK(!resume.Update(true, 9.0, 0.3, false, true));
+    (void)resume.Update(true, 1.0, 0.3, true, true);
+    POE_CHECK(!resume.Update(false, 0.0, 0.3, false, true));
+    POE_CHECK(!resume.Update(true, 9.0, 0.3, false, true));
+    // A press too short for a power attack stays a light attack.
+    (void)resume.Update(true, 0.1, 0.3, true, true);
+    POE_CHECK(!resume.Update(true, 0.12, 0.3, false, true));
+    POE_CHECK(!resume.Update(true, 0.5, 0.3, false, true));
 }

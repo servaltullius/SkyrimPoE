@@ -3,6 +3,7 @@
 #include "runtime/ChoiceTrialChecks.h"
 #include "runtime/Dev10Trial.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "core/BloodLoss.h"
 #include "core/RunicWard.h"
@@ -1244,7 +1245,7 @@ namespace SkyrimPoE::Runtime
             float value = 0.0f;       // Wait·Hold 초, Turn 도
             RE::FormID form = 0;      // Equip 폼
             bool right = true;        // Tap·Hold 손
-            std::function<void(RE::PlayerCharacter*)> run;  // Custom. Wait에 있으면 기다리는 동안 매 틱 부른다
+            std::function<void(RE::PlayerCharacter*)> run;  // Custom. Hold와 Wait에 있으면 그동안 매 틱 부른다
             std::function<bool()> skipIf;                   // 참이면 이 동작을 건너뜀(이미 이룬 뒤의 재시도 공격)
         };
 
@@ -13253,6 +13254,9 @@ namespace SkyrimPoE::Runtime
                 g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 0.0f, elapsed);
                 return true;
             case K::Hold:
+                if (action.run) {
+                    action.run(player);
+                }
                 if (elapsed < action.value) {
                     g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, elapsed);
                     MeleeProbe::Mark(std::format("누르는 중 {:.2f}초", elapsed));
@@ -19128,12 +19132,14 @@ namespace SkyrimPoE::Runtime
             }
             const auto* st = player->AsActorState();
             const auto* av = player->AsActorValueOwner();
-            return std::format("yielding={}, drawn={}, melee={}, blocking={}, staggered={}, magicka={:.1f}",
+            return std::format("yielding={}, weaponState={}, melee={}, blocking={}, staggering={}, knock={}, ragdoll={}, magicka={:.1f}",
                 CycloneRuntime::IsYieldingToFrenzy(),
-                st && st->IsWeaponDrawn(),
+                st ? static_cast<int>(st->GetWeaponState()) : -1,  // 3이 뽑아 든 상태
                 HasMeleeWeaponEquipped(player),
                 player->IsBlocking(),
-                st && st->IsStaggered(),
+                player->IsStaggering(),
+                st ? static_cast<int>(st->GetKnockState()) : -1,
+                player->IsInRagdollState(),
                 av ? av->GetActorValue(RE::ActorValue::kMagicka) : -1.0f);
         }
 

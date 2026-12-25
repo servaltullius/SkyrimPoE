@@ -40,6 +40,8 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::uint64_t kAeAttackActionId = 39003;
     inline constexpr std::ptrdiff_t kAeAttackStaminaCostCall = 0xBB;
     inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
+    // AE 1.6.1170 Character::PerformStagger(액터, 세기 0~1, 때린 쪽). 비틀거리는 동작을 시작하고 staggered 표시를 켠다.
+    inline constexpr std::uint64_t kAePerformStaggerId = 37710;
 
     // 결정 340, 계획 8.1. 두 실행 파일에서 확인한 호출 자리와 가상 함수 슬롯.
     inline constexpr REL::RelocationID kArrowReleaseHandle{ 41778, 42859 };

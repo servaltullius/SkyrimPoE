@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/PassiveRuntime.h"
 #include "core/AttackLungeHold.h"
+#include "core/ChannelResume.h"
 #include "core/CycloneShow.h"
 #include "core/CycloneSpin.h"
 #include "core/InputAssignment.h"
@@ -65,6 +66,7 @@ namespace SkyrimPoE::Runtime
         std::mutex g_mutex;
         Core::CycloneStateMachine g_machine;
         Core::AttackLungeHold g_lunge;
+        Core::ChannelResume g_resume;
 
         // 결정 54: 오른손/왼손 공격 버튼 상태를 분리 추적해 다른 입력(예: 우클릭 강타)을 오가로채지 않는다.
         enum class HeldHand : std::uint8_t
@@ -77,7 +79,11 @@ namespace SkyrimPoE::Runtime
         bool g_leftHeld = false;
         bool g_autoTestHeld = false;
         std::atomic_bool g_autoTestLunge{ false };
+        std::atomic_bool g_autoTestNoResume{ false };
         std::optional<Core::DamageType> g_autoTestElement;
+        float g_rightHeldSec = 0.0f;  // 누르고 있는 동안에만 맞는 값이다
+        float g_leftHeldSec = 0.0f;
+        const RE::Setting* g_powerAttackDelay = nullptr;  // fInitialPowerAttackDelay
         HeldHand g_lastPressedHand = HeldHand::None;
         Clock::time_point g_lastRightPressedAt{};
         Clock::time_point g_lastLeftPressedAt{};
@@ -91,6 +97,7 @@ namespace SkyrimPoE::Runtime
         std::atomic<std::uint64_t> g_telCocTargetsHit{ 0 };
         std::atomic<std::uint64_t> g_telStaggersSwallowed{ 0 };
         std::atomic<std::uint64_t> g_telStaggersAborted{ 0 };
+        std::atomic<std::uint64_t> g_telResumed{ 0 };
         std::atomic<std::uint64_t> g_telStaminaWaived{ 0 };
         std::atomic<std::uint64_t> g_telMenuStops{ 0 };
         std::atomic<double> g_telHealthDealt{ 0.0 };
@@ -391,6 +398,15 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
+        // 맞고 비틀거리거나 넘어져 몸을 가누지 못하는 동안. 엔진의 표시는 동작보다 먼저 꺼지는데, 회오리바람의 자세는 서 있거나
+        // 움직이는 동작에 얹히므로 동작까지 끝나야 나온다. 그래서 그래프의 IsStaggering도 꺼질 때까지 본다.
+        [[nodiscard]] bool IsReeling(RE::PlayerCharacter* player)
+        {
+            if (g_autoTestNoResume.load(std::memory_order_relaxed)) return false;
+            const auto* state = player && player->Is3DLoaded() ? player->AsActorState() : nullptr;
+            return state && (player->IsStaggering() || state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal || player->IsInRagdollState());
+        }
+
         // 결정 63, 527: 프렌지의 동작은 오른손에 대검을 들었을 때만 걸린다. 다른 무기를 들면 프렌지가 켜져 있어도 양보하지 않는다.
         [[nodiscard]] bool ShouldYieldToFrenzy(RE::PlayerCharacter* player)
         {
@@ -458,6 +474,18 @@ namespace SkyrimPoE::Runtime
                 return g_leftHeld;
             }
             return g_rightHeld;
+        }
+
+        // 엔진이 누르고 있는 버튼으로 첫 강공격을 시도하는 때.
+        [[nodiscard]] double PowerAttackDelaySec() noexcept
+        {
+            constexpr double kEngineDefault = 0.3;
+            return g_powerAttackDelay ? g_powerAttackDelay->GetFloat() : kEngineDefault;
+        }
+
+        [[nodiscard]] double HeldSecLocked() noexcept
+        {
+            return std::max(g_rightHeld ? g_rightHeldSec : 0.0f, g_leftHeld ? g_leftHeldSec : 0.0f);
         }
 
         [[nodiscard]] std::optional<std::uint8_t> FindEquippedCycloneSlot(const PersistentState& state)
@@ -802,6 +830,15 @@ namespace SkyrimPoE::Runtime
                            g_machine.CanBeginFromPowerAttack(true, false, allowed, magicka, costs.magicka, health, costs.health);
         }
 
+        // 누르고 있는 공격을 회오리바람으로 바꾼다.
+        [[nodiscard]] bool StartCyclone(bool leftHand)
+        {
+            if (!OfferCyclone(true)) return false;
+            NativeAttackRuntime::ConvertStrikeToPower(leftHand);
+            PassiveRuntime::Record(Core::PassiveCondition::Attacked);
+            return true;
+        }
+
         // ---- 훅 & 이벤트 싱크 ----
         // 지구력이 0이면 엔진은 강공격 시작 이벤트를 보내지 않아 회오리바람도 시작하지 못한다. 회오리바람은 지구력을 쓰지 않으므로(결정 95)
         // 이 강공격이 회오리바람으로 바뀔 때만 지구력 비용이 없다고 답한다(결정 540).
@@ -959,14 +996,15 @@ namespace SkyrimPoE::Runtime
 
                 // 3. 비활성 상태에서 강공격 시작 이벤트만 선택적으로 가로챈다(결정 54, 150 ①).
                 if (Core::CycloneStateMachine::IsPowerAttackStartEvent(evName)) {
-                    const bool accepted = PowerInputAcceptsHand() && OfferCyclone(true);
+                    // 비틀거리는 동작의 끝이나 일어나는 중에도 엔진은 강공격을 시도한다. 그때 시작하면 자세 없이 몸만 돌므로 받아만 두고,
+                    // 몸을 가누면 Tick이 시작한다(결정 547).
+                    const bool accepted = PowerInputAcceptsHand() && (IsReeling(RE::PlayerCharacter::GetSingleton()) ?
+                        OfferCyclone(false) : StartCyclone(evName.find("LeftHand") != std::string_view::npos));
                     {
                         std::scoped_lock lock(g_mutex);
                         g_lunge.Cancel();
                     }
                     if (accepted) {
-                        NativeAttackRuntime::ConvertStrikeToPower(evName.find("LeftHand") != std::string_view::npos);
-                        PassiveRuntime::Record(Core::PassiveCondition::Attacked);
                         return false;  // 강공격 모션 대신 첫 주 갱신에서 사이클론 시작(결정 128)
                     }
                 } else if (Core::CycloneStateMachine::IsAttackStartEvent(evName)) {
@@ -1039,6 +1077,7 @@ namespace SkyrimPoE::Runtime
                     if (pressed && !paused) {
                         if (isRight) {
                             g_rightHeld = true;
+                            g_rightHeldSec = btn->HeldDuration();
                             g_lastRightPressedAt = now;
                             if (btn->IsDown()) {
                                 g_lastPressedHand = HeldHand::Right;
@@ -1046,6 +1085,7 @@ namespace SkyrimPoE::Runtime
                         }
                         if (isLeft) {
                             g_leftHeld = true;
+                            g_leftHeldSec = btn->HeldDuration();
                             g_lastLeftPressedAt = now;
                             if (btn->IsDown()) {
                                 g_lastPressedHand = HeldHand::Left;
@@ -1139,6 +1179,8 @@ namespace SkyrimPoE::Runtime
             g_defeatedKeyword = handler->LookupForm<RE::BGSKeyword>(kDefeatedKeywordLocalId, kAcheronPlugin);
         }
 
+        g_powerAttackDelay = RE::GetINISetting("fInitialPowerAttackDelay:Controls");
+
         // PlayerCharacter IAnimationGraphManagerHolder::NotifyAnimationGraph (VTABLE[3], slot 0x1)
         REL::Relocation<std::uintptr_t> graphVtable{ RE::VTABLE_PlayerCharacter[3] };
         const auto slotAddr = graphVtable.address() + Addresses::kNotifyAnimationGraphVtableSlot * sizeof(std::uintptr_t);
@@ -1182,8 +1224,8 @@ namespace SkyrimPoE::Runtime
         });
 
         g_installed = true;
-        SKSE::log::info("CycloneRuntime: NotifyAnimationGraph and ModifyMovementData hooks, input/menu sinks installed (yieldToFrenzy={}).",
-            g_frenzyEffect != nullptr);
+        SKSE::log::info("CycloneRuntime: NotifyAnimationGraph and ModifyMovementData hooks, input/menu sinks installed (yieldToFrenzy={}, powerAttackDelay={:.2f}s{}).",
+            g_frenzyEffect != nullptr, PowerAttackDelaySec(), g_powerAttackDelay ? "" : ", INI setting not found");
         return true;
     }
 
@@ -1205,15 +1247,31 @@ namespace SkyrimPoE::Runtime
         // 결정 63: 비활성 시에도 주 갱신 스레드에서 100ms 주기로 프렌지 상태를 갱신한다.
         UpdateYieldToFrenzyOnMainThread(player, now);
 
+        const bool yielding = g_yieldingToFrenzy.load(std::memory_order_acquire);
+        const bool reeling = IsReeling(player);
+        const auto* actorState = player->AsActorState();
+        const bool weaponOut = actorState && actorState->GetWeaponState() == RE::WEAPON_STATE::kDrawn;
         bool isActive = false;
         bool held = false;
+        bool recovered = false;
+        bool leftHand = false;
         {
             std::scoped_lock lock(g_mutex);
             isActive = g_machine.IsActive();
             held = IsChannelButtonHeldLocked(now);
+            leftHand = g_lastPressedHand == HeldHand::Left;
+            recovered = g_resume.Update(!gamePaused && !yielding && PowerInputAcceptsHandLocked(now), HeldSecLocked(), PowerAttackDelaySec(),
+                reeling || (isActive && !weaponOut), weaponOut);
+        }
+
+        // 비틀거리거나 무기를 바꾸는 동안 엔진이 강공격으로 바꾸지 못한 버튼은 여기서 이어받는다. 기다리면 최대 2초 뒤에야 다시 돈다(결정 547).
+        if (recovered && !isActive && StartCyclone(leftHand)) {
+            isActive = true;
+            g_telResumed.fetch_add(1, std::memory_order_relaxed);
         }
 
         if (!isActive) {
+            g_activeRightWeaponId = 0;  // 경직이나 메뉴가 Tick 밖에서 끊은 회전의 무기를 다음 회전과 견주지 않는다
             // 비활성 상태일 때만 지연된 OAR 0 복원 및 NPC 회전 복원을 안전하게 처리(새 채널링 덮어쓰기 레이스 방지)
             if (g_needVisualCleanup.exchange(false, std::memory_order_acq_rel)) {
                 SetOarGate(player, 0.0f);
@@ -1244,7 +1302,6 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
-        const bool yielding = g_yieldingToFrenzy.load(std::memory_order_acquire);
         const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
             snap->slotStats[*cycSlot].requirementMet;
 
@@ -1417,6 +1474,7 @@ namespace SkyrimPoE::Runtime
         t.cocTargetsHit = g_telCocTargetsHit.load(std::memory_order_relaxed);
         t.staggersSwallowed = g_telStaggersSwallowed.load(std::memory_order_relaxed);
         t.staggersAborted = g_telStaggersAborted.load(std::memory_order_relaxed);
+        t.resumed = g_telResumed.load(std::memory_order_relaxed);
         t.staminaWaived = g_telStaminaWaived.load(std::memory_order_relaxed);
         t.menuStops = g_telMenuStops.load(std::memory_order_relaxed);
         t.poseFollowed = CycloneClip::Followed();
@@ -1433,6 +1491,7 @@ namespace SkyrimPoE::Runtime
             std::scoped_lock lock(g_mutex);
             g_autoTestHeld = true;
             g_rightHeld = true;
+            g_rightHeldSec = 0.0f;
             g_lastRightPressedAt = Clock::now();
             g_lastPressedHand = HeldHand::Right;
         }
@@ -1451,12 +1510,18 @@ namespace SkyrimPoE::Runtime
         g_autoTestLunge.store(keep, std::memory_order_relaxed);
     }
 
+    void CycloneRuntime::SetAutoTestResume(bool off)
+    {
+        g_autoTestNoResume.store(off, std::memory_order_relaxed);
+    }
+
     void CycloneRuntime::SetAutoTestHeld(bool held)
     {
         std::scoped_lock lock(g_mutex);
         g_autoTestHeld = held;
         if (held) {
             g_rightHeld = true;
+            g_rightHeldSec = 0.0f;
             g_lastRightPressedAt = Clock::now();
             g_lastPressedHand = HeldHand::Right;
         } else {

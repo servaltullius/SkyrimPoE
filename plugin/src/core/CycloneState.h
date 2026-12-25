@@ -77,7 +77,7 @@ namespace SkyrimPoE::Core
             double currentHealth = 1.0,
             double firstCycleHealthCost = 0.0) const noexcept;
 
-        // staggerStart 이벤트에서 호출(결정 56, 150 ③): 한도 이하면 삼키고, 초과면 즉시 종료 후 통과.
+        // 경직 시작 이벤트(IsStaggerStartEvent)에서 호출(결정 56, 150 ③): 한도 이하면 삼키고, 초과면 즉시 종료 후 통과.
         [[nodiscard]] CycloneStaggerDecision OnStaggerStart(double magnitude, double ignoreThreshold);
 
         // 메뉴 진입·사망·로드 등 금지 상태 즉시 종료(결정 150 ④).

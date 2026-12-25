@@ -1,6 +1,7 @@
 #include "core/CycloneState.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 
@@ -255,9 +256,9 @@ namespace SkyrimPoE::Core
 
     bool CycloneStateMachine::IsStaggerStartEvent(std::string_view eventName)
     {
-        constexpr std::string_view kTarget = "staggerstart";
-        return eventName.size() == kTarget.size() &&
-               std::equal(eventName.begin(), eventName.end(), kTarget.begin(),
-                   [](char a, char b) { return LowerAscii(a) == b; });
+        // The player's own idle (PlayerStagger, Skyrim.esm 0F9928) sends StaggerPlayer. Everyone else gets staggerStart.
+        return std::ranges::any_of(std::array<std::string_view, 2>{ "staggerstart", "staggerplayer" }, [&](std::string_view name) {
+            return std::ranges::equal(eventName, name, {}, LowerAscii);
+        });
     }
 }

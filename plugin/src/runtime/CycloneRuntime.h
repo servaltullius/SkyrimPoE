@@ -21,6 +21,7 @@ namespace SkyrimPoE::Runtime
         std::uint64_t cocTargetsHit = 0;
         std::uint64_t staggersSwallowed = 0;
         std::uint64_t staggersAborted = 0;
+        std::uint64_t resumed = 0;        // 비틀거림이 끝나 엔진을 기다리지 않고 다시 시작한 회전의 수
         std::uint64_t staminaWaived = 0;  // 지구력이 0이라 막힐 강공격을 회오리바람으로 받은 수
         std::uint64_t menuStops = 0;      // 게임을 멈추는 창이 떠서 끝난 회전의 수
         std::uint64_t poseFollowed = 0;   // 자세 클립을 몸이 돈 각도에 맞춘 수
@@ -56,6 +57,7 @@ namespace SkyrimPoE::Runtime
         static bool TryStartForAutoTest(RE::PlayerCharacter* player);
         static void SetAutoTestHeld(bool held);
         static void SetAutoTestLunge(bool keep);  // true면 공격 동작의 돌진을 붙들지 않는다(견줄 때만)
+        static void SetAutoTestResume(bool off);  // true면 비틀거림을 보지 않고 엔진이 강공격을 시도할 때만 시작한다(견줄 때만)
         static void SetAutoTestElement(std::optional<Core::DamageType> element);  // 무기의 원소 피해와 상관없이 이 원소의 궤적을 보인다
     };
 }

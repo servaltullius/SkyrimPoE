@@ -115,6 +115,8 @@ POE_TEST("CycloneState: start magicka check, pending start shortfall, single-cyc
     POE_CHECK(!CycloneStateMachine::IsPowerAttackStartEvent("blockStart"));
     POE_CHECK(CycloneStateMachine::IsStaggerStartEvent("staggerStart"));
     POE_CHECK(CycloneStateMachine::IsStaggerStartEvent("StaggerStart"));
+    POE_CHECK(CycloneStateMachine::IsStaggerStartEvent("StaggerPlayer"));  // 플레이어의 비틀거림은 이 이름으로 온다
+    POE_CHECK(!CycloneStateMachine::IsStaggerStartEvent("staggerStop"));
 }
 
 POE_TEST("CycloneState: high attack speed phase stability, out_of_magicka during minChannel, gamePaused/disallowed stop")

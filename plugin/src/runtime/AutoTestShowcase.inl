@@ -51,6 +51,14 @@
             HeadTurnRange head{};
             HeadTurnRange plainHead{};     // 볼 표적이 없을 때
             float freeLunge = 0.0f;     // 돌진을 붙들지 않은 일반 공격이 나아간 거리
+            struct Reel
+            {
+                bool struck = false, stopped = false;
+                // flagEnd는 엔진의 표시만, end는 그래프의 IsStaggering까지 꺼진 때. drawn은 바꾼 무기를 다 뽑은 때.
+                Clock::time_point pressed{}, from{}, flagEnd{}, end{}, drawn{}, spun{};
+                std::uint64_t ticks = 0;  // 다시 돌기 시작했을 때까지의 회전 타격
+                RE::WEAPON_STATE weapon = RE::WEAPON_STATE::kDrawn;
+            } reel{};
             bool letHeadTrack = false;  // 머리 추적을 막지 않으면 어떻게 되는지 견줄 때만 켠다
             BowGemRuntime::BowGemEffectCount rainBefore{};
             std::uint64_t shotCursor = 0;
@@ -675,6 +683,92 @@
                     if (ticks != 0) ShowcaseFailed(std::format("{}: 쓰러진 동안 {}번 돎", name, ticks));
                 });
             };
+            // 누르고 있는 동안 비틀거리면 비틀거림이 끝나는 대로 다시 돌아야 한다(결정 547). 엔진은 누른 지 0.3초, 2.3초, 4.3초에 강공격을
+            // 시도하고 거절된 시도도 센다. 2.1초에 비틀거리게 하면 2.3초의 시도가 거절된다. swap이면 그동안 오른손 무기를 그것으로 바꾼다.
+            // 세기가 ChannelIgnoreStagger(0.5) 이하인 경직은 회전을 끊지 않아야 한다(결정 56).
+            enum class After { Engine, Resumes, LetGo, KeepsOn };
+            enum class Blow { Heavy, Light, Knock, None };
+            const auto staggered = [&](const char* name, float strikeAt, float holdSec, After after, Blow blow = Blow::Heavy, RE::FormID swap = 0) {
+                const auto watch = [strikeAt, blow, swap](RE::PlayerCharacter* p) {
+                    auto& reel = g_showcase.reel;
+                    const auto now = Clock::now();
+                    if (!reel.struck) {
+                        if (std::chrono::duration<float>(now - reel.pressed).count() < strikeAt) return;
+                        static const REL::Relocation<void(RE::Actor*, float, RE::Actor*)> perform{ REL::ID(Addresses::kAePerformStaggerId) };
+                        reel.struck = true;
+                        auto* process = p->GetActorRuntimeData().currentProcess;
+                        if (blow == Blow::Heavy || blow == Blow::Light) perform(p, blow == Blow::Heavy ? 0.85f : 0.3f, nullptr);
+                        else if (blow == Blow::Knock && process) process->KnockExplosion(p, p->GetPosition(), 3.0f);
+                        return;
+                    }
+                    const auto* state = p->AsActorState();
+                    if (reel.weapon != state->GetWeaponState()) {
+                        reel.weapon = state->GetWeaponState();
+                        MeleeProbe::Mark(DescribeCycloneBlockers(p));
+                    }
+                    if (!CycloneRuntime::IsActive()) reel.stopped = true;
+                    const bool flagged = blow == Blow::Knock ? state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal || p->IsInRagdollState() : state->IsStaggered();
+                    if ((flagged || blow == Blow::None) && reel.from == Clock::time_point{}) {
+                        reel.from = now;
+                        if (swap != 0) EquipMeleeWeapon(p, swap, true);
+                        return;
+                    }
+                    if (reel.from == Clock::time_point{}) return;
+                    if (reel.weapon != RE::WEAPON_STATE::kDrawn) reel.drawn = {};
+                    else if (reel.drawn == Clock::time_point{}) reel.drawn = now;
+                    if (!flagged && reel.flagEnd == Clock::time_point{}) reel.flagEnd = now;
+                    if (!flagged && !p->IsStaggering() && reel.end == Clock::time_point{}) reel.end = now;
+                    if (CycloneRuntime::IsActive() && reel.stopped && reel.spun == Clock::time_point{}) {
+                        reel.spun = now;
+                        reel.ticks = CycloneRuntime::GetTelemetry().areaHitTicks;
+                    }
+                };
+                title(name);
+                wait(0.4f);
+                custom([after](RE::PlayerCharacter* p) {
+                    MeleeProbe::Begin(p);
+                    g_melee.probing = true;
+                    CycloneRuntime::SetAutoTestResume(after == After::Engine);
+                    const auto before = CycloneRuntime::GetTelemetry();
+                    g_showcase.spins = before.resumed;
+                    g_showcase.spinHits = before.staggersSwallowed;
+                    g_showcase.reel = { .pressed = Clock::now() };
+                });
+                list.push_back({ .kind = K::Hold, .value = holdSec, .right = true, .run = watch });
+                if (after != After::KeepsOn) wait(after == After::LetGo ? 3.0f : 1.6f, watch);  // 버튼을 떼면 회전은 끊기지 않아도 끝난다
+                custom([name, after, swap, strikeAt](RE::PlayerCharacter* p) {
+                    constexpr float kPrompt = 0.1f, kEngineLate = 1.0f;
+                    constexpr std::uint64_t kKeepsSpinning = 2;
+                    const auto probed = std::exchange(g_melee.probing, false) ? MeleeProbe::End(p) : std::vector<MeleeProbe::Entry>{};
+                    CycloneRuntime::SetAutoTestResume(false);
+                    const auto& reel = g_showcase.reel;
+                    const auto since = [&](Clock::time_point at) { return at == Clock::time_point{} ? -1.0f : std::chrono::duration<float>(at - reel.pressed).count(); };
+                    const auto now = CycloneRuntime::GetTelemetry();
+                    const auto resumed = now.resumed - g_showcase.spins, ignored = now.staggersSwallowed - g_showcase.spinHits;
+                    if (after == After::KeepsOn) {
+                        LogInfo(std::format("showcase {}: 누른 뒤 {:.2f}초에 약하게 때림. 무시한 경직 {}, 회전이 끊김 {}, 비틀거림 {}.",
+                            name, strikeAt, ignored, reel.stopped, reel.from != Clock::time_point{}));
+                        if (ignored == 0 || reel.stopped || reel.from != Clock::time_point{}) ShowcaseFailed(std::format("{}: 약한 경직에 끊김", name));
+                        return;
+                    }
+                    const bool spun = reel.spun != Clock::time_point{};
+                    const auto ticks = spun ? now.areaHitTicks - reel.ticks : 0;
+                    const float late = spun ? since(reel.spun) - std::max(since(reel.end), since(reel.drawn)) : -1.0f;
+                    LogInfo(std::format("showcase {}: 누른 뒤 {:.2f}초에 끊겨 {:.2f}초에 표시가, {:.2f}초에 동작이 끝나고 {:.2f}초에 무기를 든 채 {:.2f}초에 다시 돎(늦음 {:.3f}초). 이어받은 수 {}, 그 뒤 회전 {}번.",
+                        name, since(reel.from), since(reel.flagEnd), since(reel.end), since(reel.drawn), since(reel.spun), late, resumed, ticks));
+                    if (reel.from == Clock::time_point{} || reel.end == Clock::time_point{}) return ShowcaseFailed(std::format("{}: 비틀거리지 않았거나 끝나지 않음", name));
+                    if (after == After::Engine && (resumed != 0 || late < kEngineLate)) ShowcaseFailed(std::format("{}: {:.3f}초 만에 돌아 견줄 수 없음", name, late));
+                    if (after == After::LetGo && (spun || resumed != 0)) ShowcaseFailed(std::format("{}: 버튼을 뗐는데 돎", name));
+                    const auto* held = p->GetEquippedObject(false);
+                    if (swap != 0 && (!held || held->GetFormID() != swap)) return ShowcaseFailed(std::format("{}: 무기가 바뀌지 않음", name));
+                    if (after == After::Resumes && (!spun || std::abs(late) > kPrompt || resumed != 1 || ticks < kKeepsSpinning)) {
+                        ShowcaseFailed(std::format("{}: {:.3f}초 늦게 돎, 이어받은 수 {}, 그 뒤 회전 {}번 ({})", name, late, resumed, ticks, DescribeCycloneBlockers(p)));
+                        for (const auto& e : probed) {
+                            if (e.kind != "move" && e.kind != "graph-out") LogInfo(std::format("showcase {} {:.0f}ms {}: {}", name, e.ms, e.kind, e.text));
+                        }
+                    }
+                });
+            };
             // 적 하나를 세우고 회전 타격 수와 한 번의 피해를 잰다. 쌍수는 한 바퀴에 두 번 때려야 한다(결정 535).
             const auto spinDamage = [&](const char* name, std::uint64_t weapons, Foe foe = Foe::Near) {
                 title(name);
@@ -1023,6 +1117,16 @@
             spinDamage("회오리바람: 싸우는 적의 피해", 1, Foe::Fights);
             lightLunge("회오리바람: 짧게 누른 일반 공격");
             defeated("회오리바람: 쓰러진 동안");
+            staggered("회오리바람: 비틀거린 뒤, 엔진을 기다릴 때", 2.1f, 5.0f, After::Engine);
+            staggered("회오리바람: 비틀거린 뒤", 2.1f, 5.0f, After::Resumes);
+            staggered("회오리바람: 돌기 전에 비틀거린 뒤", 0.1f, 4.0f, After::Resumes);
+            staggered("회오리바람: 비틀거리는 동안 뗐을 때", 2.1f, 2.2f, After::LetGo);
+            staggered("회오리바람: 넘어진 뒤", 1.0f, 12.0f, After::Resumes, Blow::Knock);
+            staggered("회오리바람: 비틀거리는 동안 무기를 바꾼 뒤", 2.1f, 5.0f, After::Resumes, Blow::Heavy, kIronWarAxeId);
+            hold(kIronSwordId, 0);
+            staggered("회오리바람: 도는 동안 무기를 바꾼 뒤", 2.1f, 5.0f, After::Resumes, Blow::None, kIronWarAxeId);
+            hold(kIronSwordId, 0);
+            staggered("회오리바람: 약한 경직", 1.2f, 3.0f, After::KeepsOn, Blow::Light);
             exhausted("회오리바람: 지구력이 0일 때", false);
             exhausted("회오리바람: 지구력도 매지카도 없을 때", true);
             // True Directional Movement가 회전 중에 머리를 돌리지 못하는지 본다. 막지 않은 회전은 견주려고 기록만 한다.
