@@ -24,6 +24,7 @@
 
 #include "core/ContentFeatures.h"
 #include "core/Gen1ItemPack.h"
+#include "core/Gen1ItemRoll.h"
 #include "core/Gen1ItemStats.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
@@ -750,6 +751,23 @@ namespace SkyrimPoE::Runtime
             return pending;
         }
 
+        // 결정 502: 다른 빌드가 굴린 값을 지금 팩의 정의에 맞춘다. 엔진에 적용하기 전이라 이 사이에 저장해도 맞춘 값이 남는다.
+        std::size_t RefitPendingRolls(PendingGen1Equipment& pending)
+        {
+            if (!g_gen1ItemPack) {
+                return 0;
+            }
+            std::mt19937_64 rng{ std::random_device{}() };
+            std::size_t count = 0;
+            for (auto& entry : pending.source.items.items) {
+                count += Core::RefitGen1ItemRolls(*g_gen1ItemPack, entry.item, rng);
+            }
+            for (auto& socket : pending.source.gear.jewels) {
+                count += Core::RefitGen1ItemRolls(*g_gen1ItemPack, socket.item, rng);
+            }
+            return count;
+        }
+
         void RestoreGen1Items(const PendingGen1Equipment& pending, std::vector<TrackedItemEntry>& loaded,
             Core::Gen1ItemsRecord& preserved)
         {
@@ -874,9 +892,11 @@ namespace SkyrimPoE::Runtime
         }
 
         // 세대 판정을 통과한 뒤 기존 판별 순서대로 메모리를 복원한다.
-        std::string_view RestoreLoadedRecords(SKSE::SerializationInterface* serialization, std::uint32_t contentGeneration,
-            std::uint32_t treeGeneration)
+        // 다른 빌드의 기록을 지금 팩에 맞춰 바꾼 것이 있으면 사용자에게 보일 문장을 notice에 적는다.
+        std::string_view RestoreLoadedRecords(SKSE::SerializationInterface* serialization, const Core::SaveGeneration& pack,
+            std::uint32_t treeGeneration, std::string& notice)
         {
+            const auto contentGeneration = pack.contentGeneration;
             const auto playerRates = ReadPlayerRates(g_cosave.current).value();
             PersistentState loadedState;
             bool hasCore = false;
@@ -913,6 +933,7 @@ namespace SkyrimPoE::Runtime
             std::vector<std::uint64_t> loadedStarterInstances;
             bool hasStarter = false;
             const bool gen1 = contentGeneration != 0;
+            const bool otherBuild = gen1 && IsFromOtherBuild(g_cosave.current, pack);
 
             for (const auto& record : g_cosave.current.records) {
                 const auto& [type, version, bytes] = record;
@@ -1253,10 +1274,19 @@ namespace SkyrimPoE::Runtime
             loadedState.className.clear();  // CORE의 표시용 사본은 TREE로 복원한다.
             if (g_treeData && g_treeData->IsLoaded()) {
                 loadedState.tree.generation = g_treeData->Generation();
-                if (hasTree && (!g_config || !ReadGrantedSkillRecord(g_cosave.current, loadedTree) ||
-                    !Core::PassiveTree::ValidateLoadedTree(
-                        *g_treeData, loadedTree, loadedState.exileLevel, *g_config, loadedState.atlas.completedTierMask))) {
-                    return "패시브 트리의 선택·연결 또는 잔여 포인트가 유효하지 않습니다. 원본 기록을 보존합니다.";
+                const auto validTree = [&] {
+                    return Core::PassiveTree::ValidateLoadedTree(
+                        *g_treeData, loadedTree, loadedState.exileLevel, *g_config, loadedState.atlas.completedTierMask);
+                };
+                if (hasTree && (!g_config || !ReadGrantedSkillRecord(g_cosave.current, loadedTree) || !validTree())) {
+                    const auto nodeCount = loadedTree.allocatedNodes.size();
+                    if (!g_config || !otherBuild || !Core::PassiveTree::ResetLoadedTree(*g_treeData, loadedTree) ||
+                        !validTree()) {
+                        return "패시브 트리의 선택·연결 또는 잔여 포인트가 유효하지 않습니다. 원본 기록을 보존합니다.";
+                    }
+                    SKSE::log::warn("SaveLoad: the saved tree does not fit build {}; refunded all {} passive(s).",
+                        pack.buildId, nodeCount);
+                    notice = "모드 판이 바뀌어 패시브와 전직을 모두 돌려받았습니다. 다시 찍어 주세요.";
                 }
                 if (hasTree) {
                     loadedState.tree = std::move(loadedTree);
@@ -1274,6 +1304,12 @@ namespace SkyrimPoE::Runtime
 
             if (gen1) {
                 g_pendingGen1Equipment = ReadPendingGen1Equipment(serialization, treeGeneration);
+                if (const auto refitted = otherBuild ? RefitPendingRolls(*g_pendingGen1Equipment) : 0; refitted != 0) {
+                    SKSE::log::warn("SaveLoad: rerolled values on {} item(s) whose definitions changed in build {}.",
+                        refitted, pack.buildId);
+                    notice += std::format("{}모드 판이 바뀌어 장비 {}개의 옵션 수치를 다시 정했습니다.",
+                        notice.empty() ? "" : " ", refitted);
+                }
             }
 
             // 결정 274(계획 4.9): 판정이 정상으로 끝난 뒤의 적용 단계에서만, 형식은 맞지만 뜻이 없는 입력 배정
@@ -1486,7 +1522,7 @@ namespace SkyrimPoE::Runtime
             try {
                 const auto treeGeneration = g_treeData && g_treeData->IsLoaded()
                     ? std::optional{ g_treeData->Generation() } : std::nullopt;
-                const auto decision = DecideSave(g_cosave.current, false, *target, treeGeneration);
+                auto decision = DecideSave(g_cosave.current, false, *target, treeGeneration);
                 if (decision.disposition == Core::SaveDisposition::CleanupFromLegacy) {
                     auto reason = g_migration.Prepare(g_cosave.current, *target,
                         [intfc](auto raw, auto& resolved) { return intfc->ResolveFormID(raw, resolved); }, g_loadWorld);
@@ -1502,10 +1538,11 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
                 const bool playable = IsPlayable(decision.disposition);
+                std::string notice;
                 if (playable) {
                     g_worldGemGeneration.store(PackageGemGeneration(), std::memory_order_release);
-                    const auto error = RestoreLoadedRecords(intfc, target->contentGeneration,
-                        treeGeneration.value_or(target->contentGeneration));
+                    const auto error = RestoreLoadedRecords(intfc, *target,
+                        treeGeneration.value_or(target->contentGeneration), notice);
                     if (!error.empty()) {
                         SetSaveDecision({ Core::SaveDisposition::Preserve, std::string(error) });
                         return;
@@ -1517,7 +1554,11 @@ namespace SkyrimPoE::Runtime
                     g_notifyOnLoad = false;
                     ModState::Set(ModMode::CleanupPending, "이전 판 지도 회차를 종료할 준비 중입니다.");
                 } else {
+                    if (!notice.empty()) {
+                        decision.reason = notice;
+                    }
                     SetSaveDecision(decision);
+                    g_notifyOnLoad |= !notice.empty();
                     if (playable) {
                         g_cosave.current = {};
                     }

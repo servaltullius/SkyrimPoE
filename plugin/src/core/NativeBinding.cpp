@@ -139,7 +139,7 @@ namespace SkyrimPoE::Core
             if (unifiedPenetration) {
                 out.elementalPenetration = true;
                 const auto pen = SummarizeGen1SupportEffect(*level).penetrationPct;
-                for (std::size_t i = 0; i < pen.size(); ++i) out.penetrationPct[i] += pen[i];
+                for (std::size_t type = 0; type < pen.size(); ++type) out.penetrationPct[type] += pen[type];
             }
             if (bow) {
                 const auto effect = SummarizeGen1SupportEffect(*level);

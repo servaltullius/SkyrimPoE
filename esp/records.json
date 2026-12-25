@@ -4555,7 +4555,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\FireballProjectile01.nif"
+        "value": "SkyrimPoE\\vfx\\fireball_proj.nif"
       },
       {
         "field_path": "Light",

@@ -33,12 +33,12 @@ namespace SkyrimPoE::Core
         constexpr std::uint32_t kProcStatSet = 2;
 
         const SkillEffectDefinition* FindActiveHerald(
-            const DataPack& pack, const char* gemId, std::optional<int> level)
+            const DataPack& pack, const char* gemId, std::optional<int> level, std::uint8_t quality)
         {
             if (!level || *level < 1 || *level > static_cast<int>(kMaxGemLevel)) {
                 return nullptr;
             }
-            return pack.FindGem(gemId, kHeraldGeneration);
+            return pack.FindGem(gemId, kHeraldGeneration, quality);
         }
 
         double DeadlyHeraldMultiplier(bool supported, const DataPack& pack)
@@ -79,13 +79,16 @@ namespace SkyrimPoE::Core
     {
         HeraldKillResult out;
         if (event.victimPoisoned && (event.source != KillSource::Other || event.playerFinalBlow)) {
-            if (const auto* plague = FindActiveHerald(pack, "gem.HeraldOfPlague", active.plagueLevel)) {
+            if (const auto* plague = FindActiveHerald(pack, "gem.HeraldOfPlague", active.plagueLevel, active.plagueQuality)) {
                 const auto level = plague->CalculationLevel(
                     static_cast<std::uint8_t>(*active.plagueLevel), active.requiredAttributeSkillLevels);
                 if (const auto* activation = plague->FindStatSet(kActivationStatSet)) {
                     const double radius = activation->GetEffectiveStat(level, "herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant");
                     const double hinderChance = activation->GetEffectiveStat(level, "hinder_chance_%_on_spreading_poioson");
-                    if (radius > 0.0) out.plague = HeraldPoisonSpread{ radius, hinderChance };
+                    const double enemies = activation->GetEffectiveStat(level,
+                        "skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons");
+                    if (radius > 0.0 && enemies >= 0.0 && enemies <= 100.0)
+                        out.plague = HeraldPoisonSpread{ radius, hinderChance, static_cast<unsigned>(enemies) };
                 }
             }
         }
@@ -93,7 +96,7 @@ namespace SkyrimPoE::Core
         if (!weaponHit && event.source != KillSource::SecondaryAttack) return out;
 
         if (weaponHit && event.victimFrozen) {
-            if (const auto* ice = FindActiveHerald(pack, "gem.HeraldOfIce", active.iceLevel)) {
+            if (const auto* ice = FindActiveHerald(pack, "gem.HeraldOfIce", active.iceLevel, active.iceQuality)) {
                 if (const auto* proc = ice->FindStatSet(kProcStatSet)) {
                     out.ice = ReadHeraldHit(*proc, ice->CalculationLevel(
                     static_cast<std::uint8_t>(*active.iceLevel), active.requiredAttributeSkillLevels),
@@ -102,7 +105,7 @@ namespace SkyrimPoE::Core
             }
         }
 
-        if (const auto* ash = FindActiveHerald(pack, "gem.HeraldOfAsh", active.ashLevel)) {
+        if (const auto* ash = FindActiveHerald(pack, "gem.HeraldOfAsh", active.ashLevel, active.ashQuality)) {
             const auto level = ash->CalculationLevel(
                     static_cast<std::uint8_t>(*active.ashLevel), active.requiredAttributeSkillLevels);
             const auto* activation = ash->FindStatSet(kActivationStatSet);
@@ -131,14 +134,15 @@ namespace SkyrimPoE::Core
         }
 
         if (weaponHit && event.victimShocked) {
-            if (const auto* thunder = FindActiveHerald(pack, "gem.HeraldOfThunder", active.thunderLevel)) {
+            if (const auto* thunder = FindActiveHerald(pack, "gem.HeraldOfThunder", active.thunderLevel, active.thunderQuality)) {
                 const auto level = thunder->CalculationLevel(
                     static_cast<std::uint8_t>(*active.thunderLevel), active.requiredAttributeSkillLevels);
+                const auto* activation = thunder->FindStatSet(kActivationStatSet);
                 const auto* proc = thunder->FindStatSet(kProcStatSet);
-                if (proc) {
+                if (activation && proc) {
                     const auto hit = ReadHeraldHit(*proc, level, "active_skill_base_physical_damage_%_to_convert_to_lightning",
                         DeadlyHeraldMultiplier(active.thunderDeadly, pack));
-                    const auto maxHits = static_cast<int>(proc->GetEffectiveStat(level, "herald_of_thunder_storm_max_hits"));
+                    const auto maxHits = static_cast<int>(activation->GetEffectiveStat(level, "herald_of_thunder_storm_max_hits"));
                     if (hit && maxHits > 0) {
                         out.thunder = ThunderSetup{ maxHits, *hit };
                     }

@@ -70,6 +70,8 @@ namespace SkyrimPoE::Runtime
             // "newgame": 메인 메뉴 StartNewGame 콜백으로 세대 1 새 게임 진입, 패널을 처음 열 때의 시작 지급(결정 247·263, C6).
             bool newGameOnly = false;
             bool dev10 = false; // newgame의 보호·재로드 경로에서 직접 시작 젬을 고르는 개발판 시험
+            bool showcase = false; // newgame으로 들어간 세계의 야외에서 연출을 차례로 보여 준다(저장하지 않음)
+            bool cycloneScenes = false; // showcase에서 회오리바람 장면만 돈다("scenes=cyclone")
             // "preserve": 보존 음성·세대 불일치 세이브 목록을 차례로 불러와 보존·무정리·무지급·<stem>_out 저장 확인(결정 256).
             bool preserveOnly = false;
             // "gen1gate": 세대 1 게이트(C5·결정 248·249·259)와 세대 0 양성 대조.
@@ -404,7 +406,7 @@ namespace SkyrimPoE::Runtime
                         mode == "names-uninstall-write" ||
                         mode == "names-uninstall-verify" || mode == "names-legacy-write" || mode == "names-legacy-verify";
                     if (!namesExtra && mode != "h27" && mode != "es" && mode != "save" && mode != "cleanup" && mode != "gems" &&
-                        mode != "firstinstall" && mode != "choices" && mode != "react" && mode != "newgame" && mode != "dev10" && mode != "preserve" &&
+                        mode != "firstinstall" && mode != "choices" && mode != "react" && mode != "newgame" && mode != "dev10" && mode != "showcase" && mode != "preserve" &&
                         mode != "gen1gate" && mode != "spells" && mode != "items" && mode != "melee" && mode != "bow" && mode != "map" &&
                         mode != "passive" && mode != "passive2" && mode != "passive3" && mode != "passive4" &&
                         mode != "gems2" && mode != "grid" && mode != "tooltipprobe" && mode != "tooltip" &&
@@ -420,7 +422,7 @@ namespace SkyrimPoE::Runtime
                         (out.cleanupOnly && mode != "cleanup") ||
                         (out.gemsOnly && mode != "gems") ||
                         (out.firstInstall && mode != (out.choiceTrial ? "choices" : "firstinstall")) ||
-                        (out.newGameOnly && mode != (out.dev10 ? "dev10" : "newgame")) ||
+                        (out.newGameOnly && mode != (out.dev10 ? "dev10" : out.showcase ? "showcase" : "newgame")) ||
                         (out.preserveOnly && mode != "preserve") ||
                         (out.gen1GateOnly && mode != "gen1gate") ||
                         (out.spellsOnly && mode != "spells") ||
@@ -449,7 +451,8 @@ namespace SkyrimPoE::Runtime
                     out.choiceTrial = mode == "choices";
                     out.firstInstall = out.choiceTrial || mode == "firstinstall";
                     out.dev10 = mode == "dev10";
-                    out.newGameOnly = out.dev10 || mode == "newgame";
+                    out.showcase = mode == "showcase";
+                    out.newGameOnly = out.dev10 || out.showcase || mode == "newgame";
                     out.preserveOnly = mode == "preserve";
                     out.gen1GateOnly = mode == "gen1gate";
                     out.spellsOnly = mode == "spells";
@@ -471,6 +474,9 @@ namespace SkyrimPoE::Runtime
                     out.gearForeignUidOnly = mode == "gear-foreign-uid";
                     if (namesExtra) out.namesExtraMode = mode;
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
+                } else if (key == "scenes") {
+                    if (ToLowerAscii(val) != "cyclone") return std::nullopt;
+                    out.cycloneScenes = true;
                 } else if (key == "timeout_sec") {
                     try {
                         std::size_t consumed = 0;
@@ -492,6 +498,7 @@ namespace SkyrimPoE::Runtime
             if (out.UsesTestSession() && !out.quitWhenDone) {
                 return std::nullopt;
             }
+            if (out.cycloneScenes && !out.showcase) return std::nullopt;
             const bool needsP4bSave = out.passive3Only || out.passive4Only || out.gems2Only;
             if ((needsP4bSave || out.gridOnly) && out.baselineSave.empty()) out.baselineSave = "p4b_save";
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {

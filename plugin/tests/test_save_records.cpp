@@ -327,7 +327,7 @@ POE_TEST("Rain gem belongs only to dev saves and mixed CORE or GKEY is preserved
     clean.state.tree.classContentId = "cls.Duelist";
     const auto normal = EncodeToMemory(clean, kGen1Pack);
     POE_CHECK(normal.complete && DecideSave(normal, false, kGen1Pack).disposition == SaveDisposition::Normal);
-    for (const auto id : {"gem.RainOfArrows", "gem.HailstormRounds"}) for (const bool fromSlot : {false, true}) {
+    for (const auto id : {"gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap"}) for (const bool fromSlot : {false, true}) {
         auto rain = clean;
         auto& gem = fromSlot ? rain.state.slots[1].gem : rain.tracked.front().gem;
         gem.gemId = id;

@@ -24,7 +24,6 @@ namespace SkyrimPoE::Core
     struct RainRelease
     {
         std::uint64_t generation{}, run{};
-        std::uint8_t quality{};
         double bowRainIncreasedPct{};
         bool paid{}, frenzy{};
         unsigned loadedBolts{}, extraRain{}, reloadMs{};

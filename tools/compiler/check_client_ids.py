@@ -61,6 +61,17 @@ HAIL = "gem.HailstormRounds"
 HAIL_FORM = {"formId": "0x000949", "editorId": "SPOE_Gem_HailstormRounds"}
 RAIN = "gem.RainOfArrows"
 RAIN_FORM = {"formId": "0x000948", "editorId": "SPOE_Gem_RainOfArrows"}
+SIPHON = "gem.SiphonElements"
+SIPHON_FORM = {"formId": "0x00094B", "editorId": "SPOE_Gem_SiphonElements"}
+SNAP = "gem.Snap"
+SNAP_FORM = {"formId": "0x00094C", "editorId": "SPOE_Gem_Snap"}
+# key: (form, English name, Korean name, shape, granted effects, colour)
+DEVELOPMENT_GEMS = {
+    RAIN: (RAIN_FORM, "Rain of Arrows", "화살비", "S7", ["RainOfArrowsPlayer"], 2),
+    HAIL: (HAIL_FORM, "Hailstorm Rounds", "우박폭풍 탄환", "S7", ["HailstormRoundsAmmoPlayer", "HailstormRoundsPlayer"], 4),
+    SIPHON: (SIPHON_FORM, "Siphon Elements", "원소 착취", "S8", ["SiphonElementsPlayer"], 3),
+    SNAP: (SNAP_FORM, "Snap", "돌발", "S3", ["SnapPlayer"], 3),
+}
 
 
 def gem_forms(gems, ledger, records):
@@ -102,21 +113,17 @@ def gem_forms(gems, ledger, records):
                 changes[key] = delta
         elif gem["nameKo"] not in fields["Name"]:
             raise ValueError(f"Review changed gem name: {key}")
-    if RAIN in gems:
-        rain = gems[RAIN]
-        if (RAIN_FORM["formId"] in {e["formId"] for e in ledger["entries"]} or RAIN_FORM["editorId"] in by_editor
-                or rain.get("contentId") != RAIN or rain.get("nameKo") != "화살비" or rain.get("shape") != "S7" or rain.get("ready") is not True
-                or rain["source"]["grantedEffectId"] != "RainOfArrowsPlayer" or rain["effects"][0]["color"] != 2):
-            raise ValueError("Invalid development Rain of Arrows identity")
-        forms[RAIN] = RAIN_FORM.copy()
-    if HAIL in gems:
-        hail = gems[HAIL]
-        if (HAIL_FORM["formId"] in {e["formId"] for e in ledger["entries"]} or HAIL_FORM["editorId"] in by_editor
-                or hail.get("contentId") != HAIL or hail.get("nameKo") != "우박폭풍 탄환" or hail.get("shape") != "S7"
-                or hail.get("ready") is not True or hail["source"]["grantedEffectId"] != "HailstormRoundsAmmoPlayer"
-                or hail["effects"][0]["color"] != 4 or len(hail["effects"]) != 2):
-            raise ValueError("Invalid development Hailstorm Rounds identity")
-        forms[HAIL] = HAIL_FORM.copy()
+    occupied = {entry["formId"] for entry in ledger["entries"]}
+    for key, (form, name, name_ko, shape, effects, colour) in DEVELOPMENT_GEMS.items():
+        if key not in gems:
+            continue
+        gem = gems[key]
+        if (form["formId"] in occupied or form["editorId"] in by_editor
+                or gem.get("contentId") != key or gem.get("nameKo") != name_ko or gem.get("shape") != shape
+                or gem.get("ready") is not True or gem["source"]["grantedEffectId"] != effects[0]
+                or len(gem["effects"]) != len(effects) or gem["effects"][0]["color"] != colour):
+            raise ValueError(f"Invalid development {name} identity")
+        forms[key] = form.copy()
     if forms.keys() != gems.keys():
         raise ValueError("Missing gem form")
     return {"forms": forms, "recordChanges": changes}
@@ -132,7 +139,7 @@ def audit(raw):
     fingerprints = make_id_baseline(tree)["entries"]
     tree_delta = {kind: compare(old[kind], rows) for kind, rows in fingerprints.items()}
     gems = candidate["core"]["gems"]
-    if set(gems) != old["gem"].keys() | old["sup"].keys() | {RAIN, HAIL}:
+    if set(gems) != old["gem"].keys() | old["sup"].keys() | DEVELOPMENT_GEMS.keys():
         raise ValueError("Gem or support roster changed")
     for key, gem in gems.items():
         if key != gem["contentId"] or gem["effects"][0]["support"] != (key in old["sup"]):

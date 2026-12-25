@@ -643,12 +643,13 @@ namespace SkyrimPoE::Core
             return result;
         }
 
-        std::uint32_t ApplySpiritReservationEfficiency(const SkillEffectDefinition& def, std::uint64_t baseSpirit,
-            const PassiveStatTotals& p) noexcept
+        std::uint32_t ApplySpiritReservationEfficiency(const SkillEffectDefinition& def, const GemLevelData& level,
+            std::uint64_t baseSpirit, const PassiveStatTotals& p) noexcept
         {
             // PoB 0.25.0 CalcDefence.lua:260-270 sums general and skill-specific efficiency before rounding.
-            const double specific = def.kind == GemKind::Herald ? p.heraldReservationEfficiencyPct :
-                def.kind == GemKind::Trigger ? p.metaReservationEfficiencyPct : 0.0;
+            const double specific = level.GetStat("base_reservation_efficiency_+%") +
+                (def.kind == GemKind::Herald ? p.heraldReservationEfficiencyPct :
+                def.kind == GemKind::Trigger ? p.metaReservationEfficiencyPct : 0.0);
             const double efficiency = specific + (p.choiceRules ? p.spiritReservationEfficiencyPct : 0.0);
             if (efficiency == 0.0) {
                 return static_cast<std::uint32_t>(std::min<std::uint64_t>(
@@ -684,7 +685,7 @@ namespace SkyrimPoE::Core
                     base += entry.level->spiritReservationAddition;
                 }
             }
-            return ApplySpiritReservationEfficiency(def, base, p);
+            return ApplySpiritReservationEfficiency(def, level, base, p);
         }
 
         bool CanReserveSpirit(const SkillEffectDefinition& def, std::uint32_t generation) noexcept
@@ -742,6 +743,54 @@ namespace SkyrimPoE::Core
         bool HasMapStat(const std::unordered_map<std::string, double>& stats, const std::string& key) noexcept
         {
             return stats.contains(key);
+        }
+
+        // 이 스킬이 소모하는 주입과 그때 붙는 수치를 읽는다. 소모하지 않는 스킬은 빈 값이다.
+        // 아크처럼 따로 statSet이 없는 스킬은 소모 표시 스탯만, 전기불꽃은 조건 문구만 있어 둘 다 본다.
+        std::optional<SkillInfusion> ReadSkillInfusion(const SkillEffectDefinition& gem, std::uint8_t level)
+        {
+            if (gem.statSets.empty()) return std::nullopt;
+            const auto stats = gem.statSets.front().BuildEffectiveStats(level);
+            std::optional<InfusionKind> kind;
+            if (GetMapStat(stats, "active_skill_consumes_a_fire_infusion") > 0.0) kind = InfusionKind::Fire;
+            else if (GetMapStat(stats, "active_skill_consumes_a_cold_infusion") > 0.0) kind = InfusionKind::Cold;
+            else if (GetMapStat(stats, "active_skill_consumes_a_lightning_infusion") > 0.0) kind = InfusionKind::Lightning;
+            for (const auto& set : gem.statSets) {
+                if (!kind) kind = InfusionKindOfCondition(set.condition);
+            }
+            if (!kind) return std::nullopt;
+
+            SkillInfusion infusion;
+            infusion.kind = *kind;
+            infusion.damageMorePct = GetMapStat(stats, "arc_damage_+%_final_from_infusion_consumption");
+            infusion.additionalChains = static_cast<std::uint8_t>(
+                std::clamp(GetMapStat(stats, "arc_chains_gained_from_infusion_consumption"), 0.0, 32.0));
+            infusion.keepChancePct = GetMapStat(stats, "chance_to_not_consume_infusion_%");
+            infusion.pathGroundIntervalSec = GetMapStat(stats, "ball_lightning_infused_burning_ground_interval_ms") / 1000.0;
+            infusion.speedChangePctPerSecond = GetMapStat(stats, "ball_lightning_infused_acceleration");
+            for (const auto& set : gem.statSets) {
+                if (ClassifyStatSetRole(set.index, set.condition) != DamageSourceRole::InfusedLodged) continue;
+                infusion.lodgedExplosionChunks = static_cast<std::uint8_t>(
+                    std::clamp(set.GetEffectiveStat(level, "frost_darts_explode_creates_X_mortars"), 0.0, 8.0));
+            }
+            return infusion;
+        }
+
+        // 상태 이상을 소모해 터지는 스킬의 규칙을 읽는다. 반경은 주 피해원과 같은 범위 배율을 받는다.
+        std::optional<AilmentBlast> ReadAilmentBlast(const std::unordered_map<std::string, double>& stats, const SkillDamageSource& primary)
+        {
+            const double depth = GetMapStat(stats, "snap_maximum_proliferation_depth");
+            if (depth < 1.0) return std::nullopt;
+            const double frostbolt = GetMapStat(stats, "active_skill_base_secondary_area_of_effect_radius");
+            const auto radius = [&](double areaMod) { return PobCalcRadius(frostbolt, areaMod) * kPoe2ToSkyrimDistanceScale; };
+            return AilmentBlast{
+                .spreadDelaySec = std::max(0.0, GetMapStat(stats, "snap_proliferation_base_delay_ms")) / 1000.0,
+                .spreadDelayRangeSec = std::max(0.0, GetMapStat(stats, "snap_proliferation_delay_range_ms")) / 1000.0,
+                .maximumDepth = static_cast<std::uint8_t>(std::min(depth, 8.0)),
+                .extraRemnantChancePct = GetMapStat(stats, "chance_%_to_spawn_another_infusion_remnant"),
+                .frostboltRadiusSkyrim = radius(primary.areaOfEffectMod),
+                .echoedFrostboltRadiusSkyrim = radius(primary.echoedAreaOfEffectMod),
+            };
         }
 
         PassiveWeapon WeaponPassiveKind(std::string_view tag)
@@ -901,7 +950,7 @@ namespace SkyrimPoE::Core
             if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, gemInst.gemId)) {
                 return out;
             }
-            const auto* def = pack.FindGem(gemInst.gemId, l1.gemGeneration);
+            const auto* def = pack.FindGem(gemInst.gemId, l1.gemGeneration, snap.SkillQuality(gemInst.quality));
             if (!def) {
                 return out;
             }
@@ -1176,6 +1225,10 @@ namespace SkyrimPoE::Core
                 out.forkedProjectileDamageMorePct = gen1ForkDmgMorePctSum;
                 out.forkedProjectileDamageMult = ComputeMoreMultiplier(gen1ForkDmgMorePcts).pobRounded;
                 out.supportPierceChancePct = gen1SupportPierceChancePct;
+                if (const double pierced = lv->GetStat("active_skill_projectile_damage_+%_final_if_pierced_enemy"); pierced != 0.0) {
+                    gen1PiercedDmgMorePcts.push_back(pierced);
+                    gen1PiercedDmgMorePctSum += pierced;
+                }
                 out.piercedEnemyDamageMorePct = gen1PiercedDmgMorePctSum;
                 out.piercedEnemyDamageMult = ComputeMoreMultiplier(gen1PiercedDmgMorePcts).pobRounded;
                 out.echoCascades = static_cast<std::uint8_t>(std::clamp<std::int32_t>(gen1EchoCascades, 0, 16));
@@ -1231,7 +1284,16 @@ namespace SkyrimPoE::Core
                 manaMult = PobFloorSupportManaMultiplier(manaMult);
             }
             const double archmageManaCostNoMult = archmageApplied ? snap.archmageAdditionalManaCostNoMult : 0.0;
-            if (lv->manaCostPerMinute) out.channelBaseSpeed = 1.0 + lv->attackSpeedMultiplier / 100.0;
+            // PoE2 Cyclone swings slower with two weapons, and only other speed modifiers change its cost.
+            const double pairedSpeed = 1.0 + lv->GetStat("active_skill_attack_speed_+%_final_while_dual_wielding") / 100.0;
+            // PoE2 has no Cyclone for a lone one-handed weapon. Here it spins as slowly as a pair, and each hit makes up for the lost swings.
+            const bool loneOneHandedSpin = def->kind == GemKind::AttackChannel && !gear.isDualWielding && !mainHand.isTwoHanded;
+            const double loneWeaponHitMult = loneOneHandedSpin ? 1.0 / pairedSpeed : 1.0;
+            const double skillSpeedBase = (1.0 + lv->attackSpeedMultiplier / 100.0) *
+                (gear.isDualWielding || loneOneHandedSpin ? pairedSpeed : 1.0);
+            out.bothWeaponsHit = gear.isDualWielding &&
+                lv->GetStat("display_skill_hits_with_both_weapons_when_dual_wielding") > 0.0;
+            if (lv->manaCostPerMinute) out.channelBaseSpeed = skillSpeedBase;
             const double baseManaCost = (out.CostPerSecond() ? lv->manaCostPerMinute : lv->manaCost) * manaMult + archmageManaCostNoMult;
             if (p.poe2 || l1.gemGeneration != 0) {
                 const bool spellCost = isSpell || hasSpellType;
@@ -1304,7 +1366,7 @@ namespace SkyrimPoE::Core
                 const double commonElemAtkInc = commonAtkInc + p.incElementalDamagePct + gear.incElementalDamagePct +
                     p.incElementalAttackDamagePct + gear.incElementalAttackDamagePct;
                 const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult *
-                    snap.RageDamageFactor();
+                    snap.RageDamageFactor() * loneWeaponHitMult;
 
                 // 검수 M1: PoE1 Gain-as-Extra 규칙 — 물리에서 추가 획득된 원소 피해는 물리 %inc·%more와 원소 %inc·%more를 모두 상속
                 const double physOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct +
@@ -1365,7 +1427,6 @@ namespace SkyrimPoE::Core
                     0.0, commonAtkInc + p.incChaosDamagePct + gear.incChaosDamagePct, 1.0);
 
                 // 결정 50, 98, 검수 m1/M3: 무기 로컬 공속 + PoE1 쌍수 보너스(+10% 증폭 공속) 정확히 1회 적용
-                const double skillSpeedBase = 1.0 + lv->attackSpeedMultiplier / 100.0;
                 // PoE1 쌍수 고유 보너스(공격 속도 ×1.10), 결정 370.
                 const double dualWieldMoreSpd = gear.isDualWielding && features.poe1DualWieldBonus ? 1.10 : 1.0;
                 const double incSpeed = std::max(0.1,
@@ -1541,10 +1602,14 @@ namespace SkyrimPoE::Core
                 out.projectilePierceChancePct = p.projectilePierceChancePct;
                 out.additionalProjectileChancePct = p.additionalProjectileChancePct;
                 out.additionalForkProjectileChancePct = p.additionalForkProjectileChancePct;
-                out.projectileSpeedMult = std::max(0.01, 1.0 + (p.projectileSpeedIncPct +
+                out.projectileSpeedMult = std::max(0.01, 1.0 + (p.projectileSpeedIncPct + lv->GetStat("base_projectile_speed_+%") +
                     (isSpell ? p.spellProjectileSpeedIncPct : 0.0)) / 100.0);
                 out.projectileAilmentChanceIncPct = p.projectileAilmentChanceIncPct;
-                if (isSpell) out.additionalSpellProjectilesChancePct = p.additionalSpellProjectilesChancePct;
+                if (isSpell) {
+                    out.additionalSpellProjectilesChancePct = p.additionalSpellProjectilesChancePct;
+                    out.additionalSpellProjectilesChancePct[2] +=
+                        lv->GetStat("spell_skills_fire_2_additional_projectiles_final_chance_%");
+                }
             }
             if (def->skillTypes.contains("Lightning") || extraSkillTypes.contains("Lightning")) {
                 out.additionalChainChancePct = p.additionalChainChancePct;
@@ -1595,8 +1660,12 @@ namespace SkyrimPoE::Core
                     const std::int32_t supportPierceCount = gen1SupportFlatPierce +
                         static_cast<std::int32_t>(std::llround(gen1SupportPierceChancePct / 100.0));
 
+                    out.infusion = ReadSkillInfusion(*def, out.level);
+
                     for (const auto& ss : def->statSets) {
-                        if (IsInfusionStatSetCondition(ss.condition)) {
+                        const bool infused = IsInfusionStatSetCondition(ss.condition);
+                        if (infused && (!out.infusion ||
+                                ClassifyStatSetRole(ss.index, ss.condition) == DamageSourceRole::Secondary)) {
                             continue;
                         }
                         const auto effStats = ss.BuildEffectiveStats(out.level);
@@ -1648,6 +1717,11 @@ namespace SkyrimPoE::Core
                         // (PoB CalcActiveSkill.lua:584-585가 skillFlags.area면 그 statSet에 ModFlag.Area를 검).
                         src.isAreaDamage = ss.baseFlags.contains("area") || GetMapStat(effStats, "is_area_damage", 0.0) > 0.0;
                         src.baseRadiusPoe = GetMapStat(effStats, "active_skill_base_area_of_effect_radius", 0.0);
+                        if (infused && src.baseRadiusPoe <= 0.0) {
+                            // 구형 번개의 소멸 폭발과 점화 지대는 주 반경 대신 둘째·셋째 반경을 쓴다.
+                            src.baseRadiusPoe = GetMapStat(effStats, "active_skill_base_secondary_area_of_effect_radius",
+                                GetMapStat(effStats, "active_skill_base_tertiary_area_of_effect_radius", 0.0));
+                        }
                         src.baseRadiusSkyrim = src.baseRadiusPoe * kPoe2ToSkyrimDistanceScale;
                         src.areaOfEffectMod = out.areaOfEffectMod;
                         src.exactAreaOfEffectMod = out.exactAreaOfEffectMod;
@@ -1694,7 +1768,13 @@ namespace SkyrimPoE::Core
                         src.mortarMaxDistanceSkyrim = src.mortarMaxDistancePoe * kPoe2ToSkyrimDistanceScale;
 
                         src.neverFreezeOrChill = GetMapStat(effStats, "never_freeze_or_chill", 0.0) > 0.0;
+                        src.neverFreeze = GetMapStat(effStats, "never_freeze", 0.0) > 0.0;
+                        src.neverShock = GetMapStat(effStats, "never_shock", 0.0) > 0.0;
+                        src.neverIgnite = GetMapStat(effStats, "never_ignite", 0.0) > 0.0;
                         src.randomProjectileDirection = GetMapStat(effStats, "random_projectile_direction", 0.0) > 0.0;
+                        src.projectilesNova = GetMapStat(effStats, "projectiles_nova", 0.0) > 0.0;
+                        src.leavesChilledGround = LeavesChilledGround(ss.condition);
+                        src.igniteChanceMorePct = GetMapStat(effStats, "active_skill_ignite_chance_+%_final", 0.0);
 
                         std::vector<double> srcDmgMorePcts = gen1UnconditionalDmgMorePcts;
                         srcDmgMorePcts.insert(
@@ -1783,6 +1863,8 @@ namespace SkyrimPoE::Core
                         const bool srcDealNoDamage = GetMapStat(effStats, kBaseDealNoDamageStat, 0.0) > 0.0;
                         if (!srcDealNoDamage) {
                             src.hitDamage = buildSourceDamage(src.exactDamageMoreMult, &src.targetAilmentHitDamage);
+                            src.targetAilmentHitDamage.againstChilledMorePct =
+                                GetMapStat(effStats, "active_skill_damage_+%_final_vs_chilled_enemies");
                             src.pobRoundedHitDamage = buildSourceDamage(src.damageMoreMult, nullptr);
                             FilterDamagePacket(src.hitDamage, noElemental, noChaos);
                             FilterDamagePacket(src.pobRoundedHitDamage, noElemental, noChaos);
@@ -1793,7 +1875,8 @@ namespace SkyrimPoE::Core
                             }
                         }
 
-                        out.damageSources.push_back(std::move(src));
+                        if (src.role == DamageSourceRole::Primary) out.ailmentBlast = ReadAilmentBlast(effStats, src);
+                        (infused ? out.infusion->sources : out.damageSources).push_back(std::move(src));
                     }
 
                     if (const auto* primary = out.FindDamageSource(1)) {
@@ -1982,6 +2065,7 @@ namespace SkyrimPoE::Core
         const auto& treePassives = l1.passives;
         if (l1.gemGeneration == 1 && treePassives.choiceRules) {
             snap.requiredAttributeSkillLevels = treePassives.requiredAttributeSkillLevels;
+            snap.allSkillQuality = static_cast<int>(treePassives.allSkillQuality);
             snap.grantedSkills = l1.grantedSkills;
         }
         const bool useGen1Gear = l1.gemGeneration != 0;
@@ -2372,7 +2456,7 @@ namespace SkyrimPoE::Core
             const auto& slot = l1.slots[i];
             if (!slot.occupied) continue;
             if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
-            const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
+            const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration, snap.SkillQuality(slot.gem.quality));
             if (!def) continue;
             const auto* natural = def->GetLevel(slot.gem.level);
             if (!natural || !CanReserveSpirit(*def, l1.gemGeneration)) continue;
@@ -2426,6 +2510,15 @@ namespace SkyrimPoE::Core
         snap.chargeRules.gain = p.chargeGain;
         snap.chargeRules.passives = p.charges;
         snap.chargeRules.keepChancePct = p.chargeKeepChancePct;
+        const std::array maximumInfusions{ p.maxFireInfusionBonus, p.maxColdInfusionBonus, p.maxLightningInfusionBonus };
+        for (std::size_t i = 0; i < maximumInfusions.size(); ++i)
+            snap.infusionRules.additionalMaximum[i] = static_cast<std::uint8_t>(std::clamp(maximumInfusions[i], 0, 12));
+        snap.infusionRules.durationIncPct = p.infusionDurationIncPct;
+        snap.infusionRules.keepChancePct = p.infusionKeepChancePct;
+        snap.infusionRules.duplicateChancePct = p.infusionDuplicateChancePct;
+        snap.infusionRules.gainsDifferentKind = p.differentInfusionOnCollect;
+        snap.infusionRules.powerChargeOnConsume = p.powerChargeOnInfusionConsumed;
+        snap.infusionRules.equilibrium = p.elementalEquilibrium;
 
         AuraAndBuffTotals aura{};
         snap.reservedSpirit = static_cast<std::uint32_t>(totalReserved);
@@ -2454,6 +2547,13 @@ namespace SkyrimPoE::Core
             };
             if (a.gemId == "gem.CombatFrenzy") {
                 snap.chargeRules.combatFrenzySeconds = lv.GetStat("skill_combat_frenzy_x_ms_cooldown") / 1000.0;
+                snap.chargeRules.combatFrenzyExtraChancePct = lv.GetStat("chance_to_gain_1_more_charge_%");
+            } else if (a.gemId == "gem.SiphonElements") {
+                snap.infusionRules.remnantChancePct = {
+                    lv.GetStat("infusion_remnants_%_chance_to_spawn_fire_infusion_on_igniting_an_enemy"),
+                    lv.GetStat("infusion_remnants_%_chance_to_spawn_cold_infusion_on_freezing_an_enemy"),
+                    lv.GetStat("infusion_remnants_%_chance_to_spawn_lightning_infusion_on_shocking_an_enemy") };
+                p.remnantRangeIncPct += lv.GetStat("remnant_pickup_range_+%");
             } else if (a.gemId == "gem.ChargeRegulation") {
                 snap.chargeRules.regulationSeconds = lv.GetStat("consume_frenzy_power_and_endurance_charge_every_x_ms") / 1000.0;
                 if (snap.charges[Index(ChargeKind::Frenzy)] > 0) {
@@ -2912,7 +3012,7 @@ namespace SkyrimPoE::Core
             if (!slot.occupied) continue;
 
             if (l1.enforceGemReadiness && !GemForms::AllowsExecution(l1.gemGeneration, slot.gem.gemId)) continue;
-            const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration);
+            const auto* def = pack.FindGem(slot.gem.gemId, l1.gemGeneration, snap.SkillQuality(slot.gem.quality));
             if (!def) continue;
 
             if (def->kind == GemKind::Trigger) {

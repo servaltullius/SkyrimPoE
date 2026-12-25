@@ -924,6 +924,7 @@ POE_TEST("Hailstorm consumes all stored bolts and spreads outward without normal
         POE_CHECK(last && last->position.x == plan->rainRadiusSkyrim);
         POE_CHECK_NEAR(last->offsetSec, 5.3, 1e-8);
         POE_CHECK(!plan->ImpactAt(51, 0, 0));
+        POE_CHECK(plan->fallSec > 0.0 && plan->fallSec <= plan->firstImpactDelaySec);
         bank.Settle(true);
         POE_CHECK(!bank.Ready());
     }

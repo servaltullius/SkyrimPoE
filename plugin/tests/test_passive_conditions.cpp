@@ -1113,3 +1113,49 @@ POE_TEST("Low mana and low energy shield include 63 of 180")
     SetResourceConditions(obs, std::nextafter(63.0f, 64.0f), 180, false, std::nextafter(63.0f, 64.0f), 180);
     POE_CHECK(!obs.Matches({PC::LowMana}) && !obs.Matches({PC::LowEs}));
 }
+
+POE_TEST("1.0 infusion passives reach the infusion rules and the recent-consumption condition")
+{
+    PassiveStatTotals p;
+    p.poe2 = p.choiceRules = true;
+    for (const auto line : { "10% increased Elemental Infusion duration",
+             "5% chance when collecting an Elemental Infusion to gain an additional Elemental Infusion of the same type",
+             "Skills have 5% chance to not remove Elemental Infusions but still count as consuming them",
+             "+1 to maximum Fire Infusions", "+1 to maximum number of Elemental Infusions",
+             "Gain a Power Charge when you consume an Elemental Infusion",
+             "When collecting an Elemental Infusion, gain another different Elemental Infusion" }) {
+        PassiveStatTotals node;
+        node.poe2 = node.choiceRules = true;
+        Add(node, line);
+        p.Merge(node);
+    }
+    for (const auto line : { "Create Lightning Infusion Remnants instead of Fire",
+             "Create Cold Infusion Remnants instead of Lightning", "Create Fire Infusion Remnants instead of Cold" })
+        POE_CHECK(PassiveStatParser::ParsePoe2Effect(line, p, true));
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.passives = p;
+    StatEngine engine;
+    engine.SetLayer1(input);
+    POE_CHECK(engine.RebuildIfDirty(PassiveTestPack(), Config{}));
+    const auto& rules = engine.GetSnapshot()->infusionRules;
+    POE_CHECK(rules.Maximum(InfusionKind::Fire) == 5 && rules.Maximum(InfusionKind::Cold) == 4);
+    POE_CHECK(rules.Maximum(InfusionKind::Lightning) == 4 && rules.Maximum(InfusionKind::Verisium) == 5);
+    POE_CHECK(rules.durationIncPct == 10.0 && rules.duplicateChancePct == 5.0 && rules.keepChancePct == 5.0);
+    POE_CHECK(rules.powerChargeOnConsume && rules.gainsDifferentKind && rules.equilibrium);
+    // 원소 착취를 켜지 않으면 상태 이상이 잔류물을 남기지 않는다.
+    POE_CHECK(rules.remnantChancePct == (std::array<double, 3>{}));
+
+    // 비슷하지만 뜻이 다른 문구는 받지 않는다.
+    for (const auto line : { "10% chance to not remove Elemental Infusions but still count as consuming them",
+             "+1.5 to maximum Fire Infusions", "10% reduced Elemental Infusion duration", "+1 to maximum Chaos Infusions" })
+        POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, p));
+
+    // "최근 소모했다면" 증가는 소모하고 4초 동안만 붙는다.
+    PassiveStatTotals recent, legacy;
+    recent.poe2 = recent.choiceRules = legacy.poe2 = true;
+    constexpr std::string_view spell = "15% increased Spell Damage if you have consumed an Elemental Infusion Recently";
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(spell, legacy));
+    Add(recent, spell);
+    POE_CHECK(recent.incSpellDamagePct == 0.0 && recent.conditional && !recent.conditional->groups.empty());
+}

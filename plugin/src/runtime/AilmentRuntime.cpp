@@ -5,13 +5,17 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/FormIds.h"
 #include "runtime/HitReaction.h"
+#include "runtime/InfusionRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
@@ -27,6 +31,8 @@
 #include <limits>
 #include <mutex>
 #include <random>
+#include <ranges>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include "core/GearCombat.h"
@@ -96,6 +102,32 @@ namespace SkyrimPoE::Runtime
             double remainingSec = kConsecratedGroundDurationSec;
         };
         std::vector<ConsecratedGround> g_consecratedGround;
+        // 점화·얼음 지대. 표에 적용 주기가 없어 0.5초마다 적용한다(결정 507 잠정).
+        constexpr double kElementalGroundIntervalSec = 0.5;
+        constexpr double kChilledGroundLingerSec = 1.0;
+        constexpr std::size_t kMaxElementalGrounds = 48;
+        constexpr std::size_t kMaxElementalGroundVfx = 24;
+        constexpr double kGroundFadeSec = 0.5;  // 끝나기 전 이만큼 동안 연출을 줄인다
+        struct ElementalGround
+        {
+            RE::NiPoint3 center;
+            float radius;
+            RE::FormID place;
+            std::uint64_t generation, run;
+            double remainingSec;
+            Core::DamagePacket asThough;  // 점화 지대가 준 것으로 치는 피해. 얼음 지대는 비어 있다.
+            bool generatesMetaEnergy = false;
+            std::uint64_t id = 0;  // 화면 연출의 이름표
+            [[nodiscard]] bool Ignites() const noexcept { return asThough.TotalAverage() > 0.0; }
+            [[nodiscard]] double Ignition(bool chaosContributes) const noexcept
+            {
+                const auto average = [this](Core::DamageType type) { return asThough.byType[static_cast<std::size_t>(type)].Average(); };
+                return Core::IgnitionDamage(average(Core::DamageType::Fire), average(Core::DamageType::Chaos), chaosContributes);
+            }
+        };
+        std::vector<ElementalGround> g_elementalGround;
+        std::uint64_t g_nextElementalGroundId = 0;
+        double g_elementalGroundAccumSec = 0.0;
         std::unordered_set<RE::FormID> g_slowed;
         std::uint64_t g_groundEpoch{};
 
@@ -113,6 +145,7 @@ namespace SkyrimPoE::Runtime
             ++g_groundEpoch;
             g_ground.clear();
             g_consecratedGround.clear();
+            g_elementalGround.clear();
             g_slowed.clear();
         }
         std::unordered_map<RE::FormID, float> g_appliedSpeedDelta;  // 음수 델타 추적(원복 보장)
@@ -307,6 +340,117 @@ namespace SkyrimPoE::Runtime
             return actor && !actor->IsDead() && actor->Is3DLoaded() && !actor->IsDisabled() && !actor->IsDeleted();
         }
 
+        // 지대가 유효한 장면이면 플레이어의 자리 ID, 아니면 0
+        [[nodiscard]] RE::FormID ActiveGroundPlace(RE::PlayerCharacter* player)
+        {
+            const auto run = MapDeviceRuntime::GetActiveRunId();
+            if (!ValidGroundActor(player) || MapDeviceRuntime::IsDeathEscapeInFlight() ||
+                MapDeviceRuntime::IsUninstallCleanupActive() || (run && !MapDeviceRuntime::IsRunRewardable(run))) return 0;
+            return GroundPlace(player);
+        }
+
+        // 풀림이 지금 고른 상태 이상. 패시브가 없으면 None이다.
+        Core::ChaosAilment UnravellingCycle(const Core::StatSnapshot& stats)
+        {
+            if (!stats.passiveAilments.choiceRules || !stats.passiveAilments.unravelling) return Core::ChaosAilment::None;
+            std::scoped_lock lock(g_mutex);
+            return g_unravelling.Advance(true, 0.0, PickChaosAilment);
+        }
+
+        void AddElementalGround(ElementalGround zone)
+        {
+            if (!std::isfinite(zone.radius) || zone.radius <= 0.0f || !std::isfinite(zone.remainingSec) || zone.remainingSec <= 0.0 ||
+                !std::isfinite(zone.center.x) || !std::isfinite(zone.center.y) || !std::isfinite(zone.center.z)) return;
+            zone.place = ActiveGroundPlace(RE::PlayerCharacter::GetSingleton());
+            if (!zone.place) return;
+            zone.run = MapDeviceRuntime::GetActiveRunId();
+            std::scoped_lock lock(g_mutex);
+            if (zone.generation != CombatHooks::CombatGeneration()) return;
+            if (g_elementalGround.size() >= kMaxElementalGrounds) g_elementalGround.erase(g_elementalGround.begin());
+            zone.id = ++g_nextElementalGroundId;
+            g_elementalGround.push_back(std::move(zone));
+        }
+
+        // 구형 번개처럼 촘촘히 남는 지대를 모두 그리면 빛이 겹쳐 하얗게 뭉친다. 먼저 생긴 것부터 그리고,
+        // 이미 그린 같은 종류의 지대가 거의 덮는 자리는 건너뛴다. 덮던 지대가 줄어들기 시작하면 그다음 것이 이어받는다.
+        void DrawElementalGround(std::span<const ElementalGround> zones, const RE::NiPoint3& viewer)
+        {
+            std::vector<const ElementalGround*> drawn;
+            for (const auto& zone : zones) {
+                if (drawn.size() >= kMaxElementalGroundVfx) return;
+                if (zone.center.GetDistance(viewer) > 3000.0f) continue;
+                if (std::ranges::any_of(drawn, [&](const ElementalGround* other) {
+                        return other->remainingSec > kGroundFadeSec && other->Ignites() == zone.Ignites() &&
+                            zone.radius <= other->radius * 1.1f &&
+                            zone.center.GetDistance(other->center) < other->radius * 0.65f;
+                    })) continue;
+                ModelEffects::Hold(ModelEffects::Owner::Ground, zone.id,
+                    zone.Ignites() ? ModelEffects::kGroundIgnited : ModelEffects::kGroundChilled, zone.center,
+                    zone.radius / ModelEffects::kModelRadius * static_cast<float>(std::clamp(zone.remainingSec / kGroundFadeSec, 0.05, 1.0)));
+                SoundEffects::Hold(zone.Ignites() ? Core::SoundCue::GroundFire : Core::SoundCue::GroundCold, zone.center);
+                drawn.push_back(&zone);
+            }
+        }
+
+        void TickElementalGround(double elapsed)
+        {
+            {
+                std::scoped_lock lock(g_mutex);
+                if (g_elementalGround.empty()) {
+                    g_elementalGroundAccumSec = 0.0;
+                    return;
+                }
+            }
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto place = ActiveGroundPlace(player);
+            const auto generation = CombatHooks::CombatGeneration();
+            const auto run = MapDeviceRuntime::GetActiveRunId();
+            std::vector<ElementalGround> zones;
+            {
+                std::scoped_lock lock(g_mutex);
+                std::erase_if(g_elementalGround, [&](ElementalGround& zone) {
+                    zone.remainingSec -= elapsed;
+                    return !place || zone.place != place || zone.generation != generation || zone.run != run || zone.remainingSec <= 0.0;
+                });
+                zones = g_elementalGround;
+                g_elementalGroundAccumSec += elapsed;
+            }
+            if (zones.empty()) return;
+            DrawElementalGround(zones, player->GetPosition());
+            if (g_elementalGroundAccumSec < kElementalGroundIntervalSec) return;
+            g_elementalGroundAccumSec = 0.0;
+
+            struct Standing
+            {
+                RE::NiPointer<RE::Actor> actor;
+                const ElementalGround* fire = nullptr;
+                bool chilled = false;
+            };
+            Core::HitAilmentInput ignition;
+            if (const auto stats = g_statEngine->GetSnapshot()) ignition.SetChaosAilments(stats->passiveAilments, true, UnravellingCycle(*stats));
+            std::unordered_map<RE::FormID, Standing> inside;
+            for (const auto& zone : zones) {
+                for (const auto& enemy : SkillExecution::CollectHostileTargets(player, zone.center, zone.radius)) {
+                    if (!ValidGroundActor(enemy.get()) || GroundPlace(enemy.get()) != place) continue;
+                    auto& standing = inside[enemy->GetFormID()];
+                    standing.actor = enemy;
+                    if (!zone.Ignites()) standing.chilled = true;
+                    else if (!standing.fire || standing.fire->Ignition(ignition.chaosContributesToIgnite) <
+                        zone.Ignition(ignition.chaosContributesToIgnite)) standing.fire = &zone;
+                }
+            }
+            for (const auto& [id, standing] : inside) {
+                Core::SkillAilmentModifiers ground;
+                ground.skipHeavyStun = true;
+                ground.ignitedGround = standing.fire != nullptr;
+                ground.chilledGroundSeconds = standing.chilled ? kChilledGroundLingerSec : 0.0;
+                (void)AilmentRuntime::ApplyPlayerHitAilments(standing.actor.get(),
+                    standing.fire ? standing.fire->asThough : Core::DamagePacket{}, false, AilmentRuntime::HitKind::Spell,
+                    0.0, false, 0.0, 0.0, 0.0, standing.fire != nullptr, 0.0, ground, nullptr,
+                    standing.fire && standing.fire->generatesMetaEnergy, {}, generation);
+            }
+        }
+
         void TickConsecratedGround(double elapsed, const Core::StatSnapshot* stats)
         {
             std::uint64_t epoch;
@@ -410,6 +554,18 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    void AilmentRuntime::CreateIgnitedGround(const RE::NiPoint3& center, float radius, double seconds,
+        const Core::DamagePacket& asThough, bool generatesMetaEnergy, std::uint64_t generation)
+    {
+        if (asThough.TotalAverage() > 0.0)
+            AddElementalGround({ center, radius, 0, generation, 0, seconds, asThough, generatesMetaEnergy });
+    }
+
+    void AilmentRuntime::CreateChilledGround(const RE::NiPoint3& center, float radius, double seconds, std::uint64_t generation)
+    {
+        AddElementalGround({ center, radius, 0, generation, 0, seconds, {} });
+    }
+
     void AilmentRuntime::Initialize(
         Core::StatEngine* statEngine,
         Core::CharmSystem* charmSystem,
@@ -428,6 +584,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
         TickGround(deltaSec);
+        TickElementalGround(deltaSec);
         double step;
         double now;
         const auto currentStats = g_statEngine->GetSnapshot();
@@ -787,12 +944,7 @@ namespace SkyrimPoE::Runtime
             in.targetRarity = profile->rarity;
         }
         if (snap) {
-            auto cycle = Core::ChaosAilment::None;
-            if (snap->passiveAilments.choiceRules && snap->passiveAilments.unravelling) {
-                std::scoped_lock lock(g_mutex);
-                cycle = g_unravelling.Advance(true, 0.0, PickChaosAilment);
-            }
-            in.SetChaosAilments(snap->passiveAilments, fireSpell, cycle);
+            in.SetChaosAilments(snap->passiveAilments, fireSpell, UnravellingCycle(*snap));
         }
         if (snap && snap->poe2Passives) {
             Core::MonsterHitResistance freezeDefence;
@@ -839,6 +991,7 @@ namespace SkyrimPoE::Runtime
         // N-1: 패시브/전역 상태이상 확률을 스킬·타격 개별 확률에 자동 합산
         // 공격·주문 한정 확률은 해당 적중에만 더한다.
         const bool isAttack = (hitKind == HitKind::Attack);
+        const bool isSpell = hitKind == HitKind::Spell;
         if (snap) {
             const auto& p = snap->passiveAilments;
             in.aggravatesBleed = p.alwaysAggravateBleed;
@@ -846,6 +999,7 @@ namespace SkyrimPoE::Runtime
             in.bleedMagnitudeMult = p.bleedMagnitudeMult;
             if (snap->poe2Passives && !skillAilments.skipHeavyStun && poeDamage.TotalAverage() > 0) {
                 in.attackHit = isAttack;
+                in.otherHit = hitKind == HitKind::Other;
                 in.debuffPassives = &p;
                 const double weaponStun = isAttack && !skillAilments.nonWeaponNonMelee
                     ? snap->weaponLocal[static_cast<std::size_t>(skillAilments.hand)].stunBuildupIncPct : 0.0;
@@ -853,13 +1007,13 @@ namespace SkyrimPoE::Runtime
                 if (isCrit) in.heavyStunHitPoe *= p.critStunBuildupMore;
                 // PoB Data/StatDescriptions/stat_descriptions.lua: all_projectile_damage_can_pin.
                 const double pinBase = skillAilments.projectile && p.projectilePin ? poeDamage.TotalAverage() :
-                    isCrit && !isAttack && p.pinPhysicalSpellCrit ? in.physHitPoe : 0.0;
+                    isCrit && isSpell && p.pinPhysicalSpellCrit ? in.physHitPoe : 0.0;
                 in.pinHitPoe = pinBase * std::max(0.0, 1.0 + p.pinBuildupIncPct / 100.0);
                 in.pinDurationIncPct = p.pinDurationIncPct;
                 in.maimChancePct = isAttack ? p.attackMaimChancePct : 0;
                 if (p.blindChancePct || (isAttack && p.attackBlindChancePct)) in.blindRoll = u01(AilmentRng());
                 in.dazeChancePct = p.dazeChancePct;
-                if (!isAttack && p.spellHinderChancePct) in.hinderRoll = u01(AilmentRng());
+                if (isSpell && p.spellHinderChancePct) in.hinderRoll = u01(AilmentRng());
                 if (isAttack && p.incisionChancePct) in.incisionRoll = u01(AilmentRng());
                 if (isAttack && p.tenIncisionChancePct) in.tenIncisionRoll = u01(AilmentRng());
             }
@@ -888,7 +1042,7 @@ namespace SkyrimPoE::Runtime
         in.bleedChancePct = bleedChancePct + (snap ? snap->BleedChanceForHitPct(isAttack) +
             (isCrit && isAttack ? snap->passiveAilments.critAttackBleedChancePct : 0.0) : 0.0);
         in.poisonChancePct = poisonChancePct +
-            (snap ? snap->poisonChancePct + (isAttack ? snap->attackPoisonChancePct : snap->spellPoisonChancePct) : 0.0);
+            (snap ? snap->poisonChancePct + (isAttack ? snap->attackPoisonChancePct : isSpell ? snap->spellPoisonChancePct : 0.0) : 0.0);
         in.igniteRoll01 = u01(AilmentRng());
         in.shockRoll01 = u01(AilmentRng());
         in.bleedRoll01 = u01(AilmentRng());
@@ -992,6 +1146,8 @@ namespace SkyrimPoE::Runtime
             if (snap->passiveAilments.choiceRules && ((res.appliedFreeze && !wasFrozenBefore) ||
                 res.appliedPin || res.appliedHeavyStun || res.appliedElectrocute))
                 RunicWardRuntime::OnEnemy(target, false, generation);
+            InfusionRuntime::OnAilments(target, *snap, res.appliedIgnite, res.appliedFreeze && !wasFrozenBefore,
+                res.appliedShock, generation);
             if (snap->rageParameters.maximum > 0) {
                 const auto& p = snap->passiveAilments;
                 const double gain = (skillAilments.rageMeleeHit ? p.ragePerMeleeHit : 0.0) +
@@ -1391,39 +1547,37 @@ namespace SkyrimPoE::Runtime
         return g_ailments.ApplySpreadShockAt(target->GetFormID(), shock, g_ailmentTimeSec, moving);
     }
 
-    std::optional<Core::AilmentInstance> AilmentRuntime::CapturePoisonForSpread(RE::Actor* target)
+    std::vector<Core::AilmentInstance> AilmentRuntime::CapturePoisonsForSpread(RE::Actor* target)
     {
-        if (!target || MapDeviceRuntime::IsUninstallCleanupActive()) return std::nullopt;
+        if (!target || MapDeviceRuntime::IsUninstallCleanupActive()) return {};
         const bool moving = IsMoving(target);
         std::scoped_lock lock(g_mutex);
-        return g_ailments.CapturePoisonForSpread(target->GetFormID(), g_ailmentTimeSec, moving);
+        return g_ailments.CapturePoisonsForSpread(target->GetFormID(), g_ailmentTimeSec, moving);
     }
 
-    std::size_t AilmentRuntime::SpreadPoisonAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
-        const Core::AilmentInstance& source, double hinderChancePct, double hinderDurationIncPct)
+    std::vector<RE::NiPointer<RE::Actor>> AilmentRuntime::SpreadPoisonsAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
+        std::span<const Core::AilmentInstance> poisons, unsigned enemiesPerPoison, double hinderChancePct, double hinderDurationIncPct)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || MapDeviceRuntime::IsUninstallCleanupActive()) return 0;
-        std::size_t spreadCount = 0;
+        if (!player || MapDeviceRuntime::IsUninstallCleanupActive()) return {};
         const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         const auto additionalPoisonStacks = AdditionalPoisonStacks(current.get());
+        auto nearby = SkillExecution::CollectHostileTargets(player, origin, radius);
+        std::erase_if(nearby, [&](const auto& target) { return target->GetFormID() == victimId; });
+        std::ranges::sort(nearby, {}, [&](const auto& target) { return target->GetPosition().GetSquaredDistance(origin); });
+        std::vector<Core::AilmentSystem::PoisonSpreadTarget> targets;
+        targets.reserve(nearby.size());
+        for (const auto& target : nearby) targets.push_back({ target->GetFormID(), IsMoving(target.get()) });
         std::uniform_real_distribution<double> unit(0.0, 1.0);
-        for (const auto& target : SkillExecution::CollectHostileTargets(player, origin, radius)) {
-            if (target->GetFormID() == victimId) continue;
-            const bool moving = IsMoving(target.get());
-            const double roll = unit(AilmentRng());
-            bool applied;
-            {
-                std::scoped_lock lock(g_mutex);
-                applied = g_ailments.ApplySpreadPoisonAt(target->GetFormID(), source, hinderChancePct,
-                    roll, hinderDurationIncPct, g_ailmentTimeSec, moving, additionalPoisonStacks);
-            }
-            if (applied) {
-                SyncActorSpeedFromAilment(target.get());
-                ++spreadCount;
-            }
+        std::vector<std::uint32_t> poisoned;
+        {
+            std::scoped_lock lock(g_mutex);
+            poisoned = g_ailments.SpreadPoisonsAt(poisons, targets, enemiesPerPoison, hinderChancePct,
+                [&] { return unit(AilmentRng()); }, hinderDurationIncPct, g_ailmentTimeSec, additionalPoisonStacks);
         }
-        return spreadCount;
+        std::erase_if(nearby, [&](const auto& target) { return !std::ranges::contains(poisoned, target->GetFormID()); });
+        for (const auto& target : nearby) SyncActorSpeedFromAilment(target.get());
+        return nearby;
     }
 
     void AilmentRuntime::OnActorReset(RE::FormID actorId)
@@ -1435,6 +1589,34 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lk(g_mutex);
         g_ailments.RemoveActor(actorId);
         g_deadGraceElapsed.erase(actorId);
+    }
+
+    bool AilmentRuntime::HasElementalAilment(RE::FormID actorId, Core::AilmentKind kind) noexcept
+    {
+        std::scoped_lock lk(g_mutex);
+        return g_ailments.HasElementalAilment(actorId, kind, g_ailmentTimeSec);
+    }
+
+    std::optional<Core::AilmentKind> AilmentRuntime::ConsumableAilment(RE::FormID actorId) noexcept
+    {
+        std::scoped_lock lk(g_mutex);
+        return g_ailments.ConsumableAilment(actorId, g_ailmentTimeSec);
+    }
+
+    bool AilmentRuntime::ConsumeAilment(RE::Actor* target, Core::AilmentKind kind)
+    {
+        if (!target || target->IsPlayerRef()) return false;
+        const auto id = target->GetFormID();
+        const auto profile = MonsterRuntime::GetProfileCopy(id);
+        const bool keep = kind == Core::AilmentKind::Freeze && (SkillExecution::IsBossOrDragon(target) ||
+            (profile && profile->rarity >= Core::MonsterRarity::Rare));
+        const bool moving = IsMoving(target);
+        {
+            std::scoped_lock lk(g_mutex);
+            if (!g_ailments.ConsumeAilment(id, kind, g_ailmentTimeSec, moving, keep)) return false;
+        }
+        SyncActorSpeedFromAilment(target);
+        return true;
     }
 
     void AilmentRuntime::ForceFreezeForTest(RE::FormID targetId, double durationSec)
@@ -1469,9 +1651,11 @@ namespace SkyrimPoE::Runtime
         g_pendingPlayerStaminaDrain = 0.0;
     }
 
-    void AilmentRuntime::ClearPlayerElementalAilments() noexcept
+    bool AilmentRuntime::ClearPlayerElementalAilments() noexcept
     {
         std::scoped_lock lk(g_mutex);
+        const bool any = g_playerAilments.igniteRemainingSec > 0.0 || g_playerAilments.shockRemainingSec > 0.0 ||
+                         g_playerAilments.freezeRemainingSec > 0.0 || g_playerAilments.chillRemainingSec > 0.0;
         g_playerAilments.igniteRemainingSec = 0.0;
         g_playerAilments.igniteDpsSkyrim = 0.0;
         g_playerAilments.shockRemainingSec = 0.0;
@@ -1479,6 +1663,7 @@ namespace SkyrimPoE::Runtime
         g_playerAilments.freezeRemainingSec = g_playerAilments.chillRemainingSec = 0.0;
         g_pendingPlayerIgnite = 0.0;
         g_pendingPlayerStaminaDrain = 0.0;
+        return any;
     }
 
     void AilmentRuntime::RevertAllTrackedSpeedsNow()

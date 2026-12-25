@@ -23,6 +23,7 @@ namespace SkyrimPoE::Core
             }
             if (const auto* row = gem.GetCalculationRow(level)) {
                 if (key == "@attack") return row->baseMultiplier * 100.0;
+                if (key == "@attackSpeed") return 100.0 + row->attackSpeedMultiplier;
                 if (key == "@bowAttack") return row->baseMultiplier * (100.0 + row->attackSpeedMultiplier);
                 if (key == "@mana") return row->manaCost;
             }
@@ -35,7 +36,8 @@ namespace SkyrimPoE::Core
             return std::format("{:g}", rounded == 0.0 ? 0.0 : rounded);
         }
 
-        std::string ExpandToken(const SkillEffectDefinition& gem, std::uint8_t level, std::string_view token)
+        template <class Find>
+        std::string ExpandToken(std::string_view token, const Find& find)
         {
             const bool negate = token.starts_with('-');
             if (negate) {
@@ -50,25 +52,35 @@ namespace SkyrimPoE::Core
                 }
                 token = token.substr(0, slash);
             }
-            const auto value = FindValue(gem, level, std::string(token));
+            const std::optional<double> value = find(std::string(token));
             return value ? FormatNumber((negate ? -*value : *value) / divisor) : "?";
+        }
+
+        template <class Find>
+        std::string ExpandText(std::string_view rest, const Find& find)
+        {
+            std::string out;
+            while (!rest.empty()) {
+                const auto open = rest.find('{');
+                const auto close = open == std::string_view::npos ? std::string_view::npos : rest.find('}', open);
+                if (close == std::string_view::npos) {
+                    out += rest;
+                    break;
+                }
+                out += rest.substr(0, open);
+                out += ExpandToken(rest.substr(open + 1, close - open - 1), find);
+                rest.remove_prefix(close + 1);
+            }
+            return out;
         }
     }
 
-    std::string BuildGemHelpText(const SkillEffectDefinition& gem, std::uint8_t level)
+    std::string BuildGemHelpText(const SkillEffectDefinition& gem, std::uint8_t level, std::uint8_t quality)
     {
-        std::string out;
-        std::string_view rest = gem.helpText;
-        while (!rest.empty()) {
-            const auto open = rest.find('{');
-            const auto close = open == std::string_view::npos ? std::string_view::npos : rest.find('}', open);
-            if (close == std::string_view::npos) {
-                out += rest;
-                break;
-            }
-            out += rest.substr(0, open);
-            out += ExpandToken(gem, level, rest.substr(open + 1, close - open - 1));
-            rest.remove_prefix(close + 1);
+        auto out = ExpandText(gem.helpText, [&](const std::string& key) { return FindValue(gem, level, key); });
+        if (quality > 0 && !gem.qualityHelpText.empty()) {
+            out += std::format(" 품질 {}%: {}", quality, ExpandText(gem.qualityHelpText,
+                [&](const std::string& key) { return std::optional(gem.QualityStat(key, quality)); }));
         }
         if (const auto* row = gem.isSupport && !out.empty() ? gem.GetLevel(level) : nullptr) {
             if (row->costMultiplier > 1.0 + 1e-9) {

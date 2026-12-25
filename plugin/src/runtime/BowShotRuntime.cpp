@@ -124,8 +124,8 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (g_arrows.size() == kMaxArrows) g_arrows.pop_front();
                         g_arrows.push_back({ now, e.handle, e.shot, e.actor, e.weapon, e.power });
                     }
-                    SKSE::log::info("{} T4 B 사수 {:08X} 무기 {:08X} 종류 {} 핸들 {:08X} 화살 {} power {:.6f}",
-                        prefix, e.actor, e.weapon, weaponType, e.handle, e.arrow, e.power);
+                    SKSE::log::info("{} T4 B 사수 {:08X} 무기 {:08X} 종류 {} 핸들 {:08X} 화살 {} power {:.6f} {}",
+                        prefix, e.actor, e.weapon, weaponType, e.handle, e.arrow, e.power, e.tag);
                     break;
                 case Kind::BowShot:
                     SKSE::log::info("{} T5 발사 알림 무기 {:08X} shotPower {:.6f}", prefix, e.weapon, e.power);
@@ -172,6 +172,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
 
         // 계획 8.1 및 SE/AE 호출 바이트: RCX 무기, RDX 행위자, R8 탄약, R9 마법부여,
         // 다섯째 인자(호출 전 RSP+20h) 독. 두 호출자는 반환을 읽지 않는다.
+        // 우리가 후크한 호출자(ArrowReleaseHandler)는 탄약을 늘 비워 넘기고, 원래 함수가 행위자의 현재 탄약으로 채운다.
         using Fire = void (*)(RE::TESObjectWEAP*, RE::Actor*, RE::TESAmmo*, RE::EnchantmentItem*, RE::AlchemyItem*);
         std::atomic<Fire> g_fire{};
         void FireHook(RE::TESObjectWEAP* weapon, RE::Actor* actor, RE::TESAmmo* ammo,
@@ -190,9 +191,11 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                 if (player && weapon && HooksInstalled()) {
                     if (weapon->IsBow()) {
                         shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(ammo), *shot.epoch);
-                    } else if (weapon->IsCrossbow() && ammo && ammo->IsBolt() && actor->GetEquippedObject(false) == weapon) {
-                        shot.boltAmmo = Id(ammo);
-                        shot.bound = BowCombatRuntime::Begin(shot.weapon, shot.boltAmmo, *shot.epoch, true);
+                    } else if (weapon->IsCrossbow() && actor->GetEquippedObject(false) == weapon) {
+                        if (auto* loaded = ammo ? ammo : actor->GetCurrentAmmo(); loaded && loaded->IsBolt()) {
+                            shot.boltAmmo = Id(loaded);
+                            shot.bound = BowCombatRuntime::Begin(shot.weapon, shot.boltAmmo, *shot.epoch, true);
+                        }
                     }
                 }
             } catch (...) {
@@ -255,6 +258,8 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                             shot ? std::optional{shot->projectileAilmentChanceIncPct} : std::nullopt);
                     }
                     if (session) {
+                        e.bound = bound;
+                        e.tag = std::format("등록한 발사 {} 묶임 {} 탄약 {:08X}", g_shot.bound, bound, Id(data.ammoSource));
                         e.rawDamage = static_cast<double>(rt.weaponDamage) * rt.power;
                         e.shooter = Id(rt.shooter.get().get());
                         e.actorCause = rt.actorCause ? Id(rt.actorCause->actor.get().get()) : 0;

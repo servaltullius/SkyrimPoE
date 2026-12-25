@@ -91,17 +91,63 @@ namespace SkyrimPoE::Core
             return flags;
         }
 
-        std::unordered_map<std::string, double> ParseConstantStats(const nlohmann::json& statSet)
+        std::unordered_map<std::string, double> ParseStatPairs(const nlohmann::json& owner, const char* field)
         {
-            std::unordered_map<std::string, double> constants;
-            const auto it = statSet.find("constantStats");
-            if (it == statSet.end() || !it->is_array()) {
-                return constants;
+            std::unordered_map<std::string, double> values;
+            const auto it = owner.find(field);
+            if (it == owner.end() || !it->is_array()) {
+                return values;
             }
             for (const auto& stat : *it) {
-                constants[stat.at(0).get<std::string>()] += stat.at(1).get<double>();
+                values[stat.at(0).get<std::string>()] += stat.at(1).get<double>();
             }
-            return constants;
+            return values;
+        }
+
+        std::vector<QualityStatLine> ParseQualityStats(const nlohmann::json& effect, const std::string& gemId)
+        {
+            std::vector<QualityStatLine> lines;
+            const auto it = effect.find("qualityStats");
+            if (it == effect.end()) return lines;
+            const auto statSetCount = effect.at("statSets").size();
+            for (const auto& stat : *it) {
+                QualityStatLine line{ stat.at(0).get<std::string>(), stat.at(1).get<double>(), {} };
+                if (stat.size() > 2) line.statSets = stat.at(2).get<std::vector<std::size_t>>();
+                if (std::ranges::any_of(line.statSets, [&](std::size_t set) { return set >= statSetCount; })) {
+                    throw std::runtime_error("Quality stat names a missing stat set: " + gemId);
+                }
+                lines.push_back(std::move(line));
+            }
+            return lines;
+        }
+
+        void AddStat(SkillStatSetDefinition& set, const std::string& key, double value)
+        {
+            const bool perLevel = std::ranges::any_of(set.levels, [&](const auto& row) { return row.second.stats.contains(key); });
+            const bool constant = set.constantStats.contains(key) || !perLevel;
+            if (constant) set.constantStats[key] += value;
+            if (!constant || set.levelValuesIncludeConstants) {
+                for (auto& [level, row] : set.levels) row.stats[key] += value;
+            }
+        }
+
+        // 품질이 주는 값을 statSet에 더하고, 첫 statSet에서 만든 레벨 행의 스탯도 다시 만든다.
+        template <class Effect>
+        void AddQuality(Effect& effect, std::uint8_t quality)
+        {
+            bool changed = false;
+            for (const auto& line : effect.qualityStats) {
+                const double value = line.At(quality);
+                if (value == 0.0) continue;
+                changed = true;
+                for (std::size_t i = 0; i < effect.statSets.size(); ++i) {
+                    if (line.statSets.empty() || std::ranges::find(line.statSets, i) != line.statSets.end()) {
+                        AddStat(effect.statSets[i], line.key, value);
+                    }
+                }
+            }
+            if (!changed || effect.statSets.empty()) return;
+            for (auto& [level, row] : effect.levels) row.stats = effect.statSets.front().BuildEffectiveStats(level);
         }
 
         SkillStatSetDefinition ParseGen1StatSet(
@@ -115,7 +161,7 @@ namespace SkyrimPoE::Core
             ss.condition = condition;
             ss.levelValuesIncludeConstants = ssJson.value("levelValuesIncludeConstants", false);
             ss.baseFlags = ParseBaseFlags(ssJson);
-            ss.constantStats = ParseConstantStats(ssJson);
+            ss.constantStats = ParseStatPairs(ssJson, "constantStats");
             ss.baseEffectiveness = ssJson.value("baseEffectiveness", 1.0);
             ss.incrementalEffectiveness = ssJson.value("incrementalEffectiveness", 0.0);
             ss.damageIncrementalEffectiveness = ssJson.value("damageIncrementalEffectiveness", 0.0);
@@ -220,8 +266,8 @@ namespace SkyrimPoE::Core
 
         std::unordered_map<std::string, SkillEffectDefinition> ParseGen1Gems(const nlohmann::json& gems, bool channelRates)
         {
-            if (!gems.is_object() || gems.size() != GemForms::kContentKeys.size() + (channelRates ? 2u : 0u) ||
-                gems.contains("gem.HailstormRounds") != channelRates || gems.contains("gem.RainOfArrows") != channelRates) {
+            if (!gems.is_object() || gems.size() != GemForms::kContentKeys.size() + (channelRates ? GemForms::kDevelopmentKeys.size() : 0u) ||
+                !std::ranges::all_of(GemForms::kDevelopmentKeys, [&](const auto& key) { return gems.contains(key.contentId) == channelRates; })) {
                 throw std::runtime_error("Invalid generation-one gem catalog");
             }
             std::unordered_map<std::string, SkillEffectDefinition> nextGems;
@@ -262,6 +308,7 @@ namespace SkyrimPoE::Core
                 def.id = id;
                 def.name = gem.at("nameKo").get<std::string>();
                 def.helpText = gem.value("helpKo", std::string{});
+                def.qualityHelpText = gem.value("qualityHelpKo", std::string{});
                 def.color = primaryEffect.value("color", std::uint8_t{});
                 def.castTime = primaryEffect.value("castTime", 0.0);
                 def.isSupport = key->execution == GemForms::GemExecution::S11;
@@ -319,6 +366,7 @@ namespace SkyrimPoE::Core
                     def.statSets.push_back(ParseGen1StatSet(ssJson, id, cond));
                 }
                 def.constantStats = def.statSets.front().constantStats;
+                def.qualityStats = ParseQualityStats(primaryEffect, id);
                 def.levels = ParseGen1EffectLevels(
                     primaryEffect,
                     &def.statSets.front(),
@@ -361,6 +409,7 @@ namespace SkyrimPoE::Core
                         }
                         addEff.statSets.push_back(ParseGen1StatSet(ssJson, id, cond));
                     }
+                    addEff.qualityStats = ParseQualityStats(effJson, id);
                     const auto* addPrimarySet = addEff.statSets.empty() ? nullptr : &addEff.statSets.front();
                     addEff.levels = ParseGen1EffectLevels(
                         effJson, addPrimarySet, addEff.isSupport, false, false, id);
@@ -450,16 +499,47 @@ namespace SkyrimPoE::Core
             (ContainsAsciiInsensitive(condition, "infusion") || ContainsAsciiInsensitive(condition, "infused"));
     }
 
+    bool LeavesChilledGround(std::string_view condition) noexcept
+    {
+        return IsInfusionStatSetCondition(condition) && ContainsAsciiInsensitive(condition, "chilled ground");
+    }
+
+    std::optional<InfusionKind> InfusionKindOfCondition(std::string_view condition) noexcept
+    {
+        if (!IsInfusionStatSetCondition(condition)) return std::nullopt;
+        if (ContainsAsciiInsensitive(condition, "fire infusion") || ContainsAsciiInsensitive(condition, "fire-infused"))
+            return InfusionKind::Fire;
+        if (ContainsAsciiInsensitive(condition, "cold infusion") || ContainsAsciiInsensitive(condition, "cold-infused"))
+            return InfusionKind::Cold;
+        if (ContainsAsciiInsensitive(condition, "lightning infusion") || ContainsAsciiInsensitive(condition, "lightning-infused"))
+            return InfusionKind::Lightning;
+        return std::nullopt;
+    }
+
     DamageSourceRole ClassifyStatSetRole(std::uint32_t statSetIndex, std::string_view condition) noexcept
     {
         if (statSetIndex == 1 && condition.empty()) {
             return DamageSourceRole::Primary;
+        }
+        if (IsInfusionStatSetCondition(condition)) {
+            if (ContainsAsciiInsensitive(condition, "explosion consumes")) return DamageSourceRole::InfusedFirebolts;
+            if (ContainsAsciiInsensitive(condition, "lodged in enemies")) return DamageSourceRole::InfusedLodged;
+            if (ContainsAsciiInsensitive(condition, "orb dissipates")) return DamageSourceRole::InfusedDissipation;
+            if (ContainsAsciiInsensitive(condition, "along the path")) return DamageSourceRole::InfusedPathGround;
+            // 문구 전체가 소모 조건이면 그 statSet이 시전 자체를 대신한다. 모르는 문구는 Secondary로 남아 실행하지 않는다.
+            return ContainsAsciiInsensitive(condition, "consuming a") ? DamageSourceRole::InfusedCast : DamageSourceRole::Secondary;
         }
         if (ContainsAsciiInsensitive(condition, "on projectile impact")) {
             return DamageSourceRole::OnProjectileImpact;
         }
         if (ContainsAsciiInsensitive(condition, "on terrain collision")) {
             return DamageSourceRole::OnTerrainCollision;
+        }
+        if (ContainsAsciiInsensitive(condition, "consuming shock")) {
+            return DamageSourceRole::ConsumedShock;
+        }
+        if (ContainsAsciiInsensitive(condition, "consuming ignite")) {
+            return DamageSourceRole::ConsumedIgnite;
         }
         if (ContainsAsciiInsensitive(condition, "chilled or frozen")) {
             return DamageSourceRole::OnChilledOrFrozenHit;
@@ -477,6 +557,12 @@ namespace SkyrimPoE::Core
     {
         const auto it = stats.find(key);
         return it == stats.end() ? fallback : it->second;
+    }
+
+    double QualityStatLine::At(std::uint8_t quality) const noexcept
+    {
+        // 원본 표는 천분율 정수이고, 품질을 곱한 뒤 1 미만은 버린다(PoB CalcTools.lua:161-176).
+        return static_cast<double>(std::llround(perQuality * 1000.0) * quality / 1000);
     }
 
     const StatSetLevelData* SkillStatSetDefinition::GetLevel(std::uint8_t lv) const
@@ -582,6 +668,19 @@ namespace SkyrimPoE::Core
         if (level <= kMaxGemLevel) return GetLevel(level);
         const auto it = levels.find(level);
         return it == levels.end() || level > 40 ? nullptr : &it->second;
+    }
+
+    double SkillEffectDefinition::QualityStat(const std::string& key, std::uint8_t quality) const
+    {
+        const auto find = [&](const std::vector<QualityStatLine>& lines) -> std::optional<double> {
+            const auto it = std::ranges::find(lines, key, &QualityStatLine::key);
+            return it == lines.end() ? std::nullopt : std::optional(it->At(quality));
+        };
+        if (const auto value = find(qualityStats)) return *value;
+        for (const auto& effect : additionalEffects) {
+            if (const auto value = find(effect.qualityStats)) return *value;
+        }
+        return 0.0;
     }
 
     const GemLevelData* SkillEffectDefinition::GetTriggeredLevel(std::uint8_t lv) const
@@ -753,6 +852,7 @@ namespace SkyrimPoE::Core
                 classes_.clear();
                 gems_.clear();
                 gen1Gems_ = std::move(nextGems);
+                qualityGems_ = std::make_shared<QualityGems>();
                 generation_ = 1;
                 loaded_ = true;
                 return true;
@@ -877,12 +977,27 @@ namespace SkyrimPoE::Core
         return it == classes_.end() ? nullptr : &it->second;
     }
 
-    const SkillEffectDefinition* DataPack::FindGem(const std::string& gemId, std::uint32_t generation) const
+    const SkillEffectDefinition* DataPack::FindGem(
+        const std::string& gemId, std::uint32_t generation, std::uint8_t quality) const
     {
         if (generation > 1) return nullptr;
         const auto& catalog = generation == 0 ? gems_ : gen1Gems_;
         const auto it = catalog.find(gemId);
-        return it == catalog.end() ? nullptr : &it->second;
+        if (it == catalog.end()) return nullptr;
+        const auto& base = it->second;
+        if (generation != 1 || quality == 0 || !qualityGems_ || (base.qualityStats.empty() &&
+            std::ranges::all_of(base.additionalEffects, [](const auto& effect) { return effect.qualityStats.empty(); }))) {
+            return &base;
+        }
+        std::scoped_lock lock(qualityGems_->mutex);
+        const auto [found, inserted] = qualityGems_->byGem[gemId].try_emplace(quality, base);
+        if (inserted) {
+            auto& gem = found->second;
+            AddQuality(gem, quality);
+            gem.constantStats = gem.statSets.front().constantStats;
+            for (auto& effect : gem.additionalEffects) AddQuality(effect, quality);
+        }
+        return &found->second;
     }
 
     bool DataPack::CanSupportApply(

@@ -1,19 +1,27 @@
 #include "PCH.h"
 #include "runtime/PassiveRuntime.h"
+#include "core/AttackLungeHold.h"
+#include "core/CycloneShow.h"
+#include "core/CycloneSpin.h"
 #include "core/InputAssignment.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/CameraShake.h"
+#include "runtime/CycloneClip.h"
 #include "runtime/MeleeProbe.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
+#include "runtime/HeadTracking.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include <random>
 
@@ -32,6 +40,8 @@ namespace SkyrimPoE::Runtime
         constexpr auto kOarActorValue = RE::ActorValue::kVariable09;
         constexpr auto kFrenzyPlugin = "BerserkerFrenzy.esp"sv;
         constexpr RE::FormID kFrenzyEffectLocalId = 0x800;
+        constexpr auto kAcheronPlugin = "Acheron.esm"sv;
+        constexpr RE::FormID kDefeatedKeywordLocalId = 0x801;  // AcheronDefeated
         constexpr auto kYieldCheckInterval = std::chrono::milliseconds(100);
         constexpr auto kInputTimeout = std::chrono::milliseconds(500);
         constexpr float kCycloneBaseRadius = 150.0f;
@@ -54,6 +64,7 @@ namespace SkyrimPoE::Runtime
 
         std::mutex g_mutex;
         Core::CycloneStateMachine g_machine;
+        Core::AttackLungeHold g_lunge;
 
         // 결정 54: 오른손/왼손 공격 버튼 상태를 분리 추적해 다른 입력(예: 우클릭 강타)을 오가로채지 않는다.
         enum class HeldHand : std::uint8_t
@@ -65,6 +76,8 @@ namespace SkyrimPoE::Runtime
         bool g_rightHeld = false;
         bool g_leftHeld = false;
         bool g_autoTestHeld = false;
+        std::atomic_bool g_autoTestLunge{ false };
+        std::optional<Core::DamageType> g_autoTestElement;
         HeldHand g_lastPressedHand = HeldHand::None;
         Clock::time_point g_lastRightPressedAt{};
         Clock::time_point g_lastLeftPressedAt{};
@@ -78,9 +91,13 @@ namespace SkyrimPoE::Runtime
         std::atomic<std::uint64_t> g_telCocTargetsHit{ 0 };
         std::atomic<std::uint64_t> g_telStaggersSwallowed{ 0 };
         std::atomic<std::uint64_t> g_telStaggersAborted{ 0 };
+        std::atomic<std::uint64_t> g_telStaminaWaived{ 0 };
+        std::atomic<std::uint64_t> g_telMenuStops{ 0 };
+        std::atomic<double> g_telHealthDealt{ 0.0 };
 
         // 프렌지 양보 캐시(결정 63): 주 갱신 스레드에서만 갱신, NotifyAnimationGraphHook은 lock-free atomic 읽기만 수행
         RE::EffectSetting* g_frenzyEffect = nullptr;
+        RE::BGSKeyword* g_defeatedKeyword = nullptr;  // Acheron이 쓰러뜨린 액터에 붙이는 키워드(결정 538)
         std::atomic_bool g_yieldingToFrenzy{ false };
         Clock::time_point g_lastYieldCheck{};
 
@@ -90,7 +107,7 @@ namespace SkyrimPoE::Runtime
         // NPC 스켈레톤 노드 회전 상태(프로토타입 2 검증 방식, 재시도 포함)
         bool g_spinActive = false;
         bool g_spinRestorePending = false;
-        float g_spinAngle = 0.0f;
+        Core::CycloneSpin g_spin;
         RE::NiMatrix3 g_spinBase{};
         RE::NiMatrix3 g_spinApplied{};
         // C-13: 채널링 시작 시점 오른손 무기 FormID 기억(같은 종류 다른 무기로 교체 시 즉시 중단)
@@ -107,6 +124,7 @@ namespace SkyrimPoE::Runtime
 
         void SetOarGate(RE::PlayerCharacter* player, float value)
         {
+            HeadTracking::Suppress(player, value > 0.0f);  // 비튼 자세에서 머리만 앞을 보면 목이 꺾인다
             if (!player) {
                 return;
             }
@@ -160,6 +178,26 @@ namespace SkyrimPoE::Runtime
             return worst;
         }
 
+        // 회오리바람이 도는 동안 화면에 보이는 것. 주 갱신에서만 쓴다.
+        struct CycloneView
+        {
+            Core::BladeSweep sweep;
+            Core::CycloneStance stance{};
+            std::optional<Core::DamageType> element;
+            float scale{};  // 피해 반경 / 모델 반경. 0이면 보이지 않는다
+            std::array<Core::TipPath, 2> paths;                  // 칼끝이 지나온 길. 발밑에서 잰 월드 방향이라 걸어도 몸을 따라온다
+            std::array<std::optional<Core::TrailRing>, 2> rings;  // 그 길에 마지막으로 맞춘 원
+            bool fading{};
+        };
+        CycloneView g_view;
+        constexpr double kPoseBlendSec = 0.15;  // assets/oar의 blendTimeOnInterrupt
+
+        void DropCycloneModels()
+        {
+            constexpr std::uint64_t kModels = 3;  // 바람, 그리고 칼 둘의 궤적(ShowTrails의 번호)
+            for (std::uint64_t id = 0; id < kModels; ++id) ModelEffects::Drop(ModelEffects::Owner::Cyclone, id);
+        }
+
         // 프로토타입 2 검증: 1인칭 전환·3D 재로드 직후 FindSpinNode가 null이면 g_spinRestorePending을 남겨 다음 틱에 재시도한다.
         void TryRestoreSpinNode(RE::PlayerCharacter* player)
         {
@@ -167,7 +205,10 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             g_spinActive = false;
-            g_spinAngle = 0.0f;
+            g_spin.Reset();
+            CycloneClip::Release();
+            if (g_view.scale > 0.0f) DropCycloneModels();
+            g_view = {};
             auto* node = FindSpinNode(player);
             if (!node) {
                 g_spinRestorePending = true;
@@ -177,6 +218,139 @@ namespace SkyrimPoE::Runtime
                 node->local.rotate = g_spinBase;
             }
             g_spinRestorePending = false;
+        }
+
+        void ApplySpin(RE::PlayerCharacter* player)
+        {
+            if (!g_spinActive) {
+                return;
+            }
+            if (auto* node = FindSpinNode(player)) {
+                // 프로토타입 2 검증 곱셈 순서: RotationAboutZ * base (월드 수직축 기준 회전)
+                g_spinApplied = MultiplyMat3(RotationAboutZ(static_cast<float>(g_spin.Angle())), g_spinBase);
+                node->local.rotate = g_spinApplied;
+                CycloneClip::Follow(g_spin.Angle());
+            }
+        }
+
+        [[nodiscard]] Core::CycloneStance StanceOf(RE::PlayerCharacter* player)
+        {
+            const auto weaponIn = [&](bool left) {
+                auto* form = player->GetEquippedObject(left);
+                return form ? form->As<RE::TESObjectWEAP>() : nullptr;
+            };
+            const auto* right = weaponIn(false);
+            if (right && right->IsTwoHandedSword()) return Core::CycloneStance::Greatsword;
+            if (right && right->IsTwoHandedAxe()) return Core::CycloneStance::Heavy;
+            const auto* left = weaponIn(true);
+            return left && left->IsMelee() ? Core::CycloneStance::Dual : Core::CycloneStance::OneHand;
+        }
+
+        // 원소 궤적은 강철 궤적을 대신한다. 둘을 겹치면 흰빛에 색이 묻힌다.
+        [[nodiscard]] const ModelEffects::TrailModel& TrailModelOf(std::optional<Core::DamageType> element)
+        {
+            switch (element.value_or(Core::DamageType::Physical)) {
+            case Core::DamageType::Fire: return ModelEffects::kCycloneFire;
+            case Core::DamageType::Cold: return ModelEffects::kCycloneCold;
+            case Core::DamageType::Lightning: return ModelEffects::kCycloneLightning;
+            default: return ModelEffects::kCycloneSteel;
+            }
+        }
+
+        // 게임 안의 칼에서 읽은 칼끝.
+        // 노드는 지난 갱신의 자리지만 몸도 그때의 것이라, 몸을 기준으로 재면 회전에 뒤처지지 않는다.
+        [[nodiscard]] Core::BladeTip TipOf(RE::PlayerCharacter& player, bool left)
+        {
+            static const RE::BSFixedString kRightHand{ "WEAPON" };
+            static const RE::BSFixedString kLeftHand{ "SHIELD" };
+            auto* root = player.Get3D(false);
+            const auto* blade = root ? root->GetObjectByName(left ? kLeftHand : kRightHand) : nullptr;
+            const auto* body = FindSpinNode(&player);
+            if (!blade || !body || !(body->world.scale > 0.0f) || !(blade->world.scale > 0.0f)) return Core::BladeTipsOf(g_view.stance)[left];
+            const auto along = blade->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
+            const auto& bound = blade->worldBound;
+            const auto length = static_cast<float>(Core::MeasuredBladeLength((bound.center - blade->world.translate).Dot(along) / blade->world.scale,
+                bound.radius / blade->world.scale, g_view.stance));
+            const auto tip = blade->world.translate + along * (length * blade->world.scale) - body->world.translate;
+            const auto still = g_spinBase * (body->world.rotate.Transpose() * tip) / body->world.scale;  // 돌기 전 몸의 좌표
+            static std::array<float, 2> told{};
+            if (std::abs(told[left] - length) > 1.0f) {  // 무기를 바꿔 들었을 때만 적는다
+                told[left] = length;
+                SKSE::log::info("CycloneRuntime: {} blade is {:.0f} long.", left ? "left" : "right", length);
+            }
+            return Core::TipAt(still.x, still.y, still.z);
+        }
+
+        // 칼끝이 지나온 길을 갱신마다 잇는다.
+        void FollowTips(RE::PlayerCharacter& player)
+        {
+            for (std::size_t blade = 0; blade < Core::BladeCount(g_view.stance); ++blade) {
+                g_view.paths[blade].Add(Core::TipPoint(g_spin.Angle(), player.GetAngleZ(), TipOf(player, blade == 1), player.GetScale()));
+                if (const auto ring = g_view.paths[blade].Ring()) g_view.rings[blade] = ring;
+            }
+        }
+
+        // 칼마다 궤적을 놓는다. 칼끝이 지나간 길에 남기고, 피해 범위는 발밑의 바람이 보여 준다.
+        // 몸이 없는 1인칭에서는 궤적도 피해 범위에 맞춰 눕힌다.
+        void ShowTrails(RE::PlayerCharacter& player, bool fading)
+        {
+            const auto& model = TrailModelOf(g_view.element);
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const auto show = [&](std::size_t blade, const char* shape, const Core::TrailPoint& at, double scale, double yaw, const Core::FloorNormal& up) {
+                const RE::NiPoint3 offset{ static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z) };
+                ModelEffects::Hold(ModelEffects::Owner::Cyclone, 1 + blade, shape, player.GetPosition() + offset, static_cast<float>(scale), static_cast<float>(yaw), up);
+            };
+            for (std::size_t blade = 0; blade < Core::BladeCount(g_view.stance); ++blade) {
+                if (camera && camera->IsInFirstPerson()) {
+                    show(blade, fading ? model.lowEnding : model.lowTurning, { .z = Core::kFirstPersonTrailHeight * player.GetScale() }, g_view.scale,
+                        Core::TrailYaw(g_spin.Angle(), player.GetAngleZ(), Core::BladeTipsOf(g_view.stance)[blade]), {});
+                } else if (const auto& ring = g_view.rings[blade]) {
+                    show(blade, fading ? model.ending : model.turning, ring->center, ring->radius / ModelEffects::kModelRadius, ring->yaw, ring->up);
+                }
+            }
+        }
+
+        // 돌고 있는 동안 갱신마다 부른다. fading이면 한 번짜리로 바꿔 몸과 함께 돌며 사라지게 한다.
+        void ShowCyclone(RE::PlayerCharacter* player, bool fading)
+        {
+            if (!(g_view.scale > 0.0f)) return;
+            if (fading && !g_view.fading) {
+                DropCycloneModels();
+                g_view.fading = true;
+            }
+            ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0, fading ? ModelEffects::kCycloneWindEnd : ModelEffects::kCycloneWind,
+                player->GetPosition(), g_view.scale);
+            // 자세를 풀며 칼을 거두는 동안에는 허공에 남은 궤적이 제자리에서 옅어진다.
+            if (!g_spin.Settling() || g_spin.Remaining() > kPoseBlendSec) FollowTips(*player);
+            if (g_view.sweep.TrailVisible()) ShowTrails(*player, fading);
+            if (fading) return;
+            const auto ear = player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*player) };
+            SoundEffects::Hold(Core::SoundCue::CycloneLoop, ear);
+            if (g_view.element) {
+                const auto first = static_cast<std::size_t>(Core::SoundCue::CycloneFire);
+                const auto offset = static_cast<std::size_t>(*g_view.element) - static_cast<std::size_t>(Core::DamageType::Fire);
+                SoundEffects::Hold(static_cast<Core::SoundCue>(first + offset), ear);
+            }
+        }
+
+        // 채널링이 끝난 뒤 몸이 원래 방향으로 돌아올 때까지 회전을 줄인다. 자세는 멈추기 직전에 풀어 함께 끝나게 한다.
+        void RunSpinDown(RE::PlayerCharacter* player, double deltaSec)
+        {
+            if (!g_spin.Settling()) {
+                return;
+            }
+            const bool rested = g_spin.Advance(deltaSec);
+            if (rested || g_spin.Remaining() <= kPoseBlendSec) {
+                SetOarGate(player, 0.0f);
+            }
+            if (rested) {
+                // 사라지는 중인 연출은 남은 시간만큼 스스로 이어진다. 바로 끊긴 회전의 것은 아래에서 지운다.
+                if (g_view.fading) g_view = {};
+                TryRestoreSpinNode(player);
+            } else {
+                ApplySpin(player);
+                ShowCyclone(player, g_spin.Remaining() <= Core::kCycloneFadeSec);
+            }
         }
 
         [[nodiscard]] bool IsPlayerAllowedForCyclone(RE::PlayerCharacter* player)
@@ -201,6 +375,10 @@ namespace SkyrimPoE::Runtime
             if (player->IsOnMount() || player->IsInKillMove() || player->IsInRagdollState()) {
                 return false;
             }
+            // Acheron은 쓰러진 플레이어를 눕히기만 하고 전투 조작과 생존 상태는 그대로 둔다. 누운 채로 돌지 않게 한다.
+            if (const auto* base = player->GetActorBase(); g_defeatedKeyword && base && base->HasKeyword(g_defeatedKeyword)) {
+                return false;
+            }
             const auto* controls = RE::ControlMap::GetSingleton();
             if (!controls || !controls->IsFightingControlsEnabled() || !controls->IsMovementControlsEnabled()) {
                 return false;
@@ -213,19 +391,29 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
-        // 주 갱신 스레드 전용: 100ms 주기로 BerserkerFrenzy 효과 유무를 갱신해 atomic으로 게시한다.
-        void UpdateYieldToFrenzyOnMainThread(RE::PlayerCharacter* player, Clock::time_point now)
+        // 결정 63, 527: 프렌지의 동작은 오른손에 대검을 들었을 때만 걸린다. 다른 무기를 들면 프렌지가 켜져 있어도 양보하지 않는다.
+        [[nodiscard]] bool ShouldYieldToFrenzy(RE::PlayerCharacter* player)
         {
             if (!g_config || !g_config->yieldToFrenzy || !g_frenzyEffect || !player) {
-                g_yieldingToFrenzy.store(false, std::memory_order_release);
-                return;
+                return false;
             }
+            const auto* form = player->GetEquippedObject(false);
+            const auto* weapon = form ? form->As<RE::TESObjectWEAP>() : nullptr;
+            if (!weapon || !weapon->IsTwoHandedSword()) {
+                return false;
+            }
+            auto* mt = player->AsMagicTarget();
+            return mt && mt->HasMagicEffect(g_frenzyEffect);
+        }
+
+        // 주 갱신 스레드 전용: 100ms 주기로 양보 여부를 갱신해 atomic으로 게시한다.
+        void UpdateYieldToFrenzyOnMainThread(RE::PlayerCharacter* player, Clock::time_point now)
+        {
             if (now - g_lastYieldCheck < kYieldCheckInterval) {
                 return;
             }
             g_lastYieldCheck = now;
-            auto* mt = player->AsMagicTarget();
-            g_yieldingToFrenzy.store(mt && mt->HasMagicEffect(g_frenzyEffect), std::memory_order_release);
+            g_yieldingToFrenzy.store(ShouldYieldToFrenzy(player), std::memory_order_release);
         }
 
         [[nodiscard]] bool PowerInputAcceptsHandLocked(Clock::time_point now) noexcept
@@ -369,19 +557,26 @@ namespace SkyrimPoE::Runtime
             return 0;
         }
 
+        [[nodiscard]] float CycloneRadius(const Core::ComputedSkillStats& stats) noexcept
+        {
+            return static_cast<float>(kCycloneBaseRadius * std::max(0.25, stats.areaMult));
+        }
+
         void ExecuteCycloneAreaHit(
             RE::PlayerCharacter* player,
             std::uint8_t cycloneSlotIdx,
             const PersistentState& state,
-            const Core::StatSnapshot& snap)
+            const Core::StatSnapshot& snap,
+            bool leftHand)
         {
             if (!player || !g_dataPack || !g_config || cycloneSlotIdx >= Core::kSkillSlotCount) {
                 return;
             }
             const auto generation = g_queue ? g_queue->CurrentGeneration() : 0;
             const auto& cycStats = snap.slotStats[cycloneSlotIdx];
-            const float radius = static_cast<float>(kCycloneBaseRadius * std::max(0.25, cycStats.areaMult));
+            const float radius = CycloneRadius(cycStats);
             const auto targets = SkillExecution::CollectHostileTargets(player, player->GetPosition(), radius);
+            MeleeProbe::RecordSpin(*player, radius, targets.size());
             if (targets.empty()) {
                 return;
             }
@@ -431,13 +626,15 @@ namespace SkyrimPoE::Runtime
                     const ScopedCycloneHitContext hitCtx(convertedSkyrimDmg, Core::PhysicalDamageFraction(poeHit),
                         isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty,
                         cycStats.elementalPenetration ? cycStats.penetrationPct : Core::DamageTypeValues{});
-                    CallDealDamage(player, target.get(), nullptr, false);
+                    CallDealDamage(player, target.get(), nullptr, leftHand);
                 }
                 const float healthAfter = targetAv->GetActorValue(RE::ActorValue::kHealth);
+                MeleeProbe::RecordSpinDamage(*target, convertedSkyrimDmg, healthBefore, healthAfter);
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
                     PassiveRuntime::RecordHit(isCrit, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0);
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
+                    g_telHealthDealt.fetch_add(std::max(0.0f, healthBefore - healthAfter), std::memory_order_relaxed);
                     if (isCrit) {
                         g_telCritHits.fetch_add(1, std::memory_order_relaxed);
                         if (Core::HasElementalHitDamage(poeHit)) {
@@ -547,7 +744,7 @@ namespace SkyrimPoE::Runtime
                                 ? Core::DamageType::Lightning : Core::DamageType::Cold;
 
                             g_queue->EnqueueForGeneration(generation,
-                                [origin, spellRadius, spellHit, vfxId, domType, spellTargetHit]() {
+                                [origin, spellRadius, spellHit, vfxId, domType, spellTargetHit, linger = Core::LingerOf(cast->gemId)]() {
                                 if (MapDeviceRuntime::IsUninstallCleanupActive()) {
                                     return;
                                 }
@@ -557,6 +754,8 @@ namespace SkyrimPoE::Runtime
                                 try {
                                     const auto hits = ExecuteSpellNova(
                                         origin, spellRadius, spellHit, vfxId, domType, spellTargetHit);
+                                    if (linger) ProjectileRuntime::DrawLinger(*linger, origin, spellRadius);
+                                    if (domType == Core::DamageType::Cold) CameraShake::Play(Core::ShakeKind::IceNova, origin);
                                     g_telCocExecutions.fetch_add(1, std::memory_order_relaxed);
                                     g_telCocTargetsHit.fetch_add(hits, std::memory_order_relaxed);
                                     // 검수 M3: Elemental Overload는 원소 피해 주문이 실제로 1명 이상 적중했을 때만 발동
@@ -575,7 +774,104 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        [[nodiscard]] bool PowerInputAcceptsHand()
+        {
+            std::scoped_lock lock(g_mutex);
+            return PowerInputAcceptsHandLocked(Clock::now());
+        }
+
+        // 이 공격으로 회오리바람을 시작할 수 있는지 본다. begin이면 시작한다(결정 54, 97, 122, 128, 150 ①).
+        // 어느 손의 버튼인지는 부르는 쪽이 PowerInputAcceptsHand로 확인한다.
+        [[nodiscard]] bool OfferCyclone(bool begin)
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto state = SaveLoad::GetStateCopy();
+            const auto cycSlot = FindEquippedCycloneSlot(state);
+            const auto snap = g_statEngine->GetSnapshot();
+            const auto* values = player ? player->AsActorValueOwner() : nullptr;
+            if (!values || !cycSlot || !snap) return false;
+            const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
+                snap->slotStats[*cycSlot].requirementMet;
+            const bool allowed = gemReqOk && IsPlayerAllowedForCyclone(player);
+            const double magicka = values->GetActorValue(RE::ActorValue::kMagicka);
+            const double health = values->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
+            RE::FormID rightId = 0;
+            const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot, RightWeaponSpeed(player, rightId));
+            std::scoped_lock lock(g_mutex);
+            return begin ? g_machine.TryBeginFromPowerAttack(true, false, allowed, magicka, costs.magicka, health, costs.health) :
+                           g_machine.CanBeginFromPowerAttack(true, false, allowed, magicka, costs.magicka, health, costs.health);
+        }
+
         // ---- 훅 & 이벤트 싱크 ----
+        // 지구력이 0이면 엔진은 강공격 시작 이벤트를 보내지 않아 회오리바람도 시작하지 못한다. 회오리바람은 지구력을 쓰지 않으므로(결정 95)
+        // 이 강공격이 회오리바람으로 바뀔 때만 지구력 비용이 없다고 답한다(결정 540).
+        struct AttackStaminaCostHook
+        {
+            using Fn = float (*)(RE::ActorValueOwner*, RE::BGSAttackData*);
+
+            static float Thunk(RE::ActorValueOwner* a_owner, RE::BGSAttackData* a_attack)
+            {
+                const float cost = reinterpret_cast<Fn>(originalAddr.load(std::memory_order_acquire))(a_owner, a_attack);
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                if (!player || a_owner != player->AsActorValueOwner() || !a_attack || cost <= 0.0f ||
+                    a_owner->GetActorValue(RE::ActorValue::kStamina) > 0.0f) {
+                    return cost;
+                }
+                if (!g_dataPack || !g_dataPack->IsLoaded() || MapDeviceRuntime::IsUninstallCleanupActive() ||
+                    g_yieldingToFrenzy.load(std::memory_order_acquire) || a_attack->event.empty() ||
+                    !Core::CycloneStateMachine::IsPowerAttackStartEvent(a_attack->event.c_str()) || !PowerInputAcceptsHand() || !OfferCyclone(false)) {
+                    return cost;
+                }
+                g_telStaminaWaived.fetch_add(1, std::memory_order_relaxed);
+                return 0.0f;
+            }
+
+            static void Install()
+            {
+                const auto site = REL::ID(Addresses::kAeAttackActionId).address() + Addresses::kAeAttackStaminaCostCall;
+                auto& trampoline = SKSE::GetTrampoline();
+                if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8 || trampoline.free_size() < 14) {
+                    SKSE::log::error("CycloneRuntime: attack stamina check not hooked; Cyclone will not start at zero stamina.");
+                    return;
+                }
+                originalAddr.store(REL::ID(Addresses::kAeGetAttackStaminaCostId).address(), std::memory_order_release);
+                originalAddr.store(trampoline.write_call<5>(site, Thunk), std::memory_order_release);
+            }
+
+            static inline std::atomic<std::uintptr_t> originalAddr{ 0 };
+        };
+
+        // 공격 동작이 몸을 미는 거리. 엔진도 가까운 적 앞에서는 이 함수에서 0으로 만든다.
+        struct ModifyMovementDataHook
+        {
+            static void Thunk(RE::PlayerCharacter* a_this, float a_deltaSec, RE::NiPoint3& a_translation, RE::NiPoint3& a_rotation)
+            {
+                original(a_this, a_deltaSec, a_translation, a_rotation);
+                if (MapDeviceRuntime::IsUninstallCleanupActive() || g_autoTestLunge.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                // 이동 키를 누르고 있거나 자동 달리기 중이면 플레이어가 가려는 것이므로 그대로 둔다. 자동 달리기는 moveInputVec에 나타나지 않는다.
+                const auto* controls = RE::PlayerControls::GetSingleton();
+                const bool steering = controls &&
+                    (controls->data.autoMove || controls->data.moveInputVec.x != 0.0f || controls->data.moveInputVec.y != 0.0f);
+                const RE::NiPoint2 wanted{ a_translation.x, a_translation.y };
+                bool held = false, spinning = false;
+                {
+                    std::scoped_lock lock(g_mutex);
+                    spinning = g_machine.IsActive();
+                    held = PowerInputAcceptsHandLocked(Clock::now());
+                    if (!spinning) {
+                        g_lunge.Apply(a_deltaSec, !steering && held, a_translation.x, a_translation.y);
+                    } else if (!steering) {
+                        a_translation.x = a_translation.y = 0.0f;  // 끊은 공격 동작이 섞여 사라지는 동안의 이동
+                    }
+                }
+                MeleeProbe::RecordMove(a_deltaSec, wanted, a_translation, held, steering, spinning);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> original;
+        };
+
         struct NotifyAnimationGraphHook
         {
             // P4b-4 R0 탐침: 들어가는 이벤트와 결과(원래 함수가 거절했는지, 사이클론이 삼켰는지)를 조기 반환보다 앞에서 남긴다.
@@ -636,6 +932,7 @@ namespace SkyrimPoE::Runtime
                     {
                         std::scoped_lock lock(g_mutex);
                         dec = g_machine.OnStaggerStart(known ? static_cast<double>(mag) : 1.0, g_config->channelIgnoreStagger);
+                        if (!dec.swallowEvent) g_lunge.Cancel();
                     }
                     if (dec.swallowEvent) {
                         g_telStaggersSwallowed.fetch_add(1, std::memory_order_relaxed);
@@ -662,38 +959,24 @@ namespace SkyrimPoE::Runtime
 
                 // 3. 비활성 상태에서 강공격 시작 이벤트만 선택적으로 가로챈다(결정 54, 150 ①).
                 if (Core::CycloneStateMachine::IsPowerAttackStartEvent(evName)) {
-                    auto* player = RE::PlayerCharacter::GetSingleton();
-                    const auto state = SaveLoad::GetStateCopy();
-                    const auto cycSlot = FindEquippedCycloneSlot(state);
-                    const auto snap = g_statEngine->GetSnapshot();
-
-                    bool matchedInput = false;
+                    const bool accepted = PowerInputAcceptsHand() && OfferCyclone(true);
                     {
                         std::scoped_lock lock(g_mutex);
-                        matchedInput = PowerInputAcceptsHandLocked(Clock::now());
+                        g_lunge.Cancel();
                     }
-
-                    const auto* values = player ? player->AsActorValueOwner() : nullptr;
-                    if (values && cycSlot && snap && matchedInput) {
-                        const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
-                            snap->slotStats[*cycSlot].requirementMet;
-                        const bool allowed = gemReqOk && IsPlayerAllowedForCyclone(player);
-                        const double currentMagicka = values->GetActorValue(RE::ActorValue::kMagicka);
-                        const double currentHealth = values->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
-                        RE::FormID rightId = 0;
-                        const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot, RightWeaponSpeed(player, rightId));
-
-                        bool accepted = false;
-                        {
-                            std::scoped_lock lock(g_mutex);
-                            accepted = g_machine.TryBeginFromPowerAttack(
-                                true, false, allowed, currentMagicka, costs.magicka, currentHealth, costs.health);
-                        }
-                        if (accepted) {
-                            NativeAttackRuntime::ConvertStrikeToPower(evName.find("LeftHand") != std::string_view::npos);
-                            PassiveRuntime::Record(Core::PassiveCondition::Attacked);
-                            return false;  // 강공격 모션 대신 첫 주 갱신에서 사이클론 시작(결정 128)
-                        }
+                    if (accepted) {
+                        NativeAttackRuntime::ConvertStrikeToPower(evName.find("LeftHand") != std::string_view::npos);
+                        PassiveRuntime::Record(Core::PassiveCondition::Attacked);
+                        return false;  // 강공격 모션 대신 첫 주 갱신에서 사이클론 시작(결정 128)
+                    }
+                } else if (Core::CycloneStateMachine::IsAttackStartEvent(evName)) {
+                    // 방패를 들면 엔진이 AttackButtonSink보다 먼저 버튼을 처리해, 이 이벤트가 버튼이 눌렸다는 기록보다 먼저 온다.
+                    // 그래서 여기서는 버튼을 묻지 않는다. 다른 손의 공격은 이동을 붙드는 ModifyMovementDataHook이 걸러 낸다(결정 537).
+                    const bool offered = OfferCyclone(false);
+                    MeleeProbe::RecordOffer(evName, offered);
+                    if (offered) {
+                        std::scoped_lock lock(g_mutex);
+                        g_lunge.Begin();
                     }
                 }
 
@@ -814,6 +1097,7 @@ namespace SkyrimPoE::Runtime
                     g_autoTestHeld = false;
                 }
                 if (wasActive) {
+                    g_telMenuStops.fetch_add(1, std::memory_order_relaxed);
                     g_needVisualCleanup.store(true, std::memory_order_release);
                 }
                 return RE::BSEventNotifyControl::kContinue;
@@ -848,10 +1132,11 @@ namespace SkyrimPoE::Runtime
         g_dataPack = dataPack;
         g_config = config;
 
-        if (g_config && g_config->yieldToFrenzy) {
-            if (auto* handler = RE::TESDataHandler::GetSingleton()) {
+        if (auto* handler = RE::TESDataHandler::GetSingleton()) {
+            if (g_config && g_config->yieldToFrenzy) {
                 g_frenzyEffect = handler->LookupForm<RE::EffectSetting>(kFrenzyEffectLocalId, kFrenzyPlugin);
             }
+            g_defeatedKeyword = handler->LookupForm<RE::BGSKeyword>(kDefeatedKeywordLocalId, kAcheronPlugin);
         }
 
         // PlayerCharacter IAnimationGraphManagerHolder::NotifyAnimationGraph (VTABLE[3], slot 0x1)
@@ -861,6 +1146,10 @@ namespace SkyrimPoE::Runtime
         NotifyAnimationGraphHook::originalAddr.store(current, std::memory_order_release);
         const auto prev = graphVtable.write_vfunc(Addresses::kNotifyAnimationGraphVtableSlot, NotifyAnimationGraphHook::Thunk);
         NotifyAnimationGraphHook::originalAddr.store(prev, std::memory_order_release);
+        ModifyMovementDataHook::original = REL::Relocation<std::uintptr_t>{ RE::VTABLE_PlayerCharacter[0] }.write_vfunc(
+            Addresses::kModifyMovementDataVtableSlot, ModifyMovementDataHook::Thunk);
+        AttackStaminaCostHook::Install();
+        CycloneClip::Install();
 
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
             input->AddEventSink(&AttackButtonSink::Get());
@@ -873,6 +1162,7 @@ namespace SkyrimPoE::Runtime
             {
                 std::scoped_lock lock(g_mutex);
                 g_machine.ForceStop();
+                g_lunge.Cancel();
                 g_rightHeld = false;
                 g_leftHeld = false;
                 g_autoTestHeld = false;
@@ -885,12 +1175,14 @@ namespace SkyrimPoE::Runtime
             g_needVisualCleanup.store(true, std::memory_order_release);
             g_spinRestorePending = g_spinActive;
             g_spinActive = false;
-            g_spinAngle = 0.0f;
+            g_spin.Reset();
+            CycloneClip::Release();
+            g_view = {};
             g_activeRightWeaponId = 0;
         });
 
         g_installed = true;
-        SKSE::log::info("CycloneRuntime: NotifyAnimationGraph hook, input/menu sinks installed (yieldToFrenzy={}).",
+        SKSE::log::info("CycloneRuntime: NotifyAnimationGraph and ModifyMovementData hooks, input/menu sinks installed (yieldToFrenzy={}).",
             g_frenzyEffect != nullptr);
         return true;
     }
@@ -925,8 +1217,20 @@ namespace SkyrimPoE::Runtime
             // 비활성 상태일 때만 지연된 OAR 0 복원 및 NPC 회전 복원을 안전하게 처리(새 채널링 덮어쓰기 레이스 방지)
             if (g_needVisualCleanup.exchange(false, std::memory_order_acq_rel)) {
                 SetOarGate(player, 0.0f);
+                g_spin.Cut();
+            }
+            if (g_spin.Settling() && gamePaused) {
+                SetOarGate(player, 0.0f);
                 TryRestoreSpinNode(player);
-            } else if (g_spinRestorePending) {
+            } else if (g_spin.Settling()) {
+                const auto* actor = player->AsActorState();
+                if (!IsPlayerAllowedForCyclone(player) || !actor ||
+                    actor->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+                    SetOarGate(player, 0.0f);
+                    g_spin.Cut();
+                }
+                RunSpinDown(player, deltaSec);
+            } else if (g_spinActive || g_spinRestorePending) {
                 TryRestoreSpinNode(player);
             }
             return;
@@ -974,9 +1278,11 @@ namespace SkyrimPoE::Runtime
         in.outroSec = computedOutroSec;
 
         Core::CycloneTickOutput out;
+        auto phase = Core::CyclonePhase::Idle;
         {
             std::scoped_lock lock(g_mutex);
             out = g_machine.Tick(in);
+            phase = g_machine.Phase();
         }
 
         if (avOwner && out.healthToConsume > 0.0) {
@@ -999,34 +1305,56 @@ namespace SkyrimPoE::Runtime
                 (void)player->NotifyAnimationGraph("attackStop");
             }
             if (auto* node = FindSpinNode(player)) {
-                g_spinBase = node->local.rotate;
-                g_spinApplied = g_spinBase;
-                g_spinAngle = 0.0f;
+                if (!g_spinActive) {
+                    g_spinBase = node->local.rotate;
+                    g_spinApplied = g_spinBase;
+                }
                 g_spinActive = true;
                 g_spinRestorePending = false;
+                g_spin.Start();
             }
         }
 
-        if (out.spinRadiansDelta > 0.0 && g_spinActive) {
-            if (auto* node = FindSpinNode(player)) {
-                g_spinAngle = std::fmod(g_spinAngle + static_cast<float>(out.spinRadiansDelta),
-                    static_cast<float>(Core::CycloneStateMachine::kTwoPi));
-                // 프로토타입 2 검증 곱셈 순서: RotationAboutZ * base (월드 수직축 기준 회전)
-                const auto rotated = MultiplyMat3(RotationAboutZ(g_spinAngle), g_spinBase);
-                node->local.rotate = rotated;
-                g_spinApplied = rotated;
+        if (phase == Core::CyclonePhase::Outro) {
+            g_spin.Release();
+        }
+        if (g_spin.Settling()) {
+            RunSpinDown(player, deltaSec);
+        } else if (!gamePaused) {
+            g_spin.Turn(out.spinRadiansDelta, deltaSec);
+            ApplySpin(player);
+            if (out.startOar) {
+                if (g_view.scale > 0.0f) DropCycloneModels();  // 멈추는 중에 다시 돌면 앞 회전의 궤적을 지운다
+                g_view = { .stance = StanceOf(player) };
             }
+            const auto& stats = snap->slotStats[*cycSlot];
+            g_view.element = g_autoTestElement ? g_autoTestElement : Core::TrailElement(stats.baseHitDamage);
+            g_view.scale = CycloneRadius(stats) / ModelEffects::kModelRadius;
+            if (g_view.sweep.Turn(out.spinRadiansDelta)) {
+                const bool slow = out.spinRadiansDelta < Core::BladeSweep::kSlowTurnsPerSec * Core::CycloneSpin::kFullTurn * deltaSec;
+                SoundEffects::Play(slow ? Core::SoundCue::CycloneWhooshSlow : Core::SoundCue::CycloneWhoosh,
+                    player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*player) });
+            }
+            ShowCyclone(player, false);
         }
 
         for (std::uint32_t hit = 0; hit < out.areaHits; ++hit) {
             g_telAreaHitTicks.fetch_add(1, std::memory_order_relaxed);
-            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap);
+            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, false);
+            if (snap->slotStats[*cycSlot].bothWeaponsHit) ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, true);
         }
 
         if (out.stopOar || out.ended) {
             g_activeRightWeaponId = 0;
-            SetOarGate(player, 0.0f);
-            TryRestoreSpinNode(player);
+            // 버튼을 떼거나 자원이 떨어져 끝난 회전은 남은 만큼 돌며 멈추고, 끊긴 회전은 바로 되돌린다.
+            if (in.playerAllowed && !gamePaused) {
+                g_spin.Release();
+            } else {
+                g_spin.Cut();
+            }
+            if (!g_spin.Settling() || !in.playerAllowed || gamePaused) {
+                SetOarGate(player, 0.0f);
+            }
             if (out.stopOar) {
                 const SendingScope scope;
                 (void)player->NotifyAnimationGraph("attackStop");
@@ -1045,9 +1373,17 @@ namespace SkyrimPoE::Runtime
             g_autoTestHeld = false;
         }
         g_activeRightWeaponId = 0;
-        if (wasActive && player) {
+        // 불러오기나 메뉴가 회전을 끊고 다음 갱신에 맡겨 둔 정리도 여기서 끝낸다.
+        if (!player) {
+            return;
+        }
+        const bool pending = g_needVisualCleanup.exchange(false, std::memory_order_acq_rel);
+        if (wasActive || pending) {
             SetOarGate(player, 0.0f);
-            TryRestoreSpinNode(player);
+            g_spin.Cut();
+        }
+        TryRestoreSpinNode(player);
+        if (wasActive) {
             const SendingScope scope;
             (void)player->NotifyAnimationGraph("attackStop");
         }
@@ -1066,13 +1402,8 @@ namespace SkyrimPoE::Runtime
 
     void CycloneRuntime::ForceRefreshYieldCheckOnMainThread(RE::PlayerCharacter* player)
     {
-        if (!g_config || !g_config->yieldToFrenzy || !g_frenzyEffect || !player) {
-            g_yieldingToFrenzy.store(false, std::memory_order_release);
-            return;
-        }
         g_lastYieldCheck = Clock::now();
-        auto* mt = player->AsMagicTarget();
-        g_yieldingToFrenzy.store(mt && mt->HasMagicEffect(g_frenzyEffect), std::memory_order_release);
+        g_yieldingToFrenzy.store(ShouldYieldToFrenzy(player), std::memory_order_release);
     }
 
     CycloneTelemetry CycloneRuntime::GetTelemetry() noexcept
@@ -1086,6 +1417,10 @@ namespace SkyrimPoE::Runtime
         t.cocTargetsHit = g_telCocTargetsHit.load(std::memory_order_relaxed);
         t.staggersSwallowed = g_telStaggersSwallowed.load(std::memory_order_relaxed);
         t.staggersAborted = g_telStaggersAborted.load(std::memory_order_relaxed);
+        t.staminaWaived = g_telStaminaWaived.load(std::memory_order_relaxed);
+        t.menuStops = g_telMenuStops.load(std::memory_order_relaxed);
+        t.poseFollowed = CycloneClip::Followed();
+        t.healthDealt = g_telHealthDealt.load(std::memory_order_relaxed);
         return t;
     }
 
@@ -1111,6 +1446,11 @@ namespace SkyrimPoE::Runtime
         return active;
     }
 
+    void CycloneRuntime::SetAutoTestLunge(bool keep)
+    {
+        g_autoTestLunge.store(keep, std::memory_order_relaxed);
+    }
+
     void CycloneRuntime::SetAutoTestHeld(bool held)
     {
         std::scoped_lock lock(g_mutex);
@@ -1124,4 +1464,6 @@ namespace SkyrimPoE::Runtime
             g_leftHeld = false;
         }
     }
+
+    void CycloneRuntime::SetAutoTestElement(std::optional<Core::DamageType> element) { g_autoTestElement = element; }
 }

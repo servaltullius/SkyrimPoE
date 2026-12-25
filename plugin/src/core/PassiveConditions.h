@@ -20,7 +20,7 @@ namespace SkyrimPoE::Core
     {
         Kill, Hit, IncomingHit, Crit, NonCrit, MeleeHit, StunEnemy, Stunned, Trigger,
         IgniteEnemy, ShockEnemy, ChillEnemy, Attacked, Cast, ShieldBlock, RechargeStart, PinEnemy, Block,
-        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, KilledBleeding, TwoHandStun, InflictedDamaging, EventCount,
+        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, KilledBleeding, TwoHandStun, InflictedDamaging, ConsumedInfusion, EventCount,
         FullLife, LowLife, FullMana, LowMana, FullEs, HasEs, Bleeding, Shocked, Ignited,
         Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, SingleRareNearby, Surrounded, Leeching, LeechingLife,
         TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,

@@ -313,3 +313,15 @@ POE_TEST("Proxy power consumption starts on the same tick as regulation without 
     proxy = {};
     POE_CHECK(!proxy.Advance(dt).Matches({ConsumedPower, 8}));
 }
+
+POE_TEST("Combat Frenzy may grant one more charge without changing other gains")
+{
+    ChargeParameters rules;
+    rules.combatFrenzySeconds = 8.0;
+    rules.combatFrenzyExtraChancePct = 10.0;
+    ChargePool lucky, unlucky, other;
+    (void)lucky.GainFromCombatFrenzy(rules, [] { return 9.9; });
+    (void)unlucky.GainFromCombatFrenzy(rules, [] { return 10.0; });
+    (void)other.Gain(ChargeKind::Frenzy, 1, rules, [] { return 0.0; });
+    POE_CHECK(lucky.Counts()[kFrenzy] == 2 && unlucky.Counts()[kFrenzy] == 1 && other.Counts()[kFrenzy] == 1);
+}

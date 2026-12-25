@@ -6,15 +6,19 @@
 #include "core/Gen1ItemStats.h"
 #include "core/Gen1SpellDelivery.h"
 #include "core/HeraldCore.h"
+#include "core/Linger.h"
 #include "core/NativeBinding.h"
 #include "core/RulesPack.h"
 #include "core/StatEngine.h"
+#include "core/StormCharge.h"
 #include "core/WeaponClass.h"
 #include "runtime/AutoTest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 using namespace SkyrimPoE::Core;
@@ -234,9 +238,10 @@ POE_TEST("1.0 Tribal Bow raises the shared poison cap at the observed equipment 
     POE_CHECK(ailments.GetState(1)->activePoisonCount == 2);
     POE_CHECK_NEAR(ailments.TickActorAt(1, 0.75, false, bonus).chaosPoeDamage, 170 * damageRatio * 0.25, 1e-9);
 
-    // Herald spreads the strongest poison only. Its damage shares the recipient's current cap with other poisons.
-    const auto source = ailments.CapturePoisonForSpread(1, 0.75, false);
-    POE_CHECK(source);
+    // A spread poison shares the recipient's current cap with other poisons.
+    const auto captured = ailments.CapturePoisonsForSpread(1, 0.75, false);
+    POE_CHECK(captured.size() == 3 && captured[0].magnitude > captured[1].magnitude && captured[1].magnitude > captured[2].magnitude);
+    const auto* source = &captured.front();
     POE_CHECK(ailments.ApplyPoisonWithoutHitAt(2, 70, duration, {}, 0, 0.75, false));
     POE_CHECK(ailments.ApplySpreadPoisonAt(2, *source, 0, 1, 0, 0.75, false, bonus));
     POE_CHECK(ailments.GetState(2)->activePoisonCount == 2);
@@ -278,6 +283,22 @@ POE_TEST("Gems2 Brutality alone blocks passive poison on physical spell hits")
         hit.skill = source.ailments;
         POE_CHECK(ailments.ApplyHitAilmentsAt(brutality ? 2 : 1, hit, 1.0, false).appliedPoison == !brutality);
     }
+}
+
+POE_TEST("Gems2 Stormcaller charge ends with the bolt whatever the wait is")
+{
+    // 기본 1.5초, 지속시간 증가와 감소. 빛이 커지는 구간은 언제나 번개 직전의 같은 길이다.
+    for (const double wait : { 1.5, 2.4, 1.0 }) {
+        POE_CHECK(!(StormCharge{ wait, kStormChargeSec + 0.01 }.Swelling()));
+        POE_CHECK((StormCharge{ wait, kStormChargeSec - 0.01 }.Swelling()));
+        POE_CHECK_NEAR((StormCharge{ wait, wait }.SparkScale()), 0.7, 1e-6);
+        POE_CHECK_NEAR((StormCharge{ wait, wait / 2 }.SparkScale()), 0.85, 1e-6);
+        POE_CHECK_NEAR((StormCharge{ wait, 0.0 }.SparkScale()), 1.0, 1e-6);
+    }
+    // 소리보다 짧게 기다리면 박히자마자 난다.
+    POE_CHECK(!(StormCharge{ 1.5, 1.5 }.Audible()));
+    POE_CHECK((StormCharge{ 1.0, 1.0 }.Audible()));
+    POE_CHECK_NEAR((StormCharge{ 0.0, 0.0 }.SparkScale()), 1.0, 1e-6);
 }
 
 POE_TEST("Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once")
@@ -327,7 +348,7 @@ POE_TEST("Gems2 Stormcaller shock roll uses bolt chance and damage and spreads t
 {
     const auto gem = ResolveBowGemStats(Gems2Pack(), "gem.StormcallerArrow", 1);
     POE_CHECK(gem && gem->stormcallerBolt);
-    const auto modifiers = gem->stormcallerBolt->ailments;
+    const auto modifiers = gem->effectAilments;
     POE_CHECK_NEAR(modifiers.shockChanceMorePct, 500.0, 1e-9);
     POE_CHECK_NEAR(modifiers.shockDamageMorePct, 50.0, 1e-9);
     const auto& shock = ActiveRuleValues().shock;
@@ -364,6 +385,7 @@ POE_TEST("Gems2 Plague spreads on poisoned player kills and reserves Spirit with
     POE_CHECK(result.plague && level20.plague);
     POE_CHECK(result.plague->radius == 15.0 && result.plague->hinderChancePct == 10.0);
     POE_CHECK(level20.plague->radius == 18.0 && level20.plague->hinderChancePct == 29.0);
+    POE_CHECK(result.plague->enemiesPerPoison == 0 && level20.plague->enemiesPerPoison == 0);
 
     Config config;
     config.enforceGemRequirements = false;
@@ -397,26 +419,60 @@ POE_TEST("Gems2 Plague spreads on poisoned player kills and reserves Spirit with
     POE_CHECK(engine.GetSnapshot()->requestedSpirit == 0);
 }
 
-POE_TEST("Gems2 Plague spreads only the strongest poison and does not revisit targets")
+POE_TEST("Gems2 a spread poison keeps its strength and does not revisit targets")
 {
     AilmentSystem ailments;
-    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 100.0, 2.0, {}, 0.0, 1.0, false));
+    POE_CHECK(ailments.CapturePoisonsForSpread(1, 1.0, false).empty());
     POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 70.0, 5.0, {}, 0.0, 1.0, false));
-    const auto source = ailments.CapturePoisonForSpread(1, 1.5, false);
-    POE_CHECK(source);
+    POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 100.0, 2.0, {}, 0.0, 1.0, false));
+    const auto captured = ailments.CapturePoisonsForSpread(1, 1.5, false);
+    POE_CHECK(captured.size() == 2);
+    const auto* source = &captured.front();
     POE_CHECK_NEAR(source->remaining, 1.5, 1e-9);
     POE_CHECK_NEAR(source->originalDuration, 2.0, 1e-9);
     POE_CHECK(ailments.ApplySpreadPoisonAt(2, *source, 10.0, 0.09, 0.0, 1.5, false));
     POE_CHECK(ailments.ApplySpreadPoisonAt(3, *source, 10.0, 0.10, 0.0, 1.5, false));
     POE_CHECK_NEAR(ailments.GetState(2)->debuffs.hinderSeconds, 4.0, 1e-9);
     POE_CHECK_NEAR(ailments.GetState(3)->debuffs.hinderSeconds, 0.0, 1e-9);
-    const auto next = ailments.CapturePoisonForSpread(2, 1.5, false);
-    POE_CHECK(next && next->magnitude == source->magnitude);
+    const auto again = ailments.CapturePoisonsForSpread(2, 1.5, false);
+    POE_CHECK(again.size() == 1 && again.front().magnitude == source->magnitude);
+    const auto* next = &again.front();
     POE_CHECK(!ailments.ApplySpreadPoisonAt(1, *next, 100.0, 0.0, 0.0, 1.5, false));
     POE_CHECK(!ailments.ApplySpreadPoisonAt(3, *next, 100.0, 0.0, 0.0, 1.5, false));
     POE_CHECK(ailments.ApplySpreadPoisonAt(4, *next, 100.0, 0.0, 0.0, 1.5, false));
     const auto dealt = ailments.TickActorAt(2, 3.51, false);
     POE_CHECK_NEAR(dealt.chaosPoeDamage, 2.0 * source->magnitude, 1e-9);
+}
+
+POE_TEST("Gems2 Plague spreads the strongest poison to everyone in 0.5 and each poison to a limited number in 1.0")
+{
+    const std::vector<AilmentSystem::PoisonSpreadTarget> targets{ { 2 }, { 3 }, { 4 }, { 5 }, { 6 } };
+    const auto poisons = [](AilmentSystem& ailments, std::uint32_t actorId) {
+        return ailments.CapturePoisonsForSpread(actorId, 1.5, false).size();
+    };
+    const auto spread = [&](AilmentSystem& ailments, unsigned enemiesPerPoison) {
+        POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 70.0, 5.0, {}, 0.0, 1.0, false));
+        POE_CHECK(ailments.ApplyPoisonWithoutHitAt(1, 100.0, 2.0, {}, 0.0, 1.0, false));
+        return ailments.SpreadPoisonsAt(ailments.CapturePoisonsForSpread(1, 1.5, false), targets, enemiesPerPoison,
+            10.0, [] { return 0.09; }, 0.0, 1.5);
+    };
+    AilmentSystem old;
+    POE_CHECK(spread(old, 0) == (std::vector<std::uint32_t>{ 2, 3, 4, 5, 6 }));
+    for (std::uint32_t actorId = 2; actorId <= 6; ++actorId) POE_CHECK(poisons(old, actorId) == 1);
+
+    AilmentSystem ailments;
+    POE_CHECK(spread(ailments, 3) == (std::vector<std::uint32_t>{ 2, 3, 4 }));
+    for (std::uint32_t actorId = 2; actorId <= 4; ++actorId) {
+        POE_CHECK(poisons(ailments, actorId) == 2);
+        POE_CHECK_NEAR(ailments.GetState(actorId)->debuffs.hinderSeconds, 4.0, 1e-9);
+    }
+    POE_CHECK(poisons(ailments, 5) == 0 && poisons(ailments, 6) == 0);
+    // The next kill skips the enemies each poison has already reached, and stops when none are left.
+    const std::vector<AilmentSystem::PoisonSpreadTarget> around{ { 1 }, { 3 }, { 4 }, { 5 }, { 6 } };
+    const auto next = ailments.SpreadPoisonsAt(ailments.CapturePoisonsForSpread(2, 1.5, false), around, 3,
+        0.0, [] { return 1.0; }, 0.0, 1.5);
+    POE_CHECK(next == (std::vector<std::uint32_t>{ 5, 6 }));
+    POE_CHECK(poisons(ailments, 3) == 2 && poisons(ailments, 5) == 2 && poisons(ailments, 6) == 2);
 }
 
 POE_TEST("Gems2 an existing starter ledger receives every later gem exactly once")
@@ -497,4 +553,176 @@ POE_TEST("P3b4 active Gen1 charms grant movement speed and expiration removes it
     engine.UpdateLayer2([](Layer2Input& l2) { l2.charmBonuses.activeGen1CharmIds.clear(); });
     POE_CHECK(engine.RebuildIfDirty(pack, config));
     POE_CHECK_NEAR(engine.GetSnapshot()->incMovementSpeedPct, baseline, 1e-9);
+}
+
+POE_TEST("Gem quality adds whole numbers to the stat sets it names and leaves the original gem alone")
+{
+    // 0.5 팩에도 품질 표가 있다. 화면과 저장에는 품질이 늘 0이라 쓰이지 않지만 계산 규칙은 같다.
+    const auto& pack = Gems2Pack();
+    const auto* arc = pack.FindGem("gem.Arc", 1);
+    POE_CHECK(arc && arc == pack.FindGem("gem.Arc", 1, 0) && !arc->qualityStats.empty());
+    const auto& line = arc->qualityStats.front();
+    const auto chains = [&](std::uint8_t quality) {
+        const auto* gem = pack.FindGem("gem.Arc", 1, quality);
+        POE_CHECK(gem && gem->statSets.front().GetEffectiveStat(1, line.key) == gem->GetLevel(1)->GetStat(line.key));
+        return gem->GetLevel(1)->GetStat(line.key);
+    };
+    const double base = chains(0);
+    for (const int quality : { 1, 7, 10, 19, 20, 255 }) {
+        const double added = std::floor(line.perQuality * quality + 1e-9);
+        POE_CHECK_NEAR(line.At(static_cast<std::uint8_t>(quality)), added, 1e-9);
+        POE_CHECK_NEAR(chains(static_cast<std::uint8_t>(quality)) - base, added, 1e-9);
+    }
+    POE_CHECK_NEAR(chains(0), base, 1e-9);
+    POE_CHECK(pack.FindGem("gem.Arc", 1, 20) == pack.FindGem("gem.Arc", 1, 20) && !pack.FindGem("gem.Missing", 1, 20));
+
+    // 순번을 적은 줄은 그 statSet에만 더한다.
+    const auto* plain = pack.FindGem("gem.BallLightning", 1);
+    const auto* ball = pack.FindGem("gem.BallLightning", 1, 20);
+    POE_CHECK(plain && ball && !ball->qualityStats.empty() && ball->qualityStats.front().statSets == std::vector<std::size_t>{ 0 });
+    const auto& radius = ball->qualityStats.front();
+    for (std::size_t i = 0; i < ball->statSets.size(); ++i) {
+        POE_CHECK_NEAR(ball->statSets[i].GetEffectiveStat(1, radius.key) - plain->statSets[i].GetEffectiveStat(1, radius.key),
+            i == 0 ? radius.At(20) : 0.0, 1e-9);
+    }
+}
+
+POE_TEST("Skill ailment modifiers lengthen shock, strengthen poison and build stun only for that hit")
+{
+    const auto apply = [](const SkillAilmentModifiers& skill) {
+        HitAilmentInput in;
+        in.lightningHitPoe = 1000.0;
+        in.chaosHitPoe = 100.0;
+        in.poisonChancePct = 100.0;
+        in.shockRoll01 = in.poisonRoll01 = 0.0;
+        in.targetAilmentThresholdPoe = 100.0;
+        in.skill = skill;
+        AilmentSystem ailments;
+        const auto result = ailments.ApplyHitAilmentsAt(1, in, 1.0, false);
+        POE_CHECK(result.appliedShock && result.appliedPoison);
+        return std::pair{ result.shock.remaining, ailments.TickActorAt(1, 1.5, false).chaosPoeDamage };
+    };
+    const auto [shock, poison] = apply({});
+    const auto longer = apply({ .shockDurationIncPct = 30.0 });
+    const auto stronger = apply({ .poisonEffectMorePct = 10.0 });
+    POE_CHECK(shock > 0.0 && poison > 0.0);
+    POE_CHECK_NEAR(longer.first, shock * 1.3, 1e-9);
+    POE_CHECK_NEAR(longer.second, poison, 1e-9);
+    POE_CHECK_NEAR(stronger.first, shock, 1e-9);
+    POE_CHECK_NEAR(stronger.second, poison * 1.1, 1e-9);
+
+    const auto stuns = [](double more, double inc) {
+        HitAilmentInput hit;
+        hit.heavyStunHitPoe = 40.0 / ActiveRuleValues().heavyStun.damageScale;  // 규칙 배율을 곱하면 40
+        hit.targetPoiseThresholdPoe = 100.0;
+        hit.stunBuildupIncPct = inc;
+        hit.skill.stunBuildupMorePct = more;
+        AilmentSystem ailments;
+        return ailments.ApplyHitAilments(1, hit).appliedHeavyStun;
+    };
+    // 누적 40은 한계 100을 못 채우지만 200% 증폭이면 120이 되어 채운다. 증가와는 곱한다(40 × 1.5 × 1.6 = 96, × 1.7 = 102).
+    POE_CHECK(!stuns(0.0, 0.0) && stuns(200.0, 0.0));
+    POE_CHECK(!stuns(60.0, 50.0) && stuns(70.0, 50.0));
+}
+
+POE_TEST("Damage against chilled enemies multiplies the hit but not the ailments it causes")
+{
+    constexpr auto cold = static_cast<std::size_t>(DamageType::Cold);
+    TargetAilmentHitDamage target;
+    POE_CHECK(!target.HasModifiers());
+    target.againstChilledMorePct = 20.0;
+    POE_CHECK(target.HasModifiers());
+    ActorAilmentState enemy;
+    for (const bool chilled : { false, true }) {
+        enemy.chillRemaining = chilled ? 1.0 : 0.0;
+        DamagePacket hit, ailments;
+        hit.byType[cold] = { 40, 80 };
+        POE_CHECK(ResolveTargetAilmentHit(hit, target, &enemy, ailments, {}) == chilled);
+        POE_CHECK_NEAR(hit.byType[cold].min, chilled ? 48.0 : 40.0, 1e-9);
+        POE_CHECK_NEAR(hit.byType[cold].max, chilled ? 96.0 : 80.0, 1e-9);
+        POE_CHECK_NEAR(ailments.byType[cold].Average(), 60.0, 1e-9);
+    }
+}
+
+POE_TEST("Gems2 what an explosion leaves behind does not pile up in one place")
+{
+    using enum LingerKind;
+    POE_CHECK(LingerOf("gem.IceNova") == Ice && LingerOf("IceNova") == Ice);
+    POE_CHECK(LingerOf("gem.Fireball") == Fire && LingerOf("Fireball") == Fire);
+    POE_CHECK(LingerOf("gem.FrostBolt") == Frost);
+    POE_CHECK(!LingerOf("gem.Snap") && !LingerOf("ShockNova") && !LingerOf(""));
+
+    LingerField field;
+    POE_CHECK(field.Admit(Fire, 0, 0, 0, 170));
+    POE_CHECK(!field.Admit(Fire, 40, 0, 0, 170));   // 같은 자리
+    POE_CHECK(field.Admit(Fire, 170, 0, 0, 170));   // 옆자리
+    POE_CHECK(field.Admit(Fire, 0, 0, 400, 170));   // 위층
+    POE_CHECK(field.Admit(Frost, 0, 0, 0, 170));    // 다른 주문
+    POE_CHECK(field.Admit(Fire, 0, 0, 0, 340));     // 훨씬 넓은 폭발
+    field.Advance(TimingOf(Fire).clearSec + 0.01);
+    POE_CHECK(field.Admit(Fire, 0, 0, 0, 170));     // 옅어진 뒤
+
+    // 다 사라지면 자리를 비우고, 한꺼번에 많이 터져도 상한을 넘지 않는다.
+    field.Advance(10.0);
+    POE_CHECK(field.Alive() == 0);
+    int drawn = 0;
+    for (int i = 0; i < 40; ++i) drawn += field.Admit(Storm, i * 1000.0, 0, 0, 150);
+    POE_CHECK(drawn == static_cast<int>(LingerField::kMaxOfKind));
+    // 오래 남는 번개 자국이 많아도 전령의 여운은 그린다.
+    POE_CHECK(field.Admit(HeraldIce, 0, 0, 0, 160) && field.Admit(HeraldAsh, 0, 0, 0, 120));
+    for (int i = 0; i < 40; ++i) (void)field.Admit(Slam, i * 1000.0, 0, 0, 140);
+    POE_CHECK(field.Alive() == LingerField::kMaxAlive);
+    field.Clear();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    POE_CHECK(!field.Admit(Ice, 0, 0, 0, 0) && !field.Admit(Ice, nan, 0, 0, 320) && !field.Admit(Ice, 0, 0, 0, nan));
+    for (const auto kind : { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague })
+        POE_CHECK(TimingOf(kind).clearSec > 0.0 && TimingOf(kind).clearSec < TimingOf(kind).totalSec);
+}
+
+POE_TEST("Gems2 poison streams point from the corpse to the chest of the next enemy")
+{
+    for (const auto& [dx, dy, dz] : { std::array{ 120.0, 0.0, 48.0 }, std::array{ -60.0, 80.0, 0.0 }, std::array{ 30.0, -40.0, 200.0 }, std::array{ -5.0, 3.0, -90.0 } }) {
+        const auto reach = ReachTo(dx, dy, dz);
+        POE_CHECK(reach.has_value());
+        if (!reach) continue;
+        const double length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        POE_CHECK_NEAR(reach->length, length, 1e-9);
+        POE_CHECK(reach->up.z > 0.0);  // 줄기가 뒤집히면 아래로 휜다
+        const auto m = ModelFacing(reach->x, reach->y, reach->up);
+        POE_CHECK_NEAR(m[0][1] * length, dx, 1e-3);
+        POE_CHECK_NEAR(m[1][1] * length, dy, 1e-3);
+        POE_CHECK_NEAR(m[2][1] * length, dz, 1e-3);
+    }
+    POE_CHECK(!ReachTo(0, 0, 80) && !ReachTo(0, 0, 0) && !ReachTo(std::numeric_limits<double>::quiet_NaN(), 0, 0));
+}
+
+POE_TEST("Gems2 floor marks lie along the slope and keep their proportions")
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto flat = [](const FloorNormal& n) { return n.x == 0.0 && n.y == 0.0 && n.z == 1.0; };
+    POE_CHECK(flat(FloorNormalOf(10, 10, 10, 10, 10, 80)));
+    POE_CHECK(flat(FloorNormalOf(10, nan, nan, nan, 10, 80)));  // 바닥을 찾지 못한 쪽
+    POE_CHECK(flat(FloorNormalOf(0, 60, 0, 0, 0, 80)));         // 턱
+    // 동쪽으로 45도 오르막은 40도까지만 눕힌다.
+    const auto steep = FloorNormalOf(0, 80, -80, 0, 0, 80);
+    POE_CHECK_NEAR(-steep.x / steep.z, 0.84, 1e-9);
+
+    const auto hill = FloorNormalOf(0, 40, -40, -16, 16, 80);  // 기울기 (0.5, -0.2)
+    POE_CHECK_NEAR(-hill.x / hill.z, 0.5, 1e-9);
+    POE_CHECK_NEAR(-hill.y / hill.z, -0.2, 1e-9);
+    for (const double turn : { 0.0, 1.1, 2.7, 4.4 }) {
+        const double x = std::sin(turn), y = std::cos(turn);
+        const auto m = ModelFacing(x, y, hill);
+        for (int a = 0; a < 3; ++a) {
+            for (int b = 0; b < 3; ++b) POE_CHECK_NEAR(m[0][a] * m[0][b] + m[1][a] * m[1][b] + m[2][a] * m[2][b], a == b ? 1.0 : 0.0, 1e-6);
+            // 바닥에 놓인 점은 비탈 위에 있어야 한다.
+            if (a < 2) POE_CHECK_NEAR(m[2][a], 0.5 * m[0][a] - 0.2 * m[1][a], 1e-6);
+        }
+        POE_CHECK_NEAR(m[0][2], hill.x, 1e-6);
+        const auto level = ModelFacing(x, y, {});
+        POE_CHECK_NEAR(level[0][0], y, 1e-6);
+        POE_CHECK_NEAR(level[1][0], -x, 1e-6);
+        POE_CHECK_NEAR(level[0][1], x, 1e-6);
+        POE_CHECK_NEAR(level[2][2], 1.0, 1e-6);
+    }
 }

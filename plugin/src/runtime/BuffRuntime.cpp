@@ -1,5 +1,6 @@
 #include "runtime/BuffRuntime.h"
 
+#include "core/BuffShow.h"
 #include "core/DamageConversion.h"
 #include "core/GemForms.h"
 #include "core/Gen1SpellDelivery.h"
@@ -9,8 +10,10 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include <algorithm>
 #include <atomic>
@@ -74,6 +77,7 @@ namespace SkyrimPoE::Runtime
         std::array<SlotState, Core::kSkillSlotCount> g_slots{};
         std::optional<BuffRuntime::TickProbeForTest> g_tickProbeForTest;
         std::optional<std::uint64_t> g_syncedSnapshotVersion;
+        Core::BuffSwitchWatch g_switched;
         bool g_syncedAllowUnready = false;
         std::mutex g_viewMutex;
         std::array<BuffRuntime::SlotView, Core::kSkillSlotCount> g_views{};
@@ -104,8 +108,9 @@ namespace SkyrimPoE::Runtime
                 const bool active = ready ? (snap.effectiveActiveAuraMask & bit) != 0
                                           : allowUnready && (state.activeAuraMask & bit) != 0;
                 auto signature = BuffSignature(slot.gem, snap);
+                const auto quality = snap.SkillQuality(slot.gem.quality);
                 if (s.signature == signature && s.instanceId == slot.gem.instanceId &&
-                    s.quality == slot.gem.quality && s.active == active) {
+                    s.quality == quality && s.active == active) {
                     continue;
                 }
                 if (probe) {
@@ -117,22 +122,22 @@ namespace SkyrimPoE::Runtime
                 s = {};
                 s.signature = std::move(signature);
                 s.instanceId = slot.gem.instanceId;
-                s.quality = slot.gem.quality;
+                s.quality = quality;
                 s.active = active;
                 const auto level = slot.gem.level;
                 if (id == BuffRuntime::kIronWardGemId) {
                     s.gemId = BuffRuntime::kIronWardGemId;
-                    if (const auto values = Core::ReadIronWardValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
+                    if (const auto values = Core::ReadIronWardValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
                         s.buff = IronWard{ *values, {}, values->novaBaseRadiusPoe * Core::kPoe2ToSkyrimDistanceScale };
                     }
                 } else if (id == kArcticArmourGemId) {
                     s.gemId = kArcticArmourGemId;
-                    if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
+                    if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
                         s.buff = ArcticArmour{ *values, {} };
                     }
                 } else {
                     s.gemId = kTimeOfNeedGemId;
-                    if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level, snap.requiredAttributeSkillLevels)) {
+                    if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
                         s.buff = TimeOfNeed{ *values, {} };
                     }
                 }
@@ -255,6 +260,45 @@ namespace SkyrimPoE::Runtime
             (void)DealSpellHit(attacker, hit, Core::DamageType::Cold, true, targetHit);
         }
 
+        // 메뉴를 닫고 게임이 다시 흐를 때 새로 켠 버프를 보여 준다.
+        void ObserveSwitches(const Core::StatSnapshot& snap, const PersistentState& state)
+        {
+            std::vector<Core::LitBuff> lit;
+            for (std::size_t i = 0; i < Core::kSkillSlotCount; ++i) {
+                const auto& slot = state.slots[i];
+                if (!slot.occupied || (snap.effectiveActiveAuraMask & (1u << i)) == 0) continue;
+                if (const auto tint = Core::AuraTintOf(slot.gem.gemId)) lit.push_back({ slot.gem.instanceId, *tint });
+            }
+            g_switched.Observe(std::move(lit));
+        }
+
+        void ShowSwitchedOn(const RE::PlayerCharacter& player, Core::AuraTint tint)
+        {
+            const auto index = static_cast<std::size_t>(tint);
+            ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[index], 0.0f, player.GetScale(), Core::kAuraOnSec);
+            SoundEffects::Play(static_cast<Core::SoundCue>(static_cast<std::size_t>(Core::SoundCue::AuraSilver) + index),
+                player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(player) });
+        }
+
+        // 몸을 도는 파편
+        void HoldShards(const RE::PlayerCharacter& player, ModelEffects::Owner owner, std::size_t slotIndex, const char* model, int sets)
+        {
+            const float body = player.GetScale();
+            for (int n = 0; n < sets; ++n) {
+                const auto& place = Core::kShardPlaces[static_cast<std::size_t>(n)];
+                ModelEffects::Hold(owner, slotIndex * Core::kShardSets + n, model, player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, place.lift * body },
+                    place.scale * body, place.yaw);
+            }
+        }
+
+        void ShowArcticBurst(const RE::PlayerCharacter& player, const RE::Actor& attacker)
+        {
+            const float chest = ModelEffects::ChestHeight(player);
+            ModelEffects::PlayOnPlayer(ModelEffects::kArcticBurst, chest, player.GetScale(), Core::kArcticBurstSec,
+                attacker.GetPosition() - player.GetPosition());
+            SoundEffects::Play(Core::SoundCue::ArcticShield, player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, chest });
+        }
+
         void AdvanceTimeOfNeed(TimeOfNeed& need, double dt, RE::PlayerCharacter* player, const Core::StatSnapshot& snap)
         {
             // 재사용 대기 회복 속도는 패시브 합계를 쓴다(스탯 엔진의 칸 재사용 대기와 같은 출처).
@@ -268,6 +312,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             // 한 갱신에서 여러 주기를 지났으면 회복량과 발동 횟수를 합친다.
+            bool helped = false;  // 회복하거나 지운 것이 있을 때만 보여 준다
             const double poeRecovery = pulse.lifePerActivationPoe * static_cast<double>(pulse.activations);
             if (auto* av = player->AsActorValueOwner()) {
                 const auto health = RE::ActorValue::kHealth;
@@ -275,10 +320,15 @@ namespace SkyrimPoE::Runtime
                 const double recovery = Core::ConvertLifeRegeneration(
                     poeRecovery, av->GetActorValue(health), maxHealth, 0.0, snap).life;
                 if (recovery > 0.0) {
+                    helped = av->GetActorValue(health) < maxHealth - 0.5;
                     av->RestoreActorValue(health, static_cast<float>(recovery));
                 }
             }
-            AilmentRuntime::ClearPlayerElementalAilments();
+            helped |= AilmentRuntime::ClearPlayerElementalAilments();
+            if (helped) {
+                ModelEffects::PlayOnPlayer(ModelEffects::kRenewal, 0.0f, player->GetScale(), Core::kRenewalSec);
+                SoundEffects::Play(Core::SoundCue::TimeOfNeed, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*player) });
+            }
             need.recoveries += pulse.activations;
         }
     }
@@ -345,11 +395,14 @@ namespace SkyrimPoE::Runtime
         }
         const bool allowUnready = AllowsTestUnready();
         if (g_syncedSnapshotVersion != snap->version || g_syncedAllowUnready != allowUnready) {
-            SyncSlots(*snap, SaveLoad::GetStateCopy(), allowUnready, probe);
+            const auto state = SaveLoad::GetStateCopy();
+            SyncSlots(*snap, state, allowUnready, probe);
+            ObserveSwitches(*snap, state);
         }
         const bool dead = player->IsDead();
         if (!dead && player->Is3DLoaded()) {
             const double dt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
+            if (const auto tint = g_switched.Advance(dt)) ShowSwitchedOn(*player, *tint);
             for (std::size_t slotIndex = 0; slotIndex < g_slots.size(); ++slotIndex) {
                 auto& s = g_slots[slotIndex];
                 if (!s.active) {
@@ -360,6 +413,8 @@ namespace SkyrimPoE::Runtime
                 }
                 if (auto* ward = std::get_if<IronWard>(&s.buff)) {
                     ward->state.Store(ward->values, mitigatedPoe);
+                    HoldShards(*player, ModelEffects::Owner::IronWard, slotIndex, ModelEffects::kIronShards,
+                        Core::ShardSetsFor(ward->state.StoredDamagePoe(), ward->values.maxStoredDamagePoe));
                 } else if (auto* armour = std::get_if<ArcticArmour>(&s.buff)) {
                     if (probe) {
                         probe->slots[slotIndex].advancedSec += dt;
@@ -372,9 +427,12 @@ namespace SkyrimPoE::Runtime
                         }
                         if (const auto burst = armour->state.OnHit(armour->values, { .isMelee = true })) {
                             ++armour->bursts;
+                            ShowArcticBurst(*player, *attacker);
                             DealArcticBurst(attacker.get(), *burst, *snap, slotIndex);
                         }
                     }
+                    HoldShards(*player, ModelEffects::Owner::ArcticArmour, slotIndex, ModelEffects::kArcticShards,
+                        Core::ShardSetsFor(armour->state.Stages(), armour->values.maxStages));
                 } else if (auto* need = std::get_if<TimeOfNeed>(&s.buff)) {
                     if (probe) {
                         probe->slots[slotIndex].advancedSec += dt;
@@ -402,6 +460,7 @@ namespace SkyrimPoE::Runtime
         g_slots = {};
         g_tickProbeForTest.reset();
         g_syncedSnapshotVersion.reset();
+        g_switched.Reset();
         PublishViews();
     }
 
@@ -432,10 +491,11 @@ namespace SkyrimPoE::Runtime
         auto* ward = std::get_if<IronWard>(&s.buff);
         if (!ward || !CanRelease(s, *ward) || !current.occupied || (state.activeAuraMask & (1u << slot)) == 0 ||
             (!Core::GemForms::AllowsExecution(1, kIronWardGemId) && !AllowsTestUnready()) ||
-            current.gem.instanceId != s.instanceId || current.gem.quality != s.quality ||
+            current.gem.instanceId != s.instanceId || snap->SkillQuality(current.gem.quality) != s.quality ||
             BuffSignature(current.gem, *snap) != s.signature) {
             return false;
         }
+        const bool strong = Core::IsStrongRelease(ward->state.StoredDamagePoe(), ward->values.maxStoredDamagePoe);
         const auto nova = ward->state.Release(ward->values);
         if (!nova) {
             return false;
@@ -443,9 +503,22 @@ namespace SkyrimPoE::Runtime
         const double damage = Core::ConvertOffenseHit(nova->damagePoe, snap->exileLevel, *g_dataPack, *g_config);
         const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier *
             std::sqrt(snap->GlobalAreaMultiplier()));
+        for (std::uint64_t n = 0; n < Core::kShardSets; ++n) {
+            ModelEffects::Drop(ModelEffects::Owner::IronWard, slot * std::uint64_t{ Core::kShardSets } + n);
+        }
+        ModelEffects::Play(ModelEffects::kIronNova, player->GetPosition(), radius / ModelEffects::kModelRadius, Core::kIronNovaSec);
+        SoundEffects::Play(strong ? Core::SoundCue::IronNovaStrong : Core::SoundCue::IronNova,
+            player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*player) });
         const double openingExtra = damage * snap->passiveAilments.OpeningBlowIncrease() / 100.0;
-        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical, {}, openingExtra,
-            snap->passiveAilments.OpeningLifeGain());
+        Core::DamagePacket hit;
+        hit.byType[static_cast<std::size_t>(Core::DamageType::Physical)] = { nova->damagePoe, nova->damagePoe };
+        const auto applyAilments = [&](RE::Actor* target, Core::PassiveFlags life) {
+            (void)AilmentRuntime::ApplyPlayerHitAilments(target, hit, false, AilmentRuntime::HitKind::Other,
+                0.0, false, 0.0, 0.0, 0.0, false, 0.0,
+                { .stunBuildupMorePct = ward->values.novaStunBuildupMorePercent }, nullptr, true, life);
+        };
+        (void)SkillExecution::ExecuteAoESpell(player->GetPosition(), radius, damage, 0, Core::DamageType::Physical, {},
+            openingExtra, snap->passiveAilments.OpeningLifeGain(), nullptr, nullptr, applyAilments);
         ++ward->releases;
         PublishViews();
         return true;

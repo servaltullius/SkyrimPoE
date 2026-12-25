@@ -43,6 +43,7 @@ namespace SkyrimPoE::Core
         std::optional<int> plagueLevel;
         std::array<int, 3> requiredAttributeSkillLevels{};
         std::optional<std::size_t> ashSlot, iceSlot, thunderSlot;
+        std::uint8_t iceQuality{}, ashQuality{}, thunderQuality{}, plagueQuality{};
     };
 
     struct HeraldHit
@@ -72,6 +73,7 @@ namespace SkyrimPoE::Core
     {
         double radius = 0.0;
         double hinderChancePct = 0.0;
+        unsigned enemiesPerPoison = 0;  // AilmentSystem::SpreadPoisonsAt
     };
 
     struct HeraldKillResult

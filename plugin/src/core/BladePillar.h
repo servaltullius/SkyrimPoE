@@ -13,7 +13,7 @@ namespace SkyrimPoE::Core
     {
         static constexpr GrantedSkillSource kSource{ 30726, 19496 };
         static constexpr std::string_view kSkill = "WeaponmasterTriggeredBladePillarPlayer";
-        static constexpr unsigned kBaseLimit = 10;
+        static constexpr unsigned kBaseLimit = 12;
         static constexpr unsigned kUses = 5;
         static constexpr unsigned kBurstLimit = 5;
         static constexpr unsigned kTargets = 3;

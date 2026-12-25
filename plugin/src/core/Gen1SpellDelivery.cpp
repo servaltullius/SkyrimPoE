@@ -22,34 +22,9 @@ namespace SkyrimPoE::Core
             multipliers.fill(factor);
             ScaleDamagePacket(packet, multipliers);
         }
-    }
 
-    Gen1DeliveryKind Gen1DeliveryForExecution(GemForms::GemExecution execution) noexcept
-    {
-        switch (execution) {
-        case GemForms::GemExecution::S1: return Gen1DeliveryKind::Projectile;
-        case GemForms::GemExecution::S2: return Gen1DeliveryKind::InstantChain;
-        case GemForms::GemExecution::S3: return Gen1DeliveryKind::Nova;
-        default: return Gen1DeliveryKind::None;
-        }
-    }
-
-    Gen1DeliveryKind Gen1DeliveryForContent(std::string_view contentId) noexcept
-    {
-        const auto* entry = GemForms::FindContent(contentId);
-        return entry ? Gen1DeliveryForExecution(entry->execution) : Gen1DeliveryKind::None;
-    }
-
-    Gen1CastData BuildGen1CastData(const ComputedSkillStats& stats)
-    {
-        Gen1CastData data;
-        if (stats.damageSources.empty()) {
-            return data;
-        }
-        data.active = true;
-        data.sources.reserve(stats.damageSources.size());
-
-        for (const auto& src : stats.damageSources) {
+        Gen1CastSource MakeCastSource(const ComputedSkillStats& stats, const SkillDamageSource& src)
+        {
             Gen1CastSource out;
             out.statSetIndex = src.statSetIndex;
             out.role = src.role;
@@ -78,7 +53,11 @@ namespace SkyrimPoE::Core
             out.ailments.poisonChancePct = stats.supportPoisonChancePct;
             out.ailments.heavyStunCharges = stats.supportHeavyStunCharges;
             out.ailments.cannotPoison = stats.dealNoChaos;
+            out.ailments.igniteChanceMorePct = src.igniteChanceMorePct;
             out.ailments.neverFreezeOrChill = src.neverFreezeOrChill;
+            out.ailments.neverFreeze = src.neverFreeze;
+            out.ailments.neverShock = src.neverShock;
+            out.ailments.neverIgnite = src.neverIgnite;
             out.globalKnockback = src.globalKnockback;
             out.knockbackMorePctAtMinDist = src.knockbackMorePctAtMinDist;
             out.knockbackMorePctAtMaxDist = src.knockbackMorePctAtMaxDist;
@@ -86,8 +65,56 @@ namespace SkyrimPoE::Core
             out.mortarMinDistanceSkyrim = src.mortarMinDistanceSkyrim;
             out.mortarMaxDistanceSkyrim = src.mortarMaxDistanceSkyrim;
             out.randomProjectileDirection = src.randomProjectileDirection;
-            data.sources.push_back(std::move(out));
+            out.projectilesNova = src.projectilesNova;
+            out.leavesChilledGround = src.leavesChilledGround;
+            return out;
         }
+
+        // 시전 하나의 모든 피해원: 지금 쓰는 것과 아직 소모하지 않은 주입의 것
+        template <class Change>
+        void ForEachSource(Gen1CastData& data, Change&& change)
+        {
+            for (auto& src : data.sources) change(src);
+            if (data.infusion) {
+                for (auto& src : data.infusion->sources) change(src);
+            }
+        }
+    }
+
+    Gen1DeliveryKind Gen1DeliveryForExecution(GemForms::GemExecution execution) noexcept
+    {
+        switch (execution) {
+        case GemForms::GemExecution::S1: return Gen1DeliveryKind::Projectile;
+        case GemForms::GemExecution::S2: return Gen1DeliveryKind::InstantChain;
+        case GemForms::GemExecution::S3: return Gen1DeliveryKind::Nova;
+        default: return Gen1DeliveryKind::None;
+        }
+    }
+
+    Gen1DeliveryKind Gen1DeliveryForContent(std::string_view contentId) noexcept
+    {
+        const auto* entry = GemForms::FindContent(contentId);
+        return entry ? Gen1DeliveryForExecution(entry->execution) : Gen1DeliveryKind::None;
+    }
+
+    Gen1CastData BuildGen1CastData(const ComputedSkillStats& stats)
+    {
+        Gen1CastData data;
+        if (stats.damageSources.empty()) {
+            return data;
+        }
+        data.active = true;
+        data.sources.reserve(stats.damageSources.size());
+
+        for (const auto& src : stats.damageSources) data.sources.push_back(MakeCastSource(stats, src));
+        if (stats.infusion) {
+            const auto& from = *stats.infusion;
+            Gen1Infusion infusion{ from.kind, {}, from.damageMorePct, from.additionalChains, from.keepChancePct,
+                from.pathGroundIntervalSec, from.speedChangePctPerSecond, from.lodgedExplosionChunks };
+            for (const auto& src : from.sources) infusion.sources.push_back(MakeCastSource(stats, src));
+            data.infusion = std::move(infusion);
+        }
+        data.ailmentBlast = stats.ailmentBlast;
         data.penetrationPct = stats.penetrationPct;
         data.projectileProximity = stats.projectileProximity;
         data.forkCountMax = stats.forkCountMax;
@@ -250,31 +277,68 @@ namespace SkyrimPoE::Core
 
     void ApplyGen1EchoRadius(Gen1CastData& data) noexcept
     {
-        for (auto& src : data.sources) {
-            src.radiusSkyrim = Gen1EchoRadius(src);
-        }
+        ForEachSource(data, [](Gen1CastSource& src) { src.radiusSkyrim = Gen1EchoRadius(src); });
+        if (data.ailmentBlast) data.ailmentBlast->frostboltRadiusSkyrim = data.ailmentBlast->echoedFrostboltRadiusSkyrim;
     }
 
     void ApplyGen1RepeatDamage(Gen1CastData& data) noexcept
     {
         const double mult = std::max(0.0, FiniteOr(data.repeatUseDamageMult, 1.0));
-        for (auto& src : data.sources) {
+        ForEachSource(data, [mult](Gen1CastSource& src) {
             src.hitDamage = src.repeatHitDamage;
             ScalePacket(src.targetAilmentHitDamage.basis, mult);
-        }
+        });
     }
 
     void ScaleGen1Cast(Gen1CastData& data, double damageMult, double radiusMult) noexcept
     {
         const double dmg = std::max(0.0, FiniteOr(damageMult, 1.0));
         const double rad = std::max(0.0, FiniteOr(radiusMult, 1.0));
-        for (auto& src : data.sources) {
+        ForEachSource(data, [dmg, rad](Gen1CastSource& src) {
             ScalePacket(src.hitDamage, dmg);
             ScalePacket(src.repeatHitDamage, dmg);
             ScalePacket(src.targetAilmentHitDamage.basis, dmg);
             src.radiusSkyrim *= rad;
             src.echoedRadiusSkyrim *= rad;
+        });
+        if (data.ailmentBlast) {
+            data.ailmentBlast->frostboltRadiusSkyrim *= rad;
+            data.ailmentBlast->echoedFrostboltRadiusSkyrim *= rad;
         }
+    }
+
+    const Gen1CastSource* FindBlastSource(const Gen1CastData& data, AilmentKind consumed) noexcept
+    {
+        switch (consumed) {
+        case AilmentKind::Freeze: return FindGen1Source(data, DamageSourceRole::Primary);
+        case AilmentKind::Shock: return FindGen1Source(data, DamageSourceRole::ConsumedShock);
+        case AilmentKind::Ignite: return FindGen1Source(data, DamageSourceRole::ConsumedIgnite);
+        default: return nullptr;
+        }
+    }
+
+    bool BlastSpreads(const AilmentBlast& blast, std::uint8_t depth) noexcept { return depth < blast.maximumDepth; }
+
+    double BlastSpreadDelay(const AilmentBlast& blast, double roll01) noexcept
+    {
+        return blast.spreadDelaySec + blast.spreadDelayRangeSec * std::clamp(FiniteOr(roll01, 0.0), 0.0, 1.0);
+    }
+
+    std::uint8_t BlastRemnants(const AilmentBlast& blast, double roll01) noexcept
+    {
+        return roll01 * 100.0 < blast.extraRemnantChancePct ? 2 : 1;
+    }
+
+    double Gen1NovaYaw(std::uint32_t index, std::uint32_t count) noexcept
+    {
+        return count == 0 ? 0.0 : 2.0 * std::numbers::pi * static_cast<double>(index % count) / static_cast<double>(count);
+    }
+
+    double Gen1SpeedStepFactor(double changePctPerSecond, double deltaSec) noexcept
+    {
+        const double perSecond = std::max(0.0, 1.0 + FiniteOr(changePctPerSecond, 0.0) / 100.0);
+        const double seconds = std::max(0.0, FiniteOr(deltaSec, 0.0));
+        return std::pow(perSecond, seconds);
     }
 
     double Gen1KnockbackMagnitude(const Gen1CastSource& source, double distanceSkyrim, double baseMagnitude) noexcept
@@ -300,6 +364,9 @@ namespace SkyrimPoE::Core
             case DamageSourceRole::OnProjectileImpact: slot = &plan.impactExplosion; break;
             case DamageSourceRole::OnTerrainCollision: slot = &plan.terrainExplosion; break;
             case DamageSourceRole::OnChilledOrFrozenHit: slot = &plan.chilledHitChunks; break;
+            case DamageSourceRole::InfusedLodged: slot = &plan.lodgedExplosion; break;
+            case DamageSourceRole::InfusedDissipation: slot = &plan.dissipationExplosion; break;
+            case DamageSourceRole::InfusedPathGround: slot = &plan.pathGround; break;
             default: break;
             }
             if (slot && *slot < 0) {

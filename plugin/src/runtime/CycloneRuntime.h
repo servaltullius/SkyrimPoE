@@ -7,6 +7,8 @@
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
+#include <optional>
+
 namespace SkyrimPoE::Runtime
 {
     struct CycloneTelemetry
@@ -19,6 +21,10 @@ namespace SkyrimPoE::Runtime
         std::uint64_t cocTargetsHit = 0;
         std::uint64_t staggersSwallowed = 0;
         std::uint64_t staggersAborted = 0;
+        std::uint64_t staminaWaived = 0;  // 지구력이 0이라 막힐 강공격을 회오리바람으로 받은 수
+        std::uint64_t menuStops = 0;      // 게임을 멈추는 창이 떠서 끝난 회전의 수
+        std::uint64_t poseFollowed = 0;   // 자세 클립을 몸이 돈 각도에 맞춘 수
+        double healthDealt = 0.0;         // 타격마다 줄어든 생명의 합
     };
 
     // 결정 48~51, 54, 56, 63, 97~103, 121, 122, 126~132, 145, 150:
@@ -49,5 +55,7 @@ namespace SkyrimPoE::Runtime
         static void ForceRefreshYieldCheckOnMainThread(RE::PlayerCharacter* player);
         static bool TryStartForAutoTest(RE::PlayerCharacter* player);
         static void SetAutoTestHeld(bool held);
+        static void SetAutoTestLunge(bool keep);  // true면 공격 동작의 돌진을 붙들지 않는다(견줄 때만)
+        static void SetAutoTestElement(std::optional<Core::DamageType> element);  // 무기의 원소 피해와 상관없이 이 원소의 궤적을 보인다
     };
 }

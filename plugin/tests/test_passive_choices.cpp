@@ -348,6 +348,39 @@ POE_TEST("Choice tree: signed 3, 4 and 5 point boundaries, including the minus f
     }
 }
 
+POE_TEST("Choice tree: a build that drops a saved choice refunds everything but the class and the milestones")
+{
+    const auto tree = Load(Fixture());
+    auto state = Start(tree);
+    POE_CHECK(Tree::AllocatePath(tree, state, kPath, 100, {}, 0, {}, kBoth).ok);
+
+    auto changed = Fixture();
+    changed["nodes"][6]["choiceEffects"][0]["effectId"] = 20053;
+    changed["nodes"][7]["requiresChoice"][0]["effectId"] = 20053;
+    changed["classes"][0]["id"] = 0;
+    changed["classes"][1]["id"] = 1;
+    const auto next = Load(changed);
+    auto loaded = state;
+    POE_CHECK(!Tree::ValidateLoadedTree(next, loaded, 100, {}, 0) && loaded == state);
+    POE_CHECK(Tree::ResetLoadedTree(next, loaded) && Tree::ValidateLoadedTree(next, loaded, 100, {}, 0));
+    PassiveTreeState fresh;
+    fresh.ascendancyMilestonesBitmask = state.ascendancyMilestonesBitmask;
+    POE_CHECK(Tree::SelectClass(next, fresh, 1).ok);
+    POE_CHECK(loaded == fresh && loaded.classContentId == "cls.Start");
+    POE_CHECK(Tree::ComputeAvailableNormalPoints(next, loaded, 100, {}) ==
+        Tree::ComputeAvailableNormalPoints(next, fresh, 100, {}));
+    POE_CHECK(Tree::SelectAscendancy(next, loaded, "asc.Branch", {}).ok);
+
+    // The class is the one thing a refund cannot restore, so the original record must survive.
+    auto missing = Fixture();
+    missing["classes"][1]["contentId"] = "cls.Renamed";
+    loaded = state;
+    POE_CHECK(!Tree::ResetLoadedTree(Load(missing), loaded) && loaded == state);
+    PassiveTreeState none;
+    none.generation = 1;
+    POE_CHECK(!Tree::ResetLoadedTree(next, none));
+}
+
 POE_TEST("TREE v3: deterministic round trips, wrong baseline, structural and semantic corruption")
 {
     const auto tree = Load(Fixture());

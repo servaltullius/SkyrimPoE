@@ -4,6 +4,7 @@
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -51,6 +52,8 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 전용: 고정된 좌표(origin)에 무해 EXPL 연출을 직접 생성하고 반경 안 적대 대상에게 DoDamage 적용.
         // 번지는 피해 전용으로, 실행 직전 대상 유효성과 적대 여부(IsHostileToActor)를 재검사한다(결정 109, 133, 139, 137(나)②).
+        // onHit: 피해가 들어간 대상과 그 적중 직전의 생명 조건.
+        using AreaHitCallback = std::function<void(RE::Actor*, Core::PassiveFlags)>;
         static std::size_t ExecuteAoESpell(
             const RE::NiPoint3& origin,
             float radius,
@@ -58,7 +61,8 @@ namespace SkyrimPoE::Runtime
             RE::FormID vfxExplosionLocalId,
             Core::DamageType dominantType = Core::DamageType::Cold,
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
-            const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr);
+            const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
+            const AreaHitCallback& onHit = {});
 
         // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
@@ -70,6 +74,9 @@ namespace SkyrimPoE::Runtime
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
             float lifetimeSec = 0.0f);
+
+        // 화염·냉기·번개 폭발 연출을 피해 반경(스카이림 단위)에 맞춘 크기로 띄운다. vfx가 0이면 아무것도 하지 않는다.
+        static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
         enum class Origin { Other, SecondaryAttack };

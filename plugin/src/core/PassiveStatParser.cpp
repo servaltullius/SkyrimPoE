@@ -502,6 +502,47 @@ namespace SkyrimPoE::Core
                 else return false;
                 return true;
             }
+            if (line.contains("infusion")) {
+                if (line == "gain a power charge when you consume an elemental infusion") {
+                    out.powerChargeOnInfusionConsumed = true;
+                    return true;
+                }
+                if (line == "when collecting an elemental infusion, gain another different elemental infusion") {
+                    out.differentInfusionOnCollect = true;
+                    return true;
+                }
+                constexpr std::string_view skillsHave = "skills have ";
+                const bool keep = line.starts_with(skillsHave);
+                double value;
+                bool percent;
+                std::string_view tail;
+                if (ParseLeadingNumber(keep ? line.substr(skillsHave.size()) : line, value, percent, tail) && value > 0.0) {
+                    if (keep) {
+                        if (!percent || tail != "chance to not remove elemental infusions but still count as consuming them") return false;
+                        out.infusionKeepChancePct += value;
+                        return true;
+                    }
+                    if (percent && tail == "increased elemental infusion duration") {
+                        out.infusionDurationIncPct += value;
+                        return true;
+                    }
+                    if (percent && tail == "chance when collecting an elemental infusion to gain an additional elemental infusion of the same type") {
+                        out.infusionDuplicateChancePct += value;
+                        return true;
+                    }
+                    if (!percent && value == std::floor(value)) {
+                        const auto count = static_cast<std::int32_t>(value);
+                        const bool all = tail == "to maximum number of elemental infusions";
+                        const bool fire = tail == "to maximum fire infusions";
+                        const bool cold = tail == "to maximum cold infusions";
+                        const bool lightning = tail == "to maximum lightning infusions";
+                        if (all || fire) out.maxFireInfusionBonus += count;
+                        if (all || cold) out.maxColdInfusionBonus += count;
+                        if (all || lightning) out.maxLightningInfusionBonus += count;
+                        if (all || fire || cold || lightning) return true;
+                    }
+                }
+            }
             if (line == "all flames of chayula that you manifest are purple") {
                 out.purpleFlamesOnly = true;
                 return true;
@@ -604,10 +645,15 @@ namespace SkyrimPoE::Core
             double amount;
             bool isPercent;
             std::string_view suffix;
-            if (ParseLeadingNumber(line, amount, isPercent, suffix) && isPercent && amount > 0.0 &&
-                suffix == "of maximum life converted to energy shield") {
-                out.convertLifeToEsPct += amount;
-                return true;
+            if (ParseLeadingNumber(line, amount, isPercent, suffix) && isPercent && amount > 0.0) {
+                if (suffix == "of maximum life converted to energy shield") {
+                    out.convertLifeToEsPct += amount;
+                    return true;
+                }
+                if (suffix == "to quality of all skills") {
+                    out.allSkillQuality += amount;
+                    return true;
+                }
             }
             if (line.starts_with("add ") && ParseLeadingNumber(line.substr(4), amount, isPercent, suffix) && isPercent) {
                 if (suffix == "of maximum energy shield to your stun threshold") out.esAsStunThresholdPct += amount;
@@ -717,6 +763,9 @@ namespace SkyrimPoE::Core
             else if (out.choiceRules && line == "hits against you have 50% more critical damage bonus") out.painAttunementCritPenalty = true;
             else if (out.choiceRules && line == "withered you inflict also increases chaos hit damage taken") out.witheredAffectsChaosHits = true;
             else if (out.choiceRules && line == "you deal no damage over time") out.cannotDealDamageOverTime = true;
+            else if (out.choiceRules && (line == "create lightning infusion remnants instead of fire" ||
+                line == "create cold infusion remnants instead of lightning" ||
+                line == "create fire infusion remnants instead of cold")) out.elementalEquilibrium = true;
             else if (line == "75% of damage converted to fire damage") out.convertToFirePct = 75.0;
             else if (line == "deal no non-fire damage") out.dealOnlyFire = true;
             else if (line == "fire spells convert 100% of fire damage to chaos damage") out.convertFireSpellToChaosPct = 100.0;
@@ -1486,6 +1535,7 @@ namespace SkyrimPoE::Core
             { " if you've consumed a power charge in the past 8 seconds", { PC::ConsumedPower, 8.0 }, true },
             { " if you've gained a power charge recently", { PC::GainedPower, kRecentlySeconds } },
             { " if you have collected a remnant recently", { PC::CollectedRemnant, kRecentlySeconds } },
+            { " if you have consumed an elemental infusion recently", { PC::ConsumedInfusion, kRecentlySeconds }, true },
             { " per endurance charge consumed recently", { PC::RecentEnduranceConsumed } },
             { " if you've attacked recently", { PC::Attacked, kRecentlySeconds } },
             { " if you haven't attacked recently", { PC::Attacked, kRecentlySeconds, true } },
@@ -2249,6 +2299,16 @@ namespace SkyrimPoE::Core
         MAP_STAT(bodyArmourAsThornsPct);
         MAP_STAT(maxRunicWardIncPct);
         MAP_STAT(remnantRangeIncPct);
+        MAP_STAT(maxFireInfusionBonus);
+        MAP_STAT(maxColdInfusionBonus);
+        MAP_STAT(maxLightningInfusionBonus);
+        MAP_STAT(infusionDurationIncPct);
+        MAP_STAT(infusionKeepChancePct);
+        MAP_STAT(allSkillQuality);
+        MAP_STAT(infusionDuplicateChancePct);
+        MAP_STAT(differentInfusionOnCollect);
+        MAP_STAT(powerChargeOnInfusionConsumed);
+        MAP_STAT(elementalEquilibrium);
         MAP_STAT(remnantEffectIncPct);
         MAP_STAT(remnantExtraChancePct);
         MAP_STAT(remnantDoubleChancePct);

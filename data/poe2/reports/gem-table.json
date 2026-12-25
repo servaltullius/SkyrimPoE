@@ -3,11 +3,11 @@
   "gameVersion": "0.5",
   "pobVersion": "0.23.1",
   "effectCounts": {
-    "implemented": 258,
-    "partial": 11,
+    "implemented": 389,
+    "partial": 12,
     "unsupported": 94,
-    "notApplicable": 232,
-    "deferred": 142
+    "notApplicable": 233,
+    "deferred": 9
   },
   "gems": [
     {
@@ -359,10 +359,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -377,10 +380,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -395,10 +401,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_cold_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -413,10 +422,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_cold_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -431,10 +443,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "base_number_of_projectiles",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -449,10 +464,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "base_is_projectile",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -467,10 +485,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "projectiles_should_collide_with_flying_monsters",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -480,10 +501,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "projectile_uses_contact_position",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -493,10 +517,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "projectile_uses_contact_direction",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -506,10 +533,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "check_for_targets_between_initiator_and_projectile_source",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -519,10 +549,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -532,23 +565,34 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "projectiles_nova",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "projectiles_nova"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -563,10 +607,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "projectile",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -581,10 +628,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "duration",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -594,10 +644,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "base_skill_effect_duration",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -612,10 +665,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spark_pathing_width_bounds",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -625,10 +681,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "damage_hit_effect_index",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -638,10 +697,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -651,10 +713,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -664,10 +729,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -677,10 +745,13 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "spark_min_time_between_target_clearing_ms",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -690,22 +761,24 @@
           "grantedEffectId": "SparkPlayer",
           "statSet": 2,
           "key": "base_spell_cast_time_ms",
-          "status": "deferred",
-          "reason": "냉기 주입 Spark(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
-          "gap": null,
+          "status": "partial",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then"
+          ],
+          "gap": "주입을 소모한 시전의 시전 시간 +0.5초(base_spell_cast_time_ms)는 넣지 않음. 주입을 시전이 끝날 때 소모하기 때문",
           "evidence": {
             "reads": []
           }
         }
       ],
       "effectCounts": {
-        "implemented": 8,
-        "partial": 0,
+        "implemented": 30,
+        "partial": 1,
         "unsupported": 0,
         "notApplicable": 11,
-        "deferred": 23
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -879,13 +952,20 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 1,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
@@ -1127,13 +1207,20 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 2,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
@@ -1333,10 +1420,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "spell_minimum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1351,10 +1441,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "spell_maximum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1369,10 +1462,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "base_is_projectile",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1387,10 +1483,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "projectile_uses_contact_position",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1400,10 +1499,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "maintain_projectile_direction_when_using_contact_position",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1413,10 +1515,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1426,10 +1531,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "should_use_additive_aiming_animation",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1439,23 +1547,34 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "precise_cursor_targeting_uses_contact_point_height_offset",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1465,10 +1584,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "number_of_projectiles_cannot_be_modified",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1483,10 +1605,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "spell",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1501,10 +1626,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "projectile",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1519,10 +1647,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1532,10 +1663,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1545,10 +1679,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -1558,10 +1695,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "projectile_maximum_range_override",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1576,10 +1716,13 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "base_number_of_projectiles",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -1594,22 +1737,30 @@
           "grantedEffectId": "FireballPlayer",
           "statSet": 3,
           "key": "active_skill_ignite_chance_+%_final",
-          "status": "deferred",
-          "reason": "화염 화살 갈래(조건: 폭발이 화염 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_ignite_chance_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 15,
+        "implemented": 35,
         "partial": 0,
         "unsupported": 0,
         "notApplicable": 16,
-        "deferred": 20
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -2421,13 +2572,20 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 1,
           "key": "active_skill_consumes_a_cold_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_cold_infusion"
+              }
+            ]
           }
         },
         {
@@ -2588,10 +2746,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_cold_damage",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2606,10 +2767,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_cold_damage",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2624,10 +2788,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "base_is_projectile",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2642,10 +2809,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2655,10 +2825,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "projectile_uses_contact_position",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2668,23 +2841,34 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "active_skill_consumes_a_cold_infusion",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_cold_infusion"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "should_use_additive_aiming_animation",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2694,10 +2878,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "precise_cursor_targeting_uses_contact_point_height_offset",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2707,10 +2894,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "never_freeze_or_chill",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2725,10 +2915,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2747,10 +2940,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2765,10 +2961,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "projectile",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2783,10 +2982,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "area",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2805,10 +3007,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2818,10 +3023,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2831,10 +3039,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -2844,10 +3055,13 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -2866,13 +3080,21 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 2,
           "key": "frost_darts_explode_creates_X_mortars",
-          "status": "deferred",
-          "reason": "박힌 화살침 폭발(조건: 냉기 주입 소비)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "frost_darts_explode_creates_X_mortars"
+              }
+            ]
           }
         },
         {
@@ -2966,13 +3188,20 @@
           "grantedEffectId": "FrostDartsPlayer",
           "statSet": 3,
           "key": "active_skill_consumes_a_cold_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_cold_infusion"
+              }
+            ]
           }
         },
         {
@@ -3286,11 +3515,11 @@
         }
       ],
       "effectCounts": {
-        "implemented": 21,
+        "implemented": 41,
         "partial": 0,
         "unsupported": 0,
         "notApplicable": 14,
-        "deferred": 20
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -3477,13 +3706,20 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
@@ -3668,36 +3904,53 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "ball_lightning_infused_acceleration",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개 전용",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_acceleration"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 1,
           "key": "ball_lightning_infused_burning_ground_interval_ms",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개 전용",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_burning_ground_interval_ms"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3712,10 +3965,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3730,10 +3986,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3748,10 +4007,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3766,10 +4028,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "base_is_projectile",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3784,10 +4049,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3806,10 +4074,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3819,10 +4090,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "quality_display_active_skill_base_area_of_effect_radius_is_gem",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3832,10 +4106,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "precise_cursor_targeting_uses_contact_point_height_offset",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3845,23 +4122,34 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3876,10 +4164,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "area",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3898,10 +4189,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "projectile",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -3916,10 +4210,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3929,10 +4226,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3942,10 +4242,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -3955,49 +4258,76 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "ball_lightning_infused_acceleration",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_acceleration"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "ball_lightning_infused_burning_ground_interval_ms",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_burning_ground_interval_ms"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 2,
           "key": "active_skill_base_secondary_area_of_effect_radius",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개의 폭발",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_secondary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "spell_minimum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4012,10 +4342,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "spell_maximum_base_lightning_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4030,10 +4363,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "spell_minimum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4048,10 +4384,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "spell_maximum_base_fire_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4066,10 +4405,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "base_is_projectile",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4084,10 +4426,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "is_area_damage",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4106,10 +4451,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4119,10 +4467,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "quality_display_active_skill_base_area_of_effect_radius_is_gem",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4132,10 +4483,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "precise_cursor_targeting_uses_contact_point_height_offset",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4145,23 +4499,34 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "active_skill_consumes_a_fire_infusion",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_fire_infusion"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "spell",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4176,10 +4541,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "area",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4198,10 +4566,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "projectile",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4216,10 +4587,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "duration",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4229,10 +4603,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4242,10 +4619,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4255,10 +4635,13 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -4268,49 +4651,76 @@
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "ball_lightning_infused_acceleration",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_acceleration"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "ball_lightning_infused_burning_ground_interval_ms",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "ball_lightning_infused_burning_ground_interval_ms"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "active_skill_base_tertiary_area_of_effect_radius",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_tertiary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "BallLightningPlayer",
           "statSet": 3,
           "key": "base_skill_effect_duration",
-          "status": "deferred",
-          "reason": "화염 주입 구형 번개가 남기는 점화 지면",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -4323,11 +4733,11 @@
         }
       ],
       "effectCounts": {
-        "implemented": 10,
+        "implemented": 53,
         "partial": 0,
         "unsupported": 0,
         "notApplicable": 6,
-        "deferred": 43
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -4560,13 +4970,20 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "active_skill_consumes_a_lightning_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_lightning_infusion"
+              }
+            ]
           }
         },
         {
@@ -4631,26 +5048,40 @@
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "arc_damage_+%_final_from_infusion_consumption",
-          "status": "deferred",
-          "reason": "주입 소비 때의 추가 피해",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arc_damage_+%_final_from_infusion_consumption"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "ArcPlayer",
           "statSet": 1,
           "key": "arc_chains_gained_from_infusion_consumption",
-          "status": "deferred",
-          "reason": "주입 소비 때의 추가 연쇄",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "arc_chains_gained_from_infusion_consumption"
+              }
+            ]
           }
         },
         {
@@ -4715,11 +5146,11 @@
         }
       ],
       "effectCounts": {
-        "implemented": 8,
+        "implemented": 11,
         "partial": 0,
         "unsupported": 0,
         "notApplicable": 10,
-        "deferred": 3
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -4931,13 +5362,20 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "active_skill_consumes_a_cold_infusion",
-          "status": "deferred",
-          "reason": "주입을 만드는 젬이 없어 조건이 생기지 않음",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_cold_infusion"
+              }
+            ]
           }
         },
         {
@@ -5134,9 +5572,9 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 1,
           "key": "base_skill_effect_duration",
-          "status": "deferred",
-          "reason": "냉기 주입 때 남는 냉각 지면의 지속으로 보여 주입 전에는 쓸 곳이 없음(결정 288)",
-          "stage": "later.infusion",
+          "status": "notApplicable",
+          "reason": "냉기 주입을 소모했을 때 남는 얼음 지대의 지속. 소모하지 않은 시전에는 지대가 없어 쓸 곳이 없고, 소모한 시전은 statSet 2가 같은 값을 가짐(결정 288·504)",
+          "stage": null,
           "test": null,
           "gap": null,
           "evidence": {
@@ -5152,10 +5590,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "spell_minimum_base_cold_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5170,10 +5611,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "spell_maximum_base_cold_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5188,10 +5632,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "active_skill_hit_damage_freeze_multiplier_+%_final",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5210,10 +5657,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "active_skill_chill_effect_+%_final",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5232,10 +5682,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "is_area_damage",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5254,10 +5707,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "global_knockback",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5272,10 +5728,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "can_perform_skill_while_moving",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5285,23 +5744,34 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "active_skill_consumes_a_cold_infusion",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_consumes_a_cold_infusion"
+              }
+            ]
           }
         },
         {
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "display_statset_hide_usage_stats",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5311,10 +5781,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "base_skill_show_average_damage_instead_of_dps",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5324,10 +5797,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "spell",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5342,10 +5818,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "area",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5364,10 +5843,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "generic_knockback_+%_final_at_min_distance",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5382,10 +5864,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "generic_knockback_+%_final_at_max_distance",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5400,10 +5885,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "generic_knockback_distance_limit",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5418,10 +5906,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "active_skill_base_area_of_effect_radius",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5440,10 +5931,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "ice_nova_number_of_frost_bolts_to_cast_on",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5453,10 +5947,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "movement_speed_+%_final_while_performing_action",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5466,10 +5963,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "movement_speed_acceleration_+%_per_second_while_performing_action",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5479,10 +5979,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "movement_speed_while_performing_action_locked_duration_%",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": []
@@ -5492,10 +5995,13 @@
           "grantedEffectId": "IceNovaPlayer",
           "statSet": 2,
           "key": "base_skill_effect_duration",
-          "status": "deferred",
-          "reason": "냉기 주입 얼음 폭발(냉각 지면)",
-          "stage": "later.infusion",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b2_spell_calc.cpp::1.0 infusions: each spell reads what it consumes and the effects that exist only then",
+            "unit:plugin/tests/test_p4b2_spell_delivery.cpp::1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone"
+          ],
           "gap": null,
           "evidence": {
             "reads": [
@@ -5521,11 +6027,11 @@
         }
       ],
       "effectCounts": {
-        "implemented": 11,
+        "implemented": 33,
         "partial": 1,
         "unsupported": 0,
-        "notApplicable": 4,
-        "deferred": 25
+        "notApplicable": 5,
+        "deferred": 2
       },
       "readyBlockers": [],
       "missingInSource": [
@@ -5729,7 +6235,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_stun_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
@@ -6233,7 +6744,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_tertiary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -6442,7 +6958,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_tertiary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -7082,7 +7603,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_stun_multiplier_+%_final"
+              }
+            ]
           }
         },
         {
@@ -7295,7 +7821,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_secondary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {
@@ -7724,7 +8255,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_attack_speed_+%_final_while_dual_wielding"
+              }
+            ]
           }
         },
         {
@@ -7776,7 +8312,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_ignite_chance_+%_final"
+              }
+            ]
           }
         },
         {
@@ -7996,7 +8537,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_ignite_chance_+%_final"
+              }
+            ]
           }
         },
         {
@@ -10612,22 +11158,30 @@
           "grantedEffectId": "IronWardNovaPlayer",
           "statSet": 1,
           "key": "active_skill_hit_damage_stun_multiplier_+%_final",
-          "status": "deferred",
-          "reason": "기절 경로(결정 237)에 스킬별 기절 배율을 받는 자리가 없음. 강한 기절 누적은 맞은 피해 전체만 봄",
-          "stage": "later.stun",
-          "test": null,
+          "status": "implemented",
+          "reason": null,
+          "stage": null,
+          "test": [
+            "unit:plugin/tests/test_p4b3_ready.cpp::P4b-3 ready: Iron Ward nova radius and area-hit flags come from the nova effect",
+            "unit:plugin/tests/test_gems2.cpp::Skill ailment modifiers lengthen shock, strengthen poison and build stun only for that hit"
+          ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/MetaBuffCore.cpp",
+                "key": "active_skill_hit_damage_stun_multiplier_+%_final"
+              }
+            ]
           }
         }
       ],
       "effectCounts": {
-        "implemented": 7,
+        "implemented": 8,
         "partial": 1,
         "unsupported": 0,
         "notApplicable": 6,
-        "deferred": 1
+        "deferred": 0
       },
       "readyBlockers": [],
       "missingInSource": [],
@@ -11186,7 +11740,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "never_freeze"
+              }
+            ]
           }
         },
         {
@@ -11626,7 +12185,12 @@
           "test": null,
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "never_shock"
+              }
+            ]
           }
         },
         {
@@ -14954,7 +15518,12 @@
           "test": "unit:plugin/tests/test_gems2.cpp::Gems2 Stormcaller reads both stat sets and commits terrain and actor arrows once",
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "active_skill_base_secondary_area_of_effect_radius"
+              }
+            ]
           }
         },
         {

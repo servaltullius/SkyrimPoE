@@ -24,6 +24,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
     {
         Kind kind{};
         std::uint64_t shot{};  // 0이면 발사 문맥 없음
+        std::uint64_t bound{};  // 능력치를 붙여 둔 발사의 번호. 0이면 엔진의 평범한 발사
         std::uint32_t actor{};
         std::uint32_t weapon{};
         std::uint32_t handle{};

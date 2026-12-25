@@ -330,3 +330,82 @@ POE_TEST("P5 untracked armour and weapons resolve the exact bases from the indep
         }
     }
 }
+
+POE_TEST("P5 rolls from another build are refitted only where the current definition no longer accepts them")
+{
+    const auto line = [](std::string_view text, Json ranges) {
+        return Json{ { "template", text }, { "ranges", std::move(ranges) } };
+    };
+    auto source = EmptyPack();
+    for (const auto* id : { "base.Same", "base.Lost", "base.Gained", "base.Moved" }) {
+        source["bases"].push_back(FixedBase(id));
+    }
+    source["bases"][0]["implicitLines"] = Json::array({ line("+# to Strength", Json::array({ { 10, 20 } })) });
+    source["bases"][1]["implicitLines"] = Json::array({ line("Cannot be Frozen", Json::array()) });
+    source["bases"][2]["implicitLines"] = Json::array({ line("+# to Strength", Json::array({ { 10, 20 } })),
+        line("+# to Dexterity", Json::array({ { 5, 6 } })) });
+    source["bases"][3]["implicitLines"] = Json::array({ line("+# to Dexterity", Json::array({ { 1, 4 } })) });
+    auto belt = Answers()["bases"]["base.Rawhide_Belt"];
+    POE_CHECK(belt["implicitLines"].size() == 2 && belt["charmSlots"] == Json({ 1, 3 }));
+    belt["implicitLines"][0]["ranges"] = Json::array({ { 50, 60 } });
+    auto fewerSlots = belt;
+    fewerSlots["id"] = "base.Fewer_Slots";
+    fewerSlots["charmSlots"] = { 1, 2 };
+    fewerSlots["implicitLines"][1]["ranges"] = Json::array({ { 1, 2 } });
+    source["bases"].push_back(std::move(fewerSlots));
+    source["bases"].push_back(std::move(belt));
+    source["affixes"] = {
+        FixedAffix("affix.Same", "prefix", "Same"), FixedAffix("affix.Wider", "suffix", "Wider")
+    };
+    source["affixes"][1]["lines"].push_back(source["affixes"][1]["lines"][0]);
+    const auto pack = ParsePack(source);
+
+    std::mt19937_64 rng(0x5061);
+    const auto untouchedRng = rng;
+    Gen1ItemRecord item;
+    item.rarity = Gen1Rarity::Rare;
+    item.baseId = "base.Same";
+    item.implicitValues = { 10 };
+    item.affixes = { { "affix.Same", Gen1AffixType::Prefix, { 3 } }, { "affix.Gone", Gen1AffixType::Suffix, { 7 } } };
+    auto refitted = item;
+    POE_CHECK(!RefitGen1ItemRolls(pack, refitted, rng) && refitted == item && rng == untouchedRng);
+    refitted.baseId = item.baseId = "base.Missing";
+    POE_CHECK(!RefitGen1ItemRolls(pack, refitted, rng) && refitted == item && rng == untouchedRng);
+
+    item.affixes.back() = { "affix.Wider", Gen1AffixType::Suffix, { 2 } };
+    const auto refit = [&](std::string_view baseId, std::vector<double> values) {
+        auto next = item;
+        next.baseId = baseId;
+        next.implicitValues = std::move(values);
+        POE_CHECK(RefitGen1ItemRolls(pack, next, rng));
+        POE_CHECK(next.affixes[0] == item.affixes[0]);
+        POE_CHECK(next.affixes[1].values.size() == 2 &&
+            std::ranges::all_of(next.affixes[1].values, [](double value) { return value >= 1 && value <= 3; }));
+        POE_CHECK(next.rarity == item.rarity && next.itemLevel == item.itemLevel && next.charmSlots == item.charmSlots);
+        const auto settled = next;
+        const auto settledRng = rng;
+        POE_CHECK(!RefitGen1ItemRolls(pack, next, rng) && next == settled && rng == settledRng);
+        return next.implicitValues;
+    };
+    for (unsigned sample = 0; sample < 50; ++sample) {
+        POE_CHECK(refit("base.Same", { 20 }) == std::vector<double>{ 20 });
+        POE_CHECK(refit("base.Lost", { 15 }).empty());
+        // One modifier left its new range. The other keeps the roll the player already has.
+        const auto narrowed = refit("base.Gained", { 20, 9 });
+        POE_CHECK(narrowed.size() == 2 && narrowed[0] == 20 && narrowed[1] >= 5 && narrowed[1] <= 6);
+        const auto gained = refit("base.Gained", { 15 });
+        POE_CHECK(gained.size() == 2 && gained[0] >= 10 && gained[0] <= 20 && gained[1] >= 5 && gained[1] <= 6);
+        // The count is unchanged here, but 35 belonged to a different modifier.
+        const auto moved = refit("base.Moved", { 35 });
+        POE_CHECK(moved.size() == 1 && moved[0] >= 1 && moved[0] <= 4);
+    }
+    // Charms may already sit in the slots, so refitting the other line never changes their number.
+    for (unsigned slots = 1; slots <= 3; ++slots) {
+        item.charmSlots = static_cast<std::uint8_t>(slots);
+        const auto values = refit("base.Rawhide_Belt", { 35, static_cast<double>(slots) });
+        POE_CHECK(values.size() == 2 && values[0] >= 50 && values[0] <= 60 && values[1] == slots);
+        // Even when the belt now allows fewer, the modifier keeps naming the slots the item has.
+        const auto fewer = refit("base.Fewer_Slots", { 35, static_cast<double>(slots) });
+        POE_CHECK(fewer.size() == 2 && fewer[0] >= 50 && fewer[0] <= 60 && fewer[1] == slots);
+    }
+}

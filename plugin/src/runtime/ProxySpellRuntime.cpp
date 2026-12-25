@@ -639,6 +639,23 @@ namespace SkyrimPoE::Runtime
             if (!Core::GemForms::AllowsExecution(gemGeneration, id) || !ProjectileRuntime::HasSpellDelivery(gemGeneration, id)) {
                 return false;
             }
+            if (Core::Gen1DeliveryForContent(id) == Core::Gen1DeliveryKind::Projectile && !ProjectileRuntime::HasProjectileRoom()) {
+                return false;  // 한 발도 나가지 못할 시전에 비용을 받지 않는다
+            }
+        }
+
+        RE::NiPoint3 origin{}, dir{};
+        if (capturedOrigin && capturedDir) {
+            origin = *capturedOrigin;
+            dir = *capturedDir;
+        } else {
+            ProjectileRuntime::ComputePlayerAim(player, origin, dir);
+        }
+        // 돌발은 터뜨릴 대상이 있어야 쓸 수 있다. 마나를 내기 전에 막는다.
+        if (slotIndex < snap->slotStats.size() && snap->slotStats[slotIndex].ailmentBlast &&
+            !ProjectileRuntime::HasBlastTarget(origin, dir)) {
+            RE::SendHUDMessage::ShowHUDMessage("동결·감전·점화된 적이나 서리 구체를 겨눠야 합니다.");
+            return false;
         }
 
         auto* av = player->AsActorValueOwner();
@@ -686,13 +703,6 @@ namespace SkyrimPoE::Runtime
             g_dllMagickaChargeCount.fetch_add(1, std::memory_order_release);
         }
 
-        RE::NiPoint3 origin{}, dir{};
-        if (capturedOrigin && capturedDir) {
-            origin = *capturedOrigin;
-            dir = *capturedDir;
-        } else {
-            ProjectileRuntime::ComputePlayerAim(player, origin, dir);
-        }
         if (ProjectileRuntime::LaunchSpellDelivery(*castOpt, origin, dir)) {
             g_handCastCount.fetch_add(1, std::memory_order_relaxed);
             return true;

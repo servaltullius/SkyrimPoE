@@ -89,10 +89,77 @@ namespace SkyrimPoE::Core
     {
         TriggeredSpellCast out = cast;
         out.gen1.sources.clear();
+        out.gen1.infusion.reset();
         out.poeBaseHitDamage = source.hitDamage;
         out.targetAilmentHitDamage = source.targetAilmentHitDamage;
         out.targetAilmentHitDamage.piercedEnemies = source.isProjectile ? cast.gen1.piercedEnemies : 0;
         out.effectiveCritChancePct = source.effectiveCritChancePct;
+        return out;
+    }
+
+    namespace
+    {
+        // 시전 전체에 적힌 주 피해원 값을 이 피해원의 값으로 맞춘다.
+        void UsePrimarySource(TriggeredSpellCast& cast, const Gen1CastSource& source)
+        {
+            cast.poeBaseHitDamage = source.hitDamage;
+            cast.targetAilmentHitDamage = source.targetAilmentHitDamage;
+            cast.effectiveCritChancePct = source.effectiveCritChancePct;
+            cast.projectileCount = source.isProjectile ? std::max<std::uint8_t>(source.projectileCount, 1) : 1;
+            cast.chainCount = source.chainCount;
+            cast.alwaysPierce = source.alwaysPierce;
+            cast.pierceCount = source.pierceCount;
+        }
+    }
+
+    void ApplyInfusion(TriggeredSpellCast& cast)
+    {
+        if (!cast.gen1.infusion) return;
+        auto infusion = std::move(*cast.gen1.infusion);
+        cast.gen1.infusion.reset();
+        cast.gen1.infused = Gen1InfusedDelivery{ infusion.pathGroundIntervalSec, infusion.speedChangePctPerSecond,
+            infusion.lodgedExplosionChunks };
+
+        for (auto& source : infusion.sources) {
+            if (source.role != DamageSourceRole::InfusedCast) {
+                cast.gen1.sources.push_back(std::move(source));
+                continue;
+            }
+            const auto primary = std::ranges::find(cast.gen1.sources, DamageSourceRole::Primary, &Gen1CastSource::role);
+            if (primary == cast.gen1.sources.end()) continue;
+            source.role = DamageSourceRole::Primary;
+            *primary = std::move(source);
+            UsePrimarySource(cast, *primary);
+        }
+        if (infusion.damageMorePct == 0.0 && infusion.additionalChains == 0) return;
+        ScaleGen1Cast(cast.gen1, 1.0 + infusion.damageMorePct / 100.0, 1.0);
+        if (const auto* primary = FindGen1Source(cast.gen1, DamageSourceRole::Primary)) {
+            cast.poeBaseHitDamage = primary->hitDamage;
+            cast.targetAilmentHitDamage = primary->targetAilmentHitDamage;
+        }
+        cast.chainCount = static_cast<std::uint8_t>(std::min<unsigned>(cast.chainCount + infusion.additionalChains, 255));
+    }
+
+    std::optional<TriggeredSpellCast> MakeInfusedFirebolts(const TriggeredSpellCast& cast)
+    {
+        if (!cast.gen1.infusion) return std::nullopt;
+        const auto& sources = cast.gen1.infusion->sources;
+        const auto source = std::ranges::find(sources, DamageSourceRole::InfusedFirebolts, &Gen1CastSource::role);
+        if (source == sources.end()) return std::nullopt;
+        TriggeredSpellCast out = cast;
+        auto primary = *source;
+        primary.role = DamageSourceRole::Primary;
+        primary.projectilesNova = true;
+        UsePrimarySource(out, primary);
+        out.gen1.sources.assign(1, std::move(primary));
+        out.gen1.infusion.reset();
+        out.gen1.infused = Gen1InfusedDelivery{};
+        // 새로 태어난 투사체다. 화염구가 날아오며 겪은 관통·연쇄·이동 거리를 잇지 않고, 다시 메아리치지 않는다.
+        out.gen1.piercedEnemies = 0;
+        out.gen1.chained = false;
+        out.gen1.projectileTravelSkyrim = -1.0;
+        out.gen1.echoCascades = 0;
+        out.gen1.isSealedSkill = false;
         return out;
     }
 

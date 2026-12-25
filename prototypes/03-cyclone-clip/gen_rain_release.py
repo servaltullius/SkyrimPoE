@@ -211,7 +211,8 @@ def verify_transforms(expected, decoded_xml):
     actual = Animation.load_interleaved(decoded_xml)
     for field in ("t", "q", "s"):
         want, got = getattr(expected, field), getattr(actual, field)
-        np.testing.assert_allclose(got, want, rtol=0, atol=2e-6)
+        # HKX stores single precision, so distances round by up to one part in 2^24.
+        np.testing.assert_allclose(got, want, rtol=2**-23, atol=2e-6)
     if not np.isfinite(actual.t).all() or not np.isfinite(actual.q).all():
         raise ValueError("Invalid rendered transforms")
 

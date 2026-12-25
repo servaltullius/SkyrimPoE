@@ -7,10 +7,10 @@
 namespace SkyrimPoE::Core
 {
     std::optional<BowGemStats> ResolveBowGemStats(const DataPack& pack, const std::string& gemId, std::uint8_t level,
-        const std::array<int, 3>& bonuses)
+        const std::array<int, 3>& bonuses, std::uint8_t quality)
     {
         if (pack.Generation() != 1 || level == 0 || level > kMaxGemLevel) return std::nullopt;
-        const auto* def = pack.FindGem(gemId, 1);
+        const auto* def = pack.FindGem(gemId, 1, quality);
         if (!def) return std::nullopt;
         level = def->CalculationLevel(level, bonuses);
         const auto* row = def->GetCalculationRow(level);
@@ -32,7 +32,7 @@ namespace SkyrimPoE::Core
         const auto second = [&](const std::string& key) { return secondary->GetEffectiveStat(level, key); };
         if (gemId == "gem.HailstormRounds") {
             const auto cap = first("base_number_of_crossbow_bolts");
-            if (cap < 32 || cap > 78 || cap != std::floor(cap) || first("active_skill_reload_speed_+%_final") != 150 ||
+            if (cap < 32 || cap > 78 + def->QualityStat("base_number_of_crossbow_bolts", quality) || cap != std::floor(cap) || first("active_skill_reload_speed_+%_final") != 150 ||
                 second("base_number_of_projectiles") != 1 || second("siege_cascade_fall_time_ms") != 300 ||
                 second("active_skill_base_area_of_effect_radius") != 10 || second("active_skill_base_secondary_area_of_effect_radius") != 40 ||
                 second("active_skill_base_physical_damage_%_to_convert_to_cold") != 80 || second("rain_hit_delay_ms") != 200 ||
@@ -41,8 +41,8 @@ namespace SkyrimPoE::Core
             stats.count = static_cast<unsigned>(cap);
             stats.effectElementFraction = 0.8;
             stats.radiusSkyrim = 40 * kPoe2ToSkyrimDistanceScale;
-            stats.primaryAilments.chillEffectMorePct = second("active_skill_chill_effect_+%_final");
-            stats.primaryAilments.freezeBuildupMorePct = second("active_skill_hit_damage_freeze_multiplier_+%_final");
+            stats.effectAilments.chillEffectMorePct = second("active_skill_chill_effect_+%_final");
+            stats.effectAilments.freezeBuildupMorePct = second("active_skill_hit_damage_freeze_multiplier_+%_final");
             stats.arrowCannotChain = true;
         } else if (gemId == "gem.RainOfArrows") {
             const auto count = first("base_number_of_projectiles");
@@ -56,6 +56,7 @@ namespace SkyrimPoE::Core
             stats.effect = BowGemEffect::ArrowRain;
             stats.count = static_cast<unsigned>(count);
             stats.radiusSkyrim = 36 * kPoe2ToSkyrimDistanceScale;
+            stats.arrowSpeedIncPct = first("rain_of_arrows_arrow_speed_+%");
             stats.arrowCannotChain = true;
         } else if (gemId == "gem.LightningArrow") {
             stats.effect = BowGemEffect::LightningBeams;
@@ -64,6 +65,8 @@ namespace SkyrimPoE::Core
             stats.count = static_cast<unsigned>(first("lightning_arrow_maximum_number_of_extra_targets"));
             stats.beamChains = static_cast<unsigned>(second("number_of_chains"));
             stats.arrowCannotChain = first("base_projectiles_cannot_chain") != 0.0;
+            stats.primaryAilments.shockChanceMorePct = first("active_skill_shock_chance_+%_final");
+            stats.effectAilments.shockChanceMorePct = second("active_skill_shock_chance_+%_final");
             stats.radiusSkyrim = first("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
         } else if (gemId == "gem.IceShot") {
             stats.effect = BowGemEffect::IceShards;
@@ -71,6 +74,7 @@ namespace SkyrimPoE::Core
             stats.effectElementFraction = second("active_skill_base_physical_damage_%_to_convert_to_cold") / 100.0;
             stats.primaryAilments.chillEffectMorePct = first("active_skill_chill_effect_+%_final");
             stats.primaryAilments.freezeBuildupMorePct = first("active_skill_hit_damage_freeze_multiplier_+%_final");
+            stats.effectAilments.chillEffectMorePct = second("active_skill_chill_effect_+%_final");
             stats.radiusSkyrim = second("projectile_spread_radius") * kPoe2ToSkyrimDistanceScale;
             stats.count = static_cast<unsigned>(second("base_number_of_projectiles"));
             // PoB의 원뿔 설명과 원시 300에 따른 해석: 0.1도 단위의 전체 펼침각 30도(게임 대조 대상).
@@ -81,6 +85,8 @@ namespace SkyrimPoE::Core
             stats.effect = BowGemEffect::PoisonBurst;
             stats.radiusSkyrim = second("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
             stats.poisonDurationSec = second("base_skill_effect_duration") / 1000.0;
+            stats.primaryAilments.poisonEffectMorePct = first("active_skill_poison_effect_+%_final");
+            stats.effectAilments.poisonEffectMorePct = second("active_skill_poison_effect_+%_final");
         } else if (gemId == "gem.StormcallerArrow") {
             const auto* boltLevel = secondary->GetLevel(level);
             if (!boltLevel || !boltLevel->baseMultiplier || row->baseMultiplier <= 0.0) return std::nullopt;
@@ -92,8 +98,10 @@ namespace SkyrimPoE::Core
             bolt.delaySec = first("base_skill_effect_duration") / 1000.0;
             bolt.attackDamageMult = *boltLevel->baseMultiplier;
             bolt.shockRadiusSkyrim = second("active_skill_base_secondary_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
-            bolt.ailments.shockChanceMorePct = second("active_skill_shock_chance_+%_final");
-            bolt.ailments.shockDamageMorePct = second("active_skill_shock_as_though_damage_+%_final");
+            stats.primaryAilments.shockDurationIncPct = first("shock_duration_+%");
+            stats.effectAilments.shockDurationIncPct = second("shock_duration_+%");
+            stats.effectAilments.shockChanceMorePct = second("active_skill_shock_chance_+%_final");
+            stats.effectAilments.shockDamageMorePct = second("active_skill_shock_as_though_damage_+%_final");
             stats.stormcallerBolt = bolt;
         } else {
             return std::nullopt;

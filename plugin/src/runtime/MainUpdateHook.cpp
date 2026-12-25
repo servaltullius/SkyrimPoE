@@ -2,6 +2,7 @@
 #include "runtime/MainUpdateHook.h"
 #include "runtime/Addresses.h"
 #include "runtime/AutoTest.h"
+#include "runtime/CycloneRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/SaveLoad.h"
@@ -59,6 +60,8 @@ namespace SkyrimPoE::Runtime
             g_hasLastTick = false;
             if (!g_hudSuspended) {
                 try {
+                    // 회전 도중에 보존 모드로 들어오면 회전 정리를 맡을 갱신이 더는 돌지 않는다.
+                    CycloneRuntime::StopNowOnMainThread(RE::PlayerCharacter::GetSingleton());
                     TrueHudBridge::SuspendSpecialBarOnMainThread();
                     UiBridge::SuspendHudOnMainThread();
                     g_hudSuspended = true;

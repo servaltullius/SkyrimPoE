@@ -6,6 +6,7 @@
   const hudGuardChip = document.getElementById("hud-guard-chip");
   const hudHhChip = document.getElementById("hud-hh-chip");
   const hudChargeChip = document.getElementById("hud-charge-chip");
+  const hudInfusionChip = document.getElementById("hud-infusion-chip");
   const hudMapChip = document.getElementById("hud-map-chip");
   const hudBow = document.getElementById("hud-bow");
   const hudCharmsRow = document.getElementById("hud-charms-row");
@@ -22,6 +23,12 @@
     if (cls) node.className = cls;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  // 가진 것만 "이름 개수"로 잇는다. 하나도 없으면 빈 글이다.
+  function heldCounts(names, counts) {
+    const list = Array.isArray(counts) ? counts : [];
+    return names.flatMap((name, i) => (list[i] > 0 ? [`${name} ${list[i]}`] : [])).join(" · ");
   }
 
   // 결정 283: 화면 세로 1080 기준 배율(패널과 같은 규칙, app.js). 나침반은 화면 세로에 비례하고 ScaleMultiplier를
@@ -190,10 +197,14 @@
         }
       }
       if (hudChargeChip) {
-        const counts = Array.isArray(h.charges) ? h.charges : [];
-        const held = ["인내", "격분", "권능"].flatMap((name, i) => (counts[i] > 0 ? [`${name} ${counts[i]}`] : []));
-        hudChargeChip.textContent = held.join(" · ");
-        hudChargeChip.classList.toggle("hidden", held.length === 0);
+        const held = heldCounts(["인내", "격분", "권능"], h.charges);
+        hudChargeChip.textContent = held;
+        hudChargeChip.classList.toggle("hidden", !held);
+      }
+      if (hudInfusionChip) {
+        const held = heldCounts(["화염", "냉기", "번개", "베리시움"], h.infusions);
+        hudInfusionChip.textContent = `주입 ${held}`;
+        hudInfusionChip.classList.toggle("hidden", !held);
       }
       if (hudMapChip) {
         if (h.mapActive) {

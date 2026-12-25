@@ -1100,6 +1100,21 @@ POE_TEST("ParseMarker validates newgame and preserve modes and still rejects gen
         POE_CHECK(!ParseMarker(in));
     }
 
+    // showcase: newgame과 같은 입력 규칙. 모드 표시만 다르다.
+    {
+        std::istringstream ok("only=showcase\nout_save=showcase_1\nquit=true\ntimeout_sec=1200\n");
+        const auto parsed = ParseMarker(ok);
+        POE_CHECK(parsed && parsed->showcase && parsed->newGameOnly && !parsed->dev10 && parsed->UsesTestSession());
+        std::istringstream plain("only=newgame\nout_save=g1_newgame\nquit=true\n");
+        const auto newGame = ParseMarker(plain);
+        POE_CHECK(newGame && !newGame->showcase);
+    }
+    for (const auto* bad : { "only=showcase\nquit=true\n", "only=showcase\nsave=Hero\nout_save=a\nquit=true\n",
+             "only=showcase\nout_save=a\nquit=false\n", "only=showcase\nonly=newgame\nout_save=a\nquit=true\n" }) {
+        std::istringstream in(bad);
+        POE_CHECK(!ParseMarker(in));
+    }
+
     // preserve: preserve_saves 1..16개 필수, save/out_save 금지, quit=true 필수, 중복·경로·_out 충돌 거부.
     {
         std::istringstream ok("only=preserve\npreserve_saves=nogenr.ess, genr_corrupt , strt_dup.ESS\nquit=true\n");

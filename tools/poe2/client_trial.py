@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 import assemble_core
 import combat_answers
+from client_version import CLIENT_VERSION
 from extract import json_bytes, write_atomic
 
 ROOT = assemble_core.ROOT
@@ -51,7 +52,7 @@ def assemble(inputs, answer):
         raise ValueError("Unexpected 1.0 combat answers")
     gems, items = (json.loads(inputs[name]) for name in ("gems", "items"))
     tree = json.loads(inputs["tree"])["tree"]
-    assemble_core.check_meta(tree, "tree", gameVersion=VERSION, gameDataVersion="1.0.0")
+    assemble_core.check_meta(tree, "tree", gameVersion=VERSION, gameDataVersion=CLIENT_VERSION)
     if tree.get("poeVersion") != VERSION or "playable" in tree["meta"]:
         raise ValueError("Expected a 1.0 preview source tree")
     tree["meta"]["playable"] = False
@@ -63,7 +64,8 @@ def assemble(inputs, answer):
         raise ValueError("Stale baseline core")
     core = json.loads(baseline)
     if (gems["meta"]["baselinePackSha256"] != digest((ROOT / assemble_core.GEMS).read_bytes())
-            or gems["gems"].keys() != core["gems"].keys() | {"gem.RainOfArrows", "gem.HailstormRounds"}
+            or gems["gems"].keys() != core["gems"].keys() | {
+                "gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap"}
             or items["meta"]["sourceSha256"]["baseline/items.json"] !=
             digest((ROOT / "data/packs/gen1/items.json").read_bytes())):
         raise ValueError("Mismatched generation-one baseline")

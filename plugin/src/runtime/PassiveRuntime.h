@@ -28,6 +28,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     // 권능의 대가: 권능 충전을 하나 소모하고 이번 주문의 피해 배율을 돌려준다(소모하지 않으면 1).
     enum class SpellSource { Native, Proxy };
     [[nodiscard]] bool ConsumeRainFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation);
+    // 원소 주입을 하나 소모했다. 소모하지 않고 남긴 주입도 소모한 것으로 친다.
+    void RecordInfusionConsumed(const Core::StatSnapshot& stats, std::uint64_t generation);
     [[nodiscard]] double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source);
     void ClearCombatResources(Core::StatEngine* engine = nullptr);
     // All pool amounts are in Skyrim health, after mitigation. Do not apply difficulty twice.

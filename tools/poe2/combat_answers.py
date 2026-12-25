@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 import re
 
+from client_version import CLIENT_GAME, CLIENT_TAG, CLIENT_VERSION
 from diffinputs import read_game_manifest
 
-GAME = Path("G:/poe/ggpk/out-1.0")
+GAME = CLIENT_GAME
 ANSWER = Path(__file__).resolve().parents[2] / "data/poe2/answers/p2-combat-1.0.json"
 KEYWORDS = "tables/data/balance/keywordpopups.datc64.json"
 
@@ -54,7 +55,7 @@ def values(rows):
 
 def build(game):
     manifest = read_game_manifest(game, {KEYWORDS}, required=True)
-    if (manifest["tag"] != "poe2_production/tags/1.0.0" or manifest["missingFiles"]
+    if (manifest["tag"] != CLIENT_TAG or manifest["missingFiles"]
             or manifest.get("schemaErrors")):
         raise ValueError("Incomplete or unexpected game snapshot")
     source = (game / KEYWORDS).read_bytes()
@@ -75,4 +76,4 @@ if __name__ == "__main__":
     elif candidate != json.loads(ANSWER.read_bytes()):
         raise SystemExit("Combat reference changed. Review --print before updating the fixture.")
     else:
-        print("1.0.0 combat reference matches the verified client table")
+        print(f"{CLIENT_VERSION} combat reference matches the verified client table")

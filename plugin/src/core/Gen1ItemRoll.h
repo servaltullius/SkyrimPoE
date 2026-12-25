@@ -32,6 +32,10 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::vector<double> RollGen1ItemValues(
         std::span<const Gen1ItemLine> lines, std::mt19937_64& rng);
 
+    // 결정 502: 다른 빌드에서 굴린 값이 지금 정의의 개수나 범위와 맞지 않으면 그 고정 옵션이나 어픽스만 다시 굴린다.
+    // 부적 칸 수는 바꾸지 않는다. 팩과 맞지 않는 아이템은 그대로 두며, 바꾼 값이 있으면 true.
+    bool RefitGen1ItemRolls(const Gen1ItemPack& pack, Gen1ItemRecord& item, std::mt19937_64& rng);
+
     [[nodiscard]] std::size_t RollGen1ModCount(
         const Gen1ItemRules& rules, Gen1ItemClass itemClass, Gen1Rarity rarity, std::mt19937_64& rng);
     [[nodiscard]] bool CanIdentifyGen1Item(

@@ -8,14 +8,17 @@
 #include "runtime/BowGemRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
 #include "runtime/BowShotRuntime.h"
+#include "runtime/CameraShake.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include <cmath>
 #include <random>
@@ -55,17 +58,15 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             if (!weapon || !weapon->IsCrossbow()) return {};
             const auto run = MapDeviceRuntime::GetActiveRunId();
             if (run && !MapDeviceRuntime::IsRunRewardable(run)) return {};
-            const auto* def = g_pack->FindGem("gem.HailstormRounds", 1);
-            const auto* primary = def->FindStatSet(1);
-            const auto level = def->CalculationLevel(gem.level, stats.requiredAttributeSkillLevels);
-            const auto count = primary ? primary->GetEffectiveStat(level, "base_number_of_crossbow_bolts") : 0;
-            if (!(count >= 32 && count <= 78)) return {};
+            const auto hail = Core::ResolveBowGemStats(*g_pack, "gem.HailstormRounds", gem.level,
+                stats.requiredAttributeSkillLevels, stats.SkillQuality(gem.quality));
+            if (!hail) return {};
             const auto& local = stats.weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
             Core::InventoryItemKey key{};
             const bool matched = EquipmentSync::MatchesRangedEffects(player, weapon->GetFormID(), local, &key);
             // Unmapped Skyrim crossbows use the 800 ms base of the Twin family.
             return {gem.id, CombatHooks::CombatGeneration(), run, weapon->GetFormID(), key,
-                static_cast<unsigned>(count) + gem.quality / 4u + (matched ? local.additionalBolts : 0u),
+                hail->count + (matched ? local.additionalBolts : 0u),
                 matched && local.reloadMs ? local.reloadMs : 800u, matched ? local.rainAdditionalCount : 0u};
         }
         std::atomic<std::uint64_t> g_epoch{};
@@ -199,14 +200,14 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         shot.stats = stats;
         shot.supports = Core::ComputeNativeAttackAugment(slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats.get() : nullptr);
         shot.projectileAilmentChanceIncPct = stats->bowProjectileAilmentChanceIncPct;
-        shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level, stats->requiredAttributeSkillLevels);
+        shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level,
+            stats->requiredAttributeSkillLevels, stats->SkillQuality(slot.gem.quality));
         if (shot.gemStats) {
             shot.attackDamageMult = shot.gemStats->DamageAtEngineSpeed();
             if (shot.gemStats->IsRain()) {
                 shot.rain = std::make_shared<Core::RainRelease>();
                 shot.rain->generation = CombatHooks::CombatGeneration();
                 shot.rain->run = MapDeviceRuntime::GetActiveRunId();
-                shot.rain->quality = slot.gem.quality;
                 const auto& local = stats->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
                 if (bolt) {
                     shot.rain->extraRain = source.extraRain;
@@ -216,7 +217,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                         shot.rain->movementReductionPct = local.skillMovementPenaltyReductionPct;
                         if (local.aimedShot) shot.rain->aimedRoll = 0;
                         shot.gemStats->hailFireShare = local.blackfireShare;
-                        shot.gemStats->primaryAilments.blackfireBolt = local.blackfireShare > 0;
+                        shot.gemStats->effectAilments.blackfireBolt = local.blackfireShare > 0;
                     }
                 }
                 if (!bolt && local.bowRainIncreasedPct > 0 &&
@@ -417,7 +418,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             if (source.gem != slot->gem.instanceId || source.weapon != weapon->GetFormID() ||
                 !g_hail.Available(source)) return 0;
         }
-        const auto gem = Core::ResolveBowGemStats(*g_pack, slot->gem.gemId, slot->gem.level, stats->requiredAttributeSkillLevels);
+        const auto gem = Core::ResolveBowGemStats(*g_pack, slot->gem.gemId, slot->gem.level,
+            stats->requiredAttributeSkillLevels, stats->SkillQuality(slot->gem.quality));
         const auto supports = Core::ComputeNativeAttackAugment(*slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats : nullptr);
         const auto cost = DescribeCost(gem, supports, stats);
         return cost.known && !cost.insufficientMagicka && !cost.insufficientHealth ? (bolt ? 2.f : 1.f) : 0.f;
@@ -501,6 +503,14 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                 (rain.run && !MapDeviceRuntime::IsRunRewardable(rain.run))) continue;
             rain.frenzy = !rain.hailShot && PassiveRuntime::ConsumeRainFrenzy(*shot->stats, rain.generation);
             rain.paid = true;
+            // The shots that will come down leave the weapon upwards, next to the real arrow that marks the spot.
+            const float yaw = player->GetAngleZ();
+            const RE::NiPoint3 forward{std::sin(yaw), std::cos(yaw), 0.0f};
+            auto muzzle = player->GetPosition() + forward * 50.0f;
+            muzzle.z += player->GetHeight() * 0.8f;
+            ModelEffects::Play(rain.hailShot ? ModelEffects::kHailVolley : ModelEffects::kArrowVolley, muzzle, 1.0f, 0.55f, forward);
+            SoundEffects::Play(rain.hailShot ? Core::SoundCue::VolleyHail : Core::SoundCue::VolleyArrows, muzzle);
+            if (rain.hailShot) CameraShake::Play(Core::ShakeKind::HailVolley, muzzle);
             std::scoped_lock lock(g_mutex);
             if (epoch == Epoch()) {
                 // Bow release lasts 0.8s. The crossbow uses its base reload window, excluding the tail.

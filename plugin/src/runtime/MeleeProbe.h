@@ -9,6 +9,8 @@ namespace RE
 {
     class Actor;
     class HitData;
+    class NiPoint2;
+    class NiPoint3;
     class PlayerCharacter;
 }
 
@@ -47,6 +49,14 @@ namespace SkyrimPoE::Runtime
         // 훅에서 부른다. 꺼져 있으면 바로 돌아간다.
         void RecordNotify(std::string_view eventName, bool result, bool fromPlugin);
         void RecordHit(std::size_t siteIdx, RE::Actor* target, const RE::HitData* hit);
+        // 같은 적중에서 우리 처리가 끝난 뒤, 엔진에 돌려주기 직전의 피해.
+        void RecordHitOut(std::size_t siteIdx, const RE::HitData* hit);
+        // 회오리바람의 회전 타격: 고른 적의 수와 가장 가까운 액터의 상태, 그리고 적마다 넘긴 피해와 앞뒤 생명.
+        void RecordSpin(RE::PlayerCharacter& player, float radius, std::size_t targets);
+        void RecordSpinDamage(const RE::Actor& target, double damage, float healthBefore, float healthAfter);
+        // 결정 537: 일반 공격의 시작에서 회오리바람이 될 수 있다고 보았는지, 그리고 그 뒤 프레임마다 공격 동작의 이동과 내보낸 이동.
+        void RecordOffer(std::string_view eventName, bool offered);
+        void RecordMove(float deltaSec, const RE::NiPoint2& wanted, const RE::NiPoint3& given, bool buttonHeld, bool steering, bool spinning);
 
         // 입력 장치 이벤트로 공격 버튼을 보낸다(실제 입력과 같은 싱크 경로). right=true면 오른손 공격(왼쪽 마우스에 묶인
         // "Right Attack/Block"), false면 왼손. value 1은 누름·누르는 중, 0은 뗌. heldSec는 누른 시간.

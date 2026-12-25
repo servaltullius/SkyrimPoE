@@ -47,7 +47,7 @@ if ($LASTEXITCODE) { throw '외부 입력 비교 실패' }
 위 두 버전의 원천과 배포본이 필요합니다. 다음 명령은 [젬 재컴파일과 마나 비용](../../docs/검토/2026-12-12-P7-1차-비교.md#recompiled-gems), [장비의 첫 어픽스 후보](../../docs/검토/2026-12-12-P7-1차-비교.md#first-roll)를 대조합니다.
 
 ```powershell
-python -B -I tools/compiler/preview_gems_poe2.py --old-pob $pob05 --pob $pob10 --game $game10
+python -B -I tools/compiler/preview_gems_poe2.py --old-pob $pob05 --pob $pob10
 if ($LASTEXITCODE) { throw '젬 비교 실패' }
 python -B -I tools/compiler/preview_items_poe2.py --old-pob $pob05 --pob $pob10 --old-game $game05 --game $game10
 if ($LASTEXITCODE) { throw '장비 비교 실패' }
@@ -59,7 +59,7 @@ if ($LASTEXITCODE) { throw '장비 비교 실패' }
 
 ### P3 트리 1.0 형식 검증
 
-`preview_tree_poe2.py`는 PoB 0.25.0의 `TreeData/1_0/tree.lua`와 1.0.0 게임 표를 대조합니다. 기존 `skyrimpoe_tests.exe`가 필요합니다. 빌드 폴더가 다르면 `$tests`를 조정합니다. `--pob`과 `--game`으로 원본 위치를 지정할 수 있습니다.
+`preview_tree_poe2.py`는 PoB 0.25.0의 `TreeData/1_0/tree.lua`를 [기준 클라이언트](#client-version)의 게임 표에 맞춥니다. PoB 0.25.0은 클라이언트 1.0.0에서 뽑은 것이므로, [`tree_update10.py`](../compiler/tree_update10.py)가 클라이언트의 트리 배치 파일로 노드를 더하고 빼고 옮기고 다시 잇습니다. 문구는 1.0.0과 기준 클라이언트의 설명문을 견주어 바뀐 줄만 바꿉니다. 바뀐 노드와 문구의 목록은 `source.json`의 `preview.clientUpdate`에 남습니다. 1.0.0 표인 `out-1.0`과 `out-1.0-tree`도 필요합니다. 기존 `skyrimpoe_tests.exe`가 필요합니다. 빌드 폴더가 다르면 `$tests`를 조정합니다. `--pob`과 `--game`으로 원본 위치를 지정할 수 있습니다.
 
 ```powershell
 $tests = 'G:\skyrim-build\SkyrimPoE\build\release-msvc-14.44.35207\skyrimpoe_tests.exe'
@@ -77,17 +77,31 @@ $env:POE_PLUGIN_TEST_EXE = $tests
 python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tree_preview.py tools/compiler/test_tree_poe2.py tools/compiler/test_tree_choices_ui.py tools/save/test_choice_trial.py -q
 ```
 
-[P7 회귀 시험](../compiler/test_preview_inputs.py)은 위 비교본과 0.5 원천, 게임 표 두 판에서 전투 근거·젬 연결·장비 및 어픽스 변화를 확인합니다. [전직 정답](../../data/poe2/answers/p3-choices-1.0.json)은 1.0.0 게임 표로만 만듭니다. `choice_answers.py`는 기본적으로 대조만 하며 `--print`로 새 후보를 확인할 수 있습니다. 정답을 비교본에서 자동 갱신하지 않습니다. `skyrimpoe_tests.exe --check-choice-tree <source.json>`도 이 정답을 직접 읽습니다.
+[P7 회귀 시험](../compiler/test_preview_inputs.py)은 위 비교본과 0.5 원천, 게임 표 두 판에서 전투 근거·젬 연결·장비 및 어픽스 변화를 확인합니다. [전직 정답](../../data/poe2/answers/p3-choices-1.0.json)은 기준 클라이언트의 게임 표로만 만듭니다. `choice_answers.py`는 기본적으로 대조만 하며 `--print`로 새 후보를 확인할 수 있습니다. 정답을 비교본에서 자동 갱신하지 않습니다. `skyrimpoe_tests.exe --check-choice-tree <source.json>`도 이 정답을 직접 읽습니다.
 
 1.0 결과는 `data/poe2/raw/tree-1.0-preview-pob-0.25.0/`에만 씁니다. 처음에는 `extract_tree_game10.py`를 `--check` 없이 실행해 별도 폴더에 추가 표를 준비합니다. 이후 `--check`로 원본을 대조합니다. `review.json`의 `review.choiceEffects`와 `review.choicePrerequisites`에서 선택과 조건을 확인할 수 있습니다. `parsed.json`은 본 노드와 선택별 문구를 구별합니다. 문구 파싱, 경로 허용, 스킬 실행은 따로 확인합니다. [최초 형식 검증](../../docs/검토/2026-12-12-P3-트리-호환.md)과 [전직 구현·검증](../../docs/검토/2026-12-12-P3-전직-구현.md)에 지원 범위를 적었습니다.
 
 `review.json`의 `chargeWindows`는 충전 소모 8초의 게임 표와 C++ 파서 대조에 사용한 기대값입니다. `support.fromPlayable.lostFull`에는 0.5에서 완전 지원이던 공통 ID 중 1.0에서 일부만 적용되거나 보류된 노드와 영향을 받는 변형이 기록됩니다.
 
-[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat), [치명타 피해 보너스 4조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical), [관통 횟수별 명중 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-pierce), [양손 효과 범위](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-two-hand-area), [최초 타격 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-opening-blow), [최초 타격 치명타와 전투 조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat-windows)은 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 32개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 대표 경로의 툴팁, [#2511 작렬](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-sundering)의 두 줄, #27999·#45777과 #11410·#61487, #28371·#60560·#29527의 한국어 설명, #1466·#61601의 일부 적용 표시를 확인합니다. #7344는 쉐도우와 몽크의 서로 다른 효과를 비교합니다. #5284는 PoB에 없는 최대 50%를 게임 표에서 대조하고 `pinnedBonus`에 게임 문구와 자체 번역 출처를 남깁니다. #41210은 듀얼리스트의 ‘완전 무장’과 머서너리의 ‘튕겨 쏘기’를 각각 확인합니다.
+[전투 패시브 8종](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat), [치명타 피해 보너스 4조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-critical), [관통 횟수별 명중 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-pierce), [양손 효과 범위](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-two-hand-area), [최초 타격 피해](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-opening-blow), [최초 타격 치명타와 전투 조건](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-combat-windows)은 `test_tree_preview.py`에서 게임 표의 스탯 ID와 값을 C++ 결과에 대조합니다. 게임 표와 툴팁의 줄 순서가 달라도 같은 효과를 찾습니다. `--check-choice-tree`는 세 시작 경로 외에 전투 패시브 32개 경로의 할당·저장 왕복·회수도 확인합니다. 브라우저 시험은 대표 경로의 툴팁, [#2511 작렬](../../docs/PoE2-1.0-통합-구현-설계서.md#preview-sundering)의 두 줄, #27999·#45777과 #11410·#61487, #28371·#60560·#29527의 한국어 설명, #1466·#61601의 일부 적용 표시를 확인합니다. #7344는 쉐도우와 몽크의 서로 다른 효과를 비교합니다. #5284는 PoB에 없는 최대 50%를 게임 표에서 대조하고 `pinnedBonus`에 게임 문구를 남깁니다. 한국어는 클라이언트 문구를 씁니다. #41210은 듀얼리스트의 ‘완전 무장’과 머서너리의 ‘튕겨 쏘기’를 각각 확인합니다.
 
 `review.json`의 최상위 `support`에서 일반 경로 전체(`ordinaryPath`), 결정 213의 전투 스탯에 한정한 결과(`decision213OrdinaryPath`), 키스톤과 선택 효과를 각각 확인합니다. `choiceGrants`는 부여 출처, 서로 다른 스킬, 실행 경로를 지원하는 스킬을 따로 셉니다. 직접 부여 스킬은 `directGrants`에 있습니다. 집계는 컴파일된 지원 표시를 기준으로 하며 게임 재현 여부는 구현 기록에 따로 남깁니다.
 
 `prepare_choice_trial.py`는 전용 게임 시험에만 사용합니다. 같은 빌드의 0.5 패키지와 C++ 시험 프로그램을 주고 별도 출력 폴더를 지정합니다. 일반 패키지와 라이브 모드 폴더에 비교본을 덮어쓰지 않습니다. `rebuild_tree_poe2.py`는 `--check`가 없으면 기존 0.5 정식 파일을 갱신합니다.
+
+<a id="client-version"></a>
+### 기준 클라이언트 올리기
+
+1.0 개발판이 따르는 클라이언트의 판은 [`client_version.py`](client_version.py)의 `CLIENT_VERSION`입니다. 지금은 1.0.1입니다. 추출본은 판마다 새 폴더에 두고 옛 폴더는 지우지 않습니다. 옛 판과의 비교와 PoB 0.25.0의 문구 대조에 계속 쓰입니다.
+
+판 번호가 그대로인 작은 패치도 표를 바꿀 수 있습니다. `Content.ggpk`는 패치를 받아도 크기와 수정 시각이 그대로일 수 있으므로 표를 다시 뽑아 바이트로 견줍니다. 지금의 추출본은 첫 1.0.1에서 뽑았고, 2026-12-24 오후의 [작은 패치](../../docs/검토/2026-12-12-P7-1차-비교.md#client-101-hotfix)와는 표 셋이 다릅니다. 새 클라이언트에서 `extract_tree_game10.py`를 `--check` 없이 실행하면 `gemeffects`와 `grantedeffectstatsets`의 해시에서 멈춥니다. 값이 바뀐 표가 우리 자료에 걸릴 때만 추출본과 해시를 함께 올립니다.
+
+1. 클라이언트를 갱신한 뒤 `extract_ggpk.py`로 `G:\poe\ggpk\out-<판>`을 만듭니다. 명령은 아래 "1.0 클라이언트 갱신 당일" 1번과 같고 `--out`과 판 태그만 바꿉니다.
+2. 무기·방패 표를 `out-<판>-equipment`에 뽑습니다. 파일마다 `poe_data_tools.exe --patch 2 --ggpk <Content.ggpk> cat data/balance/<이름>.datc64`의 표준 출력을 저장합니다. 이름은 `weapontypes`와 `shieldtypes`입니다.
+3. `CLIENT_VERSION`을 올리고, C++의 [`kClientDataVersion`](../../plugin/src/core/TreeVersion.h)을 같은 값으로 맞춥니다.
+4. 컴파일러가 멈추며 알려 주는 해시를 한 표씩 확인하고 바꿉니다. 해시를 바꾸기 전에 옛 추출본과 견주어 무엇이 바뀌었는지 봅니다. 트리 표와 젬 품질 표의 해시는 `extract_tree_game10.py`에 있고, 다 맞춘 뒤 이 도구를 `--check` 없이 실행하면 `out-<판>-tree`가 만들어집니다.
+5. `choice_answers.py`와 `combat_answers.py`로 정답지를 대조합니다. 값이 달라졌으면 규칙부터 고칩니다.
+6. [1.0 오프라인 통합 시험](#offline-bundle)의 순서로 다시 만들고 시험합니다. 노드 수는 `main.cpp`와 `prepare_choice_trial.py`에도 있습니다. 채택한 젬의 품질이 새 표와 다르면 `quality_game10.py`가 멈추며 젬과 새 값을 알려 줍니다. 그때는 값과 품질 설명을 함께 고칩니다.
 
 ### 1.0 클라이언트 갱신 당일
 
@@ -175,6 +189,27 @@ python -B -m pytest tools/compiler/test_preview_inputs.py tools/compiler/test_tr
 
 `data/poe2/raw/`의 원천 팩과 비교 보고서는 로컬에 둡니다. 공개 저장소에는 도구와 판·개수·해시만 담은 `*.summary.json`을 넣습니다. PoB 데이터의 권리는 Grinding Gear Games와 해당 배포본의 권리자에게 있습니다.
 
+<a id="art-reference"></a>
+## 원작 이펙트와 소리 참고
+
+젬 하나의 원작 연출을 숫자로 요약합니다. 층마다 시작 시각, 수명, 개수, 색과 크기의 변화를 적고 소리는 이름, 음원 수, 길이만 적습니다. 어떤 파일이 어느 젬의 것인지는 `data/poe2/art-reference.json`에 있습니다. 대조 결과는 [원작 연출 대조](../../docs/검토/2026-12-22-원작-연출-대조.md)에 있습니다.
+
+```powershell
+python tools/poe2/art_reference.py gem.IceNova
+python tools/poe2/art_reference.py gem.IceNova --curves
+python tools/poe2/art_reference.py --all --out G:/skyrim-build/poe2-asset-lab/skill-notes-20261222
+```
+
+추출본은 저장소 밖에 있어야 하고 `--raw`와 `--audio`로 위치를 바꿀 수 있습니다. `--out`은 저장소 안의 폴더를 거부합니다. 빠진 파일이 있으면 이름을 알리고 종료 코드 1을 냅니다.
+
+효과음 묶음은 추출본에 없습니다. 새 묶음이 필요하면 `poe_data_tools`의 `cat`으로 하나씩 꺼냅니다. `extract`는 드라이브 최상위에 파일을 쓰므로 쓰지 않습니다. 아래는 Git Bash 명령입니다.
+
+```bash
+MSYS_NO_PATHCONV=1 /g/poe-build/ggpk/target/release/poe_data_tools.exe --patch 2 \
+  --ggpk-raw "F:/Kakaogames/Path of Exile2/Content.ggpk" \
+  cat '/fmod/desktop/four_icenova.bank' > G:/skyrim-build/poe2-asset-lab/skill-audio-20261222/four_icenova.bank
+```
+
 <a id="client-trial"></a>
 ## 1.0 클라이언트 비교 재현
 
@@ -197,7 +232,7 @@ python -B tools/compiler/rebuild_tree_poe2.py --tests $tests --check
 <a id="offline-bundle"></a>
 ## 1.0 오프라인 통합 시험
 
-위의 `$tests`와 같은 실행 파일을 사용합니다. 0.5 원본·클라이언트 0.5.5h 및 1.0.0 추출본, 검증한 트리 비교 입력이 필요합니다. 장비 비교는 1.0 추출 매니페스트가 가리키는 로컬 GGPK와 추출 폴더 상위의 `dl/LibGGPK3-v2.7.5-win-x64.zip`, `native/oo2core.dll`, PowerShell 7을 사용합니다. 도구와 무기·방패 표의 해시를 검사하고 원본은 읽기만 합니다. 첫 두 명령은 외부 빌드 폴더에 `trial-gems.json`과 `trial-items.json`을 씁니다. 기존 트리 비교본이 없다면 먼저 `preview_tree_poe2.py --tests $tests`로 생성합니다.
+위의 `$tests`와 같은 실행 파일을 사용합니다. 0.5 원본·클라이언트 0.5.5h와 [기준 클라이언트](#client-version)의 추출본, 검증한 트리 비교 입력이 필요합니다. 장비 비교는 무기·방패 표를 추출 폴더 옆의 `out-<판>-equipment/`에서 읽고 고정된 해시로 검사합니다. 설치된 클라이언트는 패치마다 바뀌므로 읽지 않습니다. 첫 두 명령은 외부 빌드 폴더에 `trial-gems.json`과 `trial-items.json`을 씁니다. 기존 트리 비교본이 없다면 먼저 `preview_tree_poe2.py --tests $tests`로 생성합니다.
 
 ```powershell
 python -B tools/compiler/compile_gems_game10.py
@@ -214,9 +249,11 @@ python -B tools/compiler/check_client_ids.py --check
 <a id="dev-package"></a>
 ### 1.0 개발판 만들기
 
-[화살비](../../docs/검토/2026-12-12-P7-1차-비교.md#rain-10)와 [우박폭풍 탄환](../../docs/검토/2026-12-12-P7-1차-비교.md#hail-10)은 1.0 전용입니다. 기존 54개 젬 폼을 유지하고 개발판 ESP 사본에만 MISC 0x948과 0x949를 추가합니다. 원본 ESP와 장부는 수정하지 않습니다. 기존 후보를 재사용할 때는 두 젬을 포함한 젬 56개와 석궁 26종의 장전 시간을 담아 다시 생성하세요.
+[화살비](../../docs/검토/2026-12-12-P7-1차-비교.md#rain-10), [우박폭풍 탄환](../../docs/검토/2026-12-12-P7-1차-비교.md#hail-10), [원소 착취](../../docs/검토/2026-12-12-P7-1차-비교.md#infusion-10), [돌발](../../docs/검토/2026-12-12-P7-1차-비교.md#snap-10)은 1.0 전용입니다. 기존 54개 젬 폼을 유지하고 개발판 ESP 사본에만 젬(MISC) 0x948·0x949·0x94B·0x94C, 발사 모션 전역 변수 0x94A, [스킬 소리](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)(SNDR) 0x94D~0x97C를 추가합니다. 원본 ESP와 장부는 수정하지 않습니다. 기존 후보를 재사용할 때는 네 젬을 포함한 젬 58개와 석궁 26종의 장전 시간을 담아 다시 생성하세요.
 
-`plugin/build.bat gen1`과 [오프라인 통합 시험](#offline-bundle)을 마친 뒤 같은 빌드의 실행 파일을 사용합니다. 모션용 `$stockData`는 로컬 Skyrim Data 폴더, `$motionGen`과 `$hkxc`는 [모션 제작 환경](../../prototypes/03-cyclone-clip/README.md)의 도구 폴더와 변환기 실행 파일입니다. 개발판은 자체 제작한 3인칭 발사 HKX 6개의 SHA-256을 대조합니다. 모션 원천이 바뀌면 발사·장전 이벤트, 뼈와 자세를 다시 검수한 뒤 개발판 해시를 갱신합니다. 다음 명령은 게임이나 MO2를 실행하지 않습니다.
+소리 폼은 [`data/sound/cues.json`](../../data/sound/cues.json)의 순서대로 만들고, 같은 폴더의 `<id>_<번호>.wav`를 패키지의 `sound/fx/SkyrimPoE/`에 넣습니다. 표에 있는데 파일이 없거나, 표에 없는 파일이 있거나, 44.1kHz 16비트 모노가 아니면 개발판을 만들지 않습니다.
+
+`plugin/build.bat gen1`과 [오프라인 통합 시험](#offline-bundle)을 마친 뒤 같은 빌드의 실행 파일을 사용합니다. 회오리바람 자세의 클립 85개는 빌드할 때 묶이므로 [자세 생성기](../../prototypes/03-cyclone-clip/README.md)를 먼저 돌립니다. 자세가 없으면 빌드는 경고만 하고 회전 자세 없이 묶습니다. 모션용 `$stockData`는 로컬 Skyrim Data 폴더, `$motionGen`과 `$hkxc`는 [모션 제작 환경](../../prototypes/03-cyclone-clip/README.md)의 도구 폴더와 변환기 실행 파일입니다. 개발판은 자체 제작한 3인칭 발사 HKX 6개의 SHA-256을 대조합니다. 모션 원천이 바뀌면 발사·장전 이벤트, 뼈와 자세를 다시 검수한 뒤 개발판 해시를 갱신합니다. 다음 명령은 게임이나 MO2를 실행하지 않습니다.
 
 ```powershell
 # 최초 생성 시 로컬 도구 경로를 지정한다. 기본 생성 폴더와 원본 파일은 배치하지 않는다.
@@ -231,14 +268,43 @@ python -B tools/package/dev10.py --tests $tests --check
 <a id="dev10-game"></a>
 ### 1.0 개발판 새 게임 시험
 
-[결정 501의 첫 시험](../../docs/검토/2026-12-12-P7-1차-비교.md#dev10-game)은 캐릭터 생성과 활 조작을 사람이 직접 합니다. 아래 명령은 준비할 내용만 보여 줍니다. 표지를 쓰거나 게임을 시작하지 않습니다.
+[결정 501의 첫 시험](../../docs/검토/2026-12-12-P7-1차-비교.md#dev10-game)은 새 게임부터 저장 복원까지 스스로 돕니다. 모드 목록이 띄우는 확인 창만 넘겨 주면 됩니다. 아래 명령은 준비할 내용만 보여 줍니다. 표지를 쓰거나 게임을 시작하지 않습니다.
 
 ```powershell
 .\tools\autotest.ps1 -Action arm -Only dev10 -OutSave dev10_2026121801 -WhatIf
 ```
 
 1. 실제 배치·실행 승인 후 공용 잠금을 잡고 게임이 꺼진 상태에서 분리된 시험 프로필과 저장 위치를 확인합니다. 위에서 검증한 개발판 한 벌만 사용합니다. 일반 배치 명령은 개발판을 거부합니다. `GiveStarterGems=true`를 유지합니다.
-2. `-Action status`로 다른 시험의 표지를 확인합니다. `dev10_` 뒤에 숫자 1~12자리를 붙여 **매번 새 이름**을 씁니다. `.ess`와 `.skse`가 모두 없어야 합니다. 입력 저장은 받지 않습니다. 실행 직전에만 위 명령에서 `-WhatIf`를 빼고 준비한 뒤 MO2에서 SKSE를 실행합니다. 기본 제한은 캐릭터 생성을 포함해 1,800초입니다. 긴 도입부가 있다면 준비할 때 `-TimeoutSec 3600`처럼 늘릴 수 있습니다(최대 7,200초).
-3. 메인 메뉴의 새 게임 진입은 자동입니다. 캐릭터 생성을 마치고 시작 방에서 나온 뒤 활과 화살을 장비합니다. 유배자 1레벨에 스킬 패널(기본 K)에서 **다중 사격** 또는 **관통**을 **가방에 받기**로 받고 활 발사에 연결합니다. 연결은 시작 젬 화면에서 진행합니다.
-4. 전투로 유배자 2레벨이 되면 남은 한 개를 받아 같은 칸에 연결합니다. **각 레벨에 연결까지 마치기 전에 다음 레벨로 넘어가면 시험이 실패합니다.** 패널을 닫고 적을 향해 활을 끝까지 당겨 쏩니다. 발사 확인 안내가 나올 때까지 한 발씩 시도합니다. 전투와 메뉴가 끝나면 시험이 한 번 저장하고 같은 슬롯을 불러온 뒤 패널을 검사하고 게임을 종료합니다. 수동 저장·불러오기와 다른 새 게임 진입은 피합니다.
+2. `-Action status`로 다른 시험의 표지를 확인합니다. `dev10_` 뒤에 숫자 1~12자리를 붙여 **매번 새 이름**을 씁니다. `.ess`와 `.skse`가 모두 없어야 합니다. 입력 저장은 받지 않습니다. 실행 직전에만 위 명령에서 `-WhatIf`를 빼고 준비한 뒤 MO2에서 SKSE를 실행합니다. 기본 제한은 1,800초이고 `-TimeoutSec`으로 7,200초까지 늘릴 수 있습니다.
+3. 게임이 뜬 뒤에는 모드 목록이 띄우는 확인 창만 넘깁니다. 시험은 이 창을 누르지 않아서, 그대로 두면 `showcase: CustomMenu 닫기 요청` 뒤에서 멈춥니다. SPS Test에서는 환영 인사와 MCM 안내가 뜹니다. devbench의 `menu` 도구로 `action=describe`에서 단추를 읽고 `action=accept index=N`으로 누릅니다. 연출 장면도 같습니다. 그 밖에는 건드리지 않습니다. 시험이 새 게임에 들어가 캐릭터 생성 창을 닫고 [연출 장면](#showcase)과 같은 야외로 옮깁니다. 활을 들고 스킬 패널을 연 뒤 시작 젬 화면의 버튼과 같은 명령으로 **다중 사격**을 받아 활 발사에 연결합니다. 유배자 2레벨로 올려 **관통**도 같은 칸에 연결합니다. 한 줄로 세운 표적 둘에 활을 쏩니다.
+4. 추가 화살과 관통을 확인하면 표적을 치우고 한 번 저장합니다. 같은 슬롯을 불러와 패널을 검사하고 게임을 종료합니다. 2레벨은 처치 대신 같은 경험치 계산으로 올리므로 처치 경험치와 화면 클릭은 이 시험이 보지 않습니다.
 5. `.\tools\autotest.ps1 -Action report`로 **이번 실행의 빌드 ID와 슬롯**을 먼저 확인합니다. `D10_0`부터 `D10_7`까지 통과하고 종료 직전 보호 검증을 거쳐 `PASS=8/8 FAIL=0 WARN=0 RESULT=PASS`가 있어야 성공입니다. 빌드가 다르거나 표지를 소비하지 못하면 시험을 시작하지 않으므로 이전 보고서를 채택하지 않습니다. 시험 저장 쌍은 남깁니다. 시험 환경을 복원한 뒤 잠금을 해제합니다.
+
+<a id="showcase"></a>
+### 연출 장면 보기
+
+새 게임으로 들어가 화이트런 서쪽 감시탑 근처의 평평하고 트인 땅에서 스킬 연출을 차례로 보여 주고 끝납니다. 저장하지 않습니다. 모드 목록이 띄우는 확인 창 말고는 조작할 것이 없습니다. 낮의 3인칭과 1인칭, 밤의 3인칭과 1인칭 순서입니다. 주문 7종과 화살비·우박폭풍 탄환, 스킬 없는 볼트는 실제로 시전하고 쏩니다. 돌발은 표적 둘을 얼려 두고 시전해 동결을 소모하는지 봅니다. 역병의 전령은 중독 둘을 건 적의 처치 처리를 불러, 거리가 다른 적 넷 가운데 가까운 셋에게만 둘씩 옮는지 셉니다. 적을 실제로 죽이지는 않습니다. 회오리바람은 한손 검과 쌍수로 적 하나를 실제로 베어 피해를 잽니다. 주입 잔류물은 화염, 냉기, 번개를 실제로 떨어뜨리고 주워 그 소리를 들려줍니다. 저마다 하나씩 띄엄띄엄, 그리고 셋을 0.3초 간격으로 냅니다. 나머지는 배포 코드의 연출 함수를 피해 반경에 맞춰 부르며, 그쪽의 피해량과 발동 조건은 확인하지 않습니다.
+
+```powershell
+.\tools\autotest.ps1 -Action arm -Only showcase -OutSave showcase_1 -WhatIf
+```
+
+`-OutSave`는 시험 세션을 여는 이름일 뿐이고 파일을 만들지 않습니다. 장면 이름은 화면 왼쪽 위와 SKSE 로그의 `showcase n/N`에 나옵니다. `SH_Played`는 모든 장면을 실행했고 시전과 발사, 회전이 실제로 일어났을 때만 통과합니다. 모양과 소리는 눈과 귀로 판단합니다. 준비와 실행 규칙은 [새 게임 시험](#dev10-game)과 같습니다.
+
+시험하는 동안 둘레 5000 안의 액터를 끄고 체력과 매지카를 계속 채웁니다. 지구력은 장면을 시작할 때마다 채웁니다. 들짐승에게 죽으면 엔진이 다른 모드의 저장을 불러와 시험이 끊기기 때문입니다. 다른 모드의 확인 창이 게임을 멈추면 장면도 그만큼 기다리지만, 창은 직접 닫아야 합니다. 회오리바람을 돌던 중이었으면 창이 닫힌 뒤 버튼을 뗐다가 다시 누릅니다. 프렌지 모드의 프렌지가 켜져 있으면 대검을 들었을 때만 양보하는지도 함께 확인하고, 대검의 회오리바람 자세를 보여 주는 동안에는 프렌지의 능력 주문을 뺐다가 되돌립니다. 그 주문이 있으면 프렌지가 대검에 붉은 칼을 겹쳐 씌웁니다.
+
+회오리바람은 바로 앞 90 거리에 적을 세우고 돌며, 한 번도 맞히지 못하면 실패입니다. 머리 추적을 보는 두 장면만 가까운 적 없이 돕니다. 연출 자리 뒤에 멀리 서 있는 표적 둘은 주문과 화살용이고, 회오리바람의 반경 150에 닿지 않습니다.
+
+회오리바람은 가슴에서 머리까지 돌아간 각도의 범위와 0.25초마다의 값을 로그에 적습니다. 한손 검은 앞에 볼 표적을 두고 한 번 더 돌고, 표적이 없을 때와 4도 넘게 다르면 실패입니다. True Directional Movement의 머리 추적이 회전 자세의 목을 꺾지 않는지 보는 장면입니다. 이어서 머리 추적을 막지 않은 회전을 견주어 볼 수 있게 보여 줍니다. 무기마다 카메라를 가장 멀리 빼고 한 번 더 돌아 다리와 발까지 보여 줍니다. 이어서 앞으로 달리면서 돌고, 그동안 몸과 디딘 발이 땅 위를 움직인 거리를 적습니다. 발이 몸만큼 움직였으면 다리가 땅을 딛지 않고 미끄러진 것입니다. 자세를 바꿨으면 이 장면의 녹화로 폼 전체를 봅니다. 화살비와 우박폭풍 탄환은 쏘기 직전에 준비 상태와 비용, 장전한 볼트 수를 적습니다.
+
+회오리바람만 볼 때는 `-Scenes cyclone`을 더합니다. 낮의 3인칭에서 회오리바람 장면만 돌고 끝납니다.
+
+```powershell
+.\tools\autotest.ps1 -Action arm -Only showcase -Scenes cyclone -OutSave showcase_1 -WhatIf
+```
+
+회오리바람의 피해 장면은 회전 수, 적중 수, 한 번에 줄어든 생명과 방어력을 빼기 전의 계산값을 로그에 적습니다. 적중 수가 한손은 회전 수와 같고 쌍수는 두 배여야 하며, 줄어든 생명이 계산값을 넘으면 실패입니다. 줄어든 생명은 타격마다 앞뒤를 재서 더합니다. 적은 AI를 끄고 자리에 붙들어 둡니다. 한 장면은 적의 중심을 반경 밖에 두고 몸만 닿게 세웁니다. 다른 한 장면은 적이 움직이고 막게 두므로 맞았는지만 봅니다. 시작할 때의 이동을 붙들지 않고 도는 장면도 있습니다. 견주려고 기록만 하고 판정하지 않습니다. 재는 동안 치명타를 끄고 플레이어를 무적으로 둡니다. 무적이 아니면 적의 센 한 방에 Acheron이 플레이어를 쓰러뜨리고 싸움을 멈춥니다.
+
+지구력을 0으로 붙들어 두고 누르는 장면이 둘 있습니다. 매지카가 있으면 바로 돌아야 하고, 매지카도 없으면 한 번도 돌지 않아야 합니다.
+
+짧게 누른 일반 공격은 [시작할 때의 이동을 붙드는 처리](../../docs/검토/2026-12-12-P7-1차-비교.md#cyclone-reach)가 있을 때와 없을 때 같은 거리를 나아가야 합니다. 쓰러진 동안의 장면은 Acheron이 붙이는 키워드를 플레이어에게 붙이고, 누르고 있어도 한 번도 돌지 않는지 봅니다.

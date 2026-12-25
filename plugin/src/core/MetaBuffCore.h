@@ -37,6 +37,7 @@ namespace SkyrimPoE::Core
         double gainsPercent = 0.0;
         double areaMorePercentPerChargePercent = 0.0;
         double novaBaseRadiusPoe = 0.0;  // 노바 효과(IronWardNovaPlayer)의 기본 반경(PoE 단위)
+        double novaStunBuildupMorePercent = 0.0;
     };
 
     struct ArcticArmourValues
@@ -64,13 +65,13 @@ namespace SkyrimPoE::Core
     // 메타가 발동, 메타 자신은 피해 없음)의 플래그가 모두 있어야 읽는다. 철의 수호는 노바가 범위 피해를 주는 범위 적중이어야 읽는다.
     [[nodiscard]] std::optional<MetaGemValues> ReadMetaGemValues(
         const DataPack& pack, const std::string& gemId, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {});
+        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {});
+        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {});
+        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {});
+        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
 
     [[nodiscard]] unsigned MetaMonsterPower(bool isBossOrDragon) noexcept;
     // damagePoe는 완화 전 치명타 피해 또는 점화 총 피해다. 감전과 동결은 피해와 임계값을 쓰지 않는다.

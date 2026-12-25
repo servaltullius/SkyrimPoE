@@ -953,6 +953,18 @@ namespace SkyrimPoE::Core::SaveRecord
         return { speed, magicka, { applied.speedMult + speed, applied.magickaRateMult + magicka } };
     }
 
+    bool IsFromOtherBuild(const SaveRecordBatch& batch, const SaveGeneration& pack)
+    {
+        const auto record = std::ranges::find(batch.records, kRecordGeneration, &RawSaveRecord::type);
+        if (record == batch.records.end()) {
+            return false;
+        }
+        const auto saved = ReadGenerationRecord(record->version, record->bytes);
+        return saved.status == GenerationRecordStatus::Valid && saved.value.game == pack.game &&
+            saved.value.contentGeneration == pack.contentGeneration &&
+            saved.value.gameVersion == pack.gameVersion && saved.value.buildId != pack.buildId;
+    }
+
     SaveDecision DecideSave(const SaveRecordBatch& batch, bool isNewGame, const SaveGeneration& pack,
         std::optional<std::uint32_t> activeTreeGeneration)
     {

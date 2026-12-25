@@ -255,6 +255,36 @@ POE_TEST("PoE2 1.0 reports and aggregates only the selected non-deferred effect"
     }
 }
 
+POE_TEST("PoE2 1.0 adds the quality of all skills from every allocated node")
+{
+    PassiveTreeData tree;
+    std::string error;
+    POE_CHECK(tree.LoadFromJsonString(R"({
+        "meta":{"contentGeneration":1,"gameVersion":"1.0-preview"},
+        "classes":[{"id":0,"contentId":"cls.Test","startNodeId":1,"ascendancies":[{"id":"asc.Test","startNodeId":2}]}],
+        "nodes":[{"id":1,"k":5},{"id":2,"k":6,"asc":"asc.Test"},
+            {"id":34882,"k":0,"asc":"asc.Test","stats":["+2% to Quality of all Skills"]},
+            {"id":45248,"k":0,"asc":"asc.Test","stats":["+2% to Quality of all Skills"]},
+            {"id":20686,"k":1,"stats":["+5% to Quality of all Skills","+5 to all Attributes"]}
+        ]
+    })", &error));
+    PassiveTreeState state;
+    state.classSelected = true;
+    state.generation = 1;
+    state.ascendancyId = "asc.Test";
+    state.allocatedNodes = { 34882 };
+    POE_CHECK(PassiveStatParser::AggregateTree(tree, state).allSkillQuality == 2.0);
+    state.allocatedNodes = { 34882, 45248, 20686 };
+    const auto stats = PassiveStatParser::AggregateTree(tree, state);
+    POE_CHECK(stats.allSkillQuality == 9.0 && stats.parsedStatLines == 4 && stats.unparsedStatLines == 0);
+    const auto& line = tree.FindNode(34882)->stats.front();
+    const auto report = ParseDisplay({ line }, false, tree, false, false);
+    POE_CHECK(report.at(0).at("status") == "full" && report.at(0).at("stats").at("allSkillQuality") == 2.0);
+    // 0.5 규칙의 팩에는 품질 효과가 있는 젬이 없으므로 이 줄을 받지 않는다.
+    PassiveStatTotals old;
+    POE_CHECK(!PassiveStatParser::ParsePoe2Line(line, old) && old.allSkillQuality == 0.0);
+}
+
 POE_TEST("PoE2 withholds mixed node benefits when a required drawback is unsupported")
 {
     const std::filesystem::path data(POE_TEST_DATA_DIR);

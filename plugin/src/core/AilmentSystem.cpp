@@ -47,6 +47,9 @@ namespace SkyrimPoE::Core
             return left.remaining < right.remaining;
         }
 
+        // 점화 지대가 점화를 일으키는 인화성 합계(%)
+        constexpr double kIgnitedGroundFlammability = 50.0;
+
         bool AddInstance(std::vector<AilmentInstance>& instances, AilmentInstance instance)
         {
             if (instances.size() < kMaxInstances) {
@@ -311,7 +314,9 @@ namespace SkyrimPoE::Core
                 ailmentIncrease += increase;
             }
         }
-        if (bonusPct == 0.0 && ailmentIncrease == 0.0 && moreDamage == 1.0) {
+        // 적중에만 붙는 증폭이라 상태 이상의 기준 피해는 그대로 둔다(PoB SkillStatMap: ModFlag.Hit).
+        const double moreHit = chilled ? std::max(0.0, 1.0 + modifiers.againstChilledMorePct / 100.0) : 1.0;
+        if (bonusPct == 0.0 && ailmentIncrease == 0.0 && moreDamage == 1.0 && moreHit == 1.0) {
             return hasExtra;
         }
         auto basis = modifiers.basis;
@@ -326,8 +331,8 @@ namespace SkyrimPoE::Core
             ailmentDamage.byType[i].min *= moreDamage;
             ailmentDamage.byType[i].max *= moreDamage;
             auto& hit = packet.byType[i];
-            hit.min = std::max(0.0, hit.min + basis.byType[i].min * delta) * moreDamage;
-            hit.max = std::max(0.0, hit.max + basis.byType[i].max * delta) * moreDamage;
+            hit.min = std::max(0.0, hit.min + basis.byType[i].min * delta) * moreDamage * moreHit;
+            hit.max = std::max(0.0, hit.max + basis.byType[i].max * delta) * moreDamage * moreHit;
         }
         return true;
     }
@@ -343,12 +348,12 @@ namespace SkyrimPoE::Core
     }
 
     void Flammability::AddHit(double fireDamage, double ailmentThreshold, double duration, double baseChancePct,
-        double increasedPct)
+        double increasedPct, double moreMultiplier)
     {
         if (fireDamage > 0.0 && ailmentThreshold > 0.0 && duration > 0.0) {
             const auto& rule = ActiveRuleValues().ignite;
             const double magnitude = ThresholdAilmentChance(fireDamage, ailmentThreshold,
-                rule.chanceMultiplier, Positive(baseChancePct), increasedPct);
+                rule.chanceMultiplier, Positive(baseChancePct), increasedPct, moreMultiplier);
             stacks_.push_back({ magnitude, duration });
         }
     }
@@ -390,11 +395,13 @@ namespace SkyrimPoE::Core
             return res;
         }
         const auto& rules = ActiveRuleValues();
-        const double physHit = Positive(in.physHitPoe);
-        const double chaosHit = Positive(in.chaosHitPoe);
-        const double fireHit = Positive(in.fireHitPoe) + (in.chaosContributesToIgnite ? chaosHit : 0.0);
-        const double coldHit = Positive(in.coldHitPoe);
-        const double lightningHit = Positive(in.lightningHitPoe);
+        // 지대는 적중이 아니다. 준 것으로 치는 피해는 점화에만 쓰고, 다른 상태 이상과 적중 효과는 일으키지 않는다.
+        const bool ground = in.skill.IsGround();
+        const double fireHit = IgnitionDamage(in.fireHitPoe, in.chaosHitPoe, in.chaosContributesToIgnite);
+        const double physHit = ground ? 0.0 : Positive(in.physHitPoe);
+        const double chaosHit = ground ? 0.0 : Positive(in.chaosHitPoe);
+        const double coldHit = ground ? 0.0 : Positive(in.coldHitPoe);
+        const double lightningHit = ground ? 0.0 : Positive(in.lightningHitPoe);
         const double poisonBase = physHit + chaosHit;
         const double ailmentThreshold = Positive(in.targetAilmentThresholdPoe);
         const bool unique = in.isBossOrDragon || in.isMapBoss;
@@ -405,10 +412,11 @@ namespace SkyrimPoE::Core
         const auto add = [&st, &in, &rules, &res, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
             const auto& mods = in.modifiers[Index(kind)];
             const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
-            // 스킬의 감전 효과 증가(shock_effect_+%)는 다른 효과 증가와 더한다.
+            // 스킬의 감전 효과·지속 증가(shock_effect_+%, shock_duration_+%)는 다른 증가와 더한다.
             const double skillEffectInc = kind == AilmentKind::Shock ? in.skill.shockEffectIncPct : 0.0;
+            const double skillDurationInc = kind == AilmentKind::Shock ? in.skill.shockDurationIncPct : 0.0;
             magnitude *= std::max(0.0, 1.0 + (in.ailmentMagnitudeIncPct + mods.magnitudeIncPct + skillEffectInc) / 100.0) * speed;
-            duration *= std::max(0.0, 1.0 + mods.durationIncPct / 100.0) / speed;
+            duration *= std::max(0.0, 1.0 + (mods.durationIncPct + skillDurationInc) / 100.0) / speed;
             if (kind == AilmentKind::Chill) {
                 const double chillPercent = std::min(magnitude * 100.0, rules.chill.maxPercent);
                 if (chillPercent < rules.chill.minPercent) return false;
@@ -425,10 +433,13 @@ namespace SkyrimPoE::Core
             return in.ailmentChanceIncPct + in.modifiers[Index(kind)].chanceIncPct;
         };
         if (!in.targetElementalImmune && ailmentThreshold > 0.0) {
-            if (fireHit > 0.0) {
+            if (fireHit > 0.0 && !in.skill.neverIgnite) {
                 st.flammability.AddHit(fireHit, ailmentThreshold, rules.ignite.flammabilityEnemyDurationSeconds,
-                    in.igniteChancePct, chanceInc(AilmentKind::Ignite) + in.flammabilityIncPct);
-                if (in.skill.alwaysIgnite || RollsHit(st.flammability.ChancePercent(), in.igniteRoll01)) {
+                    in.igniteChancePct, chanceInc(AilmentKind::Ignite) + in.flammabilityIncPct,
+                    std::max(0.0, 1.0 + in.skill.igniteChanceMorePct / 100.0));
+                const bool ignites = in.skill.ignitedGround ? st.flammability.ChancePercent() >= kIgnitedGroundFlammability
+                    : in.skill.alwaysIgnite || RollsHit(st.flammability.ChancePercent(), in.igniteRoll01);
+                if (ignites) {
                     const double dps = fireHit * (rules.ignite.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
                     const double duration = rules.ignite.durationSeconds * (in.skill.blackfireBolt ? 1.2 : 1.0);
                     res.appliedIgnite = add(AilmentKind::Ignite, dps, duration);
@@ -444,19 +455,23 @@ namespace SkyrimPoE::Core
                     rules.chill.enemyDurationSeconds);
             }
 
+            if (in.skill.chilledGroundSeconds > 0.0) {
+                res.appliedChill |= add(AilmentKind::Chill, rules.chill.minPercent / 100.0, in.skill.chilledGroundSeconds);
+            }
+
             const double shockBase = lightningHit + (in.starforgeShock ? physHit : 0.0) +
                 (in.chaosContributesToShock ? chaosHit : 0.0);
             const double shockDamage = shockBase * std::max(0.0, 1.0 + in.skill.shockDamageMorePct / 100.0);
             const double shockChance = ThresholdAilmentChance(shockDamage, ailmentThreshold,
                 rules.shock.chanceMultiplier, Positive(in.shockChancePct), chanceInc(AilmentKind::Shock),
                 std::max(0.0, 1.0 + in.skill.shockChanceMorePct / 100.0));
-            if (shockBase > 0.0 && RollsHit(shockChance, in.shockRoll01)) {
+            if (shockBase > 0.0 && !in.skill.neverShock && RollsHit(shockChance, in.shockRoll01)) {
                 res.appliedShock = add(AilmentKind::Shock, rules.shock.effectPercent / 100.0, rules.shock.enemyDurationSeconds);
             }
         }
 
         if (!in.targetElementalImmune) {
-            if (!in.targetFreezeImmune && !in.skill.neverFreezeOrChill) {
+            if (!in.targetFreezeImmune && !in.skill.neverFreezeOrChill && !in.skill.neverFreeze) {
                 // Chaos builds Freeze after its own resistance. It contributes neither Chill nor cold damage.
                 const double freezeBase = coldHit * Positive(in.coldDamageAfterResistanceMultiplier) +
                     (in.chaosContributesToFreeze ? chaosHit * Positive(in.chaosDamageAfterResistanceMultiplier) : 0.0);
@@ -473,7 +488,8 @@ namespace SkyrimPoE::Core
                 rules.electrocute.repeatThresholdModifierPercent, rules.electrocute.repeatModifierDurationSeconds, rules.poise);
         }
         res.appliedHeavyStun = !in.skill.cannotStun && AddPoiseBuildup(st.poise[Index(PoiseKind::HeavyStun)], Positive(in.heavyStunHitPoe) *
-            std::max(0.0, 1.0 + in.stunBuildupIncPct / 100.0) * (st.debuffs.dazeSeconds > 0 ? 1.0 + st.debuffs.extraStunRatio : 1.0),
+            std::max(0.0, 1.0 + in.stunBuildupIncPct / 100.0) * std::max(0.0, 1.0 + in.skill.stunBuildupMorePct / 100.0) *
+            (st.debuffs.dazeSeconds > 0 ? 1.0 + st.debuffs.extraStunRatio : 1.0),
             poiseThreshold, rules.heavyStun.damageScale, rules.heavyStun.enemyDurationMilliseconds / 1000.0,
             rules.heavyStun.repeatThresholdModifierPercent, rules.heavyStun.repeatModifierDurationSeconds, rules.poise);
         res.appliedPin = AddPoiseBuildup(st.poise[Index(PoiseKind::Pin)], Positive(in.pinHitPoe),
@@ -490,7 +506,7 @@ namespace SkyrimPoE::Core
         }
 
         if (res.appliedBleed) st.debuffs.incision = 0;
-        if (const auto* p = in.debuffPassives) {
+        if (const auto* p = ground ? nullptr : in.debuffPassives) {
             auto& debuffs = st.debuffs;
             if (in.targetIsEnemy && p->choiceRules && p->intimidateOnImmobiliseSeconds > 0.0 &&
                 (res.appliedFreeze || res.appliedPin || res.appliedHeavyStun || res.appliedElectrocute))
@@ -509,7 +525,7 @@ namespace SkyrimPoE::Core
                 debuffs.maimSeconds = 4.0;
                 res.appliedMovementSlow = true;
             }
-            if (!in.attackHit && RollsHit(p->spellHinderChancePct, in.hinderRoll)) {
+            if (!in.attackHit && !in.otherHit && RollsHit(p->spellHinderChancePct, in.hinderRoll)) {
                 debuffs.hinderSeconds = kHinderDurationSec * std::max(0.0, 1.0 + p->hinderDurationIncPct / 100.0);
                 res.appliedMovementSlow = true;
             }
@@ -527,7 +543,8 @@ namespace SkyrimPoE::Core
         const double poisonChance = Positive(in.poisonChancePct + in.skill.poisonChancePct) *
             std::max(0.0, 1.0 + chanceInc(AilmentKind::Poison) / 100.0);
         if (!in.skill.cannotPoison && poisonBase > 0.0 && RollsHit(poisonChance, in.poisonRoll01)) {
-            res.appliedPoison = AddPoison(st.instances[Index(AilmentKind::Poison)], poisonBase, rules.poison.durationSeconds,
+            res.appliedPoison = AddPoison(st.instances[Index(AilmentKind::Poison)],
+                poisonBase * std::max(0.0, 1.0 + in.skill.poisonEffectMorePct / 100.0), rules.poison.durationSeconds,
                 in.modifiers[Index(AilmentKind::Poison)], in.ailmentMagnitudeIncPct);
         }
 
@@ -552,19 +569,41 @@ namespace SkyrimPoE::Core
         return applied;
     }
 
-    std::optional<AilmentInstance> AilmentSystem::CapturePoisonForSpread(std::uint32_t actorId, double now, bool moving)
+    std::vector<AilmentInstance> AilmentSystem::CapturePoisonsForSpread(std::uint32_t actorId, double now, bool moving)
     {
         AdvanceActorTo(actorId, now, moving);
         const auto it = states_.find(actorId);
-        if (it == states_.end()) return std::nullopt;
+        if (it == states_.end()) return {};
         auto& poisons = it->second.instances[Index(AilmentKind::Poison)];
-        const auto strongest = std::ranges::max_element(poisons, Weaker);
-        if (strongest == poisons.end()) return std::nullopt;
-        if (!strongest->poisonSpreadTargets) {
-            strongest->poisonSpreadTargets = std::make_shared<std::unordered_set<std::uint32_t>>();
-            strongest->poisonSpreadTargets->insert(actorId);
+        for (auto& poison : poisons) {
+            if (poison.poisonSpreadTargets) continue;
+            poison.poisonSpreadTargets = std::make_shared<std::unordered_set<std::uint32_t>>();
+            poison.poisonSpreadTargets->insert(actorId);
         }
-        return *strongest;
+        auto captured = poisons;
+        std::ranges::stable_sort(captured, [](const auto& a, const auto& b) { return Weaker(b, a); });
+        return captured;
+    }
+
+    std::vector<std::uint32_t> AilmentSystem::SpreadPoisonsAt(std::span<const AilmentInstance> poisons,
+        std::span<const PoisonSpreadTarget> targets, unsigned enemiesPerPoison, double hinderChancePct,
+        const std::function<double()>& roll01, double hinderDurationIncPct, double now,
+        std::optional<std::uint32_t> additionalPoisonStacks)
+    {
+        const std::size_t limit = enemiesPerPoison ? enemiesPerPoison : targets.size();
+        if (!enemiesPerPoison) poisons = poisons.first(std::min<std::size_t>(poisons.size(), 1));
+        std::vector<std::uint32_t> poisoned;
+        for (const auto& poison : poisons) {
+            std::size_t spread = 0;
+            for (const auto& target : targets) {
+                if (spread == limit) break;
+                if (!ApplySpreadPoisonAt(target.actorId, poison, hinderChancePct, roll01(), hinderDurationIncPct, now,
+                        target.moving, additionalPoisonStacks)) continue;
+                ++spread;
+                if (!std::ranges::contains(poisoned, target.actorId)) poisoned.push_back(target.actorId);
+            }
+        }
+        return poisoned;
     }
 
     bool AilmentSystem::ApplySpreadPoisonAt(std::uint32_t actorId, const AilmentInstance& source, double hinderChancePct,
@@ -763,6 +802,42 @@ namespace SkyrimPoE::Core
         if (st.IsEmpty()) {
             states_.erase(it);
         }
+    }
+
+    bool AilmentSystem::HasElementalAilment(std::uint32_t actorId, AilmentKind kind, double now) const noexcept
+    {
+        const auto it = states_.find(actorId);
+        if (it == states_.end()) return false;
+        const auto& st = it->second;
+        const double elapsed = std::max(0.0, now - st.advancedThroughSec);
+        switch (kind) {
+        case AilmentKind::Freeze: return st.poise[Index(PoiseKind::Freeze)].activeRemaining > elapsed;
+        case AilmentKind::Shock:
+        case AilmentKind::Ignite:
+            return std::ranges::any_of(st.instances[Index(kind)],
+                [elapsed](const AilmentInstance& instance) { return instance.remaining > elapsed; });
+        default: return false;
+        }
+    }
+
+    std::optional<AilmentKind> AilmentSystem::ConsumableAilment(std::uint32_t actorId, double now) const noexcept
+    {
+        for (const auto kind : { AilmentKind::Freeze, AilmentKind::Shock, AilmentKind::Ignite }) {
+            if (HasElementalAilment(actorId, kind, now)) return kind;
+        }
+        return std::nullopt;
+    }
+
+    bool AilmentSystem::ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep)
+    {
+        const auto it = states_.find(actorId);
+        if (it == states_.end()) return false;
+        auto& st = it->second;
+        st.AdvanceTo(now, isMoving);
+        st.RefreshActive();
+        if (!HasElementalAilment(actorId, kind, now)) return false;
+        if (!keep) ClearAilment(actorId, kind);
+        return true;
     }
 
     void AilmentSystem::ApplyMaim(std::uint32_t actorId, double nowSeconds, bool moving)

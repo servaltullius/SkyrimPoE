@@ -9,7 +9,7 @@ import combat_answers as combat
 @pytest.fixture(scope="module")
 def snapshot():
     if not (combat.GAME / "extract-manifest.json").exists():
-        pytest.skip("Local 1.0.0 client tables unavailable")
+        pytest.skip("Local 1.0 client tables unavailable")
     return combat.GAME
 
 

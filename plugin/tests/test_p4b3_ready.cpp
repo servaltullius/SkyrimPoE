@@ -196,7 +196,7 @@ POE_TEST("P4b-3 ready: Iron Ward nova radius and area-hit flags come from the no
     const auto pack = LoadPack(core);
     for (const std::uint8_t level : { std::uint8_t{ 1 }, std::uint8_t{ 20 } }) {
         const auto values = ReadIronWardValues(pack, level);
-        POE_CHECK(values.has_value() && values->novaBaseRadiusPoe == 60.0);
+        POE_CHECK(values.has_value() && values->novaBaseRadiusPoe == 60.0 && values->novaStunBuildupMorePercent == 200.0);
     }
 
     const auto rejects = [&](auto&& mutate) {

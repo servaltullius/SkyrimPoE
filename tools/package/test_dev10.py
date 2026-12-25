@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 import sys
+import wave
 
 import pytest
 
@@ -71,27 +72,112 @@ def test_dev_esp_uses_exact_names_and_models():
                                  dev10.ledger.read_json(dev10.ledger.DEFAULT_RECORDS))
     base = (stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()
     expected = dev10.rewrite_esp(base, report)
-    expanded = dev10.add_rain_form(expected)
+    expanded = dev10.add_development_forms(expected)
     assert expanded.count("스킬 젬: 화살비".encode()) == 1
     assert expanded.count(b"SPOE_Gem_RainOfArrows") == 1
     assert expanded.count(b"SPOE_Gem_HailstormRounds") == 1
     assert expanded.count("스킬 젬: 우박폭풍 탄환".encode()) == 1
-    assert int.from_bytes(expanded[34:38], "little") == 338
-    assert int.from_bytes(expanded[38:42], "little") == 0x94A
-    gated = dev10.add_motion_gate(expanded)
-    assert int.from_bytes(gated[34:38], "little") == 339
-    assert int.from_bytes(gated[38:42], "little") == 0x94B
-    assert gated.count(b"SPOE_RainMotion\0FNAM\x01\0sFLTV\x04\0" + bytes(4)) == 1
+    assert expanded.count(b"SPOE_Gem_SiphonElements") == 1
+    assert expanded.count("스킬 젬: 원소 착취".encode()) == 1
+    assert expanded.count(b"SPOE_Gem_Snap") == 1
+    assert expanded.count("스킬 젬: 돌발".encode()) == 1
+    assert expanded.count(b"SPOE_RainMotion\0FNAM\x01\0sFLTV\x04\0" + bytes(4)) == 1
+    # Four gems and one global follow the 336 shipped records.
+    assert int.from_bytes(expanded[34:38], "little") == 341
+    assert int.from_bytes(expanded[38:42], "little") == 0x94D
+    # Both blue gems copy a sapphire.
+    assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 2
     with pytest.raises(ValueError):
-        dev10.add_motion_gate(gated)
-    with pytest.raises(ValueError):
-        dev10.add_rain_form(expanded)
+        dev10.add_development_forms(expanded)
     assert expected.count("보조 젬: 원소 관통".encode()) == 3
     assert expected.count(b"Sapphire.nif") == base.count(b"Sapphire.nif") + 2
     with pytest.raises(ValueError, match="source field"):
         dev10.rewrite_esp(expected, report)
     with pytest.raises(ValueError):
         dev10.rewrite_esp(base[:-1], report)
+
+
+@pytest.mark.parametrize("key, form, name", dev10.DEV_FORMS)
+def test_development_gems_do_not_inherit_the_age_of_their_template(key, form, name):
+    row = dev10.development_entry(dev10.template_entry(dev10.DEV_TEMPLATES[key][0]), form, contentId=key)
+    assert (row["formId"], row["contentId"], row["introducedGeneration"], row["legacyKey"]) == (form["formId"], key, 1, None)
+
+
+def write_wav(path, rate=44100):
+    with wave.open(str(path), "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(rate)
+        sound.writeframes(bytes(200))
+
+
+@pytest.fixture
+def sound_source(tmp_path):
+    source = tmp_path / "sound"
+    source.mkdir()
+    table = {"cues": [{"id": "cast_fire", "range": 3000, "pitchPct": 4, "attenuationDb": 2.5},
+                      {"id": "ground_cold", "range": 1800, "loop": True, "slider": "effects"}]}
+    (source / "cues.json").write_text(json.dumps(table), encoding="utf-8")
+    for name in ("cast_fire_1", "cast_fire_2", "ground_cold_1"):
+        write_wav(source / f"{name}.wav")
+    return source
+
+
+def test_sound_record_matches_the_encoding_of_the_game():
+    # MAGFrostBiteFireLPMSD's layout in Skyrim.esm, with our editor ID, path and plain loop flag.
+    body = dev10.sound_body("SPOE_Sfx_A", ["fx/a.wav"], True, 0x071E63, 0x10E425, 0, 1.32)
+    assert body == (b"EDID\x0b\0SPOE_Sfx_A\0" b"CNAM\x04\0\nT\xef\x1e" b"GNAM\x04\0c\x1e\x07\0" b"ANAM\x09\0fx\\a.wav\0"
+                    b"ONAM\x04\0%\xe4\x10\0" b"LNAM\x04\0\0\x08\0\0" b"BNAM\x06\0\0\0\x80\0\x84\0")
+
+
+def test_development_sounds_follow_the_gems(sound_source, tmp_path):
+    base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
+    rows = dev10.sound_records(sound_source)
+    built = dev10.add_sounds(base, rows)
+    # One group and two records follow the 341 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 344
+    assert int.from_bytes(built[38:42], "little") == 0x94F
+    path = tmp_path / dev10.ESP
+    path.write_bytes(built)
+    before = tmp_path / "before.esp"
+    before.write_bytes(base)
+    esp = dev10.ledger.read_esp(path)
+    assert esp.records[:-2] == dev10.ledger.read_esp(before).records
+    assert [(r.form_id, r.signature, r.editor_id) for r in esp.records[-2:]] == [
+        (0x0100094D, "SNDR", "SPOE_Sfx_CastFire"), (0x0100094E, "SNDR", "SPOE_Sfx_GroundCold")]
+    assert built.count(b"ANAM") == 3 and b"fx\\SkyrimPoE\\cast_fire_2.wav\0" in built
+    # AudioCategoryMAG unless the cue follows the weapons' slider, AudioCategorySFX.
+    magic, effects = (b"GNAM\x04\0" + category.to_bytes(4, "little") for category in (0x01A0BD, 0x0172A1))
+    assert 0 < built.index(b"SPOE_Sfx_CastFire") < built.index(magic) < built.index(b"SPOE_Sfx_GroundCold") < built.index(effects)
+    with pytest.raises(ValueError):
+        dev10.add_sounds(built, rows)
+    dev10.install_sounds(tmp_path, rows)
+    assert {p.name for p in (tmp_path / "sound/fx/SkyrimPoE").iterdir()} == {p.name for p in sound_source.glob("*.wav")}
+
+
+def test_repository_sounds_fill_every_form():
+    rows = dev10.sound_records()
+    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0x94D, 0x97D))
+    built = dev10.add_sounds(dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()), rows)
+    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 123
+
+
+def test_sound_table_rejects_missing_extra_and_unplayable_files(sound_source):
+    write_wav(sound_source / "stray_1.wav")
+    with pytest.raises(ValueError, match="without a cue"):
+        dev10.sound_records(sound_source)
+    (sound_source / "stray_1.wav").unlink()
+    write_wav(sound_source / "ground_cold_2.wav")
+    with pytest.raises(ValueError, match="Wrong number"):
+        dev10.sound_records(sound_source)
+    (sound_source / "ground_cold_2.wav").unlink()
+    write_wav(sound_source / "cast_fire_2.wav", rate=48000)
+    with pytest.raises(ValueError, match="44.1"):
+        dev10.sound_records(sound_source)
+    (sound_source / "cast_fire_1.wav").unlink()
+    (sound_source / "cast_fire_2.wav").unlink()
+    with pytest.raises(ValueError, match="Wrong number"):
+        dev10.sound_records(sound_source)
 
 
 @pytest.fixture(scope="module")
@@ -119,8 +205,16 @@ def test_rain_assets_and_player_gate(development_package):
                  for p in directory.rglob("*.hkx")}
         assert len(clips) == mode * 2
         assert clips == {k: v for k, v in dev10.RELEASE_CLIPS.items() if k.startswith("dlc01/") == (mode == 2)}
-    for name in ("arrow_rain.nif", "hailstorm.nif"):
-        assert (package / "meshes/SkyrimPoE/vfx" / name).read_bytes() == (stamp.ROOT / "data/vfx" / name).read_bytes()
+    # Every model the plugin names has to be in the package.
+    sources = {path.name: path for path in (stamp.ROOT / "data/vfx").glob("*.nif")}
+    shipped = {path.name: path for path in (package / "meshes/SkyrimPoE/vfx").glob("*.nif")}
+    assert shipped.keys() == sources.keys()
+    assert all(shipped[name].read_bytes() == sources[name].read_bytes() for name in sources)
+    # So does every sound its records name.
+    folder = package / "sound" / dev10.SOUND_FOLDER
+    sounds = {path.name: path for row in dev10.sound_records() for path in row["files"]}
+    assert {path.name for path in folder.iterdir()} == sounds.keys()
+    assert all((folder / name).read_bytes() == path.read_bytes() for name, path in sounds.items())
 
 
 def test_packaged_tree_uses_the_same_data_and_three_starter_paths(development_package):
@@ -165,3 +259,24 @@ def test_rehashed_package_with_foreign_files_is_rejected(development_package, tm
         path.write_bytes(original)
         shutil.copyfile(development_package / stamp.MANIFEST, copy / stamp.MANIFEST)
     dev10.compare(development_package, copy)
+
+
+def test_a_missing_or_stale_cyclone_pose_stops_the_build(tmp_path):
+    clips = tmp_path / "clips"
+    clips.mkdir()
+    folders = tmp_path / "package/meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE"
+    for folder, (config, poses) in dev10.package_oar.SUBMODS.items():
+        (folders / folder).mkdir(parents=True)
+        (folders / folder / "config.json").write_bytes((stamp.ROOT / "assets/oar" / config).read_bytes())
+        for pose, names in poses.items():
+            for name in names:
+                source = dev10.package_oar.source_clip(pose, name)
+                for path in (clips / source, folders / folder / name):
+                    path.write_bytes(source.encode())
+    dev10.verify_cyclone_poses(tmp_path / "package", clips)
+    (clips / "cyclone_dual.hkx").write_bytes(b"regenerated")
+    with pytest.raises(ValueError, match="Cyclone Channeling Dual/"):
+        dev10.verify_cyclone_poses(tmp_path / "package", clips)
+    (clips / "cyclone_dual.hkx").unlink()
+    with pytest.raises(ValueError, match="Cyclone Channeling Dual/"):
+        dev10.verify_cyclone_poses(tmp_path / "package", clips)

@@ -48,6 +48,18 @@ def test_penetration_form_patch_preserves_inventory_ids_and_source():
         gem_forms(gems, {"entries": ledger["entries"] * 2}, records)
 
 
+def test_development_gems_use_their_own_forms_and_identities():
+    from check_client_ids import DEVELOPMENT_GEMS, gem_forms
+    assert len({form["formId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == len(DEVELOPMENT_GEMS) == 4
+    gems = {key: {"contentId": key, "nameKo": name_ko, "shape": shape, "ready": True,
+                  "source": {"grantedEffectId": effects[0]}, "effects": [{"color": colour}] * len(effects)}
+            for key, (_, _, name_ko, shape, effects, colour) in DEVELOPMENT_GEMS.items()}
+    assert gem_forms(gems, {"entries": []}, [])["forms"] == {key: row[0] for key, row in DEVELOPMENT_GEMS.items()}
+    gems["gem.SiphonElements"]["shape"] = "S7"
+    with pytest.raises(ValueError, match="Siphon Elements"):
+        gem_forms(gems, {"entries": []}, [])
+
+
 def test_rain_development_identity_and_colliding_form():
     from check_client_ids import RAIN, RAIN_FORM, gem_forms
     candidate = {RAIN: {"contentId": RAIN, "nameKo": "화살비", "shape": "S7", "ready": True,

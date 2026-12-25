@@ -5,8 +5,12 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+import wave
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import package_oar
 import stamp
 import check_client_ids as ids
 import client_trial
@@ -84,28 +88,102 @@ def rewrite_esp(raw, report):
     return result
 
 
-DEV_FORMS = ((ids.RAIN, ids.RAIN_FORM, "화살비"), (ids.HAIL, ids.HAIL_FORM, "우박폭풍 탄환"))
+# The shipped gem of the same colour and shape each development gem copies, and where it was decided.
+DEV_TEMPLATES = {ids.RAIN: ("gem.StormcallerArrow", "개발판 498"), ids.HAIL: ("gem.StormcallerArrow", "개발판 499"),
+                 ids.SIPHON: ("gem.ChargeRegulation", "개발판 504"), ids.SNAP: ("gem.IceNova", "개발판 508")}
+DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
+MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
+BASE_RECORD_COUNT = 336
+
+SOUND_SOURCE = stamp.ROOT / "data/sound"
+SOUND_FOLDER = "fx/SkyrimPoE"
+FIRST_SOUND = 0x94D
+# Skyrim.esm sound categories, one per volume slider: AudioCategoryMAG for spells, AudioCategorySFX for weapons
+SLIDERS = {"magic": 0x01A0BD, "effects": 0x0172A1}
+# Skyrim.esm output models by how far they carry: SOMMono00900_verb, 01800_verb, 02000_verb, 03000_verb, 06000_verb
+OUTPUT_MODELS = {900: 0x0E322C, 1800: 0x10E425, 2000: 0x0E324B, 3000: 0x0F1B12, 6000: 0x0F1B1A}
 
 
-def add_rain_form(raw):
-    for i, (_, form, name) in enumerate(DEV_FORMS):
-        raw = append_form(raw, form, name, 336 + i)
+def sound_records(source=SOUND_SOURCE):
+    """Read the sound table: one row per cue with its form, editor ID and checked WAV files."""
+    rows = []
+    for index, cue in enumerate(json.loads((source / "cues.json").read_bytes())["cues"]):
+        name, loop = cue["id"], cue.get("loop", False)
+        files = sorted(source.glob(f"{name}_[0-9].wav"))
+        if not files or (loop and len(files) != 1):
+            raise ValueError(f"Wrong number of sound files: {name}")
+        for path in files:
+            with wave.open(str(path)) as sound:
+                if (sound.getnchannels(), sound.getsampwidth(), sound.getframerate()) != (1, 2, 44100) or not sound.getnframes():
+                    raise ValueError(f"Not a 16-bit mono 44.1 kHz sound: {path.name}")
+        rows.append({**cue, "loop": loop, "files": files,
+                     "form": {"formId": f"0x{FIRST_SOUND + index:06X}",
+                              "editorId": "SPOE_Sfx_" + "".join(part.title() for part in name.split("_"))}})
+    used = {path.name for row in rows for path in row["files"]}
+    if extra := {path.name for path in source.glob("*.wav")} - used:
+        raise ValueError(f"Sounds without a cue: {sorted(extra)}")
+    return rows
+
+
+def sound_body(editor, files, loop, category, model, pitch_pct, attenuation_db):
+    """Encode one standard SNDR record the way Skyrim.esm does."""
+    fields = [(b"EDID", editor.encode() + b"\0"), (b"CNAM", struct.pack("<I", 0x1EEF540A)), (b"GNAM", struct.pack("<I", category))]
+    fields += [(b"ANAM", name.replace("/", "\\").encode() + b"\0") for name in files]
+    fields += [(b"ONAM", struct.pack("<I", model)), (b"LNAM", bytes((0, 8 if loop else 0, 0, 0))),
+               (b"BNAM", struct.pack("<bbBBH", 0, pitch_pct, 128, 0, round(attenuation_db * 100)))]
+    return b"".join(struct.pack("<4sH", key, len(value)) + value for key, value in fields)
+
+
+def add_sounds(raw, rows):
+    """Append the sound group to the private copy. The first master is Skyrim.esm."""
+    count, next_id = struct.unpack_from("<II", raw, 34)
+    if next_id != FIRST_SOUND or b"SNDR" in raw:
+        raise ValueError("Review development sound allocation")
+    records = bytearray()
+    for row in rows:
+        body = sound_body(row["form"]["editorId"], [f"{SOUND_FOLDER}/{path.name}" for path in row["files"]], row["loop"],
+                          SLIDERS[row.get("slider", "magic")], OUTPUT_MODELS[row["range"]], row.get("pitchPct", 0), row.get("attenuationDb", 0))
+        records += struct.pack("<4sIIIIHH", b"SNDR", len(body), 0, 0x01000000 | int(row["form"]["formId"], 16), 0, 44, 0) + body
+    output = bytearray(raw) + struct.pack("<4sI4sIII", b"GRUP", 24 + len(records), b"SNDR", 0, 0, 0) + records
+    struct.pack_into("<II", output, 34, count + 1 + len(rows), next_id + len(rows))
+    return bytes(output)
+
+
+def install_sounds(package, rows):
+    target = package / "sound" / SOUND_FOLDER
+    target.mkdir(parents=True)
+    for row in rows:
+        for path in row["files"]:
+            shutil.copyfile(path, target / path.name)
+
+
+def add_development_forms(raw):
+    """Append every development record in FormID order."""
+    records = [(form, name, DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS] + [(MOTION_GATE, None, None)]
+    for i, (form, name, template) in enumerate(sorted(records, key=lambda row: row[0]["formId"])):
+        raw = append_form(raw, form, name, BASE_RECORD_COUNT + i, template)
     return raw
 
 
-MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
+def template_entry(key):
+    entry, = [e for e in ledger.read_json(ledger.DEFAULT_LEDGER)["entries"] if e["contentId"] == key]
+    return entry
 
 
-def add_motion_gate(raw):
-    return append_form(raw, MOTION_GATE, None, 338)
+def development_entry(template, form, **fields):
+    """Ledger row of a form this build adds. The template may be a generation 0 gem, so its age and old key stay behind."""
+    return dict(template, introducedGeneration=1, legacyKey=None, **form, **fields)
 
 
-def append_form(raw, form, name, expected_count):
+def append_form(raw, form, name, expected_count, template_key):
     """Append one development record to the private copy. Preserve all old records."""
     gate = form == MOTION_GATE
     signature = b"GLOB" if gate else b"MISC"
-    template = 0x010008E2 if gate else 0x0100093E
-    editor = b"SPOE_ContentGeneration" if gate else b"SPOE_Gem_StormcallerArrow"
+    if gate:
+        template, editor = 0x010008E2, b"SPOE_ContentGeneration"
+    else:
+        source = template_entry(template_key)
+        template, editor = 0x01000000 | int(source["formId"], 16), source["editorId"].encode()
     if raw[:4] != b"TES4" or raw[24:30] != b"HEDR\x0c\x00":
         raise ValueError("Unexpected TES4 header")
     count, next_id = struct.unpack_from("<II", raw, 34)
@@ -163,10 +241,10 @@ def append_form(raw, form, name, expected_count):
     return bytes(output)
 
 
-def compile_esp(work, package, report):
+def compile_esp(work, package, report, sounds):
     records = ledger.read_json(ledger.DEFAULT_RECORDS)
     bundle = ledger.read_json(ledger.DEFAULT_GEM_BUNDLE)
-    if len(bundle) != 54 or len(report["forms"]) != 56 or any(report["forms"].get(k) != form for k, form, _ in DEV_FORMS):
+    if len(bundle) != 54 or len(report["forms"]) != 54 + len(DEV_FORMS) or any(report["forms"].get(k) != form for k, form, _ in DEV_FORMS):
         raise ValueError("Unexpected gem roster")
     by_editor = {r["editorid"]: r for r in records}
     for row in bundle:
@@ -177,25 +255,30 @@ def compile_esp(work, package, report):
                 if change := changes.get(op["field_path"]):
                     op["value"] = change["after"]
     dev_ledger = ledger.read_json(ledger.DEFAULT_LEDGER)
-    template = next(e for e in dev_ledger["entries"] if e["contentId"] == "gem.StormcallerArrow")
+    shapes = {row["contentId"]: row for row in bundle}
     for key, form, name in DEV_FORMS:
-        dev_ledger["entries"].append(dict(template, **form, contentId=key,
-                                          decidedIn="개발판 498" if key == ids.RAIN else "개발판 499"))
+        source_key, decided = DEV_TEMPLATES[key]
+        template, source = template_entry(source_key), shapes[source_key]
+        dev_ledger["entries"].append(development_entry(template, form, contentId=key, decidedIn=decided))
         records.append({"record_type": "MiscItem", "editorid": form["editorId"],
                         "ops": [dict(op, value="스킬 젬: " + name) if op["field_path"] == "Name" else op
-                                for op in by_editor["SPOE_Gem_StormcallerArrow"]["ops"]]})
+                                for op in by_editor[template["editorId"]]["ops"]]})
         bundle.append({"contentId": key, "nameKo": name, "form": dict(form, plan="new"),
-                       "ready": True, "shape": "S7", "defaultInput": "bowRelease"})
+                       "ready": True, "shape": source["shape"], "defaultInput": source["defaultInput"]})
     marker = next(e for e in dev_ledger["entries"] if e["editorId"] == "SPOE_ContentGeneration")
-    dev_ledger["entries"].append(dict(marker, **MOTION_GATE, decidedIn="개발판 500"))
+    dev_ledger["entries"].append(development_entry(marker, MOTION_GATE, decidedIn="개발판 500"))
     records.append({"record_type": "GlobalShort", "editorid": MOTION_GATE["editorId"],
                     "ops": [{"field_path": "Data", "value": "0"}]})
+    template = template_entry(DEV_TEMPLATES[ids.RAIN][0])
+    for row in sounds:
+        dev_ledger["entries"].append(development_entry(template, row["form"], type="SNDR", category="effect", contentId=None, decidedIn="개발판 517"))
+        records.append({"record_type": "SoundDescriptor", "editorid": row["form"]["editorId"], "ops": []})
     ledger_path = work / "development-ledger.json"
     ledger_path.write_text(json.dumps(dev_ledger, ensure_ascii=False), encoding="utf-8")
     record_path, bundle_path = work / "records.json", work / "gem-bundle.json"
     for path, data in ((record_path, records), (bundle_path, bundle)):
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    output = add_motion_gate(add_rain_form(rewrite_esp((BASE / ESP).read_bytes(), report)))
+    output = add_sounds(add_development_forms(rewrite_esp((BASE / ESP).read_bytes(), report)), sounds)
     (package / ESP).write_bytes(output)
     def inventory(path):
         esp = ledger.read_esp(path)
@@ -204,12 +287,15 @@ def compile_esp(work, package, report):
     flags, masters, rows = inventory(package / ESP)
     extra = {(0x01000000 | int(form["formId"], 16), "MISC", form["editorId"], 0) for _, form, _ in DEV_FORMS}
     extra.add((0x0100094A, "GLOB", MOTION_GATE["editorId"], 0))
+    extra |= {(0x01000000 | int(row["form"]["formId"], 16), "SNDR", row["form"]["editorId"], 0) for row in sounds}
     if any(rows.count(e) != 1 for e in extra) or (flags, masters, [r for r in rows if r not in extra]) != inventory(BASE / ESP):
         raise ValueError("ESP identity or masters changed")
     require_ok(ledger.check(ledger_path, package / ESP, record_path, gem_bundle_path=bundle_path))
     rendered = gen_gem_tables.render(ledger_path, bundle_path)
     original = gen_gem_tables.OUTPUT.read_bytes()
-    expected = original.replace(b"GemForm, 73>", b"GemForm, 75>").replace(b"ContentGemKey, 54>", b"ContentGemKey, 56>")
+    expected = original
+    for kind, count in ((b"GemForm", 73), (b"ContentGemKey", 54)):
+        expected = expected.replace(b"%s, %d>" % (kind, count), b"%s, %d>" % (kind, count + len(DEV_FORMS)))
     for label in (b"kPhysicalForms", b"kContentKeys"):
         pos = expected.index(b"    }};", expected.index(label))
         lines = [row for row in rendered.splitlines(keepends=True)
@@ -245,6 +331,18 @@ RELEASE_CLIPS = {
 }
 
 
+def verify_cyclone_poses(package, clips=stamp.ROOT / "prototypes/03-cyclone-clip/out"):
+    """package_oar only warns when the generated poses are missing, so that a fresh clone still builds."""
+    oar = package / "meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE"
+    for folder, (config, poses) in package_oar.SUBMODS.items():
+        expected = {"config.json": stamp.ROOT / "assets/oar" / config}
+        expected |= {name: clips / package_oar.source_clip(pose, name) for pose, names in poses.items() for name in names}
+        for name, source in expected.items():
+            target = oar / folder / name
+            if not source.is_file() or not target.is_file() or target.read_bytes() != source.read_bytes():
+                raise ValueError(f"Missing or stale Cyclone pose: {folder}/{name}. Run gen_cyclone_loop.py and rebuild gen1")
+
+
 def install_rain_assets(package):
     oar = package / "meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE"
     if not (oar / "config.json").is_file():
@@ -262,7 +360,7 @@ def install_rain_assets(package):
             target = folder / clip
             target.parent.mkdir(exist_ok=True)
             target.write_bytes(data)
-    for name in ("arrow_rain.nif", "hailstorm.nif"):
+    for name in ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif"):
         shutil.copyfile(stamp.ROOT / "data/vfx" / name, package / "meshes/SkyrimPoE/vfx" / name)
 
 
@@ -281,8 +379,11 @@ def materialize(work, tests, raw):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
     verify_binaries(package, tests)
+    verify_cyclone_poses(package)
     install_rain_assets(package)
-    esp_sha = compile_esp(work, package, report["gemForms"])
+    sounds = sound_records()
+    install_sounds(package, sounds)
+    esp_sha = compile_esp(work, package, report["gemForms"], sounds)
     for kind, path in zip(stamp.PACK_KINDS, stamp.PACK_PATHS, strict=True):
         data = trial[kind]
         meta = data["meta"]

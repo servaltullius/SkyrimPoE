@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -90,6 +91,35 @@ namespace SkyrimPoE::Core
         double mortarMinDistanceSkyrim = 0.0;
         double mortarMaxDistanceSkyrim = 0.0;
         bool randomProjectileDirection = false;
+        bool projectilesNova = false;      // 투사체를 원형으로 고르게 쏨
+        bool leavesChilledGround = false;  // 이 피해원의 범위에 durationMs 동안 얼음 지대를 남김
+    };
+
+    // 이 주문이 소모할 수 있는 원소 주입과 소모했을 때의 값(SkillInfusion을 시전에 옮긴 것).
+    struct Gen1Infusion
+    {
+        InfusionKind kind = InfusionKind::Fire;
+        std::vector<Gen1CastSource> sources;
+        double damageMorePct = 0.0;
+        std::uint8_t additionalChains = 0;
+        double keepChancePct = 0.0;
+        double pathGroundIntervalSec = 0.0;
+        double speedChangePctPerSecond = 0.0;
+        std::uint8_t lodgedExplosionChunks = 0;
+
+        // 시전할 때가 아니라 투사체가 폭발할 때 소모한다(화염구).
+        [[nodiscard]] bool ConsumedByExplosion() const noexcept
+        {
+            return std::ranges::contains(sources, DamageSourceRole::InfusedFirebolts, &Gen1CastSource::role);
+        }
+    };
+
+    // 주입을 소모한 시전에 남는 실행 값. 피해원은 Gen1CastData::sources로 옮겨 간다.
+    struct Gen1InfusedDelivery
+    {
+        double pathGroundIntervalSec = 0.0;
+        double speedChangePctPerSecond = 0.0;
+        std::uint8_t lodgedExplosionChunks = 0;
     };
 
     // TriggeredSpellCast에 실리는 세대 1 실행 값(세대 0 시전에서는 active=false, 나머지 기본값)
@@ -97,6 +127,9 @@ namespace SkyrimPoE::Core
     {
         bool active = false;
         std::vector<Gen1CastSource> sources;
+        std::optional<Gen1Infusion> infusion;         // 아직 소모하지 않은 주입. 소모하거나 소모하지 못하면 비운다.
+        std::optional<Gen1InfusedDelivery> infused;  // 주입을 소모한 시전
+        std::optional<AilmentBlast> ailmentBlast;    // 적의 상태 이상을 소모해 터지는 시전(돌발)
         ProjectileProximity projectileProximity = ProjectileProximity::None;
         double projectileTravelSkyrim = -1.0;  // no measured flight. Arc passes its segment sum at impact.
         unsigned piercedEnemies = 0;  // Completed pierces before this impact, independent of remaining budget.
@@ -134,6 +167,14 @@ namespace SkyrimPoE::Core
 
     // 역할별 첫 피해원(없으면 nullptr)
     [[nodiscard]] const Gen1CastSource* FindGen1Source(const Gen1CastData& data, DamageSourceRole role) noexcept;
+
+    // 소모한 상태 이상에 맞는 피해원(없으면 nullptr). 동결은 주 피해원이다.
+    [[nodiscard]] const Gen1CastSource* FindBlastSource(const Gen1CastData& data, AilmentKind consumed) noexcept;
+    // depth번째 폭발이 한 번 더 번질 수 있는지(처음 폭발이 1번째)와, 번진 폭발이 터질 때까지의 시간. roll01은 [0, 1) 난수.
+    [[nodiscard]] bool BlastSpreads(const AilmentBlast& blast, std::uint8_t depth) noexcept;
+    [[nodiscard]] double BlastSpreadDelay(const AilmentBlast& blast, double roll01) noexcept;
+    // 처음 폭발이 남기는 잔류물 수. 하나는 늘 남기고, 품질의 확률에 들면 하나를 더한다.
+    [[nodiscard]] std::uint8_t BlastRemnants(const AilmentBlast& blast, double roll01) noexcept;
 
     // 적중 시점 피해 배율 규칙: 분기한 투사체(분기 보조), 관통한 뒤(관통 보조)를 곱한다. 연쇄 보조의 배율은 이미 기본 피해에 들어 있다.
     // 세대 1 수제 주문(Gen1HitDamageMultiplier)과 스카이림 원본 주문 바인딩(NativeShotDamageScale, 결정 297)이 함께 쓴다.
@@ -239,6 +280,11 @@ namespace SkyrimPoE::Core
     // 이중 시전 같은 시전 단위 배율을 모든 피해원에 곱한다.
     void ScaleGen1Cast(Gen1CastData& data, double damageMult, double radiusMult) noexcept;
 
+    // 원형 발사에서 투사체 하나의 방향(정면 기준, 라디안). 개수만큼 고르게 나눈다.
+    [[nodiscard]] double Gen1NovaYaw(std::uint32_t index, std::uint32_t count) noexcept;
+    // 초당 변화율(%)로 빨라지거나 느려지는 투사체가 이번 갱신에 곱할 속도 배율
+    [[nodiscard]] double Gen1SpeedStepFactor(double changePctPerSecond, double deltaSec) noexcept;
+
     // 밀치기 세기: 중심에서 가까우면 knockbackMorePctAtMinDist, 거리 한도에서 ...AtMaxDist, 그 사이는 선형 보간.
     [[nodiscard]] double Gen1KnockbackMagnitude(const Gen1CastSource& source, double distanceSkyrim,
         double baseMagnitude = kGen1KnockbackBaseMagnitude) noexcept;
@@ -255,6 +301,10 @@ namespace SkyrimPoE::Core
         double lifetimeSec = 0.0;   // 0이면 데이터에 수명 없음
         double maxRangeSkyrim = 0.0;  // 0이면 데이터에 사거리 없음
         bool explodesAtEnd = false;   // 사거리·수명 끝에서 충돌 폭발 피해원을 터뜨림
+        // 주입을 소모한 시전에만 있는 피해원
+        int lodgedExplosion = -1;       // 적에게 박힌 뒤 터짐(관통·분기·연쇄보다 먼저)
+        int dissipationExplosion = -1;  // 투사체가 사라지는 자리에서 터짐
+        int pathGround = -1;            // 지나간 자리의 점화 지대
     };
 
     [[nodiscard]] Gen1ProjectilePlan MakeGen1ProjectilePlan(const Gen1CastData& data) noexcept;

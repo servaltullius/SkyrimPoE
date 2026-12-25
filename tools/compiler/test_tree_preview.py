@@ -14,6 +14,7 @@ import pytest
 
 import choice_answers
 import compile_tree_poe2 as compiler
+from client_version import CLIENT_TAG, CLIENT_VERSION
 import extract_tree_game10 as extra
 import preview_tree_poe2 as preview
 import tree_game10 as client
@@ -103,7 +104,7 @@ def test_wrong_snapshot_is_rejected(monkeypatch, tmp_path):
         preview.load_inputs(tmp_path, tmp_path)
     meta["pobManifestSha1"]["TreeData/1_0/tree.lua"] = hashlib.sha1(tree.read_bytes()).hexdigest()
     monkeypatch.setattr(preview, "read_game_manifest", lambda *args, **kwargs: {"tag": "poe2_production/tags/0.5.5h"})
-    with pytest.raises(ValueError, match="1.0.0 client snapshot"):
+    with pytest.raises(ValueError, match=f"{re.escape(CLIENT_VERSION)} client snapshot"):
         preview.load_inputs(tmp_path, tmp_path)
 
 
@@ -111,7 +112,7 @@ def test_wrong_snapshot_is_rejected(monkeypatch, tmp_path):
 def source():
     if not (preview.DEFAULT_POB / "TreeData/1_0/tree.lua").is_file() or not (
             preview.DEFAULT_GAME / "extract-manifest.json").is_file():
-        pytest.skip("Local PoB 0.25.0 and 1.0.0 client tables unavailable")
+        pytest.skip("Local PoB 0.25.0 and 1.0 client tables unavailable")
     return preview.compile_preview(preview.DEFAULT_POB, preview.DEFAULT_GAME)
 
 
@@ -124,9 +125,9 @@ def test_real_preview_classes_and_replacements(source, nodes):
     tree = source["tree"]
     meta = tree["meta"]
     assert meta["schema"] == "skyrimpoe.treePreview" and meta["gameVersion"] == "1.0-preview"
-    assert meta["gameDataVersion"] == "1.0.0" and meta["pobVersion"] == "0.25.0"
+    assert meta["gameDataVersion"] == CLIENT_VERSION and meta["pobVersion"] == "0.25.0"
     assert "TreeData/1_0/tree.lua" in meta["sourceSha256"] and compiler.TREE_FILE not in meta["sourceSha256"]
-    assert len(nodes) == meta["nodeCount"] == 4987 and meta["onlyImageExcluded"] == 435
+    assert len(nodes) == meta["nodeCount"] == 5002 and meta["onlyImageExcluded"] == 437
     assert source["preview"]["omittedStats"] == 106
     classes = {k["contentId"]: k for k in tree["classes"]}
     assert len(classes) == 10 and len({k["startNodeId"] for k in classes.values()}) == 6
@@ -168,8 +169,8 @@ def test_real_preview_graph_and_edges(source, nodes):
         seeds = klass["startNeighbors"]
         assert len(seeds) == 2
         unlocked = {i for i in main if "unlock" not in nodes[i]}
-        assert len(traverse(nodes, seeds, unlocked)) == graph["ordinaryReachable"] == 4261
-        for grants, count in [(set(), 4276), ({5571}, 4452)]:
+        assert len(traverse(nodes, seeds, unlocked)) == graph["ordinaryReachable"] == 4276
+        for grants, count in [(set(), 4291), ({5571}, 4467)]:
             reached = set()
             while True:
                 allowed = {i for i in main if set(nodes[i].get("unlock", [])) <= reached | grants}
@@ -184,7 +185,7 @@ def test_real_preview_graph_and_edges(source, nodes):
     assert all("recipeOnly" not in n for n in nodes.values() if n.get("alias"))
     ordered = source["tree"]["nodes"]
     edges = source["tree"]["visualEdges"]
-    assert len(edges) == 5657 and sum(len(edge) == 8 for edge in edges) == 3012
+    assert len(edges) == 5676 and sum(len(edge) == 8 for edge in edges) == 3026
     for i, j, asc, *arc in edges:
         a, b = ordered[i], ordered[j]
         assert a["id"] in b["adj"] and b["id"] in a["adj"]
@@ -220,7 +221,7 @@ def test_real_preview_effects_and_gates(nodes):
 
 def test_client_choice_answers_without_pob():
     if not (preview.DEFAULT_GAME / "extract-manifest.json").is_file() or not extra.DEFAULT_EXTRA.is_dir():
-        pytest.skip("Local 1.0.0 client tables unavailable")
+        pytest.skip("Local 1.0 client tables unavailable")
     tables = client.GameTables(preview.DEFAULT_GAME, extra.DEFAULT_EXTRA, {"sourceSha256": {}})
     choice_answers.verify_answers(tables)
 
@@ -400,7 +401,7 @@ def test_real_combat_windows_and_debuffs_against_client(source, combat_report):
             found.add(tag)
     assert found == fields.keys()
     assert source["preview"]["pinnedBonus"]["5284"]["client"] == nodes[5284]["stats"][0] + ", up to 50%"
-    assert nodes[5284]["statsKo"][0].endswith("최대 50%")
+    assert "최대 50%" in nodes[5284]["statsKo"][0]
     assert [s["status"] for s in records["36479"]["variants"]["cls.Shadow"]] == ["unsupported", "full", "full"]
     assert [s["status"] for s in records["42347"]["node"]] == ["unsupported", "full"]
     assert "10% increased damage taken and 10% reduced damage dealt" in next(
@@ -446,7 +447,7 @@ def test_real_charge_windows_against_cpp_report(source, combat_report):
     levels, _, _ = preview.ordinary_support(tree)
     assert all(levels[int(key)] == "full" for key in expected)
     compare = preview.summarize_support(tree, json.loads(compiler.PACK_PATH.read_bytes()))["fromPlayable"]
-    assert (compare["common"], compare["added"], compare["removed"]) == (3813, 448, 96)
+    assert (compare["common"], compare["added"], compare["removed"]) == (3813, 463, 96)
     lost = {row["id"]: row for row in compare["lostFull"]}
     assert not set(lost).intersection(map(int, expected))
     assert 7344 not in lost
@@ -510,7 +511,7 @@ def test_real_preview_preserves_constraints_and_translated_lines(nodes):
     assert nodes[50042]["deferred"] and len(nodes[50042]["stats"]) == 4
     free = [nodes[k] for k in nodes[50042]["adj"] if nodes[k].get("freeAlloc")]
     assert len(free) == 7 and all(n["deferred"] and n["requiresWeaponSetReview"] for n in free)
-    assert {i for i, n in nodes.items() if "questFlag" in n and n["deferred"]} == {30100, 34567, 38813, 60251}
+    assert {i for i, n in nodes.items() if "questFlag" in n and n["deferred"]} == {13254, 30100, 34567, 38813, 60251}
     assert nodes[30100]["questFlag"] == "AscendancyHuntress3HiddenNotableUnlocked"
     assert nodes[34567]["questFlag"] == "ChayulaAlternateSkin"
     for key, count in ((4367, 2), (11526, 1)):
@@ -551,6 +552,17 @@ def test_display_support_keeps_runtime_flags_and_variants_independent():
     mixed["nodes"][0]["id"] = 999
     with pytest.raises(ValueError, match="does not match"):
         preview.attach_display_support(tree, parsed, mixed)
+
+
+def test_quality_of_all_skills_names_the_one_gem_that_gains_nothing():
+    lines = ["+5% to Quality of all Skills", "+5 to all Attributes"]
+    node = {"id": 20686, "k": 1, "stats": lines}
+    parsed = {"contentGeneration": 1, "nodes": {"20686": {"node": [
+        {"line": lines[0], "status": "full", "stats": {"allSkillQuality": 5.0}},
+        {"line": lines[1], "status": "full", "stats": {"flatStr": 5.0, "flatDex": 5.0, "flatInt": 5.0}}]}}}
+    preview.attach_display_support({"nodes": [node]}, parsed, {"contentGeneration": 1, "nodes": []})
+    assert [row["status"] for row in node["statSupport"]] == ["partial", "full"]
+    assert "회오리바람" in node["statSupport"][0]["reason"] and "displayDeferred" not in node
 
 
 def test_support_summary_uses_reachable_displays_after_drawbacks_and_counts_sources():
@@ -677,7 +689,7 @@ def test_real_skill_joins_and_level_rows(source, nodes):
     assert "아이템을 지급하지 않습니다" in records[15108]["deferredReason"]
     assert "토템" in records[42117]["deferredReason"]
     assert source["preview"]["itemReview"] == {
-        "effectId": 15108, "status": "unconfirmed", "grant": False, "untypedRow": 5122,
+        "effectId": 15108, "status": "unconfirmed", "grant": False, "untypedRow": 5135,
         "candidateBaseItem": "Metadata/Items/MaligarosPerfectionArm"}
     data = source["tree"]["choiceSkillData"]
     assert data["levelRequirements"] == [0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90]
@@ -723,23 +735,25 @@ def test_real_text_provenance_and_conflicts(source, nodes):
                for en, ko in zip(o["stats"], o["statsKo"], strict=True))
     assert all(en != ko for n in nodes.values() if "choiceEffects" in n
                for en, ko in zip(n["stats"], n["statsKo"], strict=True))
-    assert sum(map(len, source["preview"]["parentKorean"].values())) == 7
+    assert sum(map(len, source["preview"]["parentKorean"].values())) == 4
     assert source["preview"]["keystoneKorean"]["counts"] == {
-        "passiveCsd": 84, "keywordPopup": 5, "unmatched": 1, "subjectConflict": 1}
+        "passiveCsd": 89, "keywordPopup": 1, "subjectConflict": 1}
     untranslated = {(k, i) for k, n in nodes.items() if n["k"] == compiler.KIND_KEYSTONE
                     for i, (en, ko) in enumerate(zip(n["stats"], n["statsKo"], strict=True), 1) if en == ko}
-    assert untranslated == {(14793, 4), (55048, 1)}
+    assert untranslated == {(55048, 1)}
     assert nodes[40578]["statsKo"][0] == nodes[40578]["stats"][0]
     assert nodes[26959]["statsKo"] == nodes[26959]["stats"]
     assert source["preview"]["keystoneKorean"]["sources"][47759]["popup"] == "WhispersOfDoom"
     hashes = source["tree"]["meta"]["sourceSha256"]
-    assert len(extra.ALL_FILES) == 16
-    assert all(hashes["treeGame10/" + path] == digest for path, digest in extra.ALL_FILES.items())
+    assert len(extra.ALL_FILES) == 18
+    # Gem quality is in the same extract, but the tree does not read it.
+    unused = {"progression/tables/data/balance/grantedeffectqualitystats.datc64.json"}
+    assert {path: digest for path, digest in extra.ALL_FILES.items() if hashes.get("treeGame10/" + path) != digest}.keys() == unused
     assert all(hashes[f"ggpk/{locale}/activeskills.datc64.json"] for locale in ("ko", "en"))
 
 
 def test_missing_or_corrupt_tree_snapshot_fails(tmp_path):
-    base = {"tag": extra.TAG, "tool": {"sha256": extra.TOOL_SHA}, "schema": {"sha256": extra.SCHEMA_SHA},
+    base = {"tag": CLIENT_TAG, "tool": {"sha256": extra.TOOL_SHA}, "schema": {"sha256": extra.SCHEMA_SHA},
             "ggpk": {"sizeBytes": 100, "modifiedUtc": "test"}, "missingFiles": []}
     with pytest.raises(ValueError, match="Missing tree dataset"):
         extra.verify_extra(tmp_path, base)
@@ -756,7 +770,7 @@ def test_missing_or_corrupt_tree_snapshot_fails(tmp_path):
 
 
 def test_original_tree_snapshot_needs_separate_progression_provenance(tmp_path, monkeypatch):
-    base = {"tag": extra.TAG, "tool": {"sha256": extra.TOOL_SHA}, "schema": {"sha256": extra.SCHEMA_SHA},
+    base = {"tag": CLIENT_TAG, "tool": {"sha256": extra.TOOL_SHA}, "schema": {"sha256": extra.SCHEMA_SHA},
             "ggpk": {"sizeBytes": 100, "modifiedUtc": "test"}, "missingFiles": []}
     (tmp_path / extra.MANIFEST).write_text(json.dumps(extra.fingerprint(base)), encoding="utf-8")
     monkeypatch.setattr(extra, "digest", lambda path: extra.ALL_FILES[path.relative_to(tmp_path).as_posix()])
@@ -831,7 +845,7 @@ def test_wrong_ownership_and_out_of_order_choices_fail():
                2: {"Id": "a", "Stats": []}, 3: {"Id": "b", "Stats": []}, 4: {"Id": "c", "Stats": []}}
     for order in ((3, 2), (2, 4), (2,), (2, 2)):
         with pytest.raises(ValueError, match="order or membership"):
-            tables.check_variants({1: {"choiceEffects": [{"effectId": k} for k in order]}}, passive)
+            tables.check_variants({1: {"choiceEffects": [{"effectId": k} for k in order]}}, passive, {})
 
 
 def test_parser_requires_drawbacks_and_separates_graph_grants():
@@ -842,6 +856,10 @@ def test_parser_requires_drawbacks_and_separates_graph_grants():
         preview.check_keystone_mappings(55048, lines[:1])
     with pytest.raises(ValueError, match="drawback"):
         preview.check_keystone_mappings(59451, lines)
+    turns = [{"status": "full", "stats": {"elementalEquilibrium": 1.0}}] * 3
+    preview.check_keystone_mappings(46742, turns)
+    with pytest.raises(ValueError, match="drawback"):
+        preview.check_keystone_mappings(46742, turns[:2])
     with pytest.raises(ValueError, match="Deferred choice"):
         preview.check_choice_mappings(635, {"effectId": 19007, "deferred": True}, lines)
     option = {"effectId": 12795, "grantStartClass": "cls.Sorceress", "grantPts": 4}

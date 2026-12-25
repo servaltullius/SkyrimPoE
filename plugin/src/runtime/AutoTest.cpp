@@ -14,7 +14,9 @@
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "core/BladePillar.h"
+#include "core/BuffShow.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/CameraShake.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowGemRuntime.h"
@@ -29,12 +31,15 @@
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/MeleeProbe.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/GemInventory.h"
 #include "runtime/GridProvider.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/UiHost.h"
+#include "runtime/HeadTracking.h"
 #include "runtime/HitReaction.h"
+#include "runtime/InfusionRuntime.h"
 #include "runtime/ItemTracker.h"
 #include "runtime/ItemDisplayNameRuntime.h"
 #include "runtime/MainUpdateHook.h"
@@ -46,6 +51,7 @@
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
 #include "runtime/UncutFormTables.generated.h"
@@ -68,6 +74,7 @@
 #include "core/ItemCrafting.h"
 #include "core/ItemDisplayName.h"
 #include "core/ItemFormatter.h"
+#include "core/KillTracker.h"
 #include "core/LootTable.h"
 #include "core/MapSystem.h"
 #include "core/MetaBuffCore.h"
@@ -171,6 +178,7 @@ namespace SkyrimPoE::Runtime
         // 계획 4.11: gems GM3c·GM4와 save U2의 미준비 견본. P4b-5부터 뼈 박살.
         constexpr std::string_view kAutoTestNotReadyGen1Gem = "gem.Boneshatter";
         constexpr RE::FormID kGemsTargetNpcId = 0x00039D21;  // EncBandit06Melee1HNordM (Skyrim.esm, 결정 173 대조, Lv25, 사람 크기)
+        constexpr RE::FormID kBowWeapon = 0x13985, kBowAmmo = 0x1397D;  // HuntingBow, IronArrow (Skyrim.esm)
         // Skyrim.esm crSprigganPoisonClaw: 체력 값 변경(crSprigganClawFFContact, 독 저항) 2/초 10초, 조건 없음. 적 ES 진단용 지속 피해
         constexpr RE::FormID kSprigganPoisonClawId = 0x000F23D2;
         constexpr float kTestIsolationRadius = 1200.0f;
@@ -928,7 +936,6 @@ namespace SkyrimPoE::Runtime
             std::uint32_t savedLevel{};
             Core::InputAssignments savedInputs{};
             bool requestedSave{};
-            bool promptedSecond{};
             NewGameStep step = NewGameStep::Prepare;
             Clock::time_point since{};
             std::optional<Clock::time_point> mainMenuSince;
@@ -2705,6 +2712,47 @@ namespace SkyrimPoE::Runtime
         bool BeginMapScenes(RE::PlayerCharacter* player);
         void TickMapScenes(RE::PlayerCharacter* player);
         void FinishBowScenes(const std::string& reason);
+        constexpr int kShowcaseChecks = 3;  // 새 게임 수신, 진입 판정, 연출 재생
+        void FinishShowcase(const std::string& reason);
+        void TickShowcase(RE::PlayerCharacter* player);
+
+        // 플레이어가 죽으면 엔진이 몇 초 뒤 마지막 저장을 불러와, 시험은 '예상 밖의 로드'로만 끝난다. 죽기 직전과 직후를 남긴다.
+        void WatchPlayerDeath()
+        {
+            static std::string alive;
+            static bool wasDead = false;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || !player->Is3DLoaded()) return;
+            const auto vitals = [&] {
+                auto* values = player->AsActorValueOwner();
+                auto text = std::format("레벨 {}", player->GetLevel());
+                for (const auto& [name, value] : { std::pair{ "생명", RE::ActorValue::kHealth }, std::pair{ "매지카", RE::ActorValue::kMagicka },
+                         std::pair{ "지구력", RE::ActorValue::kStamina } }) {
+                    text += std::format(", {} {:.0f}(기본 {:.0f}, 영구 {:.0f}, 임시 {:+.0f}, 피해 {:+.0f})", name, values->GetActorValue(value),
+                        values->GetBaseActorValue(value), values->GetPermanentActorValue(value),
+                        player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, value),
+                        player->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, value));
+                }
+                return text;
+            };
+            const bool dead = player->IsDead();
+            if (!dead) {
+                alive = vitals();
+            } else if (!wasDead) {
+                const auto& data = player->GetActorRuntimeData();
+                const auto killer = data.myKiller.get();
+                const auto* high = data.currentProcess ? data.currentProcess->middleHigh : nullptr;
+                const auto* hit = high ? high->lastHitData : nullptr;
+                const auto aggressor = hit ? hit->aggressor.get() : RE::NiPointer<RE::Actor>{};
+                const auto at = player->GetPosition();
+                LogInfo(std::format("플레이어가 죽음: 죽인 액터 {:08X}, 마지막 타격 {:.1f}(액터 {:08X}), 자리 {:.0f} {:.0f} {:.0f}, 우리 생명 보정 {:+.1f}.",
+                    killer ? killer->GetFormID() : 0u, hit ? hit->totalDamage : 0.0f, aggressor ? aggressor->GetFormID() : 0u, at.x, at.y, at.z,
+                    SaveLoad::GetStateCopy().appliedHealthDelta));
+                LogInfo(std::format("플레이어가 죽기 직전: {}. 죽은 뒤: {}.", alive, vitals()));
+            }
+            wasDead = dead;
+        }
+        void CloseShowcaseMenus(RE::UI* ui);
         bool BeginAutoTestSession(std::string allowedSaveSlot, bool allowPreserveSave = false);
         void BlockSessionManualSaves(RE::PlayerCharacter& player);
         bool ObserveAndEnforceManualSaveGuard();
@@ -2745,6 +2793,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.mapOnly ? MapExpectedChecks() :
                 g_cfg.bowOnly ? static_cast<int>(kBowChecks.size()) :
                 g_cfg.meleeOnly ? static_cast<int>(kMeleeChecks.size()) :
+                g_cfg.showcase ? kShowcaseChecks :
                 g_cfg.newGameOnly ? static_cast<int>(kNewGameChecks.size()) :
                 g_cfg.preserveOnly ? static_cast<int>(g_cfg.preserveSaves.size() * 4) :
                 g_cfg.firstInstall ? static_cast<int>(kFirstInstallChecks.size() + (g_cfg.choiceTrial ? kChoiceChecks.size() : 0)) :
@@ -2771,6 +2820,7 @@ namespace SkyrimPoE::Runtime
                 g_cfg.bowOnly ? " (활 발사 탐침)" :
                 g_cfg.meleeOnly ? " (melee probe run)" :
                 g_cfg.dev10 ? " (1.0-dev starter bow)" :
+                g_cfg.showcase ? " (연출 장면)" :
                 g_cfg.newGameOnly ? " (newgame-only run)" :
                 g_cfg.preserveOnly ? " (preserve-only run)" :
                 g_cfg.choiceTrial ? " (1.0-preview choices)" :
@@ -2906,7 +2956,13 @@ namespace SkyrimPoE::Runtime
                     CheckItems(static_cast<ItemsCheck>(i), false,
                         std::format("건너뜀 ({}). {}", kItemsStepNames[static_cast<std::size_t>(g_items.step)], reason));
                 }
+            } else if (g_cfg.showcase) {
+                for (const auto check : { NewGameCheck::NewGameReceived, NewGameCheck::Decision }) {
+                    CheckNewGame(check, false, std::format("건너뜀. {}", reason));
+                }
+                FinishShowcase(reason);
             } else if (g_cfg.newGameOnly) {
+                if (g_cfg.dev10) ReleaseMeleeState();
                 for (std::size_t i = 0; i < kNewGameChecks.size(); ++i) {
                     CheckNewGame(static_cast<NewGameCheck>(i), false, std::format("건너뜀. {}", reason));
                 }
@@ -10659,8 +10715,9 @@ namespace SkyrimPoE::Runtime
                 FinishAndScheduleQuit(std::format("[{}:{}] {}", g_cfg.dev10 ? "dev10" : "newgame", stepName, detail));
             };
             const bool awaitingSaveRequest = g_cfg.dev10 && g_newGame.step == Step::Save && !g_newGame.requestedSave;
-            const bool interactive = g_cfg.dev10 && (g_newGame.step == Step::AwaitWorld ||
-                g_newGame.step == Step::WaitGrant || awaitingSaveRequest || (g_newGame.step == Step::Reload && loadStartedInStep));
+            const bool interactive = (g_cfg.showcase && (g_newGame.step == Step::AwaitWorld || g_newGame.step == Step::WaitGrant)) ||
+                (g_cfg.dev10 && (g_newGame.step == Step::AwaitWorld ||
+                g_newGame.step == Step::WaitGrant || awaitingSaveRequest || (g_newGame.step == Step::Reload && loadStartedInStep)));
             if (unexpectedLoad || unexpectedSave || (signaled && !succeeded) || (!interactive && elapsed > 90.0) ||
                 std::chrono::duration<double>(now - g_startedAt).count() > g_cfg.globalTimeoutSec) {
                 fail((unexpectedLoad || unexpectedSave) ? "새 게임 시험 중 예상 밖의 로드 또는 저장이 발생했습니다." :
@@ -10679,6 +10736,7 @@ namespace SkyrimPoE::Runtime
                 (mainMenu ? !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME) :
                     !ui->IsModalMenuOpen() && !ui->IsMenuOpen(RE::FaderMenu::MENU_NAME));
             const auto generation = SaveLoad::WorldGemGeneration();
+            if ((g_cfg.showcase || g_cfg.dev10) && g_newGame.step >= Step::AwaitWorld) CloseShowcaseMenus(ui);
 
             if (g_cfg.dev10 && player && !loading && newGameCount > g_newGame.newGameCountBefore &&
                 g_newGame.step >= Step::AwaitWorld) {
@@ -10861,8 +10919,14 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             case Step::WaitGrant: {
+                if (g_cfg.showcase) {
+                    if (ready) TickShowcase(player);
+                    break;
+                }
                 if (g_cfg.dev10) {
-                    if (ready) TickDev10Play(player, engineIdle && !dialogue);
+                    if (!ready) break;
+                    TickDev10Play(player, engineIdle && !dialogue);
+                    if (g_newGame.step == Step::WaitGrant && g_newGame.preOpenChecked) TickShowcase(player);
                     break;
                 }
                 if (!ready) {
@@ -12320,13 +12384,14 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        // 가방에 없으면 넣고(끝에 뺄 목록에 적음) 그 손에 든다.
+        // 가방에 없으면 넣고(끝에 뺄 목록에 적음) 그 손에 든다. 방패는 손이 아니라 방패의 칸에 낀다.
         bool EquipMeleeWeapon(RE::PlayerCharacter* player, RE::FormID formId, bool rightHand)
         {
-            auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(formId);
+            auto* weapon = RE::TESForm::LookupByID<RE::TESBoundObject>(formId);
             auto* equipMgr = RE::ActorEquipManager::GetSingleton();
-            auto* slot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(rightHand ? kRightHandSlotId : kLeftHandSlotId);
-            if (!player || !weapon || !equipMgr || !slot) {
+            const bool shield = weapon && weapon->IsArmor();
+            auto* slot = shield ? nullptr : RE::TESForm::LookupByID<RE::BGSEquipSlot>(rightHand ? kRightHandSlotId : kLeftHandSlotId);
+            if (!player || !weapon || !equipMgr || (!shield && !slot)) {
                 return false;
             }
             const auto have = player->GetItemCount(weapon);
@@ -13158,7 +13223,7 @@ namespace SkyrimPoE::Runtime
                     return true;
                 case K::UnequipLeft:
                     if (auto* left = player->GetEquippedObject(true)) {
-                        if (auto* equipMgr = RE::ActorEquipManager::GetSingleton(); equipMgr && left->IsWeapon()) {
+                        if (auto* equipMgr = RE::ActorEquipManager::GetSingleton(); equipMgr && (left->IsWeapon() || left->IsArmor())) {
                             equipMgr->UnequipObject(player, left->As<RE::TESBoundObject>(), nullptr, 1, nullptr, false, true, false, true);
                         }
                     }
@@ -13221,6 +13286,9 @@ namespace SkyrimPoE::Runtime
 #include "AutoTestTooltipGrid.inl"
 #include "AutoTestGearDualWield.inl"
 #include "AutoTestGearForeignUid.inl"
+
+        std::string DescribeCycloneBlockers(RE::PlayerCharacter* player);
+#include "AutoTestShowcase.inl"
 
         void TickWeaponProbe()
         {
@@ -19029,10 +19097,7 @@ namespace SkyrimPoE::Runtime
             if (!player) {
                 return;
             }
-            CycloneRuntime::ForceRefreshYieldCheckOnMainThread(player);
-            if (!CycloneRuntime::IsYieldingToFrenzy()) {
-                return;
-            }
+            // 양보는 대검을 들었을 때만 하므로(결정 527) 뒤에 대검을 드는 장면을 위해 효과가 있으면 무기와 관계없이 걷는다.
             auto* handler = RE::TESDataHandler::GetSingleton();
             auto* frenzyEffect = handler ? handler->LookupForm<RE::EffectSetting>(kFrenzyEffectLocalId, kFrenzyPlugin) : nullptr;
             auto* mt = player->AsMagicTarget();
@@ -19048,6 +19113,9 @@ namespace SkyrimPoE::Runtime
                 }
             }
             CycloneRuntime::ForceRefreshYieldCheckOnMainThread(player);
+            if (dispelled == 0) {
+                return;
+            }
             LogInfo(std::format(
                 "Baseline save had BerserkerFrenzy active (Decision 63 YieldToFrenzy active); dispelled={} effect(s), yieldingNow={}.",
                 dispelled, CycloneRuntime::IsYieldingToFrenzy()));
@@ -19584,7 +19652,8 @@ namespace SkyrimPoE::Runtime
                 std::scoped_lock lock(g_msgMutex);
                 requested = g_sessionSaveRequested && SameSaveStem(stem, g_expectedSaveStem);
                 g_sessionSaveRequested = false;
-                g_sessionUnexpectedSave |= !requested;
+                // 연출 장면은 세이브를 읽지도 쓰지도 않는다. 새 게임 직후 다른 모드가 하는 자동 저장으로 끊지 않고, 우리 코세이브만 거부한다.
+                g_sessionUnexpectedSave |= !requested && !g_cfg.showcase;
                 if (requested) {
                     if (g_saveMatched) {
                         if (!g_saveAtNextMessage) {
@@ -19597,7 +19666,8 @@ namespace SkyrimPoE::Runtime
                 }
             }
             SaveLoad::OnTestSessionSave(stem, requested);
-            if (!requested) {
+            // 중단하면 모드가 보존 모드로 바뀌어 스킬이 모두 꺼지므로, 끊지 않는 연출 장면은 저장만 거부한다.
+            if (!requested && !g_cfg.showcase) {
                 SaveLoad::LockTestSessionForQuit(true);
             }
             return;
@@ -19643,6 +19713,7 @@ namespace SkyrimPoE::Runtime
 
         // 모든 모드 공통: 끈 시험 액터에 3초 뒤 삭제 표시(4.6).
         SweepTestActorDeletes();
+        WatchPlayerDeath();
 
         if (g_cfg.gen1GateOnly) {
             try {

@@ -78,6 +78,7 @@ RECORD_TYPE_SIGNATURES = {
     "Spell": "SPEL",
     "MiscItem": "MISC",
     "Explosion": "EXPL",
+    "SoundDescriptor": "SNDR",
     "Static": "STAT",
     "Projectile": "PROJ",
     "Global": "GLOB",

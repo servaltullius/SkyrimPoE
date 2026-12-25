@@ -14,6 +14,7 @@
 #include "core/ItemData.h"
 #include "core/KillTracker.h"
 #include "core/PassiveTreeData.h"
+#include "core/TreeVersion.h"
 #include "core/SkillSystem.h"
 #include "core/StatEngine.h"
 #include "runtime/Addresses.h"
@@ -21,6 +22,7 @@
 #include "runtime/AutoTest.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
+#include "runtime/CameraShake.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
@@ -46,10 +48,13 @@
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/RunicWardRuntime.h"
+#include "runtime/InfusionRuntime.h"
 #include "runtime/BreachRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 #include "runtime/HitReaction.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
@@ -271,11 +276,11 @@ namespace
             check(RE::TESObjectMISC::FORMTYPE, key, entry.localFormId);
         });
         if (contentGeneration == 1 && version == "1.0-dev") {
-            const auto& rain = Core::GemForms::kRainForm;
-            check(RE::TESObjectMISC::FORMTYPE, rain.contentId, rain.localFormId);
+            for (const auto& gem : Core::GemForms::kDevelopmentForms)
+                check(RE::TESObjectMISC::FORMTYPE, gem.contentId, gem.localFormId);
             check(RE::TESGlobal::FORMTYPE, "SPOE_RainMotion", kRainMotion);
-            const auto& hail = Core::GemForms::kHailForm;
-            check(RE::TESObjectMISC::FORMTYPE, hail.contentId, hail.localFormId);
+            for (std::size_t cue = 0; cue < Core::kSoundCueCount; ++cue)
+                check(RE::BGSSoundDescriptorForm::FORMTYPE, Core::kSoundCueRules[cue].id, kSoundCueBase + static_cast<RE::FormID>(cue));
         }
         check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_IceNova", kVfxIceNova);
         check(RE::BGSExplosion::FORMTYPE, "SPOE_Vfx_ShockNova", kVfxShockNova);
@@ -385,13 +390,13 @@ namespace
         const auto meta = nlohmann::json::parse(raw).at("meta");
         if (meta.at("schema") != "skyrimpoe.treePreview" || meta.at("schemaVersion") != 2 ||
             meta.at("game") != "poe2" || meta.at("gameVersion") != "1.0-preview" ||
-            meta.at("gameDataVersion") != "1.0.0" || meta.at("pobVersion") != "0.25.0" ||
+            meta.at("gameDataVersion").get<std::string>() != Core::kClientDataVersion || meta.at("pobVersion") != "0.25.0" ||
             meta.at("contentGeneration") != 1 || meta.contains("buildId"))
             throw std::runtime_error("Unexpected choice trial data");
         Core::PassiveTreeData candidate;
         std::string error;
         if (!candidate.LoadFromJsonString(raw, &error) || !candidate.UsesChoiceRules() ||
-            candidate.NodeCount() != 4987 || candidate.SkillCatalog().skills.size() != 27)
+            candidate.NodeCount() != 5002 || candidate.SkillCatalog().skills.size() != 27)
             throw std::runtime_error("Choice trial tree failed validation: " + error);
         g_treeData = std::move(candidate);
         SKSE::log::info("Choice trial only: 1.0-preview tree {} on 0.5 base {}.", id, identity.buildId);
@@ -437,6 +442,7 @@ namespace
 
         Runtime::SkillExecution::Initialize(&g_killTracker, &g_statEngine);
         Runtime::HitReaction::Initialize(&g_commandQueue, &g_config);
+        Runtime::CameraShake::Initialize(&g_config);
         const auto* gen1Items = generation->contentGeneration == 1 ? &g_gen1Items : nullptr;
         auto* legacyCharms = gen1Items ? nullptr : &g_charmSystem;
         Runtime::GridProvider::Initialize(gen1Items, &g_dataPack, &g_statEngine,
@@ -477,6 +483,7 @@ namespace
         Runtime::BladePillarRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
+        Runtime::InfusionRuntime::Initialize(&g_statEngine);
         Runtime::BreachRuntime::Initialize(&g_statEngine);
         Runtime::AutoTest::Install(*generation,
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_killTracker, &g_dataPack, &g_treeData, &g_itemData, &g_config,
@@ -502,7 +509,9 @@ namespace
             Runtime::BladePillarRuntime::Reset();
             Runtime::BloodLossRuntime::Reset();
             Runtime::RunicWardRuntime::Reset();
+            Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
+            Runtime::SoundEffects::Reset();
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
@@ -517,6 +526,7 @@ namespace
                 Runtime::WorldDropTracker::Tick(dt, paused);
                 if (!paused) {
                     Runtime::RunicWardRuntime::Update(dt);
+                    Runtime::InfusionRuntime::Update(dt);
                     Runtime::BreachRuntime::Update(dt);
                 }
                 Runtime::MonsterRuntime::Tick(dt, paused);
@@ -536,10 +546,13 @@ namespace
                 Runtime::BladePillarRuntime::Reset();
                 Runtime::BloodLossRuntime::Reset();
                 Runtime::RunicWardRuntime::Reset();
+                Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
             }
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
+            Runtime::SoundEffects::Update(dt, paused);
+            Runtime::ModelEffects::Update();
             Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);
             Runtime::AutoTest::Tick(main, dt);

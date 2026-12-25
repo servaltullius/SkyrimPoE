@@ -1,0 +1,122 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+// 위치에서 나는 스킬 소리의 목록과 재생 규칙. 어떤 파일을 어떤 크기로 낼지는 data/sound/cues.json과 ESP의 SNDR 폼이 정한다.
+namespace SkyrimPoE::Core
+{
+    enum class SoundCue : std::uint8_t
+    {
+        CastLightning, CastFire, CastCold, CastDarts, NovaCold, Snap, Beam, Thunder,
+        VolleyArrows, ArrowFall, ArrowHit, VolleyHail, HailFall, HailHit,
+        RemnantFire, RemnantCold, RemnantLightning, CollectFire, CollectCold, CollectLightning,
+        IdleFire, IdleCold, IdleLightning, GroundFire, GroundCold, DartCharge, PoisonBurst, StormCharge,
+        AuraSilver, AuraBlue, AuraCold, AuraFire, AuraLightning, AuraGreen, AuraPlague, AuraGold, AuraElemental,
+        MetaTrigger, IronNova, IronNovaStrong, ArcticShield, TimeOfNeed,
+        CycloneWhoosh, CycloneWhooshSlow, CycloneLoop, CycloneFire, CycloneCold, CycloneLightning, Count
+    };
+    inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
+
+    struct SoundCueRule
+    {
+        std::string_view id;  // cues.json과 같은 이름, 같은 순서
+        double minGapSec{};   // 같은 소리를 다시 낼 수 있을 때까지의 시간. 한꺼번에 몰린 소리는 가까운 것 하나만 난다.
+    };
+    inline constexpr std::array<SoundCueRule, kSoundCueCount> kSoundCueRules{ {
+        { "cast_lightning", 0.06 }, { "cast_fire", 0.06 }, { "cast_cold", 0.06 }, { "cast_darts", 0.06 },
+        { "nova_cold", 0.10 }, { "snap", 0.06 }, { "beam", 0.05 }, { "thunder", 0.12 },
+        { "volley_arrows", 0.06 }, { "arrow_fall", 0.05 }, { "arrow_hit", 0.05 },
+        { "volley_hail", 0.06 }, { "hail_fall", 0.05 }, { "hail_hit", 0.05 },
+        { "remnant_fire", 0.15 }, { "remnant_cold", 0.15 }, { "remnant_lightning", 0.15 },
+        { "collect_fire", 0.10 }, { "collect_cold", 0.10 }, { "collect_lightning", 0.10 },
+        { "idle_fire" }, { "idle_cold" }, { "idle_lightning" }, { "ground_fire" }, { "ground_cold" },
+        { "dart_charge", 0.10 }, { "poison_burst", 0.08 }, { "storm_charge", 0.12 },
+        { "aura_silver", 0.20 }, { "aura_blue", 0.20 }, { "aura_cold", 0.20 }, { "aura_fire", 0.20 }, { "aura_lightning", 0.20 },
+        { "aura_green", 0.20 }, { "aura_plague", 0.20 }, { "aura_gold", 0.20 }, { "aura_elemental", 0.20 },
+        { "meta_trigger", 0.15 }, { "iron_nova", 0.10 }, { "iron_nova_strong", 0.10 }, { "arctic_shield", 0.10 }, { "time_of_need", 0.20 },
+        { "cyclone_whoosh", 0.12 }, { "cyclone_whoosh_slow", 0.12 },
+        { "cyclone_loop" }, { "cyclone_fire" }, { "cyclone_cold" }, { "cyclone_lightning" },
+    } };
+
+    struct SoundPoint
+    {
+        float x{}, y{}, z{};
+        [[nodiscard]] constexpr float DistanceSquared(const SoundPoint& other) const noexcept
+        {
+            const float dx = x - other.x, dy = y - other.y, dz = z - other.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+    };
+
+    // 요청을 모았다가 갱신마다 낼 소리만 고른다.
+    class SoundScheduler
+    {
+    public:
+        static constexpr std::size_t kMaxPending = 64;
+
+        struct Start
+        {
+            SoundCue cue{};
+            SoundPoint at;
+        };
+        struct Frame
+        {
+            std::vector<Start> started;
+            // 이번 갱신에 이어져야 하는 반복음의 위치. 종류마다 듣는 사람에게 가장 가까운 하나다. 없으면 멈춘다.
+            std::array<std::optional<SoundPoint>, kSoundCueCount> held;
+        };
+
+        void Play(SoundCue cue, const SoundPoint& at, double delaySec = 0.0)
+        {
+            if (cue < SoundCue::Count && m_pending.size() < kMaxPending) m_pending.push_back({ { cue, at }, delaySec });
+        }
+
+        // 반복음. 갱신마다 부르는 동안만 이어진다.
+        void Hold(SoundCue cue, const SoundPoint& at)
+        {
+            if (cue < SoundCue::Count) m_holds.push_back({ cue, at });
+        }
+
+        [[nodiscard]] Frame Advance(double seconds, const SoundPoint& listener)
+        {
+            Frame frame;
+            m_clock += seconds;
+            for (auto& entry : m_pending) entry.delaySec -= seconds;
+            const auto waiting = std::ranges::stable_partition(m_pending, [](const Pending& p) { return p.delaySec <= 0.0; });
+            std::vector<Pending> due(m_pending.begin(), waiting.begin());
+            m_pending.erase(m_pending.begin(), waiting.begin());
+            std::ranges::stable_sort(due, {}, [&](const Pending& p) { return p.start.at.DistanceSquared(listener); });
+            for (const auto& [start, delay] : due) {
+                auto& ready = m_readyAt[static_cast<std::size_t>(start.cue)];
+                if (m_clock < ready) continue;
+                ready = m_clock + kSoundCueRules[static_cast<std::size_t>(start.cue)].minGapSec;
+                frame.started.push_back(start);
+            }
+            for (const auto& hold : m_holds) {
+                auto& nearest = frame.held[static_cast<std::size_t>(hold.cue)];
+                if (!nearest || hold.at.DistanceSquared(listener) < nearest->DistanceSquared(listener)) nearest = hold.at;
+            }
+            m_holds.clear();
+            return frame;
+        }
+
+        void Clear() { *this = {}; }
+
+    private:
+        struct Pending
+        {
+            Start start;
+            double delaySec{};
+        };
+        std::vector<Pending> m_pending;
+        std::vector<Start> m_holds;
+        std::array<double, kSoundCueCount> m_readyAt{};
+        double m_clock{};
+    };
+}

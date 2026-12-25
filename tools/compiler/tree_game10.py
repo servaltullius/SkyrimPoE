@@ -1,4 +1,4 @@
-"""PoE2 1.0.0 tree joins. Only forward game-table references grant skills."""
+"""PoE2 1.0 tree joins. Only forward game-table references grant skills."""
 
 from __future__ import annotations
 
@@ -254,7 +254,8 @@ class GameTables:
             review.update(untypedRow=position, candidateBaseItem=item)
         return review
 
-    def check_variants(self, nodes, passive):
+    def check_variants(self, nodes, passive, hubs):
+        """Hubs list the options of a choice that the client connects in the graph instead."""
         types = index(self.table("passiveskillvarianttypes"))
         by_id = {row["Id"]: graph for graph, row in passive.items()}
         ordered = defaultdict(list)
@@ -269,6 +270,9 @@ class GameTables:
         for key, node in nodes.items():
             base = passive[key]
             kind = rid(base["VariantType"])
+            if key in hubs:
+                kind = f"PassiveSkills/{base['Id']}"
+                ordered[kind] = hubs[key]
             if not kind:
                 continue
             if base["IsNotable"]:
@@ -287,7 +291,7 @@ class GameTables:
                 raise ValueError(f"Passive variant order or membership differs at {key}")
         if (len(groups) != 15 or sum(len(group["order"]) for group in groups.values()) != 47
                 or seen != inherited or len(inherited) != 7):
-            raise ValueError("Incomplete 1.0.0 variant groups")
+            raise ValueError("Incomplete variant groups")
         return groups
 
     def connect_skills(self, nodes, passive, groups):
@@ -353,7 +357,7 @@ class GameTables:
                 count += 1
         if (count != 27 or len(additional) != 13 or primary.keys() & additional or
                 Counter(x["activation"] for x in primary.values()) != {"manual": 14, "persistent": 9, "builtIn": 3}):
-            raise ValueError("Unexpected 1.0.0 skill grants")
+            raise ValueError("Unexpected skill grants")
         # Lucid Dreaming modifies a skill that belongs to Waking Dream, even without a colour choice.
         breach = read_grant(50098, passive[50098])
         if (not breach or breach["id"] != "IntoTheBreachPlayer" or breach["activation"] != "persistent"
@@ -381,7 +385,7 @@ class GameTables:
                 "levels": [effect_level(level, cost_types) for level in costs[key]],
             }
         if len(owners) != 49:
-            raise ValueError("Unexpected 1.0.0 skill stat sets")
+            raise ValueError("Unexpected skill stat sets")
         stats = index(self.table("grantedeffectstatsets"))
         rows = level_rows(self.table("grantedeffectstatsetsperlevel"), "StatSet", "GemLevel", owners)
         stat_sets = {}

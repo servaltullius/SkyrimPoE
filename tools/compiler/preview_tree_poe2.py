@@ -18,19 +18,21 @@ if __package__ in ("", None):
 
 import compile_tree_poe2 as compiler
 from choice_answers import verify_answers
+from client_version import CLIENT_GAME, CLIENT_TAG, CLIENT_VERSION
 from diffinputs import read_game_manifest, route_input
 from extract import RAW_ROOT, extract, json_bytes, write_atomic
 from stat_text import game_display_text
 from extract_tree_game10 import DEFAULT_EXTRA
 from tree_game10 import FIXED_CHAOS, GameTables, ids
 from tree_text10 import choice_text, descriptions, keystone_text, parent_text
+from tree_update10 import update_tree
+from stat_render import StatDescriptions
 
 
 POB_VERSION = "0.25.0"
-GAME_VERSION = "1.0.0"
 TREE_VERSION = "1_0"
 DEFAULT_POB = Path("G:/poe/PathOfBuilding-PoE2-0.25.0")
-DEFAULT_GAME = Path("G:/poe/ggpk/out-1.0")
+DEFAULT_GAME = CLIENT_GAME
 OUTPUT = RAW_ROOT / f"tree-1.0-preview-pob-{POB_VERSION}"
 
 
@@ -44,8 +46,8 @@ def load_inputs(pob: Path, game: Path):
         raise ValueError(f"{tree_file} does not match the PoB manifest")
 
     manifest = read_game_manifest(game, set(), required=True)
-    if manifest.get("tag") != f"poe2_production/tags/{GAME_VERSION}":
-        raise ValueError(f"Expected a {GAME_VERSION} client snapshot, found {manifest.get('tag')}")
+    if manifest.get("tag") != CLIENT_TAG:
+        raise ValueError(f"Expected a {CLIENT_VERSION} client snapshot, found {manifest.get('tag')}")
     if manifest.get("schemaErrors") or manifest["missingFiles"]:
         raise ValueError("Incomplete client snapshot or DAT schema errors")
     korean = compiler.read_korean_tables(game, meta)
@@ -177,7 +179,7 @@ def mark_choice_hints(nodes, passive):
     return sorted(hints)
 
 
-def pinned_bonus_text(tables, passive, nodes):
+def pinned_bonus_text(tables, passive, nodes, client_text):
     """PoB 0.25.0 omits the client's cap. Keep the source line intact and expose the difference."""
     tag = "critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds"
     csd = tables.read("stat_descriptions.csd", extra=False).decode("utf-16")
@@ -193,14 +195,39 @@ def pinned_bonus_text(tables, passive, nodes):
         base = f"{value}% increased Critical Damage Bonus for each Enemy you've Pinned in the past 8 seconds"
         if client != base + ", up to 50%" or node["stats"] not in ([base], [client]):
             raise ValueError(f"Review Pin bonus and cap at {key}")
-        # The 1.0.0 CSD has no Korean row for this stat.
-        node["statsKo"] = [f"지난 8초 이내 고정한 적 1명당 치명타 피해 보너스 {value}% 증가, 최대 50%"]
-        detail[str(key)] = {"stat": tag, "client": client, "translation": "project"}
+        node["statsKo"] = [game_display_text(line) for line in client_text.lines({tag: value}, "Korean")]
+        if len(node["statsKo"]) != 1 or "50%" not in node["statsKo"][0]:
+            raise ValueError(f"Review the Korean Pin bonus at {key}")
+        detail[str(key)] = {"stat": tag, "client": client, "translation": "client"}
     return detail
+
+
+def use_client_korean(nodes, korean):
+    """Displays written from the client have their Korean lines in the same description.
+    Return the entries with extra PoB lines, such as granted skills, which the choice text fills in."""
+    entries = {}
+    for key, node in nodes.items():
+        entries[key] = node
+        entries.update({option["effectId"]: option for option in node.get("choiceEffects", [])})
+        for option in node.get("attrOptions", []):
+            entries.setdefault(option["id"], option)
+    incomplete = {}
+    for key, lines in korean.items():
+        entry = entries[key]
+        if len(lines) == len(entry["stats"]):
+            entry["statsKo"] = list(lines)
+        else:
+            incomplete[key] = entry
+    return incomplete
 
 
 def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
     tree, meta, korean = load_inputs(pob, game)
+    tables = GameTables(game, extra, meta)
+    client_text = StatDescriptions(tables.read("stat_descriptions.csd", extra=False).decode("utf-16"),
+                                   tables.csd("passive_skill_stat_descriptions"))
+    update = update_tree(tree, korean.passive, tables, client_text)
+    hubs = update["report"]["choiceHubs"]
     nodes = {key: node for key, node in tree["nodes"].items() if key != "root" and not node.get("isOnlyImage")}
     choices = {}
     omitted_stats = 0
@@ -224,7 +251,7 @@ def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
                 name = game_display_text(option.get("name", node["name"]))
                 if not display or game_display_text(display["Name"]) != name:
                     raise ValueError(f"Client and PoB option names differ at {key}")
-        if bool(row["VariantType"]) != bool(node.get("isMultipleChoiceVariant") or node.get("isAttribute")):
+        if (key in hubs or bool(row["VariantType"])) != bool(node.get("isMultipleChoiceVariant") or node.get("isAttribute")):
             raise ValueError(f"Client and PoB variant types differ at {key}")
         if node.get("isMultipleChoiceVariant"):
             choices[key] = read_choices(key, node, korean)
@@ -233,7 +260,7 @@ def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
 
     gates = choice_requirements(nodes, choices, korean.passive)
     shared = prepare_replacements(tree["classes"], nodes, korean)
-    source = compiler.compile_graph(tree, korean, meta, GAME_VERSION)
+    source = compiler.compile_graph(tree, korean, meta, CLIENT_VERSION)
     pack = source["tree"]
     pack["meta"].update(schema="skyrimpoe.treePreview", extractorVersion="preview_tree_poe2/1")
     class_ids = {klass["contentId"] for klass in pack["classes"]}
@@ -263,23 +290,27 @@ def compile_preview(pob: Path, game: Path, extra: Path = DEFAULT_EXTRA) -> dict:
         if key in choices or key in gates or node.get("requiresWeaponSetReview") or node.get("questFlag"):
             node["deferred"] = True
     packed = {node["id"]: node for node in pack["nodes"]}
-    tables = GameTables(game, extra, pack["meta"])
+    incomplete = use_client_korean(packed, update["korean"])
     verify_answers(tables)
-    groups = tables.check_variants(packed, korean.passive)
+    groups = tables.check_variants(packed, korean.passive, hubs)
     pack["choiceSkillData"] = tables.connect_skills(packed, korean.passive, groups)
     templates = descriptions(tables.csd("passive_skill_stat_descriptions"))
     source["preview"] = {
+        "clientUpdate": update["report"],
         "omittedStats": omitted_stats, "inheritedReplacements": shared,
         "choiceHints": mark_choice_hints(packed, korean.passive),
         "chargeWindows": charge_windows(korean.passive),
-        "pinnedBonus": pinned_bonus_text(tables, korean.passive, packed),
+        "pinnedBonus": pinned_bonus_text(tables, korean.passive, packed, client_text),
         "variantGroups": groups,
         "choiceKorean": choice_text(tables, korean, templates, groups, packed),
         "keystoneKorean": keystone_text(tables, korean, templates, packed, compiler.KIND_KEYSTONE),
         "parentKorean": parent_text(tables, korean, templates, packed),
         "itemReview": tables.item_review(korean),
     }
-    pack["meta"]["sourceSha256"] = dict(sorted(pack["meta"]["sourceSha256"].items()))
+    for key, entry in incomplete.items():
+        if len(entry["statsKo"]) != len(entry["stats"]) or not all(re.search("[가-힣]", line) for line in entry["statsKo"]):
+            raise ValueError(f"Missing Korean text of the client display at {key}")
+    pack["meta"]["sourceSha256"] = dict(sorted(meta["sourceSha256"].items()))
     return source
 
 
@@ -301,6 +332,7 @@ def check_keystone_mappings(node_id, lines):
     """Require both sides of the new 1.0 effects, including each drawback."""
     expected = {
         16498: ("indomitableWill",),
+        46742: ("elementalEquilibrium",) * 3,
         55048: ("painAttunementOnHit", "painAttunementCritPenalty"),
         59451: ("witheredAffectsChaosHits", "cannotDealDamageOverTime"),
     }
@@ -436,7 +468,7 @@ def charge_windows(passive):
             amount = row[f"Stat{index}Value"]
             windows.setdefault(str(key), []).append({f"{condition}.{field}": amount for field in fields[stat]})
     if len(windows) != 21 or sum(map(len, windows.values())) != 22:
-        raise ValueError("Incomplete 1.0.0 charge conditions")
+        raise ValueError("Incomplete charge conditions")
     return windows
 
 
@@ -559,8 +591,12 @@ def attach_display_support(tree, parsed, mixed):
                     status = "unsupported"
                 elif status == "unsupported" and compiler.implemented_structure(node, line["line"], unlock_sources):
                     status = "full"
+                elif status == "full" and line["stats"].keys() == {"allSkillQuality"}:
+                    status = "partial"
                 annotation = {"status": status}
-                if status != "full":
+                if status == "partial":
+                    annotation["reason"] = "회오리바람은 이동 감속이 없어 품질로 달라지지 않습니다. 다른 스킬 젬에는 적용됩니다."
+                elif status != "full":
                     if withheld:
                         annotation["reason"] = "필요한 소모나 제한이 미지원이라 효과 전체를 보류합니다."
                     elif node.get("requiresChoice"):

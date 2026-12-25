@@ -1,8 +1,11 @@
 #pragma once
 
+#include "core/ElementalInfusions.h"
 #include "core/Types.h"
 
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -73,11 +76,24 @@ namespace SkyrimPoE::Core
         OnProjectileImpact = 1,
         OnTerrainCollision = 2,
         OnChilledOrFrozenHit = 3,
-        Secondary = 4
+        Secondary = 4,
+        // 아래는 원소 주입을 소모한 발생에만 있는 피해원이다(ComputedSkillStats::infusion).
+        InfusedCast = 5,         // 주 피해원을 대신함(전기불꽃·얼음 폭발)
+        InfusedFirebolts = 6,    // 폭발이 주입을 소모하면 폭발 자리에서 원형으로 나가는 투사체(화염구)
+        InfusedLodged = 7,       // 적에게 박힌 투사체의 폭발(서리 화살침)
+        InfusedDissipation = 8,  // 투사체가 사라진 자리의 폭발(구형 번개)
+        InfusedPathGround = 9,   // 투사체가 지나간 자리의 점화 지대(구형 번개)
+        // 소모한 상태 이상에 따라 주 피해원을 대신한다(돌발). 동결과 서리 구체는 주 피해원을 쓴다.
+        ConsumedShock = 10,
+        ConsumedIgnite = 11
     };
 
     // 조건 문자열이 주입(Infusion / Infused) statSet인지 판별한다(대소문자 무시 "infusion" / "infused").
     [[nodiscard]] bool IsInfusionStatSetCondition(std::string_view condition) noexcept;
+    // 조건 문구가 말하는 원소 주입의 종류("Consuming a Cold Infusion", "After a Fire-Infused orb dissipates")
+    [[nodiscard]] std::optional<InfusionKind> InfusionKindOfCondition(std::string_view condition) noexcept;
+    // 주입을 소모한 범위 피해가 같은 자리에 얼음 지대를 남기는 조건("Consuming a Cold Infusion leaves Chilled Ground")
+    [[nodiscard]] bool LeavesChilledGround(std::string_view condition) noexcept;
 
     // statSet 번호와 조건 문자열로부터 피해원 역할을 판별한다.
     [[nodiscard]] DamageSourceRole ClassifyStatSetRole(std::uint32_t statSetIndex, std::string_view condition) noexcept;
@@ -104,6 +120,17 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool HasEffectiveStat(std::uint8_t lv, const std::string& key) const;
     };
 
+    // 품질 1%마다 스탯 하나에 더하는 값. statSets는 0부터 세는 statSet 순번이고(index가 아님), 비어 있으면 모두에 더한다.
+    struct QualityStatLine
+    {
+        std::string key;
+        double perQuality = 0.0;
+        std::vector<std::size_t> statSets;
+
+        // 그 품질이 주는 정수 값
+        [[nodiscard]] double At(std::uint8_t quality) const noexcept;
+    };
+
     struct AdditionalSkillEffectDefinition
     {
         std::string grantedEffectId;
@@ -117,6 +144,7 @@ namespace SkyrimPoE::Core
         std::unordered_set<std::string> weaponTypes;
         std::unordered_map<std::uint8_t, GemLevelData> levels;
         std::vector<SkillStatSetDefinition> statSets;
+        std::vector<QualityStatLine> qualityStats;
 
         [[nodiscard]] const GemLevelData* GetLevel(std::uint8_t lv) const;
         [[nodiscard]] const SkillStatSetDefinition* FindStatSet(std::uint32_t index) const;
@@ -127,6 +155,7 @@ namespace SkyrimPoE::Core
         std::string id;
         std::string name;
         std::string helpText;    // 세대 1 화면 설명 틀(GemHelp가 레벨 수치를 채움)
+        std::string qualityHelpText;  // 품질이 붙은 젬에만 덧붙이는 설명 틀(GemHelp가 품질 수치를 채움)
         std::uint8_t color = 0;  // 1=Str, 2=Dex, 3=Int
         bool isSupport = false;
         GemKind kind = GemKind::Unknown;
@@ -143,6 +172,7 @@ namespace SkyrimPoE::Core
         std::unordered_map<std::string, double> constantStats;
         std::unordered_map<std::uint8_t, GemLevelData> levels;
         std::vector<SkillStatSetDefinition> statSets;
+        std::vector<QualityStatLine> qualityStats;
         std::vector<AdditionalSkillEffectDefinition> additionalEffects;
 
         // 발동 젬 전용(예: SupportCastOnCritTriggered)
@@ -156,6 +186,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] std::uint8_t CalculationLevel(
             std::uint8_t natural, const std::array<int, 3>& bonuses) const;
         [[nodiscard]] const GemLevelData* GetCalculationRow(std::uint8_t level) const;
+        // 그 품질이 주는 정수 값(설명문용). 품질로 오르지 않는 스탯은 0이다.
+        [[nodiscard]] double QualityStat(const std::string& key, std::uint8_t quality) const;
 
         [[nodiscard]] const GemLevelData* GetLevel(std::uint8_t lv) const;
         [[nodiscard]] const GemLevelData* GetTriggeredLevel(std::uint8_t lv) const;
@@ -185,7 +217,9 @@ namespace SkyrimPoE::Core
         [[nodiscard]] const ExpectedDefenseRow& ExpectedDefense(std::uint32_t level) const noexcept;
 
         [[nodiscard]] const ClassBase* FindClass(const std::string& name) const;
-        [[nodiscard]] const SkillEffectDefinition* FindGem(const std::string& gemId, std::uint32_t generation = 0) const;
+        // 품질을 주면 품질이 주는 값이 스탯에 더해진 정의를 돌려준다. 포인터는 팩을 다시 읽을 때까지 유효하다.
+        [[nodiscard]] const SkillEffectDefinition* FindGem(
+            const std::string& gemId, std::uint32_t generation = 0, std::uint8_t quality = 0) const;
         [[nodiscard]] const std::unordered_map<std::string, SkillEffectDefinition>& AllGems() const noexcept
         {
             return generation_ == 1 ? gen1Gems_ : gems_;
@@ -216,6 +250,13 @@ namespace SkyrimPoE::Core
             const std::string& spellGemId, std::uint32_t generation = 0) const;
 
     private:
+        // 품질을 반영한 세대 1 젬. 장착한 젬과 품질의 조합만큼만 생긴다.
+        struct QualityGems
+        {
+            std::mutex mutex;
+            std::unordered_map<std::string, std::unordered_map<std::uint8_t, SkillEffectDefinition>> byGem;
+        };
+
         bool loaded_ = false;
         std::uint32_t generation_ = 0;
         PoEConstants constants_;
@@ -223,5 +264,6 @@ namespace SkyrimPoE::Core
         std::unordered_map<std::string, ClassBase> classes_;
         std::unordered_map<std::string, SkillEffectDefinition> gems_;
         std::unordered_map<std::string, SkillEffectDefinition> gen1Gems_;
+        std::shared_ptr<QualityGems> qualityGems_;
     };
 }

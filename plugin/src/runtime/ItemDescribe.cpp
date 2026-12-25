@@ -51,6 +51,7 @@ namespace SkyrimPoE::Runtime
                 const auto& gem = *entry.skill;
                 tile.instance = gem.instanceId;
                 tip.gemLevel = gem.level;
+                tip.gemQuality = gem.quality;
                 if (def->kind != Core::GemKind::Support) {
                     tile.role = Role::Skill;
                     tile.overlay.count = std::min(gem.socketCount, static_cast<std::uint8_t>(kMaxBadges));

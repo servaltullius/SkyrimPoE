@@ -1,15 +1,18 @@
 #include "runtime/MetaRuntime.h"
 #include "runtime/PassiveRuntime.h"
 
+#include "core/BuffShow.h"
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
 #include "core/MapSystem.h"
 #include "core/MetaBuffCore.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include <algorithm>
 #include <atomic>
@@ -244,7 +247,7 @@ namespace SkyrimPoE::Runtime
                     s.signature = signature;
                     s.planSnapVersion = snap->version;
                     s.values = Core::ReadMetaGemValues(*g_dataPack, slot.gem.gemId, slot.gem.level,
-                        snap->requiredAttributeSkillLevels);
+                        snap->requiredAttributeSkillLevels, snap->SkillQuality(slot.gem.quality));
                     s.children.clear();
                     std::vector<double> chargeTimes;
                     if (s.values) {
@@ -280,6 +283,9 @@ namespace SkyrimPoE::Runtime
                 add(derived);
             }
         }
+
+        constexpr double kFlashApartSec = 0.15;
+        double g_sinceFlashSec = kFlashApartSec;
 
         void FireMeta(std::size_t slotIndex, RE::Actor* cause)
         {
@@ -341,6 +347,13 @@ namespace SkyrimPoE::Runtime
                 ++cast;
             }
             ++s.triggers;
+            // 한꺼번에 몰린 발동은 한 번만 보인다. 겹치면 밝기만 쌓인다.
+            if (cast > 0 && g_sinceFlashSec >= kFlashApartSec) {
+                g_sinceFlashSec = 0.0;
+                const float chest = ModelEffects::ChestHeight(*player);
+                ModelEffects::PlayOnPlayer(ModelEffects::kMetaFlash, chest, player->GetScale(), Core::kMetaFlashSec);
+                SoundEffects::Play(Core::SoundCue::MetaTrigger, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, chest });
+            }
             if (g_fireLogCount < 40) {
                 ++g_fireLogCount;
                 SKSE::log::info("MetaRuntime: 칸 {} {} 발동 {}/{}개(매지카 부족 {}), 남은 매지카 {:.1f}.", slotIndex + 1, s.gemId,
@@ -439,6 +452,7 @@ namespace SkyrimPoE::Runtime
             events.swap(g_events);
         }
         g_syncTimer += deltaSec;
+        g_sinceFlashSec += deltaSec;
         if (g_syncTimer >= kSyncIntervalSec || !events.empty()) {
             g_syncTimer = 0.0;
             SyncSlots();

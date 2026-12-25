@@ -9,6 +9,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace SkyrimPoE::Core
 {
@@ -34,12 +36,18 @@ namespace SkyrimPoE::Runtime
         static void Tick(double deltaSec, bool gamePaused);
         static void CreateJaggedGround(RE::Actor* target, float radius, std::uint64_t generation);
         static void CreateConsecratedGround(RE::Actor* target, std::uint64_t generation);
+        // 점화 지대: 안에 선 적에게 asThough 피해를 준 것처럼 인화성을 거듭 쌓는다. 겹치면 가장 센 지대 하나만 적용한다.
+        static void CreateIgnitedGround(const RE::NiPoint3& center, float radius, double seconds,
+            const Core::DamagePacket& asThough, bool generatesMetaEnergy, std::uint64_t generation);
+        // 얼음 지대: 안에 선 적을 냉각한다.
+        static void CreateChilledGround(const RE::NiPoint3& center, float radius, double seconds, std::uint64_t generation);
 
         // 전역 확률에 더하는 공격·주문 한정 확률을 고른다.
         enum class HitKind : std::uint8_t
         {
             Attack,  // 근접·활·사이클론 타격
             Spell,   // 손 시전·발동 주문, 투사체 주문
+            Other,   // 공격도 주문도 아닌 적중(철의 수호의 방출)
         };
 
         struct SpellDamage : Core::DamagePacket
@@ -147,6 +155,11 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool IsChilledOrFrozen(RE::FormID actorId) noexcept;
         [[nodiscard]] static bool IsIgnited(RE::FormID actorId) noexcept;
         [[nodiscard]] static double ChillSlowRatio(RE::FormID actorId) noexcept;
+        [[nodiscard]] static bool HasElementalAilment(RE::FormID actorId, Core::AilmentKind kind) noexcept;
+        // 스킬이 소모할 수 있는 상태 이상(동결·감전·점화 순으로 하나)
+        [[nodiscard]] static std::optional<Core::AilmentKind> ConsumableAilment(RE::FormID actorId) noexcept;
+        // 소모했으면 참. 희귀·고유 적과 보스의 동결은 소모해도 풀리지 않아 여러 번 소모할 수 있다.
+        [[nodiscard]] static bool ConsumeAilment(RE::Actor* target, Core::AilmentKind kind);
         [[nodiscard]] static std::optional<Core::ActorAilmentState> GetStateCopy(RE::FormID actorId);
 
         // DeathListener 호출: SpeedMult 원복 + Berek's Respite 점화·감전 전파 (victim null이어도 actorId 즉시 정리)
@@ -157,14 +170,15 @@ namespace SkyrimPoE::Runtime
         static bool ApplyBowPoison(RE::Actor* target, double physicalAndChaosPoe, double durationSec,
             const Core::StatSnapshot& snapshot);
         static bool ApplySpreadShock(RE::Actor* target, const Core::AilmentInstance& shock);
-        static std::optional<Core::AilmentInstance> CapturePoisonForSpread(RE::Actor* target);
-        static std::size_t SpreadPoisonAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
-            const Core::AilmentInstance& source, double hinderChancePct, double hinderDurationIncPct);
+        static std::vector<Core::AilmentInstance> CapturePoisonsForSpread(RE::Actor* target);
+        // 역병의 전령: 시체의 중독을 origin 반경 안의 다른 적에게 가까운 순서로 옮긴다. 새로 옮은 적을 돌려준다.
+        static std::vector<RE::NiPointer<RE::Actor>> SpreadPoisonsAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
+            std::span<const Core::AilmentInstance> poisons, unsigned enemiesPerPoison, double hinderChancePct, double hinderDurationIncPct);
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;
         // 긴요한 시기: 점화·감전·냉각과 해당 대기 효과를 해제한다. 출혈은 유지한다.
-        static void ClearPlayerElementalAilments() noexcept;
+        static bool ClearPlayerElementalAilments() noexcept;  // 지운 것이 있으면 참
         static void RevertAllTrackedSpeedsNow();
         // Q-1: 세이브 시점에 적용 중인 kTemporary SpeedMult 델타 스냅샷(순수 메모리 읽기, 엔진 호출 금지)
         [[nodiscard]] static std::vector<std::pair<RE::FormID, float>> TakeActiveSpeedDeltasForSave();

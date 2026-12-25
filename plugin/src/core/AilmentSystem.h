@@ -10,7 +10,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -35,7 +37,7 @@ namespace SkyrimPoE::Core
     {
     public:
         void AddHit(double fireDamage, double ailmentThreshold, double duration, double baseChancePct = 0.0,
-            double increasedPct = 0.0);
+            double increasedPct = 0.0, double moreMultiplier = 1.0);
         void Tick(double deltaSec);
         [[nodiscard]] double ChancePercent() const noexcept;
         [[nodiscard]] bool IsEmpty() const noexcept { return stacks_.empty(); }
@@ -150,6 +152,13 @@ namespace SkyrimPoE::Core
         const ActorAilmentState* state, DamagePacket& ailmentDamage, PassiveObservations target = {}) noexcept;
 
     // P4b-2: 세대 1(PoE2) 피해원 한 건이 상태 이상에 거는 스킬 스탯. 기본값은 아무 영향이 없다(세대 0 경로 그대로).
+    // 점화와 인화성의 바탕이 되는 피해. 카오스는 점화에 기여하는 패시브가 있을 때만 더한다.
+    [[nodiscard]] inline double IgnitionDamage(double fire, double chaos, bool chaosContributes) noexcept
+    {
+        const auto positive = [](double value) { return std::isfinite(value) ? std::max(0.0, value) : 0.0; };
+        return positive(fire) + (chaosContributes ? positive(chaos) : 0.0);
+    }
+
     struct SkillAilmentModifiers
     {
         double chillEffectMorePct = 0.0;    // active_skill_chill_effect_+%_final
@@ -157,7 +166,18 @@ namespace SkyrimPoE::Core
         double shockChanceMorePct = 0.0;    // active_skill_shock_chance_+%_final
         double shockEffectIncPct = 0.0;     // shock_effect_+%
         double shockDamageMorePct = 0.0;    // active_skill_shock_as_though_damage_+%_final
+        double igniteChanceMorePct = 0.0;   // active_skill_ignite_chance_+%_final(인화성 강도 증폭)
+        double shockDurationIncPct = 0.0;   // shock_duration_+%
+        double poisonEffectMorePct = 0.0;   // active_skill_poison_effect_+%_final
+        double stunBuildupMorePct = 0.0;    // active_skill_hit_damage_stun_multiplier_+%_final
+        // 게임 표 keywordpopups의 IgnitedGround·ChilledGround: 적중이 아니라 지대에 서 있는 동안의 적용이다.
+        bool ignitedGround = false;         // 인화성은 똑같이 쌓이지만 굴리지 않고 50%에 닿을 때만 점화한다
+        double chilledGroundSeconds = 0.0;  // 피해 없이 최소 강도로 냉각하고, 지대를 벗어나면 이 시간 뒤 풀린다
+        [[nodiscard]] bool IsGround() const noexcept { return ignitedGround || chilledGroundSeconds > 0.0; }
         bool neverFreezeOrChill = false;    // never_freeze_or_chill
+        bool neverFreeze = false;           // never_freeze: 동결만 쌓지 않고 냉각은 건다
+        bool neverShock = false;            // never_shock
+        bool neverIgnite = false;           // never_ignite: 인화성도 쌓지 않는다
         bool skipHeavyStun = false;         // 같은 적중의 다른 판정이 이미 강한 기절을 쌓았다(마법부여 무기의 원소 판정)
         bool cannotStun = false;            // cannot_stun: 이 적중은 다른 적중 효과를 유지한다.
         bool nonWeaponNonMelee = false;     // 공격 조건은 유지하되 무기·근접 기절 축적은 제외한다.
@@ -199,7 +219,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool IsNeutral() const noexcept
         {
             return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
-                shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && !neverFreezeOrChill && !skipHeavyStun && !cannotStun && !projectile &&
+                shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && shockDurationIncPct == 0.0 &&
+                poisonEffectMorePct == 0.0 && stunBuildupMorePct == 0.0 && !neverFreezeOrChill && !neverFreeze && !neverShock && !neverIgnite && !skipHeavyStun && !cannotStun && !projectile &&
                 poisonChancePct == 0.0 && !cannotPoison && !blackfireBolt && !holyflameStrike && !alwaysIgnite && !nonWeaponNonMelee;
         }
     };
@@ -323,6 +344,7 @@ namespace SkyrimPoE::Core
         double pinDurationIncPct{};
         const PassiveStatTotals* debuffPassives{};  // borrowed for the synchronous ApplyHit only
         bool attackHit{};
+        bool otherHit{};  // 공격도 주문도 아닌 적중. 주문 한정 효과를 받지 않는다.
         bool targetIsEnemy{};
         bool playerOnFullLife{};
         double dazeChancePct{};
@@ -382,9 +404,21 @@ namespace SkyrimPoE::Core
             const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
             std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
         bool ApplySpreadShockAt(std::uint32_t actorId, const AilmentInstance& shock, double now, bool moving);
-        [[nodiscard]] std::optional<AilmentInstance> CapturePoisonForSpread(std::uint32_t actorId, double now, bool moving);
+        // 걸려 있는 중독을 강한 것부터 돌려준다.
+        [[nodiscard]] std::vector<AilmentInstance> CapturePoisonsForSpread(std::uint32_t actorId, double now, bool moving);
         bool ApplySpreadPoisonAt(std::uint32_t actorId, const AilmentInstance& source, double hinderChancePct,
             double hinderRoll01, double hinderDurationIncPct, double now, bool moving,
+            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
+        struct PoisonSpreadTarget
+        {
+            std::uint32_t actorId = 0;
+            bool moving = false;
+        };
+        // 중독마다 앞에 있는 대상부터 enemiesPerPoison명에게 퍼뜨린다(1.0.1 클라이언트의 역병의 전령).
+        // 0이면 가장 강한 중독 하나가 모든 대상에게 퍼진다(0.5). 새로 중독된 대상을 돌려준다.
+        std::vector<std::uint32_t> SpreadPoisonsAt(std::span<const AilmentInstance> poisons,
+            std::span<const PoisonSpreadTarget> targets, unsigned enemiesPerPoison, double hinderChancePct,
+            const std::function<double()>& roll01, double hinderDurationIncPct, double now,
             std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
 
         // Berek's Respite 등 처치 시 점화·감전 전파
@@ -403,6 +437,12 @@ namespace SkyrimPoE::Core
         void AdvanceActorTo(std::uint32_t actorId, double now, bool isMoving);
 
         void ClearAilment(std::uint32_t actorId, AilmentKind kind);
+        // now는 마지막 갱신보다 뒤일 수 있다. 그사이 끝난 상태 이상은 없는 것으로 본다.
+        [[nodiscard]] bool HasElementalAilment(std::uint32_t actorId, AilmentKind kind, double now) const noexcept;
+        // 스킬이 소모할 수 있는 원소 상태 이상. 여럿이면 동결·감전·점화 순으로 하나만 고른다.
+        [[nodiscard]] std::optional<AilmentKind> ConsumableAilment(std::uint32_t actorId, double now) const noexcept;
+        // 그 상태 이상이 now에도 걸려 있으면 소모하고 참을 돌려준다. keep이면 소모한 것으로 치되 상태는 남긴다.
+        [[nodiscard]] bool ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep);
         void RemoveActor(std::uint32_t actorId);
         void ApplyMaim(std::uint32_t actorId, double nowSeconds, bool moving);
         void ClearAll();

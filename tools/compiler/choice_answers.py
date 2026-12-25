@@ -1,4 +1,4 @@
-"""Independent 1.0.0 choice answers from the client tables, without PoB or any compiled tree."""
+"""Independent 1.0 choice answers from the client tables, without PoB, the skill graph or any compiled tree."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import sys
 if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from extract_tree_game10 import DEFAULT_EXTRA, DEFAULT_GAME
+from extract_tree_game10 import CLIENT_VERSION, DEFAULT_EXTRA, DEFAULT_GAME
 from tree_game10 import GameTables, ids, index, rid
 
 
@@ -36,6 +36,15 @@ def client_answers(tables: GameTables) -> dict:
     def graph(row):
         return row["PassiveSkillGraphId"]
 
+    def choices(row):
+        if row["VariantType"]:
+            return variants[rid(row["VariantType"])]
+        # Since 1.0.1 the options of Path Seeker are nodes of their own, named after their parent.
+        if row["IsMultipleChoice"] and row["Id"].endswith("_Choice_"):
+            prefix = row["Id"].removesuffix("Choice_")
+            return [opt for opt in rows.values() if opt["IsMultipleChoiceOption"] and opt["Id"].startswith(prefix)]
+        return []
+
     main = [r for r in rows.values() if rid(r["SkillType"]) == "PASSIVE_TREE"]
     children = defaultdict(list)
     points = []
@@ -51,16 +60,17 @@ def client_answers(tables: GameTables) -> dict:
     parents = []
     effects = set()
     for row in sorted(main, key=graph):
-        if not row["IsNotable"] or not row["VariantType"]:
+        options = sorted(choices(row), key=graph)
+        if not row["IsNotable"] or not options:
             continue
         name = asc[rid(row["Ascendancy"])]["Name"]
         parent = {"nodeId": graph(row), "asc": "asc." + name.replace(" ", ""), "effects": []}
         if "dummy_display_weaponmaster_warband" in ids(row["Stats"]):
             parent["hints"] = sorted(hints)
-        for opt in sorted(variants[rid(row["VariantType"])], key=graph):
+        for opt in options:
             key = graph(opt)
             if key in effects or opt["Ascendancy"] != row["Ascendancy"] or opt["SkillType"] != row["SkillType"]:
-                raise ValueError(f"Invalid 1.0.0 choice {graph(row)}/{key}")
+                raise ValueError(f"Invalid choice {graph(row)}/{key}")
             effects.add(key)
             values = {tag: opt[f"Stat{i}Value"] for i, tag in enumerate(ids(opt["Stats"]), 1)}
             answer = {"effectId": key, "statValues": values}
@@ -76,14 +86,14 @@ def client_answers(tables: GameTables) -> dict:
             parent["effects"].append(answer)
         parents.append(parent)
     if len(parents) != 15 or len(effects) != 47:
-        raise ValueError("Incomplete 1.0.0 choice answers")
-    return {"gameDataVersion": "1.0.0", "parents": parents,
+        raise ValueError("Incomplete choice answers")
+    return {"gameDataVersion": CLIENT_VERSION, "parents": parents,
             "nodePoints": sorted(pair for pair in points if pair[0] not in effects)}
 
 
 def verify_answers(tables: GameTables) -> None:
     if client_answers(tables) != json.loads(ANSWERS.read_bytes()):
-        raise ValueError(f"1.0.0 client choice answers differ from {ANSWERS.name}")
+        raise ValueError(f"{CLIENT_VERSION} client choice answers differ from {ANSWERS.name}")
 
 
 def main() -> None:
@@ -97,7 +107,7 @@ def main() -> None:
         print(json.dumps(client_answers(tables), indent=2))
     else:
         verify_answers(tables)
-        print(f"Verified {ANSWERS.name} against the 1.0.0 game tables")
+        print(f"Verified {ANSWERS.name} against the {CLIENT_VERSION} game tables")
 
 
 if __name__ == "__main__":

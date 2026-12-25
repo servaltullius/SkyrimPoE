@@ -286,12 +286,14 @@ POE_TEST("1.0 Rain of Arrows keeps its actual volley size and separate impact ti
     POE_CHECK(std::abs(RainMovementFactor(0, 0.6, alloy10.skillMovementPenaltyReductionPct) - 0.37) < 1e-8);
     const auto plain = MakeArrowRainPlan({.baseArrows = 30});
     POE_CHECK(plain && plain->arrowCount == 30);
-    POE_CHECK(ArrowRainPlan::kMaximumActiveRains == 1);
+    static_assert(ArrowRainPlan::kMaximumActiveRains == 1);
     POE_CHECK_NEAR(plain->rainRadiusSkyrim, 360.0, 1e-9);
     POE_CHECK_NEAR(plain->impactRadiusSkyrim, 70.0, 1e-9);
     POE_CHECK_NEAR(plain->firstImpactDelaySec, 1.2, 1e-9);
     POE_CHECK_NEAR(plain->impactIntervalSec, 0.08, 1e-9);
     POE_CHECK_NEAR(plain->minimumTargetHitIntervalSec, 0.12, 1e-9);
+    // An arrow already in the air has to land before the next rain can take over.
+    POE_CHECK(plain->fallSec > 0.0 && plain->fallSec < plain->firstImpactDelaySec);
     const auto last = plain->ImpactAt(29, 1.0, 0.0);
     POE_CHECK(last);
     POE_CHECK_NEAR(last->offsetSec, 3.52, 1e-9);

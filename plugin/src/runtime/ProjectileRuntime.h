@@ -4,7 +4,10 @@
 #include "core/DataPack.h"
 #include "core/NativeBinding.h"
 #include "core/SkillSystem.h"
+#include "core/SoundCues.h"
 #include "core/StatEngine.h"
+#include "core/Linger.h"
+#include "core/StormCharge.h"
 #include "core/Types.h"
 
 #include <cstdint>
@@ -48,8 +51,22 @@ namespace SkyrimPoE::Runtime
         static bool LaunchBowIceShard(const Core::BowArrowHit& parent, const std::shared_ptr<Core::BowShardGroup>& group, RE::Actor* hitActor,
             const RE::NiPoint3& origin, const RE::NiPoint3& direction, double speedMult, double skyrimDamage);
         static void DrawArcBolt(const RE::NiPoint3& from, const RE::NiPoint3& to);
+        // 하늘에서 at 아래의 바닥으로 내리꽂히는 번개와 천둥. 착탄 연출은 radius(스카이림 단위)에 맞춘다. 주 갱신 스레드에서만 부른다.
+        static void DrawSkyBolt(const RE::NiPoint3& at, float radius);
+        // 박힌 화살이 번개를 부르는 동안 갱신마다 부른다. id는 화살마다 다르다. 주 갱신 스레드에서만 부른다.
+        static void DrawStormCharge(std::uint64_t id, const RE::NiPoint3& at, const Core::StormCharge& charge);
+        static void EndStormCharge(std::uint64_t id);
+        // at에서 독이 터지고 그 아래 바닥으로 radius(스카이림 단위)까지 퍼진다. 주 갱신 스레드에서만 부른다.
+        static void DrawPoisonBurst(const RE::NiPoint3& at, float radius);
+        // at에서 반경 radius(스카이림 단위)로 터진 뒤에 남는 것을 그린다. 폭발 연출은 부르는 쪽이 따로 그린다.
+        // 같은 자리의 앞선 여운이 아직 뚜렷하면 그리지 않는다. 주 갱신 스레드에서만 부른다.
+        static void DrawLinger(Core::LingerKind kind, const RE::NiPoint3& at, float radius);
+        // corpse의 발밑에서 나온 독 줄기가 target에게 번진다. 주 갱신 스레드에서만 부른다.
+        static void DrawPlagueStream(const RE::NiPoint3& corpse, const RE::Actor& target);
 
-        // Main thread: launch the projectile, nova or chain delivery for a ready spell.
+        // 투사체를 하나라도 더 쏠 수 있는지. 추적 한도가 차면 거짓이다.
+        [[nodiscard]] static bool HasProjectileRoom() noexcept;
+        // Main thread: launch the projectile, nova or chain delivery for a ready spell. False when nothing was launched.
         static bool LaunchSpellDelivery(
             const Core::TriggeredSpellCast& cast,
             const RE::NiPoint3& aimOrigin,
@@ -91,6 +108,9 @@ namespace SkyrimPoE::Runtime
             RE::PlayerCharacter* player,
             RE::NiPoint3& outOrigin,
             RE::NiPoint3& outDir) noexcept;
+
+        // 겨눈 곳에 돌발이 터뜨릴 대상(원소 상태 이상에 걸린 적, 플레이어의 서리 구체)이 있는지. 비용을 내기 전에 본다.
+        [[nodiscard]] static bool HasBlastTarget(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
 
         // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리.
         // 세대 1(P4b-2): 투사체 수명·사거리 끝 처리, 주기 적중, 얼음 덩이 착지, 봉인 누적, 메아리·봉인 반복.

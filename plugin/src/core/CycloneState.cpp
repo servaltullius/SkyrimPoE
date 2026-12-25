@@ -29,14 +29,14 @@ namespace SkyrimPoE::Core
         return 1.0 / hps;
     }
 
-    bool CycloneStateMachine::TryBeginFromPowerAttack(
+    bool CycloneStateMachine::CanBeginFromPowerAttack(
         bool hasCycloneEquipped,
         bool yieldingToFrenzy,
         bool playerAllowed,
         double currentMagicka,
         double firstCycleCost,
         double currentHealth,
-        double firstCycleHealthCost)
+        double firstCycleHealthCost) const noexcept
     {
         if (phase_ != CyclonePhase::Idle) {
             return false;
@@ -46,8 +46,21 @@ namespace SkyrimPoE::Core
         }
         const double cost = (std::isfinite(firstCycleCost) && firstCycleCost > 0.0) ? firstCycleCost : 0.0;
         // 결정 97, 122: 시작 이벤트에서는 두 자원 잔액만 읽고, 부족하면 원래 강공격 통과.
-        if (currentMagicka + 1e-6 < cost ||
-            (firstCycleHealthCost > 0.0 && !(currentHealth - firstCycleHealthCost >= 1.0))) {
+        return currentMagicka + 1e-6 >= cost &&
+            (!(firstCycleHealthCost > 0.0) || currentHealth - firstCycleHealthCost >= 1.0);
+    }
+
+    bool CycloneStateMachine::TryBeginFromPowerAttack(
+        bool hasCycloneEquipped,
+        bool yieldingToFrenzy,
+        bool playerAllowed,
+        double currentMagicka,
+        double firstCycleCost,
+        double currentHealth,
+        double firstCycleHealthCost)
+    {
+        if (!CanBeginFromPowerAttack(hasCycloneEquipped, yieldingToFrenzy, playerAllowed, currentMagicka, firstCycleCost,
+                currentHealth, firstCycleHealthCost)) {
             return false;
         }
 

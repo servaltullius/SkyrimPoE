@@ -6,6 +6,7 @@ import pytest
 
 import compile_items_poe2 as items
 import implicit_game10 as compiler
+from client_version import CLIENT_VERSION
 from preview_items_poe2 import DEFAULT_GAME, OLD_GAME, game_manifest, indexed, verified_hashes
 
 
@@ -14,7 +15,7 @@ def inputs():
     if not all((root / "extract-manifest.json").is_file() for root in (OLD_GAME, DEFAULT_GAME)):
         pytest.skip("Local 0.5 and 1.0 client snapshots unavailable")
     sources = []
-    for root, version in ((OLD_GAME, "0.5.5h"), (DEFAULT_GAME, "1.0.0")):
+    for root, version in ((OLD_GAME, "0.5.5h"), (DEFAULT_GAME, CLIENT_VERSION)):
         manifest = game_manifest(root, version)
         source = items.Sources(items.DEFAULT_POB, root / "tables/data/balance")
         sources.append((indexed(source, "baseitemtypes"), indexed(source, "mods")))
@@ -143,7 +144,6 @@ def test_pending_evidence_records_removed_and_client_stats_without_mutating_the_
 @pytest.mark.parametrize(("name", "old_range", "english"), [
     ("Corvus Mantle", [20, 30], "Temporary Minion Skills have +(1-2) to Limit of Minions summoned"),
     ("Devout Garb", [7, 13], "Gain Accuracy Rating equal to your Intelligence"),
-    ("Enlightened Robe", [40, 50], "+1 to maximum number of Elemental Infusions"),
     ("Heroic Armour", [60, 80], "Banner Skills have (12-20)% increased Aura Magnitudes"),
     ("Revered Vestments", [1, 1], "Immune to Curses"),
 ])
@@ -157,6 +157,17 @@ def test_display_only_replacement_discards_the_old_roll_in_fresh_trial(inputs, n
     assert line["template"] == line["text"] == english + " [Inactive]"
     assert any("가" <= char <= "힣" for char in line["templateKo"])
     assert "[효과 미적용]" not in line["templateKo"] and "{0}" not in line["templateKo"]
+
+
+def test_fresh_enlightened_robe_raises_every_infusion_maximum(inputs):
+    key, name = "base.Enlightened_Robe", "Enlightened Robe"
+    before, = inputs[0][key]["implicitLines"]
+    assert before["ranges"] == [[40, 50]]
+    assert migrate(inputs, key, name) is None
+    line, = migrate(inputs, key, name, fresh_trial=True)["implicitLines"]
+    english = "+1 to maximum number of Elemental Infusions"
+    assert line == {"scope": "global", "statKey": "maxElementalInfusions", "ranges": [],
+                    "template": english, "text": english, "templateKo": "원소 주입 수치 최대치 +1"}
 
 
 @pytest.mark.parametrize("name", ["Construct Hammer", "Fortified Hammer"])

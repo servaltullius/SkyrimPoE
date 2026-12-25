@@ -10,6 +10,7 @@
 #include "runtime/HitReaction.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/ProjectileGeometry.h"
 
 namespace SkyrimPoE::Runtime
 {
@@ -209,15 +210,14 @@ namespace SkyrimPoE::Runtime
         if (!lists) {
             return out;
         }
-        const float radiusSq = radius * radius;
         for (const auto& handle : lists->highActorHandles) {
             auto actor = handle.get();
             if (!actor) {
                 continue;
             }
-            const auto delta = actor->GetPosition() - origin;
-            if (std::abs(delta.z) > kVerticalHeightLimit ||
-                (delta.x * delta.x + delta.y * delta.y) > radiusSq) {
+            // 원이 몸에 닿으면 맞는다. 발밑의 중심만 보면 붙어 선 적과 덩치 큰 적이 빠진다(결정 537).
+            if (std::abs(actor->GetPositionZ() - origin.z) > kVerticalHeightLimit ||
+                ProjectileGeometry::DistanceToBody(origin, actor.get()) > radius) {
                 continue;
             }
             if (!CanDamageTarget(player, actor.get(), false)) {
@@ -270,6 +270,17 @@ namespace SkyrimPoE::Runtime
             return;
         }
         SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
+    }
+
+    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius)
+    {
+        if (!vfxExplosionLocalId) return;
+        // 모델이 배율 1에서 덮는 반경. 예: 서리 화살침 얼음 덩이 80 → 약 0.27배.
+        const float modelRadius = vfxExplosionLocalId == FormIds::kVfxFireBurst ? 170.0f :
+            vfxExplosionLocalId == FormIds::kVfxIceNova ? 300.0f :
+            vfxExplosionLocalId == FormIds::kVfxShockNova ? 220.0f : 240.0f;
+        const float scale = std::isfinite(radius) && radius > 0.0f ? std::clamp(radius / modelRadius, 0.25f, 1.80f) : 1.0f;
+        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f);
     }
 
     bool SkillExecution::DealDirectSkillDamage(
@@ -437,7 +448,8 @@ namespace SkyrimPoE::Runtime
             Core::DamageType dominantType,
             const AilmentRuntime::SpellHit* spellHit, const Core::TargetAilmentHitDamage& targetHit,
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
-            const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr)
+            const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
+            const SkillExecution::AreaHitCallback& onHit = {})
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
@@ -455,7 +467,7 @@ namespace SkyrimPoE::Runtime
             const auto targets = SkillExecution::CollectHostileTargets(player, origin, radius);
             std::size_t hitCount = 0;
             const auto generation = CombatHooks::CombatGeneration();
-            const bool checkOpening = openingExtra != 0.0 || openingLife > 0.0 || critical.openingPct != 0.0;
+            const bool checkOpening = openingExtra != 0.0 || openingLife > 0.0 || critical.openingPct != 0.0 || onHit;
             for (const auto& victim : targets) {
                 if (spellHit) {
                     if (DealSpellHit(victim.get(), *spellHit, dominantType, false, targetHit)) ++hitCount;
@@ -468,6 +480,7 @@ namespace SkyrimPoE::Runtime
                 if (SkillExecution::DealDirectSkillDamage(victim.get(), damage, dominantType, false, false,
                         false, std::nullopt, nullptr, penetration, attack)) {
                     if (opening) PassiveRuntime::QueueInstantRecovery(openingLife, 0.0, generation);
+                    if (onHit) onHit(victim.get(), life);
                     ++hitCount;
                 }
             }
@@ -481,9 +494,10 @@ namespace SkyrimPoE::Runtime
         double skyrimDamage,
         RE::FormID vfxExplosionLocalId,
         Core::DamageType dominantType, const Core::TargetCriticalBonus& critical, double openingExtra, double openingLife,
-        const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack)
+        const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack, const AreaHitCallback& onHit)
     {
-        return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical, openingExtra, openingLife, penetration, attack);
+        return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical, openingExtra, openingLife,
+            penetration, attack, onHit);
     }
 
     std::size_t AilmentRuntime::ExecuteSpellNova(

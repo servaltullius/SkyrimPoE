@@ -82,6 +82,12 @@ namespace SkyrimPoE::Core
     // 피해원 하나를 굴릴 시전 사본: 피해·표적 상태 이상 피해·치명타 확률을 그 피해원 값으로 바꾼다.
     [[nodiscard]] TriggeredSpellCast Gen1SourceHitCast(const TriggeredSpellCast& cast, const Gen1CastSource& source);
 
+    // 소모한 원소 주입의 값을 시전에 얹는다. cast.gen1.infusion을 비우고 gen1.infused를 채운다.
+    // 폭발할 때 소모하는 주문(화염구)은 투사체가 폭발하는 자리에서 MakeInfusedFirebolts를 대신 쓴다.
+    void ApplyInfusion(TriggeredSpellCast& cast);
+    // 주입을 소모한 화염구 폭발이 쏘는 화염 화살만 남긴 시전. 그런 피해원이 없으면 빈 값이다.
+    [[nodiscard]] std::optional<TriggeredSpellCast> MakeInfusedFirebolts(const TriggeredSpellCast& cast);
+
     // 5단계(결정 163): Molten Shell 가드 버프 상태 스냅샷
     struct GuardShieldSnapshot
     {

@@ -8,6 +8,7 @@
 #include "runtime/CombatHooks.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/InfusionRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ModState.h"
@@ -280,6 +281,15 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         return true;
     }
 
+    void RecordInfusionConsumed(const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return;
+        history.Record(PC::ConsumedInfusion);
+        if (stats.infusionRules.powerChargeOnConsume)
+            NoteGained(charges.Gain(Core::ChargeKind::Power, 1, stats.chargeRules, RollPercent));
+    }
+
     double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source)
     {
         const double more = stats.passiveAilments.powerChargeSpellMorePct;
@@ -365,6 +375,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     void ClearCombatResources(Core::StatEngine* engine)
     {
         NativeAttackRuntime::ClearReckoning();
+        InfusionRuntime::Reset();
         {
             std::scoped_lock lock(historyMutex);
             history = {};

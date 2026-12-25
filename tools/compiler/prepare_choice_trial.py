@@ -11,8 +11,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools" / "package"))
+sys.path[:0] = [str(ROOT / "tools" / "package"), str(ROOT / "tools" / "poe2")]
 import stamp
+from client_version import CLIENT_VERSION
 
 SOURCE = ROOT / "data/poe2/raw/tree-1.0-preview-pob-0.25.0/source.json"
 RUNNER = ROOT / "tools/ui-preview/test-choice-ingame.js"
@@ -22,8 +23,8 @@ def make_files(source, original: bytes, runner: bytes, base_id: str) -> tuple[st
     tree = source["tree"]
     meta = tree["meta"]
     expected = {"schema": "skyrimpoe.treePreview", "schemaVersion": 2, "game": "poe2",
-                "contentGeneration": 1, "gameVersion": "1.0-preview", "gameDataVersion": "1.0.0",
-                "pobVersion": "0.25.0", "nodeCount": 4987}
+                "contentGeneration": 1, "gameVersion": "1.0-preview", "gameDataVersion": CLIENT_VERSION,
+                "pobVersion": "0.25.0", "nodeCount": 5002}
     if not re.fullmatch(r"[0-9a-f]{16}", base_id):
         raise ValueError("Unexpected base build ID")
     if ("buildId" in meta or len(tree["nodes"]) != expected["nodeCount"] or

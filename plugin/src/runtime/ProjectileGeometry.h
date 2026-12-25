@@ -43,6 +43,19 @@ namespace SkyrimPoE::Runtime::ProjectileGeometry
         return pos;
     }
 
+    // 점에서 액터의 몸통 상자까지의 수평 거리. 상자 안이면 0이다.
+    inline float DistanceToBody(const RE::NiPoint3& point, RE::Actor* actor) noexcept
+    {
+        const float yaw = actor->GetAngleZ();
+        const float c = std::cos(yaw), s = std::sin(yaw);
+        const auto away = point - actor->GetPosition();
+        const float x = c * away.x - s * away.y, y = s * away.x + c * away.y;
+        const float scale = actor->GetBaseHeight();
+        const auto lo = actor->GetBoundMin() * scale;
+        const auto hi = actor->GetBoundMax() * scale;
+        return std::hypot(x - std::max(lo.x, std::min(x, hi.x)), y - std::max(lo.y, std::min(y, hi.y)));
+    }
+
     // 세대 1 재발사 거리: 맞은 액터의 앞면에서 뒷면을 막 지난 곳. 반폭을 60으로 묶어, 일렬로 선 다음 적
     // 안쪽(충돌이 잡히지 않는 곳)에서 다시 나가지 않게 한다. 더 큰 액터는 이미 맞힌 적 통과가 한 번 더 민다.
     inline float Gen1PassClearance(RE::Actor* actor) noexcept

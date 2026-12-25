@@ -151,9 +151,8 @@ void RestoreBowCase(RE::PlayerCharacter* player, bool sameWorld);
 void TickBowCases(RE::PlayerCharacter* player, Clock::time_point now);
 std::string BowFailureEvidence(std::uint64_t cursor);
 
-// Skyrim.esm의 HuntingBow·IronArrow. VM은 장착 활과 다른 폼으로 쏜다. 재시도마다 다른 무기를 써서
+// VM은 장착 활(kBowWeapon)과 다른 폼으로 쏜다. 재시도마다 다른 무기를 써서
 // 이전 요청이 VM 대기열에서 늦게 나가도 새 시도의 화살로 세지 않는다(LongBow, ImperialBow, OrcishBow, DwarvenBow).
-constexpr RE::FormID kBowWeapon = 0x13985, kBowAmmo = 0x1397D;
 constexpr std::array<RE::FormID, 4> kBowVmWeapons{ 0x3B562, 0x13841, 0x1398D, 0x13995 };
 constexpr unsigned kBowRetries = 3;
 static_assert(kBowVmWeapons.size() == kBowRetries + 1);

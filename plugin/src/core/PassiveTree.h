@@ -203,6 +203,10 @@ namespace SkyrimPoE::Core
             const PassiveTreeData& data, PassiveTreeState& state, std::uint32_t exileLevel,
             const Config& config, std::uint16_t atlasCompletedTierMask);
 
+        // 결정 502: 다른 빌드에서 저장한 선택이 지금 트리와 맞지 않을 때 클래스와 이정표만 남기고 모두 돌려준다.
+        // 클래스를 찾을 수 없으면 false이고 입력 상태를 그대로 둔다.
+        [[nodiscard]] static bool ResetLoadedTree(const PassiveTreeData& data, PassiveTreeState& state);
+
         // 이전 판은 미존재 노드·중복 마스터리·단절 노드 정리, 1.0은 엄격 검사만 한다.
         static bool SanitizeLoadedState(
             const PassiveTreeData& data,

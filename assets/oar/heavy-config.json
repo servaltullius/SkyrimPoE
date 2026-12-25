@@ -1,0 +1,52 @@
+{
+  "name": "Cyclone Channeling Heavy",
+  "description": "Uses the battleaxe and warhammer Cyclone pose for the whole body, so that moving does not fall back to the greatsword body.",
+  "priority": 2000000015,
+  "interruptible": true,
+  "hasCustomBlendTimeOnInterrupt": true,
+  "blendTimeOnInterrupt": 0.15,
+  "conditions": [
+    {
+      "condition": "IsActorBase",
+      "requiredVersion": "1.0.0.0",
+      "Actor base": {
+        "pluginName": "Skyrim.esm",
+        "formID": "7"
+      }
+    },
+    {
+      "condition": "OR",
+      "requiredVersion": "1.0.0.0",
+      "Conditions": [
+        {
+          "condition": "IsEquippedType",
+          "requiredVersion": "1.0.0.0",
+          "Type": {
+            "value": 6.0
+          },
+          "Left hand": false
+        },
+        {
+          "condition": "IsEquippedType",
+          "requiredVersion": "1.0.0.0",
+          "Type": {
+            "value": 10.0
+          },
+          "Left hand": false
+        }
+      ]
+    },
+    {
+      "condition": "CompareValues",
+      "requiredVersion": "1.0.0.0",
+      "Value A": {
+        "actorValue": 76,
+        "actorValueType": "Value"
+      },
+      "Comparison": "==",
+      "Value B": {
+        "value": 1.0
+      }
+    }
+  ]
+}

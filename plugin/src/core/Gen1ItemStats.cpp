@@ -450,6 +450,15 @@ namespace SkyrimPoE::Core
                                 result.global.intimidateWhenHitSeconds = 4.0;
                                 supported = true;
                             }
+                        } else if (line.statKey == "maxElementalInfusions") {
+                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
+                                base.id == "base.Enlightened_Robe" &&
+                                line.textTemplate == "+1 to maximum number of Elemental Infusions") {
+                                ++result.global.maxFireInfusionBonus;
+                                ++result.global.maxColdInfusionBonus;
+                                ++result.global.maxLightningInfusionBonus;
+                                supported = true;
+                            }
                         } else if (line.statKey == "additionalPoisonStacks") {
                             // Only the verified fixed item effect is enabled in the 1.0 trial.
                             const double count = values->size() == 1 ? values->front() : 0.0;

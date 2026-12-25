@@ -6,6 +6,7 @@
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
 #include "core/NativeBinding.h"
+#include "core/TreeVersion.h"
 #include "core/UncutGems.h"
 #include "runtime/UncutFormTables.generated.h"
 
@@ -1342,7 +1343,7 @@ int CompareClientSupportTypes(const std::filesystem::path& source)
     using nlohmann::json;
     const auto report = LoadJsonFile(source);
     POE_CHECK(report.at("schema") == "skyrimpoe.clientGemReview");
-    POE_CHECK(report.at("clientTag") == "poe2_production/tags/1.0.0");
+    POE_CHECK(report.at("clientTag") == "poe2_production/tags/" + std::string(kClientDataVersion));
     POE_CHECK(report.at("playable") == false);
     const auto& catalog = report.at("gems");
     const auto original = LoadGen1Pack();
@@ -1396,7 +1397,7 @@ void CheckTrialPenetrationSockets(const DataPack& pack)
     }
     POE_CHECK(GemTransaction::EquipSkillGem(slots, next, 0, {}, "gem.Fireball", 2, pack, inv, 1, kAllGen1Ready).ok);
     POE_CHECK(GemTransaction::EquipSkillGem(slots, next, 1, {}, "gem.Spark", 2, pack, inv, 1, kAllGen1Ready).ok);
-    const auto socket = [&](int index, const char* id) {
+    const auto socket = [&](std::uint8_t index, const char* id) {
         return GemTransaction::SocketSubGem(slots, next, index, -1, {}, id, 2, pack, inv, 1, kAllGen1Ready);
     };
     POE_CHECK(socket(0, "sup.FirePenetration1").ok);
@@ -1411,43 +1412,75 @@ POE_TEST("1.0 infusions expire independently and pay separately for each skill o
 {
     using Kind = InfusionKind;
     constexpr std::array kinds{Kind::Fire, Kind::Cold, Kind::Lightning, Kind::Verisium};
+    const auto never = [] { return 99.9; };
     ElementalInfusions state;
-    POE_CHECK(state.Maximum() == 3);
+    InfusionRules rules;
     for (unsigned i = 0; i < 3; ++i) {
-        for (const auto kind : kinds) POE_CHECK(state.Grant(kind, i));
+        for (const auto kind : kinds) POE_CHECK(state.Grant(kind, i, rules));
     }
-    for (const auto kind : kinds) POE_CHECK(!state.Grant(kind, 3.0));
-    state.SetAdditionalMaximum(1, 4.0);
-    POE_CHECK(state.Maximum() == 4);
-    for (const auto kind : kinds) POE_CHECK(state.Grant(kind, 4.0));
-    for (const auto kind : kinds) POE_CHECK(!state.Grant(kind, 5.0));
-    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 20.0) == 3);
-    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 21.0) == 2);
-    POE_CHECK(state.Count(Kind::Fire, 23.0) == 1);
-    POE_CHECK(state.Consume(Kind::Fire, 23.0) == Kind::Fire);
-    POE_CHECK(state.Count(Kind::Verisium, 23.0) == 1);
-    const std::array firestorm{Kind::Fire, Kind::Cold, Kind::Lightning};
-    auto consumed = state.ConsumeForCast(firestorm, 23.0);
-    POE_CHECK(consumed[0] == Kind::Verisium && consumed[1] == Kind::Cold && consumed[2] == Kind::Lightning);
-    consumed = state.ConsumeForCast(firestorm, 23.0);
-    POE_CHECK(!consumed[0] && !consumed[1] && !consumed[2]);
-    POE_CHECK(state.Grant(Kind::Cold, 23.0));
-    POE_CHECK(!state.Consume(Kind::Verisium, 23.0));
-    POE_CHECK(state.Consume(Kind::Cold, 23.0) == Kind::Cold);
-    POE_CHECK(state.Grant(Kind::Verisium, 23.0));
-    POE_CHECK(!state.Consume(Kind::Fire, 43.0));
+    for (const auto kind : kinds) POE_CHECK(!state.Grant(kind, 3.0, rules));
+    // 냉기 최대치만 늘리면 냉기와 베리시움(원소 최대치 중 가장 큰 값)만 하나 더 받는다.
+    rules.additionalMaximum = {0, 1, 0};
+    POE_CHECK(!state.Grant(Kind::Fire, 4.0, rules) && !state.Grant(Kind::Lightning, 4.0, rules));
+    POE_CHECK(state.Grant(Kind::Cold, 4.0, rules) && state.Grant(Kind::Verisium, 4.0, rules));
+    for (const auto kind : {Kind::Fire, Kind::Lightning}) POE_CHECK(state.Count(kind, 21.0, rules) == 1);
+    for (const auto kind : {Kind::Cold, Kind::Verisium}) POE_CHECK(state.Count(kind, 21.0, rules) == 2);
 
-    for (unsigned i = 0; i < 4; ++i) POE_CHECK(state.Grant(Kind::Cold, 44.0 + i));
-    state.SetAdditionalMaximum(0, 48.0);
-    POE_CHECK(state.Maximum() == 3 && state.Count(Kind::Cold, 48.0) == 3);
-    POE_CHECK(state.Count(Kind::Cold, 64.0) == 3);
-    state.SetAdditionalMaximum(1, 64.0);
+    // 같은 종류를 먼저 쓰고, 없을 때만 베리시움으로 대신한다. 부를 때마다 하나씩 낸다.
+    POE_CHECK(state.Consume(Kind::Fire, 21.0, rules, never) == Kind::Fire);
+    POE_CHECK(state.Consume(Kind::Fire, 21.0, rules, never) == Kind::Verisium);
+    POE_CHECK(state.Consume(Kind::Cold, 21.0, rules, never) == Kind::Cold);
+    POE_CHECK(state.Count(Kind::Verisium, 21.0, rules) == 1);
+    POE_CHECK(state.Consume(Kind::Fire, 21.0, rules, never) == Kind::Verisium);
+    POE_CHECK(!state.Consume(Kind::Fire, 21.0, rules, never));
+
+    // 최대치가 줄면 먼저 끝날 주입부터 잃는다.
     state.Reset();
-    POE_CHECK(state.Maximum() == 3);
-    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 0.0) == 0);
-    POE_CHECK(state.Grant(Kind::Fire, 0.0));
-    POE_CHECK(state.Grant(Kind::Fire, 0.0));
-    constexpr std::array duplicate{Kind::Fire, Kind::Fire};
-    POE_CHECK(state.ConsumeForCast(duplicate, 0.0)[0] == Kind::Fire);
-    POE_CHECK(state.Count(Kind::Fire, 0.0) == 1);
+    for (unsigned i = 0; i < 4; ++i) POE_CHECK(state.Grant(Kind::Cold, 44.0 + i, rules));
+    rules.additionalMaximum = {};
+    POE_CHECK(state.Count(Kind::Cold, 48.0, rules) == 3 && state.Count(Kind::Cold, 64.5, rules) == 3);
+    POE_CHECK(state.Count(Kind::Cold, 65.5, rules) == 2);
+    state.Reset();
+    for (const auto kind : kinds) POE_CHECK(state.Count(kind, 0.0, rules) == 0);
+}
+
+POE_TEST("1.0 infusion passives: longer duration, kept, duplicated and different infusions")
+{
+    using Kind = InfusionKind;
+    const auto always = [] { return 0.0; };
+    const auto never = [] { return 99.9; };
+    ElementalInfusions state;
+    InfusionRules rules;
+    rules.durationIncPct = 50.0;
+    POE_CHECK(state.Grant(Kind::Fire, 0.0, rules));
+    POE_CHECK(state.Count(Kind::Fire, 29.9, rules) == 1 && state.Count(Kind::Fire, 30.0, rules) == 0);
+
+    // 남길 확률이 맞으면 소모한 것으로 치면서 주입은 그대로다.
+    rules = {};
+    rules.keepChancePct = 10.0;
+    POE_CHECK(state.Grant(Kind::Cold, 30.0, rules));
+    POE_CHECK(state.Consume(Kind::Cold, 30.0, rules, always) == Kind::Cold && state.Count(Kind::Cold, 30.0, rules) == 1);
+    POE_CHECK(state.Consume(Kind::Cold, 30.0, rules, never) == Kind::Cold && state.Count(Kind::Cold, 30.0, rules) == 0);
+
+    rules = {};
+    rules.duplicateChancePct = 5.0;
+    POE_CHECK(state.Collect(Kind::Cold, 30.0, rules, never) && state.Count(Kind::Cold, 30.0, rules) == 1);
+    POE_CHECK(state.Collect(Kind::Cold, 30.0, rules, always) && state.Count(Kind::Cold, 30.0, rules) == 3);
+    POE_CHECK(!state.Collect(Kind::Cold, 30.0, rules, always));
+
+    // 주운 종류는 하나만 늘고, 다른 원소 하나가 더 생긴다.
+    for (const auto roll : {0.0, 99.9}) {
+        state.Reset();
+        rules = {};
+        rules.gainsDifferentKind = true;
+        POE_CHECK(state.Collect(Kind::Lightning, 30.0, rules, [roll] { return roll; }));
+        POE_CHECK(state.Count(Kind::Lightning, 30.0, rules) == 1 && state.Count(Kind::Verisium, 30.0, rules) == 0);
+        POE_CHECK(state.Count(Kind::Fire, 30.0, rules) + state.Count(Kind::Cold, 30.0, rules) == 1);
+    }
+
+    // 원소 평형: 화염 → 번개 → 냉기 → 화염. 세 종류가 한 바퀴 돌고 베리시움은 그대로다.
+    POE_CHECK(rules.RemnantFor(Kind::Fire) == Kind::Fire);
+    rules.equilibrium = true;
+    POE_CHECK(rules.RemnantFor(Kind::Fire) == Kind::Lightning && rules.RemnantFor(Kind::Lightning) == Kind::Cold);
+    POE_CHECK(rules.RemnantFor(Kind::Cold) == Kind::Fire && rules.RemnantFor(Kind::Verisium) == Kind::Verisium);
 }

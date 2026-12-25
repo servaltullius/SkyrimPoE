@@ -172,6 +172,7 @@ namespace SkyrimPoE::Core
         bool poe2 = false;
         bool choiceRules = false;  // PoE2 1.0 and its preview, not the 0.5 generation-1 pack.
         std::array<int, 3> requiredAttributeSkillLevels{};  // Strength, Dexterity, Intelligence
+        double allSkillQuality = 0.0;                       // +N% to Quality of all Skills
         bool chaosCanIgnite = false;
         bool chaosCanFreeze = false;
         bool chaosCanShock = false;
@@ -234,6 +235,16 @@ namespace SkyrimPoE::Core
         PerCharge<ChargeKind> chargeGain{ ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power };
         PerCharge<ChargePassives> charges{};
         double chargeKeepChancePct = 0.0;
+        // 원소 주입(1.0). 베리시움은 셋 중 가장 큰 최대치를 따른다(InfusionRules).
+        std::int32_t maxFireInfusionBonus = 0;
+        std::int32_t maxColdInfusionBonus = 0;
+        std::int32_t maxLightningInfusionBonus = 0;
+        double infusionDurationIncPct = 0.0;
+        double infusionKeepChancePct = 0.0;
+        double infusionDuplicateChancePct = 0.0;
+        bool differentInfusionOnCollect = false;
+        bool powerChargeOnInfusionConsumed = false;
+        bool elementalEquilibrium = false;
         double lifePerEnduranceConsumedPct = 0.0;
         double manaOnPowerConsumedPct = 0.0;
         double powerChargeSpellMorePct = 0.0;

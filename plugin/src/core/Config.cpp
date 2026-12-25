@@ -398,6 +398,13 @@ namespace SkyrimPoE::Core
                 } else {
                     warnInvalid();
                 }
+            } else if (section == "Camera") {
+                double d = 0.0;
+                if (key == "ShakeScale") {
+                    if (ParseDouble(val, d) && d >= 0.0 && d <= 2.0) c.cameraShakeScale = d; else warnInvalid();
+                } else {
+                    warnInvalid();
+                }
             } else if (section == "Tooltip") {
                 double number = 0;
                 if (key == "Enable") {

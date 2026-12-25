@@ -50,13 +50,17 @@ def test_native_mixed_trial_rejected(tmp_path):
                  "base.Corvus_Mantle", "base.Devout_Garb", "base.Elegant_Crossbow", "base.Piercing_Crossbow",
                  "base.Enlightened_Robe", "base.Heroic_Armour", "base.Revered_Vestments",
                  "base.Alloy_Crossbow", "base.Exquisite_Vest")
-    for field in (*old_bases, "missingArmourPenalty", "missingRain", "missingHail", "wrongHailMana", "missingReload", "rainCount", "missingCrossbowImplicit", "items", "tree", "rules", "core", "playable", "fireball", "defence", "bleed", "stamp",
+    for field in (*old_bases, "missingArmourPenalty", "missingRain", "missingHail", "missingSiphon", "missingSnap", "wrongHailMana", "missingReload", "rainCount", "missingCrossbowImplicit", "items", "tree", "rules", "core", "playable", "fireball", "defence", "bleed", "stamp",
                   "duplicateCraft", "ashIgnite", "penetration", "oldChain", "legacyRobe", "legacyVest", "legacyImpact", "legacyBrutality", "legacyTribal", "missingRate", "zeroRate", "badRate"):
         data = json.loads(raw)
         if field == "missingRain":
             del data["core"]["gems"]["gem.RainOfArrows"]
         elif field == "missingHail":
             del data["core"]["gems"]["gem.HailstormRounds"]
+        elif field == "missingSiphon":
+            del data["core"]["gems"]["gem.SiphonElements"]
+        elif field == "missingSnap":
+            del data["core"]["gems"]["gem.Snap"]
         elif field == "wrongHailMana":
             data["core"]["gems"]["gem.HailstormRounds"]["effects"][1]["levels"]["20"]["cost"]["Mana"] = 0
         elif field == "missingReload":

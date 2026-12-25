@@ -77,6 +77,51 @@ namespace SkyrimPoE::Core
             return CanRollGen1Affix(pack, item);
         }
 
+        // 굴림값 가운데 부적 칸 수를 적은 자리. 그런 줄이 없으면 nullptr.
+        double* FindCharmSlotValue(const Gen1ItemBase& base, std::vector<double>& values)
+        {
+            if (!base.charmSlots) {
+                return nullptr;
+            }
+            auto* value = values.data();
+            for (const auto& line : base.implicitLines) {
+                if (value == values.data() + values.size()) {
+                    return nullptr;
+                }
+                if (line.textTemplate == "Has # Charm Slot" && line.ranges.size() == 1 &&
+                    line.ranges.front().min == (*base.charmSlots)[0] &&
+                    line.ranges.front().max == (*base.charmSlots)[1]) {
+                    return value;
+                }
+                value += line.ranges.size();
+            }
+            return nullptr;
+        }
+
+        // 범위를 벗어난 줄만 다시 굴린다. 개수가 다르면 어느 값이 어느 줄의 것인지 알 수 없어 모두 굴린다. kept가 든 줄은 그대로 둔다.
+        bool RefitLines(std::span<const Gen1ItemLine> lines, std::vector<double>& values, const double* kept, std::mt19937_64& rng)
+        {
+            std::size_t count = 0;
+            for (const auto& line : lines) count += line.ranges.size();
+            if (values.size() != count) {
+                values = RollGen1ItemValues(lines, rng);
+                return true;
+            }
+            bool changed = false;
+            std::span<double> rest(values);
+            for (const auto& line : lines) {
+                const auto own = rest.first(line.ranges.size());
+                rest = rest.subspan(line.ranges.size());
+                if ((kept && own.data() == kept) || std::ranges::equal(line.ranges, own,
+                        [](const Gen1Range& range, double value) { return value >= range.min && value <= range.max; })) {
+                    continue;
+                }
+                std::ranges::transform(line.ranges, own.begin(), [&](const Gen1Range& range) { return RollRange(range, rng); });
+                changed = true;
+            }
+            return changed;
+        }
+
         // 감정과 미추적 장비의 첫 화폐가 같이 쓰는 기록 바탕. 난수 소비 순서(implicit → 참 칸)를 감정과 같게 둔다.
         Gen1ItemRecord MakeGen1BaseRecord(const Gen1ItemBase& base, Gen1ItemFamily family, std::uint32_t itemLevel,
             std::mt19937_64& rng)
@@ -87,21 +132,12 @@ namespace SkyrimPoE::Core
             item.rarity = Gen1Rarity::Normal;
             item.itemLevel = itemLevel;
             item.implicitValues = RollGen1ItemValues(base.implicitLines, rng);
-            if (base.charmSlots) {
-                auto firstValue = item.implicitValues.begin();
-                for (const auto& line : base.implicitLines) {
-                    if (line.textTemplate == "Has # Charm Slot" && line.ranges.size() == 1 &&
-                        line.ranges.front().min == (*base.charmSlots)[0] &&
-                        line.ranges.front().max == (*base.charmSlots)[1]) {
-                        item.charmSlots = static_cast<std::uint8_t>(*firstValue);
-                        break;
-                    }
-                    firstValue += line.ranges.size();
-                }
-                if (item.charmSlots == 0) {
-                    item.charmSlots = static_cast<std::uint8_t>(std::uniform_int_distribution<unsigned>(
-                        (*base.charmSlots)[0], (*base.charmSlots)[1])(rng));
-                }
+            if (const auto* slots = FindCharmSlotValue(base, item.implicitValues)) {
+                item.charmSlots = static_cast<std::uint8_t>(*slots);
+            }
+            if (base.charmSlots && item.charmSlots == 0) {
+                item.charmSlots = static_cast<std::uint8_t>(std::uniform_int_distribution<unsigned>(
+                    (*base.charmSlots)[0], (*base.charmSlots)[1])(rng));
             }
             return item;
         }
@@ -168,6 +204,26 @@ namespace SkyrimPoE::Core
             }
         }
         return values;
+    }
+
+    bool RefitGen1ItemRolls(const Gen1ItemPack& pack, Gen1ItemRecord& item, std::mt19937_64& rng)
+    {
+        if (!ValidateGen1ItemAgainstPack(pack, item)) {
+            return false;
+        }
+        const auto& base = *pack.FindBase(item.baseId);
+        bool changed = RefitLines(base.implicitLines, item.implicitValues, FindCharmSlotValue(base, item.implicitValues), rng);
+        // 이미 부적을 꽂았을 수 있어 칸 수는 새 범위를 벗어나도 유지하고, 옵션에 적힌 수도 거기에 맞춘다.
+        if (auto* slots = FindCharmSlotValue(base, item.implicitValues); slots && *slots != item.charmSlots) {
+            *slots = item.charmSlots;
+            changed = true;
+        }
+        for (auto& rolled : item.affixes) {
+            if (const auto* affix = pack.FindAffix(rolled.affixId)) {
+                changed |= RefitLines(affix->lines, rolled.values, nullptr, rng);
+            }
+        }
+        return changed;
     }
 
     std::optional<Gen1RolledAffix> RollGen1AffixFromCandidates(

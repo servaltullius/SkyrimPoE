@@ -12,6 +12,7 @@
 #include "runtime/AutoTest.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BloodLossRuntime.h"
+#include "runtime/InfusionRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/BreachRuntime.h"
 #include "core/ChayulaFlames.h"
@@ -224,6 +225,7 @@ namespace SkyrimPoE::Runtime
             int guardMax = 0;
             std::size_t hhStacks = 0;
             Core::PerCharge<std::uint8_t> charges{};
+            Core::PerInfusion<std::uint8_t> infusions{};
             std::uint8_t charmUnlocked = 0;
             std::uint8_t charmActiveMask = 0;
             std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
@@ -401,11 +403,11 @@ namespace SkyrimPoE::Runtime
         }
 
         // 젬 설명(세대 1). 없으면 빈 문자열.
-        std::string GemHelp(const std::string& gemId, std::uint8_t level)
+        std::string GemHelp(const std::string& gemId, std::uint8_t level, std::uint8_t quality = 0)
         {
             const auto generation = SaveLoad::WorldGemGeneration();
             const auto* def = g_dataPack && generation >= 1 ? g_dataPack->FindGem(gemId, generation) : nullptr;
-            return def ? Core::BuildGemHelpText(*def, std::max<std::uint8_t>(level, 1)) : std::string{};
+            return def ? Core::BuildGemHelpText(*def, std::max<std::uint8_t>(level, 1), quality) : std::string{};
         }
 
         std::string_view NativeAttackHelpKo(std::string_view bindingId)
@@ -744,7 +746,7 @@ namespace SkyrimPoE::Runtime
                 const auto ammo = BowCombatRuntime::HailStatus(instance.instanceId);
                 result["hail"] = true;
                 result["loadedBolts"] = ammo.loaded;
-                result["capacity"] = ammo.capacity ? ammo.capacity : gem->count + instance.quality / 4;
+                result["capacity"] = ammo.capacity ? ammo.capacity : gem->count;
                 result["reloadMs"] = ammo.reloadMs;
                 result["extraRain"] = ammo.extra;
             }
@@ -766,7 +768,8 @@ namespace SkyrimPoE::Runtime
                 if (gemGeneration == 1 && slot.occupied && g_dataPack &&
                     Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId)) {
                     const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level,
-                        snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
+                        snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
+                        snap ? snap->SkillQuality(slot.gem.quality) : slot.gem.quality);
                     const auto augment = Core::ComputeNativeAttackAugment(slot, *g_dataPack, gemGeneration, {},
                         g_config && g_config->enforceGemRequirements ? snap.get() : nullptr);
                     entry["bow"] = BowCostStatus(gem, augment, snap.get(), BowCombatRuntime::Readiness(slot, snap.get()), slot.gem);
@@ -876,7 +879,7 @@ namespace SkyrimPoE::Runtime
                     if (level > gem.level) dest["effectiveLevel"] = level;
                 }
             }
-            dest["help"] = GemHelp(gem.gemId, level);
+            dest["help"] = GemHelp(gem.gemId, level, snap ? snap->SkillQuality(gem.quality) : gem.quality);
         }
 
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
@@ -1805,7 +1808,8 @@ namespace SkyrimPoE::Runtime
                         if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
                             if (view->input == Core::SkillInputSlot::BowRelease) {
                                 auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
-                                    snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{});
+                                    snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
+                                    snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality);
                                 if (gem && gem->IsHail() && snap && !view->weaponMismatch) {
                                     auto* weapon = player->GetEquippedObject(false);
                                     const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
@@ -4304,6 +4308,7 @@ namespace SkyrimPoE::Runtime
         const int guardMax = guardSnap.active ? static_cast<int>(std::llround(guardSnap.maxShieldSkyrim)) : 0;
         const std::size_t hhStacks = MonsterRuntime::ActiveHeadhunterStackCount();
         const auto charges = snap ? snap->charges : Core::PerCharge<std::uint8_t>{};
+        const auto infusions = InfusionRuntime::Counts();
         // 결정 362: 참이 꺼진 패키지는 HUD에 참 칸을 보내지 않는다(열린 칸 0, 빈 목록). 변화 감지 값도 같이 비운다.
         const bool charmsEnabled = Core::ActiveContentFeatures().charms;
         std::uint8_t charmUnlocked = (charmsEnabled && g_charmSystem) ? g_charmSystem->UnlockedSlots() : 0u;
@@ -4373,6 +4378,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.guardMax != guardMax ||
             g_lastHud.hhStacks != hhStacks ||
             g_lastHud.charges != charges ||
+            g_lastHud.infusions != infusions ||
             g_lastHud.charmUnlocked != charmUnlocked ||
             g_lastHud.charmActiveMask != charmBonuses.activeMask ||
             g_lastHud.charmCharges != charmCharges ||
@@ -4402,6 +4408,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.guardMax = guardMax;
             g_lastHud.hhStacks = hhStacks;
             g_lastHud.charges = charges;
+            g_lastHud.infusions = infusions;
             g_lastHud.charmUnlocked = charmUnlocked;
             g_lastHud.charmActiveMask = charmBonuses.activeMask;
             g_lastHud.charmCharges = charmCharges;
@@ -4464,6 +4471,7 @@ namespace SkyrimPoE::Runtime
                 { "guardMax", guardMax },
                 { "hhStacks", hhStacks },
                 { "charges", charges },
+                { "infusions", infusions },
                 { "charms", std::move(charmArr) },
                 { "mapActive", mapActive },
                 { "mapIsArena4", mapIsArena4 },

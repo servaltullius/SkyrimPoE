@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "20f2e84cf9ff3b0c04ac1affe5eefd61d2ecdf5dd7abc905c061712bc42e4b13",
+      "data/packs/gen1/gems.json": "0ba4ca2cee5fadc89ccc60b8deaa24cc99b145a6bed2e64677f9ba6086dc4c84",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }

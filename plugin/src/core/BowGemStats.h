@@ -21,7 +21,6 @@ namespace SkyrimPoE::Core
         double delaySec = 0.0;
         double attackDamageMult = 0.0;
         double shockRadiusSkyrim = 0.0;
-        SkillAilmentModifiers ailments;
     };
 
     struct BowGemStats
@@ -34,7 +33,9 @@ namespace SkyrimPoE::Core
         double primaryElementFraction = 0.0;
         double effectElementFraction = 0.0;
         double hailFireShare = 0.0;
-        SkillAilmentModifiers primaryAilments{};
+        SkillAilmentModifiers primaryAilments{};  // 화살의 직격
+        SkillAilmentModifiers effectAilments{};   // 화살이 일으킨 효과(줄기·파편·폭발·낙뢰·우박)
+        double arrowSpeedIncPct = 0.0;            // 화살비가 떨어지는 속도
         double radiusSkyrim = 0.0;
         unsigned count = 0;
         unsigned beamChains = 0;
@@ -49,7 +50,7 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(
         const DataPack& pack, const std::string& gemId, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {});
+        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
         const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept;
     // 이미 엔진이 계산한 화살 피해의 상태 이상용 분포. 숫자의 단위(Skyrim 또는 PoE)는 그대로 유지한다.

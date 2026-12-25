@@ -45,6 +45,7 @@ namespace SkyrimPoE::Core
         PerCharge<ChargeKind> gain{ ChargeKind::Endurance, ChargeKind::Frenzy, ChargeKind::Power };  // 공명
         double keepChancePct = 0.0;       // 소모한 것으로 치면서 충전을 남길 확률
         double combatFrenzySeconds = 0.0; // 전투 격분의 최소 간격. 0이면 꺼짐
+        double combatFrenzyExtraChancePct = 0.0;  // 전투 격분이 하나 더 줄 확률(젬 품질)
         double regulationSeconds = 0.0;   // 충전 제어가 하나씩 소모하는 간격. 0이면 꺼짐
     };
 
@@ -53,17 +54,19 @@ namespace SkyrimPoE::Core
     public:
         // roll은 0 이상 100 미만의 난수를 낸다. 실제로 얻은 종류를 돌려준다(공명이 종류를 바꾼다).
         template <class Roll>
-        ChargeKind Gain(ChargeKind source, unsigned amount, const ChargeParameters& rules, Roll&& roll)
+        ChargeKind Gain(ChargeKind source, unsigned amount, const ChargeParameters& rules, Roll&& roll,
+            double sourceExtraChancePct = 0.0)
         {
             const auto kind = rules.gain[Index(source)];
             const auto maximum = rules.maximum[Index(kind)];
             if (amount == 0 || maximum == 0) return ChargeKind::Count;
             const auto& passives = rules.passives[Index(kind)];
+            const double extraChancePct = passives.additionalChancePct + sourceExtraChancePct;
             unsigned total = amount;
             if (passives.fillChancePct > 0.0 && roll() < passives.fillChancePct) {
                 total = maximum;
-            } else if (passives.additionalChancePct > 0.0) {
-                for (unsigned i = 0; i < amount; ++i) total += roll() < passives.additionalChancePct;
+            } else if (extraChancePct > 0.0) {
+                for (unsigned i = 0; i < amount; ++i) total += roll() < extraChancePct;
             }
             auto& stack = stacks_[Index(kind)];
             if (stack.count == 0) stack.regulationElapsed = 0.0;
@@ -78,7 +81,7 @@ namespace SkyrimPoE::Core
         {
             if (rules.combatFrenzySeconds <= 0.0 || frenzyCooldown_ > 0.0) return ChargeKind::Count;
             frenzyCooldown_ = rules.combatFrenzySeconds;
-            return Gain(ChargeKind::Frenzy, 1, rules, roll);
+            return Gain(ChargeKind::Frenzy, 1, rules, roll, rules.combatFrenzyExtraChancePct);
         }
 
         template <class Roll>

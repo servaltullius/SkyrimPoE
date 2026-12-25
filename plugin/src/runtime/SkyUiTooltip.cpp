@@ -109,7 +109,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
                                       ? gems->FindGem(tile.tile.contentId, 1)
                                       : nullptr;
                 const auto level = DisplayGemLevel(item.gemLevel);
-                const auto description = def ? Core::BuildGemHelpText(*def, level) : std::string{};
+                const auto description = def ? Core::BuildGemHelpText(*def, level, item.gemQuality) : std::string{};
                 const auto reason = def ? Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(1, tile.tile.contentId).reason) : std::string_view{};
                 lines = GemContent(item, row.kind, def ? def->kind : Core::GemKind::Unknown, description, reason);

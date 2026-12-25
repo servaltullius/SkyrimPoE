@@ -185,6 +185,8 @@ namespace SkyrimPoE::Core::SaveRecord
         std::vector<std::uint64_t>* instances = nullptr);
     SaveDecision DecideSave(const SaveRecordBatch& batch, bool isNewGame, const SaveGeneration& pack,
         std::optional<std::uint32_t> activeTreeGeneration = std::nullopt);
+    // 같은 게임 버전의 다른 빌드가 쓴 세이브인지 본다. GENR이 없거나 읽을 수 없으면 false.
+    [[nodiscard]] bool IsFromOtherBuild(const SaveRecordBatch& batch, const SaveGeneration& pack);
     bool WriteSnapshot(const Snapshot& snapshot, const SaveGeneration& generation, const RecordSink& sink,
         const Report& reportWarning = {}, const Report& reportOmission = {});
 }

@@ -12,14 +12,14 @@ import preview_gems_poe2 as gem_review
 import preview_items_poe2 as item_review
 from build_rules import keyword_sentences
 from diffinputs import read_game_manifest, used_affix_changes
-from extract_tree_game10 import DEFAULT_GAME
+from client_version import CLIENT_GAME, CLIENT_VERSION
 
 
 ROOT = items.ROOT
 RAW = ROOT / "data/poe2/raw"
 PREVIEW = RAW / "1.0-preview-pob-0.25.0"
 PLAYABLE = ROOT / "data/packs/gen1"
-OLD_GAME = DEFAULT_GAME.with_name("out-0.5.5h")
+OLD_GAME = CLIENT_GAME.with_name("out-0.5.5h")
 
 
 def read(path):
@@ -36,7 +36,7 @@ def table(root, name):
 @pytest.fixture(scope="module")
 def snapshots():
     for game, raw, version, pob in [(OLD_GAME, items.DEFAULT_RAW, "0.5.5h", "0.23.1"),
-                                    (DEFAULT_GAME, PREVIEW, "1.0.0", "0.25.0")]:
+                                    (CLIENT_GAME, PREVIEW, CLIENT_VERSION, "0.25.0")]:
         if not (game / "extract-manifest.json").exists() or not (raw / "meta.json").exists():
             pytest.skip(f"Local {version} game and PoB snapshots unavailable")
         manifest = read_game_manifest(game, set(), required=True)
@@ -46,7 +46,7 @@ def snapshots():
             key = f"tables/data/balance/{name}.datc64.json"
             assert hashlib.sha256((game / key).read_bytes()).hexdigest() == manifest["files"][key]
         assert read(raw / "meta.json")["pobVersion"] == pob
-    return OLD_GAME / "tables/data/balance", DEFAULT_GAME / "tables/data/balance"
+    return OLD_GAME / "tables/data/balance", CLIENT_GAME / "tables/data/balance"
 
 
 def test_p2_keyword_changes_conflict_with_old_calculation_values(snapshots):
@@ -135,7 +135,7 @@ def test_gem_review_reports_only_recompiled_differences(snapshots):
     assert rows["gem.Archmage"]["fields"] == [
         f"effects[0].statSets[0].statMap.{gem_review.ARCHMAGE}.array[0].args[0]"]
     assert rows["gem.BallLightning"]["fields"] == ["effects[0].statSets[2].baseFlags.fakeHit"]
-    assert result["ballLightningGround"] == {"index": 3, "fakeHit": True, "status": "deferred", "stage": "later.infusion"}
+    assert result["ballLightningGround"] == {"index": 3, "fakeHit": True, "status": "required", "stage": None}
     assert {key: r["missingReferences"] for key, r in rows.items() if r.get("missingReferences")} == {
         "gem.IceNova": ["IceNovaPlayerOnFrostbolt"]}
     assert not rows["gem.Cyclone"]["pobGem"] and not rows["gem.Cyclone"]["pobEffect"]

@@ -1372,6 +1372,7 @@ namespace SkyrimPoE::Runtime
                 } catch (...) {
                     bloodLoss = {};
                 }
+                MeleeProbe::RecordHitOut(SiteIdx, hit);
                 const auto orig = originalAddr.load(std::memory_order_acquire);
                 if (orig != 0) {
                     using Fn = void (*)(RE::Actor*, RE::HitData*);

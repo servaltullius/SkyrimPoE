@@ -1,0 +1,97 @@
+#pragma once
+
+#include "core/Linger.h"
+
+#include <cstdint>
+
+// ESP 레코드 없이 NIF 모델을 게임 세계에 띄운다(엔진의 BSTempEffectParticle). 주 갱신 스레드에서만 부른다.
+// 반경이 있는 모델은 반경 100으로 만들어 두고 scale = 반경 / 100으로 맞춘다(tools/vfx/build_vfx_nifs.py).
+namespace SkyrimPoE::Runtime::ModelEffects
+{
+    inline constexpr const char* kRemnantFire = "SkyrimPoE\\vfx\\remnant_fire.nif";
+    inline constexpr const char* kRemnantCold = "SkyrimPoE\\vfx\\remnant_cold.nif";
+    inline constexpr const char* kRemnantLightning = "SkyrimPoE\\vfx\\remnant_lightning.nif";
+    inline constexpr const char* kGroundIgnited = "SkyrimPoE\\vfx\\ground_ignited.nif";
+    inline constexpr const char* kGroundChilled = "SkyrimPoE\\vfx\\ground_chilled.nif";
+    inline constexpr const char* kSnapFire = "SkyrimPoE\\vfx\\snap_fire.nif";
+    inline constexpr const char* kSnapCold = "SkyrimPoE\\vfx\\snap_cold.nif";
+    inline constexpr const char* kSnapLightning = "SkyrimPoE\\vfx\\snap_lightning.nif";
+    inline constexpr const char* kInfusedSpark = "SkyrimPoE\\vfx\\infused_spark.nif";
+    inline constexpr const char* kInfusedBall = "SkyrimPoE\\vfx\\infused_ball.nif";
+    inline constexpr const char* kLodgedDart = "SkyrimPoE\\vfx\\lodged_dart.nif";
+    inline constexpr const char* kArrowRain = "SkyrimPoE\\vfx\\arrow_rain.nif";
+    inline constexpr const char* kHailstorm = "SkyrimPoE\\vfx\\hailstorm.nif";
+    inline constexpr const char* kArrowVolley = "SkyrimPoE\\vfx\\arrow_volley.nif";
+    inline constexpr const char* kHailVolley = "SkyrimPoE\\vfx\\hail_volley.nif";
+    inline constexpr const char* kSkyBolt = "SkyrimPoE\\vfx\\sky_bolt.nif";        // 줄기. 배율은 0.6~1
+    inline constexpr const char* kBoltImpact = "SkyrimPoE\\vfx\\bolt_impact.nif";  // 착탄. 반경에 맞춘다
+    inline constexpr const char* kPoisonBurst = "SkyrimPoE\\vfx\\poison_burst.nif";  // 맞은 자리. 배율은 0.6~1.4
+    inline constexpr const char* kPoisonRing = "SkyrimPoE\\vfx\\poison_ring.nif";    // 그 아래 바닥. 반경에 맞춘다
+
+    inline constexpr const char* kStormSpark = "SkyrimPoE\\vfx\\storm_spark.nif";    // 박힌 화살의 잔번개. 반복. 배율은 0.7~1
+    inline constexpr const char* kStormCharge = "SkyrimPoE\\vfx\\storm_charge.nif";  // 번개 직전 0.95초. 커졌다가 끊긴다
+
+    // 폭발 뒤에 남는 것. 모두 반경에 맞춘다. 길이는 core/Linger.h
+    inline constexpr const char* kIceAfter = "SkyrimPoE\\vfx\\ice_after.nif";        // 바닥의 서리와 얼음 가시, 눈
+    inline constexpr const char* kFireSmoke = "SkyrimPoE\\vfx\\fire_smoke.nif";      // 터진 자리의 연기와 튀는 불씨
+    inline constexpr const char* kFireEmbers = "SkyrimPoE\\vfx\\fire_embers.nif";    // 그 아래 바닥에서 타는 불씨
+    inline constexpr const char* kFrostAfter = "SkyrimPoE\\vfx\\frost_after.nif";    // 터진 자리의 찬 구름과 눈
+    inline constexpr const char* kSlamAfter = "SkyrimPoE\\vfx\\slam_after.nif";      // 갈라진 바닥과 흙덩이, 먼지
+    inline constexpr const char* kStormScar = "SkyrimPoE\\vfx\\storm_scar.nif";      // 번개가 바닥에 태운 자국
+    inline constexpr const char* kHeraldIce = "SkyrimPoE\\vfx\\herald_ice.nif";      // 부서진 시체 자리의 얼음 조각, 눈, 낮은 김
+    inline constexpr const char* kHeraldAsh = "SkyrimPoE\\vfx\\herald_ash.nif";      // 타 버린 시체 자리의 재와 불씨
+    inline constexpr const char* kPlagueStream = "SkyrimPoE\\vfx\\plague_stream.nif";  // 독 줄기. +Y로 100 뻗는다. 배율은 거리 / 100
+    inline constexpr const char* kPlagueSplash = "SkyrimPoE\\vfx\\plague_splash.nif";  // 줄기가 닿은 몸. 가슴. 배율은 액터 크기
+
+    // 켜 두는 버프. 몸에서 나는 것은 배율이 액터 크기다. 길이는 core/BuffShow.h
+    inline constexpr const char* kAuraOn[] = {  // 켰을 때. 발밑. Core::AuraTint 순서
+        "SkyrimPoE\\vfx\\aura_silver.nif", "SkyrimPoE\\vfx\\aura_blue.nif", "SkyrimPoE\\vfx\\aura_cold.nif",
+        "SkyrimPoE\\vfx\\aura_fire.nif", "SkyrimPoE\\vfx\\aura_lightning.nif", "SkyrimPoE\\vfx\\aura_green.nif",
+        "SkyrimPoE\\vfx\\aura_plague.nif", "SkyrimPoE\\vfx\\aura_gold.nif", "SkyrimPoE\\vfx\\aura_elemental.nif",
+    };
+    inline constexpr const char* kMetaFlash = "SkyrimPoE\\vfx\\meta_flash.nif";        // 저절로 나가는 주문. 가슴
+    inline constexpr const char* kIronShards = "SkyrimPoE\\vfx\\iron_shards.nif";      // 몸을 도는 강철 파편. 반복. 발밑
+    inline constexpr const char* kIronNova = "SkyrimPoE\\vfx\\iron_nova.nif";          // 그 파편의 방출. 반경에 맞춘다
+    inline constexpr const char* kArcticShards = "SkyrimPoE\\vfx\\arctic_shards.nif";  // 몸을 도는 얼음. 반복. 발밑
+    inline constexpr const char* kArcticBurst = "SkyrimPoE\\vfx\\arctic_burst.nif";    // 때린 적에게 돋는 얼음. 가슴, +Y가 적
+    inline constexpr const char* kRenewal = "SkyrimPoE\\vfx\\renewal.nif";             // 주기 회복. 발밑
+
+    // 회오리바람. 모두 반경에 맞춘다. 궤적은 칼 높이에 두고 +X가 칼끝이다. 원소 궤적은 강철 궤적을 대신한다.
+    // 끝에 붙은 End는 회전이 끝날 때 사라지는 한 번짜리다. 길이는 core/CycloneShow.h
+    inline constexpr const char* kCycloneWind = "SkyrimPoE\\vfx\\cyclone_wind.nif";  // 발밑
+    inline constexpr const char* kCycloneWindEnd = "SkyrimPoE\\vfx\\cyclone_wind_end.nif";
+    // 칼 뒤의 궤적. 몸 뒤에 세운 띠는 1인칭에서 벽처럼 보여, 1인칭에는 눈 아래에 누운 것을 쓴다.
+    struct TrailModel
+    {
+        const char* turning;
+        const char* ending;
+        const char* lowTurning;
+        const char* lowEnding;
+    };
+    inline constexpr TrailModel kCycloneSteel{ "SkyrimPoE\\vfx\\cyclone_steel.nif", "SkyrimPoE\\vfx\\cyclone_steel_end.nif", "SkyrimPoE\\vfx\\cyclone_steel_low.nif", "SkyrimPoE\\vfx\\cyclone_steel_low_end.nif" };
+    inline constexpr TrailModel kCycloneFire{ "SkyrimPoE\\vfx\\cyclone_fire.nif", "SkyrimPoE\\vfx\\cyclone_fire_end.nif", "SkyrimPoE\\vfx\\cyclone_fire_low.nif", "SkyrimPoE\\vfx\\cyclone_fire_low_end.nif" };
+    inline constexpr TrailModel kCycloneCold{ "SkyrimPoE\\vfx\\cyclone_cold.nif", "SkyrimPoE\\vfx\\cyclone_cold_end.nif", "SkyrimPoE\\vfx\\cyclone_cold_low.nif", "SkyrimPoE\\vfx\\cyclone_cold_low_end.nif" };
+    inline constexpr TrailModel kCycloneLightning{ "SkyrimPoE\\vfx\\cyclone_lightning.nif", "SkyrimPoE\\vfx\\cyclone_lightning_end.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low_end.nif" };
+
+    inline constexpr float kModelRadius = 100.0f;
+    // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
+    [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
+
+    // 한 번 재생하고 사라지는 연출. 띄우지 못했으면 거짓이다.
+    // forward는 모델의 +Y가 향할 방향이고 수평 성분만 쓴다. 길이가 없으면 돌리지 않는다.
+    // up은 모델의 +Z가 향할 방향이다. 비탈에 눕힐 때만 준다. forward가 있어야 쓰인다.
+    bool Play(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward = {},
+        const Core::FloorNormal& up = {});
+    // 플레이어의 몸에서 나는 한 번짜리 연출. 끝날 때까지 몸을 따라간다. height는 발밑에서 잰 높이다.
+    bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
+    void Update();
+
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone };
+    // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
+    // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
+    // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.
+    void Hold(Owner owner, std::uint64_t id, const char* model, const RE::NiPoint3& at, float scale, float yaw = 0.0f,
+        const Core::FloorNormal& up = {});
+    // 이어지던 연출을 바로 끝낸다. 없으면 아무 일도 하지 않는다.
+    void Drop(Owner owner, std::uint64_t id);
+}

@@ -1,10 +1,12 @@
 #include "core/SaveGeneration.h"
+#include "core/SaveRecordFormat.h"
 #include "test_harness.h"
 
 #include <algorithm>
 #include <array>
 
 using namespace SkyrimPoE::Core;
+using namespace SkyrimPoE::Core::SaveRecord;
 
 namespace
 {
@@ -99,6 +101,29 @@ POE_TEST("Save generation accepts a matching GENR even if its build ID differs")
         input.hasIntactCoreV2 = packGeneration == 0;
         ExpectDecision(input, SaveDisposition::Normal, "세대가 같습니다");
     }
+}
+
+POE_TEST("Only an intact GENR of the same game version marks a save from another build")
+{
+    const auto batch = [](const SaveGeneration& saved) {
+        return SaveRecordBatch{ { { kRecordGeneration, kGenerationRecordVersion, WriteGenerationRecord(saved) } } };
+    };
+    auto other = kGeneration;
+    other.buildId = "fedcba0987654321";
+    POE_CHECK(IsFromOtherBuild(batch(other), kGeneration));
+    POE_CHECK(!IsFromOtherBuild(batch(kGeneration), kGeneration));
+    POE_CHECK(!IsFromOtherBuild({}, kGeneration));
+
+    auto otherVersion = other;
+    otherVersion.gameVersion = "1.1";
+    POE_CHECK(!IsFromOtherBuild(batch(otherVersion), kGeneration));
+    auto otherGeneration = other;
+    otherGeneration.contentGeneration = 1;
+    POE_CHECK(!IsFromOtherBuild(batch(otherGeneration), kGeneration));
+
+    auto damaged = batch(other);
+    damaged.records.front().bytes.back() ^= 0x01;
+    POE_CHECK(!IsFromOtherBuild(damaged, kGeneration));
 }
 
 POE_TEST("Save generation preserves a damaged migration")

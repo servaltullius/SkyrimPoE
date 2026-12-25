@@ -4,6 +4,7 @@ import json
 import pytest
 
 import prepare_choice_trial as trial
+from client_version import CLIENT_VERSION
 
 
 PAGE = b'<body><script src="tree-data.js"></script></body>'
@@ -14,9 +15,9 @@ BASE = "a" * 16
 def sample():
     return {"tree": {"meta": {
         "schema": "skyrimpoe.treePreview", "schemaVersion": 2, "game": "poe2",
-        "contentGeneration": 1, "gameVersion": "1.0-preview", "gameDataVersion": "1.0.0",
-        "pobVersion": "0.25.0", "nodeCount": 4987,
-    }, "nodes": [{"id": i, "nameKo": "지맥"} for i in range(1, 4988)]}}
+        "contentGeneration": 1, "gameVersion": "1.0-preview", "gameDataVersion": CLIENT_VERSION,
+        "pobVersion": "0.25.0", "nodeCount": 5002,
+    }, "nodes": [{"id": i, "nameKo": "지맥"} for i in range(1, 5003)]}}
 
 
 def test_panel_and_cpp_consume_the_same_utf8_bytes_and_digest():

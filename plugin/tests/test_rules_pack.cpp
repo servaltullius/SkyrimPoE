@@ -5,6 +5,7 @@
 #include "core/ContentCheck.h"
 #include "core/SaveGeneration.h"
 #include "core/PassiveTreeData.h"
+#include "core/TreeVersion.h"
 #include "core/ItemData.h"
 #include "core/Gen1ItemRecord.h"
 #include "core/Gen1ItemRoll.h"
@@ -20,6 +21,7 @@
 #include "core/CycloneState.h"
 #include "core/UncutGems.h"
 #include "core/HeraldCore.h"
+#include "core/MetaBuffCore.h"
 #include "core/NativeBinding.h"
 #include "core/GemHelp.h"
 #include "core/MonsterModSystem.h"
@@ -33,8 +35,10 @@
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <set>
+#include <tuple>
 
 using namespace SkyrimPoE::Core;
 
@@ -1332,7 +1336,7 @@ POE_TEST("1.0 presence armour mitigates only physical damage and never increases
 POE_TEST("P2 1.0 client trial: target duration, refresh, partial last tick and armour hit scope")
 {
     const auto answer = ReadData("poe2/answers/p2-combat-1.0.json");
-    POE_CHECK(answer.at("tag") == "poe2_production/tags/1.0.0");
+    POE_CHECK(answer.at("tag") == "poe2_production/tags/" + std::string(kClientDataVersion));
     const auto& v = answer.at("values");
     const auto* baseline = GetRulesPack();
     POE_CHECK_NEAR(ActiveRuleValues().bleed.durationSeconds, 5.0, 0);
@@ -1559,7 +1563,8 @@ namespace
             const bool extraRain = base->id == "base.Dyad_Crossbow" || base->id == "base.Gemini_Crossbow" ||
                 base->id == "base.Twin_Crossbow";
             const bool crossbow = extraBolt || extraRain;
-            const bool active = crossbow || rain || holy || light || plate || bolt || aimed || ground || reckoning;
+            const bool infusions = base->id == "base.Enlightened_Robe";
+            const bool active = crossbow || rain || holy || light || plate || bolt || aimed || ground || reckoning || infusions;
             if (crossbow) {
                 POE_CHECK(base->family == Gen1ItemFamily::Crossbow && line.scope == Gen1LineScope::Local);
                 POE_CHECK(line.statKey == (extraBolt ? "local.additionalBolts" : "local.rainAdditionalCount"));
@@ -1590,6 +1595,9 @@ namespace
                 POE_CHECK(stats->local.weaponLocal.reloadMs == reload);
             }
             POE_CHECK(stats->global.avoidLightStun == (light ? 1 : 0));
+            const int infusionBonus = infusions ? 1 : 0;
+            POE_CHECK(stats->global.maxFireInfusionBonus == infusionBonus && stats->global.maxColdInfusionBonus == infusionBonus &&
+                stats->global.maxLightningInfusionBonus == infusionBonus);
             if (holy || light || crossbow) {
                 DataPack core;
                 POE_CHECK(core.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
@@ -1755,12 +1763,131 @@ namespace
         }
     }
 
+    // 원소 착취: 켜 두면 상태 이상이 확률로 주입 잔류물을 남기는 1.0 전용 지속 버프
+    void CheckDevSiphon(const DataPack& pack)
+    {
+        const std::string id = "gem.SiphonElements";
+        const auto* gem = pack.FindGem(id, 1);
+        POE_CHECK(gem && gem->craftingTier == 8 && gem->kind == GemKind::Aura);
+        POE_CHECK(GemForms::ActiveForm(1, id) == 0x94B && GemForms::ActiveForm(0, id) == 0);
+        // 정신력을 점유하므로 미가공 정신력 젬으로만 새긴다.
+        POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Spirit, 7}, id, pack).ok);
+        POE_CHECK(UncutGems::CanEngraveGem({UncutGemKind::Spirit, 8}, id, pack).ok);
+        POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Skill, 8}, id, pack).ok);
+        const auto help = BuildGemHelpText(*gem, 20);
+        POE_CHECK(help.find("38") != std::string::npos && help.find('{') == std::string::npos);
+
+        Layer1Input input;
+        input.gemGeneration = 1;
+        input.enforceGemReadiness = false;
+        input.passives.poe2 = true;
+        input.passives.flatSpirit = 100.0;
+        input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = id, .level = 20 } };
+        Config config;
+        config.enforceGemRequirements = false;
+        const auto chances = [&](bool active) {
+            input.activeAuraMask = active ? 1 : 0;
+            StatEngine engine;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            const auto snap = engine.GetSnapshot();
+            POE_CHECK(snap->passiveAilments.remnantRangeIncPct == (active ? 38.0 : 0.0));
+            return snap->infusionRules.remnantChancePct;
+        };
+        POE_CHECK(chances(true) == (std::array{ 5.0, 5.0, 5.0 }));
+        POE_CHECK(chances(false) == (std::array{ 0.0, 0.0, 0.0 }));
+    }
+
+    // 돌발: 적의 원소 상태 이상을 소모해 그 원소로 터지는 1.0 전용 주문
+    void CheckDevSnap(const DataPack& pack)
+    {
+        const std::string id = "gem.Snap";
+        const auto* gem = pack.FindGem(id, 1);
+        POE_CHECK(gem && gem->craftingTier == 3);
+        POE_CHECK(GemForms::ActiveForm(1, id) == 0x94C && GemForms::ActiveForm(0, id) == 0);
+        POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Skill, 2}, id, pack).ok);
+        POE_CHECK(UncutGems::CanEngraveGem({UncutGemKind::Skill, 3}, id, pack).ok);
+
+        Layer1Input input;
+        input.gemGeneration = 1;
+        input.enforceGemReadiness = false;
+        input.passives.poe2 = true;
+        input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = id, .level = 20 } };
+        Config config;
+        config.enforceGemRequirements = false;
+        StatEngine engine;
+        engine.SetLayer1(input);
+        POE_CHECK(engine.RebuildIfDirty(pack, config));
+        const auto cast = BuildGen1CastData(engine.GetSnapshot()->slotStats[0]);
+        POE_CHECK(cast.active && cast.ailmentBlast && cast.sources.size() == 3);
+        if (!cast.ailmentBlast) return;
+        const auto* cold = FindBlastSource(cast, AilmentKind::Freeze);
+        const auto* lightning = FindBlastSource(cast, AilmentKind::Shock);
+        const auto* fire = FindBlastSource(cast, AilmentKind::Ignite);
+        POE_CHECK(cold && lightning && fire && cold != lightning && lightning != fire);
+        POE_CHECK(!FindBlastSource(cast, AilmentKind::Chill) && !FindBlastSource(cast, AilmentKind::Poison));
+        for (const auto* source : { cold, lightning, fire }) {
+            POE_CHECK(source->ailments.neverFreeze && source->ailments.neverShock && source->ailments.neverIgnite);
+            POE_CHECK_NEAR(source->radiusSkyrim, 160.0, 1e-9);
+        }
+        POE_CHECK(cold->hitDamage.TotalAverage() > lightning->hitDamage.TotalAverage());
+        POE_CHECK(lightning->hitDamage.TotalAverage() > fire->hitDamage.TotalAverage());
+        const auto& blast = *cast.ailmentBlast;
+        POE_CHECK_NEAR(blast.frostboltRadiusSkyrim, 320.0, 1e-9);
+        // 처음 폭발만 옆으로 한 번 번지고, 번진 폭발은 50~250ms 뒤에 터진다.
+        POE_CHECK(BlastSpreads(blast, 1) && !BlastSpreads(blast, 2));
+        POE_CHECK_NEAR(BlastSpreadDelay(blast, 0.0), 0.05, 1e-12);
+        POE_CHECK_NEAR(BlastSpreadDelay(blast, 1.0), 0.25, 1e-12);
+
+        // 품질 2%마다 주입 잔류물이 하나 더 나올 확률이 1% 오른다. 품질이 없으면 늘 하나이고 설명도 그대로다.
+        POE_CHECK(blast.extraRemnantChancePct == 0.0 && BlastRemnants(blast, 0.0) == 1);
+        const auto plain = BuildGemHelpText(*gem, 20);
+        POE_CHECK(plain.find("품질") == std::string::npos);
+        for (const auto [quality, chance] : { std::pair{ std::uint8_t{ 20 }, 10.0 }, std::pair{ std::uint8_t{ 7 }, 3.0 } }) {
+            input.slots[0].gem.quality = quality;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            const auto better = BuildGen1CastData(engine.GetSnapshot()->slotStats[0]);
+            POE_CHECK(better.ailmentBlast && better.sources.size() == 3);
+            if (!better.ailmentBlast) return;
+            POE_CHECK_NEAR(better.ailmentBlast->extraRemnantChancePct, chance, 1e-9);
+            POE_CHECK(BlastRemnants(*better.ailmentBlast, chance / 100.0 - 1e-6) == 2);
+            POE_CHECK(BlastRemnants(*better.ailmentBlast, chance / 100.0 + 1e-6) == 1);
+            POE_CHECK_NEAR(FindBlastSource(better, AilmentKind::Freeze)->hitDamage.TotalAverage(), cold->hitDamage.TotalAverage(), 1e-9);
+            POE_CHECK(BuildGemHelpText(*gem, 20, quality) ==
+                plain + std::format(" 품질 {}%: {:g}% 확률로 주입 잔류물을 하나 더 남깁니다.", quality, chance));
+        }
+
+        // 패시브의 "모든 스킬의 품질"은 젬의 품질에 더한다. 젬 자체의 품질은 바뀌지 않는다.
+        input.passives.allSkillQuality = 6.0;
+        for (const auto [own, choiceRules, total, chance] : { std::tuple{ std::uint8_t{ 0 }, true, 6, 3.0 },
+                 std::tuple{ std::uint8_t{ 20 }, true, 26, 13.0 }, std::tuple{ std::uint8_t{ 250 }, true, 255, 127.0 },
+                 std::tuple{ std::uint8_t{ 0 }, false, 0, 0.0 } }) {
+            input.passives.choiceRules = choiceRules;
+            input.slots[0].gem.quality = own;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            const auto snapshot = engine.GetSnapshot();
+            POE_CHECK(snapshot->SkillQuality(own) == total && snapshot->slotStats[0].ailmentBlast);
+            POE_CHECK_NEAR(snapshot->slotStats[0].ailmentBlast->extraRemnantChancePct, chance, 1e-9);
+        }
+    }
+
     void CheckDevRain(const DataPack& pack)
     {
         {
             const std::string hail = "gem.HailstormRounds";
             const auto* def = pack.FindGem(hail, 1);
             POE_CHECK(def && def->craftingTier == 11 && def->skillTypes.contains("Rain") && def->skillTypes.contains("CrossbowSkill"));
+            // 품질 설명의 수치는 실행 코드가 쓰는 값(우박은 품질/4발, 화살비는 품질만큼)과 같아야 한다.
+            const auto* rain = pack.FindGem("gem.RainOfArrows", 1);
+            for (const int quality : { 2, 6, 11, 20 }) {
+                const auto q = static_cast<std::uint8_t>(quality);
+                POE_CHECK(BuildGemHelpText(*def, 20, q) == BuildGemHelpText(*def, 20) +
+                    std::format(" 품질 {}%: 비축하는 볼트가 {}발 늘어납니다(4%마다 1발).", quality, quality / 4));
+                POE_CHECK(rain && BuildGemHelpText(*rain, 20, q) == BuildGemHelpText(*rain, 20) +
+                    std::format(" 품질 {0}%: 화살이 {0}% 빨리 떨어집니다.", quality));
+            }
             POE_CHECK(GemForms::ActiveForm(1, hail) == 0x949 && !GemForms::ActiveForm(0, hail));
             POE_CHECK(!UncutGems::CanEngraveGem({UncutGemKind::Skill, 10}, hail, pack).ok);
             POE_CHECK(UncutGems::CanEngraveGem({UncutGemKind::Skill, 11}, hail, pack).ok);
@@ -1769,7 +1896,7 @@ namespace
             POE_CHECK(low && low->IsHail() && low->count == 32 && low->manaCost == 24);
             POE_CHECK(high && high->IsRain() && high->count == 50 && high->manaCost == 163);
             POE_CHECK_NEAR(high->DamageAtEngineSpeed(), 1.254, 1e-9);
-            POE_CHECK(high->primaryAilments.freezeBuildupMorePct == 157 && high->primaryAilments.chillEffectMorePct == 157);
+            POE_CHECK(high->effectAilments.freezeBuildupMorePct == 157 && high->effectAilments.chillEffectMorePct == 157);
             auto damage = BowSecondaryHitPacket(*high, 100, {});
             POE_CHECK(damage.byType[static_cast<std::size_t>(DamageType::Cold)].Average() == 80);
             POE_CHECK(damage.byType[static_cast<std::size_t>(DamageType::Physical)].Average() == 20);
@@ -1855,6 +1982,203 @@ namespace
         POE_CHECK(ground && ground->applyEffects && !shots.TakeTerrainImpact(13, 2));
     }
 
+    // 품질은 설명만이 아니라 젬의 실제 계산을 바꾼다. 값은 1.0 클라이언트의 품질 표다.
+    void CheckDevQuality(const DataPack& pack)
+    {
+        const auto snapshot = [&](const std::string& id, std::uint8_t quality, double passiveQuality = 0.0) {
+            Layer1Input input;
+            input.gemGeneration = 1;
+            input.enforceGemReadiness = false;
+            input.passives.poe2 = true;
+            input.passives.choiceRules = true;
+            input.passives.flatSpirit = 500.0;
+            input.passives.allSkillQuality = passiveQuality;
+            input.slots[0] = { .slotIndex = 0, .occupied = true,
+                .gem = { .instanceId = 1, .gemId = id, .level = 20, .quality = quality } };
+            input.activeAuraMask = 1;
+            Config config;
+            config.enforceGemRequirements = false;
+            StatEngine engine;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            return engine.GetSnapshot();
+        };
+        // 품질 6과 20에서 스탯이 오르는 양. 품질 0과의 차이만 보므로 젬의 다른 수치와 무관하다.
+        const auto grows = [&](const std::string& id, auto&& read, double at6, double at20) {
+            const double base = read(*snapshot(id, 0));
+            POE_CHECK_NEAR(read(*snapshot(id, 6)) - base, at6, 1e-9);
+            POE_CHECK_NEAR(read(*snapshot(id, 20)) - base, at20, 1e-9);
+            // 패시브의 "모든 스킬의 품질"도 젬 자체의 품질과 똑같이 더한다.
+            POE_CHECK_NEAR(read(*snapshot(id, 14, 6.0)) - base, at20, 1e-9);
+        };
+        const auto primary = [](const StatSnapshot& s) {
+            const auto* source = s.slotStats[0].FindDamageSource(1);
+            POE_CHECK(source != nullptr);
+            return source ? *source : SkillDamageSource{};
+        };
+
+        grows("gem.Spark", [](const StatSnapshot& s) { return s.slotStats[0].projectileSpeedMult; }, 0.09, 0.30);
+        for (const auto* id : { "gem.Fireball", "gem.FrostDarts" }) {
+            grows(id, [](const StatSnapshot& s) { return s.slotStats[0].additionalSpellProjectilesChancePct[2]; }, 3.0, 10.0);
+        }
+        grows("gem.FrostBolt", [](const StatSnapshot& s) { return s.slotStats[0].piercedEnemyDamageMorePct; }, 6.0, 20.0);
+        grows("gem.IceNova", [&](const StatSnapshot& s) { return primary(s).targetAilmentHitDamage.againstChilledMorePct; }, 6.0, 20.0);
+        // PoE 반경 1.2와 4. 정수로 버려 6%에서는 1이다.
+        grows("gem.BallLightning", [&](const StatSnapshot& s) { return primary(s).radiusSkyrim; }, 10.0, 40.0);
+        grows("gem.Arc", [](const StatSnapshot& s) { return static_cast<double>(s.slotStats[0].chainCount); }, 0.0, 2.0);
+        grows("gem.CombatFrenzy", [](const StatSnapshot& s) { return s.chargeRules.combatFrenzyExtraChancePct; }, 3.0, 10.0);
+        grows("gem.ChargeRegulation", [](const StatSnapshot& s) { return s.chargeRules.regulationSeconds; }, 0.72, 2.4);
+        for (std::size_t i = 0; i < 3; ++i) {
+            grows("gem.SiphonElements", [&](const StatSnapshot& s) { return s.infusionRules.remnantChancePct[i]; }, 0.0, 2.0);
+        }
+        for (const auto* id : { "gem.Archmage", "gem.CastOnCriticalStrike" }) {
+            const auto plain = snapshot(id, 0)->slotStats[0].spiritCost;
+            POE_CHECK(plain > 0);
+            // 예약 효율 10%: 원래 비용 / 1.1
+            POE_CHECK_NEAR(snapshot(id, 20)->slotStats[0].spiritCost, plain / 1.1, 1.0);
+            POE_CHECK(snapshot(id, 20)->slotStats[0].spiritCost < plain);
+            POE_CHECK(snapshot(id, 20)->reservedSpirit < snapshot(id, 0)->reservedSpirit);
+        }
+
+        // 품질을 주어도 원본 정의는 그대로고, 같은 품질이면 같은 정의를 돌려준다. 0.5 정의에는 품질이 없다.
+        const auto* arc = pack.FindGem("gem.Arc", 1);
+        const auto* better = pack.FindGem("gem.Arc", 1, 20);
+        POE_CHECK(arc && better && arc != better && better == pack.FindGem("gem.Arc", 1, 20));
+        POE_CHECK(arc == pack.FindGem("gem.Arc", 1) && arc == pack.FindGem("gem.Arc", 1, 0));
+        POE_CHECK_NEAR(better->GetLevel(20)->GetStat("number_of_chains") - arc->GetLevel(20)->GetStat("number_of_chains"), 2.0, 1e-9);
+        // 화염구의 추가 발사는 첫 statSet에만 붙고 폭발과 주입 화염 화살에는 붙지 않는다.
+        const auto* fireball = pack.FindGem("gem.Fireball", 1, 20);
+        POE_CHECK(fireball && fireball->statSets.size() == 3);
+        const std::string more = "spell_skills_fire_2_additional_projectiles_final_chance_%";
+        POE_CHECK_NEAR(fireball->statSets[0].GetEffectiveStat(20, more), 10.0, 1e-9);
+        POE_CHECK(!fireball->statSets[1].HasEffectiveStat(20, more) && !fireball->statSets[2].HasEffectiveStat(20, more));
+
+        // 활과 석궁
+        const auto bow = [&](const char* id, std::uint8_t quality) {
+            const auto stats = ResolveBowGemStats(pack, id, 20, {}, quality);
+            POE_CHECK(stats.has_value());
+            return stats.value_or(BowGemStats{});
+        };
+        const auto lightning0 = bow("gem.LightningArrow", 0), lightning = bow("gem.LightningArrow", 20);
+        POE_CHECK_NEAR(lightning.primaryAilments.shockChanceMorePct - lightning0.primaryAilments.shockChanceMorePct, 40.0, 1e-9);
+        POE_CHECK_NEAR(lightning.effectAilments.shockChanceMorePct - lightning0.effectAilments.shockChanceMorePct, 40.0, 1e-9);
+        const auto ice0 = bow("gem.IceShot", 0), ice = bow("gem.IceShot", 20);
+        POE_CHECK_NEAR(ice.primaryAilments.chillEffectMorePct - ice0.primaryAilments.chillEffectMorePct, 30.0, 1e-9);
+        POE_CHECK_NEAR(ice.effectAilments.chillEffectMorePct - ice0.effectAilments.chillEffectMorePct, 30.0, 1e-9);
+        const auto poison0 = bow("gem.PoisonBurstArrow", 0), poison = bow("gem.PoisonBurstArrow", 20);
+        POE_CHECK(poison0.primaryAilments.poisonEffectMorePct == 0.0 && poison0.effectAilments.poisonEffectMorePct == 0.0);
+        POE_CHECK_NEAR(poison.primaryAilments.poisonEffectMorePct, 10.0, 1e-9);
+        POE_CHECK_NEAR(poison.effectAilments.poisonEffectMorePct, 10.0, 1e-9);
+        const auto storm0 = bow("gem.StormcallerArrow", 0), storm = bow("gem.StormcallerArrow", 20);
+        POE_CHECK(storm0.primaryAilments.shockDurationIncPct == 0.0 && storm0.effectAilments.shockDurationIncPct == 0.0);
+        POE_CHECK_NEAR(storm.primaryAilments.shockDurationIncPct, 30.0, 1e-9);
+        POE_CHECK_NEAR(storm.effectAilments.shockDurationIncPct, 30.0, 1e-9);
+        POE_CHECK_NEAR(storm.effectAilments.shockChanceMorePct, storm0.effectAilments.shockChanceMorePct, 1e-9);
+        POE_CHECK_NEAR(bow("gem.RainOfArrows", 0).arrowSpeedIncPct, 0.0, 1e-9);
+        POE_CHECK_NEAR(bow("gem.RainOfArrows", 20).arrowSpeedIncPct, 20.0, 1e-9);
+        POE_CHECK(bow("gem.RainOfArrows", 20).count == bow("gem.RainOfArrows", 0).count);
+        // 4%마다 한 발. 상한을 넘는 품질도 값 검사에 걸리지 않는다.
+        for (const auto [quality, bolts] : { std::pair{ 3, 0u }, std::pair{ 6, 1u }, std::pair{ 20, 5u }, std::pair{ 255, 63u } }) {
+            POE_CHECK(bow("gem.HailstormRounds", static_cast<std::uint8_t>(quality)).count == 50 + bolts);
+        }
+
+        // 전령
+        KillEvent kill{ .source = KillSource::WeaponHit, .victimFrozen = true, .victimShocked = true,
+            .killingBlowDamage = 200, .lifeBeforeBlow = 100, .victimMaxLife = 100, .victimPoisoned = true };
+        ActiveHeralds plainHeralds;
+        plainHeralds.iceLevel = plainHeralds.ashLevel = plainHeralds.thunderLevel = plainHeralds.plagueLevel = 20;
+        auto betterHeralds = plainHeralds;
+        betterHeralds.iceQuality = betterHeralds.ashQuality = betterHeralds.thunderQuality = betterHeralds.plagueQuality = 20;
+        const auto heralds0 = EvaluateHeraldKill(kill, plainHeralds, pack), heralds = EvaluateHeraldKill(kill, betterHeralds, pack);
+        POE_CHECK(heralds0.ice && heralds.ice && heralds0.ashAttack && heralds.ashAttack && heralds0.thunder && heralds.thunder);
+        if (heralds0.ice && heralds.ice) POE_CHECK_NEAR(heralds.ice->radius - heralds0.ice->radius, 4.0, 1e-9);
+        if (heralds0.ashAttack && heralds.ashAttack) {
+            POE_CHECK_NEAR(heralds.ashAttack->fireDamage - heralds0.ashAttack->fireDamage, 5.0, 1e-9);  // 초과 피해 100의 5%
+        }
+        if (heralds0.thunder && heralds.thunder) POE_CHECK(heralds.thunder->maxHits == heralds0.thunder->maxHits + 2);
+        POE_CHECK(heralds0.plague && heralds.plague);
+        if (heralds0.plague && heralds.plague) {
+            POE_CHECK_NEAR(heralds.plague->hinderChancePct - heralds0.plague->hinderChancePct, 20.0, 1e-9);
+        }
+        // 1.0.1부터 중독마다 정해진 수의 적에게 퍼진다
+        for (const auto [level, enemies] : { std::pair{ 1, 3u }, std::pair{ 8, 3u }, std::pair{ 9, 4u }, std::pair{ 16, 4u },
+                 std::pair{ 17, 5u }, std::pair{ 20, 5u } }) {
+            auto spreading = plainHeralds;
+            spreading.plagueLevel = static_cast<decltype(spreading.plagueLevel)>(level);
+            const auto plague = EvaluateHeraldKill(kill, spreading, pack).plague;
+            POE_CHECK(plague && plague->enemiesPerPoison == enemies);
+        }
+
+        // 지속 젬과 메타 젬
+        const auto ward0 = ReadIronWardValues(pack, 20), ward = ReadIronWardValues(pack, 20, {}, 20);
+        POE_CHECK(ward0 && ward);
+        if (ward0 && ward) {
+            POE_CHECK_NEAR(ward0->novaStunBuildupMorePercent, 200.0, 1e-9);
+            POE_CHECK_NEAR(ward->novaStunBuildupMorePercent, 250.0, 1e-9);
+            POE_CHECK_NEAR(ward->maxStoredDamagePoe, ward0->maxStoredDamagePoe, 1e-9);
+        }
+        const auto arctic0 = ReadArcticArmourValues(pack, 20), arctic = ReadArcticArmourValues(pack, 20, {}, 20);
+        POE_CHECK(arctic0 && arctic && arctic->maxStages == arctic0->maxStages + 1);
+        const auto need0 = ReadTimeOfNeedValues(pack, 20), need = ReadTimeOfNeedValues(pack, 20, {}, 20);
+        POE_CHECK(need0 && need);
+        if (need0 && need) POE_CHECK_NEAR(need->lifePerActivationPoe - need0->lifePerActivationPoe, 40.0, 1e-9);
+        const auto meta0 = ReadMetaGemValues(pack, "gem.CastOnElementalAilment", 20);
+        const auto meta = ReadMetaGemValues(pack, "gem.CastOnElementalAilment", 20, {}, 20);
+        POE_CHECK(meta0 && meta);
+        if (meta0 && meta) POE_CHECK_NEAR(meta->energyGeneratedIncreasedPercent - meta0->energyGeneratedIncreasedPercent, 15.0, 1e-9);
+    }
+
+    // PoE2 1.0.1의 CyclonePlayer. 쌍수는 공격 속도가 35% 낮은 대신 두 무기가 따로 때린다.
+    // 원작에 없는 한손 무기 하나는 쌍수와 같은 빠르기로 돌고, 줄어든 횟수만큼 세게 때린다.
+    void CheckDevCycloneDamage(const DataPack& pack)
+    {
+        const auto* gem = pack.FindGem("gem.Cyclone", 1);
+        for (const auto& [level, damage] : { std::pair{ 1, 0.23 }, std::pair{ 10, 0.44 }, std::pair{ 20, 0.72 } }) {
+            const auto* row = gem->GetLevel(static_cast<std::uint8_t>(level));
+            POE_CHECK_NEAR(row->baseMultiplier, damage, 1e-9);
+            POE_CHECK_NEAR(row->damageEffectiveness, damage, 1e-9);
+            POE_CHECK(row->attackSpeedMultiplier == 230.0);
+        }
+        POE_CHECK(BuildGemHelpText(*gem, 10).find("무기 피해의 44%로 때리고 공격 속도는 무기의 330%입니다. 한손 무기는 공격 속도가 35% 감폭") != std::string::npos);
+
+        constexpr auto mainHand = static_cast<std::size_t>(EquipSlot::MainHand), offHand = static_cast<std::size_t>(EquipSlot::OffHand);
+        Config config;
+        config.enforceGemRequirements = false;
+        enum class Hold { One, Pair, TwoHanded };
+        const auto hold = [&](Hold weapons) {
+            Layer1Input input;
+            input.gemGeneration = 1;
+            input.passives.poe2 = true;
+            input.slots[0] = SkillSlot{ .occupied = true, .gem = { .instanceId = 8, .gemId = "gem.Cyclone", .level = 10 } };
+            input.equippedGear[mainHand] = { .occupied = true, .isWeapon = true, .baseWeaponPhysMin = 10, .baseWeaponPhysMax = 30, .baseWeaponAttackRate = 1 };
+            input.equippedGear[mainHand].isTwoHanded = weapons == Hold::TwoHanded;
+            if (weapons == Hold::Pair) input.equippedGear[offHand] = { .occupied = true, .isWeapon = true, .baseWeaponPhysMin = 30, .baseWeaponPhysMax = 90, .baseWeaponAttackRate = 1 };
+            StatEngine engine;
+            engine.SetLayer1(input);
+            POE_CHECK(engine.RebuildIfDirty(pack, config));
+            return engine.GetSnapshot();
+        };
+        const auto oneSnap = hold(Hold::One), twoSnap = hold(Hold::Pair), heavySnap = hold(Hold::TwoHanded);
+        const auto& one = oneSnap->slotStats[0];
+        const auto& two = twoSnap->slotStats[0];
+        const auto& heavy = heavySnap->slotStats[0];
+        const double strength = heavy.baseHitDamage.TotalAverage() / (20.0 * 0.44);  // 힘처럼 세 경우에 똑같이 붙는 증가
+        POE_CHECK(strength >= 1.0 && !one.bothWeaponsHit && two.bothWeaponsHit && !heavy.bothWeaponsHit);
+        POE_CHECK_NEAR(heavy.attackSpeedMult, 3.3, 1e-9);
+        POE_CHECK_NEAR(one.attackSpeedMult, 3.3 * 0.65, 1e-9);
+        POE_CHECK_NEAR(two.attackSpeedMult, 3.3 * 0.65, 1e-9);
+        // 같은 무기라면 하나만 들어도 초당 피해는 감폭되지 않은 것과 같다.
+        POE_CHECK_NEAR(one.baseHitDamage.TotalAverage() * one.attackSpeedMult,
+            heavy.baseHitDamage.TotalAverage() * heavy.attackSpeedMult, 1e-9);
+        // 두 번 때린 합이 두 무기의 합(평균 20과 60)이다.
+        POE_CHECK_NEAR(2.0 * two.baseHitDamage.TotalAverage(), (20.0 + 60.0) * 0.44 * strength, 1e-9);
+        // 초당 비용은 쌍수의 느린 속도에 따라 줄지 않는다.
+        POE_CHECK_NEAR(CycloneRateMultiplier(one, 1.0), 1.0, 1e-9);
+        POE_CHECK_NEAR(CycloneRateMultiplier(two, 1.0), 1.0, 1e-9);
+        POE_CHECK_NEAR(one.poeManaCost, two.poeManaCost, 1e-9);
+        POE_CHECK_NEAR(one.poeManaCost, heavy.poeManaCost, 1e-9);
+    }
+
     void CheckDevCyclone(const DataPack& pack)
     {
         const auto* gem = pack.FindGem("gem.Cyclone", 1);
@@ -1895,6 +2219,7 @@ namespace
             POE_CHECK_NEAR(fastCost.magicka, normalCost.magicka, 1e-8);
             POE_CHECK_NEAR(fastCost.health, normalCost.health, 1e-8);
         }
+        CheckDevCycloneDamage(pack);
     }
 
     void CheckDevBrutality(const DataPack& pack)
@@ -2137,6 +2462,9 @@ int CheckClientTrial(const std::filesystem::path& source)
     if (!core.LoadFromJsonString(root.at("core").dump(), &error)) throw std::runtime_error("core: " + error);
     if (!items.LoadFromJsonString(root.at("items").dump(), &error)) throw std::runtime_error("items: " + error);
     CheckDevRain(core);
+    CheckDevSiphon(core);
+    CheckDevSnap(core);
+    CheckDevQuality(core);
     CheckDevCyclone(core);
     CheckDevChain(core);
     CheckDevBrutality(core);
@@ -2243,6 +2571,9 @@ int CheckDevPackage(const std::filesystem::path& root)
     CheckDev10Starter(core, { check.identity->game, check.identity->contentGeneration,
         check.identity->gameVersion, check.identity->buildId, "0.1.0" });
     CheckDevRain(core);
+    CheckDevSiphon(core);
+    CheckDevSnap(core);
+    CheckDevQuality(core);
     CheckDevCyclone(core);
     CheckDevChain(core);
     CheckDevBrutality(core);

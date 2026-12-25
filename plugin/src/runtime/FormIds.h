@@ -110,6 +110,9 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kVfxArcBolt = 0x000911;    // 방향성 연쇄 번개(Arc) 줄기 연출 EXPL (AlwaysUsesWorldOrientation OFF)
     inline constexpr RE::FormID kVfxSlamBurst = 0x000938;  // 여진의 땅 충격 연출 EXPL(반경 140 기준)
 
+    // 스킬 소리(SNDR)의 첫 번호. Core::SoundCue 순서로 이어지고 1.0 개발판 ESP에만 있다(tools/package/dev10.py).
+    inline constexpr RE::FormID kSoundCueBase = 0x00094D;
+
     struct EditorForm
     {
         std::string_view editorId;
@@ -172,6 +175,7 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kLootBeamMap = 0x0008BF;
     inline constexpr RE::FormID kMapDeathRulesFaction = 0x000939;  // 세대 1
 
+    inline constexpr RE::FormID kSfxVanillaVenomImpact = 0x0006CB4D;  // Skyrim.esm NPCSpiderFrostbiteSpitImpact(houseCARL 대조 완료)
     // houseCARL 대조 완료 Skyrim.esm 드랍 효과음 SoundDescriptor
     inline constexpr RE::FormID kSfxLootRare = 0x000C8C71;      // UIEnchantingItemCreate
     inline constexpr RE::FormID kSfxLootHighOrb = 0x000ECF93;   // UISpellLearned

@@ -1,6 +1,6 @@
 {
   "name": "Cyclone Channeling",
-  "description": "Replaces 3rd-person armed locomotion clips with static Cyclone pose while player Variable09 == 1.",
+  "description": "Replaces 3rd-person armed locomotion clips with the Cyclone poses while player Variable09 == 1.",
   "priority": 2000000010,
   "interruptible": true,
   "hasCustomBlendTimeOnInterrupt": true,

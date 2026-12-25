@@ -26,7 +26,7 @@ namespace SkyrimPoE::Core
         bool buttonHeld = false;
         bool playerAllowed = true;
         double weaponSpeed = 1.0;          // 스카이림 무기 레코드 기본 속도(WeaponSpeedMult 제외, 결정 98)
-        double poeAttackSpeedMult = 3.0;   // 사이클론 기본 3.0 × PoE 공속 배율
+        double poeAttackSpeedMult = 3.0;   // 사이클론 기본 배율(0.5 팩 3.0, 1.0 팩 3.3) × PoE 공속 배율
         double currentMagicka = 0.0;
         double cycleMagickaCost = 0.0;
         double minChannelSec = 0.6;
@@ -66,6 +66,16 @@ namespace SkyrimPoE::Core
             double firstCycleCost,
             double currentHealth = 1.0,
             double firstCycleHealthCost = 0.0);
+
+        // 같은 조건을 상태를 바꾸지 않고 묻는다.
+        [[nodiscard]] bool CanBeginFromPowerAttack(
+            bool hasCycloneEquipped,
+            bool yieldingToFrenzy,
+            bool playerAllowed,
+            double currentMagicka,
+            double firstCycleCost,
+            double currentHealth = 1.0,
+            double firstCycleHealthCost = 0.0) const noexcept;
 
         // staggerStart 이벤트에서 호출(결정 56, 150 ③): 한도 이하면 삼키고, 초과면 즉시 종료 후 통과.
         [[nodiscard]] CycloneStaggerDecision OnStaggerStart(double magnitude, double ignoreThreshold);

@@ -19,7 +19,7 @@ import compile_gems_poe2 as gems
 from diffinputs import read_game_manifest
 from extract import InputFiles, RAW_ROOT, gem_entries, json_bytes, returned, skills, write_atomic
 from luadata import table_array, table_fields
-from extract_tree_game10 import ALL_FILES, DEFAULT_EXTRA, DEFAULT_GAME, TAG, verify_extra
+from extract_tree_game10 import ALL_FILES, CLIENT_TAG, CLIENT_VERSION, DEFAULT_EXTRA, DEFAULT_GAME, PROGRESSION, verify_extra
 from preview_tree_poe2 import DEFAULT_POB, POB_VERSION
 
 PREVIEW = RAW_ROOT / f"1.0-preview-pob-{POB_VERSION}"
@@ -120,8 +120,8 @@ def classify(paths, fingerprint_changed):
 def cyclone_status(game, sources, effects):
     paths = {f"tables/data/balance/{name}.datc64.json" for name in ("baseitemtypes", "activeskills")}
     manifest = read_game_manifest(game, paths, required=True)
-    if manifest["tag"] != "poe2_production/tags/1.0.0" or manifest["missingFiles"] or manifest.get("schemaErrors"):
-        raise ValueError("Expected a complete 1.0.0 client snapshot")
+    if manifest["tag"] != CLIENT_TAG or manifest["missingFiles"] or manifest.get("schemaErrors"):
+        raise ValueError(f"Expected a complete {CLIENT_VERSION} client snapshot")
     tables = {}
     for path in sorted(paths):
         data = (game / path).read_bytes()
@@ -173,6 +173,10 @@ def ref_ids(row, field):
     return [] if value == [] else value["Ids"]
 
 
+# The appended tables that describe a gem itself. Its level curve is read where a gem is added.
+GEM_PROGRESSION = ("costtypes", "grantedeffectqualitystats")
+
+
 def read_indexed_tables(game, extra):
     base_names = ("baseitemtypes", "activeskills")
     base_paths = {table_path(name) for name in base_names}
@@ -181,13 +185,13 @@ def read_indexed_tables(game, extra):
     hashes = {}
     tables = {}
     for name in base_names + ("skillgems", "gemeffects", "grantedeffects", "grantedeffectsperlevel",
-                              "grantedeffectstatsets", "grantedeffectstatsetsperlevel", "costtypes"):
+                              "grantedeffectstatsets", "grantedeffectstatsetsperlevel", *GEM_PROGRESSION):
         if name in base_names:
             root, path = game, table_path(name)
             digest = manifest["files"][path]
         else:
             root = extra
-            path = ("progression/" if name == "costtypes" else "") + table_path(name)
+            path = ("progression/" if name in PROGRESSION else "") + table_path(name)
             digest = ALL_FILES[path]
         hashes[path] = digest
         tables[name] = checked_rows(root, path, digest)
@@ -538,7 +542,7 @@ def build_client_review(game=DEFAULT_GAME, extra=DEFAULT_EXTRA, pob=None):
     rules_bytes = gems.EFFECTS_PATH.read_bytes()
     return {
         "schema": "skyrimpoe.clientGemReview",
-        "clientTag": TAG,
+        "clientTag": CLIENT_TAG,
         "playable": False,
         "summary": {
             "gems": len(catalog),

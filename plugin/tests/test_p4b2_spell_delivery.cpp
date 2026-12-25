@@ -630,6 +630,163 @@ POE_TEST("P4b-2 delivery: skill ailment modifiers reach chill, freeze and shock;
     POE_CHECK(SkillAilmentModifiers{}.IsNeutral());
 }
 
+POE_TEST("1.0 infusions: spending one swaps or adds damage sources and leaves the unspent cast alone")
+{
+    using Role = DamageSourceRole;
+    const auto arcFx = ComputeGen1("gem.Arc", 1);
+    const auto arc = Gen1HandCast(arcFx.Stats());
+    POE_CHECK(arc.gen1.infusion && !arc.gen1.infused && !arc.gen1.infusion->ConsumedByExplosion());
+    auto spentArc = arc;
+    ApplyInfusion(spentArc);
+    POE_CHECK(!spentArc.gen1.infusion && spentArc.gen1.infused);
+    POE_CHECK_NEAR(spentArc.poeBaseHitDamage.TotalAverage(), arc.poeBaseHitDamage.TotalAverage() * 3.0, 1e-9);
+    POE_CHECK_NEAR(spentArc.gen1.sources[0].hitDamage.TotalAverage(), arc.gen1.sources[0].hitDamage.TotalAverage() * 3.0, 1e-9);
+    POE_CHECK(spentArc.chainCount == arc.chainCount + 6);
+    // 이미 쓴 시전에 다시 불러도 두 번 붙지 않는다.
+    const auto chains = spentArc.chainCount;
+    ApplyInfusion(spentArc);
+    POE_CHECK(spentArc.chainCount == chains);
+
+    const auto sparkFx = ComputeGen1("gem.Spark", 1);
+    auto spark = Gen1HandCast(sparkFx.Stats());
+    const auto plainCount = spark.projectileCount;
+    ApplyInfusion(spark);
+    POE_CHECK(spark.gen1.sources.size() == 1 && spark.gen1.sources[0].role == Role::Primary);
+    POE_CHECK(spark.gen1.sources[0].projectilesNova && spark.projectileCount == 12 && plainCount < 12);
+
+    const auto novaFx = ComputeGen1("gem.IceNova", 1);
+    auto nova = Gen1HandCast(novaFx.Stats());
+    const auto plainRadius = nova.gen1.sources[0].radiusSkyrim;
+    ApplyInfusion(nova);
+    POE_CHECK(nova.gen1.sources.size() == 1 && nova.gen1.sources[0].leavesChilledGround);
+    POE_CHECK_NEAR(nova.gen1.sources[0].radiusSkyrim, plainRadius * 1.5, 1e-6);
+
+    const auto dartsFx = ComputeGen1("gem.FrostDarts", 1);
+    auto darts = Gen1HandCast(dartsFx.Stats());
+    POE_CHECK(MakeGen1ProjectilePlan(darts.gen1).lodgedExplosion < 0);
+    ApplyInfusion(darts);
+    const auto dartPlan = MakeGen1ProjectilePlan(darts.gen1);
+    POE_CHECK(dartPlan.lodgedExplosion >= 0 && dartPlan.chilledHitChunks >= 0 && darts.gen1.infused->lodgedExplosionChunks == 3);
+
+    const auto ballFx = ComputeGen1("gem.BallLightning", 1);
+    auto ball = Gen1HandCast(ballFx.Stats());
+    POE_CHECK(MakeGen1ProjectilePlan(ball.gen1).dissipationExplosion < 0);
+    ApplyInfusion(ball);
+    const auto ballPlan = MakeGen1ProjectilePlan(ball.gen1);
+    POE_CHECK(ballPlan.dissipationExplosion >= 0 && ballPlan.pathGround >= 0);
+    POE_CHECK(!MakeInfusedFirebolts(ball));
+}
+
+POE_TEST("1.0 infusions: a Fireball explosion sends out a fresh ring of firebolts and repeats keep their own damage")
+{
+    const auto fx = ComputeGen1("gem.Fireball", 1, { "sup.SpellEcho" });
+    auto cast = Gen1HandCast(fx.Stats());
+    POE_CHECK(cast.gen1.infusion && cast.gen1.infusion->ConsumedByExplosion());
+    cast.gen1.piercedEnemies = 2;
+    cast.gen1.chained = true;
+    const auto bolts = MakeInfusedFirebolts(cast);
+    POE_CHECK(bolts.has_value());
+    POE_CHECK(bolts->gen1.sources.size() == 1 && bolts->projectileCount == 12);
+    POE_CHECK(bolts->gen1.sources[0].projectilesNova && bolts->gen1.sources[0].role == DamageSourceRole::Primary);
+    POE_CHECK_NEAR(bolts->poeBaseHitDamage.TotalAverage(), cast.gen1.infusion->sources[0].hitDamage.TotalAverage(), 1e-9);
+    // 화살은 다시 폭발하거나 주입을 쓰거나 메아리치지 않는다.
+    const auto plan = MakeGen1ProjectilePlan(bolts->gen1);
+    POE_CHECK(plan.impactExplosion < 0 && !bolts->gen1.infusion && bolts->gen1.echoCascades == 0);
+    POE_CHECK(bolts->gen1.piercedEnemies == 0 && !bolts->gen1.chained);
+
+    // 원형 발사는 겹치는 방향 없이 한 바퀴를 고르게 나눈다.
+    for (std::uint32_t i = 0; i < 12; ++i) {
+        const double turn = std::remainder(Gen1NovaYaw(i + 1, 13) - Gen1NovaYaw(i, 13), 2.0 * 3.14159265358979323846);
+        POE_CHECK_NEAR(std::abs(turn), 2.0 * 3.14159265358979323846 / 13.0, 1e-9);
+    }
+    POE_CHECK_NEAR(Gen1NovaYaw(0, 12), 0.0, 1e-12);
+    // 초당 -25%는 갱신 간격을 어떻게 나눠도 1초 뒤 0.75배다.
+    double factor = 1.0;
+    for (int i = 0; i < 60; ++i) factor *= Gen1SpeedStepFactor(-25.0, 1.0 / 60.0);
+    POE_CHECK_NEAR(factor, 0.75, 1e-9);
+    POE_CHECK_NEAR(Gen1SpeedStepFactor(-25.0, 1.0), 0.75, 1e-12);
+    POE_CHECK(Gen1SpeedStepFactor(0.0, 1.0) == 1.0);
+}
+
+POE_TEST("1.0 ignited ground ignites only at 50% flammability and chilled ground slows without a hit")
+{
+    const auto& rules = ActiveRuleValues();
+    AilmentSystem system;
+    HitAilmentInput ground;
+    ground.targetAilmentThresholdPoe = 100.0;
+    ground.fireHitPoe = 20.0 * ground.targetAilmentThresholdPoe / rules.ignite.chanceMultiplier;  // 한 번에 인화성 20%
+    ground.igniteRoll01 = 0.0;  // 굴림이면 바로 붙을 값이지만 지대는 굴리지 않는다.
+    ground.skill.ignitedGround = true;
+    POE_CHECK(!system.ApplyHitAilments(1, ground).appliedIgnite);
+    POE_CHECK(!system.ApplyHitAilments(1, ground).appliedIgnite);
+    const auto third = system.ApplyHitAilments(1, ground);
+    POE_CHECK(third.appliedIgnite && third.igniteTotalPoe > 0.0);
+
+    // The rest of the damage it deals as though is not a hit: it neither feeds other ailments nor triggers on-hit effects.
+    PassiveStatTotals onHit;
+    onHit.blindChancePct = onHit.spellHinderChancePct = 100.0;
+    auto mixed = ground;
+    mixed.physHitPoe = mixed.coldHitPoe = mixed.lightningHitPoe = mixed.chaosHitPoe = 100000.0;
+    mixed.chaosContributesToFreeze = mixed.chaosContributesToShock = true;
+    mixed.bleedChancePct = mixed.poisonChancePct = 100.0;
+    mixed.shockRoll01 = mixed.bleedRoll01 = mixed.poisonRoll01 = 0.0;
+    mixed.debuffPassives = &onHit;
+    for (int i = 0; i < 3; ++i) {
+        const auto applied = system.ApplyHitAilments(3, mixed);
+        POE_CHECK(applied.appliedIgnite == (i == 2));
+        if (applied.appliedIgnite) POE_CHECK_NEAR(applied.igniteTotalPoe, third.igniteTotalPoe, 1e-9);
+        POE_CHECK(!applied.appliedChill && !applied.appliedFreeze && !applied.appliedShock && !applied.appliedBleed &&
+            !applied.appliedPoison && !applied.appliedMovementSlow);
+    }
+    POE_CHECK(system.GetState(3)->debuffs.blind.seconds == 0.0 && system.GetState(3)->debuffs.hinderSeconds == 0.0);
+    // The strongest ground is the one that ignites hardest, not the one with the most damage of other types.
+    POE_CHECK(IgnitionDamage(100.0, 0.0, false) > IgnitionDamage(10.0, 100.0, false));
+    POE_CHECK(IgnitionDamage(100.0, 0.0, true) < IgnitionDamage(10.0, 100.0, true));
+
+    HitAilmentInput cold;
+    cold.targetAilmentThresholdPoe = 100.0;
+    cold.skill.chilledGroundSeconds = 1.0;
+    const auto chill = system.ApplyHitAilments(2, cold);
+    POE_CHECK(chill.appliedChill && !chill.appliedFreeze && !chill.appliedIgnite);
+    POE_CHECK_NEAR(system.ChillSlowRatio(2), rules.chill.minPercent / 100.0, 1e-9);
+    (void)system.TickActor(2, 1.1, false);
+    POE_CHECK(system.ChillSlowRatio(2) == 0.0);
+}
+
+POE_TEST("1.0 Snap: a hit that never ailments leaves none, and consuming picks one ailment at a time")
+{
+    AilmentSystem system;
+    HitAilmentInput hit;
+    hit.targetAilmentThresholdPoe = 100.0;
+    hit.fireHitPoe = hit.coldHitPoe = hit.lightningHitPoe = 100000.0;
+    hit.igniteRoll01 = hit.shockRoll01 = 0.0;
+    auto never = hit;
+    never.skill.neverFreeze = never.skill.neverShock = never.skill.neverIgnite = true;
+    const auto none = system.ApplyHitAilmentsAt(1, never, 0.0, false);
+    POE_CHECK(!none.appliedFreeze && !none.appliedShock && !none.appliedIgnite && none.appliedChill);
+    POE_CHECK(system.FlammabilityChancePercent(1) == 0.0 && !system.ConsumableAilment(1, 0.0));
+    const auto all = system.ApplyHitAilmentsAt(2, hit, 0.0, false);
+    POE_CHECK(all.appliedFreeze && all.appliedShock && all.appliedIgnite);
+    // A rare or boss keeps its Freeze, so the same one can be consumed again.
+    POE_CHECK(system.ConsumeAilment(2, AilmentKind::Freeze, 0.1, false, true) && system.IsFrozen(2));
+    for (const auto kind : { AilmentKind::Freeze, AilmentKind::Shock, AilmentKind::Ignite }) {
+        POE_CHECK(system.ConsumableAilment(2, 0.1) == kind);
+        POE_CHECK(system.ConsumeAilment(2, kind, 0.1, false, false));
+        POE_CHECK(!system.HasElementalAilment(2, kind, 0.1) && !system.ConsumeAilment(2, kind, 0.1, false, false));
+    }
+    POE_CHECK(!system.ConsumableAilment(2, 0.1));
+    // An ailment that ran out before the blast is not there to consume.
+    POE_CHECK(system.ApplyHitAilmentsAt(3, hit, 0.0, false).appliedShock);
+    POE_CHECK(!system.ConsumeAilment(3, AilmentKind::Shock, 1000.0, false, false));
+    // States advance every 0.25 s. A Freeze that ended since then is not a target, and the Shock behind it is.
+    system.ForceFreezeForTest(4, 0.0, 0.05);
+    system.ProliferateIgniteAndShock(4, 0.0, 0.0, 0.2, 5.0, false, 0.0);
+    POE_CHECK(system.ConsumableAilment(4, 0.02) == AilmentKind::Freeze);
+    POE_CHECK(!system.HasElementalAilment(4, AilmentKind::Freeze, 0.1));
+    POE_CHECK(system.ConsumableAilment(4, 0.1) == AilmentKind::Shock);
+    POE_CHECK(system.ConsumeAilment(4, AilmentKind::Shock, 0.1, false, false) && !system.ConsumableAilment(4, 0.1));
+}
+
 POE_TEST("P4b-2 delivery: seal gain interval uses the base cast time, not cast speed (PoB CalcOffence.lua:1142)")
 {
     const auto plain = ComputeGen1("gem.BallLightning", 1, { "sup.Unleash" });

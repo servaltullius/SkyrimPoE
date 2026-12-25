@@ -91,7 +91,7 @@ TRIAL_LITERAL_LINES = {
         "Crossbow", "local.boltPierceCount", "crossbow_bolt_additional_number_of_targets_to_pierce", [1, 1],
         "Bolts Pierce 1 additional target", "볼트가 추가 대상 1마리 관통"),
     "BodyArmourImplicitMaximumInfusions1": (
-        "Body", None, "additional_maximum_infusion_stacks", [1, 1],
+        "Body", "maxElementalInfusions", "additional_maximum_infusion_stacks", [1, 1],
         "+1 to maximum number of Elemental Infusions", "원소 주입 수치 최대치 +1"),
     "BodyArmourImplicitBannerEffect1": (
         "Body", None, "banner_aura_effect_+%", [12, 20],

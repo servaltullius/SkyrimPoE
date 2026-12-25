@@ -31,7 +31,7 @@ def test_client_cyclone_rate_and_stance_evidence(source):
     assert first["effectBackReference"] == second["effectBackReference"] == "CyclonePlayer"
     sets = fixture["statSets"]
     assert [(stats["label"], stats["rawBaseMultiplierByLevel"]["1"], stats["rawBaseMultiplierByLevel"]["20"])
-            for stats in sets.values()] == [(None, -8200, -4400), ("SandEnhanced", -9000, -6900),
+            for stats in sets.values()] == [(None, -7700, -2800), ("SandEnhanced", -9000, -6900),
                                             ("BloodEnhanced", -3000, 11800)]
     assert all(stats["rawBaseMultiplierByLevel"].keys() == costs.keys() for stats in sets.values())
     assert "attack_speed_modifiers_apply_to_over_time_cost" in sets["CyclonePlayer"]["implicitStats"]

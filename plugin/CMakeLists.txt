@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.28)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# C++ 모듈을 쓰지 않는다. 스캔을 켜 두면 도중에 끊긴 빌드 뒤로 ninja가 dyndep를 읽다 매번 멈춘다(ninja-build/ninja#2575).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 set(POE_BUILD_ROOT "" CACHE PATH "빌드 산출물을 둘 폴더(프리셋에서 지정)")
 set(POE_PACKAGE_DIR "${POE_BUILD_ROOT}/package" CACHE PATH "모드 폴더 모양으로 묶은 산출물")
@@ -202,8 +204,14 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/GrantedAttack.cpp
         src/runtime/BloodLossRuntime.cpp
         src/runtime/RunicWardRuntime.cpp
+        src/runtime/InfusionRuntime.cpp
+        src/runtime/ModelEffects.cpp
+        src/runtime/CameraShake.cpp
+        src/runtime/HeadTracking.cpp
+        src/runtime/SoundEffects.cpp
         src/runtime/BreachRuntime.cpp
         src/runtime/CombatHooks.cpp
+        src/runtime/CycloneClip.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
         src/runtime/BowShotRuntime.cpp
@@ -278,6 +286,7 @@ add_executable(skyrimpoe_tests
     tests/test_passive_stats.cpp
     tests/test_passive_parse_report.cpp
     tests/test_projectile_stats.cpp
+    tests/test_sound_cues.cpp
     tests/test_spirit_breakdown.cpp
     tests/test_items.cpp
     tests/test_p5_item_pack.cpp
@@ -297,6 +306,9 @@ add_executable(skyrimpoe_tests
     tests/test_stage5.cpp
     tests/test_world_stamp_link.cpp
     tests/test_hit_reaction.cpp
+    tests/test_camera_shake.cpp
+    tests/test_buff_cyclone_show.cpp
+    tests/test_cyclone_spin.cpp
     tests/test_content_features.cpp
     tests/test_stage6.cpp
     tests/test_map_difficulty.cpp
@@ -479,11 +491,72 @@ add_custom_target(package_mod
         "${POE_VFX_DIR}/ball_lightning.nif"
         "${POE_VFX_DIR}/spark_proj.nif"
         "${POE_VFX_DIR}/ice_nova.nif"
+        "${POE_VFX_DIR}/fireball_proj.nif"
         "${POE_VFX_DIR}/fire_burst.nif"
         "${POE_VFX_DIR}/shock_burst.nif"
         "${POE_VFX_DIR}/slam_burst.nif"
         "${POE_VFX_DIR}/arc_bolt.nif"
         "${POE_VFX_DIR}/frost_dart.nif"
+        "${POE_VFX_DIR}/remnant_fire.nif"
+        "${POE_VFX_DIR}/remnant_cold.nif"
+        "${POE_VFX_DIR}/remnant_lightning.nif"
+        "${POE_VFX_DIR}/ground_ignited.nif"
+        "${POE_VFX_DIR}/ground_chilled.nif"
+        "${POE_VFX_DIR}/snap_fire.nif"
+        "${POE_VFX_DIR}/snap_cold.nif"
+        "${POE_VFX_DIR}/snap_lightning.nif"
+        "${POE_VFX_DIR}/infused_spark.nif"
+        "${POE_VFX_DIR}/infused_ball.nif"
+        "${POE_VFX_DIR}/lodged_dart.nif"
+        "${POE_VFX_DIR}/sky_bolt.nif"
+        "${POE_VFX_DIR}/bolt_impact.nif"
+        "${POE_VFX_DIR}/poison_burst.nif"
+        "${POE_VFX_DIR}/poison_ring.nif"
+        "${POE_VFX_DIR}/storm_spark.nif"
+        "${POE_VFX_DIR}/storm_charge.nif"
+        "${POE_VFX_DIR}/ice_after.nif"
+        "${POE_VFX_DIR}/fire_smoke.nif"
+        "${POE_VFX_DIR}/fire_embers.nif"
+        "${POE_VFX_DIR}/frost_after.nif"
+        "${POE_VFX_DIR}/slam_after.nif"
+        "${POE_VFX_DIR}/storm_scar.nif"
+        "${POE_VFX_DIR}/herald_ice.nif"
+        "${POE_VFX_DIR}/herald_ash.nif"
+        "${POE_VFX_DIR}/plague_stream.nif"
+        "${POE_VFX_DIR}/plague_splash.nif"
+        "${POE_VFX_DIR}/aura_silver.nif"
+        "${POE_VFX_DIR}/aura_blue.nif"
+        "${POE_VFX_DIR}/aura_cold.nif"
+        "${POE_VFX_DIR}/aura_fire.nif"
+        "${POE_VFX_DIR}/aura_lightning.nif"
+        "${POE_VFX_DIR}/aura_green.nif"
+        "${POE_VFX_DIR}/aura_plague.nif"
+        "${POE_VFX_DIR}/aura_gold.nif"
+        "${POE_VFX_DIR}/aura_elemental.nif"
+        "${POE_VFX_DIR}/meta_flash.nif"
+        "${POE_VFX_DIR}/iron_shards.nif"
+        "${POE_VFX_DIR}/iron_nova.nif"
+        "${POE_VFX_DIR}/arctic_shards.nif"
+        "${POE_VFX_DIR}/arctic_burst.nif"
+        "${POE_VFX_DIR}/renewal.nif"
+        "${POE_VFX_DIR}/cyclone_wind.nif"
+        "${POE_VFX_DIR}/cyclone_steel.nif"
+        "${POE_VFX_DIR}/cyclone_steel_low.nif"
+        "${POE_VFX_DIR}/cyclone_fire.nif"
+        "${POE_VFX_DIR}/cyclone_fire_low.nif"
+        "${POE_VFX_DIR}/cyclone_cold.nif"
+        "${POE_VFX_DIR}/cyclone_cold_low.nif"
+        "${POE_VFX_DIR}/cyclone_lightning.nif"
+        "${POE_VFX_DIR}/cyclone_lightning_low.nif"
+        "${POE_VFX_DIR}/cyclone_wind_end.nif"
+        "${POE_VFX_DIR}/cyclone_steel_end.nif"
+        "${POE_VFX_DIR}/cyclone_steel_low_end.nif"
+        "${POE_VFX_DIR}/cyclone_fire_end.nif"
+        "${POE_VFX_DIR}/cyclone_fire_low_end.nif"
+        "${POE_VFX_DIR}/cyclone_cold_end.nif"
+        "${POE_VFX_DIR}/cyclone_cold_low_end.nif"
+        "${POE_VFX_DIR}/cyclone_lightning_end.nif"
+        "${POE_VFX_DIR}/cyclone_lightning_low_end.nif"
         "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_PACK_SOURCE_DIR}/core.json"

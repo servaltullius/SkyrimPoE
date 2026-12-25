@@ -42,9 +42,6 @@ ATTACK_CONSTANTS = {
     "active_skill_base_secondary_area_of_effect_radius": 40,
     "rain_hit_delay_ms": 200,
 }
-# The 1.0 client extracts do not include GrantedEffectQualityStats. These
-# entries come from the pinned reference in PoB 0.26.0, Data/Skills/act_str.lua.
-QUALITY_SOURCE = "PoE2 PoB 0.26.0 Data/Skills/act_str.lua"
 
 
 def korean_names(game, hashes):
@@ -191,5 +188,6 @@ def build_hailstorm_rounds(tables, game, extra, hashes):
         "missingInSource": [],
         "helpKo": (f"{ammo_ko}: 얼음 볼트를 최대 {{base_number_of_crossbow_bolts}}발까지 비축합니다. "
                    "장전한 볼트를 한꺼번에 발사하여 대상 지역에 비처럼 쏟아붓습니다."),
+        "qualityHelpKo": "비축하는 볼트가 {base_number_of_crossbow_bolts}발 늘어납니다(4%마다 1발).",
         "effects": effects,
     }

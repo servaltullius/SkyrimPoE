@@ -53,9 +53,9 @@ READY_GEM_BLOCKERS = {
         "sup.ControlledDestruction", "sup.MagnifiedArea1", "sup.ConcentratedArea", "sup.PinpointCritical",
         "sup.FirePenetration1", "sup.ColdPenetration", "sup.LightningPenetration", "sup.RapidCasting1",
     )},
-    # P4b-3(P3-1): 메타 2종·버프 3종. 미준비 사유 40키를 코드 읽기와 시험에 연결하고, 연결하지 않은 셋은
-    # 사유를 적어 넘김(철의 수호 기절 배율 deferred later.stun, 긴요한 시기 duration notApplicable, 부분 2: 철의 수호
-    # 노바 범위 피해 증가·긴요한 시기 저주 해제의 gap).
+    # P4b-3(P3-1): 메타 2종·버프 3종. 미준비 사유 40키를 코드 읽기와 시험에 연결하고, 연결하지 않은 것은
+    # 사유를 적음(긴요한 시기 duration notApplicable, 부분 2: 철의 수호 노바 범위 피해 증가·긴요한 시기 저주 해제의 gap).
+    # 철의 수호 기절 배율은 결정 515에서 연결.
     **{content_id: [] for content_id in (
         "gem.IronWard", "gem.ArcticArmour", "gem.TimeOfNeed", "gem.CastOnCriticalStrike", "gem.CastOnElementalAilment",
     )},
@@ -378,11 +378,12 @@ def test_report_has_all_columns_with_five_status_counts_and_selection_fields(bun
     # P4b-3(P3-1): 긴요한 시기 duration을 해당 없음으로(195 → 196).
     # P4b-4(R9): 전령의 상태 이상·명중·근접 구분 플래그 6개를 해당 없음으로(196 → 202), 빌린 사이클론 두 키를 P7로(140 → 142).
     # P4b-5: 즉발 번개 줄기·무적중 독 폭발의 엔진 화살 플래그 4개는 해당 없음.
-    assert report["effectCounts"]["notApplicable"] == 232
-    # 결정 288: 얼음 노바 base_skill_effect_duration을 필수 → 넘김(later.infusion)으로 옮김(138 → 139, 340 → 339).
-    # P4b-3(P3-1): 철의 수호 기절 배율을 넘김(later.stun)으로(139 → 140). 긴요한 시기 duration과 함께 339 → 337.
-    assert report["effectCounts"]["deferred"] == 142
-    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 363
+    # 결정 288·504: 주입이 없는 얼음 노바의 base_skill_effect_duration은 해당 없음(232 → 233).
+    assert report["effectCounts"]["notApplicable"] == 233
+    # 결정 504: 주입을 소모하는 여섯 스킬의 효과 131개를 넘김에서 필수로(142 → 10, 363 → 494).
+    # 결정 515: 넘겨 둔 철의 수호 기절 배율을 필수로(10 → 9, 494 → 495).
+    assert report["effectCounts"]["deferred"] == 9
+    assert report["effectCounts"]["implemented"] + report["effectCounts"]["partial"] + report["effectCounts"]["unsupported"] == 495
 
 
 def test_spark_selection_and_ready_blockers_ratchet(report):
@@ -410,8 +411,9 @@ def test_spark_selection_and_ready_blockers_ratchet(report):
     for key in ("spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage", "base_number_of_projectiles"):
         assert by_key[(1, key)]["status"] == "implemented"
         assert by_key[(1, key)]["test"]
+    # 결정 504: 냉기 주입을 소모한 Spark. 시전 시간 +0.5초만 아직 빠져 있다.
     infused = [effect for effect in spark["effects"] if effect.get("statSet", 1) != 1]
-    assert infused and all(effect["status"] == "deferred" and effect["stage"] == "later.infusion" for effect in infused)
+    assert infused and {effect["key"] for effect in infused if effect["status"] != "implemented"} == {"base_spell_cast_time_ms"}
 
 
 def test_effect_selection_validation_rejects_negative_inputs(catalog, selection):
@@ -455,13 +457,13 @@ def test_effect_selection_validation_rejects_negative_inputs(catalog, selection)
         validate_effect_selection(bad, catalog, ROOT)
 
     bad = deepcopy(selection)
-    bad["keys"]["active_skill_consumes_a_cold_infusion"] = {"status": "deferred", "stage": "later.infusion", "reason": "  "}
+    bad["keys"]["active_skill_show_crush_range"] = {"status": "deferred", "stage": "P5", "reason": "  "}
     with pytest.raises(ValueError, match="reason이 필수"):
         validate_effect_selection(bad, catalog, ROOT)
 
     # 6. stages에 없는 단계
     bad = deepcopy(selection)
-    bad["keys"]["active_skill_consumes_a_cold_infusion"]["stage"] = "P99"
+    bad["keys"]["active_skill_show_crush_range"] = {"status": "deferred", "stage": "P99", "reason": "없는 단계"}
     with pytest.raises(ValueError, match="stages에 정의되어 있지 않습니다"):
         validate_effect_selection(bad, catalog, ROOT)
 

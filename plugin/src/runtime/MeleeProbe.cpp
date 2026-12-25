@@ -2,6 +2,8 @@
 #include "runtime/MeleeProbe.h"
 
 #include "runtime/MainUpdateHook.h"
+#include "runtime/ProjectileGeometry.h"
+#include "runtime/SkillExecution.h"
 
 #include <atomic>
 #include <chrono>
@@ -193,9 +195,69 @@ namespace SkyrimPoE::Runtime::MeleeProbe
         if (!aggressor || !aggressor->IsPlayerRef()) {
             return;
         }
-        Push("hit", std::format("자리 {} 대상 {:08X} 무기 {:08X} 피해 {:.1f} HitData 플래그 0x{:X}(왼손 추정은 attackData로) | {}", siteIdx,
+        Push("hit", std::format("자리 {} 대상 {:08X} 무기 {:08X} 피해 {:.1f} HitData 플래그 0x{:X}(왼손 추정은 attackData로) | 물리 {:.2f}, 막음 {:.2f}, 저항 {:.2f}, 생명 배율 {:.2f} | {}", siteIdx,
             target ? target->GetFormID() : 0u, hit->weapon ? hit->weapon->GetFormID() : 0u, hit->totalDamage,
-            static_cast<std::uint32_t>(hit->flags.underlying()), DescribeAttackData(hit->attackData.get())));
+            static_cast<std::uint32_t>(hit->flags.underlying()), hit->physicalDamage, hit->percentBlocked,
+            hit->resistedPhysicalDamage, hit->bonusHealthDamageMult, DescribeAttackData(hit->attackData.get())));
+    }
+
+    void RecordHitOut(std::size_t siteIdx, const RE::HitData* hit)
+    {
+        if (!Active() || !hit) {
+            return;
+        }
+        const auto aggressor = hit->aggressor.get();
+        if (aggressor && aggressor->IsPlayerRef()) {
+            Push("hit-out", std::format("자리 {} 피해 {:.3f}, 작업 큐 {}", siteIdx, hit->totalDamage, RE::TaskQueueInterface::ShouldUseTaskQueue()));
+        }
+    }
+
+    void RecordOffer(std::string_view eventName, bool offered)
+    {
+        const auto* player = Active() ? RE::PlayerCharacter::GetSingleton() : nullptr;
+        if (!player) {
+            return;
+        }
+        const auto* controls = RE::ControlMap::GetSingleton();
+        Push("offer", std::format("'{}' 회오리바람 후보 {} | 막기 {}, 전투 조작 {}, 이동 조작 {}, 매지카 {:.1f}, {}", eventName, offered,
+            player->IsBlocking(), controls && controls->IsFightingControlsEnabled(), controls && controls->IsMovementControlsEnabled(),
+            player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka), DescribePlayerAttackState()));
+    }
+
+    void RecordMove(float deltaSec, const RE::NiPoint2& wanted, const RE::NiPoint3& given, bool buttonHeld, bool steering, bool spinning)
+    {
+        if (!Active() || (wanted.x == 0.0f && wanted.y == 0.0f && given.x == 0.0f && given.y == 0.0f)) {
+            return;
+        }
+        Push("move", std::format("{:.1f}ms 동작 {:.2f},{:.2f} → 내보냄 {:.2f},{:.2f} | 버튼 {}, 이동 의사 {}, 회전 {}", deltaSec * 1000.0f, wanted.x,
+            wanted.y, given.x, given.y, buttonHeld, steering, spinning));
+    }
+
+    void RecordSpin(RE::PlayerCharacter& player, float radius, std::size_t targets)
+    {
+        if (!Active()) {
+            return;
+        }
+        RE::NiPointer<RE::Actor> nearest;
+        const auto away = [&](const RE::Actor& actor) { return actor.GetPosition().GetDistance(player.GetPosition()); };
+        if (const auto* lists = RE::ProcessLists::GetSingleton()) {
+            for (const auto& handle : lists->highActorHandles) {
+                if (auto actor = handle.get(); actor && !actor->IsPlayerRef() && (!nearest || away(*actor) < away(*nearest))) nearest = std::move(actor);
+            }
+        }
+        const auto* state = nearest ? nearest->AsActorState() : nullptr;
+        Push("spin", std::format("반경 {:.0f} 안의 적 {}. 가장 가까운 액터 {}", radius, targets, !nearest ? std::string("없음") :
+            std::format("{:08X}: 거리 {:.0f}, 몸까지 {:.0f}, 높이 차 {:.0f}, 죽음 {}, 3D {}, 유령 {}, 킬무브 {}, 아군 {}, 적대 {}, AI {}, 넘어짐 {}", nearest->GetFormID(), away(*nearest), ProjectileGeometry::DistanceToBody(player.GetPosition(), nearest.get()),
+                nearest->GetPositionZ() - player.GetPositionZ(), nearest->IsDead(), nearest->Is3DLoaded(), nearest->IsGhost(), nearest->IsInKillMove(),
+                SkillExecution::IsAllyOfPlayer(&player, nearest.get()), nearest->IsHostileToActor(&player), nearest->IsAIEnabled(),
+                state ? static_cast<int>(state->GetKnockState()) : -1)));
+    }
+
+    void RecordSpinDamage(const RE::Actor& target, double damage, float healthBefore, float healthAfter)
+    {
+        if (Active()) {
+            Push("spin-hit", std::format("{:08X}에게 {:.3f}, 생명 {:.3f}→{:.3f}", target.GetFormID(), damage, healthBefore, healthAfter));
+        }
     }
 
     int SendAttackButton(bool right, float value, float heldSec)

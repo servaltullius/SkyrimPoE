@@ -33,6 +33,13 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::size_t kModifyActorValueVtableSlot = 0x20;
     inline constexpr std::size_t kHandleHealthDamageVtableSlot = 0x104;
     inline constexpr std::size_t kNotifyAnimationGraphVtableSlot = 0x1;
+    inline constexpr std::size_t kClipGeneratorUpdateVtableSlot = 0x5;  // hkbClipGenerator::Update
+    inline constexpr std::size_t kModifyMovementDataVtableSlot = 0x11A;  // AE 1.6.1170 ID 40451. 유일한 호출 자리는 37356 + 0x64B
+
+    // AE 1.6.1170 공격 액션을 시작하는 함수(39003). 강공격의 지구력 비용이 있는데 지구력이 0 이하이면 이벤트를 보내지 않고 그만둔다.
+    inline constexpr std::uint64_t kAeAttackActionId = 39003;
+    inline constexpr std::ptrdiff_t kAeAttackStaminaCostCall = 0xBB;
+    inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
 
     // 결정 340, 계획 8.1. 두 실행 파일에서 확인한 호출 자리와 가상 함수 슬롯.
     inline constexpr REL::RelocationID kArrowReleaseHandle{ 41778, 42859 };
@@ -44,6 +51,10 @@ namespace SkyrimPoE::Runtime::Addresses
     // CommonLibSSE-NG MissileProjectile::ProcessImpacts, AE 1.6.1170 VTABLE_MissileProjectile[0].
     inline constexpr std::size_t kMissileProcessImpactsSlot = 0xAC;
     inline constexpr std::uint64_t kAeMissileProcessImpactsId = 44028;
+
+    // AE 1.6.1170 카메라 흔들림의 세기와 남은 시간(float). ShakeCamera(33012)가 쓰고 카메라 갱신(33013)이 읽는다.
+    inline constexpr std::uint64_t kAeCameraShakeStrengthId = 402622;
+    inline constexpr std::uint64_t kAeCameraShakeSecondsLeftId = 402623;
 
     struct CallSiteSpec
     {

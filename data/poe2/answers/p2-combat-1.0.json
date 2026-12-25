@@ -1,6 +1,6 @@
 {
-  "tag": "poe2_production/tags/1.0.0",
-  "keywordSha256": "08f9aedd43099d733d5439d364acfccfd347796f5c72f0395feb37d275a490d8",
+  "tag": "poe2_production/tags/1.0.1",
+  "keywordSha256": "b73f644954ad26d86b8637432b250270c2f304c26d5619af5644c2abe39a6257",
   "values": {
     "bleed": {
       "damagePercentPerMinute": 1800,

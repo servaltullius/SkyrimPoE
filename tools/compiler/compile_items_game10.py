@@ -4,16 +4,14 @@
 from __future__ import annotations
 
 import argparse
-import base64
 from collections import Counter
 import hashlib
 import json
-import os
 from pathlib import Path
 from struct import Struct
-import subprocess
 
 import compile_items_poe2 as items
+from client_version import CLIENT_VERSION
 from extract import json_bytes, write_atomic
 from implicit_game10 import TRIAL_FIXED_EFFECTS, migrate_implicit, pending_implicit_evidence
 from preview_items_poe2 import (
@@ -32,91 +30,31 @@ EXTRA_05 = {
     "shieldtypes": "2d44cd0b85277ba75b04e0e05026a13510e3cf1ab6eeee3ec3b2fae5d9c2ff52",
 }
 EXTRA_10 = {
-    "weapontypes": "1d348783047a24b26c1264c3c7abc19ec9af543ddf3e5714da153e3dcb9e6a5b",
-    "shieldtypes": "723a07ea8983e3f8de8e1c13e3839d777b54b32d55800e85b9d860b8f6fadcc4",
+    "weapontypes": "7db3e5027e0805cd2dd8624d5ede2e1649a8c79fd7fd0db5a7c9d1a46d7a1d4b",
+    "shieldtypes": "93e389a54bea1fc2f15d0a59365753ba791d8de4f4ece7c1e95c5f0f88fbf852",
 }
-BASE_ITEM_TYPES_10_CHECKED = "337b191557a8be6e67de7689d766a6f716d82329bf0657d50fda2b6e37c299e2"
 # ArmourTypes expresses the penalty in hundredths of a percent. The 1.0
 # ArmourPenalties help entry identifies the affected slots and the legal values.
 ARMOUR_MOVEMENT_PENALTIES = {"Body": {-500, -400, -300, 0}, "Shield": {-300, -150, 0}}
-GGPK_ZIP_SHA = "08c3b4c9af9cc9540179257b8ba93a7469816b20d4ffec5b45a7d04ee0927e2b"
-OODLE_SHA = "4758c7901cbd68df1848b7afed48c1975ad59b509886c21b87c0e91d717446b5"
-# Lookup hashes for these three paths in the client's bundle index, read without
-# walking the index's path strings or extracting to disk.
-GGPK_READER = r"""
-$ErrorActionPreference = 'Stop'
-$zip = [IO.Compression.ZipFile]::OpenRead($env:SKYRIM_POE_TRIAL_GGPK_ZIP)
-try {
-  foreach ($name in @('SystemExtensions','LibGGPK3','LibBundle3','LibBundledGGPK3')) {
-    $source = $zip.GetEntry("win-x64/$name.dll").Open()
-    $memory = [IO.MemoryStream]::new()
-    try {
-      $source.CopyTo($memory)
-      $memory.Position = 0
-      $null = [Runtime.Loader.AssemblyLoadContext]::Default.LoadFromStream($memory)
-    } finally { $source.Dispose(); $memory.Dispose() }
-  }
-  $null = [Runtime.InteropServices.NativeLibrary]::Load($env:SKYRIM_POE_TRIAL_OODLE)
-  $stream = [IO.File]::Open($env:SKYRIM_POE_TRIAL_GGPK, 'Open', 'Read', 'Read')
-  try {
-    $archive = [LibBundledGGPK3.BundledGGPK]::new($stream, $true, $false)
-    try {
-      $paths = @{
-        baseitemtypes = [UInt64]::Parse('15393377518001306903')
-        weapontypes = [UInt64]::Parse('13772274425404952538')
-        shieldtypes = [UInt64]::Parse('8962568222509793542')
-      }
-      $files = $archive.Index.Files
-      foreach ($name in $paths.Keys) {
-        $bytes = $files[$paths[$name]].Read($null).ToArray()
-        '{0} {1}' -f $name, [Convert]::ToBase64String($bytes)
-      }
-    } finally { $archive.Dispose() }
-  } finally { $stream.Dispose() }
-} finally { $zip.Dispose() }
-"""
 
 
-def digest_file(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def ggpk_inputs(game, manifest):
-    return (game.parent / "dl/LibGGPK3-v2.7.5-win-x64.zip", game.parent / "native/oo2core.dll",
-            Path(manifest["ggpk"]["path"]))
+def equipment_files(game):
+    """The tables of the pinned client that this compiler decodes itself. The installed client moves on with every patch, so they are kept beside the snapshot."""
+    extra = game.with_name(f"{game.name}-equipment")
+    return {"baseitemtypes": game / "dat/data/balance/baseitemtypes.datc64",
+            **{name: extra / f"{name}.datc64" for name in EXTRA_10}}
 
 
 def read_equipment_dat(game, manifest):
-    kit, oodle, archive = ggpk_inputs(game, manifest)
-    if digest_file(kit) != GGPK_ZIP_SHA or digest_file(oodle) != OODLE_SHA:
-        raise ValueError("Unverified local GGPK reader")
-    info = archive.stat()
-    if info.st_size != manifest["ggpk"]["sizeBytes"]:
-        raise ValueError("Client archive differs from the verified base snapshot")
-    env = {**os.environ, "SKYRIM_POE_TRIAL_GGPK_ZIP": str(kit.resolve()),
-           "SKYRIM_POE_TRIAL_OODLE": str(oodle.resolve()), "SKYRIM_POE_TRIAL_GGPK": str(archive.resolve())}
-    proc = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", GGPK_READER],
-                          env=env, capture_output=True, text=True, timeout=60)
-    if proc.returncode:
-        raise ValueError(f"Read-only equipment DAT extraction failed: {proc.stderr.strip()}")
-    rows = {name: base64.b64decode(data, validate=True) for name, data in
-            (line.split() for line in proc.stdout.splitlines() if line)}
-    current = archive.stat()
-    if (info.st_size, info.st_mtime_ns) != (current.st_size, current.st_mtime_ns):
-        raise ValueError("Client archive changed during the equipment read")
-    if (rows.keys() != EXTRA_10.keys() | {"baseitemtypes"}
-            or any(hashlib.sha256(rows[k]).hexdigest() != v for k, v in EXTRA_10.items())
-            or hashlib.sha256(rows["baseitemtypes"]).hexdigest() not in {
-                manifest["datFiles"]["data/balance/baseitemtypes.datc64"], BASE_ITEM_TYPES_10_CHECKED
-            }):
+    expected = {"baseitemtypes": manifest["datFiles"]["data/balance/baseitemtypes.datc64"], **EXTRA_10}
+    rows = {name: path.read_bytes() for name, path in equipment_files(game).items()}
+    if any(hashlib.sha256(rows[name]).hexdigest() != digest for name, digest in expected.items()):
         raise ValueError("Client equipment tables differ from verified DAT inputs")
     return rows
 
 
 def verify_base_ordinals(data, base_ids):
-    # Equipment foreign references depend on row order. The live archive can
-    # change other BaseItemTypes columns while retaining this extracted roster.
+    # Equipment foreign references depend on row order.
     row = Struct("<Q357x")
     count = int.from_bytes(data[:4], "little")
     marker = 4 + count * row.size
@@ -349,10 +287,10 @@ def migrate_display_or_removal(row, old_ids, new_ids, display):
 
 def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFAULT_GAME):
     old_bases, before, old_manifest = snapshot(items.DEFAULT_RAW, old_pob, old_game, "0.5.5h", "0.23.1")
-    new_manifest = game_manifest(game, "1.0.0")
+    new_manifest = game_manifest(game, CLIENT_VERSION)
     descriptions = hashlib.sha256((game / "stat_descriptions.csd").read_bytes()).hexdigest()
     if (descriptions != new_manifest["files"]["stat_descriptions.csd"]
-            or descriptions != "4fc5f442e56a9a9686e0e33589e383e8ec52860a22798ab279d7bfa82f2350c7"):
+            or descriptions != "aa1ce0eeb7965cb511f1be421cd2ee67f89365803a464dc71d2b6fb06385744a"):
         raise ValueError("Review the 1.0 jewel description aliases and sign handling")
     after = items.Sources(old_pob, game / "tables/data/balance")
     baseline = items.DEFAULT_OUT.read_bytes()
@@ -444,7 +382,7 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
     # Runtime curves carry exact requirements and base values alongside the stable ID.
     defence = expected_defence(old_bases, previous, armours, mods)
     pack["curves"], _ = items.compile_curves(pack["bases"], source_by_id, {"rows": defence})
-    pack["meta"].update(gameVersion="1.0-preview", clientGameVersion="1.0.0", playable=False,
+    pack["meta"].update(gameVersion="1.0-preview", clientGameVersion=CLIENT_VERSION, playable=False,
                         extractorVersion="compile_items_game10/1")
     pack["meta"]["sourceSha256"].update({
         "client10/stat_descriptions.csd": descriptions,
@@ -491,7 +429,7 @@ def main():
               len(pending["baselineAffixMechanics"]), "affix mechanics retained from the baseline")
         print(len(pending["appliedFixedEffects"]), "fixed effects active in this migration and",
               len(pending["deferredFixedEffects"]), "displayed without gameplay effects")
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Client item trial failed: {exc}\n")
 
 

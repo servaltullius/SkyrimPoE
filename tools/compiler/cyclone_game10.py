@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 import preview_gems_poe2 as review
+from client_version import CLIENT_VERSION
 
 
 EFFECT = "CyclonePlayer"
@@ -85,7 +86,7 @@ def build_cyclone_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
         raise ValueError("Unexpected Cyclone active skill owner")
     costs, timing = cost_evidence(tables, effect)
     return {
-        "schema": "skyrimpoe.cycloneTrial", "clientVersion": "1.0.0", "playable": False,
+        "schema": "skyrimpoe.cycloneTrial", "clientVersion": CLIENT_VERSION, "playable": False,
         "gameId": review.CYCLONE_ITEM, "variantId": VARIANT, "grantedEffectId": EFFECT,
         "costType": COST, "secondsPerCostUnit": 60, "costPerMinuteByLevel": costs,
         "rawAttackTimingByLevel": timing, "activeSkillRows": actives,

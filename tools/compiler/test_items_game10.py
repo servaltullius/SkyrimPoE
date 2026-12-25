@@ -1,13 +1,13 @@
 """Offline 1.0 trial item compilation and compatibility checks."""
 
 import json
-import shutil
 from types import SimpleNamespace
 
 import pytest
 
 import compile_items_game10 as trial
 import compile_items_poe2 as items
+from client_version import CLIENT_VERSION
 
 
 @pytest.fixture(scope="module")
@@ -16,9 +16,8 @@ def packs():
         pytest.skip("Local 0.5 and 1.0 client snapshots unavailable")
     if not (items.DEFAULT_POB / "Modules/Data.lua").is_file():
         pytest.skip("Local 0.23.1 PoB baseline unavailable")
-    manifest = json.loads((trial.DEFAULT_GAME / "extract-manifest.json").read_bytes())
-    if not shutil.which("pwsh") or not all(p.is_file() for p in trial.ggpk_inputs(trial.DEFAULT_GAME, manifest)):
-        pytest.skip("Local read-only 1.0 GGPK inputs unavailable")
+    if not all(path.is_file() for path in trial.equipment_files(trial.DEFAULT_GAME).values()):
+        pytest.skip("Local 1.0 equipment tables unavailable")
     return json.loads(items.DEFAULT_OUT.read_bytes()), trial.compile_client_items()
 
 
@@ -29,7 +28,7 @@ def by_id(pack, section):
 def test_client_trial_migrates_bases_without_changing_saved_ids(packs):
     baseline, candidate = packs
     meta = candidate["meta"]
-    assert (meta["gameVersion"], meta["clientGameVersion"], meta["playable"]) == ("1.0-preview", "1.0.0", False)
+    assert (meta["gameVersion"], meta["clientGameVersion"], meta["playable"]) == ("1.0-preview", CLIENT_VERSION, False)
     for section, count in (("bases", 695), ("affixes", 1235)):
         assert tuple(by_id(baseline, section)) == tuple(by_id(candidate, section))
         assert len(by_id(candidate, section)) == count
@@ -210,6 +209,7 @@ def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(pac
                            "base.Obliterator_Bow": ("local", "local.bowRainIncreasedPct"),
                            "base.Construct_Hammer": ("global", "slamJaggedGroundChancePct"),
                            "base.Fortified_Hammer": ("global", "slamJaggedGroundChancePct"),
+                           "base.Enlightened_Robe": ("global", "maxElementalInfusions"),
                            "base.Elegant_Crossbow": ("local", "local.boltPierceCount"),
                            "base.Piercing_Crossbow": ("local", "local.boltPierceCount")}
     assert set(applied) == active_replacements.keys() | new_applied | rain_bolt_bases | {
@@ -218,7 +218,7 @@ def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(pac
     display_changes = {"base.Akoyan_Club", "base.Jade_Club"}
     assert set(deferred) == display_changes | new_deferred | {
         "base.Corvus_Mantle", "base.Devout_Garb",
-        "base.Enlightened_Robe", "base.Heroic_Armour", "base.Revered_Vestments",
+        "base.Heroic_Armour", "base.Revered_Vestments",
     }
     assert not (applied.keys() & deferred.keys())
     assert meta["baselineFixedEffects"] == {}

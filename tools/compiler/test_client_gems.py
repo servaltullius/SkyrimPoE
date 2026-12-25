@@ -49,14 +49,14 @@ def test_client_cyclone_uses_forward_reference_and_keeps_second_row(client_repor
     assert "InteractsWithElementalGround" in sword["skillTypes"] and "InteractsWithElementalGround" not in axe["skillTypes"]
     stats = case["statSets"]
     assert {key: row["rawBaseMultiplier"] for key, row in stats.items()} == {
-        "CyclonePlayer": {1: -8200, 20: -4400},
+        "CyclonePlayer": {1: -7700, 20: -2800},
         "CycloneSandPlayer": {1: -9000, 20: -6900},
         "CycloneBloodPlayer": {1: -3000, 20: 11800},
     }
     base = stats["CyclonePlayer"]["constantStats"]
     sand = stats["CycloneSandPlayer"]["constantStats"]
     blood = stats["CycloneBloodPlayer"]["constantStats"]
-    assert [row["value"] for row in base] == [-40, 6000, 333, 230, 180, 1, -35, 50, 600]
+    assert [row["value"] for row in base] == [-40, 6000, 333, 135, 1, -35, 50, 600]
     assert {"id": "cyclone_sand_coating_disk_frequency_ms", "value": 333} in base
     assert {"id": "sand_disk_hit_frequency_ms", "value": 150} in sand
     assert {"id": "cyclone_blood_coating_wave_frequency_ms", "value": 620} in blood
@@ -153,9 +153,11 @@ def test_primary_support_types_in_native_runtime(client_report, tmp_path, cpp_te
 
 def test_client_stat_evidence_is_scoped_to_the_same_effect(client_report):
     evidence = client_report["requiredStatEvidence"]
-    assert evidence["summary"] == {"directKey": 198, "derivedFlag": 53, "noDirectKey": 18}
+    assert evidence["summary"] == {"directKey": 200, "derivedFlag": 53, "noDirectKey": 18}
     rows = evidence["records"]
-    assert len(rows) == 269
+    assert len(rows) == 271
+    assert any(r["contentId"] == "gem.Spark" and r["key"] == "base_spell_cast_time_ms"
+               and r["clientStatSets"] == {"SparkColdInfusedPlayer": ["constant"]} for r in rows)
     assert len({r["contentId"] for r in rows if r["status"] == "noDirectKey"}) == 12
     assert any(r["contentId"] == "gem.Spark" and r["key"] == "spell_minimum_base_lightning_damage"
                and r["clientStatSets"] == {"SparkPlayer": ["FloatStats"], "SparkColdInfusedPlayer": ["FloatStats"]} for r in rows)

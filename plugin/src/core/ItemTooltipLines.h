@@ -17,6 +17,7 @@ namespace SkyrimPoE::Core
         std::vector<std::string> socketedNames;
         const Gen1CharmDefinition* charm{};
         bool unidentifiedJewel{}, uniqueToken{}, untrackedEquipment{}, unknownInstance{};
+        std::uint8_t gemQuality{};
     };
     enum class TooltipLineKind { Title, Meta, Requirement, Implicit, Prefix, Suffix, Description, Footer };
     struct TooltipLineContent

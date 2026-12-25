@@ -14,6 +14,7 @@ if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import compile_items_poe2 as items
+from client_version import CLIENT_VERSION, POB_CLIENT_GAME, POB_CLIENT_VERSION
 from diffinputs import read_game_manifest, used_affix_changes
 from extract import InputFiles, RAW_ROOT, base_entries, json_bytes, write_atomic
 from extract_tree_game10 import DEFAULT_GAME
@@ -162,9 +163,9 @@ def indexed(source, name):
     return result
 
 
-def build_review(old_pob=items.DEFAULT_POB, new_pob=DEFAULT_POB, old_game=OLD_GAME, game=DEFAULT_GAME):
+def build_review(old_pob=items.DEFAULT_POB, new_pob=DEFAULT_POB, old_game=OLD_GAME, game=POB_CLIENT_GAME):
     old_bases, old, old_manifest = snapshot(items.DEFAULT_RAW, old_pob, old_game, "0.5.5h", "0.23.1")
-    new_bases, new, new_manifest = snapshot(PREVIEW, new_pob, game, "1.0.0", POB_VERSION)
+    new_bases, new, new_manifest = snapshot(PREVIEW, new_pob, game, POB_CLIENT_VERSION, POB_VERSION)
     pack = read(items.DEFAULT_OUT)
     previous, compiled, sources = old_baseline(old_bases, old, pack)
 
@@ -253,7 +254,7 @@ def compare_client_rolls(pack, variants, previous, current):
 
 def build_client_review(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFAULT_GAME):
     old_bases, old, old_manifest = snapshot(items.DEFAULT_RAW, old_pob, old_game, "0.5.5h", "0.23.1")
-    new_manifest = game_manifest(game, "1.0.0")
+    new_manifest = game_manifest(game, CLIENT_VERSION)
     new = items.Sources(old_pob, game / "tables/data/balance")
     pack_contents = items.DEFAULT_OUT.read_bytes()
     pack = json.loads(pack_contents)
@@ -329,7 +330,7 @@ def build_client_review(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFAU
     for base_id, base in bases.items():
         base["firstRollCandidates"] = dict(counts[base_id])
     return {"schema": "skyrimpoe.clientItemReview", "playable": False,
-            "gameVersions": ["0.5.5h", "1.0.0"], "baselinePoBVersion": "0.23.1",
+            "gameVersions": ["0.5.5h", CLIENT_VERSION], "baselinePoBVersion": "0.23.1",
             "nameLookupScope": {"oldNameAtNewGameIds": {"population": "adoptedBases", "sameFamily": True}},
             "firstRollScope": {
                 "affixes": "adopted rollable pool, with the minimum item level met for each affix",
@@ -352,7 +353,7 @@ def main():
     parser.add_argument("--old-pob", type=Path, default=items.DEFAULT_POB)
     parser.add_argument("--pob", type=Path, default=DEFAULT_POB)
     parser.add_argument("--old-game", type=Path, default=OLD_GAME)
-    parser.add_argument("--game", type=Path, default=DEFAULT_GAME)
+    parser.add_argument("--game", type=Path, help="client tables. By default, the pinned client, or for PoB the client it exported")
     parser.add_argument("--client", action="store_true", help="compare client tables by stable game base ID")
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument("--check", action="store_true")
@@ -360,10 +361,10 @@ def main():
     args = parser.parse_args()
     try:
         if args.client:
-            report = build_client_review(args.old_pob, args.old_game, args.game)
+            report = build_client_review(args.old_pob, args.old_game, args.game or DEFAULT_GAME)
             output = CLIENT_OUTPUT
         else:
-            report = build_review(args.old_pob, args.pob, args.old_game, args.game)
+            report = build_review(args.old_pob, args.pob, args.old_game, args.game or POB_CLIENT_GAME)
             output = OUTPUT
         contents = json_bytes(report, indent=2)
         if args.stdout:

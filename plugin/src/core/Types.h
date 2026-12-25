@@ -302,6 +302,9 @@ namespace SkyrimPoE::Core
         double skillFlinchMagnitude = 0.25;      // 작은 경직의 staggerMagnitude
         double heavyStunStaggerMagnitude = 1.0;  // PoE2 강한 기절이 찼을 때의 staggerMagnitude
 
+        // [Camera] (결정 522: 큰 타격의 화면 흔들림. 멀미가 나면 줄이거나 끈다)
+        double cameraShakeScale = 1.0;           // 우리 스킬이 거는 흔들림의 세기에 곱하는 값(0~2, 0이면 끔)
+
         // [UI] (결정 283: 고해상도 UI 배율. 사용자가 "자동 + INI 조절"을 고름)
         bool uiAutoScale = true;                 // 화면 세로 1080을 기준으로 키움(1080 이하는 1배)
         double uiScaleMultiplier = 1.0;          // 자동 배율(끄면 1배)에 곱하는 값(0.5~3.0)

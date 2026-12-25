@@ -223,6 +223,7 @@ namespace SkyrimPoE::Core
         double againstIgnitedPct = 0.0;
         double againstBurningPct = 0.0;
         double againstFrozenPct = 0.0;
+        double againstChilledMorePct = 0.0;  // active_skill_damage_+%_final_vs_chilled_enemies(적중 피해만 증폭)
         double projectileHitDamagePerPiercePct = 0.0;
         double openingBlowDamageIncPct = 0.0;
         double openingLife = 0.0;
@@ -257,6 +258,7 @@ namespace SkyrimPoE::Core
         {
             return againstElementalAilmentsPct != 0.0 || againstAnyAilmentsPct != 0.0 ||
                 againstIgnitedPct != 0.0 || againstBurningPct != 0.0 || againstFrozenPct != 0.0 ||
+                againstChilledMorePct != 0.0 ||
                 PierceHitIncrease() != 0.0 || openingBlowDamageIncPct != 0.0 || conditional;
         }
     };
@@ -321,7 +323,37 @@ namespace SkyrimPoE::Core
         double mortarMaxDistanceSkyrim = 0.0;
 
         bool neverFreezeOrChill = false;
+        bool neverFreeze = false;
+        bool neverShock = false;
+        bool neverIgnite = false;
         bool randomProjectileDirection = false;
+        bool projectilesNova = false;        // projectiles_nova: 투사체를 원형으로 고르게 쏨
+        bool leavesChilledGround = false;    // 이 피해원의 범위에 durationMs 동안 얼음 지대를 남김
+        double igniteChanceMorePct = 0.0;    // active_skill_ignite_chance_+%_final
+    };
+
+    // 스킬이 소모하는 원소 주입과 그때만 생기는 효과. damageSources와 섞지 않아 주입이 없는 시전의 값은 그대로다.
+    struct SkillInfusion
+    {
+        InfusionKind kind = InfusionKind::Fire;
+        std::vector<SkillDamageSource> sources;
+        double damageMorePct = 0.0;             // 아크
+        std::uint8_t additionalChains = 0;      // 아크
+        double keepChancePct = 0.0;             // chance_to_not_consume_infusion_%
+        double pathGroundIntervalSec = 0.0;     // 구형 번개
+        double speedChangePctPerSecond = 0.0;   // 구형 번개(음수면 느려짐)
+        std::uint8_t lodgedExplosionChunks = 0; // 서리 화살침
+    };
+
+    // 적에게 걸린 원소 상태 이상을 소모해 터지는 스킬(돌발)의 규칙. 이 값이 있으면 조준점이 아니라 대상에게서 터진다.
+    struct AilmentBlast
+    {
+        double spreadDelaySec = 0.0;       // snap_proliferation_base_delay_ms
+        double spreadDelayRangeSec = 0.0;  // snap_proliferation_delay_range_ms
+        std::uint8_t maximumDepth = 1;     // snap_maximum_proliferation_depth. 1이면 번지지 않는다.
+        double extraRemnantChancePct = 0.0;  // chance_%_to_spawn_another_infusion_remnant (품질)
+        double frostboltRadiusSkyrim = 0.0;        // 서리 구체를 터뜨릴 때의 반경
+        double echoedFrostboltRadiusSkyrim = 0.0;
     };
 
     // Damage already includes the unconditional critical multiplier. At impact only
@@ -357,7 +389,7 @@ namespace SkyrimPoE::Core
 
         DamagePacket baseHitDamage;
         TargetAilmentHitDamage targetAilmentHitDamage;
-        double attackSpeedMult = 1.0;        // 사이클론 기본 3.0 × 보조/충전 배율
+        double attackSpeedMult = 1.0;        // 사이클론 기본 배율(0.5 팩 3.0, 1.0 팩 3.3) × 보조/충전 배율
         double castSpeedMult = 1.0;          // 주문 시전 속도 배율(패시브 시전 속도 + 격분 충전 + 주문 메아리)
         double baseCritChancePct = 5.0;      // 무기 또는 주문 기본 치명타 + 추가 기본 치명타
         double critChanceIncPct = 0.0;       // 치명타 확률 증가 합
@@ -366,6 +398,7 @@ namespace SkyrimPoE::Core
         double supportAreaDamageMult = 1.0;
         double areaMult = 1.0;               // 반경 배율: sqrt((1 + area_inc/100) * more)
         double channelBaseSpeed = 0.0;     // 0은 회당 비용, 양수는 공속 보정 전의 초당 비용을 사용
+        bool bothWeaponsHit = false;       // 한 바퀴에 두 무기가 따로 때림. 피해는 두 무기의 평균이라 두 번 때리면 합이 맞는다
         [[nodiscard]] bool CostPerSecond() const noexcept { return channelBaseSpeed > 0.0; }
         double poeManaCost = 0.0;            // PoE 단위 스킬 비용
         double poeLifeCost = 0.0;
@@ -445,6 +478,8 @@ namespace SkyrimPoE::Core
 
         // statSet별 피해원 목록(주입 statSet 제외, statSet 1이 주 피해원)
         std::vector<SkillDamageSource> damageSources;
+        std::optional<SkillInfusion> infusion;
+        std::optional<AilmentBlast> ailmentBlast;
 
         [[nodiscard]] const SkillDamageSource* FindDamageSource(std::uint32_t statSetIndex) const noexcept
         {
@@ -540,6 +575,12 @@ namespace SkyrimPoE::Core
     {
         std::uint64_t version = 0;
         std::array<int, 3> requiredAttributeSkillLevels{};
+        int allSkillQuality = 0;
+        // 젬 자체의 품질에 패시브의 "모든 스킬의 품질"을 더한 값. 스킬 효과와 설명은 이 값을 쓴다.
+        [[nodiscard]] std::uint8_t SkillQuality(std::uint8_t gemQuality) const noexcept
+        {
+            return static_cast<std::uint8_t>(std::clamp(gemQuality + allSkillQuality, 0, 255));
+        }
         std::vector<GrantedSkillPlan> grantedSkills;
         DamagePacket grantedAttackBase;
         double grantedAttackCritChancePct = 0;
@@ -651,6 +692,7 @@ namespace SkyrimPoE::Core
         bool unwaveringStance = false;
 
         ChargeParameters chargeRules;
+        InfusionRules infusionRules;
         PerCharge<std::uint8_t> charges{};
 
         // 5단계(결정 161~164): 정신력·오라·전령·고유 특수 효과·참 면역

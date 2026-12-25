@@ -57,13 +57,14 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<MetaGemValues> ReadMetaGemValues(
-        const DataPack& pack, const std::string& gemId, std::uint8_t level, const std::array<int, 3>& bonuses)
+        const DataPack& pack, const std::string& gemId, std::uint8_t level, const std::array<int, 3>& bonuses,
+        std::uint8_t quality)
     {
         const bool isCritical = gemId == "gem.CastOnCriticalStrike";
         if (!isCritical && gemId != "gem.CastOnElementalAilment") {
             return std::nullopt;
         }
-        const auto* gem = pack.FindGem(gemId, 1);
+        const auto* gem = pack.FindGem(gemId, 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
         level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);
@@ -117,9 +118,9 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses)
+        const std::array<int, 3>& bonuses, std::uint8_t quality)
     {
-        const auto* gem = pack.FindGem("gem.IronWard", 1);
+        const auto* gem = pack.FindGem("gem.IronWard", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
         level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);
@@ -141,19 +142,21 @@ namespace SkyrimPoE::Core
             row->GetStat("warding_steel_maximum_stored_mitigated_physical_damage", kMissingStat),
             row->GetStat("warding_steel_gains_%_of_damage_from_mitigated_physical_damage", kMissingStat),
             novaRow->GetStat("warding_steel_area_of_effect_+%_final_per_charge_%", kMissingStat),
-            novaRow->GetStat("active_skill_base_area_of_effect_radius", kMissingStat)
+            novaRow->GetStat("active_skill_base_area_of_effect_radius", kMissingStat),
+            novaRow->GetStat("active_skill_hit_damage_stun_multiplier_+%_final", kMissingStat)
         };
         if (!IsPositive(result.maxStoredDamagePoe) || !IsNonnegative(result.gainsPercent) ||
-            !IsNonnegative(result.areaMorePercentPerChargePercent) || !IsPositive(result.novaBaseRadiusPoe)) {
+            !IsNonnegative(result.areaMorePercentPerChargePercent) || !IsPositive(result.novaBaseRadiusPoe) ||
+            !std::isfinite(result.novaStunBuildupMorePercent)) {
             return std::nullopt;
         }
         return result;
     }
 
     std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses)
+        const std::array<int, 3>& bonuses, std::uint8_t quality)
     {
-        const auto* gem = pack.FindGem("gem.ArcticArmour", 1);
+        const auto* gem = pack.FindGem("gem.ArcticArmour", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
         level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);
@@ -185,9 +188,9 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses)
+        const std::array<int, 3>& bonuses, std::uint8_t quality)
     {
-        const auto* gem = pack.FindGem("gem.TimeOfNeed", 1);
+        const auto* gem = pack.FindGem("gem.TimeOfNeed", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
         level = gem->CalculationLevel(level, bonuses);
         const auto* row = FindExactLevel(gem, level);

@@ -24,6 +24,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         unsigned stormcallerBolts = 0;
         unsigned stormcallerHits = 0;
         unsigned stormcallerShocksSpread = 0;
+        unsigned rainArrows = 0;  // 떨어진 화살비·우박
+        unsigned rainArrowsDrawn = 0;
     };
     [[nodiscard]] BowGemEffectCount Counts() noexcept;
     bool RecordShardDirection(const std::shared_ptr<Core::BowShardGroup>& group, const RE::NiPoint3& displacement) noexcept;

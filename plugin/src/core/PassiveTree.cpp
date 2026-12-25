@@ -68,6 +68,16 @@ namespace SkyrimPoE::Core
             return std::unordered_set<std::uint32_t>(state.allocatedNodes.begin(), state.allocatedNodes.end());
         }
 
+        void ClearAllocations(PassiveTreeState& state)
+        {
+            state.allocatedNodes.clear();
+            state.attributeSelections.clear();
+            state.choiceSelections.clear();
+            state.enabledGrantedSkills.clear();
+            state.masterySelections.clear();
+            state.ascendancyId.clear();
+        }
+
         void WriteSortedAllocated(PassiveTreeState& state, const std::unordered_set<std::uint32_t>& alloc)
         {
             state.allocatedNodes.assign(alloc.begin(), alloc.end());
@@ -1131,12 +1141,7 @@ namespace SkyrimPoE::Core
             if (!config.freePassiveRefund && orbCost > 0 && availableRegretOrbs < orbCost) {
                 return { false, "후회의 오브가 부족합니다 (필요: " + std::to_string(orbCost) + "개).", 0, 0 };
             }
-            state.allocatedNodes.clear();
-            state.attributeSelections.clear();
-            state.choiceSelections.clear();
-            state.enabledGrantedSkills.clear();
-            state.masterySelections.clear();
-            state.ascendancyId.clear();
+            ClearAllocations(state);
             return { true, "모든 패시브 노드를 회수했습니다.", 0, orbCost };
         }
 
@@ -1183,6 +1188,15 @@ namespace SkyrimPoE::Core
             return false;
         }
         state = std::move(candidate);
+        return true;
+    }
+
+    bool PassiveTree::ResetLoadedTree(const PassiveTreeData& data, PassiveTreeState& state)
+    {
+        const auto* cls = state.classSelected ? data.FindClassByContentId(state.classContentId) : nullptr;
+        if (!cls || state.generation != data.Generation()) return false;
+        ClearAllocations(state);
+        state.classId = cls->id;
         return true;
     }
 

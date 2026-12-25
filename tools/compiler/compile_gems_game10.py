@@ -8,13 +8,16 @@ import json
 from pathlib import Path
 
 import preview_gems_poe2 as review
+from client_version import CLIENT_VERSION
 import hail_game10
+import quality_game10
 import rain_game10
+import siphon_game10
+import snap_game10
 from cyclone_game10 import build_cyclone_trial
 
 
 OUTPUT = Path("G:/skyrim-build/SkyrimPoE/build/trial-gems.json")
-CLIENT_VERSION = "1.0.0"
 TRIAL_VERSION = "1.0-preview"
 # Same skill, stat set, stat ID and unit on each side. Read already-resolved
 # client damage for the main spell only; secondary sets need inheritance rules.
@@ -42,14 +45,26 @@ CONSTANT_STATS = {
                                   ("support_controlled_destruction_spell_damage_+%_final",)),
 }
 DEFERRED = {
-    "gem.Cyclone": "The client weapon restrictions and Sand/Blood stance behavior need separate runtime mapping.",
+    "gem.Cyclone": "The client weapon restrictions, movement penalty and Sand/Blood stance behavior need separate runtime mapping.",
     "gem.Archmage": "The runtime applies bonus mana after supports. The client stat gives the rate without aggregation order.",
-    "gem.BallLightning": "Ground and infusion behavior stay on the baseline; the base hit is updated.",
+    "gem.BallLightning": "The infused explosion and ground keep the baseline damage; the base hit is updated.",
     "gem.Boneshatter": "Per-target endurance charge generation needs its own runtime hook.",
     "gem.PoisonBurstArrow": "The client stat describes the cloud; the Skyrim path uses it for poison duration.",
     "gem.Earthquake": "Detonation and terrain mechanics are outside the attack speed update.",
     "gem.MoltenBlast": "Ignite-based armour break and dual-wield behavior need separate verification.",
     "sup.PinpointCritical": "The client has no engraving tier. The trial keeps Skyrim's tier-2 acquisition until a replacement is verified.",
+}
+
+
+# Consuming an infusion changes these spells. Only 1.0 has a gem that creates infusions, so only its help mentions them.
+INFUSION_HELP = {
+    "gem.Arc": " 번개 주입을 하나 소모하면 피해가 {arc_damage_+%_final_from_infusion_consumption}% 증폭되고 "
+               "{arc_chains_gained_from_infusion_consumption}번 더 옮겨 갑니다.",
+    "gem.Spark": " 냉기 주입을 하나 소모하면 냉기 피해를 더한 불꽃을 더 많이, 사방으로 뿌립니다.",
+    "gem.Fireball": " 폭발할 때 화염 주입을 하나 소모하면 그 자리에서 화염 화살을 사방으로 쏩니다.",
+    "gem.FrostDarts": " 냉기 주입을 하나 소모하면 화살침이 적에게 박혔다가 터지며 얼음 덩이를 흩뿌립니다.",
+    "gem.BallLightning": " 화염 주입을 하나 소모하면 구체가 점점 느려지며 지나간 자리에 점화 지대를 남기고, 사라질 때 폭발합니다.",
+    "gem.IceNova": " 냉기 주입을 하나 소모하면 범위가 넓어지고 적을 냉각하는 얼음 지대를 남깁니다.",
 }
 
 
@@ -140,6 +155,9 @@ ASH_DAMAGE = "herald_of_ash_%_overkill_damage_as_fire_attack_damage"
 ARCHMAGE_GAIN = "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana"
 CHAIN_BASELINE_PENALTY = "support_chain_hit_damage_+%_final"
 CHAIN_FOLLOWUP_PENALTY = "support_chain_hit_damage_+%_final_after_chaining"
+PLAGUE_ENEMIES = "skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons"
+CYCLONE_DUAL_SPEED = "active_skill_attack_speed_+%_final_while_dual_wielding"
+CYCLONE_BOTH_WEAPONS = "display_skill_hits_with_both_weapons_when_dual_wielding"
 
 
 def apply_hit_effects(gems, catalog, tables, game, hashes):
@@ -421,26 +439,78 @@ def apply_brutality_support(gem, client, client_set):
             "runtimeSkillTypes": runtime_types, "constantStats": constants}
 
 
-def apply_cyclone_mana_per_minute(gem, evidence):
-    """Attach the native rate to existing levels, preserving the borrowed hit rows."""
+def apply_plague_spread(gem, client, levels):
+    """Since 1.0.1 each Poison spreads to a limited number of enemies."""
+    effect_id = "HeraldOfPlaguePlayer"
+    target = main_stat_set(gem, client, effect_id)
+    kept = target["stats"][:2]
+    if kept != ["herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant",
+                "hinder_chance_%_on_spreading_poioson"] or PLAGUE_ENEMIES in target["stats"]:
+        raise ValueError("Review the Herald of Plague baseline stats")
+    changed = apply_level_stats(target, levels, effect_id, tuple(kept), resolved=False)
+    enemies = {}
+    for level, row in target["levels"].items():
+        values = named_values(levels[int(level)], "AdditionalStats", "AdditionalStatsValues")
+        if values.keys() != {*kept, PLAGUE_ENEMIES} or len(row["values"]) != 2 or values[PLAGUE_ENEMIES] < 1:
+            raise ValueError(f"Review the Herald of Plague stats at level {level}")
+        enemies[level] = values[PLAGUE_ENEMIES]
+        row["values"].append(values[PLAGUE_ENEMIES])
+        row["statInterpolation"].append(1)
+    target["stats"].insert(2, PLAGUE_ENEMIES)
+    gem["helpKo"] = ("켜 둔 동안 중독된 적을 처치하면, 그 적에게 걸린 중독이 하나마다 반경 "
+                     "{herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant/10}m 안의 가까운 적 "
+                     "{" + PLAGUE_ENEMIES + "}명에게 퍼집니다. 전파된 적은 "
+                     "{hinder_chance_%_on_spreading_poioson}% 확률로 이동이 느려집니다.")
+    return {"changedStatLevels": changed, "enemiesPerPoison": enemies}
+
+
+def apply_cyclone_levels(gem, evidence):
+    """Give the borrowed skill the client's damage, attack speed, cost and dual wielding rule."""
     effect, = gem["effects"]
+    stat_set, = effect["statSets"]
     cost_type = "ManaPerMinute"
+    client = evidence["statSets"]["CyclonePlayer"]
     if (gem.get("borrowedFrom") != "poe1-3.30" or effect["grantedEffectId"] != "Cyclone"
             or effect.get("kind") != "attack_channel" or effect["support"]
             or evidence["grantedEffectId"] != "CyclonePlayer" or evidence["costType"] != cost_type
             or evidence["secondsPerCostUnit"] != 60):
         raise ValueError("Unexpected Cyclone resource binding")
+    dual_wield = {CYCLONE_DUAL_SPEED: client["constantStats"].get(CYCLONE_DUAL_SPEED),
+                  CYCLONE_BOTH_WEAPONS: int(CYCLONE_BOTH_WEAPONS in client["implicitStats"])}
+    speed = dual_wield[CYCLONE_DUAL_SPEED]
+    if type(speed) is not int or not -100 < speed < 0 or not dual_wield[CYCLONE_BOTH_WEAPONS]:
+        raise ValueError("Review the Cyclone dual wielding rule")
     native_rates = evidence["costPerMinuteByLevel"]
+    timing = evidence["rawAttackTimingByLevel"]
+    damage = client["rawBaseMultiplierByLevel"]
     levels = effect["levels"]
-    if not levels.keys() <= native_rates.keys():
-        raise ValueError("Missing client Cyclone mana rate for a runtime level")
+    if not levels.keys() <= native_rates.keys() & timing.keys() & damage.keys():
+        raise ValueError("Missing client Cyclone mana rate, attack speed or damage for a runtime level")
     for level, row in levels.items():
         rate = native_rates[level]
         if type(rate) is not int or not 0 < rate <= 0xFFFFFFFF or row.get("cost", {}).keys() != {"Mana"}:
             raise ValueError(f"Unexpected Cyclone mana rate: {level}")
+        if (type(damage[level]) is not int or damage[level] <= -10000
+                or type(timing[level]["attackSpeedMultiplier"]) is not int
+                or timing[level]["attackSpeedMultiplier"] <= -100):
+            raise ValueError(f"Unexpected Cyclone damage or attack speed: {level}")
+        # The compiled rows already hold the constants, so new stats go into the rows as well.
+        if (row["baseMultiplier"] != row["damageEffectiveness"] or not stat_set.get("levelValuesIncludeConstants")
+                or dual_wield.keys() & set(stat_set["stats"])
+                or len(stat_set["levels"][level]["values"]) != len(stat_set["stats"])):
+            raise ValueError(f"Review the borrowed Cyclone row: {level}")
     for level, row in levels.items():
         row["cost"][cost_type] = native_rates[level]
-    return {"effect": evidence["grantedEffectId"], "costType": cost_type,
+        row["attackSpeedMultiplier"] = float(timing[level]["attackSpeedMultiplier"])
+        # Added damage is scaled by the same multiplier (PoB Modules/CalcOffence.lua, baseMultiplier).
+        row["baseMultiplier"] = row["damageEffectiveness"] = round(1 + damage[level] / 10000, 4)
+        stat_set["levels"][level]["values"].extend(map(float, dual_wield.values()))
+    stat_set["stats"].extend(dual_wield)
+    gem["helpKo"] = ("강공격을 누르고 있는 동안 돌면서 주변 적을 계속 벱니다. 무기 피해의 {@attack}%로 때리고 "
+                     "공격 속도는 무기의 {@attackSpeed}%입니다. 한손 무기는 공격 속도가 {-" + CYCLONE_DUAL_SPEED + "}% "
+                     "감폭되는 대신, 하나만 들면 그만큼 세게 때리고 쌍수로 들면 두 무기가 따로 때립니다. 근접 무기가 필요합니다.")
+    return {"effect": evidence["grantedEffectId"], "costType": cost_type, "dualWield": dual_wield,
+            "levelFields": ["attackSpeedMultiplier", "baseMultiplier", "damageEffectiveness"],
             "runtimeLevels": sorted(map(int, levels)), "sourceOnlyLevels": sorted(map(int, native_rates.keys() - levels.keys()))}
 
 
@@ -495,14 +565,19 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
     brutality = "sup.Brutality1"
     brutality_set = review.by_key(tables["grantedeffectstatsets"], "Id", {"SupportBrutalityPlayer"})["SupportBrutalityPlayer"]
     action[brutality] = apply_brutality_support(gems[brutality], catalog[brutality], brutality_set)
+    plague = "gem.HeraldOfPlague"
+    action[plague] = apply_plague_spread(gems[plague], catalog[plague], review.index_levels(
+        tables["grantedeffectstatsetsperlevel"], "StatSet", "GemLevel", {"HeraldOfPlaguePlayer"})["HeraldOfPlaguePlayer"])
     cyclone = build_cyclone_trial(game, extra)
     if "attack_speed_modifiers_apply_to_over_time_cost" not in cyclone["statSets"]["CyclonePlayer"]["implicitStats"]:
         raise ValueError("Missing Cyclone attack speed scaling for channel costs")
     cyclone_key = "gem.Cyclone"
-    action[cyclone_key] = apply_cyclone_mana_per_minute(gems[cyclone_key], cyclone)
+    action[cyclone_key] = apply_cyclone_levels(gems[cyclone_key], cyclone)
     added = {
         hail_game10.CONTENT_ID: hail_game10.build_hailstorm_rounds(tables, game, extra, hashes),
         rain_game10.CONTENT_ID: rain_game10.build_rain_of_arrows(tables, game, extra, hashes),
+        siphon_game10.CONTENT_ID: siphon_game10.build_siphon_elements(tables, game, extra, hashes),
+        snap_game10.CONTENT_ID: snap_game10.build_snap(tables, game, extra, hashes),
     }
     if added.keys() & gems.keys():
         raise ValueError("New 1.0 gem already exists in the 0.5 gem pack")
@@ -513,8 +588,17 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
             "craftingTier": gem["source"]["Tier"], "minimumLevel": gem["effects"][0]["levels"]["1"]["levelRequirement"],
             "naturalMaxLevel": gem["naturalMaxLevel"], "calculationLevelCount": gem["calculationLevelCount"],
         }
+    for key, text in INFUSION_HELP.items():
+        if not gems[key]["helpKo"].endswith("."):
+            raise ValueError(f"Review the help text of {key}")
+        gems[key]["helpKo"] += text
+        action.setdefault(key, {})["infusionHelp"] = True
     action[hail_game10.CONTENT_ID].update(
-        additionalGrantedEffectIds=[hail_game10.ATTACK_EFFECT], qualityStatsSource=hail_game10.QUALITY_SOURCE)
+        additionalGrantedEffectIds=[hail_game10.ATTACK_EFFECT])
+    for key in added:
+        action[key]["qualityStatsSource"] = quality_game10.QUALITY_SOURCE
+    quality_game10.apply_quality(gems, action)
+    quality_game10.check_quality(gems, tables["grantedeffectqualitystats"])
     for gem in gems.values():
         review.gems.validate_gem_levels_and_interpolation(gem)
     metadata.update({

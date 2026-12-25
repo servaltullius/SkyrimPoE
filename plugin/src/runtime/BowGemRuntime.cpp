@@ -10,14 +10,17 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
+#include "runtime/CameraShake.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
+#include "runtime/ModelEffects.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SoundEffects.h"
 
 #include <algorithm>
 #include <numbers>
@@ -44,10 +47,21 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             double damage;
             Core::BowCriticalHit critical;
             double travel;
+            std::uint64_t id;
+            double waitSec;
+            bool chargeHeard{};
+
+            // 맞은 적을 따라다닌다. 적이 사라졌으면 맞은 자리다.
+            [[nodiscard]] RE::NiPoint3 Position() const
+            {
+                const auto actor = attachment.get();
+                return actor && BowCombatRuntime::SamePlace(actor.get(), source) ? actor->GetPosition() + attachmentOffset : origin;
+            }
         };
         std::mutex g_stormcallerMutex;
         std::vector<PendingStormcallerBolt> g_stormcallerBolts;
         std::uint64_t g_stormcallerEpoch = 0;
+        std::uint64_t g_nextStormcallerId = 0;
         double g_stormcallerTime = 0.0;
 
         struct PendingRain
@@ -114,9 +128,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             auto ailmentDamage = native.ailments;
             const double poePerPoint = Core::MapSystem::EstimateVanillaHitPoe(1.0, snapshot.exileLevel, pack);
             for (auto& range : ailmentDamage.byType) { range.min *= poePerPoint; range.max *= poePerPoint; }
-            auto modifiers = shot.gemStats->stormcallerBolt ?
-                shot.gemStats->stormcallerBolt->ailments :
-                shot.gemStats->IsHail() ? shot.gemStats->primaryAilments : Core::SkillAilmentModifiers{};
+            auto modifiers = shot.gemStats->effectAilments;
             modifiers.poisonChancePct = shot.supports.poisonChancePct;
             modifiers.heavyStunCharges = shot.supports.heavyStunCharges;
             modifiers.cannotPoison = shot.supports.dealNoChaos;
@@ -209,7 +221,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                     g_waitingRains.pop_front();
                 }
                 for (const auto& waiting : g_waitingRains) {
-                    if (waiting->started + waiting->plan.firstImpactDelaySec > g_stormcallerTime + Core::kRainFallSec) break;
+                    if (waiting->started + waiting->plan.firstImpactDelaySec > g_stormcallerTime + waiting->plan.fallSec) break;
                     due.push_back(waiting);
                 }
                 if (g_rain) due.push_back(g_rain);
@@ -233,14 +245,17 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             while (valid() && rain->nextVisual < rain->drops.size()) {
                 auto& cue = rain->drops[rain->nextVisual];
                 const auto lead = cue.impact.offsetSec - elapsed;
-                if (lead > Core::kRainFallSec || rain->started + cue.impact.offsetSec >= rain->replacedAt) break;
+                if (lead > plan.fallSec || rain->started + cue.impact.offsetSec >= rain->replacedAt) break;
                 ++rain->nextVisual;
-                if (lead < 0.10 || !player->Is3DLoaded() || !player->GetParentCell()) continue;
+                if (lead < plan.fallSec - 0.10) continue;
                 const auto& pos = cue.impact.position;
                 const RE::NiPoint3 at{static_cast<float>(pos.x), static_cast<float>(pos.y), rain->height};
-                cue.visual = RE::BSTempEffectParticle::Spawn(player->GetParentCell(), 0.75f,
-                    plan.outward ? "SkyrimPoE\\vfx\\hailstorm.nif" : "SkyrimPoE\\vfx\\arrow_rain.nif",
-                    RE::NiPoint3{}, at, 1.0f, 0, nullptr) != nullptr;
+                // Every arrow of a rain comes in from the side it was shot from.
+                const auto& bow = rain->source.origin;
+                const RE::NiPoint3 forward{static_cast<float>(plan.center.x) - bow[0], static_cast<float>(plan.center.y) - bow[1], 0.0f};
+                cue.visual = plan.outward ? ModelEffects::Play(ModelEffects::kHailstorm, at, 1.0f, 2.4f, forward) :
+                    ModelEffects::Play(ModelEffects::kArrowRain, at, 1.0f, 2.05f, forward);
+                SoundEffects::Play(plan.outward ? Core::SoundCue::HailFall : Core::SoundCue::ArrowFall, at);
             }
             while (valid() && rain->next < rain->drops.size()) {
                 const auto& cue = rain->drops[rain->next];
@@ -248,9 +263,15 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 if (rain->started + drop->offsetSec >= rain->replacedAt) break;
                 if (elapsed < drop->offsetSec) return;
                 ++rain->next;
+                if (SaveLoad::IsTestSessionOpen()) {
+                    ++g_counts.rainArrows;
+                    if (cue.visual) ++g_counts.rainArrowsDrawn;
+                }
                 const RE::NiPoint3 at{static_cast<float>(drop->position.x),
                     static_cast<float>(drop->position.y), rain->height};
                 const float radius = static_cast<float>(plan.impactRadiusSkyrim);
+                SoundEffects::Play(plan.outward ? Core::SoundCue::HailHit : Core::SoundCue::ArrowHit, at);
+                if (plan.outward) CameraShake::Play(Core::ShakeKind::HailHit, at);
                 if (!cue.visual) SkillExecution::SpawnHarmlessVfx(at, plan.outward ? FormIds::kVfxIceNova : FormIds::kVfxSlamBurst, {}, radius / 140.0f);
                 for (const auto& enemy : SkillExecution::CollectHostileTargets(player, at, radius)) {
                     if (!valid()) break;
@@ -269,21 +290,35 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             else std::erase(g_waitingRains, rain);
         }
 
+        // 아직 떨어지지 않은 번개마다 충전 연출을 잇는다. g_stormcallerMutex를 잡은 채 부른다.
+        void DrawStormcallerCharges()
+        {
+            // 땅에 박힌 화살은 빛이 바닥에 반쯤 묻히지 않게 조금 띄운다.
+            constexpr float kGroundLift = 12.0f;
+            for (auto& bolt : g_stormcallerBolts) {
+                const Core::StormCharge charge{ bolt.waitSec, bolt.dueAt - g_stormcallerTime };
+                auto at = bolt.Position();
+                if (!bolt.attachment) at.z += kGroundLift;
+                ProjectileRuntime::DrawStormCharge(bolt.id, at, charge);
+                if (!bolt.chargeHeard && charge.Audible()) {
+                    bolt.chargeHeard = true;
+                    SoundEffects::Play(SoundEffects::SoundCue::StormCharge, at);
+                }
+            }
+        }
+
         void ResolveStormcallerBolt(RE::PlayerCharacter* player, const PendingStormcallerBolt& pending, const Core::DataPack& pack)
         {
             const auto& shot = *pending.shot;
             const auto& stats = *shot.gemStats;
             const auto& bolt = *stats.stormcallerBolt;
-            auto origin = pending.origin;
-            if (const auto actor = pending.attachment.get(); actor && BowCombatRuntime::SamePlace(actor.get(), pending.source)) {
-                origin = actor->GetPosition() + pending.attachmentOffset;
-            }
-            constexpr float kBoltVisualHeight = 200.0f;
-            ProjectileRuntime::DrawArcBolt(origin + RE::NiPoint3{0.0f, 0.0f, kBoltVisualHeight}, origin);
+            const auto origin = pending.Position();
+            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
+            ProjectileRuntime::DrawSkyBolt(origin, radius);
+            ProjectileRuntime::DrawLinger(Core::LingerKind::Storm, origin, radius);
 
             const bool testing = SaveLoad::IsTestSessionOpen();
             if (testing) ++g_counts.stormcallerBolts;
-            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
             const auto targets = NearestUnvisited(player, origin, radius, {});
             std::unordered_set<RE::FormID> shocked;
             Core::AilmentInstance strongest;
@@ -329,7 +364,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 .increasedArrowCountPct = shot.rain->bowRainIncreasedPct,
                 .consumedFrenzy = shot.rain->frenzy,
                 .projectileSpeedMultiplier = std::max(0.1, 1.0 +
-                    (snapshot.passiveAilments.projectileSpeedIncPct + shot.rain->quality) / 100.0),
+                    (snapshot.passiveAilments.projectileSpeedIncPct + stats.arrowSpeedIncPct) / 100.0),
                 .radiusMultiplier = shot.supports.areaMult * std::sqrt(snapshot.AttackAreaMultiplier()) });
             if (!plan) break;
             auto rain = std::make_shared<PendingRain>();
@@ -386,14 +421,13 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         case Core::BowGemEffect::PoisonBurst: {
             if (!directTarget || shot.supports.dealNoChaos) break;
             const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
-            // 이미 쓰는 여진 지면 연출은 반경 140 기준이다.
-            constexpr float kBurstModelRadius = 140.0f;
-            SkillExecution::SpawnHarmlessVfx(point, FormIds::kVfxSlamBurst, {}, radius / kBurstModelRadius);
+            ProjectileRuntime::DrawPoisonBurst(point, radius);
             const double poe = Core::MapSystem::EstimateVanillaHitPoe(scaledSkyrimDamage * shot.supports.areaDamageMult,
                 snapshot.exileLevel, pack);
             const auto packet = NativeDamage(shot, nullptr, Core::BowPrimaryAilmentPacket(stats, poe, shot.supports), snapshot).ailments;
-            const double base = packet.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average() +
-                                packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average();
+            const double base = (packet.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average() +
+                                 packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average()) *
+                                std::max(0.0, 1.0 + stats.effectAilments.poisonEffectMorePct / 100.0);
             auto applyPoison = [&](RE::Actor* actor) {
                 if (AilmentRuntime::ApplyBowPoison(actor, base, stats.poisonDurationSec, snapshot) &&
                     SaveLoad::IsTestSessionOpen()) ++g_counts.poisonApplications;
@@ -414,7 +448,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             std::scoped_lock lock(g_stormcallerMutex);
             g_stormcallerBolts.push_back({ hit.shot, directTarget ? directTarget->GetHandle() : RE::ActorHandle{},
                 point, directTarget ? point - directTarget->GetPosition() : RE::NiPoint3{},
-                hit.flight.source, run, g_stormcallerTime + duration, damage, hit.criticalHit, hit.flight.travel.Total() });
+                hit.flight.source, run, g_stormcallerTime + duration, damage, hit.criticalHit, hit.flight.travel.Total(),
+                g_nextStormcallerId++, duration });
             break;
         }
         }
@@ -434,7 +469,9 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 due.push_back(bolt);
                 return true;
             });
+            DrawStormcallerCharges();
         }
+        for (const auto& bolt : due) ProjectileRuntime::EndStormCharge(bolt.id);
         AdvanceRain(player, pack);
         for (const auto& bolt : due) {
             {

@@ -41,7 +41,7 @@ def gem_progression(extra, hashes):
     hashes[path] = digest
     curve = review.index_levels(rows, "ItemExperienceType", "ItemCurrentLevel", {PROGRESSION_ID})[PROGRESSION_ID]
     if set(curve) != set(range(1, 21)):
-        raise ValueError("Unexpected Rain of Arrows natural progression")
+        raise ValueError("Unexpected natural gem progression")
     return {level: row["Level"] for level, row in curve.items()}
 
 
@@ -149,9 +149,12 @@ def build_rain_of_arrows(tables, game, extra, hashes):
                    "{active_skill_base_secondary_area_of_effect_radius/10}m. 격분 충전을 소모하면 "
                    "발사체 개수가 {rain_of_arrows_projectile_count_multiplier_per_frenzy_charge}% 증폭됩니다. "
                    "기본 PoE 마나 {@mana}."),
+        "qualityHelpKo": "화살이 {rain_of_arrows_arrow_speed_+%}% 빨리 떨어집니다.",
         "effects": [{
             "name": name, "baseTypeName": name, "color": skill_gem["GemColour"], "skillTypes": types,
             "weaponTypes": ["Bow"], "castTime": granted["CastTime"] / 1000,
+            "qualityStats": [["rain_of_arrows_arrow_speed_+%", 1, []]],
+            "altQualityStats": [["active_skill_damage_+%_final", 1, []]],
             "requireSkillTypes": [], "excludeSkillTypes": [], "addSkillTypes": [],
             "grantedEffectId": EFFECT_ID, "source": {"file": review.table_path("grantedeffects"), "key": EFFECT_ID},
             "support": False, "levels": levels, "statSets": [{

@@ -3,6 +3,7 @@
 #include "runtime/GemFormTables.generated.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -11,23 +12,35 @@
 
 namespace SkyrimPoE::Core::GemForms
 {
-    // Only the isolated 1.0 ESP supplies this MISC. Enumerate through the
+    // Only the isolated 1.0 ESP supplies these MISC records. Enumerate through the
     // loaded pack (engraving) or an actual form lookup (inventory).
-    inline constexpr ContentGemKey kRainKey{ "gem.RainOfArrows", 0x000948, true, GemExecution::S7 };
-    inline constexpr GemForm kRainForm{ kRainKey.localFormId, GemFormStatus::Staged, "", kRainKey.contentId };
-    inline constexpr ContentGemKey kHailKey{ "gem.HailstormRounds", 0x000949, true, GemExecution::S7 };
-    inline constexpr GemForm kHailForm{ kHailKey.localFormId, GemFormStatus::Staged, "", kHailKey.contentId };
-    constexpr bool DevelopmentOnly(std::string_view id) { return id == kRainKey.contentId || id == kHailKey.contentId; }
-    template<class T, std::size_t N>
-    constexpr auto WithRain(const std::array<T, N>& base, T rain)
+    // 0x00094A는 젬이 아니라 전역 변수 SPOE_RainMotion이다.
+    inline constexpr std::array kDevelopmentKeys{
+        ContentGemKey{ "gem.RainOfArrows", 0x000948, true, GemExecution::S7 },
+        ContentGemKey{ "gem.HailstormRounds", 0x000949, true, GemExecution::S7 },
+        ContentGemKey{ "gem.SiphonElements", 0x00094B, true, GemExecution::S8 },
+        ContentGemKey{ "gem.Snap", 0x00094C, true, GemExecution::S3 },
+    };
+    inline constexpr auto kDevelopmentForms = [] {
+        std::array<GemForm, kDevelopmentKeys.size()> forms{};
+        std::ranges::transform(kDevelopmentKeys, forms.begin(), [](const ContentGemKey& key) {
+            return GemForm{ key.localFormId, GemFormStatus::Staged, "", key.contentId };
+        });
+        return forms;
+    }();
+    constexpr bool DevelopmentOnly(std::string_view id)
     {
-        std::array<T, N + 1> result{};
-        std::ranges::copy(base, result.begin());
-        result.back() = rain;
+        return std::ranges::contains(kDevelopmentKeys, id, &ContentGemKey::contentId);
+    }
+    template<class T, std::size_t N, std::size_t M>
+    constexpr auto Joined(const std::array<T, N>& first, const std::array<T, M>& second)
+    {
+        std::array<T, N + M> result{};
+        std::ranges::copy(second, std::ranges::copy(first, result.begin()).out);
         return result;
     }
-    inline constexpr auto kKnownContent = WithRain(WithRain(kContentKeys, kRainKey), kHailKey);
-    inline constexpr auto kKnownPhysical = WithRain(WithRain(kPhysicalForms, kRainForm), kHailForm);
+    inline constexpr auto kKnownContent = Joined(kContentKeys, kDevelopmentKeys);
+    inline constexpr auto kKnownPhysical = Joined(kPhysicalForms, kDevelopmentForms);
 
     inline constexpr std::size_t kStage5GemStartIndex = 9;
     inline constexpr std::size_t kMaxStarterGrantedRecordIds = 256;
@@ -89,10 +102,8 @@ namespace SkyrimPoE::Core::GemForms
 
     [[nodiscard]] constexpr const GemForm* FindPhysical(std::uint32_t localId) noexcept
     {
-        if (localId == kRainForm.localFormId) return &kRainForm;
-        if (localId == kHailForm.localFormId) return &kHailForm;
-        const auto it = std::ranges::find(kPhysicalForms, localId, &GemForm::localFormId);
-        return it == kPhysicalForms.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(kKnownPhysical, localId, &GemForm::localFormId);
+        return it == kKnownPhysical.end() ? nullptr : &*it;
     }
 
     [[nodiscard]] constexpr const LegacyGemKey* FindLegacy(std::string_view gemId) noexcept
@@ -103,10 +114,8 @@ namespace SkyrimPoE::Core::GemForms
 
     [[nodiscard]] constexpr const ContentGemKey* FindContent(std::string_view contentId) noexcept
     {
-        if (contentId == kRainKey.contentId) return &kRainKey;
-        if (contentId == kHailKey.contentId) return &kHailKey;
-        const auto it = std::ranges::find(kContentKeys, contentId, &ContentGemKey::contentId);
-        return it == kContentKeys.end() ? nullptr : &*it;
+        const auto it = std::ranges::find(kKnownContent, contentId, &ContentGemKey::contentId);
+        return it == kKnownContent.end() ? nullptr : &*it;
     }
 
     [[nodiscard]] constexpr std::span<const LegacyGemKey> StarterForms(

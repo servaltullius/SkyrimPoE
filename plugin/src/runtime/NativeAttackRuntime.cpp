@@ -5,6 +5,7 @@
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowShotRuntime.h"
+#include "runtime/CameraShake.h"
 
 #include "core/BowEnchantmentHits.h"
 #include "core/DamageConversion.h"
@@ -22,6 +23,7 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/ModState.h"
+#include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 
@@ -105,7 +107,6 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         // 여진(결정 394): 때린 자리에서 이 시간 뒤 터진다. 반경은 몰려오는 강타 첫 강타와 같은 14(1.4m).
         constexpr double kAftershockDelaySec = 0.3;
         constexpr double kAftershockRadiusPoe = 14.0;
-        constexpr float kAftershockShake = 0.35f;  // 여진 카메라 흔들림(세기·초)
         struct Aftershock
         {
             double dueAt = 0.0;
@@ -630,8 +631,10 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             for (const auto& bolt : bolts) {
                 if (const auto victim = bolt.target.get()) {
-                    HeraldBurst(victim->GetPosition(), bolt.radiusPoe, bolt.damage, FormIds::kVfxShockNova,
-                        Core::DamageType::Lightning, snap.get(), bolt.connected, bolt.penetration, bolt.support);
+                    const auto at = victim->GetPosition();
+                    if (HeraldBurst(at, bolt.radiusPoe, bolt.damage, 0, Core::DamageType::Lightning, snap.get(),
+                            bolt.connected, bolt.penetration, bolt.support))
+                        ProjectileRuntime::DrawSkyBolt(at, static_cast<float>(bolt.radiusPoe) * kPoeUnitToSkyrim);
                 }
             }
         }
@@ -647,7 +650,8 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 // 연출 모델은 반경 140에 맞춰져 있다. 조상 강화로 넓어진 여진은 그만큼 크게 보인다.
                 SkillExecution::SpawnHarmlessVfx(a.origin, FormIds::kVfxSlamBurst, {},
                     a.radius / (static_cast<float>(kAftershockRadiusPoe) * kPoeUnitToSkyrim));
-                RE::ShakeCamera(kAftershockShake, a.origin, kAftershockShake);
+                ProjectileRuntime::DrawLinger(Core::LingerKind::Slam, a.origin, static_cast<float>(a.radius));
+                CameraShake::Play(Core::ShakeKind::Aftershock, a.origin);
                 const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type, a.critical,
                     a.openingExtra, a.openingLife, a.penetration ? &*a.penetration : nullptr, a.penetration ? snap.get() : nullptr);
                 std::scoped_lock lock(g_mutex);
@@ -760,6 +764,8 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                     continue;
                 }
                 *level = std::max<int>(1, slot.gem.level);
+                (level == &active.iceLevel ? active.iceQuality : level == &active.ashLevel ? active.ashQuality
+                    : level == &active.thunderLevel ? active.thunderQuality : active.plagueQuality) = snap->SkillQuality(slot.gem.quality);
                 if (level == &active.ashLevel) active.ashSlot = i;
                 if (level == &active.iceLevel) active.iceSlot = i;
                 if (level == &active.thunderLevel) active.thunderSlot = i;
@@ -805,6 +811,12 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             return snap->slotStats[*index].penetrationPct;
         }
 
+        void DrawAshBurst(const RE::NiPoint3& origin, float radius)
+        {
+            SkillExecution::SpawnAreaVfx(origin, FormIds::kVfxFireBurst, radius);
+            ProjectileRuntime::DrawLinger(Core::LingerKind::HeraldAsh, origin, radius);
+        }
+
         void AshAttackBurst(const Core::HeraldKillResult::AshAttack& attack, const Core::StatSnapshot& snap,
             const Core::ComputedSkillStats& slot, const RE::NiPoint3& origin, RE::FormID killed, bool connected)
         {
@@ -822,7 +834,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             const auto bonus = critical ? Core::TargetCriticalBonus::From(snap.passiveAilments,
                 Core::ActiveRuleValues().critical.playerBonusPercent, 0.0, slot.critDamageBonusMoreMult) : Core::TargetCriticalBonus{};
             HeraldEffectScope scope;
-            SkillExecution::SpawnHarmlessVfx(origin, FormIds::kVfxFireBurst);
+            DrawAshBurst(origin, static_cast<float>(radius) * kPoeUnitToSkyrim);
             std::size_t ignited = 0;
             bool hit = false;
             for (const auto& actor : SkillExecution::CollectHostileTargets(RE::PlayerCharacter::GetSingleton(),
@@ -883,11 +895,11 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (!(damage > 0.0 || openingExtra > 0.0 || (base > 0.0 && support.gainAsPhysicalPct > 0.0))) return false;
 
             HeraldEffectScope scope;
+            SkillExecution::SpawnAreaVfx(origin, vfx, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim);
             const auto targetBonus = critical && stats ? Core::TargetCriticalBonus::From(stats->passiveAilments,
                 Core::ActiveRuleValues().critical.playerBonusPercent, 0.0) : Core::TargetCriticalBonus{};
             if (support.Active() && stats) {
                 const auto generation = CombatHooks::CombatGeneration();
-                SkillExecution::SpawnHarmlessVfx(origin, vfx);
                 bool hit = false;
                 for (const auto& actor : SkillExecution::CollectHostileTargets(RE::PlayerCharacter::GetSingleton(),
                          origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim)) {
@@ -904,7 +916,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (hit) PassiveRuntime::RecordHit(critical, stats, generation);
                 return true;
             }
-            if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, vfx, type,
+            if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, 0, type,
                 targetBonus, openingExtra, connected && stats ? stats->passiveAilments.OpeningLifeGain() : 0.0,
                 penetration ? &*penetration : nullptr, penetration ? stats : nullptr) > 0)
                 PassiveRuntime::RecordHit(critical, stats);
@@ -1108,9 +1120,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         const bool weaponKill = killingBlow.source == Core::KillSource::WeaponHit;
         const auto* values = victim->AsActorValueOwner();
         const auto deathStats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-        const auto poison = deathStats && deathStats->poe2HeraldPlagueActive ?
-            AilmentRuntime::CapturePoisonForSpread(victim) : std::nullopt;
-        if (!weaponKill && killingBlow.source != Core::KillSource::SecondaryAttack && !poison) return {};
+        auto poisons = deathStats && deathStats->poe2HeraldPlagueActive ?
+            AilmentRuntime::CapturePoisonsForSpread(victim) : std::vector<Core::AilmentInstance>{};
+        if (!weaponKill && killingBlow.source != Core::KillSource::SecondaryAttack && poisons.empty()) return {};
         const Core::KillEvent event{
             .source = killingBlow.source,
             .victimFrozen = weaponKill && AilmentRuntime::IsFrozen(victimId),
@@ -1118,10 +1130,10 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             .killingBlowDamage = killingBlow.healthDamage,
             .lifeBeforeBlow = killingBlow.lifeBefore,
             .victimMaxLife = values ? static_cast<double>(values->GetPermanentActorValue(RE::ActorValue::kHealth)) : 0.0,
-            .victimPoisoned = poison.has_value(),
+            .victimPoisoned = !poisons.empty(),
             .playerFinalBlow = killedByPlayer,
         };
-        return [event, poison, killingBlow, origin = victim->GetPosition(), victimId, place = PlaceOf(victim)]() {
+        return [event, poisons = std::move(poisons), killingBlow, origin = victim->GetPosition(), victimId, place = PlaceOf(victim)]() {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!place || PlaceOf(player) != place) return;
             const auto state = SaveLoad::GetStateCopy();
@@ -1136,6 +1148,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (HeraldBurst(origin, radius, damage, FormIds::kVfxIceNova, Core::DamageType::Cold, snap.get(), killingBlow.connected,
                         HeraldPenetration(snap.get(), active.iceSlot),
                         snap && active.iceSlot ? snap->slotStats[*active.iceSlot].supportDamage : Core::SupportDamage{})) {
+                    ProjectileRuntime::DrawLinger(Core::LingerKind::HeraldIce, origin, static_cast<float>(radius) * kPoeUnitToSkyrim);
                     std::scoped_lock lock(g_mutex);
                     ++g_diag.iceBursts;
                     ++g_counts.ice;
@@ -1153,10 +1166,10 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                     const double poeDps = result.ash->baseIgniteDamagePerSec * result.ash->damageMultiplier / skyrimPerPoe *
                         HeraldDamageFactor(snap.get(), Core::DamageType::Fire, false);
                     HeraldEffectScope scope;
-                    SkillExecution::SpawnHarmlessVfx(origin, FormIds::kVfxFireBurst);
-                    const auto radius = Core::HeraldRadius(snap.get(), result.ash->radius, Core::HeraldEffect::Ash);
-                    const auto ignited = AilmentRuntime::ApplyIgniteAround(origin,
-                        static_cast<float>(radius) * kPoeUnitToSkyrim, poeDps, result.ash->durationSec, victimId);
+                    const float radius = static_cast<float>(Core::HeraldRadius(snap.get(), result.ash->radius, Core::HeraldEffect::Ash)) *
+                        kPoeUnitToSkyrim;
+                    DrawAshBurst(origin, radius);
+                    const auto ignited = AilmentRuntime::ApplyIgniteAround(origin, radius, poeDps, result.ash->durationSec, victimId);
                     std::scoped_lock lock(g_mutex);
                     ++g_diag.ashIgnites;
                     ++g_counts.ash;
@@ -1165,10 +1178,11 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                     g_diag.ashOriginY = origin.y;
                 }
             }
-            if (result.plague && poison && snap) {
+            if (result.plague && snap) {
                 const auto radius = Core::HeraldRadius(snap.get(), result.plague->radius, Core::HeraldEffect::Plague);
-                (void)AilmentRuntime::SpreadPoisonAround(origin, static_cast<float>(radius) * kPoeUnitToSkyrim, victimId, *poison,
-                    result.plague->hinderChancePct, snap->passiveAilments.hinderDurationIncPct);
+                for (const auto& poisoned : AilmentRuntime::SpreadPoisonsAround(origin, static_cast<float>(radius) * kPoeUnitToSkyrim, victimId,
+                         poisons, result.plague->enemiesPerPoison, result.plague->hinderChancePct, snap->passiveAilments.hinderDurationIncPct))
+                    ProjectileRuntime::DrawPlagueStream(origin, *poisoned);
                 std::scoped_lock lock(g_mutex);
                 ++g_counts.plague;
             }

@@ -221,6 +221,59 @@ POE_TEST("P4b-2 effective stats merge constantStats, honor levelValuesIncludeCon
               sparkSnap->slotStats[0].damageSources[0].durationMs == 2000u);
 }
 
+POE_TEST("1.0 infusions: each spell reads what it consumes and the effects that exist only then")
+{
+    using Kind = InfusionKind;
+    using Role = DamageSourceRole;
+    const auto pack = LoadPack(1);
+    const auto infusionOf = [&](const char* gem, std::uint8_t level) {
+        const auto snap = ComputeGen1SpellSnapshot(pack, gem, level);
+        POE_CHECK(snap->slotStats[0].infusion.has_value());
+        return *snap->slotStats[0].infusion;
+    };
+    const auto near = [](double actual, double poe) { return std::abs(actual - poe * kPoe2ToSkyrimDistanceScale) < 1e-6; };
+
+    const auto arc = infusionOf("gem.Arc", 1);
+    POE_CHECK(arc.kind == Kind::Lightning && arc.sources.empty());
+    POE_CHECK(arc.damageMorePct == 200.0 && arc.additionalChains == 6);
+
+    for (const auto [level, count] : { std::pair{ 1, 12 }, std::pair{ 20, 16 } }) {
+        const auto spark = infusionOf("gem.Spark", static_cast<std::uint8_t>(level));
+        POE_CHECK(spark.kind == Kind::Cold && spark.sources.size() == 1);
+        const auto& source = spark.sources[0];
+        POE_CHECK(source.role == Role::InfusedCast && source.isProjectile && source.projectilesNova);
+        POE_CHECK(source.projectileCount == count && source.hitDamage.TotalAverage() > 0.0);
+    }
+
+    const auto fireball = infusionOf("gem.Fireball", 1);
+    POE_CHECK(fireball.kind == Kind::Fire && fireball.sources.size() == 1);
+    POE_CHECK(fireball.sources[0].role == Role::InfusedFirebolts && fireball.sources[0].projectileCount == 12);
+    POE_CHECK(fireball.sources[0].igniteChanceMorePct == 100.0);
+    // 화염 화살은 화염구의 절반만 날아가고(120 - 60) 투사체 추가를 받지 않는다.
+    POE_CHECK(fireball.sources[0].maxRangePoe == 60.0 && fireball.sources[0].numberOfProjectilesCannotBeModified);
+
+    const auto nova = infusionOf("gem.IceNova", 1);
+    POE_CHECK(nova.kind == Kind::Cold && nova.sources.size() == 1);
+    POE_CHECK(nova.sources[0].role == Role::InfusedCast && nova.sources[0].leavesChilledGround);
+    POE_CHECK(near(nova.sources[0].radiusSkyrim, 48.0) && nova.sources[0].durationMs == 8000u);
+
+    const auto darts = infusionOf("gem.FrostDarts", 1);
+    POE_CHECK(darts.kind == Kind::Cold && darts.sources.size() == 1 && darts.lodgedExplosionChunks == 3);
+    POE_CHECK(darts.sources[0].role == Role::InfusedLodged && near(darts.sources[0].radiusSkyrim, 18.0));
+    POE_CHECK(darts.sources[0].neverFreezeOrChill);
+
+    const auto ball = infusionOf("gem.BallLightning", 1);
+    POE_CHECK(ball.kind == Kind::Fire && ball.sources.size() == 2);
+    POE_CHECK(ball.sources[0].role == Role::InfusedDissipation && near(ball.sources[0].radiusSkyrim, 26.0));
+    POE_CHECK(ball.sources[1].role == Role::InfusedPathGround && near(ball.sources[1].radiusSkyrim, 9.0));
+    POE_CHECK(ball.sources[1].durationMs == 4000u);
+    POE_CHECK_NEAR(ball.pathGroundIntervalSec, 0.35, 1e-9);
+    POE_CHECK(ball.speedChangePctPerSecond == -25.0);
+
+    // 주입을 쓰지 않는 주문과 세대 0에는 값이 없다.
+    POE_CHECK(!ComputeGen1SpellSnapshot(pack, "gem.FrostBolt", 1)->slotStats[0].infusion);
+}
+
 POE_TEST("P4b-2 p4b.json spellHit (45 cases) match StatEngine damageSources")
 {
     const auto pack1 = LoadPack(1);

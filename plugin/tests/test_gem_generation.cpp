@@ -132,12 +132,13 @@ POE_TEST("Gem form tables round trip each legacy key, content ID and physical fo
         POE_CHECK(FindLegacy(expected.gemId) == &kLegacyKeys[i]);
         POE_CHECK(kLegacyKeys[i].localFormId == expected.localFormId);
     }
-    for (const auto& entry : kContentKeys) {
+    // 개발판 전용 젬까지 합친 표에서 저마다 자기 행을 찾는다. 키나 폼 번호가 겹치면 뒤의 행이 앞의 행으로 풀려 실패한다.
+    for (const auto& entry : kKnownContent) {
         POE_CHECK(FindContent(entry.contentId) == &entry);
         const auto* physical = FindPhysical(entry.localFormId);
         POE_CHECK(physical && physical->contentId == entry.contentId);
     }
-    for (const auto& physical : kPhysicalForms) {
+    for (const auto& physical : kKnownPhysical) {
         POE_CHECK(FindPhysical(physical.localFormId) == &physical);
         POE_CHECK(!physical.legacyId.empty() || !physical.contentId.empty());
         if (!physical.legacyId.empty()) POE_CHECK(LegacyReturnForm(physical.legacyId) == physical.localFormId);

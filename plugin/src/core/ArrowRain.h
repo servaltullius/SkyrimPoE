@@ -11,8 +11,6 @@
 
 namespace SkyrimPoE::Core
 {
-    inline constexpr double kRainFallSec = 0.20;
-
     // First half locked, then recover 160 percentage points per second.
     inline double RainMovementFactor(double elapsed, double duration, double reductionPct)
     {
@@ -53,6 +51,9 @@ namespace SkyrimPoE::Core
         double impactRadiusSkyrim = 0.0;
         double firstImpactDelaySec = 1.2;  // rain_of_arrows_target_delay_ms
         double impactIntervalSec = 0.08;  // rain_of_arrows_delay_per_arrow
+        // How long before its hit an arrow appears. The models in tools/vfx/build_vfx_nifs.py use the same times.
+        // It never exceeds firstImpactDelaySec, so a shot already in the air always lands before the next rain takes over.
+        double fallSec = 0.6;
         bool outward = false;
         double minimumTargetHitIntervalSec = 0.12;  // rain_hit_delay_ms
 
@@ -86,6 +87,7 @@ namespace SkyrimPoE::Core
         p.outward = true;
         p.firstImpactDelaySec = 0.3;
         p.impactIntervalSec = 0.1;
+        p.fallSec = 0.3;
         p.minimumTargetHitIntervalSec = 0.2;
         return p;
     }

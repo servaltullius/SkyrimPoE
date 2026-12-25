@@ -26,7 +26,7 @@ namespace
         first.baseMultiplier = -7000;
         first.stats = {
             { "base_skill_effect_duration", 8000 }, { "base_secondary_skill_effect_duration", 4000 },
-            { "active_skill_base_area_of_effect_radius", 10 }, { "base_maximum_number_of_blade_pillars_allowed", 10 },
+            { "active_skill_base_area_of_effect_radius", 10 }, { "base_maximum_number_of_blade_pillars_allowed", 12 },
             { "skill_specific_stat_description_mode", 1 }, { "is_area_damage", 1 }, { "triggerable_in_any_set", 1 },
             { "display_statset_hide_usage_stats", 1 }, { "is_buried_blade_stat_set", 1 },
             { "weaponmaster_trigger_buried_blade_on_slam", 1 }
@@ -70,8 +70,8 @@ POE_TEST("Pillar presence counts live blades once, stacks per blade, and ends wi
     POE_CHECK(!PassiveStatParser::ParsePoe2Line(
         "35% increased Damage while at least 3 Buried Blades are in your Presence", p));
     POE_CHECK(p.buriedBladeLimitBonus == 3);
-    POE_CHECK(BladePillarRules::ActiveLimit(-1) == 10);
-    POE_CHECK(BladePillarRules::ActiveLimit(std::numeric_limits<double>::infinity()) == 10);
+    POE_CHECK(BladePillarRules::ActiveLimit(-1) == 12);
+    POE_CHECK(BladePillarRules::ActiveLimit(std::numeric_limits<double>::infinity()) == 12);
 
     auto engine = std::make_unique<StatEngine>();
     DataPack pack;
@@ -98,13 +98,13 @@ POE_TEST("Pillar presence counts live blades once, stacks per blade, and ends wi
     check(1, 1);
     check(4, 4);
     check(5, 5);
-    check(15, 13);
+    check(16, 15);
     const auto rules = BladePillarRules::FromSnapshot(*engine->GetSnapshot());
-    POE_CHECK(rules && rules->activeLimit == 13);
+    POE_CHECK(rules && rules->activeLimit == 15);
     p.buriedBladeLimitBonus = 5;
     p.delayHitLifeLoss = p.lessRageEffect = true;
     engine->SetLayer1(*input);
-    check(16, 15, 0.70);
+    check(18, 17, 0.70);
     check(0, 0, 0.70);
     p.delayHitLifeLoss = p.lessRageEffect = false;
     input->grantedSkills.front().enabled = false;

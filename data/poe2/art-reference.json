@@ -1,0 +1,612 @@
+{
+  "schemaVersion": 1,
+  "about": "Which PoE2 client definition files describe the look and sound of each skill. Only paths and bank names; tools/poe2/art_reference.py reads the files from a local extraction outside this repository.",
+  "source": {
+    "client": "PoE2 Korean client, Content.ggpk 367232271869 bytes, modified 2026-12-11T17:34:09Z",
+    "units": "Client distances are world units. About 11 of them make one stat radius unit (a 250-unit tile holds 23), which is an estimate this extract does not confirm.",
+    "links": "Files marked in SkillArtVariations of the client are the default look; files only a definition or a sound path names were matched by name."
+  },
+  "skills": {
+    "gem.Spark": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/lightning_spark/spark_projectile.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/lightning_spark/EPKs/sparkHit.epk"
+        ],
+        "infused": [
+          "Metadata/Effects/Spells/lightning_spark/EPKs/infusion_COLD.epk"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_mortar/spark.atl",
+        "Metadata/Characters/Timelines/spell_nova/spark_infused.atl"
+      ],
+      "banks": [
+        "four_spark"
+      ]
+    },
+    "gem.Fireball": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/fire_fireball/ao/greater.ao"
+        ],
+        "secondary": [
+          "Metadata/Effects/Spells/fire_fireball/ao/rig.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/fire_fireball/ao/impact.ao"
+        ],
+        "greaterImpact": [
+          "Metadata/Effects/Spells/fire_fireball/ao/impact_greater.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_projectile/greater_fireball.atl"
+      ],
+      "banks": [
+        "four_fireball"
+      ]
+    },
+    "gem.FrostBolt": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/cold_frost_bolt/projectile.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/cold_frost_bolt/explosion.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_projectile/greater_frostbolt.atl"
+      ],
+      "banks": [
+        "four_frostbolt"
+      ]
+    },
+    "gem.FrostDarts": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/cold_frostdarts/projectile_01.ao"
+        ],
+        "infusedBurst": [
+          "Metadata/Effects/Spells/debuff_fx/ailment_Consume.ao"
+        ],
+        "iceChunk": [
+          "Metadata/Effects/Spells/cold_frostdarts/shard_mortar_01.ao"
+        ],
+        "iceChunkImpact": [
+          "Metadata/Effects/Spells/elemental_mortars/mortar_aoe_cold.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_projectile/frost_dart.atl"
+      ],
+      "banks": [
+        "four_frostdarts"
+      ]
+    },
+    "gem.BallLightning": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/lightning_balllightning/ball_Lightning.ao"
+        ],
+        "beam": [
+          "Metadata/Effects/Spells/lightning_balllightning/ball_Lightning_Beam.ao"
+        ],
+        "infusedBurst": [
+          "Metadata/Effects/Spells/lightning_balllightning/infusion_AoE_Fire.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_mortar/ball_lightning.atl"
+      ],
+      "banks": [
+        "four_balllightning"
+      ]
+    },
+    "gem.Arc": {
+      "parts": {
+        "beam": [
+          "Metadata/Effects/Spells/lightning_arc/arc_beam.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/lightning_arc/EPKs/arc_Projectile_Hit.epk"
+        ],
+        "groundHit": [
+          "Metadata/Effects/Spells/lightning_arc/arc_grd_hit.ao"
+        ],
+        "cast": [
+          "Metadata/Effects/Spells/lightning_arc/Arc_HandAudio.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_projectile/arc.atl"
+      ],
+      "banks": [
+        "four_arc"
+      ]
+    },
+    "gem.IceNova": {
+      "parts": {
+        "nova": [
+          "Metadata/Effects/Spells/cold_icenova/iceNova.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_nova/ice_nova.atl"
+      ],
+      "banks": [
+        "four_icenova"
+      ]
+    },
+    "gem.Snap": {
+      "parts": {
+        "cold": [
+          "Metadata/Effects/Spells/elemental_snap/explosion_COLD.ao"
+        ],
+        "fire": [
+          "Metadata/Effects/Spells/elemental_snap/explosion_FIRE.ao"
+        ],
+        "lightning": [
+          "Metadata/Effects/Spells/elemental_snap/explosion_LIGHT.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_projectile/shatter.atl"
+      ],
+      "banks": [
+        "four_snap"
+      ]
+    },
+    "gem.Boneshatter": {
+      "parts": {
+        "hit": [
+          "Metadata/Effects/Spells/trauma_strike/hit_fx.ao"
+        ],
+        "shockwave": [
+          "Metadata/Effects/Spells/trauma_strike/physical_aftershock.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/mace_bone_shatter/boneshatter.atl"
+      ],
+      "banks": [
+        "four_boneshatter"
+      ]
+    },
+    "gem.Earthquake": {
+      "parts": {
+        "slam": [
+          "Metadata/Effects/Spells/quake_slam/quakeslam_one.ao"
+        ],
+        "crack": [
+          "Metadata/Effects/Spells/quake_slam/marker_animations.ao"
+        ],
+        "aftershock": [
+          "Metadata/Effects/Spells/slam_support/earthquake/quakeslamshockwave.ao"
+        ],
+        "aftershockLarge": [
+          "Metadata/Effects/Spells/quake_slam/large/quakeslamshockwave.ao"
+        ],
+        "spikes": [
+          "Metadata/Effects/Spells/quake_slam/large/quakespike_01.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/mace_ground_slam/earthquake.atl"
+      ],
+      "banks": [
+        "four_earthquake"
+      ]
+    },
+    "gem.RollingSlam": {
+      "parts": {
+        "first": [
+          "Metadata/Effects/Spells/warrior_rollingslam/doubleSlam_01.ao"
+        ],
+        "second": [
+          "Metadata/Effects/Spells/warrior_rollingslam/doubleSlam_02.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/mace_double_slam/rolling_slam.atl"
+      ],
+      "banks": [
+        "four_doubleslam"
+      ]
+    },
+    "gem.MoltenBlast": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/warrior_molten_blast/molten_projectile.ao"
+        ],
+        "burst": [
+          "Metadata/Effects/Spells/warrior_molten_blast/molten_AoE.ao"
+        ],
+        "secondary": [
+          "Metadata/Effects/Spells/warrior_molten_blast/secondary_projectile.ao"
+        ],
+        "secondaryImpact": [
+          "Metadata/Effects/Spells/warrior_molten_blast/secondary_impact.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/warrior_molten_blast/molten_impact.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/mace_molten_blast/moltenblast.atl"
+      ],
+      "banks": [
+        "four_moltenblast"
+      ]
+    },
+    "gem.LightningArrow": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_lightning_arrow/projectile_01.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/bow_lightning_arrow/impact_01.ao"
+        ],
+        "beam": [
+          "Metadata/Effects/Spells/bow_lightning_arrow/arc_beam.ao"
+        ],
+        "smallBeams": [
+          "Metadata/Effects/Spells/lightning_arrows/small_beams.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/base_bow/lightning_arrow.atl"
+      ],
+      "banks": [
+        "four_lightningarrow"
+      ]
+    },
+    "gem.IceShot": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_ice_shot/main_projectile.ao"
+        ],
+        "cone": [
+          "Metadata/Effects/Spells/bow_ice_shot/cone_impact.ao"
+        ],
+        "shard": [
+          "Metadata/Effects/Spells/bow_ice_shot/secondary_projectile.ao"
+        ],
+        "shardImpact": [
+          "Metadata/Effects/Spells/bow_ice_shot/fusillade_impact.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/base_bow/ice_shot.atl"
+      ],
+      "banks": [
+        "four_iceshot"
+      ]
+    },
+    "gem.PoisonBurstArrow": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_poison_burst/projectile.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/bow_poison_burst/explosion.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/base_bow/poison_arrow.atl"
+      ],
+      "banks": [
+        "four_poisonburstarrow"
+      ]
+    },
+    "gem.StormcallerArrow": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_shocking_arrow/projectile.ao"
+        ],
+        "charge": [
+          "Metadata/Effects/Spells/bow_shocking_arrow/charge.ao"
+        ],
+        "bolt": [
+          "Metadata/Effects/Spells/bow_shocking_arrow/bolt.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/base_bow/shocking_arrow.atl"
+      ],
+      "banks": [
+        "four_stormcallerarrow"
+      ]
+    },
+    "gem.RainOfArrows": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_rain_of_arrows/projectile_01.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/bow_rain_of_arrows/impact_01.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/bow_upward_shot/rain_of_arrows.atl"
+      ],
+      "banks": [
+        "four_rainofarrows"
+      ]
+    },
+    "gem.HailstormRounds": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/crossbow_permafrost/projectile.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/crossbow_permafrost/permaFrost_Siege_AoE.ao"
+        ],
+        "muzzle": [
+          "Metadata/Effects/Spells/crossbow_permafrost/muzzleFlash.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_crossbow_permafrost"
+      ]
+    },
+    "gem.Cyclone": {
+      "parts": {
+        "loop": [
+          "Metadata/Effects/Spells/duelist_cyclone/cyclone_01.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/cyclone/enemy_hit.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/cyclone/cyclone.atl"
+      ],
+      "banks": [
+        "four_cyclone"
+      ]
+    },
+    "gem.SiphonElements": {
+      "parts": {
+        "hit": [
+          "Metadata/Effects/Spells/spear_instilling_strike/hit.ao"
+        ],
+        "remnantPickup": [
+          "Metadata/Effects/Spells/skill_infusion/epks/pick_cold.epk",
+          "Metadata/Effects/Spells/skill_infusion/epks/pick_fire.epk",
+          "Metadata/Effects/Spells/skill_infusion/epks/pick_light.epk"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spear_infusing_strike/elemental_siphon.atl"
+      ],
+      "banks": [
+        "four_elementalsiphon"
+      ]
+    },
+    "gem.HeraldOfIce": {
+      "parts": {
+        "burst": [
+          "Metadata/Effects/Spells/cold_herald_of_ice/ao/ice_explosion.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_heraldofice"
+      ]
+    },
+    "gem.HeraldOfAsh": {
+      "parts": {
+        "burst": [
+          "Metadata/Effects/Spells/herald_of_fire/onkill_AoE_01.ao"
+        ],
+        "bigBurst": [
+          "Metadata/Effects/Spells/herald_of_fire/onkill_AoE_02.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_heraldofash"
+      ]
+    },
+    "gem.HeraldOfThunder": {
+      "parts": {
+        "bolt": [
+          "Metadata/Effects/Spells/lightning_herald_of_thunder/thunder_bolt.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_heraldofthunder"
+      ]
+    },
+    "gem.HeraldOfPlague": {
+      "parts": {
+        "activate": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_chaosg.epk"
+        ],
+        "spread": [
+          "Metadata/Effects/Spells/reservation_heraldagony/EPKs/poisonspread.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_activationsurge"
+      ]
+    },
+    "gem.Archmage": {
+      "parts": {
+        "surge": [
+          "Metadata/Effects/Spells/reservation_archmage/addedSurge_Archmage.ao"
+        ],
+        "activate": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_mana.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_activationsurge"
+      ]
+    },
+    "gem.IronWard": {
+      "parts": {
+        "nova": [
+          "Metadata/Effects/Spells/reservation_wardingsteel/wardingSteel_Nova.ao"
+        ],
+        "loop": [
+          "Metadata/Effects/Spells/reservation_wardingsteel/wardingSteel.ao"
+        ],
+        "activate": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_silver.epk"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/spell_nova/warding_steel.atl"
+      ],
+      "banks": [
+        "four_wardingsteel"
+      ]
+    },
+    "gem.ArcticArmour": {
+      "parts": {
+        "stages": [
+          "Metadata/Effects/Spells/cold_arcticarmour/arcticArmor.ao"
+        ],
+        "retaliate": [
+          "Metadata/Effects/Spells/cold_arcticarmour/armorsurge.ao"
+        ],
+        "end": [
+          "Metadata/Effects/Spells/cold_arcticarmour/ArcticArmourEndAudio.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_arcticarmour"
+      ]
+    },
+    "gem.TimeOfNeed": {
+      "parts": {
+        "buildup": [
+          "Metadata/Effects/Spells/reservation_timeofneed/EPKs/cleansingBuildUp.epk"
+        ],
+        "trigger": [
+          "Metadata/Effects/Spells/reservation_timeofneed/EPKs/holyCleansing.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_timeofneed"
+      ]
+    },
+    "gem.CombatFrenzy": {
+      "parts": {
+        "activate": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_DEX.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_charges"
+      ]
+    },
+    "shared.Infusion": {
+      "parts": {
+        "coldOrb": [
+          "Metadata/Effects/Spells/skill_infusion/infusion_Cold_01.ao"
+        ],
+        "fireOrb": [
+          "Metadata/Effects/Spells/skill_infusion/infusion_Fire_01.ao"
+        ],
+        "lightningOrb": [
+          "Metadata/Effects/Spells/skill_infusion/infusion_Lightning_01.ao"
+        ],
+        "coldPickup": [
+          "Metadata/Effects/Spells/skill_infusion/pickUp_Beam_COLD_01.ao"
+        ],
+        "firePickup": [
+          "Metadata/Effects/Spells/skill_infusion/pickUp_Beam_FIRE_01.ao"
+        ],
+        "lightningPickup": [
+          "Metadata/Effects/Spells/skill_infusion/pickUp_Beam_LIGHT_01.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_infusions"
+      ]
+    },
+    "shared.Ground": {
+      "parts": {
+        "ignited": [
+          "Metadata/Effects/Spells/grd_zones/grd_burning01.ao"
+        ],
+        "chilled": [
+          "Metadata/Effects/Spells/grd_zones/grd_chilled01.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_chilledground"
+      ]
+    },
+    "shared.Aftershock": {
+      "parts": {
+        "instant": [
+          "Metadata/Effects/Spells/warrior_aftershock/aftershocks_01_instant.ao"
+        ],
+        "wave": [
+          "Metadata/Effects/Spells/warrior_aftershock/aftershocks_01_wave.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_aftershock"
+      ]
+    },
+    "gem.CastOnCriticalStrike": {
+      "parts": {
+        "activation": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_INT.epk"
+        ],
+        "trigger": [
+          "Metadata/Effects/Spells/metagem_triggers/crit_activate.ao",
+          "Metadata/Effects/Spells/metagem_triggers/chaos_surge.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_activationsurge"
+      ]
+    },
+    "gem.CastOnElementalAilment": {
+      "parts": {
+        "activation": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_elemental.epk"
+        ],
+        "trigger": [
+          "Metadata/Effects/Spells/metagem_triggers/crit_activate.ao",
+          "Metadata/Effects/Spells/metagem_triggers/fire_surge.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_activationsurge"
+      ]
+    },
+    "gem.ChargeRegulation": {
+      "parts": {
+        "activation": [
+          "Metadata/Effects/Spells/reservation_activationsurge/EPKs/activate_silver.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_activationsurge"
+      ]
+    }
+  }
+}
