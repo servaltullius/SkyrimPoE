@@ -82,11 +82,14 @@ def test_dev_esp_uses_exact_names_and_models():
     assert expanded.count(b"SPOE_Gem_Snap") == 1
     assert expanded.count("스킬 젬: 돌발".encode()) == 1
     assert expanded.count(b"SPOE_RainMotion\0FNAM\x01\0sFLTV\x04\0" + bytes(4)) == 1
-    # Four gems and one global follow the 336 shipped records.
-    assert int.from_bytes(expanded[34:38], "little") == 341
-    assert int.from_bytes(expanded[38:42], "little") == 0x94D
-    # Both blue gems copy a sapphire.
-    assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 2
+    for name, editor in (("전쟁 깃발", b"WarBanner"), ("저격수의 징표", b"SnipersMark"), ("영혼 공물", b"SoulOffering"),
+                         ("파편 탄환", b"FragmentationRounds")):
+        assert expanded.count(b"SPOE_Gem_" + editor) == expanded.count(("스킬 젬: " + name).encode()) == 1
+    # Eight gems and one global follow the 336 shipped records.
+    assert int.from_bytes(expanded[34:38], "little") == 345
+    assert int.from_bytes(expanded[38:42], "little") == 0x951
+    # The three blue gems copy a sapphire.
+    assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 3
     with pytest.raises(ValueError):
         dev10.add_development_forms(expanded)
     assert expected.count("보조 젬: 원소 관통".encode()) == 3
@@ -134,9 +137,9 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
     rows = dev10.sound_records(sound_source)
     built = dev10.add_sounds(base, rows)
-    # One group and two records follow the 341 earlier ones.
-    assert int.from_bytes(built[34:38], "little") == 344
-    assert int.from_bytes(built[38:42], "little") == 0x94F
+    # One group and two records follow the 345 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 348
+    assert int.from_bytes(built[38:42], "little") == 0xA02
     path = tmp_path / dev10.ESP
     path.write_bytes(built)
     before = tmp_path / "before.esp"
@@ -144,7 +147,7 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     esp = dev10.ledger.read_esp(path)
     assert esp.records[:-2] == dev10.ledger.read_esp(before).records
     assert [(r.form_id, r.signature, r.editor_id) for r in esp.records[-2:]] == [
-        (0x0100094D, "SNDR", "SPOE_Sfx_CastFire"), (0x0100094E, "SNDR", "SPOE_Sfx_GroundCold")]
+        (0x01000A00, "SNDR", "SPOE_Sfx_CastFire"), (0x01000A01, "SNDR", "SPOE_Sfx_GroundCold")]
     assert built.count(b"ANAM") == 3 and b"fx\\SkyrimPoE\\cast_fire_2.wav\0" in built
     # AudioCategoryMAG unless the cue follows the weapons' slider, AudioCategorySFX.
     magic, effects = (b"GNAM\x04\0" + category.to_bytes(4, "little") for category in (0x01A0BD, 0x0172A1))
@@ -157,9 +160,9 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
 
 def test_repository_sounds_fill_every_form():
     rows = dev10.sound_records()
-    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0x94D, 0x97D))
+    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0xA00, 0xA39))
     built = dev10.add_sounds(dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()), rows)
-    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 123
+    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 144
 
 
 def test_sound_table_rejects_missing_extra_and_unplayable_files(sound_source):

@@ -18,19 +18,62 @@ namespace SkyrimPoE::Core
     inline constexpr float kIronNovaSec = 2.4f;
     inline constexpr float kArcticBurstSec = 1.0f;
     inline constexpr float kRenewalSec = 1.5f;
+    inline constexpr float kBannerPlantSec = 1.4f;
+    inline constexpr float kMarkBurstSec = 0.8f;
+    inline constexpr float kOfferingRaiseSec = 1.2f;
+    inline constexpr float kOfferingBreakSec = 1.3f;
+    inline constexpr float kTailwindSec = 1.2f;
+    inline constexpr float kFragmentShotSec = 0.7f;
+    inline constexpr float kFragmentShatterSec = 0.9f;
+
+    // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
+    // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.
+    inline constexpr double kBannerLandSec = 0.10;
+    [[nodiscard]] inline float BannerDrop(double elapsed) noexcept
+    {
+        constexpr double kFrom = 70.0;
+        const double t = std::clamp(elapsed / kBannerLandSec, 0.0, 1.0);
+        return static_cast<float>(kFrom * (1.0 - t * t));
+    }
+    // 시간이 다한 깃대가 땅으로 꺼진 깊이. 끝에는 깃대가 다 묻힌다.
+    inline constexpr double kBannerLeaveSec = 0.45;
+    [[nodiscard]] inline float BannerSunk(double remaining) noexcept
+    {
+        constexpr double kTall = 205.0;
+        const double t = 1.0 - std::clamp(remaining / kBannerLeaveSec, 0.0, 1.0);
+        return static_cast<float>(kTall * t * t);
+    }
+    // 다 솟기 전 말뚝이 땅에 묻힌 깊이. 튀어나와 느려지며 멈춘다. 깊이는 가장 긴 말뚝의 길이다.
+    inline constexpr double kOfferingRiseSec = 0.16;
+    [[nodiscard]] inline float OfferingBuried(double elapsed) noexcept
+    {
+        constexpr double kLongest = 170.0;
+        const double left = 1.0 - std::clamp(elapsed / kOfferingRiseSec, 0.0, 1.0);
+        return static_cast<float>(kLongest * left * left);
+    }
+    // 징표는 크게 나타나 조여들고, 시간이 다하면 오그라들어 사라진다.
+    [[nodiscard]] inline float MarkScale(double elapsed, double remaining) noexcept
+    {
+        constexpr double kClosing = 0.22, kLeaving = 0.18, kWide = 0.9;
+        const double left = 1.0 - std::clamp(elapsed / kClosing, 0.0, 1.0);
+        return static_cast<float>((1.0 + kWide * left * left) * std::clamp(remaining / kLeaving, 0.0, 1.0));
+    }
+    // 소모되는 징표가 내려오기 시작하는 높이. 모델의 값이고, 떠 있던 자리에 맞추는 배율을 이것으로 구한다.
+    inline constexpr float kMarkFall = 84.0f;
+    [[nodiscard]] inline float MarkBurstScale(float hungAbove) noexcept { return std::clamp(hungAbove / kMarkFall, 0.6f, 2.4f); }
 
     // 켤 때의 색과 소리. 순서는 SoundCue의 Aura*, 런타임의 모델 목록과 같다.
     enum class AuraTint : std::uint8_t { Silver, Blue, Cold, Fire, Lightning, Green, Plague, Gold, Elemental, Count };
 
     [[nodiscard]] constexpr std::optional<AuraTint> AuraTintOf(std::string_view gemId) noexcept
     {
-        constexpr std::array<std::pair<std::string_view, AuraTint>, 12> kTints{ {
+        constexpr std::array<std::pair<std::string_view, AuraTint>, 13> kTints{ {
             { "gem.IronWard", AuraTint::Silver }, { "gem.ChargeRegulation", AuraTint::Silver },
             { "gem.Archmage", AuraTint::Blue }, { "gem.CastOnCriticalStrike", AuraTint::Blue },
             { "gem.ArcticArmour", AuraTint::Cold }, { "gem.HeraldOfIce", AuraTint::Cold },
             { "gem.HeraldOfAsh", AuraTint::Fire }, { "gem.HeraldOfThunder", AuraTint::Lightning },
             { "gem.CombatFrenzy", AuraTint::Green }, { "gem.HeraldOfPlague", AuraTint::Plague },
-            { "gem.TimeOfNeed", AuraTint::Gold }, { "gem.CastOnElementalAilment", AuraTint::Elemental },
+            { "gem.TimeOfNeed", AuraTint::Gold }, { "gem.WarBanner", AuraTint::Gold }, { "gem.CastOnElementalAilment", AuraTint::Elemental },
         } };
         for (const auto& [id, tint] : kTints) {
             if (id == gemId) return tint;

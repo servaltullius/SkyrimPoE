@@ -9,7 +9,7 @@
 
 namespace SkyrimPoE::Core
 {
-    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt, ArrowRain, Hailstorm };
+    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt, ArrowRain, Hailstorm, Fragments, FreezeShatter };
 
     [[nodiscard]] constexpr bool BowGemUsesTerrainImpact(BowGemEffect effect) noexcept
     {
@@ -23,6 +23,14 @@ namespace SkyrimPoE::Core
         double shockRadiusSkyrim = 0.0;
     };
 
+    struct FragmentStats
+    {
+        unsigned pierce = 0;
+        double speedVariation = 0.0;       // 파편마다 다른 속도의 폭
+        double shatterDamageMult = 0.0;    // 동결을 소모한 얼음 폭발의 공격 피해 배율
+        double shatterRadiusSkyrim = 0.0;
+    };
+
     struct BowGemStats
     {
         BowGemEffect effect;
@@ -32,7 +40,7 @@ namespace SkyrimPoE::Core
         double manaCost = 0.0;
         double primaryElementFraction = 0.0;
         double effectElementFraction = 0.0;
-        double hailFireShare = 0.0;
+        double boltFireShare = 0.0;               // 검은 불꽃 석궁이 볼트 피해에서 화염으로 바꾸는 몫
         SkillAilmentModifiers primaryAilments{};  // 화살의 직격
         SkillAilmentModifiers effectAilments{};   // 화살이 일으킨 효과(줄기·파편·폭발·낙뢰·우박)
         double arrowSpeedIncPct = 0.0;            // 화살비가 떨어지는 속도
@@ -44,8 +52,10 @@ namespace SkyrimPoE::Core
         double shardSpeedVariation = 0.0;
         double poisonDurationSec = 0.0;
         std::optional<StormcallerBoltStats> stormcallerBolt;
+        std::optional<FragmentStats> fragments;
         [[nodiscard]] bool IsHail() const noexcept { return effect == BowGemEffect::Hailstorm; }
         [[nodiscard]] bool IsRain() const noexcept { return effect == BowGemEffect::ArrowRain || IsHail(); }
+        [[nodiscard]] bool UsesCrossbow() const noexcept { return IsHail() || fragments; }
     };
 
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(

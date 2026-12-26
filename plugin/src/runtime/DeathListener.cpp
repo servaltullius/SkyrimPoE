@@ -12,6 +12,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/WorldDropTracker.h"
 
@@ -103,6 +104,7 @@ namespace SkyrimPoE::Runtime
                         PassiveRuntime::Record(Core::PassiveCondition::Kill, generation);
                         if (const auto state = AilmentRuntime::GetStateCopy(actorId); state && state->bleedRemaining > 0.0)
                             PassiveRuntime::Record(Core::PassiveCondition::KilledBleeding, generation);
+                        SkillBuffRuntime::OnKill(generation);
                         RunicWardRuntime::OnEnemy(actor, true, generation);
                         const auto runId = MapDeviceRuntime::GetActiveRunId();
                         if (effects && g_queue && (runId == 0 || MapDeviceRuntime::IsRunRewardable(runId))) {

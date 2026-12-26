@@ -1,14 +1,30 @@
 #pragma once
 
 #include "core/EnergyShield.h"
+#include "core/PeriodicGlory.h"
 #include "runtime/CombatHooks.h"
 
 namespace SkyrimPoE::Runtime::PassiveRuntime
 {
     void InstallAttackListener();
     [[nodiscard]] bool ResolveDeflection(const Core::StatSnapshot& stats, bool natural, std::uint64_t generation);
-    void RecordHit(bool critical, const Core::StatSnapshot* stats = nullptr,
-        std::uint64_t generation = CombatHooks::CombatGeneration(), double openingLife = 0.0);
+    // 피해가 들어간 플레이어의 적중 하나. 피해를 준 뒤에 부른다.
+    struct HitReport
+    {
+        RE::Actor* target = nullptr;  // 한 번의 폭발처럼 대상을 따로 알린 적중에서는 비운다(SkillBuffRuntime::OnHit)
+        bool critical = false;
+        bool attack = false;          // 공격 스킬이나 무기의 적중. 깃발의 영광은 공격만 만든다
+        const Core::StatSnapshot* stats = nullptr;
+        std::uint64_t generation = CombatHooks::CombatGeneration();
+        double openingLife = 0.0;
+    };
+    void RecordHit(const HitReport& hit);
+    // 영광(결정 549). gemInstanceId 0은 영광을 쓰는 모든 스킬이고, enemy 0은 적에게서 얻은 것이 아니라 적별 간격이 없다.
+    void GainGlory(const Core::StatSnapshot& stats, double amount, std::uint64_t generation,
+        std::uint64_t gemInstanceId = 0, std::uint32_t enemy = 0, Core::GlorySource source = Core::GlorySource::Skill);
+    [[nodiscard]] bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation);
+    void SetBannerPlanted(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, bool planted);
+    void GainCharge(const Core::StatSnapshot& stats, Core::ChargeKind kind, unsigned amount, std::uint64_t generation);
     void TryGrantOnslaught(const Core::StatSnapshot& stats, std::uint64_t generation = CombatHooks::CombatGeneration());
     void RecordSpell(std::string spell, std::uint64_t generation = CombatHooks::CombatGeneration());
     struct NearbySample { unsigned hostiles = 0; double microseconds = 0; };
@@ -17,7 +33,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     [[nodiscard]] double OpeningBlowExtra(RE::Actor* actor, double extra);
     void Record(Core::PassiveCondition event, std::uint64_t generation = CombatHooks::CombatGeneration());
     void RecordPin(std::uint32_t actor, std::uint64_t generation);
-    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation);
+    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, RE::FormID attacker, std::uint64_t generation);
     [[nodiscard]] bool PainAttunementActive(std::uint64_t generation);
     void RecordRageHit(const Core::StatSnapshot& stats, double gain, bool tookDamage = false, std::uint64_t generation = CombatHooks::CombatGeneration());
     // 강한 기절을 건 적중: 지속되는 충격(보조)과 트리로 인내 충전을 얻는다.
@@ -63,5 +79,6 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         Core::EnergyShieldPool* es, Core::PlayerLifeConditions life, double dt);
     Core::PassiveObservations Target(RE::Actor* actor, Core::PassiveFlags life, bool needsTraits = true);
     double AllyArmour(RE::PlayerCharacter* player, RE::Actor* target, const Core::StatSnapshot& snapshot);
-    double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot);
+    // attack: 무기나 몸으로 때린 피해. 전쟁 깃발은 공격 피해만 올린다.
+    double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot, bool attack);
 }

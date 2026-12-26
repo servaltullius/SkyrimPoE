@@ -63,11 +63,34 @@ TRIAL_NEW_ROLLED_LINES = {
     "MaceImplicitSunderArmourChance1": (
         "OneHandMelee", "local", "local.sunderChancePct", "local_chance_%_to_inflict_sundered_armour_on_hit", [15, 20],
         "#% chance to Sunder Fully Broken Armour on hit", "명중 시 {0}%의 확률로 완전히 파괴된 방어구를 산산조각 냄"),
+    "BodyArmourImplicitTemporaryMinionLimit1": (
+        "Body", "global", "temporaryMinionLimit", "temporary_minion_limit_+", [1, 2],
+        "Temporary Minion Skills have +# to Limit of Minions summoned", "일시적 소환수 스킬의 소환수 제한 +{0}"),
+    "BodyArmourImplicitBannerEffect1": (
+        "Body", "global", "bannerAuraMagnitudeIncPct", "banner_aura_effect_+%", [12, 20],
+        "Banner Skills have #% increased Aura Magnitudes", "깃발 스킬의 오라 강도 {0}% 증가"),
+    "BodyArmourImplicitGloryOnWarcry1": (
+        "Body", "global", "gloryOnWarcry", "glory_skills_generate_X_glory_when_you_warcry", [3, 5],
+        "Skills generate # Glory when you Warcry", "함성 사용 시 스킬이 영광 {0} 생성"),
+    "BodyArmourImplicitOfferingEffect1": (
+        "Body", "global", "offeringEffectIncPct", "offering_spells_effect_+%", [20, 30],
+        "Offering Skills have #% increased Buff effect", "공물 스킬의 버프 효과 {0}% 증가"),
+    "BodyArmourImplicitMarkEffect1": (
+        "Body", "global", "markEffectIncPct", "mark_effect_+%", [15, 20],
+        "#% increased Effect of your Mark Skills", "플레이어의 징표 스킬의 효과 {0}% 증가"),
+    "BowImplicitRepeatChance1": (
+        "Bow", "local", "local.attackRepeatChancePct", "repeatable_attacks_repeat_chance_%", [20, 25],
+        "Repeatable Attacks have #% chance to Repeat an additional time",
+        "반복 가능 공격이 {0}% 확률로 1회 추가로 반복"),
+    "CrossbowImplicitMergingDoubleProjectiles1": (
+        "Crossbow", "local", "local.mergingDoubleChancePct",
+        "merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", [15, 20],
+        "#% chance to double Projectiles of Merging Skills", "{0}% 확률로 합쳐지는 스킬의 투사체 2배"),
 }
 
 TRIAL_LITERAL_LINES = {
     "MaceImplicitGloryOnKill1": (
-        "OneHandMelee", None, "gain_X_glory_when_an_enemy_is_killed", [1, 1],
+        "OneHandMelee", "gloryOnKill", "gain_X_glory_when_an_enemy_is_killed", [1, 1],
         "Generate 1 Glory when you kill an enemy", "적 처치 시 영광 1 생성"),
     "BowImplicitRainSkillArrows1": (
         "Bow", "local.bowRainIncreasedPct", "bow_rain_skills_number_of_arrows_+%", [50, 50],
@@ -81,11 +104,8 @@ TRIAL_LITERAL_LINES = {
     "MaceImplicitSlamJaggedGroundChance1": (
         "OneHandMelee", "slamJaggedGroundChancePct", "slams_create_jagged_ground_chance_%", [25, 25],
         "25% chance for Slam Skills to create Jagged Ground", "강타 스킬이 25% 확률로 요철 지대 생성"),
-    "BodyArmourImplicitTemporaryMinionLimit1": (
-        "Body", None, "temporary_minion_limit_+", [1, 2],
-        "Temporary Minion Skills have +(1-2) to Limit of Minions summoned", "일시적 소환수 스킬의 소환수 제한 +(1-2)"),
     "BodyArmourImplicitAccuracyEqualToIntelligence": (
-        "Body", None, "gain_accuracy_rating_equal_to_intelligence", [1, 1],
+        "Body", "accuracyFromIntelligence", "gain_accuracy_rating_equal_to_intelligence", [1, 1],
         "Gain Accuracy Rating equal to your Intelligence", "지능과 동일한 정확도 획득"),
     "CrossbowImplicitAdditionalPierce1": (
         "Crossbow", "local.boltPierceCount", "crossbow_bolt_additional_number_of_targets_to_pierce", [1, 1],
@@ -93,11 +113,8 @@ TRIAL_LITERAL_LINES = {
     "BodyArmourImplicitMaximumInfusions1": (
         "Body", "maxElementalInfusions", "additional_maximum_infusion_stacks", [1, 1],
         "+1 to maximum number of Elemental Infusions", "원소 주입 수치 최대치 +1"),
-    "BodyArmourImplicitBannerEffect1": (
-        "Body", None, "banner_aura_effect_+%", [12, 20],
-        "Banner Skills have (12-20)% increased Aura Magnitudes", "깃발 스킬의 오라 강도 (12-20)% 증가"),
     "BodyArmourImplicitUnaffectedByCurses1": (
-        "Body", None, "immune_to_curses", [1, 1], "Immune to Curses", "저주에 면역"),
+        "Body", "immuneToCurses", "immune_to_curses", [1, 1], "Immune to Curses", "저주에 면역"),
 }
 
 # Source: the 1.0 Mods rows and the English/Korean stat_descriptions.csd.
@@ -106,69 +123,42 @@ TRIAL_NEW_LITERAL_LINES = {
     "CrossbowImplicitFireDamageAndIgniteDuration1": (
         "Crossbow", [("local_weapon_implicit_hidden_%_base_damage_is_fire", [35, 35]),
                      ("local_blackfire_implicit_ignite_duration_+%_final", [20, 20])],
-        [("20% more Ignite duration", "점화 지속시간 20% 증폭")]),
+        [("local.blackfire", "20% more Ignite duration", "점화 지속시간 20% 증폭")]),
     "CrossbowImplicitAdditionalAmmo1": (
         "Crossbow", [("base_number_of_crossbow_bolts", [1, 1])],
-        [("Loads an additional bolt", "볼트 1개 추가 장전")]),
+        [("local.additionalBolts", "Loads an additional bolt", "볼트 1개 추가 장전")]),
     "BodyArmourImplicitCannotBeLightStunned1": (
         "Body", [("cannot_be_light_stunned", [1, 1])],
-        [("Cannot be Light Stunned", "약한 기절 불가")]),
+        [("avoidLightStun", "Cannot be Light Stunned", "약한 기절 불가")]),
     "CrossbowImplicitAimedShot1": (
         "Crossbow", [("critical_strike_chance_+%_from_far_combat_distance", [100, 100])],
-        [("Aimed Shot", "조준 사격")]),
+        [("local.aimedShot", "Aimed Shot", "조준 사격")]),
     "BowImplicitMaximumQualityReducedRange1": (
         "Bow", [("projectile_attack_range_+%", [-50, -50]), ("local_maximum_quality_+", [20, 20])],
-        [("50% reduced Projectile Range", "투사체 사거리 50% 감소"),
-         ("+20% to Maximum Quality", "최대 퀄리티 +20%")]),
-    "CrossbowImplicitMergingDoubleProjectiles1": (
-        "Crossbow", [("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", [15, 20])],
-        [("(15-20)% chance to double Projectiles of Merging Skills",
-          "(15-20)% 확률로 합쳐지는 스킬의 투사체 2배")]),
+        [("local.projectileRangeIncPct", "50% reduced Projectile Range", "투사체 사거리 50% 감소"),
+         ("local.maximumQualityBonus", "+20% to Maximum Quality", "최대 퀄리티 +20%")]),
     "MaceImplicitReckoning1": (
         "OneHandMelee", [("gain_X_reckoning_when_hit", [1, 1])],
-        [("Gain 1 Reckoning when Hit by an Enemy", "적에게 명중당하면 역습 1 획득")]),
+        [("reckoningWhenHit", "Gain 1 Reckoning when Hit by an Enemy", "적에게 명중당하면 역습 1 획득")]),
     "BodyArmourImplicitIgnorePenalty1": (
         "Body", [("ignore_armour_movement_penalties", [1, 1])],
-        [("Ignore all Movement Penalties from Armour", "방어구의 모든 이동 페널티 무시")]),
+        [("ignoreArmourMovementPenalties", "Ignore all Movement Penalties from Armour", "방어구의 모든 이동 페널티 무시")]),
     "BodyArmourImplicitGloryWhenHit1": (
         "Body", [("gain_X_glory_when_hit_by_an_enemy", [1, 1])],
-        [("Generate 1 Glory when Hit by an Enemy", "적에게 명중당할 시 영광 1 생성")]),
-    "BodyArmourImplicitGloryOnWarcry1": (
-        "Body", [("glory_skills_generate_X_glory_when_you_warcry", [3, 5])],
-        [("Skills generate (3-5) Glory when you Warcry", "함성 사용 시 스킬이 영광 (3-5) 생성")]),
-    "BowImplicitRepeatChance1": (
-        "Bow", [("repeatable_attacks_repeat_chance_%", [20, 25])],
-        [("Repeatable Attacks have (20-25)% chance to Repeat an additional time",
-          "반복 가능 공격이 (20-25)% 확률로 1회 추가로 반복")]),
-    "BodyArmourImplicitOfferingEffect1": (
-        "Body", [("offering_spells_effect_+%", [20, 30])],
-        [("Offering Skills have (20-30)% increased Buff effect", "공물 스킬의 버프 효과 (20-30)% 증가")]),
+        [("gloryWhenHit", "Generate 1 Glory when Hit by an Enemy", "적에게 명중당할 시 영광 1 생성")]),
     "BowImplicitMarkLimit1": (
         "Bow", [("number_of_marks_allowed_per_type", [1, 1])],
-        [("Mark Skills have +1 to Limit", "징표 스킬 제한 +1")]),
+        [("additionalMarks", "Mark Skills have +1 to Limit", "징표 스킬 제한 +1")]),
     "MaceImplicitHolyflameBoost1": (
         "OneHandMelee", [("local_weapon_implicit_strikes_are_holyflame_boosted_once_every_x_ms", [8000, 8000])],
-        [("Your Strikes are Holyflame Boosted once every 8 seconds",
+        [("local.holyflame", "Your Strikes are Holyflame Boosted once every 8 seconds",
           "8초에 1번씩 플레이어의 타격이 신성 화염의 힘으로 증폭됨")]),
     "MaceImplicitWeaponRange1": (
         "OneHandMelee", [("local_+%_weapon_range", [25, 25])],
-        [("25% increased Melee Strike Range with this weapon", "이 무기 사용 시 근접 타격 범위 25% 증가")]),
-    "BodyArmourImplicitMarkEffect1": (
-        "Body", [("mark_effect_+%", [15, 20])],
-        [("(15-20)% increased Effect of your Mark Skills", "플레이어의 징표 스킬의 효과 (15-20)% 증가")]),
+        [("local.meleeStrikeRangeIncPct", "25% increased Melee Strike Range with this weapon", "이 무기 사용 시 근접 타격 범위 25% 증가")]),
     "BodyArmourImplictTailwindOnStealth1": (
         "Body", [("gain_X_tailwind_stacks_when_entering_stealth", [1, 1])],
-        [("Gain 1 Tailwind when you enter Stealth", "은신 돌입 시 순풍 1 획득")]),
-}
-
-TRIAL_NEW_LITERAL_LINE_KEYS = {
-    "BodyArmourImplicitIgnorePenalty1": ("ignoreArmourMovementPenalties",),
-    "MaceImplicitHolyflameBoost1": ("local.holyflame",),
-    "BodyArmourImplicitCannotBeLightStunned1": ("avoidLightStun",),
-    "CrossbowImplicitAimedShot1": ("local.aimedShot",),
-    "CrossbowImplicitAdditionalAmmo1": ("local.additionalBolts",),
-    "CrossbowImplicitFireDamageAndIgniteDuration1": ("local.blackfire",),
-    "MaceImplicitReckoning1": ("reckoningWhenHit",),
+        [("tailwindOnStealth", "Gain 1 Tailwind when you enter Stealth", "은신 돌입 시 순풍 1 획득")]),
 }
 
 TRIAL_FIXED_EFFECTS = (TRIAL_ARMOUR_BREAK.keys() | TRIAL_LITERAL_LINES.keys()
@@ -270,15 +260,9 @@ def matches_replacement(row, old_ids, old_mods, replacement):
             and line["template"] == old_template and line["ranges"] == ([bounds] if "#" in old_template else []))
 
 
-def literal_line(english, korean, stat_key=None):
-    if not stat_key:
-        # The Korean equipment card and tooltip append their own inactive label.
-        english += " [Inactive]"
-    scope = "local" if stat_key and stat_key.startswith("local.") else "global"
-    line = {"ranges": [], "scope": scope, "template": english, "templateKo": korean, "text": english}
-    if stat_key:
-        line["statKey"] = stat_key
-    return line
+def literal_line(stat_key, english, korean):
+    scope = "local" if stat_key.startswith("local.") else "global"
+    return {"ranges": [], "scope": scope, "statKey": stat_key, "template": english, "templateKo": korean, "text": english}
 
 
 def matches_literal_source(mod, expected):
@@ -316,22 +300,23 @@ def migrate_implicit(row, before, after, old_mods, new_mods, *, fresh_trial=Fals
         family, stat_key, stat, expected, english, korean = TRIAL_LITERAL_LINES[mod_id]
         if row["family"] != family or raw_range(new_mods[mod_id], stat) != expected:
             return None
-        return {"implicitLines": [literal_line(english, korean, stat_key)]}
+        return {"implicitLines": [literal_line(stat_key, english, korean)]}
 
     if mod_id in TRIAL_NEW_LITERAL_LINES:
         family, stats, descriptions = TRIAL_NEW_LITERAL_LINES[mod_id]
         if (not fresh_trial or old_ids or row["implicitLines"] or row["family"] != family
                 or not matches_literal_source(new_mods[mod_id], stats)):
             return None
-        stat_keys = TRIAL_NEW_LITERAL_LINE_KEYS.get(mod_id, (None,) * len(descriptions))
-        return {"implicitLines": [literal_line(english, korean, stat_key)
-                                   for (english, korean), stat_key in zip(descriptions, stat_keys, strict=True)]}
+        return {"implicitLines": [literal_line(*description) for description in descriptions]}
 
     if mod_id in TRIAL_NEW_ROLLED_LINES:
         family, scope, stat_key, stat, expected, english, korean = TRIAL_NEW_ROLLED_LINES[mod_id]
         reduction = expected[1] < 0
         bounds = [-value for value in reversed(expected)] if reduction else expected
-        if (not fresh_trial or old_ids or row["implicitLines"] or row["family"] != family
+        replacement = FRESH_REPLACEMENTS.get(mod_id)
+        unchanged = (matches_replacement(row, old_ids, old_mods, replacement) if replacement
+                     else not old_ids and not row["implicitLines"])
+        if (not fresh_trial or not unchanged or row["family"] != family
                 or raw_range(new_mods[mod_id], stat, negative=reduction) != bounds):
             return None
         return {"implicitLines": [{**render(english, bounds), "scope": scope, "statKey": stat_key,

@@ -155,7 +155,8 @@ namespace SkyrimPoE::Core
                    kind == GemKind::Spell ||
                    kind == GemKind::Aura ||
                    kind == GemKind::Herald ||
-                   kind == GemKind::Guard;
+                   kind == GemKind::Guard ||
+                   kind == GemKind::Power;
         }
 
         void UnlinkTriggersPointingTo(std::array<SkillSlot, kSkillSlotCount>& slots, std::uint8_t attackSlotIndex) noexcept

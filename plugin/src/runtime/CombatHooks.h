@@ -73,6 +73,12 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool AreAllHooksInstalled() noexcept;
         [[nodiscard]] static bool ArePhysicalHitHooksInstalled() noexcept;
 
+        // 면역이나 신성화 지대로 줄인 저주의 수(게임 시험용).
+        [[nodiscard]] static std::uint64_t CursesReduced() noexcept;
+
+        // 약화류 효과를 원작의 저주로 본다(결정 549). 저항·방어·공격력을 깎는 주문과 외침이며, 피해·이동 속도·질병·독은 저주가 아니다.
+        [[nodiscard]] static bool IsCurse(const RE::MagicItem& spell, const RE::EffectSetting& effect);
+
         // 세대 1 시험 세션 전용. 치명타 고정은 -1(끄기), 0(비치명타), 1(치명타)다.
         static void SetTestArmourInjection(double armour) noexcept;
         static void SetTestCritOverride(int overrideValue) noexcept;

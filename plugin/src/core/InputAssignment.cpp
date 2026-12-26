@@ -69,9 +69,9 @@ namespace SkyrimPoE::Core
                 if (canUseSlot(i)) {
                     // Explicit assignments still report a mismatch. In automatic mode
                     // choose the compatible S7 gem when both weapons have a binding.
-                    if (input == SkillInputSlot::BowRelease && pack.FindGem("gem.HailstormRounds", 1) &&
+                    if (input == SkillInputSlot::BowRelease &&
                         (weapon.kind == SkyrimWeaponKind::Bow || weapon.kind == SkyrimWeaponKind::Crossbow) &&
-                        (slots[i].gem.gemId == "gem.HailstormRounds") != (weapon.kind == SkyrimWeaponKind::Crossbow))
+                        pack.FiresBolts(slots[i].gem.gemId) != (weapon.kind == SkyrimWeaponKind::Crossbow))
                     {
                         if (slotIndex == kUnassignedSkillSlot) slotIndex = static_cast<std::uint8_t>(i);
                         continue;

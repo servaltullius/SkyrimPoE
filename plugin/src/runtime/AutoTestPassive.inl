@@ -193,7 +193,7 @@ double PassiveAllyHit(RE::Actor* ally, RE::Actor* target)
     // 표적이 막거나 피하면 피해가 0이므로 몇 번 더 때린다.
     for (int i = 0; i < 5; ++i) {
         const double before = av->GetActorValue(RE::ActorValue::kHealth);
-        CallDealDamage(ally, target, nullptr, false);
+        SkillExecution::DealWeaponHit(ally, target, false);
         if (const double dealt = before - av->GetActorValue(RE::ActorValue::kHealth); dealt > 0.0) return dealt;
     }
     return 0.0;
@@ -284,7 +284,7 @@ void TickPassiveScenes(RE::PlayerCharacter* player)
             actor->SetPosition(spot, true);
         }
         PassiveSpellHit(target.get(), *snap, 10, true);
-        CallDealDamage(target.get(), player, nullptr, false);
+        SkillExecution::DealWeaponHit(target.get(), player, false);
         g_esPool->Recover(g_esPool->Snapshot().max);  // 보호막이 있을 때의 회피 노드가 같이 꺼지지 않게 한다.
         NextPassive(PassiveStep::Hit);
         break;
@@ -303,7 +303,7 @@ void TickPassiveScenes(RE::PlayerCharacter* player)
         PassiveResult(3, outgoing, std::format("치명타·적중 및 동료 이탈 뒤 피해 증가 {}, 회피 증가 {}. 적중 확정·동료 이동 확인.",
             p.incGlobalDamagePct, p.incEvasionPct));
         if (p.incArmourPct < base.incArmourPct + 20 && scene.incomingAttempts++ < 3) {
-            CallDealDamage(target.get(), player, nullptr, false);
+            SkillExecution::DealWeaponHit(target.get(), player, false);
             g_esPool->Recover(g_esPool->Snapshot().max);
             scene.since = Clock::now();
             return;
@@ -423,7 +423,7 @@ void TickPassiveScenes(RE::PlayerCharacter* player)
             if (const auto attacker = scene.enemies.back().get(); attacker) {
                 RestorePlayerVitals(player, true, true);
                 (void)g_esPool->AbsorbDamage(g_esPool->Snapshot().max, 1, false);
-                CallDealDamage(attacker.get(), player, nullptr, false);
+                SkillExecution::DealWeaponHit(attacker.get(), player, false);
                 scene.gainedShield |= g_esPool->Snapshot().current > 0;
                 scene.raisedShield |= player->IsBlocking();
             }

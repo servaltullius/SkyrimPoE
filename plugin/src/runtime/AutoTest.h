@@ -47,6 +47,8 @@ namespace SkyrimPoE::Runtime
         inline constexpr double kDefaultAutoTestTimeoutSec = 2700.0;
         inline constexpr double kMaxAutoTestTimeoutSec = 7200.0;
 
+        enum class ShowcaseScenes { All, Cyclone, Gear };
+
         struct AutoTestConfig
         {
             std::string baselineSave;
@@ -71,7 +73,7 @@ namespace SkyrimPoE::Runtime
             bool newGameOnly = false;
             bool dev10 = false; // newgame의 보호·재로드 경로에서 직접 시작 젬을 고르는 개발판 시험
             bool showcase = false; // newgame으로 들어간 세계의 야외에서 연출을 차례로 보여 준다(저장하지 않음)
-            bool cycloneScenes = false; // showcase에서 회오리바람 장면만 돈다("scenes=cyclone")
+            ShowcaseScenes showcaseScenes = ShowcaseScenes::All;  // showcase에서 한 묶음만 돈다("scenes=cyclone", "scenes=gear")
             // "preserve": 보존 음성·세대 불일치 세이브 목록을 차례로 불러와 보존·무정리·무지급·<stem>_out 저장 확인(결정 256).
             bool preserveOnly = false;
             // "gen1gate": 세대 1 게이트(C5·결정 248·249·259)와 세대 0 양성 대조.
@@ -475,8 +477,10 @@ namespace SkyrimPoE::Runtime
                     if (namesExtra) out.namesExtraMode = mode;
                     out.passiveOnly = out.gridOnly || out.passive2Only || out.passive3Only || out.passive4Only || out.gems2Only || mode == "passive";
                 } else if (key == "scenes") {
-                    if (ToLowerAscii(val) != "cyclone") return std::nullopt;
-                    out.cycloneScenes = true;
+                    const auto scenes = ToLowerAscii(val);
+                    if (scenes == "cyclone") out.showcaseScenes = ShowcaseScenes::Cyclone;
+                    else if (scenes == "gear") out.showcaseScenes = ShowcaseScenes::Gear;
+                    else return std::nullopt;
                 } else if (key == "timeout_sec") {
                     try {
                         std::size_t consumed = 0;
@@ -498,7 +502,7 @@ namespace SkyrimPoE::Runtime
             if (out.UsesTestSession() && !out.quitWhenDone) {
                 return std::nullopt;
             }
-            if (out.cycloneScenes && !out.showcase) return std::nullopt;
+            if (out.showcaseScenes != ShowcaseScenes::All && !out.showcase) return std::nullopt;
             const bool needsP4bSave = out.passive3Only || out.passive4Only || out.gems2Only;
             if ((needsP4bSave || out.gridOnly) && out.baselineSave.empty()) out.baselineSave = "p4b_save";
             if (out.UsesTestSession() && !out.newGameOnly && !out.preserveOnly && out.baselineSave.empty()) {

@@ -42,6 +42,9 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
     // AE 1.6.1170 Character::PerformStagger(액터, 세기 0~1, 때린 쪽). 비틀거리는 동작을 시작하고 staggered 표시를 켠다.
     inline constexpr std::uint64_t kAePerformStaggerId = 37710;
+    // AE 1.6.1170 (액터, 주문). 최근에 쓴 파워 목록에서 하나를 뺀다. 플레이어가 쓴 하급 파워는 fMagicLesserPowerCooldownTimer(기본 3초) 동안
+    // 이 목록에 남고, CheckCast(34145)는 그동안 이유를 알리지 않고 거절한다.
+    inline constexpr std::uint64_t kAeRemovePowerCooldownId = 38735;
 
     // 결정 340, 계획 8.1. 두 실행 파일에서 확인한 호출 자리와 가상 함수 슬롯.
     inline constexpr REL::RelocationID kArrowReleaseHandle{ 41778, 42859 };
@@ -64,6 +67,16 @@ namespace SkyrimPoE::Runtime::Addresses
         std::uint64_t id;
         std::ptrdiff_t offset;
     };
+
+    // AE 1.6.1170 Actor::GetAttackReach(38538)를 부르는 자리. 휘두를 표적을 고를 때(38608)와 HitFrame에서 맞는지 볼 때(38603)이다.
+    inline constexpr std::uint64_t kAeGetAttackReachId = 38538;
+    inline constexpr std::array<CallSiteSpec, 2> kAeAttackReachSites = {{
+        { "melee target reach", 38608, 0x86 },
+        { "hit frame reach",    38603, 0x3C0 },
+    }};
+    // AE 1.6.1170 소환수를 새로 올리는 함수(40056)가 퍽 진입점 kModCommandedActorLimit로 제한을 묻는 자리.
+    inline constexpr std::uint64_t kAeHandleEntryPointId = 23526;
+    inline constexpr CallSiteSpec kAeCommandedLimitSite{ "commanded actor limit", 40056, 0xEC };
 
     // HitData 적용(38586) 호출 자리 7곳 + 작업 큐 1곳
     // (C-14: melee·explosion·task_queue 등 주요 경로는 프로토타입 8·9 실게임 확인, 나머지 5곳은 Ghidra/IDA 대조·실게임 미확인)

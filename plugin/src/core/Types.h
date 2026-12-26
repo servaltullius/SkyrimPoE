@@ -72,7 +72,8 @@ namespace SkyrimPoE::Core
         Guard = 7,
         AttackMelee = 8,       // S4 (일격) · S5 (내려찍기)
         AttackProjectile = 9,  // S6 (공격 투사체)
-        AttackBow = 10         // S7 (활 공격)
+        AttackBow = 10,        // S7 (활 공격)
+        Power = 11             // S13 (포효 키로 쓰는 징표·공물)
     };
 
     [[nodiscard]] constexpr bool IsAttackGemKind(GemKind kind) noexcept

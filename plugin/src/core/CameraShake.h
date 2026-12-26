@@ -8,7 +8,7 @@
 // 큰 타격의 화면 흔들림. 엔진은 새 흔들림으로 앞선 것을 덮어쓰므로, 지금 보이는 것보다 셀 때만 새로 건다.
 namespace SkyrimPoE::Core
 {
-    enum class ShakeKind : std::uint8_t { IceNova, ArcHit, HailVolley, HailHit, Aftershock };
+    enum class ShakeKind : std::uint8_t { IceNova, ArcHit, CrossbowShot, HailHit, Aftershock, BannerPlant };
 
     struct CameraShake
     {
@@ -17,15 +17,16 @@ namespace SkyrimPoE::Core
     };
 
     // 길이는 원작의 값이다. 세기는 얼음 폭발을 원작 영상에서 잰 폭에 맞췄다. 원작 영상에서 흔들림이 보이지 않은
-    // 연쇄 번개와 우박은 거듭 터지기도 하므로 훨씬 약하게 했다.
+    // 연쇄 번개와 석궁은 거듭 터지기도 하므로 훨씬 약하게 했다. 깃발은 땅에 박히는 한 번이라 그 사이로 정했다.
     [[nodiscard]] constexpr CameraShake ShakeOf(ShakeKind kind) noexcept
     {
         switch (kind) {
         case ShakeKind::IceNova: return { 0.7f, 0.10f };
         case ShakeKind::ArcHit: return { 0.2f, 0.10f };
-        case ShakeKind::HailVolley: return { 0.3f, 0.11f };
+        case ShakeKind::CrossbowShot: return { 0.3f, 0.11f };
         case ShakeKind::HailHit: return { 0.4f, 0.05f };
         case ShakeKind::Aftershock: return { 0.35f, 0.20f };
+        case ShakeKind::BannerPlant: return { 0.5f, 0.10f };
         }
         return {};
     }

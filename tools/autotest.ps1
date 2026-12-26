@@ -42,8 +42,8 @@ param(
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @(),
-    # showcase에서 회오리바람 장면만 돌린다.
-    [ValidateSet("", "cyclone")]
+    # showcase에서 한 묶음만 돌린다. cyclone은 회오리바람, gear는 고정 옵션 장비와 그 장비가 쓰는 젬이다.
+    [ValidateSet("", "cyclone", "gear")]
     [string]$Scenes = ""
 )
 

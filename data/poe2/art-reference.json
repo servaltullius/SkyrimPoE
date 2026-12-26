@@ -607,6 +607,68 @@
       "banks": [
         "four_activationsurge"
       ]
+    },
+    "gem.WarBanner": {
+      "parts": {
+        "place": [
+          "Metadata/Effects/Spells/reservation_banners/onacts/placebanner.ao"
+        ],
+        "pole": [
+          "Metadata/Effects/Spells/reservation_banners/modular/bannerbasepole.ao"
+        ],
+        "banner": [
+          "Metadata/Effects/Spells/reservation_banners/banner_offensive.ao"
+        ],
+        "aura": [
+          "Metadata/Effects/Spells/reservation_banners/aura_warfare.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.SnipersMark": {
+      "parts": {
+        "mark": [
+          "Metadata/Effects/Spells/curses_02/marks/mark_sniper.ao"
+        ],
+        "consumed": [
+          "Metadata/Effects/Spells/curses_02/marks/mark_sniper.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.SoulOffering": {
+      "parts": {
+        "raise": [
+          "Metadata/Effects/Spells/necromancer_offerings/offering_aoe.ao"
+        ],
+        "minion": [
+          "Metadata/Effects/Spells/necromancer_offerings/epks/activeminion_power.epk"
+        ],
+        "caster": [
+          "Metadata/Effects/Spells/necromancer_offerings/epks/spellbuff.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.FragmentationRounds": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/crossbow_basic/bolt_basic.ao"
+        ],
+        "muzzle": [
+          "Metadata/Effects/Spells/crossbow_basic/pet/burst_shot.pet"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/crossbow_basic/pet/burst_impact.pet"
+        ]
+      },
+      "timelines": [],
+      "banks": [
+        "four_crossbow_basic"
+      ]
     }
   }
 }

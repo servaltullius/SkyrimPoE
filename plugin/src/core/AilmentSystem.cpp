@@ -205,13 +205,14 @@ namespace SkyrimPoE::Core
     {
         if (!p.choiceRules || !p.poe2 || p.resoluteTechnique || p.elementalOverload ||
             !(baseBonus > 0 && more > 0) ||
-            !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct || p.critBonusVsFullyBrokenPct || p.critBonusOpeningPct))
+            !(p.critBonusVsStunnedPct || p.critBonusVsBleedingPct || p.critBonusVsLowLifePct || p.critBonusVsFullyBrokenPct || p.critBonusOpeningPct ||
+                p.markEffect))
             return {};
         return { p.critBonusVsStunnedPct, p.critBonusVsBleedingPct, p.critBonusVsLowLifePct,
-            p.critBonusVsFullyBrokenPct, baseBonus * more, increased, p.critBonusOpeningPct };
+            p.critBonusVsFullyBrokenPct, baseBonus * more, increased, p.critBonusOpeningPct, p.markEffect };
     }
 
-    double TargetCriticalBonus::Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state) const noexcept
+    double TargetCriticalBonus::Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state, double markPct) const noexcept
     {
         if (!Active()) return 1.0;
         const bool stunned = staggered || (state && state->poise[Index(PoiseKind::HeavyStun)].activeRemaining > 0.0);
@@ -220,16 +221,17 @@ namespace SkyrimPoE::Core
             (target[static_cast<std::size_t>(PassiveCondition::TargetLow)] ? lowLifePct : 0.0) +
             (target[static_cast<std::size_t>(PassiveCondition::TargetFullyBroken)] ? fullyBrokenPct : 0.0) +
             (state && state->bleedRemaining > 0.0 ? bleedingPct : 0.0);
-        if (extra == 0.0) return 1.0;
+        const double marked = markPct * markEffect;
+        if (extra == 0.0 && marked == 0.0) return 1.0;
         // PoB CalcOffence.lua:4133-4140. Add the matching increases before clamping the bonus.
         const auto total = [&](double inc) { return 100.0 + baseBonusPct * std::max(0.0, 1.0 + inc / 100.0); };
-        return total(increasedPct + extra) / total(increasedPct);
+        return (total(increasedPct + extra) + marked) / total(increasedPct);
     }
 
     bool ApplyTargetCritical(DamagePacket& hit, DamagePacket& ailments, const TargetCriticalBonus& bonus,
-        bool staggered, const PassiveFlags& target, const ActorAilmentState* state) noexcept
+        bool staggered, const PassiveFlags& target, const ActorAilmentState* state, double markPct) noexcept
     {
-        const auto factor = bonus.Factor(staggered, target, state);
+        const auto factor = bonus.Factor(staggered, target, state, markPct);
         if (factor == 1.0) return false;
         for (auto* packet : { &hit, &ailments }) {
             for (auto& range : packet->byType) {

@@ -39,7 +39,7 @@ def test_client_trial_migrates_bases_without_changing_saved_ids(packs):
     bow = new["base.Greatbow"]
     assert (bow["nameEn"], bow["dropLevel"]) == ("Double Limb Bow", 54)
     assert old["base.Greatbow"]["implicitLines"] == []
-    assert meta["trial"]["deferredFixedEffects"]["base.Greatbow"]["client"][0]["modId"] == "BowImplicitRepeatChance1"
+    assert meta["trial"]["appliedFixedEffects"]["base.Greatbow"]["client"][0]["modId"] == "BowImplicitRepeatChance1"
     assert new["base.Abyssal_Cuirass"]["armour"] == 570
     assert "ring" in new["base.Grasping_Mail"]["tags"]
     assert new["base.Splintered_Tower_Shield"]["clientItemClass"] == "TowerShield"
@@ -185,25 +185,22 @@ def test_client_weapon_normalization_and_baseline_level_gates(packs):
     assert (bow["scope"], bow["statKey"], bow["ranges"]) == ("global", "additionalPoisonStacks", [[1, 1]])
 
 
-def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(packs):
+def test_every_trial_fixed_effect_has_a_runtime_key(packs):
     baseline, candidate = packs
     old, new = by_id(baseline, "bases"), by_id(candidate, "bases")
     meta = candidate["meta"]["trial"]
-    applied, deferred = meta["appliedFixedEffects"], meta["deferredFixedEffects"]
+    applied = meta["appliedFixedEffects"]
     new_rolled = {"base.Alloy_Crossbow", "base.Champion_Cuirass", "base.Crown_Mace", "base.Marching_Mace", "base.Plated_Mace",
-                  "base.Morning_Star"}
+                  "base.Morning_Star", "base.Esoteric_Crossbow", "base.Glorious_Plate", "base.Greatbow",
+                  "base.Havoc_Raiment", "base.Strider_Vest"}
     extra_bolt_bases = {"base.Bleak_Crossbow", "base.Engraved_Crossbow", "base.Varnished_Crossbow"}
     rain_bolt_bases = {"base.Dyad_Crossbow", "base.Gemini_Crossbow", "base.Twin_Crossbow"}
     new_constant = extra_bolt_bases | {
         "base.Lumen_Mace", "base.Colosseum_Plate", "base.Blackfire_Crossbow", "base.Dedalian_Crossbow",
-        "base.Execratus_Hammer", "base.Exquisite_Vest",
+        "base.Execratus_Hammer", "base.Exquisite_Vest", "base.Double_Limb_Bow", "base.Gladiator_Armour",
+        "base.Heavy_Bow", "base.Spiked_Club", "base.Torment_Jacket",
     }
     new_applied = new_rolled | new_constant
-    new_deferred = {"base." + name for name in (
-        "Double_Limb_Bow", "Esoteric_Crossbow",
-        "Gladiator_Armour", "Glorious_Plate", "Greatbow", "Havoc_Raiment", "Heavy_Bow",
-        "Spiked_Club", "Strider_Vest", "Torment_Jacket",
-    )}
     active_replacements = {"base.Conqueror_Plate": ("global", "intimidateWhenHitSeconds"),
                            "base.Artillery_Bow": ("local", "local.bowRainIncreasedPct"),
                            "base.Obliterator_Bow": ("local", "local.bowRainIncreasedPct"),
@@ -211,28 +208,28 @@ def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(pac
                            "base.Fortified_Hammer": ("global", "slamJaggedGroundChancePct"),
                            "base.Enlightened_Robe": ("global", "maxElementalInfusions"),
                            "base.Elegant_Crossbow": ("local", "local.boltPierceCount"),
-                           "base.Piercing_Crossbow": ("local", "local.boltPierceCount")}
-    assert set(applied) == active_replacements.keys() | new_applied | rain_bolt_bases | {
+                           "base.Piercing_Crossbow": ("local", "local.boltPierceCount"),
+                           "base.Corvus_Mantle": ("global", "temporaryMinionLimit"),
+                           "base.Devout_Garb": ("global", "accuracyFromIntelligence"),
+                           "base.Heroic_Armour": ("global", "bannerAuraMagnitudeIncPct"),
+                           "base.Revered_Vestments": ("global", "immuneToCurses")}
+    kill_glory_bases = {"base.Akoyan_Club", "base.Jade_Club"}
+    assert set(applied) == active_replacements.keys() | new_applied | rain_bolt_bases | kill_glory_bases | {
         "base.Brigand_Mace", "base.Marauding_Mace",
     }
-    display_changes = {"base.Akoyan_Club", "base.Jade_Club"}
-    assert set(deferred) == display_changes | new_deferred | {
-        "base.Corvus_Mantle", "base.Devout_Garb",
-        "base.Heroic_Armour", "base.Revered_Vestments",
-    }
-    assert not (applied.keys() & deferred.keys())
     assert meta["baselineFixedEffects"] == {}
-    for key, proof in {**applied, **deferred}.items():
-        if key in display_changes:
+    for key, proof in applied.items():
+        assert proof["runtimeStatus"] == "implemented" and proof["requiresFreshTrialRecord"]
+        assert all(line["statKey"] and line["templateKo"] for line in new[key]["implicitLines"])
+        if key in kill_glory_bases:
             before, = old[key]["implicitLines"]
             after, = new[key]["implicitLines"]
-            assert proof["runtimeStatus"] == "displayOnly" and not proof["baselinePackStatKeys"]
+            assert not proof["baselinePackStatKeys"]
             assert proof["rollRanges"] == {"baseline": before["ranges"], "trial": []}
-            assert after["templateKo"] and after["templateKo"] != before["templateKo"]
-            assert after["text"].endswith(" [Inactive]") and not after["ranges"] and "statKey" not in after
+            assert after["templateKo"] != before["templateKo"]
+            assert (after["scope"], after["statKey"], after["ranges"]) == ("global", "gloryOnKill", [])
             continue
         if key in ("base.Brigand_Mace", "base.Marauding_Mace"):
-            assert proof["runtimeStatus"] == "implemented" and proof["requiresFreshTrialRecord"]
             assert proof["implicitLineCounts"] == {"baseline": 0, "trial": 1}
             assert proof["rollRanges"] == {"baseline": [], "trial": new[key]["implicitLines"][0]["ranges"]}
             continue
@@ -241,49 +238,36 @@ def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(pac
             after, = new[key]["implicitLines"]
             assert before["template"] == "Loads an additional bolt" and "statKey" not in before
             assert (after["scope"], after["statKey"]) == ("local", "local.rainAdditionalCount")
-            assert proof["runtimeStatus"] == "implemented" and proof["requiresFreshTrialRecord"]
             assert proof["rollRanges"] == {"baseline": [], "trial": []} and not before["ranges"] and not after["ranges"]
             assert proof["before"][0]["stats"] == [{"id": "base_number_of_crossbow_bolts", "range": [1, 1]}]
             assert proof["client"][0]["stats"] == [{"id": "rain_skills_fire_X_additional_projectiles", "range": [1, 1]}]
             continue
-        if key in new_applied | new_deferred:
+        if key in new_applied:
             lines = new[key]["implicitLines"]
             assert not old[key]["implicitLines"] and not proof["before"] and not proof["baselinePackStatKeys"]
             assert len(proof["client"]) == 1 and proof["client"][0]["stats"]
             assert proof["implicitLineCounts"] == {"baseline": 0, "trial": 2 if key == "base.Double_Limb_Bow" else 1}
-            assert len(lines) == proof["implicitLineCounts"]["trial"] and proof["requiresFreshTrialRecord"]
+            assert len(lines) == proof["implicitLineCounts"]["trial"]
             assert proof["rollRanges"] == {"baseline": [], "trial": [bounds for line in lines for bounds in line["ranges"]]}
             for line in lines:
-                assert line["templateKo"] and "[효과 미적용]" not in line["templateKo"]
-                if key in new_deferred:
-                    assert proof["runtimeStatus"] == "displayOnly"
-                    assert line["template"] == line["text"] and line["text"].endswith(" [Inactive]")
-                    assert "statKey" not in line and not line["ranges"] and "{0}" not in line["templateKo"]
-                else:
-                    assert proof["runtimeStatus"] == "implemented" and "statKey" in line
-                    source_range = proof["client"][0]["stats"][0]["range"]
-                    if key == "base.Alloy_Crossbow":
-                        assert source_range == [-15, -10]
-                        source_range = [10, 15]
-                    assert line["ranges"] == ([source_range] if key in new_rolled else [])
-                    if key in extra_bolt_bases:
-                        assert (line["scope"], line["statKey"]) == ("local", "local.additionalBolts")
-                        assert proof["client"][0]["stats"] == [{"id": "base_number_of_crossbow_bolts", "range": [1, 1]}]
+                source_range = proof["client"][0]["stats"][0]["range"]
+                if key == "base.Alloy_Crossbow":
+                    assert source_range == [-15, -10]
+                    source_range = [10, 15]
+                assert line["ranges"] == ([source_range] if key in new_rolled else [])
+                if key in extra_bolt_bases:
+                    assert (line["scope"], line["statKey"]) == ("local", "local.additionalBolts")
+                    assert proof["client"][0]["stats"] == [{"id": "base_number_of_crossbow_bolts", "range": [1, 1]}]
             continue
         before, = old[key]["implicitLines"]
         after, = new[key]["implicitLines"]
-        assert proof["rollRanges"] == {"baseline": before["ranges"], "trial": []}
-        assert len(before["ranges"]) == 1 and after["ranges"] == []
-        assert proof["implicitLineCounts"] == {"baseline": 1, "trial": 1} and proof["requiresFreshTrialRecord"]
+        rolled = {"base.Corvus_Mantle": [[1, 2]], "base.Heroic_Armour": [[12, 20]]}.get(key, [])
+        assert proof["rollRanges"] == {"baseline": before["ranges"], "trial": rolled}
+        assert len(before["ranges"]) == 1 and after["ranges"] == rolled
+        assert proof["implicitLineCounts"] == {"baseline": 1, "trial": 1}
         assert proof["baselinePackStatKeys"] == ([before["statKey"]] if "statKey" in before else [])
         assert proof["before"][0]["modId"] != proof["client"][0]["modId"]
-        if key in applied:
-            assert proof["runtimeStatus"] == "implemented"
-            assert (after["scope"], after["statKey"]) == active_replacements[key]
-        else:
-            assert proof["runtimeStatus"] == "displayOnly" and "statKey" not in after
-            assert after["template"].endswith(" [Inactive]") and after["text"].endswith(" [Inactive]")
-            assert after["templateKo"] and "[효과 미적용]" not in after["templateKo"]
+        assert (after["scope"], after["statKey"]) == active_replacements[key]
     assert applied["base.Conqueror_Plate"]["client"][0]["stats"] == [
         {"id": "intimidate_enemies_for_X_seconds_when_they_hit_you", "range": [4, 4]},
     ]
@@ -300,11 +284,10 @@ def test_trial_only_implicit_replacements_keep_display_only_effects_deferred(pac
 def test_client_literal_display_keeps_signed_units_and_hidden_numbers_out_of_tooltips(packs):
     _, candidate = packs
     bases = by_id(candidate, "bases")
-    cases = {
-        "base.Double_Limb_Bow": ["50% reduced Projectile Range", "+20% to Maximum Quality"],
-    }
-    for key, expected in cases.items():
-        assert [line["text"] for line in bases[key]["implicitLines"]] == [text + " [Inactive]" for text in expected]
+    assert [(line["statKey"], line["text"]) for line in bases["base.Double_Limb_Bow"]["implicitLines"]] == [
+        ("local.projectileRangeIncPct", "50% reduced Projectile Range"),
+        ("local.maximumQualityBonus", "+20% to Maximum Quality"),
+    ]
     for key, scope, stat, text in [
         ("base.Lumen_Mace", "local", "local.holyflame", "Your Strikes are Holyflame Boosted once every 8 seconds"),
         ("base.Colosseum_Plate", "global", "avoidLightStun", "Cannot be Light Stunned"),

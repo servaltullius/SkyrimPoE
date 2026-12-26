@@ -48,14 +48,6 @@ namespace SkyrimPoE::Runtime
         constexpr float kCycloneBaseRadius = 150.0f;
         constexpr float kNovaBaseRadius = 220.0f;
 
-        using DealDamageFn = void*(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand);
-        // DllMain 로더 락 안에서 Address Library를 열지 않도록 함수 내부 static으로 지연 해석한다.
-        void CallDealDamage(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand)
-        {
-            static const REL::Relocation<DealDamageFn> fn{ REL::RelocationID(37673, 38627) };
-            (void)fn(attacker, target, projectile, leftHand);
-        }
-
         Core::CommandQueue* g_queue = nullptr;
         Core::StatEngine* g_statEngine = nullptr;
         Core::SkillSystem* g_skillSystem = nullptr;
@@ -654,13 +646,13 @@ namespace SkyrimPoE::Runtime
                     const ScopedCycloneHitContext hitCtx(convertedSkyrimDmg, Core::PhysicalDamageFraction(poeHit),
                         isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty,
                         cycStats.elementalPenetration ? cycStats.penetrationPct : Core::DamageTypeValues{});
-                    CallDealDamage(player, target.get(), nullptr, leftHand);
+                    SkillExecution::DealWeaponHit(player, target.get(), leftHand);
                 }
                 const float healthAfter = targetAv->GetActorValue(RE::ActorValue::kHealth);
                 MeleeProbe::RecordSpinDamage(*target, convertedSkyrimDmg, healthBefore, healthAfter);
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
-                    PassiveRuntime::RecordHit(isCrit, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0);
+                    PassiveRuntime::RecordHit({ target.get(), isCrit, true, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0 });
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
                     g_telHealthDealt.fetch_add(std::max(0.0f, healthBefore - healthAfter), std::memory_order_relaxed);
                     if (isCrit) {
@@ -1251,6 +1243,10 @@ namespace SkyrimPoE::Runtime
         const bool reeling = IsReeling(player);
         const auto* actorState = player->AsActorState();
         const bool weaponOut = actorState && actorState->GetWeaponState() == RE::WEAPON_STATE::kDrawn;
+        RE::FormID currentRightWeaponId = 0;
+        const double weaponSpeed = RightWeaponSpeed(player, currentRightWeaponId);
+        // C-13: 채널링 도중 오른손 무기가 다른 FormID로 바뀌면 즉시 종료
+        const bool weaponSwitched = g_activeRightWeaponId != 0 && currentRightWeaponId != g_activeRightWeaponId;
         bool isActive = false;
         bool held = false;
         bool recovered = false;
@@ -1261,7 +1257,7 @@ namespace SkyrimPoE::Runtime
             held = IsChannelButtonHeldLocked(now);
             leftHand = g_lastPressedHand == HeldHand::Left;
             recovered = g_resume.Update(!gamePaused && !yielding && PowerInputAcceptsHandLocked(now), HeldSecLocked(), PowerAttackDelaySec(),
-                reeling || (isActive && !weaponOut), weaponOut);
+                reeling || (isActive && (!weaponOut || weaponSwitched)), weaponOut);
         }
 
         // 비틀거리거나 무기를 바꾸는 동안 엔진이 강공격으로 바꾸지 못한 버튼은 여기서 이어받는다. 기다리면 최대 2초 뒤에야 다시 돈다(결정 547).
@@ -1305,10 +1301,6 @@ namespace SkyrimPoE::Runtime
         const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
             snap->slotStats[*cycSlot].requirementMet;
 
-        RE::FormID currentRightWeaponId = 0;
-        const double weaponSpeed = RightWeaponSpeed(player, currentRightWeaponId);
-        // C-13: 채널링 도중 오른손 무기가 다른 FormID로 바뀌면 즉시 종료
-        const bool weaponSwitched = (g_activeRightWeaponId != 0 && currentRightWeaponId != g_activeRightWeaponId);
         const bool allowed = !yielding && !weaponSwitched && gemReqOk && IsPlayerAllowedForCyclone(player);
 
         auto* avOwner = player->AsActorValueOwner();

@@ -113,6 +113,9 @@ add_library(skyrimpoe_core STATIC
     src/core/BloodLoss.cpp
     src/core/RunicWard.cpp
     src/core/ChayulaFlames.cpp
+    src/core/ReachGeometry.cpp
+    src/core/FragmentShot.cpp
+    src/core/PowerSkills.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/ItemData.cpp
@@ -201,6 +204,9 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/PassiveRuntime.cpp
         src/runtime/SandDiskRuntime.cpp
         src/runtime/BladePillarRuntime.cpp
+        src/runtime/SkillBuffRuntime.cpp
+        src/runtime/MeleeReachRuntime.cpp
+        src/runtime/SummonLimitRuntime.cpp
         src/runtime/GrantedAttack.cpp
         src/runtime/BloodLossRuntime.cpp
         src/runtime/RunicWardRuntime.cpp
@@ -218,6 +224,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/BowCombatRuntime.cpp
         src/runtime/BowProjectileRuntime.cpp
         src/runtime/BowGemRuntime.cpp
+        src/runtime/FragmentRuntime.cpp
         src/runtime/NativeAttackRuntime.cpp
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
@@ -287,6 +294,8 @@ add_executable(skyrimpoe_tests
     tests/test_passive_parse_report.cpp
     tests/test_projectile_stats.cpp
     tests/test_sound_cues.cpp
+    tests/test_skill_buffs.cpp
+    tests/test_fragment_shot.cpp
     tests/test_spirit_breakdown.cpp
     tests/test_items.cpp
     tests/test_p5_item_pack.cpp

@@ -961,11 +961,19 @@ namespace SkyrimPoE::Core
             if (!lv || !natural) return out;
             out.requirementMet = MeetsGemRequirements(*natural, snap);
             if (l1.gemGeneration == 1 && p.choiceRules && (!config.enforceGemRequirements || out.requirementMet)) {
-                // Only the primary skill may require Glory. Never infer a cost
+                // Only the gem's own skills may require Glory. Never infer a cost
                 // from a support, name, trigger or Banner modifier.
                 constexpr auto key = "active_skill_requires_X_glory";
                 out.gloryCost = def->statSets.empty() ? lv->GetStat(key) :
                     def->statSets.front().GetEffectiveStat(out.level, key, lv->GetStat(key));
+                // A Banner builds Glory only while its reservation is on. The placed
+                // skill, not the reservation, holds the cost.
+                if (auraIsActive) {
+                    for (const auto& effect : def->additionalEffects) {
+                        const auto* row = effect.isSupport ? nullptr : effect.GetLevel(out.level);
+                        if (row) out.gloryCost = std::max(out.gloryCost, row->GetStat(key));
+                    }
+                }
             }
             const auto collectedSupports = CollectAppliedSupports(
                 gemInst, pack, snap, config.enforceGemRequirements, l1.gemGeneration,
@@ -1366,7 +1374,7 @@ namespace SkyrimPoE::Core
                 const double commonElemAtkInc = commonAtkInc + p.incElementalDamagePct + gear.incElementalDamagePct +
                     p.incElementalAttackDamagePct + gear.incElementalAttackDamagePct;
                 const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult *
-                    snap.RageDamageFactor() * loneWeaponHitMult;
+                    snap.AttackDamageFactor() * loneWeaponHitMult;
 
                 // 검수 M1: PoE1 Gain-as-Extra 규칙 — 물리에서 추가 획득된 원소 피해는 물리 %inc·%more와 원소 %inc·%more를 모두 상속
                 const double physOnlyInc = p.incPhysicalDamagePct + gear.incPhysicalDamagePct +
@@ -1911,6 +1919,13 @@ namespace SkyrimPoE::Core
     {
     }
 
+    double StatSnapshot::AccuracyDamageFactor(double distanceMetres) const noexcept
+    {
+        if (!(accuracyBeforeBuffs > 0.0) || !(accuracy > accuracyBeforeBuffs)) return 1.0;
+        return PlayerHitChance(accuracy, enemyEvasion, distanceMetres) /
+            PlayerHitChance(accuracyBeforeBuffs, enemyEvasion, distanceMetres);
+    }
+
     void StatEngine::SetLayer1(const Layer1Input& input)
     {
         {
@@ -1977,6 +1992,14 @@ namespace SkyrimPoE::Core
         std::scoped_lock lock(inputMutex_);
         if (layer2_.nearbyBlades == count) return;
         layer2_.nearbyBlades = count;
+        MarkDirty();
+    }
+
+    void StatEngine::SetSkillBuffs(const SkillBuffs& buffs)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.skillBuffs == buffs) return;
+        layer2_.skillBuffs = buffs;
         MarkDirty();
     }
 
@@ -2185,6 +2208,7 @@ namespace SkyrimPoE::Core
             std::max(0.0, 1.0 + p.blindEffectIncPct / 100.0) : 0.0;
         p.incGlobalCritChancePct += 30.0 * sight;
         double arcaneRegen = 1.0;
+        double bannerAccuracyIncPct = 0.0;
         if (useGen1Gear && p.conditional) {
             for (const auto& [condition, bonus] : p.conditional->groups) {
                 if (condition.kind < PassiveCondition::TargetLow && l2.passiveConditions.Matches(condition))
@@ -2213,6 +2237,20 @@ namespace SkyrimPoE::Core
                 p.incMovementSpeedPct += kOnslaughtMovementSpeedPct;
             }
             if (!l2.charmBonuses.activeGen1CharmIds.empty()) p.incGlobalDamagePct += p.activeCharmDamageIncPct;
+            const auto& buffs = l2.skillBuffs;
+            snap.tailwind = std::min<std::uint8_t>(buffs.tailwind, Tailwind::kMaximum);
+            p.incMovementSpeedPct += Tailwind::kMovementSpeedPct * snap.tailwind;
+            p.incAttackSpeedPct += Tailwind::kSkillSpeedPct * snap.tailwind;
+            p.incCastSpeedPct += Tailwind::kSkillSpeedPct * snap.tailwind;
+            p.incEvasionPct += Tailwind::kEvasionPct * snap.tailwind;
+            p.deflectReductionBonusPct += Tailwind::kDeflectPreventedPct * snap.tailwind;
+            const auto effect = [](double increasedPct) { return std::max(0.0, 1.0 + increasedPct / 100.0); };
+            p.incSpellDamagePct += buffs.offeringSpellDamageIncPct * effect(p.offeringEffectIncPct);
+            p.markEffect = buffs.marks ? effect(p.markEffectIncPct) : 0.0;
+            const double banner = BannerEffect(p);
+            p.incAttackSpeedPct += buffs.banner.attackSpeedIncPct * banner;
+            snap.bannerDamageMult = BannerDamageFactor(buffs.banner, p);
+            bannerAccuracyIncPct = buffs.banner.accuracyIncPct * banner;
         }
 
         snap.mainHandAxe = l1.mainHandPoeTypes ?
@@ -2286,7 +2324,7 @@ namespace SkyrimPoE::Core
                 w.local = gen1Local;
             }
             const auto& s = g.stats;
-            const double localPhysMult = std::max(0.0, 1.0 + s.localIncPhysPct / 100.0);
+            const double localPhysMult = std::max(0.0, 1.0 + s.localIncPhysPct / 100.0) * (1.0 + w.local.temperQualityPct / 100.0);
             w.physMin = std::max(0.0, (g.baseWeaponPhysMin + s.localFlatPhysMin) * localPhysMult);
             w.physMax = std::max(w.physMin, (g.baseWeaponPhysMax + s.localFlatPhysMax) * localPhysMult);
             w.fireMin = std::max(0.0, s.localFlatFireMin);
@@ -2757,6 +2795,10 @@ namespace SkyrimPoE::Core
         // PoB CalcSetup.lua:678, CalcPerform.lua:492–517. 결정 207에 따라 명중은 판정에 사용하지 않는다.
         snap.accuracy = rules.hit.accuracyPerLevel * (snap.exileLevel - 1) + rules.hit.accuracyPerDexterity * snap.dex;
         snap.accuracy *= 1.0 + 0.20 * sight;
+        snap.accuracyBeforeBuffs = snap.accuracy;
+        snap.accuracy = (snap.accuracy + (p.accuracyFromIntelligence > 0.0 ? snap.intel * (1.0 + 0.20 * sight) : 0.0)) *
+            (1.0 + bannerAccuracyIncPct / 100.0);
+        snap.enemyEvasion = RuleValues::LevelTables::At(rules.levelTables.evasion, snap.exileLevel);
         snap.expectedPoeLife = ExpectedLife(snap.exileLevel, static_cast<std::uint32_t>(baseStr), config);
         snap.expectedPoeMana = ExpectedMana(snap.exileLevel, static_cast<std::uint32_t>(baseInt), config);
 

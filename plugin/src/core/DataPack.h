@@ -162,6 +162,7 @@ namespace SkyrimPoE::Core
         std::string gemFamily;
         std::uint8_t naturalMaxLevel = static_cast<std::uint8_t>(kMaxGemLevel);
         std::uint32_t craftingTier = 0;
+        bool repeatable = false;  // 원작 젬의 "repeatable" 태그: 공격이나 시전을 되풀이할 수 있다
         double castTime = 0.0;
         std::uint32_t spiritCost = 0;
         std::unordered_set<std::string> skillTypes;
@@ -220,6 +221,12 @@ namespace SkyrimPoE::Core
         // 품질을 주면 품질이 주는 값이 스탯에 더해진 정의를 돌려준다. 포인터는 팩을 다시 읽을 때까지 유효하다.
         [[nodiscard]] const SkillEffectDefinition* FindGem(
             const std::string& gemId, std::uint32_t generation = 0, std::uint8_t quality = 0) const;
+        // 석궁으로 쏘는 스킬 젬. 활을 놓는 입력을 활 젬과 함께 쓰므로 든 무기에 따라 골라야 한다.
+        [[nodiscard]] bool FiresBolts(const std::string& gemId) const
+        {
+            const auto* gem = FindGem(gemId, 1);
+            return gem && gem->skillTypes.contains("CrossbowSkill");
+        }
         [[nodiscard]] const std::unordered_map<std::string, SkillEffectDefinition>& AllGems() const noexcept
         {
             return generation_ == 1 ? gen1Gems_ : gems_;

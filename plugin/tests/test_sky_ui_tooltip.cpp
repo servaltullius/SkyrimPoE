@@ -307,7 +307,7 @@ POE_TEST("Gem tooltip labels cover each skill kind and unknown definitions")
     const std::pair<GemKind, std::string_view> labels[]{
         {GemKind::AttackChannel, "스킬 젬 · 공격"}, {GemKind::AttackMelee, "스킬 젬 · 공격"},
         {GemKind::AttackProjectile, "스킬 젬 · 공격"}, {GemKind::AttackBow, "스킬 젬 · 공격"},
-        {GemKind::Spell, "스킬 젬 · 주문"}, {GemKind::Aura, "스킬 젬 · 버프"},
+        {GemKind::Spell, "스킬 젬 · 주문"}, {GemKind::Power, "스킬 젬 · 주문"}, {GemKind::Aura, "스킬 젬 · 버프"},
         {GemKind::Herald, "스킬 젬 · 전령"}, {GemKind::Guard, "스킬 젬 · 가드"},
         {GemKind::Trigger, "메타 젬"}, {GemKind::Support, "보조 젬"}, {GemKind::Unknown, "스킬 젬"}};
     ItemTooltip item;

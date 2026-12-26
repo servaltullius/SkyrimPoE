@@ -20,6 +20,10 @@ namespace SkyrimPoE::Core::GemForms
         ContentGemKey{ "gem.HailstormRounds", 0x000949, true, GemExecution::S7 },
         ContentGemKey{ "gem.SiphonElements", 0x00094B, true, GemExecution::S8 },
         ContentGemKey{ "gem.Snap", 0x00094C, true, GemExecution::S3 },
+        ContentGemKey{ "gem.WarBanner", 0x00094D, true, GemExecution::S8 },
+        ContentGemKey{ "gem.SnipersMark", 0x00094E, true, GemExecution::S13 },
+        ContentGemKey{ "gem.SoulOffering", 0x00094F, true, GemExecution::S13 },
+        ContentGemKey{ "gem.FragmentationRounds", 0x000950, true, GemExecution::S7 },
     };
     inline constexpr auto kDevelopmentForms = [] {
         std::array<GemForm, kDevelopmentKeys.size()> forms{};

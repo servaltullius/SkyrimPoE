@@ -200,7 +200,7 @@ void InjectMapHitNextFrame() {
         scene.magicCastFrame = frame;
         scene.launched += ApplyHMagicHit(boss, player);
     } else {
-        CallDealDamage(boss, player, nullptr, false);
+        SkillExecution::DealWeaponHit(boss, player, false);
         ++scene.launched;
     }
     LogInfo(std::format("{} 주입 #{} frame={} requests={} clamp={} repeat={}.",

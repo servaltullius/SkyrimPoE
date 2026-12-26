@@ -65,12 +65,25 @@ SIPHON = "gem.SiphonElements"
 SIPHON_FORM = {"formId": "0x00094B", "editorId": "SPOE_Gem_SiphonElements"}
 SNAP = "gem.Snap"
 SNAP_FORM = {"formId": "0x00094C", "editorId": "SPOE_Gem_Snap"}
+BANNER = "gem.WarBanner"
+BANNER_FORM = {"formId": "0x00094D", "editorId": "SPOE_Gem_WarBanner"}
+MARK = "gem.SnipersMark"
+MARK_FORM = {"formId": "0x00094E", "editorId": "SPOE_Gem_SnipersMark"}
+OFFERING = "gem.SoulOffering"
+OFFERING_FORM = {"formId": "0x00094F", "editorId": "SPOE_Gem_SoulOffering"}
+FRAGMENTS = "gem.FragmentationRounds"
+FRAGMENTS_FORM = {"formId": "0x000950", "editorId": "SPOE_Gem_FragmentationRounds"}
 # key: (form, English name, Korean name, shape, granted effects, colour)
 DEVELOPMENT_GEMS = {
     RAIN: (RAIN_FORM, "Rain of Arrows", "화살비", "S7", ["RainOfArrowsPlayer"], 2),
     HAIL: (HAIL_FORM, "Hailstorm Rounds", "우박폭풍 탄환", "S7", ["HailstormRoundsAmmoPlayer", "HailstormRoundsPlayer"], 4),
     SIPHON: (SIPHON_FORM, "Siphon Elements", "원소 착취", "S8", ["SiphonElementsPlayer"], 3),
     SNAP: (SNAP_FORM, "Snap", "돌발", "S3", ["SnapPlayer"], 3),
+    BANNER: (BANNER_FORM, "War Banner", "전쟁 깃발", "S8", ["WarBannerReservationPlayer", "WarBannerPlayer"], 4),
+    MARK: (MARK_FORM, "Sniper's Mark", "저격수의 징표", "S13", ["SnipersMarkPlayer"], 2),
+    OFFERING: (OFFERING_FORM, "Soul Offering", "영혼 공물", "S13", ["SoulOfferingPlayer"], 3),
+    FRAGMENTS: (FRAGMENTS_FORM, "Fragmentation Rounds", "파편 탄환", "S7",
+                ["FragmentationRoundsAmmoPlayer", "FragmentationRoundsPlayer"], 4),
 }
 
 

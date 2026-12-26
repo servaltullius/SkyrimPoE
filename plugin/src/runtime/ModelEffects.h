@@ -73,6 +73,20 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr TrailModel kCycloneCold{ "SkyrimPoE\\vfx\\cyclone_cold.nif", "SkyrimPoE\\vfx\\cyclone_cold_end.nif", "SkyrimPoE\\vfx\\cyclone_cold_low.nif", "SkyrimPoE\\vfx\\cyclone_cold_low_end.nif" };
     inline constexpr TrailModel kCycloneLightning{ "SkyrimPoE\\vfx\\cyclone_lightning.nif", "SkyrimPoE\\vfx\\cyclone_lightning_end.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low_end.nif" };
 
+    // 포효 키로 쓰는 스킬과 새 석궁 젬(결정 549)
+    inline constexpr const char* kBannerPlant = "SkyrimPoE\\vfx\\banner_plant.nif";    // 꽂는 순간의 물결. 반경에 맞춘다
+    inline constexpr const char* kBannerPole = "SkyrimPoE\\vfx\\banner_pole.nif";      // 서 있는 깃발. 반복. 발밑
+    inline constexpr const char* kBannerGround = "SkyrimPoE\\vfx\\banner_ground.nif";  // 범위를 알리는 바닥. 반복. 반경에 맞춘다
+    inline constexpr const char* kMarkSigil = "SkyrimPoE\\vfx\\mark_sigil.nif";        // 머리 위 징표. 반복
+    inline constexpr const char* kMarkBurst = "SkyrimPoE\\vfx\\mark_burst.nif";        // 징표의 발동. 가슴
+    inline constexpr const char* kOfferingRaise = "SkyrimPoE\\vfx\\offering_raise.nif";  // 말뚝이 솟는 순간. 발밑
+    inline constexpr const char* kOfferingSpike = "SkyrimPoE\\vfx\\offering_spike.nif";  // 서 있는 말뚝. 반복. 발밑
+    inline constexpr const char* kOfferingBreak = "SkyrimPoE\\vfx\\offering_break.nif";  // 말뚝이 부서질 때. 발밑
+    inline constexpr const char* kOfferingAura = "SkyrimPoE\\vfx\\offering_aura.nif";    // 공물의 버프. 반복. 플레이어의 발밑
+    inline constexpr const char* kTailwind = "SkyrimPoE\\vfx\\tailwind.nif";            // 순풍을 얻을 때. 발밑
+    inline constexpr const char* kFragmentShot = "SkyrimPoE\\vfx\\fragment_shot.nif";    // 총구에서 퍼지는 쇳조각. +Y가 앞
+    inline constexpr const char* kFragmentShatter = "SkyrimPoE\\vfx\\fragment_shatter.nif";  // 동결을 깨는 얼음 파편. 반경에 맞춘다
+
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
@@ -86,7 +100,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.

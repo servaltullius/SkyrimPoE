@@ -9,6 +9,7 @@ from pathlib import Path
 
 import preview_gems_poe2 as review
 from client_version import CLIENT_VERSION
+import equipment_skills_game10
 import hail_game10
 import quality_game10
 import rain_game10
@@ -578,6 +579,7 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
         rain_game10.CONTENT_ID: rain_game10.build_rain_of_arrows(tables, game, extra, hashes),
         siphon_game10.CONTENT_ID: siphon_game10.build_siphon_elements(tables, game, extra, hashes),
         snap_game10.CONTENT_ID: snap_game10.build_snap(tables, game, extra, hashes),
+        **equipment_skills_game10.build_all(tables, game, extra, hashes),
     }
     if added.keys() & gems.keys():
         raise ValueError("New 1.0 gem already exists in the 0.5 gem pack")
@@ -593,8 +595,9 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
             raise ValueError(f"Review the help text of {key}")
         gems[key]["helpKo"] += text
         action.setdefault(key, {})["infusionHelp"] = True
-    action[hail_game10.CONTENT_ID].update(
-        additionalGrantedEffectIds=[hail_game10.ATTACK_EFFECT])
+    for key, gem in added.items():
+        if extra_effects := [effect["grantedEffectId"] for effect in gem["effects"][1:]]:
+            action[key].update(additionalGrantedEffectIds=extra_effects)
     for key in added:
         action[key]["qualityStatsSource"] = quality_game10.QUALITY_SOURCE
     quality_game10.apply_quality(gems, action)

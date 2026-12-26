@@ -88,16 +88,18 @@ def rewrite_esp(raw, report):
     return result
 
 
-# The shipped gem of the same colour and shape each development gem copies, and where it was decided.
+# The shipped gem whose model each development gem copies, and where it was decided.
 DEV_TEMPLATES = {ids.RAIN: ("gem.StormcallerArrow", "개발판 498"), ids.HAIL: ("gem.StormcallerArrow", "개발판 499"),
-                 ids.SIPHON: ("gem.ChargeRegulation", "개발판 504"), ids.SNAP: ("gem.IceNova", "개발판 508")}
+                 ids.SIPHON: ("gem.ChargeRegulation", "개발판 504"), ids.SNAP: ("gem.IceNova", "개발판 508"),
+                 ids.BANNER: ("gem.IronWard", "개발판 549"), ids.MARK: ("gem.StormcallerArrow", "개발판 549"),
+                 ids.OFFERING: ("gem.ChargeRegulation", "개발판 549"), ids.FRAGMENTS: ("gem.StormcallerArrow", "개발판 549")}
 DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
 MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
 BASE_RECORD_COUNT = 336
 
 SOUND_SOURCE = stamp.ROOT / "data/sound"
 SOUND_FOLDER = "fx/SkyrimPoE"
-FIRST_SOUND = 0x94D
+FIRST_SOUND = 0xA00  # leaves the numbers below to gems
 # Skyrim.esm sound categories, one per volume slider: AudioCategoryMAG for spells, AudioCategorySFX for weapons
 SLIDERS = {"magic": 0x01A0BD, "effects": 0x0172A1}
 # Skyrim.esm output models by how far they carry: SOMMono00900_verb, 01800_verb, 02000_verb, 03000_verb, 06000_verb
@@ -137,7 +139,7 @@ def sound_body(editor, files, loop, category, model, pitch_pct, attenuation_db):
 def add_sounds(raw, rows):
     """Append the sound group to the private copy. The first master is Skyrim.esm."""
     count, next_id = struct.unpack_from("<II", raw, 34)
-    if next_id != FIRST_SOUND or b"SNDR" in raw:
+    if next_id > FIRST_SOUND or b"SNDR" in raw:
         raise ValueError("Review development sound allocation")
     records = bytearray()
     for row in rows:
@@ -145,7 +147,7 @@ def add_sounds(raw, rows):
                           SLIDERS[row.get("slider", "magic")], OUTPUT_MODELS[row["range"]], row.get("pitchPct", 0), row.get("attenuationDb", 0))
         records += struct.pack("<4sIIIIHH", b"SNDR", len(body), 0, 0x01000000 | int(row["form"]["formId"], 16), 0, 44, 0) + body
     output = bytearray(raw) + struct.pack("<4sI4sIII", b"GRUP", 24 + len(records), b"SNDR", 0, 0, 0) + records
-    struct.pack_into("<II", output, 34, count + 1 + len(rows), next_id + len(rows))
+    struct.pack_into("<II", output, 34, count + 1 + len(rows), FIRST_SOUND + len(rows))
     return bytes(output)
 
 
@@ -255,16 +257,15 @@ def compile_esp(work, package, report, sounds):
                 if change := changes.get(op["field_path"]):
                     op["value"] = change["after"]
     dev_ledger = ledger.read_json(ledger.DEFAULT_LEDGER)
-    shapes = {row["contentId"]: row for row in bundle}
     for key, form, name in DEV_FORMS:
         source_key, decided = DEV_TEMPLATES[key]
-        template, source = template_entry(source_key), shapes[source_key]
+        template = template_entry(source_key)
         dev_ledger["entries"].append(development_entry(template, form, contentId=key, decidedIn=decided))
         records.append({"record_type": "MiscItem", "editorid": form["editorId"],
                         "ops": [dict(op, value="스킬 젬: " + name) if op["field_path"] == "Name" else op
                                 for op in by_editor[template["editorId"]]["ops"]]})
         bundle.append({"contentId": key, "nameKo": name, "form": dict(form, plan="new"),
-                       "ready": True, "shape": source["shape"], "defaultInput": source["defaultInput"]})
+                       "ready": True, "shape": ids.DEVELOPMENT_GEMS[key][3]})
     marker = next(e for e in dev_ledger["entries"] if e["editorId"] == "SPOE_ContentGeneration")
     dev_ledger["entries"].append(development_entry(marker, MOTION_GATE, decidedIn="개발판 500"))
     records.append({"record_type": "GlobalShort", "editorid": MOTION_GATE["editorId"],
@@ -343,6 +344,12 @@ def verify_cyclone_poses(package, clips=stamp.ROOT / "prototypes/03-cyclone-clip
                 raise ValueError(f"Missing or stale Cyclone pose: {folder}/{name}. Run gen_cyclone_loop.py and rebuild gen1")
 
 
+# Models that only the development skills and items show.
+DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif", "banner_plant.nif", "banner_pole.nif",
+              "banner_ground.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
+              "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif")
+
+
 def install_rain_assets(package):
     oar = package / "meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE"
     if not (oar / "config.json").is_file():
@@ -360,7 +367,7 @@ def install_rain_assets(package):
             target = folder / clip
             target.parent.mkdir(exist_ok=True)
             target.write_bytes(data)
-    for name in ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif"):
+    for name in DEV_MODELS:
         shutil.copyfile(stamp.ROOT / "data/vfx" / name, package / "meshes/SkyrimPoE/vfx" / name)
 
 

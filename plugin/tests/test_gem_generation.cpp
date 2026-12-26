@@ -348,7 +348,7 @@ POE_TEST("P4b-1 gen1 core loads all effects, statSets, flag stats, metadata, Cyc
     POE_CHECK(poisonBurst && poisonBurst->kind == GemKind::AttackBow && IsAttackGemKind(poisonBurst->kind));
     POE_CHECK(!IsAttackGemKind(GemKind::Spell) && !IsAttackGemKind(GemKind::Support) &&
               !IsAttackGemKind(GemKind::Aura) && !IsAttackGemKind(GemKind::Herald) &&
-              !IsAttackGemKind(GemKind::Trigger) && !IsAttackGemKind(GemKind::Guard) &&
+              !IsAttackGemKind(GemKind::Trigger) && !IsAttackGemKind(GemKind::Guard) && !IsAttackGemKind(GemKind::Power) &&
               !IsAttackGemKind(GemKind::Unknown));
 
     // 11. Spark 다중 statSet(반복 키 누적) 및 플래그 1 적재 후 계산 불변

@@ -13,6 +13,7 @@
 #include "runtime/ModelEffects.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/SandDiskRuntime.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
@@ -554,6 +555,18 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    bool AilmentRuntime::OnConsecratedGround(RE::Actor* actor)
+    {
+        const auto place = GroundPlace(actor);
+        if (!place) return false;
+        const auto position = actor->GetPosition();
+        std::scoped_lock lock(g_mutex);
+        return std::ranges::any_of(g_consecratedGround, [&](const ConsecratedGround& zone) {
+            return zone.place == place && zone.generation == CombatHooks::CombatGeneration() &&
+                position.GetDistance(zone.center) <= kConsecratedGroundRadius;
+        });
+    }
+
     void AilmentRuntime::CreateIgnitedGround(const RE::NiPoint3& center, float radius, double seconds,
         const Core::DamagePacket& asThough, bool generatesMetaEnergy, std::uint64_t generation)
     {
@@ -816,6 +829,11 @@ namespace SkyrimPoE::Runtime
             observed.flags = life;
             return observed;
         }
+
+        [[nodiscard]] double MarkOn(const RE::Actor* target, const Core::TargetCriticalBonus& critical)
+        {
+            return critical.markEffect > 0.0 ? SkillBuffRuntime::MarkCritBonusPct(target->GetFormID()) : 0.0;
+        }
     }
 
     double TargetCriticalFactor(RE::Actor* target, const Core::TargetCriticalBonus& bonus,
@@ -826,8 +844,9 @@ namespace SkyrimPoE::Runtime
         const bool staggered = actor && actor->IsStaggered();
         const auto observations = HitTarget(target, bonus, nullptr, false, preHitLife);
         const auto id = target->GetFormID();
+        const double mark = MarkOn(target, bonus);
         const std::scoped_lock lock(g_mutex);
-        return bonus.Factor(staggered, observations.flags, g_ailments.GetState(id));
+        return bonus.Factor(staggered, observations.flags, g_ailments.GetState(id), mark);
     }
 
     bool ResolveTargetAilmentHit(RE::Actor* target, Core::DamagePacket& packet,
@@ -844,10 +863,11 @@ namespace SkyrimPoE::Runtime
         const bool staggered = actor && actor->IsStaggered();
         const auto observations = HitTarget(target, critical, modifiers.conditional.get(),
             modifiers.openingBlowDamageIncPct != 0.0, preHitLife);
+        const double mark = MarkOn(target, critical);
         const std::scoped_lock lock(g_mutex);
         const auto* state = g_ailments.GetState(actorId);
         const bool changed = Core::ResolveTargetAilmentHit(packet, modifiers, state, ailmentDamage, observations);
-        return Core::ApplyTargetCritical(packet, ailmentDamage, critical, staggered, observations.flags, state) || changed;
+        return Core::ApplyTargetCritical(packet, ailmentDamage, critical, staggered, observations.flags, state, mark) || changed;
     }
 
     NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,

@@ -29,7 +29,6 @@ namespace SkyrimPoE::Core
         unsigned loadedBolts{}, extraRain{}, reloadMs{};
         double movementReductionPct{}, releasedAt{};
         std::uint64_t hailShot{};
-        double aimedRoll = -1;
     };
     struct BowShotSnapshot
     {
@@ -45,12 +44,26 @@ namespace SkyrimPoE::Core
         std::shared_ptr<const StatSnapshot> stats;
         BowCriticalHit criticalHit;
         bool nativeBolt = false;
+        bool repeats = false;  // 이중날개 활: 이 발사를 한 번 더 되풀이한다
+        double aimedRoll = -1;  // 조준 사격 석궁: 치명타 난수를 남겨 두고 맞은 거리에서 확률을 정한다
+        unsigned fragments = 0;  // 이 볼트가 흩어지는 파편 수. 엔진이 쏜 볼트까지 센다
         std::shared_ptr<RainRelease> rain;
+        // 엔진 화살은 맞은 자리와 상대만 알려 주고, 피해는 우리가 따로 준다.
+        [[nodiscard]] bool MarksOnly() const noexcept { return rain || fragments != 0; }
     };
 
     // 엔진은 자기 치명타를 이미 계산한다. 연결한 공격의 PoE 치명타는 발사 때의 능력치로 따로 판정한다.
     [[nodiscard]] BowCriticalHit ResolveBowCriticalHit(const BowShotSnapshot& shot, double rollPct, double distanceScale = 0) noexcept;
     [[nodiscard]] BowCriticalHit BowImpactCritical(const BowShotSnapshot& shot, bool engineCritical) noexcept;
+    // 조준 사격 석궁은 맞은 거리에서 치명타 확률을 정한다. 나머지는 발사할 때 정한 결과를 그대로 쓴다.
+    [[nodiscard]] BowCriticalHit BowCriticalAt(const BowShotSnapshot& shot, double travelledSkyrim) noexcept;
+    // 이중날개 활: 반복할 수 있는 활 공격을 chancePct의 확률로 한 번 더 쏜다. 비를 내리는 스킬은 되풀이하지 않는다. rollPct는 [0, 100).
+    [[nodiscard]] inline bool RepeatsBowAttack(const BowShotSnapshot& shot, bool repeatable, double chancePct, double rollPct) noexcept
+    {
+        return repeatable && !shot.rain && rollPct < chancePct;
+    }
+    // 되풀이한 공격은 비용이 없고 치명타를 새로 판정한다. 다시 되풀이하지 않는다.
+    [[nodiscard]] BowShotSnapshot RepeatedBowShot(const BowShotSnapshot& shot, double critRollPct);
     [[nodiscard]] constexpr bool BowHooksAvailable(bool fire, bool launch, bool impact, bool damage) noexcept
     {
         return fire && launch && impact && damage;
@@ -64,7 +77,17 @@ namespace SkyrimPoE::Core
         std::uint32_t cellId{}, worldspaceId{};
         std::array<float, 3> origin{}, direction{};
         float weaponDamage{}, scale{ 1.0f }, speedMultiplier{ 1.0f };
+        float range{};  // 이 활이 정한 사거리. 0이면 투사체 폼의 값 그대로 쓴다. 튕기거나 관통한 뒤에도 이어서 센다.
     };
+
+    // 스카이림의 화살은 원래 사거리(120000)만큼 날지만, 적이 움직이는 구역은 플레이어의 셀에서 두 칸까지다.
+    // 사거리 증감은 그 거리를 기준으로 잡아야 실제로 짧아진다(결정 549).
+    inline constexpr double kArrowReach = 8192.0;
+    [[nodiscard]] inline float ArrowRange(double increasedPct) noexcept
+    {
+        return std::isfinite(increasedPct) && increasedPct != 0.0
+            ? static_cast<float>(kArrowReach * std::max(0.05, 1.0 + increasedPct / 100.0)) : 0.0f;
+    }
 
     enum class BowFlightKind { Primary, Volley, Pierce, Fork, Chain };
     [[nodiscard]] constexpr bool IsBowRelaunch(BowFlightKind kind) noexcept
@@ -127,6 +150,8 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] double BowSupportScale(const NativeAttackAugmentStats& supports, bool forked, bool pierced) noexcept;
     [[nodiscard]] double BowHitScale(const BowArrowHit& hit, double critMult) noexcept;
+    // 엔진의 적중 계산을 거치지 않고 발사 때 기록한 무기 피해로 낸 피해. 땅에 떨어지는 공격과 파편이 쓴다.
+    [[nodiscard]] double BowRecordedDamage(const BowArrowHit& hit, double critMult) noexcept;
     // Apply after capturing the ailment basis. A lightning beam starts at hop zero.
     [[nodiscard]] double BowAfterChainDamageMult(const BowArrowHit& hit, unsigned lightningBeamHop = 0) noexcept;
 

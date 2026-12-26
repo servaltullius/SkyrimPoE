@@ -13,6 +13,7 @@
 #include "core/Gen1DropForms.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
+#include "core/SkillBuffs.h"
 
 #include <atomic>
 #include <mutex>
@@ -303,7 +304,8 @@ namespace SkyrimPoE::Runtime
             if (matchedKey) *matchedKey = key;
             return g_meta[main].occupied && g_meta[main].baseFormId == weapon && g_meta[main].key == key &&
                 (key.IsValid() || (!g_meta[main].gen1Record && (local.blackfireShare > 0 || local.bowRainIncreasedPct > 0 ||
-                    local.additionalBolts || local.rainAdditionalCount || local.reloadMs))) &&
+                    local.additionalBolts || local.rainAdditionalCount || local.reloadMs || local.projectileRangeIncPct != 0.0 ||
+                    local.attackRepeatChancePct > 0 || local.mergingDoubleChancePct > 0))) &&
                 g_equipment.gen1WeaponLocal[main] == local;
         }
         return false;
@@ -417,6 +419,9 @@ namespace SkyrimPoE::Runtime
                         Core::ApplyGen1EquipmentValues(input, *stats, record);
                         nextEquipment.gen1Passives[idx] = stats->global;
                         nextEquipment.gen1WeaponLocal[idx] = stats->local.weaponLocal;
+                        const auto* temper = isWeapon && extra ? extra->GetByType<RE::ExtraHealth>() : nullptr;
+                        nextEquipment.gen1WeaponLocal[idx].temperQualityPct = Core::TemperQualityPct(
+                            stats->local.weaponLocal.maximumQualityBonus, temper ? temper->health : 1.0);
                         if (isWeapon && slot == Core::EquipSlot::MainHand) {
                             gen1MainWeaponTag = Core::Gen1MeleeWeaponTag(*g_gen1Items, stats->baseId);
                         } else if (isWeapon && slot == Core::EquipSlot::OffHand) {

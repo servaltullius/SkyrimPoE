@@ -46,6 +46,9 @@
 #include "runtime/BuffRuntime.h"
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/SkillBuffRuntime.h"
+#include "runtime/SummonLimitRuntime.h"
+#include "runtime/MeleeReachRuntime.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/InfusionRuntime.h"
@@ -481,6 +484,9 @@ namespace
         Runtime::BuffRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::SandDiskRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::BladePillarRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::SkillBuffRuntime::Initialize(&g_statEngine, &g_dataPack);
+        Runtime::MeleeReachRuntime::Install(&g_statEngine);
+        Runtime::SummonLimitRuntime::Install(&g_statEngine);
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
         Runtime::InfusionRuntime::Initialize(&g_statEngine);
@@ -507,6 +513,8 @@ namespace
             Runtime::BuffRuntime::ResetOnRevert();
             Runtime::SandDiskRuntime::Reset();
             Runtime::BladePillarRuntime::Reset();
+            Runtime::SkillBuffRuntime::Reset();
+            Runtime::MeleeReachRuntime::Reset();
             Runtime::BloodLossRuntime::Reset();
             Runtime::RunicWardRuntime::Reset();
             Runtime::InfusionRuntime::Reset();
@@ -538,12 +546,16 @@ namespace
                 Runtime::BuffRuntime::Tick(dt, paused);
                 if (!paused) Runtime::SandDiskRuntime::Update(dt);
                 if (!paused) Runtime::BladePillarRuntime::Update(dt);
+                if (!paused) Runtime::SkillBuffRuntime::Tick(dt);
+                if (!paused) Runtime::MeleeReachRuntime::Tick();
                 if (!paused) Runtime::BloodLossRuntime::Update();
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
             } else {
                 Runtime::SandDiskRuntime::Reset();
                 Runtime::BladePillarRuntime::Reset();
+                Runtime::SkillBuffRuntime::Reset();
+                Runtime::MeleeReachRuntime::Reset();
                 Runtime::BloodLossRuntime::Reset();
                 Runtime::RunicWardRuntime::Reset();
                 Runtime::InfusionRuntime::Reset();

@@ -115,7 +115,8 @@ namespace SkyrimPoE::Core::SkyTooltip
         {
             if (IsAttackGemKind(kind)) return "스킬 젬 · 공격";
             switch (kind) {
-                case GemKind::Spell: return "스킬 젬 · 주문";
+                case GemKind::Spell:
+                case GemKind::Power: return "스킬 젬 · 주문";
                 case GemKind::Aura: return "스킬 젬 · 버프";
                 case GemKind::Herald: return "스킬 젬 · 전령";
                 case GemKind::Guard: return "스킬 젬 · 가드";

@@ -3,6 +3,7 @@
 from copy import deepcopy
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -32,8 +33,9 @@ def test_trial_metadata_ids_and_deferred_effects(candidate):
     assert (meta["gameVersion"], meta["clientVersion"], meta["playable"]) == ("1.0-preview", CLIENT_VERSION, False)
     assert meta["baselinePackSha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     before, after = baseline["gems"], candidate["gems"]
-    added = {"gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap"}
-    assert before.keys() | added == after.keys() and len(after) == 58
+    added = {"gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap",
+             "gem.WarBanner", "gem.SnipersMark", "gem.SoulOffering", "gem.FragmentationRounds"}
+    assert before.keys() | added == after.keys() and len(after) == 62
     assert meta["trialAddedGems"] == sorted(added)
     assert {k for k in before if before[k] != after[k]} | added == set(meta["trialApplied"])
     # Every active gem has its client quality; the infusion and quality help reach the rest.
@@ -150,7 +152,7 @@ def test_active_gem_quality_matches_the_pob_reference(candidate):
                 rows = [[sorted(row) if isinstance(row, list) else row for row in line] for line in reference[field]]
                 assert sorted(effect[field]) == sorted(rows), (key, field)
             compared += bool(effect["qualityStats"])
-    assert compared == 33
+    assert compared == 38
 
 
 def test_quality_that_the_client_changed_stops_the_compiler(candidate):
@@ -328,6 +330,102 @@ def test_hailstorm_rounds_rejects_moving_attack_cost_to_ammunition(candidate):
     ]
     with pytest.raises(ValueError, match="level 1: HailstormRoundsAmmoPlayer"):
         compiler.hail_game10.build_hailstorm_rounds(tables, review.DEFAULT_GAME, review.DEFAULT_EXTRA, hashes)
+
+
+EQUIPMENT_SKILLS = {
+    "gem.WarBanner": ("전쟁 깃발", "S8", "power", 4, "act_str.lua"),
+    "gem.SnipersMark": ("저격수의 징표", "S13", "power", 7, "act_dex.lua"),
+    "gem.SoulOffering": ("영혼 공물", "S13", "power", 13, "act_int.lua"),
+    "gem.FragmentationRounds": ("파편 탄환", "S7", "bowRelease", 1, "act_str.lua"),
+}
+
+
+def named(stat_set, level):
+    return dict(stat_set.get("constantStats", [])) | dict(zip(stat_set["stats"], stat_set["levels"][str(level)]["values"]))
+
+
+def test_equipment_skills_carry_the_client_values_the_runtime_reads(candidate):
+    gems = candidate["gems"]
+    for key, (name, shape, control, tier, _) in EQUIPMENT_SKILLS.items():
+        gem = gems[key]
+        assert (gem["nameKo"], gem["shape"], gem["defaultInput"], gem["ready"], gem["source"]["Tier"]) == (name, shape, control, True, tier)
+        assert (gem["naturalMaxLevel"], gem["calculationLevelCount"]) == (20, 40)
+        for text in (gem["helpKo"], gem["qualityHelpKo"]):
+            known = {stat for e in gem["effects"] for s in e["statSets"] for stat in named(s, 1)}
+            known |= {row[0] for e in gem["effects"] for row in e["qualityStats"]}
+            assert {part.split("/")[0] for part in re.findall(r"{([^}]+)}", text)} <= known
+
+    reservation, banner = gems["gem.WarBanner"]["effects"]
+    assert {row["spiritReservationFlat"] for row in reservation["levels"].values()} == {30}
+    planted = named(banner["statSets"][0], 20)
+    assert [planted[k] for k in ("active_skill_requires_X_glory", "base_skill_effect_duration",
+                                 "base_skill_buff_attack_damage_+%_final_to_apply")] == [100, 10_000, 25]
+
+    mark, = gems["gem.SnipersMark"]["effects"]
+    assert (mark["levels"]["1"]["cost"], mark["levels"]["1"]["cooldown"]) == ({"Mana": 18}, 6)
+    assert [named(mark["statSets"][0], n)["enemy_additional_critical_strike_multiplier_against_self"] for n in (1, 10, 20)] == [20, 47, 77]
+
+    offering, = gems["gem.SoulOffering"]["effects"]
+    assert [named(offering["statSets"][0], n)["power_offering_buff_spell_damage_+%"] for n in (1, 10, 20)] == [20, 47, 77]
+
+    ammo, shot = gems["gem.FragmentationRounds"]["effects"]
+    fragments, shatter = shot["statSets"]
+    assert "cost" not in ammo["levels"]["1"] and shot["levels"]["1"]["cost"] == {"Mana": 6}
+    assert named(ammo["statSets"][0], 1)["base_number_of_crossbow_bolts"] == 1
+    assert [named(fragments, n)["base_number_of_projectiles"] for n in (1, 20)] == [10, 10]
+    assert "Merging" in shot["skillTypes"] and "never_freeze" in fragments["stats"]
+    assert (shatter["index"], named(shatter, 1)["active_skill_base_area_of_effect_radius"]) == (3, 20)
+    for number, (hit, burst) in {"1": (.2, 3.5), "10": (.4, 7.19), "20": (.72, 14.29)}.items():
+        assert shot["levels"][number]["baseMultiplier"] == fragments["levels"][number]["baseMultiplier"] == hit
+        assert shatter["levels"][number]["baseMultiplier"] == burst
+
+
+@pytest.mark.parametrize("key", EQUIPMENT_SKILLS)
+def test_equipment_skills_match_the_pob_reference(candidate, key):
+    from extract import assignments
+    from luadata import parse
+
+    path = Path("Data/Skills") / EQUIPMENT_SKILLS[key][-1]
+    source = Path("G:/poe/PathOfBuilding-PoE2-0.26.0/src") / path
+    if not source.is_file():
+        pytest.skip("Local PoB 0.26.0 reference unavailable")
+    lua, gem = source.read_text(encoding="utf-8-sig"), candidate["gems"][key]
+    for effect in gem["effects"]:
+        marker = f'skills["{effect["grantedEffectId"]}"] = {{'
+        block = lua.split(marker, 1)[1].split("\n}\n", 1)[0]
+        exported, = assignments(parse(marker + block + "\n}\n", str(path)), path, "skills")
+        reference = compiler.review.gems.compile_effect(exported, gem["attributeMultipliers"])
+        assert set(effect["skillTypes"]) == set(reference["skillTypes"]) and effect["weaponTypes"] == reference["weaponTypes"]
+        for level, row in reference["levels"].items():
+            for field, omitted in (("baseMultiplier", 1), ("cooldown", None), ("spiritReservationFlat", None)):
+                assert effect["levels"][level].get(field, omitted) == row.get(field, omitted), (level, field)
+            if effect["grantedEffectId"] != "FragmentationRoundsPlayer":
+                assert effect["levels"][level].get("cost") == row.get("cost"), level
+        if effect["grantedEffectId"] == "FragmentationRoundsPlayer":  # PoB still has the 1.0.0 cost, which 1.0.1 lowered
+            assert [(effect["levels"][n]["cost"]["Mana"], reference["levels"][n]["cost"]["Mana"]) for n in ("1", "10", "20")] == [
+                (6, 6), (18, 20), (42, 47)]
+        pinned = compiler.equipment_skills_game10.GEMS[key].effects[gem["effects"].index(effect)]
+        for row, ours, theirs in zip(pinned.sets, effect["statSets"], reference["statSets"], strict=True):
+            for level in reference["levels"]:
+                expected = named(theirs, level)
+                # PoB copies the first set into the additional ones without the ignored stats. The client lists the difference.
+                actual = named(effect["statSets"][0], level) | dict.fromkeys(row.ignored, 0) | named(ours, level)
+                assert {k: actual[k] for k in expected} == expected, (ours["index"], level)
+
+
+@pytest.mark.parametrize(("key", "table", "owner", "field", "value"), [
+    ("gem.WarBanner", "grantedeffectsperlevel", "WarBannerReservationPlayer", "Reservation", 0),
+    ("gem.SnipersMark", "grantedeffectsperlevel", "SnipersMarkPlayer", "Cooldown", 0),
+    ("gem.SoulOffering", "grantedeffectstatsetsperlevel", "SoulOfferingPlayer", "AdditionalStatsValues", [-1]),
+    ("gem.FragmentationRounds", "grantedeffectsperlevel", "FragmentationRoundsAmmoPlayer", "CostAmounts", [6]),
+])
+def test_equipment_skills_reject_a_changed_client(candidate, key, table, owner, field, value):
+    review, skills = compiler.review, compiler.equipment_skills_game10
+    tables, hashes = review.read_indexed_tables(review.DEFAULT_GAME, review.DEFAULT_EXTRA)
+    column = "GrantedEffect" if table == "grantedeffectsperlevel" else "StatSet"
+    tables[table] = [dict(row, **{field: value}) if (row[column] or {}).get("Id") == owner else row for row in tables[table]]
+    with pytest.raises(ValueError, match=owner):
+        skills.build_gem(skills.GEMS[key], tables, review.DEFAULT_GAME, review.DEFAULT_EXTRA, hashes)
 
 
 def test_trial_resolved_damage_named_stats_and_speed(candidate):

@@ -23,6 +23,7 @@
 #include "core/HeraldCore.h"
 #include "core/MetaBuffCore.h"
 #include "core/NativeBinding.h"
+#include "core/PowerSkills.h"
 #include "core/GemHelp.h"
 #include "core/MonsterModSystem.h"
 #include "core/ItemAffixParser.h"
@@ -1542,10 +1543,10 @@ namespace
             }
         }
         for (const auto id : {"base.Artillery_Bow", "base.Obliterator_Bow", "base.Lumen_Mace", "base.Colosseum_Plate", "base.Execratus_Hammer", "base.Dedalian_Crossbow", "base.Conqueror_Plate", "base.Construct_Hammer", "base.Fortified_Hammer",
-                 "base.Corvus_Mantle", "base.Devout_Garb", "base.Elegant_Crossbow", "base.Piercing_Crossbow",
+                 "base.Elegant_Crossbow", "base.Piercing_Crossbow",
                  "base.Bleak_Crossbow", "base.Engraved_Crossbow", "base.Varnished_Crossbow",
                  "base.Dyad_Crossbow", "base.Gemini_Crossbow", "base.Twin_Crossbow",
-                 "base.Enlightened_Robe", "base.Heroic_Armour", "base.Revered_Vestments"}) {
+                 "base.Enlightened_Robe"}) {
             const auto* base = pack.FindBase(id);
             POE_CHECK(base && base->implicitLines.size() == 1);
             const auto& line = base->implicitLines.front();
@@ -1564,14 +1565,9 @@ namespace
                 base->id == "base.Twin_Crossbow";
             const bool crossbow = extraBolt || extraRain;
             const bool infusions = base->id == "base.Enlightened_Robe";
-            const bool active = crossbow || rain || holy || light || plate || bolt || aimed || ground || reckoning || infusions;
             if (crossbow) {
                 POE_CHECK(base->family == Gen1ItemFamily::Crossbow && line.scope == Gen1LineScope::Local);
                 POE_CHECK(line.statKey == (extraBolt ? "local.additionalBolts" : "local.rainAdditionalCount"));
-            }
-            if (!active) {
-                POE_CHECK(line.statKey.empty() && !line.textTemplateKo.empty());
-                POE_CHECK(line.text.contains("[Inactive]"));
             }
             Gen1ItemRecord item;
             item.baseId = base->id;
@@ -1641,7 +1637,7 @@ namespace
             const auto card = BuildGen1EquipmentPayload(pack, decoded);
             POE_CHECK(card && card->at("implicit").size() == 1);
             const auto& effect = card->at("implicit").at(0);
-            POE_CHECK(effect.at("rollable") == active && effect.at("textKo") == line.textTemplateKo);
+            POE_CHECK(effect.at("rollable") == true && effect.at("textKo") == line.textTemplateKo);
             decoded.implicitValues = { 35 };
             const auto stale = ComputeGen1ItemStats(pack, category, 80, &decoded);
             POE_CHECK(stale && stale->global.intimidateWhenHitSeconds == 0 && !stale->local.weaponLocal.TracksBolt() &&
@@ -1650,6 +1646,68 @@ namespace
                 !stale->global.avoidLightStun && !stale->global.slamJaggedGroundChancePct && !stale->global.reckoningWhenHit);
             const auto staleCard = BuildGen1EquipmentPayload(pack, decoded);
             POE_CHECK(staleCard && staleCard->at("implicit").at(0).at("rollable") == false);
+        }
+        {
+            // 1.0에서 새로 들어와 한동안 설명만 보이던 고정 효과. 굴림값이 없는 줄은 low를 0으로 둔다.
+            struct Expected
+            {
+                std::string_view id;
+                std::size_t line;
+                double (*value)(const Gen1ItemStats&);
+                double fixed, low, high;
+            };
+#define GLOBAL(field) [](const Gen1ItemStats& s) { return static_cast<double>(s.global.field); }
+#define LOCAL(field) [](const Gen1ItemStats& s) { return static_cast<double>(s.local.weaponLocal.field); }
+            const Expected expected[]{
+                { "base.Corvus_Mantle", 0, GLOBAL(temporaryMinionLimit), 0, 1, 2 },
+                { "base.Devout_Garb", 0, GLOBAL(accuracyFromIntelligence), 1, 0, 0 },
+                { "base.Double_Limb_Bow", 0, LOCAL(projectileRangeIncPct), -50, 0, 0 },
+                { "base.Double_Limb_Bow", 1, LOCAL(maximumQualityBonus), 20, 0, 0 },
+                { "base.Esoteric_Crossbow", 0, LOCAL(mergingDoubleChancePct), 0, 15, 20 },
+                { "base.Gladiator_Armour", 0, GLOBAL(gloryWhenHit), 1, 0, 0 },
+                { "base.Akoyan_Club", 0, GLOBAL(gloryOnKill), 1, 0, 0 },
+                { "base.Jade_Club", 0, GLOBAL(gloryOnKill), 1, 0, 0 },
+                { "base.Glorious_Plate", 0, GLOBAL(gloryOnWarcry), 0, 3, 5 },
+                { "base.Greatbow", 0, LOCAL(attackRepeatChancePct), 0, 20, 25 },
+                { "base.Havoc_Raiment", 0, GLOBAL(offeringEffectIncPct), 0, 20, 30 },
+                { "base.Heavy_Bow", 0, GLOBAL(additionalMarks), 1, 0, 0 },
+                { "base.Strider_Vest", 0, GLOBAL(markEffectIncPct), 0, 15, 20 },
+                { "base.Heroic_Armour", 0, GLOBAL(bannerAuraMagnitudeIncPct), 0, 12, 20 },
+                { "base.Revered_Vestments", 0, GLOBAL(immuneToCurses), 1, 0, 0 },
+                { "base.Spiked_Club", 0, LOCAL(meleeStrikeRangeIncPct), 25, 0, 0 },
+                { "base.Torment_Jacket", 0, GLOBAL(tailwindOnStealth), 1, 0, 0 },
+            };
+#undef GLOBAL
+#undef LOCAL
+            for (const auto& row : expected) {
+                const auto* base = pack.FindBase(row.id);
+                POE_CHECK(base && base->implicitLines.size() > row.line);
+                const Gen1EquipmentCategory category{ base->family, std::nullopt };
+                Gen1ItemRecord item;
+                item.baseId = row.id;
+                item.itemLevel = 80;
+                const auto check = [&](std::vector<double> values, double want) {
+                    item.implicitValues = std::move(values);
+                    const auto stats = ComputeGen1ItemStats(pack, category, 80, &item);
+                    POE_CHECK(stats && row.value(*stats) == want);
+                    const auto card = BuildGen1EquipmentPayload(pack, item);
+                    POE_CHECK(card && card->at("implicit").at(row.line).at("rollable") == (want != 0));
+                    POE_CHECK(!card->at("implicit").at(row.line).at("text").get<std::string>().contains("Inactive"));
+                };
+                if (row.low == 0) {
+                    check({}, row.fixed);
+                    check({ 35 }, 0);  // 줄의 모양이 바뀌기 전에 저장된 굴림값
+                    continue;
+                }
+                const auto rolled = RollGen1ItemValues(base->implicitLines, rng);
+                POE_CHECK(rolled.size() == 1 && rolled.front() >= row.low && rolled.front() <= row.high);
+                check({ row.low }, row.low);
+                check({ row.high }, row.high);
+                check({ row.low - 1 }, 0);
+                check({ row.high + 1 }, 0);
+                check({ row.low + 0.5 }, 0);
+                check({}, 0);  // 굴림값이 없던 때에 감정한 장비
+            }
         }
         for (const auto id : {"base.Morning_Star", "base.Crown_Mace", "base.Plated_Mace", "base.Marching_Mace"}) {
             const auto* base = pack.FindBase(id);
@@ -1871,6 +1929,48 @@ namespace
             POE_CHECK(snapshot->SkillQuality(own) == total && snapshot->slotStats[0].ailmentBlast);
             POE_CHECK_NEAR(snapshot->slotStats[0].ailmentBlast->extraRemnantChancePct, chance, 1e-9);
         }
+    }
+
+    // 장비 고정 줄이 가리키는 스킬 넷(결정 549). 수치는 클라이언트 1.0.1의 값이다.
+    void CheckDevEquipmentSkills(const DataPack& pack)
+    {
+        const std::array ids{ std::pair{ std::string(kWarBannerGemId), GemKind::Aura }, std::pair{ std::string(kSnipersMarkGemId), GemKind::Power },
+            std::pair{ std::string(kSoulOfferingGemId), GemKind::Power }, std::pair{ std::string("gem.FragmentationRounds"), GemKind::AttackBow } };
+        for (const auto& [id, kind] : ids) {
+            const auto* def = pack.FindGem(id, 1);
+            POE_CHECK(def && def->kind == kind && GemForms::ActiveForm(1, id) && !GemForms::ActiveForm(0, id));
+            for (std::uint8_t level = 1; def && level <= 20; ++level) {
+                const auto help = BuildGemHelpText(*def, level, 20);
+                POE_CHECK(def->GetCalculationRow(level) && !help.empty() && help.find('{') == std::string::npos);
+            }
+        }
+        const auto banner = ReadBannerSkill(pack, 1), banner20 = ReadBannerSkill(pack, 20);
+        POE_CHECK(banner && banner20 && banner->gloryCost == 100 && banner->durationSec == 10 && banner->radiusPoe == 45 && banner20->radiusPoe == 61);
+        POE_CHECK(banner && banner->buff == (BannerBuff{ .attackDamageMorePct = 25, .accuracyIncPct = 50, .attackSpeedIncPct = 25 }));
+        const auto mark = ReadMarkSkill(pack, 1), mark20 = ReadMarkSkill(pack, 20);
+        POE_CHECK(mark && mark20 && mark->durationSec == 8 && mark->critBonusPct == 20 && mark20->critBonusPct == 77);
+        const auto offering = ReadOfferingSkill(pack, 1), offering20 = ReadOfferingSkill(pack, 20);
+        POE_CHECK(offering && offering20 && offering->durationSec == 6 && offering->spellDamageIncPct == 20 && offering20->spellDamageIncPct == 77);
+        POE_CHECK(!ReadMarkSkill(pack, 0) && !ReadMarkSkill(pack, 21));
+
+        const auto shot = [&](std::uint8_t level, std::uint8_t quality) {
+            return ResolveBowGemStats(pack, "gem.FragmentationRounds", level, {}, quality).value_or(BowGemStats{});
+        };
+        const auto first = shot(1, 0), last = shot(20, 0);
+        POE_CHECK(first.effect == BowGemEffect::Fragments && first.UsesCrossbow() && !first.IsHail() && !first.IsRain());
+        POE_CHECK(first.count == 10 && first.manaCost == 6 && last.manaCost == 42 && first.fragments->pierce == 2 && last.fragments->pierce == 4);
+        POE_CHECK_NEAR(first.attackDamageMult, 0.2, 1e-9);
+        POE_CHECK_NEAR(last.attackDamageMult, 0.72, 1e-9);
+        POE_CHECK_NEAR(first.fragments->shatterDamageMult, 3.5, 1e-9);
+        POE_CHECK_NEAR(last.fragments->shatterDamageMult, 14.29, 1e-9);
+        POE_CHECK(first.fragments->shatterRadiusSkyrim == 200 && first.fragments->speedVariation == 0.6 && first.effectAilments.neverFreeze);
+        // 품질 10%마다 파편이 하나 늘고, 그 사이의 품질은 버린다.
+        for (const auto [quality, extra] : { std::pair{ 9, 0u }, std::pair{ 10, 1u }, std::pair{ 19, 1u }, std::pair{ 20, 2u } }) {
+            POE_CHECK(shot(1, static_cast<std::uint8_t>(quality)).count == 10 + extra);
+        }
+
+        // 활과 석궁 젬을 함께 끼우면 든 무기에 맞는 칸을 고른다.
+        POE_CHECK(pack.FiresBolts("gem.FragmentationRounds") && pack.FiresBolts("gem.HailstormRounds") && !pack.FiresBolts("gem.LightningArrow"));
     }
 
     void CheckDevRain(const DataPack& pack)
@@ -2468,6 +2568,7 @@ int CheckClientTrial(const std::filesystem::path& source)
     CheckDevCyclone(core);
     CheckDevChain(core);
     CheckDevBrutality(core);
+    CheckDevEquipmentSkills(core);
     CheckDevArmour(items);
     CheckTrialSkills(core, root.at("core").at("meta").at("gemSource").at("cyclone"));
     POE_CHECK(core.ExpectedDefense(80).bestArmour == 1411);
@@ -2577,6 +2678,7 @@ int CheckDevPackage(const std::filesystem::path& root)
     CheckDevCyclone(core);
     CheckDevChain(core);
     CheckDevBrutality(core);
+    CheckDevEquipmentSkills(core);
     CheckDevArmour(gen1);
     CheckTrialSkills(core, meta[0].at("gemSource").at("cyclone"));
     std::cout << "Verified development build " << check.identity->buildId << "\n";

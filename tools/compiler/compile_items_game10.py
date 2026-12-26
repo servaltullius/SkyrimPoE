@@ -327,7 +327,6 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
     display = {key: templates[name] for key, name in display_names.items()}
     fixed = {}
     applied_fixed = {}
-    deferred_fixed = {}
     baseline_weapon_damage = []
     base_counts = Counter()
     for index, row in enumerate(pack["bases"]):
@@ -356,13 +355,12 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
                     evidence = pending_implicit_evidence(row, old, bases[key], previous.mods, mods)
                     before_ranges = [bounds for line in row["implicitLines"] for bounds in line["ranges"]]
                     after_ranges = [bounds for line in base["implicitLines"] for bounds in line["ranges"]]
-                    applied = any(line.get("statKey") for line in base["implicitLines"])
-                    evidence.update(runtimeStatus="implemented" if applied else "displayOnly",
+                    evidence.update(runtimeStatus="implemented",
                                     rollRanges={"baseline": before_ranges, "trial": after_ranges},
                                     implicitLineCounts={"baseline": len(row["implicitLines"]),
                                                         "trial": len(base["implicitLines"])},
                                     requiresFreshTrialRecord=True)
-                    (applied_fixed if applied else deferred_fixed)[row["id"]] = evidence
+                    applied_fixed[row["id"]] = evidence
         base_counts.update(field for field in row if row[field] != base[field])
         if "reloadMs" in base:
             base_counts["reloadMs"] += 1
@@ -399,7 +397,6 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
         "affixChangesByField": dict(sorted(affix_counts.items())),
         "baselineFixedEffects": fixed,
         "appliedFixedEffects": applied_fixed,
-        "deferredFixedEffects": deferred_fixed,
         "baselineMixedWeaponDamage": baseline_weapon_damage,
         "baselineAffixMechanics": blocked,
         "baselineSystems": ["adopted roster and IDs", "required character level", "unverified class tag inheritance",
@@ -427,8 +424,7 @@ def main():
         print("Verified" if args.check else "Wrote", OUTPUT, len(pack["bases"]), "bases and", len(pack["affixes"]),
               "affixes with", len(pending["baselineFixedEffects"]), "fixed effects and",
               len(pending["baselineAffixMechanics"]), "affix mechanics retained from the baseline")
-        print(len(pending["appliedFixedEffects"]), "fixed effects active in this migration and",
-              len(pending["deferredFixedEffects"]), "displayed without gameplay effects")
+        print(len(pending["appliedFixedEffects"]), "fixed effects active in this migration")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Client item trial failed: {exc}\n")
 

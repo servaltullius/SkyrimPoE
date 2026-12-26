@@ -29,9 +29,11 @@
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/FragmentRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/MeleeProbe.h"
+#include "runtime/MeleeReachRuntime.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/GemInventory.h"
@@ -51,6 +53,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/TrueHudBridge.h"
@@ -73,6 +76,7 @@
 #include "core/RulesPack.h"
 #include "core/ItemAffixParser.h"
 #include "core/ItemCrafting.h"
+#include "core/PowerSkills.h"
 #include "core/ItemDisplayName.h"
 #include "core/ItemFormatter.h"
 #include "core/KillTracker.h"
@@ -185,14 +189,6 @@ namespace SkyrimPoE::Runtime
         constexpr float kTestIsolationRadius = 1200.0f;
         constexpr auto kFrenzyPlugin = "BerserkerFrenzy.esp"sv;
         constexpr RE::FormID kFrenzyEffectLocalId = 0x800;
-
-        using DealDamageFn = void*(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand);
-        // DllMain 로더 락 안에서 Address Library를 열지 않도록 함수 내부 static으로 지연 해석한다.
-        void CallDealDamage(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand)
-        {
-            static const REL::Relocation<DealDamageFn> fn{ REL::RelocationID(37673, 38627) };
-            (void)fn(attacker, target, projectile, leftHand);
-        }
 
         enum class Phase : std::uint8_t
         {
@@ -1247,6 +1243,7 @@ namespace SkyrimPoE::Runtime
             bool right = true;        // Tap·Hold 손
             std::function<void(RE::PlayerCharacter*)> run;  // Custom. Hold와 Wait에 있으면 그동안 매 틱 부른다
             std::function<bool()> skipIf;                   // 참이면 이 동작을 건너뜀(이미 이룬 뒤의 재시도 공격)
+            std::function<bool()> until;                    // Wait를 시간이 다 되기 전에 끝낼 조건
         };
 
         struct MeleeTestState
@@ -1492,7 +1489,7 @@ namespace SkyrimPoE::Runtime
         };
         EnemyEsTestState g_esTest{};
 
-        // caster가 플레이어에게 남긴 활성 효과를 적고, dispel이면 걷어낸다. 엔진 실제 타격(CallDealDamage)은 로드 오더의
+        // caster가 플레이어에게 남긴 활성 효과를 적고, dispel이면 걷어낸다. 엔진 실제 타격(DealWeaponHit)은 로드 오더의
         // 온히트 주문(퍽 진입점·공격 데이터·마법부여)을 함께 걸 수 있고, 그 효과의 체력 감소 틱은 결정 185의 받는 마법
         // 기록 자리에서 시전자를 다시 교전 적으로 기록한다.
         struct CasterEffects
@@ -4469,7 +4466,7 @@ namespace SkyrimPoE::Runtime
         enum class KillLoopOutcome { Pending, KillConfirmed, Failed };
 
         // A1·A5·B2·B3 공용: startCombat=false 소환 → 실제 적대 확인(2초 뒤 미적대면 타격·카운트 없이 폐기) →
-        // CallDealDamage 선타 → DoDamage 처치 → KillTracker rewardClaimed + 0.5초 확인.
+        // DealWeaponHit 선타 → DoDamage 처치 → KillTracker rewardClaimed + 0.5초 확인.
         KillLoopOutcome StepHostileKillLoop(
             RE::PlayerCharacter* player,
             HostileKillLoopState& loop,
@@ -4535,7 +4532,7 @@ namespace SkyrimPoE::Runtime
                         return KillLoopOutcome::Pending;
                     }
                 }
-                CallDealDamage(player, mob.get(), nullptr, false);
+                SkillExecution::DealWeaponHit(player, mob.get(), false);
                 loop.firstHitSent = true;
                 loop.killDealt = mob->IsDead();
                 loop.mobSince = now;
@@ -13268,7 +13265,7 @@ namespace SkyrimPoE::Runtime
                 if (action.run) {
                     action.run(player);
                 }
-                return elapsed >= action.value;
+                return elapsed >= action.value || (action.until && action.until());
             case K::SampleWait:
                 MeleeProbe::Mark(std::format("뗀 뒤 {:.2f}초", elapsed));
                 return elapsed >= action.value;
@@ -18293,7 +18290,7 @@ namespace SkyrimPoE::Runtime
                     if (magic) {
                         test.magicCastsSent += ApplyHMagicHit(boss, player) ? 1u : 0u;
                     } else {
-                        CallDealDamage(boss, player, nullptr, false);
+                        SkillExecution::DealWeaponHit(boss, player, false);
                     }
                 }
                 if (magic) {
@@ -21123,7 +21120,7 @@ namespace SkyrimPoE::Runtime
                 break;
             }
             // 실제 무기 타격(DealDamage -> ApplyHitHook -> RecordFirstHitHostility(false) -> HandleHealthDamageHook)
-            CallDealDamage(player, npc.get(), nullptr, false);
+            SkillExecution::DealWeaponHit(player, npc.get(), false);
             EnterPhase(Phase::ScenarioC_NonHostileFinishWait);
             break;
         }
@@ -23849,7 +23846,7 @@ namespace SkyrimPoE::Runtime
                 values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
                     kHDeathProbeHealth - health);
             }
-            CallDealDamage(boss, player, nullptr, false);
+            SkillExecution::DealWeaponHit(boss, player, false);
             ++g_hDeathInterceptHitsSent;
             if (player->IsDead()) {
                 Check(kHOutdoorReturnCheck, false, "The engine attack killed the player.");
@@ -24610,7 +24607,7 @@ namespace SkyrimPoE::Runtime
                     }
                     g_hNextBossHitSec = PhaseElapsedSec() + kHBossHitIntervalSec;
                     g_hCompanionAttackPhase = act.arenaPhase;
-                    CallDealDamage(attacker.get(), boss, nullptr, false);
+                    SkillExecution::DealWeaponHit(attacker.get(), boss, false);
                     g_hArenaDamageKill = boss->IsDead() || BossHealthRatio(boss) <= 0.0;
                 }
             }
@@ -25307,7 +25304,7 @@ namespace SkyrimPoE::Runtime
                 if (!switched && g_esTest.incomingTries < 10 && waited < 6.0) {
                     if (bActor && waited >= 0.3 * (g_esTest.incomingTries + 1)) {
                         ++g_esTest.incomingTries;
-                        CallDealDamage(bActor.get(), player, nullptr, false);
+                        SkillExecution::DealWeaponHit(bActor.get(), player, false);
                     }
                     break;
                 }

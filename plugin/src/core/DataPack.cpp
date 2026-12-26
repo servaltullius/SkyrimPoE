@@ -332,6 +332,8 @@ namespace SkyrimPoE::Core
                     throw std::runtime_error("Invalid naturalMaxLevel: " + id);
                 }
                 def.naturalMaxLevel = static_cast<std::uint8_t>(natMax);
+                if (const auto tags = gem.find("tags"); tags != gem.end() && tags->is_array())
+                    def.repeatable = std::ranges::find(*tags, "repeatable") != tags->end();
 
                 const auto type = gem.at("gemType").get<std::string>();
                 if (def.isSupport) def.kind = GemKind::Support;
@@ -343,6 +345,7 @@ namespace SkyrimPoE::Core
                 else if (key->execution == GemForms::GemExecution::S8) def.kind = GemKind::Aura;
                 else if (key->execution == GemForms::GemExecution::S9) def.kind = GemKind::Herald;
                 else if (key->execution == GemForms::GemExecution::S10) def.kind = GemKind::Trigger;
+                else if (key->execution == GemForms::GemExecution::S13) def.kind = GemKind::Power;
                 // 실행 종류가 아직 정해지지 않은 젬은 준비 상태가 될 수 없다(장착 판정이 Unknown을 보조 젬처럼 거절함).
                 if (key->ready && def.kind == GemKind::Unknown) {
                     throw std::runtime_error("Ready gem has no runtime kind: " + id);
@@ -423,9 +426,16 @@ namespace SkyrimPoE::Core
                         attack->weaponTypes != std::unordered_set<std::string>{"Crossbow"} ||
                         attack->levels.size() != def.levels.size())
                         throw std::runtime_error("Invalid Hailstorm Rounds effects");
+                }
+                if (def.skillTypes.contains("CrossbowAmmoSkill")) {
+                    if (def.additionalEffects.size() != 1) throw std::runtime_error("Invalid crossbow gem effects: " + id);
+                    const auto& attack = def.additionalEffects.front();
+                    if (!attack.skillTypes.contains("CrossbowSkill") || !attack.FindStatSet(2) ||
+                        attack.weaponTypes != std::unordered_set<std::string>{"Crossbow"} || attack.levels.size() != def.levels.size())
+                        throw std::runtime_error("Invalid crossbow gem effects: " + id);
                     // Supports and input checks concern the damaging release, not the free load action.
-                    def.skillTypes = attack->skillTypes;
-                    def.weaponTypes = attack->weaponTypes;
+                    def.skillTypes = attack.skillTypes;
+                    def.weaponTypes = attack.weaponTypes;
                 }
                 nextGems.emplace(id, std::move(def));
             }

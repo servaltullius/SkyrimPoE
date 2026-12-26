@@ -1,19 +1,19 @@
 # 스킬 소리
 
-1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람에서 나는 소리 48종(파일 123개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
+1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람, 장비로 얻는 스킬에서 나는 소리 57종(파일 144개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
 
-소리는 GPT-6.3 Astra가 원작과 번갈아 들으며 설계했다. 재료는 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)의 합성과 아래의 CC0 녹음이다. 얼음 침(`cast_darts`)과 주입 잔류물이 생기고 줍는 소리(`remnant_*`, `collect_*`)는 [따로 만들었고](#made-elsewhere), 화염과 번개의 잔류물 소리에는 AI 생성음이 섞여 있다.
+소리는 GPT-6.3 Astra가 원작과 번갈아 들으며 설계했다. 깃발, 징표, 공물, 순풍, 파편 탄환의 아홉 종(`banner_*`, `mark_*`, `offering_*`, `tailwind`, `fragment_*`)은 Claude Opus가 초안을 쓰고 Astra가 들으며 고쳤다([결정 551](../../docs/검토/2026-12-22-원작-연출-대조.md#equipment-show)). 재료는 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)의 합성과 아래의 CC0 녹음이다. 얼음 침(`cast_darts`)과 주입 잔류물이 생기고 줍는 소리(`remnant_*`, `collect_*`)는 [따로 만들었고](#made-elsewhere), 화염과 번개의 잔류물 소리에는 AI 생성음이 섞여 있다.
 
 ## 파일
 
-- `cues.json`: 소리마다 들리는 거리, 줄일 양, 재생마다 흔들 높낮이, 반복 여부, 따를 음량 설정을 적은 표다. 무기에서 나는 소리는 `"slider": "effects"`로 게임의 효과음 음량을 따르고, 적지 않으면 마법 음량을 따른다. 개발판의 소리 폼을 이 표로 만든다. 순서는 `plugin/src/core/SoundCues.h`와 같아야 한다.
+- `cues.json`: 소리마다 들리는 거리, 줄일 양, 재생마다 흔들 높낮이, 반복 여부, 따를 음량 설정을 적은 표다. 무기와 무기 스킬에서 나는 소리는 `"slider": "effects"`로 게임의 효과음 음량을 따르고, 적지 않으면 마법 음량을 따른다. 개발판의 소리 폼을 이 표로 만든다. 순서는 `plugin/src/core/SoundCues.h`와 같아야 한다.
 - `<id>_<번호>.wav`: 44.1kHz 16비트 모노다. 번호가 여럿이면 게임이 그중 하나를 골라 재생한다.
 
 크기만 바꾸려면 `cues.json`의 `attenuationDb`를 고치고 개발판을 다시 만든다. 게임에 있는 소리나 다른 녹음으로 바꾸려면 같은 이름의 WAV를 바꿔 넣는다. DLL은 고치지 않아도 된다.
 
 ## 다시 만들기
 
-sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 108개가 같은 파일로 나온다. [따로 만든 15개](#made-elsewhere)는 건드리지 않는다.
+sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 129개가 같은 파일로 나온다. [따로 만든 15개](#made-elsewhere)는 건드리지 않는다.
 
 ```powershell
 python tools/sound/build_sounds.py $sfx "$work/project.json"
@@ -68,6 +68,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [140710](https://freesound.org/s/140710/) | rope firecracker | j1987 |
 | [140717](https://freesound.org/s/140717/) | Firework Cluster | j1987 |
 | [144890](https://freesound.org/s/144890/) | Crack\_of\_branch.wav | Adam\_N |
+| [145361](https://freesound.org/s/145361/) | KleAudio\_CrackingBone\_msST.wav | kleanthism |
 | [147341](https://freesound.org/s/147341/) | paprika\_crush.wav | fuzzpapi |
 | [148972](https://freesound.org/s/148972/) | Squelch\_4.wav | Adam\_N |
 | [150359](https://freesound.org/s/150359/) | burning\_wood.flac | Zbylut |
@@ -86,6 +87,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [187338](https://freesound.org/s/187338/) | Duct Tape Ripped Off.wav | baidonovan |
 | [187381](https://freesound.org/s/187381/) | Foley Snow Footsteps .wav | jamesrodavidson |
 | [202018](https://freesound.org/s/202018/) | singing bell hit 1.wav | ryancacophony |
+| [202231](https://freesound.org/s/202231/) | hammering or knocking sound | deraj |
 | [212143](https://freesound.org/s/212143/) | SPLASH (by blaukreuz) | qubodup |
 | [221678](https://freesound.org/s/221678/) | Ripping Clothing | CraigSnedeker |
 | [237407](https://freesound.org/s/237407/) | Match Sizzle 02 | squareal |
@@ -116,6 +118,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [352444](https://freesound.org/s/352444/) | Small Velcro, 4x Rips, Fast, Slow | Kinoton |
 | [360942](https://freesound.org/s/360942/) | splat.ogg | gprosser |
 | [361030](https://freesound.org/s/361030/) | splat2.ogg | gprosser |
+| [363623](https://freesound.org/s/363623/) | sonidos para el final\_stems\_Click.wav | nitsuga94 |
 | [364721](https://freesound.org/s/364721/) | finger-snap-mono-01.wav | newagesoup |
 | [364724](https://freesound.org/s/364724/) | finger-snap-stereo-03.wav | newagesoup |
 | [364728](https://freesound.org/s/364728/) | finger-snap-stereo-09.wav | newagesoup |
@@ -123,16 +126,20 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [368453](https://freesound.org/s/368453/) | LeavesRustling.mp3 | SierraHWills |
 | [369092](https://freesound.org/s/369092/) | VSH-48-plastic-crack-bright-slam-short.wav | newagesoup |
 | [376837](https://freesound.org/s/376837/) | 13GBernardD\_jiskry.wav | 13GPanska\_Bernard\_David |
+| [378568](https://freesound.org/s/378568/) | Glass Breaking | ToxicFilmzSRsounds |
 | [386111](https://freesound.org/s/386111/) | Anvil - Lokomo 125 kg - Hammer on 3mm steel 1 time | ldezem |
 | [386116](https://freesound.org/s/386116/) | Anvil - Lokomo A 100 kg - Forging hot steel 1 time | ldezem |
 | [386215](https://freesound.org/s/386215/) | Steel - Angle iron drop big | ldezem |
 | [386218](https://freesound.org/s/386218/) | Steel - Combination drop short | ldezem |
 | [386219](https://freesound.org/s/386219/) | Steel - Drop to forge | ldezem |
 | [386220](https://freesound.org/s/386220/) | Steel - Hot steel burning wood | ldezem |
+| [386226](https://freesound.org/s/386226/) | Wood - Steel on Wood 1 | ldezem |
 | [386379](https://freesound.org/s/386379/) | Torch - Ignite flame on | ldezem |
 | [386380](https://freesound.org/s/386380/) | Torch - Ignite flame bang | ldezem |
+| [389170](https://freesound.org/s/389170/) | Fabric Flap.wav | akennedybrewer |
 | [389690](https://freesound.org/s/389690/) | Small Knife Whoosh.wav | meggiepie |
 | [389804](https://freesound.org/s/389804/) | Shattering Glass.wav | krnash |
+| [389999](https://freesound.org/s/389999/) | thump- cloth | morganveilleux |
 | [390172](https://freesound.org/s/390172/) | A4 Paper Scrunch 170427\_1466.wav | megashroom |
 | [390330](https://freesound.org/s/390330/) | Glass Taps 170428\_1484.wav | megashroom |
 | [394185](https://freesound.org/s/394185/) | Arrow  Loose.wav | saturdaysoundguy |
@@ -164,4 +171,5 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [418274](https://freesound.org/s/418274/) | Fire\_Wood\_Crackle\_Dry.WAV | 29chaza |
 | [420869](https://freesound.org/s/420869/) | bubbles in glass cup 2.wav | swordofkings128 |
 | [422633](https://freesound.org/s/422633/) | Break something (ice/glass/...) | Aurelon |
+| [425704](https://freesound.org/s/425704/) | Woosh\_Low\_Short\_01.wav | moogy73 |
 | [431825](https://freesound.org/s/431825/) | Medium distance shotgun 1.wav | moosegravy |

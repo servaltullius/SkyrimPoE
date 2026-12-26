@@ -95,7 +95,8 @@ namespace SkyrimPoE::Core
             if (IsAttackGemKind(kind) ||
                 kind == GemKind::Trigger ||
                 kind == GemKind::Spell ||
-                kind == GemKind::Guard) {
+                kind == GemKind::Guard ||
+                kind == GemKind::Power) {
                 return true;
             }
             if (generation >= 1 && (kind == GemKind::Aura || kind == GemKind::Herald)) {

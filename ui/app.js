@@ -314,7 +314,8 @@
       case "attack_projectile": return { text: "투사체 공격", cls: "badge-attack" };
       case "attack_bow": return { text: "활 공격", cls: "badge-attack" };
       case "trigger": return { text: "발동", cls: "badge-trigger" };
-      case "spell": return { text: "주문", cls: "badge-spell" };
+      case "spell":
+      case "power": return { text: "주문", cls: "badge-spell" };
       case "nativeSpell": return { text: "내 마법", cls: "badge-native-spell" };
       case "support": return { text: "보조", cls: "badge-support" };
       case "aura": return { text: "오라", cls: "badge-aura" };
@@ -520,6 +521,29 @@
         }
         break;
       }
+      case "banner":
+        if (b.seconds > 0) {
+          runtimeLine(node, `깃발이 서 있습니다. ${b.seconds}초 남음${b.inside ? "" : " · 지금은 범위 밖"}`);
+        } else {
+          runtimeLine(node, `영광 ${b.glory ?? 0} / ${b.gloryCost ?? 0}`);
+          runtimeTrack(node, Number(b.glory) || 0, Number(b.gloryCost) || 0, "runtime-fill-ward");
+          if (!b.active) {
+            runtimeLine(node, "꺼져 있습니다. 켠 뒤 영광을 모두 채우면 포효 키(파워)로 깃발을 세웁니다.", "runtime-empty");
+          } else if (b.glory >= b.gloryCost) {
+            runtimeLine(node, "포효 키(파워)로 깃발을 세울 수 있습니다.");
+          } else {
+            runtimeLine(node, "공격을 맞혀 영광을 모두 채우면 깃발을 세울 수 있습니다.", "runtime-empty");
+          }
+        }
+        break;
+      case "mark":
+        if (b.count > 0) runtimeLine(node, `징표가 걸린 적 ${b.count}명 · ${b.seconds}초 남음`);
+        else runtimeLine(node, "징표가 걸린 적이 없습니다. 적을 겨누고 포효 키(파워)로 겁니다.", "runtime-empty");
+        break;
+      case "offering":
+        if (b.seconds > 0) runtimeLine(node, `공물 버프 ${b.seconds}초 남음`);
+        else runtimeLine(node, "공물이 없습니다. 해골 소환수를 겨누고 포효 키(파워)로 씁니다.", "runtime-empty");
+        break;
       case "timeOfNeed":
         if (b.active) {
           runtimeLine(node, `다음 회복까지 ${b.nextRecoverySec ?? 0}초 · 회복 ${b.recoveries ?? 0}회`);
@@ -1280,6 +1304,19 @@
     return gem.gemId === "gem.HailstormRounds";
   }
 
+  // 활이 아니라 석궁으로 쏘는 공격
+  function firesBolts(gem) {
+    return gem.firesBolts === true;
+  }
+
+  function skillKindLabel(gem) {
+    return firesBolts(gem) ? "석궁 공격" : gemKindLabel(gem.kind);
+  }
+
+  function skillInputLabel(gem, input) {
+    return firesBolts(gem) && input === "bowRelease" ? "석궁 발사" : attackInputLabel(input);
+  }
+
   function hailAmmoStatus(attack) {
     if (attack.hail !== true || !attack.resolved || attack.weaponMismatch ||
         !Number.isInteger(attack.loadedBolts) || !Number.isInteger(attack.capacity) ||
@@ -1291,11 +1328,11 @@
   function nativeAttackStatus(slot) {
     const a = slot.nativeAttack;
     if (!a || !a.input) return null;
-    const hail = isHailGem(slot.gem);
-    const label = hail && a.input === "bowRelease" ? "석궁 발사" : attackInputLabel(a.input);
+    const label = skillInputLabel(slot.gem, a.input);
     if (a.input === "bowRelease") {
-      const weapon = hail ? "석궁" : "활";
-      const fallback = hail ? "평범한 볼트" : "평범한 화살";
+      const bolts = firesBolts(slot.gem);
+      const weapon = bolts ? "석궁" : "활";
+      const fallback = bolts ? "평범한 볼트" : "평범한 화살";
       if (a.hooksMissing) return { text: `${weapon} 기능 연결 실패 · ${fallback}`, warn: true };
       if (a.weaponMismatch) return { text: `${weapon} 필요`, warn: true };
       if (!a.resolved && a.resolvedSlot >= 0) return { text: `${label}는 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
@@ -1304,7 +1341,7 @@
       if (slot.gem.kind === "attack_bow" && !a.resourceKnown) return { text: "발사 비용 확인 중", warn: false };
       if (a.insufficientMagicka) return { text: `매지카 부족 · ${fallback}`, warn: true };
       if (a.insufficientHealth) return { text: `생명 부족 · ${fallback}`, warn: true };
-      if (hail && a.resolved && a.loadedBolts === 0) return { text: "탄약 비축 중 · 평범한 볼트", warn: true };
+      if (isHailGem(slot.gem) && a.resolved && a.loadedBolts === 0) return { text: "탄약 비축 중 · 평범한 볼트", warn: true };
     }
     if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
     if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
@@ -1549,8 +1586,11 @@
     if (slotReservable(slot) || isMetaSlot(slot)) {
       return box;
     }
-    box.appendChild(numText("피해", c.avgDamage));
-    box.appendChild(numText("치명", c.critPct, "%"));
+    // 징표와 공물은 피해를 주지 않는다.
+    if (gem.kind !== "power") {
+      box.appendChild(numText("피해", c.avgDamage));
+      box.appendChild(numText("치명", c.critPct, "%"));
+    }
     if (c.costPerSecond) {
       box.appendChild(numText("초당", channelCost(c, data.stats?.bloodMagic)));
       return box;
@@ -1616,6 +1656,22 @@
         node.appendChild(el("span", "sk2-rt-text", `단계 ${b.stages ?? 0} / ${b.maxStages ?? 0}`));
         node.appendChild(el("span", "sk2-rt-sub", `폭발 ${b.bursts ?? 0}`));
         break;
+      case "banner":
+        if (b.seconds > 0) {
+          node.appendChild(el("span", "sk2-rt-text", `깃발 ${b.seconds}초`));
+          if (!b.inside) node.appendChild(el("span", "sk2-rt-sub is-warn", "범위 밖"));
+          break;
+        }
+        addBar(Number(b.glory) || 0, Number(b.gloryCost) || 0, "ward");
+        node.appendChild(el("span", "sk2-rt-text", `영광 ${b.glory ?? 0} / ${b.gloryCost ?? 0}`));
+        node.appendChild(el("span", "sk2-rt-sub", "포효 키로 설치"));
+        break;
+      case "mark":
+        node.appendChild(el("span", "sk2-rt-text", `징표 ${b.count} · ${b.seconds}초`));
+        break;
+      case "offering":
+        node.appendChild(el("span", "sk2-rt-text", `공물 ${b.seconds}초`));
+        break;
       case "timeOfNeed":
         node.appendChild(el("span", "sk2-rt-text", `다음 회복 ${b.nextRecoverySec ?? 0}초`));
         node.appendChild(el("span", "sk2-rt-sub", `회복 ${b.recoveries ?? 0}`));
@@ -1663,7 +1719,7 @@
     nameLine.appendChild(el("span", "sk2-name-text", gem.name));
     if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", gemLevelLabel(gem)));
     names.appendChild(nameLine);
-    const sub = el("div", "sk2-sub", isHailGem(gem) ? "석궁 공격" : gemKindLabel(gem.kind));
+    const sub = el("div", "sk2-sub", skillKindLabel(gem));
     const attackStatus = nativeAttackStatus(slot);
     if (attackStatus) {
       const status = el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text);
@@ -1921,7 +1977,7 @@
           node: pickerItemButton({
             tone: gemTone(item.kind), name: item.name,
             level: item.tracked ? gemLevelLabel(item) : "",
-            tags: [gemKindLabel(item.kind)], help: item.help, ok, reason, right: detail,
+            tags: [skillKindLabel(item)], help: item.help, ok, reason, right: detail,
             onPick: () => {
               pickAndClose(p, data, p.kind === "equip"
                 ? { op: "equip", reqId: window.poeNextReqId(), slot: p.slot, gemId: item.gemId,
@@ -1992,14 +2048,12 @@
       if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
       if (na.input === "bowRelease") {
         grid.dataset.bowDetails = String(slot.slotIndex);
-        const hail = isHailGem(gem);
-        const weapon = hail ? "석궁" : "활";
-        add("필요 무기", `${weapon} · 장착 ${na.weaponMismatch ? "필요" : "중"}`);
+        add("필요 무기", `${firesBolts(gem) ? "석궁" : "활"} · 장착 ${na.weaponMismatch ? "필요" : "중"}`);
         if (gem.kind === "attack_bow" && (na.magickaCost > 0 || !na.healthCost))
           add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중");
         if (na.healthCost > 0) add("발사당 생명", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`);
         if (!na.resolved && (na.requirementUnmet || na.notReady)) add("사용 조건", na.notReady ? "미준비" : "요구치 미달");
-        if (hail) {
+        if (isHailGem(gem)) {
           const ammo = hailAmmoStatus(na);
           if (ammo !== null) {
             add("탄약", ammo);
@@ -2008,7 +2062,9 @@
           add("일제사격", "장전한 볼트 전부 발사");
           if (!na.weaponMismatch && na.extraRain === 1) add("추가 비 투사체", "+1발");
         } else {
-          if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
+          // 추가 투사체도 함께 흩어지는 파편이라 파편 수에 이미 들어 있다.
+          if (na.fragments > 0) add("파편", `${na.fragments}개`);
+          else if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
           if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`);
           if (na.forkEnabled) add("갈래", "적중 후 두 발");
           chainStats(na, na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄");
@@ -2029,10 +2085,16 @@
       add("정신력 예약", String(c.spiritCost ?? 0));
       add("상태", slot.auraActive ? "켜짐" : slot.auraWeaponUnmet ? "무기를 들면 켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
       if (slot.triggerCount !== undefined) add("발동", `불러온 뒤 ${slot.triggerCount}번`);
+      if (c.gloryCost > 0) add("필요 영광", String(c.gloryCost));
       return grid;
     }
     if (isMetaSlot(slot)) {
       add("정신력 예약", String(c.spiritCost ?? 0));
+      return grid;
+    }
+    if (slot.gem.kind === "power") {
+      add("비용", formatSkillCost(c, data.stats?.bloodMagic).replace("마나 비용 ", "마나 "));
+      if (c.cooldownSec > 0) add("재사용 대기", `${c.cooldownSec}초`);
       return grid;
     }
     add("평균 피해", String(c.avgDamage));
@@ -2251,7 +2313,7 @@
       const t = el("div", "sk2-detail-title");
       const nm = el("h2", "sk2-side-title", gem.name);
       t.appendChild(nm);
-      const kind = isHailGem(gem) ? "석궁 공격" : gemKindLabel(gem.kind);
+      const kind = skillKindLabel(gem);
       t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${kind}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
       head.appendChild(t);
       const comparing = Boolean(slot.nativeAttack?.comparison);
@@ -2273,7 +2335,7 @@
       // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
       if (slot.nativeAttack && slot.nativeAttack.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned)) {
         const na = slot.nativeAttack;
-        const label = isHailGem(slot.gem) ? "석궁 발사" : attackInputLabel(na.input);
+        const label = skillInputLabel(slot.gem, na.input);
         const line = el("div", "sk2-assign");
         line.appendChild(el("span", "sk2-assign-text", na.assigned
           ? `이 칸을 ${label}에 직접 배정했습니다.`
@@ -2397,7 +2459,7 @@
     for (const item of items) {
       const node = pickerItemButton({
         tone: gemTone(item.kind), name: item.name, level: item.tracked ? gemLevelLabel(item) : "",
-        tags: [gemKindLabel(item.kind)], help: item.help, ok: true,
+        tags: [skillKindLabel(item)], help: item.help, ok: true,
         right: item.tracked ? "보관" : `×${item.count}`, onPick: () => {}
       });
       node.classList.add("is-static");

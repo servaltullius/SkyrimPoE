@@ -8,6 +8,7 @@
 #include "core/MapTypes.h"
 #include "core/PassiveStatParser.h"
 #include "core/Rage.h"
+#include "core/SkillBuffs.h"
 #include "core/Types.h"
 #include "core/WeaponClass.h"
 
@@ -114,6 +115,8 @@ namespace SkyrimPoE::Core
         // 결정 169: 플레이어의 활성 회차 셀 소속과 플레이어 쪽 지도 불이익을 위한 어픽스 요약
         bool inActiveMap = false;
         MapModSummary activeMapMods{};
+
+        SkillBuffs skillBuffs{};  // 순풍, 전쟁 깃발, 영혼 공물, 저격수의 징표
     };
 
     struct PoeSkillCosts
@@ -367,11 +370,13 @@ namespace SkyrimPoE::Core
         double baseBonusPct = 0.0;
         double increasedPct = 0.0;
         double openingPct = 0.0;
+        double markEffect = 0.0;  // 징표 효과의 배율. 걸린 징표가 없으면 0
 
         [[nodiscard]] static TargetCriticalBonus From(const PassiveStatTotals& p,
             double baseBonus, double increased, double more = 1.0) noexcept;
         [[nodiscard]] bool Active() const noexcept { return baseBonusPct > 0.0; }
-        [[nodiscard]] double Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state) const noexcept;
+        // markPct: 이 적에게 걸린 징표의 값. 치명타 피해 보너스에 증가 없이 더한다.
+        [[nodiscard]] double Factor(bool staggered, const PassiveFlags& target, const ActorAilmentState* state, double markPct = 0.0) const noexcept;
     };
 
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
@@ -671,10 +676,23 @@ namespace SkyrimPoE::Core
             const double strength = 1.0 + passiveAilments.rageEffectPerBladeIncPct * nearbyBlades / 100.0;
             return 1.0 + (passiveAilments.HasRestraint() ? 0.70 : 1.0) * strength * rage / 100.0;
         }
-        // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도와 격노.
-        [[nodiscard]] double NativeAttackFactor(bool melee, bool offHand = false) const noexcept
+        std::uint8_t tailwind = 0;
+        double bannerDamageMult = 1.0;
+        double accuracyBeforeBuffs = 0.0;  // 아래 환산의 기준. 피해로 바꾸는 정확도를 뺀 값
+        double enemyEvasion = 0.0;         // 유배자 레벨과 같은 레벨의 적이 가진 회피
+        // 결정 207에 따라 플레이어 공격은 늘 명중한다. 정확도를 주는 효과는 원작에서 명중률이 오르는 만큼 피해를 증폭한다.
+        [[nodiscard]] double AccuracyDamageFactor(double distanceMetres = 0.0) const noexcept;
+        // 모든 플레이어 공격 피해에 곱하는 증폭: 격노, 전쟁 깃발, 정확도.
+        [[nodiscard]] double AttackDamageFactor(double distanceMetres = 0.0) const noexcept
         {
-            return NativeHits(offHand).AttackSpeedFactor(melee) * RageDamageFactor();
+            return RageDamageFactor() * bannerDamageMult * AccuracyDamageFactor(distanceMetres);
+        }
+        // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도, 무기 품질, 공격 증폭.
+        [[nodiscard]] double NativeAttackFactor(bool melee, bool offHand = false, double distanceMetres = 0.0) const noexcept
+        {
+            const auto& weapon = weaponLocal[static_cast<std::size_t>(offHand ? AttackHand::Off : AttackHand::Main)];
+            return NativeHits(offHand).AttackSpeedFactor(melee) * (1.0 + weapon.temperQualityPct / 100.0) *
+                AttackDamageFactor(distanceMetres);
         }
         double lifeRegenPerSec = 0.0;      // 4단계 검수 C2: 장비 생명력 재생
         double incManaRegenPct = 0.0;      // 4단계 검수 C2: 장비 마나 재생 속도 증가(%)
@@ -782,6 +800,16 @@ namespace SkyrimPoE::Core
 
     void ApplyGen1CharmBonuses(StatSnapshot& snapshot, const CharmActiveBonuses& bonuses);
 
+    // 깃발 오라의 강도(결정 549). 플레이어와 범위 안의 동료가 같은 값을 받는다.
+    [[nodiscard]] inline double BannerEffect(const PassiveStatTotals& passives) noexcept
+    {
+        return std::max(0.0, 1.0 + (passives.auraMagnitudeIncPct + passives.bannerAuraMagnitudeIncPct) / 100.0);
+    }
+    [[nodiscard]] inline double BannerDamageFactor(const BannerBuff& buff, const PassiveStatTotals& passives) noexcept
+    {
+        return 1.0 + buff.attackDamageMorePct * BannerEffect(passives) / 100.0;
+    }
+
     [[nodiscard]] bool MeetsGemRequirements(const GemLevelData& lv, const StatSnapshot& snap) noexcept;
 
     struct SpiritTogglePreview
@@ -812,6 +840,7 @@ namespace SkyrimPoE::Core
         void SetPassiveConditions(const PassiveObservations& observations);
         void SetCharges(const PerCharge<std::uint8_t>& counts);
         void SetRage(std::uint16_t count);
+        void SetSkillBuffs(const SkillBuffs& buffs);
         void SetPurpleFlames(std::uint8_t count, double extraChaosPct);
         void SetNearbyBlades(unsigned count);
         void MarkDirty() noexcept;

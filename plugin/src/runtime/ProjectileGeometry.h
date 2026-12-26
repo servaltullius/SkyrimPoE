@@ -1,8 +1,11 @@
 #pragma once
 
+#include "core/ReachGeometry.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 namespace SkyrimPoE::Runtime::ProjectileGeometry
 {
@@ -54,6 +57,33 @@ namespace SkyrimPoE::Runtime::ProjectileGeometry
         const auto lo = actor->GetBoundMin() * scale;
         const auto hi = actor->GetBoundMax() * scale;
         return std::hypot(x - std::max(lo.x, std::min(x, hi.x)), y - std::max(lo.y, std::min(y, hi.y)));
+    }
+
+    // 액터의 몸을 세운 원기둥. 팔을 벌린 폭까지 재는 경계 상자는 반폭을 60으로 묶어 옆을 지나간 것을 맞은 것으로 치지 않는다.
+    inline Core::ReachBody BodyCylinder(RE::Actor* actor) noexcept
+    {
+        const float scale = actor->GetBaseHeight();
+        const auto lo = actor->GetBoundMin() * scale;
+        const auto hi = actor->GetBoundMax() * scale;
+        const auto feet = actor->GetPosition();
+        return { { feet.x, feet.y, feet.z }, std::clamp((hi.x - lo.x + hi.y - lo.y) * 0.25f, 15.0f, 60.0f),
+            std::max(40.0f, actor->GetHeight()) };
+    }
+
+    // 몸통 원기둥과, 그 밖으로 뻗은 팔다리의 관절. 무기의 충돌체가 닿는 곳을 이것으로 본다.
+    inline std::vector<Core::ReachBody> BodyParts(RE::Actor* actor)
+    {
+        constexpr double kLimbRadius = 12.0;
+        std::vector<Core::ReachBody> parts{ BodyCylinder(actor) };
+        RE::BSVisit::TraverseScenegraphCollision(actor->Get3D(false), [&](RE::bhkNiCollisionObject* collision) {
+            const auto* bone = collision->sceneObject;
+            if (bone && bone->GetCollisionLayer() == RE::COL_LAYER::kBiped) {
+                const auto& at = bone->world.translate;
+                parts.push_back({ { at.x, at.y, at.z - kLimbRadius }, kLimbRadius, kLimbRadius * 2.0 });
+            }
+            return RE::BSVisit::BSVisitControl::kContinue;
+        });
+        return parts;
     }
 
     // 세대 1 재발사 거리: 맞은 액터의 앞면에서 뒷면을 막 지난 곳. 반폭을 60으로 묶어, 일렬로 선 다음 적

@@ -68,6 +68,10 @@
             RE::ActorHandle fighter{};     // AI를 끄지 않고 싸우게 두는 적
             RE::ActorHandle pinned{};      // pinnedAt에 붙들어 두는 적
             RE::NiPoint3 pinnedAt{};
+            float pinnedLife = 0.0f;       // 0보다 크면 붙들어 둔 적의 생명을 이보다 높지 않게 둔다
+            std::optional<RE::NiPoint3> facing;  // 때리거나 쏘는 동안 붙들어 둘 플레이어의 방향
+            float turnedDeg = 0.0f;        // 붙드는 동안 가장 크게 밀려난 각도
+            RE::FormID summoned = 0;       // 장면이 소환한 액터의 원형. 명령받는 액터로 등록되기 전에도 치우지 않는다
             std::optional<bool> godModeBefore;
             std::vector<std::string> failures;
             bool reported = false;
@@ -215,6 +219,18 @@
         }
 
         // 표적이 아닌 액터를 치우고 체력을 채운다. 들짐승이 플레이어를 두 번 들이받으면 죽고, 엔진이 다른 모드의 저장을 불러와 시험이 끊긴다.
+        // 플레이어가 부른 소환수. 장비 장면이 불러 세우므로 주변 액터를 치울 때 남긴다.
+        std::vector<RE::NiPointer<RE::Actor>> ShowcaseMinions(RE::PlayerCharacter* player)
+        {
+            std::vector<RE::NiPointer<RE::Actor>> minions;
+            const auto* process = player->GetActorRuntimeData().currentProcess;
+            if (!process || !process->middleHigh) return minions;
+            for (const auto& minion : process->middleHigh->commandedActors) {
+                if (auto actor = minion.commandedActor.get(); actor && !actor->IsDead() && !actor->IsDisabled()) minions.push_back(std::move(actor));
+            }
+            return minions;
+        }
+
         void ProtectShowcase(RE::PlayerCharacter* player)
         {
             constexpr float kRadius = 5000.0f;
@@ -224,11 +240,21 @@
                 if (g_showcase.drainStamina) drain(RE::ActorValue::kStamina);
                 if (g_showcase.drainMagicka) drain(RE::ActorValue::kMagicka);
             }
+            // 시험을 보는 사람이 마우스를 건드리면 몸이 돌아 공격이 빗나간다.
+            if (g_showcase.facing) {
+                const float turned = std::abs(std::remainder(player->GetAngleZ() - g_showcase.facing->z, 2.0f * std::numbers::pi_v<float>));
+                g_showcase.turnedDeg = std::max(g_showcase.turnedDeg, turned * 180.0f / std::numbers::pi_v<float>);
+                player->SetAngle(*g_showcase.facing);
+            }
             // 걷던 적은 AI를 꺼도 걷던 동작이 이어져 자리에서 밀려난다.
             if (const auto pinned = g_showcase.pinned.get(); pinned && !pinned->IsDead()) {
                 const auto& at = g_showcase.pinnedAt;
                 const auto now = pinned->GetPosition();
                 if (std::hypot(now.x - at.x, now.y - at.y) > 2.0f) pinned->SetPosition(at, true);
+                // 목록의 물약 모드는 생명이 절반 아래인 적 열에 넷에게 물약을 먹인다. 때리기 전에 차오르면 다시 낮춘다.
+                auto* values = pinned->AsActorValueOwner();
+                if (const float over = values->GetActorValue(RE::ActorValue::kHealth) - g_showcase.pinnedLife; g_showcase.pinnedLife > 0.0f && over > 0.0f)
+                    values->DamageActorValue(RE::ActorValue::kHealth, over);
             }
             // 꺼 둔 표적의 AI가 장면 도중에 다시 켜지면 플레이어를 때려눕혀 활을 쏘지 못한다.
             for (const auto& handle : g_melee.targets) {
@@ -241,10 +267,12 @@
             }
             auto* lists = RE::ProcessLists::GetSingleton();
             if (!lists) return;
+            const auto minions = ShowcaseMinions(player);
             std::vector<RE::NiPointer<RE::Actor>> outsiders;
             for (const auto& handle : lists->highActorHandles) {
                 const auto actor = handle.get();
                 if (!actor || actor.get() == player || actor->IsDisabled() || std::ranges::contains(g_melee.targets, handle) ||
+                    std::ranges::contains(minions, actor) || (g_showcase.summoned && actor->GetActorBase() && actor->GetActorBase()->GetFormID() == g_showcase.summoned) ||
                     actor->GetPosition().GetDistance(player->GetPosition()) > kRadius) continue;
                 outsiders.push_back(actor);
             }
@@ -380,12 +408,12 @@
             }
         }
 
-        void SetShowcaseGem(std::uint8_t slot, std::string_view gemId)
+        void SetShowcaseGem(std::uint8_t slot, std::string_view gemId, std::uint8_t gemLevel = 1, std::uint32_t exileLevel = 60)
         {
             SaveLoad::UpdateState([&](PersistentState& st) {
-                st.exileLevel = 60;
+                st.exileLevel = exileLevel;
                 st.slots[slot] = { .slotIndex = slot, .occupied = true, .gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
-                    .gemId = std::string(gemId), .level = 1, .quality = 0, .xp = 0, .socketCount = 2 } };
+                    .gemId = std::string(gemId), .level = gemLevel, .quality = 0, .xp = 0, .socketCount = 2 } };
                 if (slot == kBowRootSlot) st.inputAssignments[static_cast<std::size_t>(Core::SkillInputSlot::BowRelease)] = slot;
             });
             SaveLoad::SyncStateToStatEngine();
@@ -418,18 +446,26 @@
             LogInfo(std::format("showcase 시전 {} {:.2f}초, 시전 수 {}→{}.", gemId, ShowcaseSceneSec(), show.casts, ProxySpellRuntime::HandCastCount()));
         }
 
-        std::vector<MeleeProbeAction> BuildShowcaseActions()
+        // 연출 장면을 순서대로 적는 도구. 연출 장면과 장비 장면이 함께 쓴다.
+        struct ShowcaseScript
         {
-            using K = MeleeProbeAction::Kind;
             using Act = std::function<void(RE::PlayerCharacter*)>;
-            using Core::SoundCue;
-            constexpr std::uint8_t kCycloneSlot = 7;
+            using K = MeleeProbeAction::Kind;
+            // Edge는 중심이 반경 밖이고 몸만 닿는 적이다(결정 537). Fights는 AI를 끄지 않아 움직이고 막으므로 맞았는지만 본다.
+            // Lunges는 돌진을 붙들지 않으면 앞의 적을 놓치는지 견주는 장면이라 기록만 한다.
+            enum class Foe { Near, Edge, Fights, Lunges, Neutral };  // Neutral은 적대로 만들지 않고 세운다
+            static constexpr float kReach = 90.0f;
+            static constexpr float kSpinRadius = 150.0f;
+
             std::vector<MeleeProbeAction> list;
-            const auto custom = [&](Act fn) { list.push_back({ .kind = K::Custom, .run = std::move(fn) }); };
-            const auto wait = [&](float sec, Act each = {}) { list.push_back({ .kind = K::Wait, .value = sec, .run = std::move(each) }); };
-            const auto title = [&](std::string name) {
+
+            void Custom(Act fn) { list.push_back({ .kind = K::Custom, .run = std::move(fn) }); }
+            void Wait(float sec, Act each = {}) { list.push_back({ .kind = K::Wait, .value = sec, .run = std::move(each) }); }
+
+            void Title(std::string name)
+            {
                 ++g_showcase.scenes;
-                custom([name](RE::PlayerCharacter* p) {
+                Custom([name](RE::PlayerCharacter* p) {
                     auto& show = g_showcase;
                     show.sceneStart = Clock::now();
                     if (p->GetPosition().GetDistance(show.home) > 60.0f) p->SetPosition(show.home, true);
@@ -445,7 +481,119 @@
                     if (!ModState::AllowsGameplay()) ShowcaseFailed(std::format("{}: 모드가 꺼져 있음({})", name, ModState::Get()->reason));
                     RE::SendHUDMessage::ShowHUDMessage(name.c_str());
                 });
-            };
+            }
+
+            void View(bool first)
+            {
+                Custom([first](RE::PlayerCharacter*) {
+                    if (auto* camera = RE::PlayerCamera::GetSingleton()) (void)(first ? camera->ForceFirstPerson() : camera->ForceThirdPerson());
+                });
+                Wait(1.0f);
+            }
+
+            void Arm(RE::FormID right, RE::FormID left)
+            {
+                list.push_back({ .kind = K::UnequipLeft });
+                list.push_back({ .kind = K::EquipRight, .form = right });
+                if (left != 0) list.push_back({ .kind = K::EquipLeft, .form = left });
+                Wait(1.2f);
+                Draw();
+            }
+
+            void Draw()
+            {
+                list.push_back({ .kind = K::Draw });
+                Wait(1.8f);
+            }
+
+            [[nodiscard]] static RE::NiPointer<RE::Actor> NearFoe()
+            {
+                return g_melee.targets.size() > g_showcase.crowdFrom ? g_melee.targets.back().get() : RE::NiPointer<RE::Actor>{};
+            }
+
+            // 적을 볼 방향의 바닥에 세운다.
+            static RE::NiPoint3 StandAt(RE::PlayerCharacter* p, RE::Actor* actor, float reach)
+            {
+                const auto from = p->GetPosition();
+                auto at = SpellsPointAtYaw(from, g_showcase.yaw, reach, 0.0f, 120.0f);
+                const float ground = ProjectileRuntime::GroundZ(p, at);
+                at.z = (std::isfinite(ground) ? ground : from.z) + 8.0f;
+                actor->SetPosition(at, true);
+                return at;
+            }
+
+            // 회전이 닿는 앞자리에 적대인 적 하나를 세운다.
+            void Enemy(Foe foe)
+            {
+                Custom([foe](RE::PlayerCharacter* p) {
+                    // 센 한 방에 생명이 바닥나면 Acheron이 플레이어를 쓰러뜨리고 싸움을 멈춰 적이 적대가 아니게 된다.
+                    g_showcase.godModeBefore = RE::PlayerCharacter::IsGodMode();
+                    SetPlayerGodModeFlag(true);
+                    g_showcase.crowdFrom = g_melee.targets.size();
+                    const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, kReach, 0.0f, 5000.0f, foe != Foe::Neutral);
+                    const auto actor = handle.get();
+                    if (!actor) return;
+                    g_melee.targets.push_back(handle);
+                    if (foe == Foe::Neutral) return actor->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, 0.0f);
+                    g_showcase.fighter = handle;  // 적대가 되기 전에 AI를 다시 끄지 않게 한다
+                });
+                Wait(1.0f);
+                // 회전은 적대인 적만 때린다.
+                constexpr auto hostile = [] {
+                    const auto actor = NearFoe();
+                    return !actor || actor->IsHostileToActor(RE::PlayerCharacter::GetSingleton());
+                };
+                for (int i = 0; i < 3 && foe != Foe::Neutral; ++i) {
+                    list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MakeProbeTargetsHostile(p, { g_melee.targets.back() }); }, .skipIf = hostile });
+                    list.push_back({ .kind = K::Wait, .value = 0.5f, .skipIf = hostile });
+                }
+                Custom([foe](RE::PlayerCharacter* p) {
+                    const auto actor = NearFoe();
+                    if (!actor) return;
+                    if (foe != Foe::Fights) {
+                        g_showcase.fighter = {};
+                        actor->EnableAI(false);
+                        const auto from = p->GetPosition();
+                        const float body = actor->GetPosition().GetDistance(from) - ProjectileGeometry::DistanceToBody(from, actor.get());
+                        g_showcase.pinned = actor->GetHandle();
+                        g_showcase.pinnedAt = StandAt(p, actor.get(), foe == Foe::Edge ? kSpinRadius + body * 0.5f : kReach);
+                    }
+                    actor->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
+                    RestorePlayerVitals(p, true, true);
+                });
+                Wait(0.6f);
+            }
+
+            void Dismiss()
+            {
+                Custom([](RE::PlayerCharacter*) {
+                    if (const auto god = std::exchange(g_showcase.godModeBefore, std::nullopt)) SetPlayerGodModeFlag(*god);
+                    g_showcase.pinned = {};
+                    g_showcase.pinnedLife = 0.0f;
+                    g_showcase.facing.reset();
+                    if (!NearFoe()) return;
+                    g_showcase.fighter = {};
+                    QueueTestActorDelete(g_melee.targets.back());
+                    g_melee.targets.pop_back();
+                });
+                Wait(0.6f);
+            }
+        };
+
+#include "AutoTestGear.inl"
+
+        std::vector<MeleeProbeAction> BuildShowcaseActions()
+        {
+            using K = MeleeProbeAction::Kind;
+            using Act = std::function<void(RE::PlayerCharacter*)>;
+            using Core::SoundCue;
+            constexpr std::uint8_t kCycloneSlot = 7;
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
+            ShowcaseScript script;
+            auto& list = script.list;
+            const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
+            const auto wait = [&](float sec, Act each = {}) { script.Wait(sec, std::move(each)); };
+            const auto title = [&](std::string name) { script.Title(std::move(name)); };
             const auto scene = [&](std::string name, float sec, Act start, Act each = {}) {
                 title(std::move(name));
                 wait(0.4f);
@@ -453,12 +601,7 @@
                 wait(sec, std::move(each));
             };
             const auto none = [](RE::PlayerCharacter*) {};
-            const auto view = [&](bool first) {
-                custom([first](RE::PlayerCharacter*) {
-                    if (auto* camera = RE::PlayerCamera::GetSingleton()) (void)(first ? camera->ForceFirstPerson() : camera->ForceThirdPerson());
-                });
-                wait(1.0f);
-            };
+            const auto view = [&](bool first) { script.View(first); };
             const auto hour = [&](float value) {
                 custom([value](RE::PlayerCharacter*) {
                     if (auto* calendar = RE::Calendar::GetSingleton(); calendar && calendar->gameHour) calendar->gameHour->value = value;
@@ -496,72 +639,9 @@
             };
             const auto thunder = [](RE::PlayerCharacter* p) { ProjectileRuntime::DrawSkyBolt(ShowcaseSpot(p, kShowcaseAhead), 100.0f); };
             const auto poison = [](RE::PlayerCharacter* p) { ProjectileRuntime::DrawPoisonBurst(ShowcaseSpot(p, kShowcaseAhead, 0.0f, 80.0f), 100.0f); };
-            // Edge는 중심이 반경 밖이고 몸만 닿는 적이다(결정 537). Fights는 AI를 끄지 않아 움직이고 막으므로 맞았는지만 본다.
-            // Lunges는 돌진을 붙들지 않으면 앞의 적을 놓치는지 견주는 장면이라 기록만 한다.
-            enum class Foe { Near, Edge, Fights, Lunges };
-            static constexpr float kReach = 90.0f;
-            static constexpr float kSpinRadius = 150.0f;
-            static constexpr auto nearFoe = [] {
-                return g_melee.targets.size() > g_showcase.crowdFrom ? g_melee.targets.back().get() : RE::NiPointer<RE::Actor>{};
-            };
-            // 적을 볼 방향의 바닥에 세운다.
-            static constexpr auto standAt = [](RE::PlayerCharacter* p, RE::Actor* actor, float reach) {
-                const auto from = p->GetPosition();
-                auto at = SpellsPointAtYaw(from, g_showcase.yaw, reach, 0.0f, 120.0f);
-                const float ground = ProjectileRuntime::GroundZ(p, at);
-                at.z = (std::isfinite(ground) ? ground : from.z) + 8.0f;
-                actor->SetPosition(at, true);
-                return at;
-            };
-            // 회전이 닿는 앞자리에 적대인 적 하나를 세운다.
-            const auto enemy = [&](Foe foe) {
-                custom([](RE::PlayerCharacter* p) {
-                    // 센 한 방에 생명이 바닥나면 Acheron이 플레이어를 쓰러뜨리고 싸움을 멈춰 적이 적대가 아니게 된다.
-                    g_showcase.godModeBefore = RE::PlayerCharacter::IsGodMode();
-                    SetPlayerGodModeFlag(true);
-                    g_showcase.crowdFrom = g_melee.targets.size();
-                    const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, kReach, 0.0f, 5000.0f, true);
-                    if (!handle.get()) return;
-                    g_melee.targets.push_back(handle);
-                    g_showcase.fighter = handle;  // 적대가 되기 전에 AI를 다시 끄지 않게 한다
-                });
-                wait(1.0f);
-                // 회전은 적대인 적만 때린다.
-                constexpr auto hostile = [] {
-                    const auto actor = nearFoe();
-                    return !actor || actor->IsHostileToActor(RE::PlayerCharacter::GetSingleton());
-                };
-                for (int i = 0; i < 3; ++i) {
-                    list.push_back({ .kind = K::Custom, .run = [](RE::PlayerCharacter* p) { MakeProbeTargetsHostile(p, { g_melee.targets.back() }); }, .skipIf = hostile });
-                    list.push_back({ .kind = K::Wait, .value = 0.5f, .skipIf = hostile });
-                }
-                custom([foe](RE::PlayerCharacter* p) {
-                    const auto actor = nearFoe();
-                    if (!actor) return;
-                    if (foe != Foe::Fights) {
-                        g_showcase.fighter = {};
-                        actor->EnableAI(false);
-                        const auto from = p->GetPosition();
-                        const float body = actor->GetPosition().GetDistance(from) - ProjectileGeometry::DistanceToBody(from, actor.get());
-                        g_showcase.pinned = actor->GetHandle();
-                        g_showcase.pinnedAt = standAt(p, actor.get(), foe == Foe::Edge ? kSpinRadius + body * 0.5f : kReach);
-                    }
-                    actor->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
-                    RestorePlayerVitals(p, true, true);
-                });
-                wait(0.6f);
-            };
-            const auto dismiss = [&] {
-                custom([](RE::PlayerCharacter*) {
-                    if (const auto god = std::exchange(g_showcase.godModeBefore, std::nullopt)) SetPlayerGodModeFlag(*god);
-                    g_showcase.pinned = {};
-                    if (!nearFoe()) return;
-                    g_showcase.fighter = {};
-                    QueueTestActorDelete(g_melee.targets.back());
-                    g_melee.targets.pop_back();
-                });
-                wait(0.6f);
-            };
+            using Foe = ShowcaseScript::Foe;
+            const auto enemy = [&](Foe foe) { script.Enemy(foe); };
+            const auto dismiss = [&] { script.Dismiss(); };
             const auto cyclone = [&](const char* name, bool foe = true) {
                 title(name);
                 if (foe) enemy(Foe::Near);
@@ -774,9 +854,9 @@
                 title(name);
                 enemy(foe);
                 custom([foe](RE::PlayerCharacter* p) {
-                    const auto actor = nearFoe();
+                    const auto actor = ShowcaseScript::NearFoe();
                     if (!actor) return;
-                    if (foe == Foe::Fights) standAt(p, actor.get(), kReach);  // 기다리는 동안 물러난 적은 제자리에서 도는 플레이어에게 닿지 않는다
+                    if (foe == Foe::Fights) ShowcaseScript::StandAt(p, actor.get(), ShowcaseScript::kReach);  // 기다리는 동안 물러난 적은 제자리에서 도는 플레이어에게 닿지 않는다
                     CycloneRuntime::SetAutoTestLunge(foe == Foe::Lunges);
                     g_showcase.spinFrom = p->GetPosition();
                     MeleeProbe::Begin(p);
@@ -800,7 +880,7 @@
                     const auto now = CycloneRuntime::GetTelemetry();
                     const auto turns = now.areaHitTicks - g_showcase.spins, hits = now.dealDamageHits - g_showcase.spinHits;
                     const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-                    const auto actor = nearFoe();
+                    const auto actor = ShowcaseScript::NearFoe();
                     if (!snap || !actor || !g_dataPack || !g_config) return ShowcaseFailed(std::format("{}: 준비 안 됨(적 {})", name, actor != nullptr));
                     if (foe == Foe::Lunges) {
                         return LogInfo(std::format("showcase {}: 회전 {}번에 적중 {}번, 움직인 거리 {:.0f}, 적까지 {:.0f}.", name, turns, hits,
@@ -810,7 +890,7 @@
                         return ShowcaseFailed(std::format("{}: 회전 {}번에 적중 0번(적대 {}, 거리 {:.0f}, 높이 차 {:.0f})", name, turns, actor->IsHostileToActor(p),
                             actor->GetPosition().GetDistance(p->GetPosition()), actor->GetPositionZ() - p->GetPositionZ()));
                     }
-                    if (const float center = actor->GetPosition().GetDistance(p->GetPosition()); foe == Foe::Edge && center <= kSpinRadius) {
+                    if (const float center = actor->GetPosition().GetDistance(p->GetPosition()); foe == Foe::Edge && center <= ShowcaseScript::kSpinRadius) {
                         ShowcaseFailed(std::format("{}: 적의 중심이 {:.0f}이라 몸 판정을 견줄 수 없음", name, center));
                     }
                     const auto& stats = snap->slotStats[kCycloneSlot];
@@ -863,14 +943,7 @@
                 });
                 wait(0.6f);
             };
-            const auto hold = [&](RE::FormID right, RE::FormID left) {
-                list.push_back({ .kind = K::UnequipLeft });
-                list.push_back({ .kind = K::EquipRight, .form = right });
-                if (left != 0) list.push_back({ .kind = K::EquipLeft, .form = left });
-                wait(1.2f);
-                list.push_back({ .kind = K::Draw });
-                wait(1.8f);
-            };
+            const auto hold = [&](RE::FormID right, RE::FormID left) { script.Arm(right, left); };
 
             view(false);
             cast("화염구 (실제 시전)", "gem.Fireball", 6.0f);
@@ -1029,7 +1102,7 @@
                     if (g_config && yielding != (g_config->yieldToFrenzy && frenzy && greatsword)) ShowcaseFailed(std::format("{} 양보 판정", name));
                 });
             };
-            if (g_cfg.cycloneScenes) {
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Cyclone) {
                 list.clear();
                 g_showcase.scenes = 0;
                 view(false);
@@ -1186,7 +1259,7 @@
             cyclone("회오리바람: 양손 망치");
             wholeBody("회오리바람: 양손 망치, 온몸");
             running("회오리바람: 양손 망치로 달리며");
-            if (g_cfg.cycloneScenes) return list;
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Cyclone) return list;
 
             const auto shoot = [&](const char* name, const char* gemId, RE::FormID weaponId, RE::FormID ammoId, float draw, bool rain = true) {
                 custom([=](RE::PlayerCharacter*) { SetShowcaseGem(kBowRootSlot, gemId); });
@@ -1381,8 +1454,10 @@
                 }
                 // 연출을 가리지 않게 연출 자리 뒤에 세운다. 연출 자리를 겨눈 투사체는 앞의 표적에 맞는다.
                 // 개발판 시험은 화살 하나가 둘을 꿰뚫도록 한 줄로 세운다.
-                const auto spots = g_cfg.dev10 ? std::array{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
-                    std::array{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
+                // 장비 장면은 은신과 조준을 보므로 필요한 적만 그때그때 세운다.
+                const auto spots = g_cfg.dev10 ? std::vector{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
+                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear ? std::vector<std::pair<float, float>>{} :
+                    std::vector{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
                 for (const auto& [forward, side] : spots) {
                     const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, forward, side, 5000.0f, false);
                     if (const auto actor = handle.get()) {

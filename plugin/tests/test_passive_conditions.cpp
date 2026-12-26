@@ -596,6 +596,16 @@ POE_TEST("1.0 Glory events deduplicate slots and rate-limit each enemy separatel
     POE_CHECK(!balances.TrySpend(*stats, 1) && !balances.TrySpend(*stats, 0));
     POE_CHECK(balances.Gain(*stats, 1, 10, 101) == 0);
     POE_CHECK(balances.Gain(*stats, 2, 20) == 1 && balances.TrySpend(*stats, 2));
+
+    // Hits taken: once per 0.5 s from one enemy, once from each of two, and never at the cost of striking back.
+    PeriodicGlory struck;
+    const auto hitBy = [&](std::uint32_t enemy) { return struck.Gain(*stats, 1, 1, enemy, GlorySource::Struck); };
+    POE_CHECK(hitBy(101) == 1 && hitBy(101) == 0);
+    struck.Advance(*stats, 0.2);
+    POE_CHECK(hitBy(101) == 0 && hitBy(102) == 1);
+    POE_CHECK(struck.Gain(*stats, 1, 5, 101) == 1 && struck.Current(1) == 7);
+    struck.Advance(*stats, 0.3);
+    POE_CHECK(hitBy(101) == 1 && hitBy(102) == 0 && struck.Current(1) == 8);
 }
 
 POE_TEST("1.0 Glory loses only time beyond the grace period and pauses decay on a new gain")

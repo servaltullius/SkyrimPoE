@@ -55,6 +55,12 @@ namespace SkyrimPoE::Core
         std::uint8_t rainAdditionalCount = 0;
         std::uint32_t reloadMs = 0;
         double skillMovementPenaltyReductionPct = 0.0;
+        double projectileRangeIncPct = 0.0;
+        double maximumQualityBonus = 0.0;
+        double temperQualityPct = 0.0;  // 담금질 정도에 맞춘 품질. 물리 피해를 그만큼 증폭한다
+        double mergingDoubleChancePct = 0.0;
+        double attackRepeatChancePct = 0.0;
+        double meleeStrikeRangeIncPct = 0.0;
         [[nodiscard]] bool TracksBolt() const noexcept { return pierceBolt || aimedShot || blackfireShare > 0; }
 
         bool operator==(const WeaponLocalStats&) const = default;

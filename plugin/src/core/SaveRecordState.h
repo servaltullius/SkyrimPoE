@@ -27,7 +27,7 @@ namespace SkyrimPoE::Core
         BowRelease = 3,       // 활 발사 (S7)
         SkillKey1 = 4,        // 스킬 키 1 (S6)
         SkillKey2 = 5,        // 스킬 키 2 (S6)
-        ShoutKey = 6,         // 포효 키 (사용 입력이 있는 S8)
+        ShoutKey = 6,         // 포효 키 (사용 입력이 있는 S8, S13)
         Count = 7
     };
 

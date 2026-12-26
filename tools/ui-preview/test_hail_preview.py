@@ -17,7 +17,7 @@ def test_hailstorm_equipped_panel_and_runtime_updates(preview_page):
             window.ordinaryBow = JSON.parse(raw);
             const model = structuredClone(ordinaryBow);
             const {gem, nativeAttack} = model.slots[0];
-            Object.assign(gem, {gemId:"gem.HailstormRounds",name:"우박폭풍 탄환",kind:"attack_bow",level:20,
+            Object.assign(gem, {gemId:"gem.HailstormRounds",firesBolts:true,name:"우박폭풍 탄환",kind:"attack_bow",level:20,
                 help:"얼음 볼트를 최대 50발까지 비축합니다. 장전한 볼트를 한꺼번에 발사하여 대상 지역에 비처럼 쏟아붓습니다."});
             delete nativeAttack.comparison;
             Object.assign(nativeAttack, {hail:true, loadedBolts:7, capacity:50, reloadMs:320, extraRain:1,

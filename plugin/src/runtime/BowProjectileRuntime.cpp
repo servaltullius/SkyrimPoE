@@ -87,6 +87,7 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
             runtime.power = flight.power;
             runtime.weaponDamage = source.weaponDamage;
             ApplySpeedMultiplier(*projectile, source.speedMultiplier);
+            if (source.range > 0.0f) runtime.range = std::max(1.0f, source.range - static_cast<float>(flight.travel.Total()));
             const float launchAge = runtime.livingTime, launchDistance = runtime.distanceMoved;
             const auto launchPosition = projectile->GetPosition();
             source.origin = { origin.x, origin.y, origin.z };
@@ -171,19 +172,31 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         return hit + direction * (distance + kNativeRelaunchMargin);
     }
 
-    void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary)
+    static void LaunchSpread(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
+        const RE::NiPoint3& moved, int first)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || primary.kind != Core::BowFlightKind::Primary) return;
         auto flight = primary;
         flight.kind = Core::BowFlightKind::Volley;
         const auto dir = Point(primary.source.direction);
-        const auto origin = Point(primary.source.origin);
-        for (int i = 1; i <= shot.supports.additionalProjectiles; ++i) {
+        const auto origin = Point(primary.source.origin) + moved;
+        for (int i = first; i <= shot.supports.additionalProjectiles; ++i) {
             const auto ring = static_cast<float>((i + 1) / 2);
             const auto angle = (i % 2 ? -ring : ring) * kSpreadStepRad;
             Launch(shotId, shot, flight, origin, RotateYaw(dir, angle), player, nullptr);
         }
+    }
+
+    void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary)
+    {
+        LaunchSpread(shotId, shot, primary, {}, 1);
+    }
+
+    void LaunchRepeat(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
+        const RE::NiPoint3& moved)
+    {
+        LaunchSpread(shotId, shot, primary, moved, 0);
     }
 
     void Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,

@@ -13,6 +13,11 @@
 
 namespace SkyrimPoE::Core
 {
+    // The Glory keyword limits a skill to one gain per monster every 0.5 s. Hitting a monster and being hit by it
+    // are different actions, so each has its own limit. Otherwise armour that pays Glory when the player is hit
+    // would cancel the larger Glory of striking back.
+    enum class GlorySource : std::uint8_t { Skill, Struck };
+
     // 1.0 KeywordPopups.Glory and passive #52121. Event callers decide which
     // skills earned Glory and supply the awarded amount (including monster Power).
     class PeriodicGlory
@@ -57,14 +62,15 @@ namespace SkyrimPoE::Core
         // A zero skill ID broadcasts a gear event to all eligible skills. A zero
         // enemy ID represents a non-targeted event and has no per-enemy cooldown.
         [[nodiscard]] std::size_t Gain(const StatSnapshot& stats, std::uint64_t gemInstanceId,
-            double amount, std::uint32_t enemyId = 0)
+            double amount, std::uint32_t enemyId = 0, GlorySource source = GlorySource::Skill)
         {
             Refresh(stats);
             if (!(amount > 0.0) || !std::isfinite(amount)) return 0;
             std::size_t recipients = 0;
+            const auto action = static_cast<std::uint64_t>(source) << 32 | enemyId;
             for (auto& entry : entries_) {
                 if (!entry.id || (gemInstanceId && entry.id != gemInstanceId) || IsGainBlocked(entry)) continue;
-                if (enemyId && !entry.enemyCooldowns.try_emplace(enemyId, kEnemyCooldownSeconds).second) continue;
+                if (enemyId && !entry.enemyCooldowns.try_emplace(action, kEnemyCooldownSeconds).second) continue;
                 Credit(entry, amount);
                 ++recipients;
             }
@@ -113,7 +119,7 @@ namespace SkyrimPoE::Core
             std::uint64_t id{};
             std::string skill;
             double cost{}, current{}, periodicElapsed{}, sinceGain{};
-            std::unordered_map<std::uint32_t, double> enemyCooldowns;
+            std::unordered_map<std::uint64_t, double> enemyCooldowns;  // source and enemy → seconds left
         };
 
         struct ActiveSkill

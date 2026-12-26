@@ -25,6 +25,7 @@
 #include "runtime/ModState.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 
 #include <array>
@@ -582,7 +583,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (!SkillExecution::DealDirectSkillDamage(enemy.get(), packet.TotalAverage(), type, false, false, false,
                     Core::PhysicalDamageFraction(packet), &packet, &s.link.penetrationPct, &snap, true, &dealt,
                     SkillExecution::Origin::SecondaryAttack)) continue;
-            PassiveRuntime::RecordHit(s.critical, &snap, s.generation, hit.openingLife);
+            PassiveRuntime::RecordHit({ enemy.get(), s.critical, true, &snap, s.generation, hit.openingLife });
             const double scale = Core::MapSystem::EstimateVanillaHitPoe(1.0, snap.exileLevel, *g_pack);
             for (auto& range : hit.ailments.byType) { range.min *= scale; range.max *= scale; }
             auto mods = s.link.splashModifiers;
@@ -848,6 +849,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (!SkillExecution::DealDirectSkillDamage(actor.get(), packet.TotalAverage() * scale, Core::DamageType::Fire, false,
                         false, false, Core::PhysicalDamageFraction(packet), &packet, &slot.penetrationPct, &snap)) continue;
                 hit = true;
+                SkillBuffRuntime::OnHit({ .target = actor.get(), .critical = critical, .stats = &snap, .generation = generation });
                 Core::SkillAilmentModifiers mods;
                 // Opening damage affects the direct hit only.
                 if (opening) packet = Core::HeraldAttackDamage(Core::DamageType::Fire, targetBase / scale,
@@ -863,7 +865,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 if (applied.appliedIgnite) ++ignited;
                 if (opening && connected) PassiveRuntime::QueueInstantRecovery(snap.passiveAilments.OpeningLifeGain(), 0.0, generation);
             }
-            if (hit) PassiveRuntime::RecordHit(critical, &snap, generation);
+            if (hit) PassiveRuntime::RecordHit({ .critical = critical, .stats = &snap, .generation = generation });
             std::scoped_lock lock(g_mutex);
             ++g_diag.ashIgnites;
             ++g_counts.ash;
@@ -912,14 +914,19 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                             Core::PhysicalDamageFraction(packet), &packet, penetration ? &*penetration : nullptr, stats)) continue;
                     if (opening && connected) PassiveRuntime::QueueInstantRecovery(stats->passiveAilments.OpeningLifeGain(), 0.0, generation);
                     hit = true;
+                    SkillBuffRuntime::OnHit({ .target = actor.get(), .critical = critical, .stats = stats, .generation = generation });
                 }
-                if (hit) PassiveRuntime::RecordHit(critical, stats, generation);
+                if (hit) PassiveRuntime::RecordHit({ .critical = critical, .stats = stats, .generation = generation });
                 return true;
             }
+            SkillExecution::AreaHitCallback onHit;
+            if (critical && stats) onHit = [stats](RE::Actor* struck, Core::PassiveFlags) {
+                SkillBuffRuntime::OnHit({ .target = struck, .critical = true, .stats = stats });
+            };
             if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, 0, type,
                 targetBonus, openingExtra, connected && stats ? stats->passiveAilments.OpeningLifeGain() : 0.0,
-                penetration ? &*penetration : nullptr, penetration ? stats : nullptr) > 0)
-                PassiveRuntime::RecordHit(critical, stats);
+                penetration ? &*penetration : nullptr, penetration ? stats : nullptr, onHit) > 0)
+                PassiveRuntime::RecordHit({ .critical = critical, .stats = stats });
             return true;
         }
     }
@@ -1221,7 +1228,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         view.assigned = state.inputAssignments[static_cast<std::size_t>(view.input)] == slotIndex;
         view.cycloneFirst = view.resolved && view.input == Core::SkillInputSlot::PowerAttack &&
             CycloneTakesPowerAttack(state, weapon);
-        view.weaponMismatch = bow ? weapon.kind != (slot.gem.gemId == "gem.HailstormRounds" ?
+        view.weaponMismatch = bow ? weapon.kind != (g_pack->FiresBolts(slot.gem.gemId) ?
             Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow) :
             view.resolved && resolved.disabledReason == Core::InputDisabledReason::WeaponMismatch;
         if (bow) view.readiness = BowCombatRuntime::Readiness(slot, stats);

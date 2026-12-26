@@ -579,6 +579,13 @@ namespace SkyrimPoE::Core
         return (it != cooldowns_.end() && it->second > 0.0) ? it->second : 0.0;
     }
 
+    void SkillSystem::StartCooldown(std::uint64_t gemInstanceId, double seconds)
+    {
+        if (gemInstanceId == 0 || !std::isfinite(seconds) || seconds <= 0.0) return;
+        std::scoped_lock lk(cooldownMutex_);
+        cooldowns_[gemInstanceId] = seconds;
+    }
+
     double SkillSystem::RemainingCooldown(std::uint64_t spellInstanceId) const
     {
         std::scoped_lock lk(cooldownMutex_);

@@ -1020,7 +1020,7 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
     } else if (test.trial == ArcaneSurge) {
         if (!scene.applied) {
             scene.expected = snap->nativeManaRegenMult * (1.0 + Core::kArcaneSurgeRegenPct / 100.0);
-            for (int i = 0; i < 256; ++i) PassiveRuntime::RecordHit(true, snap.get());
+            for (int i = 0; i < 256; ++i) PassiveRuntime::RecordHit({ .critical = true, .stats = snap.get() });
             scene.applied = true;
         }
         if (snap->arcaneSurgeActive) {

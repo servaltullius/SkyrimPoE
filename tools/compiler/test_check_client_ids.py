@@ -50,7 +50,7 @@ def test_penetration_form_patch_preserves_inventory_ids_and_source():
 
 def test_development_gems_use_their_own_forms_and_identities():
     from check_client_ids import DEVELOPMENT_GEMS, gem_forms
-    assert len({form["formId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == len(DEVELOPMENT_GEMS) == 4
+    assert len({form["formId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == len(DEVELOPMENT_GEMS) == 8
     gems = {key: {"contentId": key, "nameKo": name_ko, "shape": shape, "ready": True,
                   "source": {"grantedEffectId": effects[0]}, "effects": [{"color": colour}] * len(effects)}
             for key, (_, _, name_ko, shape, effects, colour) in DEVELOPMENT_GEMS.items()}

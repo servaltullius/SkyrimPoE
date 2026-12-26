@@ -37,6 +37,18 @@ Outputs under data/vfx/:
   - arctic_shards.nif  : one set of ice circling the player for a stage of Arctic Armour (looping)
   - arctic_burst.nif   : Arctic Armour's spikes shooting from the chest along +Y
   - renewal.nif        : Time of Need restoring life
+  - banner_plant.nif   : War Banner being driven into the ground, radius 100
+  - banner_pole.nif    : the banner standing there, its cloth rippling (looping)
+  - banner_ground.nif  : the edge of its reach, radius 100 (looping)
+  - mark_sigil.nif     : Sniper's Mark over an enemy's head (looping)
+  - mark_burst.nif     : a critical hit spending that mark
+  - offering_raise.nif : the bones of Soul Offering breaking out of the ground
+  - offering_spike.nif : the bones standing through the minion (looping)
+  - offering_break.nif : the bones giving way
+  - offering_aura.nif  : the buff on the caster (looping)
+  - tailwind.nif       : gaining a stack of Tailwind
+  - fragment_shot.nif  : Fragmentation Rounds leaving the crossbow along +Y
+  - fragment_shatter.nif : a fragment spending a freeze, radius 100
   - cyclone_wind.nif   : wind and dust around a Cyclone, radius 100 (looping)
   - cyclone_steel.nif, cyclone_fire.nif, cyclone_cold.nif, cyclone_lightning.nif : the trail behind the blade, whose tip is on +X at radius 100 (looping)
   - cyclone_*_low.nif  : each of these four lying flat, for first person
@@ -416,9 +428,15 @@ class NifBuilder:
         axis_angles: Sequence[tuple[float, float]] = (),
         position_keys: Sequence[tuple[float, tuple[float, float, float]]] = (),
         scale_keys: Sequence[tuple[float, float]] = (),
+        angle_keys: Sequence[tuple[float, tuple[float, float, float]]] = (),
     ) -> int:
-        """Any mix of XYZ rotation (start and end angle per axis), translation and scale, all linear."""
-        parts = [struct.pack("<I", 1 if axis_angles else 0)]
+        """Any mix of XYZ rotation (start and end angle per axis, or angle_keys for a movement back and forth), translation and scale, all linear."""
+        parts = [struct.pack("<I", 1 if axis_angles or angle_keys else 0)]
+        if angle_keys:
+            parts.append(struct.pack("<I", 4))
+            for axis in range(3):
+                parts.append(struct.pack("<II", len(angle_keys), 1))
+                parts.extend(struct.pack("<ff", time, angles[axis]) for time, angles in angle_keys)
         if axis_angles:
             parts.append(struct.pack("<I", 4))  # XYZ rotation: one key group per axis
             for start, end in axis_angles:
@@ -2049,7 +2067,8 @@ class EffectModel:
               start: tuple[float, float, float] = (0.0, 0.0, 0.0), scale: Sequence[tuple[float, float]] = (),
               move: Sequence[tuple[float, tuple[float, float, float]]] = (),
               at: tuple[float, float, float] = (0.0, 0.0, 0.0), rim: bool = False, haze: bool = False, glance: bool = False, soft: float = 0.0,
-              cover: bool = False, solid: bool = False, lit: float = 1.0, one_sided: bool = False) -> None:
+              cover: bool = False, solid: bool = False, lit: float = 1.0, one_sided: bool = False,
+              sway: Sequence[tuple[float, tuple[float, float, float]]] = (), carry: Sequence[int] = ()) -> int:
         """ramp + row pick the colour from a gradient texture (row = its V); without a ramp the texture is tinted.
 
         scroll is (shader variable, distance over the duration), spin the turns around x/y/z, start the initial angles.
@@ -2057,6 +2076,8 @@ class EffectModel:
         Layers glow by default. cover makes one hide what is behind it and take the light of the scene, for dust and
         wood; solid also writes depth, so a closed body hides its own far side. lit is how far the light of the scene
         colours such a layer; what is left keeps its own colour in the dark. one_sided hides the back of its triangles.
+        sway turns the layer back and forth: angles around x/y/z at each time. carry hangs earlier layers, by the number
+        their call returned, from this one, so that they move with it.
         """
         nb = self.nb
         if (cover or solid) and self.blend < 0:
@@ -2084,14 +2105,20 @@ class EffectModel:
                                 alpha_idx=self.blend if cover or solid else self.alpha)
         node = nb.reserve("NiNode")
         controller = -1
-        if spin or scale or move:
+        if spin or scale or move or sway:
             controller = nb.add_transform_controller(
-                target_idx=node, duration=duration, loop=self.loop, scale_keys=scale, position_keys=move,
+                target_idx=node, duration=duration, loop=self.loop, scale_keys=scale, position_keys=move, angle_keys=sway,
                 axis_angles=[(a, a + turns * 2.0 * math.pi) for a, turns in zip(start, spin)] if spin else ())
         nb.set_block(node, "NiNode", nb.pack_node(
-            f"{self.name}{label}Node", flags=0x0000000E, controller=controller, children=[shape],
+            f"{self.name}{label}Node", flags=0x0000000E, controller=controller, children=[shape, *carry],
             translation=move[0][1] if move else at, scale=scale[0][1] if scale else 1.0))
-        self.nodes.append(node)
+        self.nodes = [*(n for n in self.nodes if n not in carry), node]
+        return node
+
+    def face_camera(self, label: str, layers: Sequence[int], at: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> None:
+        """Keeps earlier layers, by the number their call returned, turned to the camera: their +X is its right, +Y its up."""
+        node = self.nb.pack_node(f"{self.name}{label}", flags=0x1008000E, translation=at, children=layers)
+        self.nodes = [*(n for n in self.nodes if n not in layers), self.nb.add_block("NiBillboardNode", node + struct.pack("<H", 2))]  # 2: rigid
 
     def build(self) -> bytes:
         nb = self.nb
@@ -3886,7 +3913,11 @@ GILT = (1.0, 0.84, 0.50)
 AURA_TINTS = {"silver": (STEEL,), "blue": (MANA,), "cold": (FROST,), "fire": (EMBER,), "lightning": (VOLT,), "green": (VERDANT,),
               "plague": (BLIGHT,), "gold": (GILT,), "elemental": (EMBER, FROST, VOLT)}
 # How long each one-shot lasts. core/BuffShow.h must say the same (--check compares them).
-SHOW_SEC = {"kAuraOnSec": 1.3, "kMetaFlashSec": 0.45, "kIronNovaSec": 2.4, "kArcticBurstSec": 1.0, "kRenewalSec": 1.5}
+SHOW_SEC = {"kAuraOnSec": 1.3, "kMetaFlashSec": 0.45, "kIronNovaSec": 2.4, "kArcticBurstSec": 1.0, "kRenewalSec": 1.5,
+            "kBannerPlantSec": 1.4, "kMarkBurstSec": 0.8, "kOfferingRaiseSec": 1.2, "kOfferingBreakSec": 1.3, "kTailwindSec": 1.2,
+            "kFragmentShotSec": 0.7, "kFragmentShatterSec": 0.9}
+# How far above the chest the spent mark starts its fall. The runtime scales the model so that this is where the mark hung (core/BuffShow.h).
+MARK_FALL = 84.0
 
 
 def build_show(model: EffectModel, field: str) -> bytes:
@@ -4282,6 +4313,665 @@ def build_renewal() -> bytes:
     return build_show(model, "kRenewalSec")
 
 
+# ---------------------------------------------------------------------------
+# Skills on the shout key and the crossbow gem of the 1.0 equipment: War Banner, Sniper's Mark, Soul Offering, Tailwind, Fragmentation Rounds
+# ---------------------------------------------------------------------------
+# Times, counts and colours follow the PoE2 1.0 effect definitions; the shapes are ours.
+# Colours over the pictures below, which are dark: both are drawn at BANNER_STRENGTH.
+CLOTH_RED, CLOTH_DARK, CLOTH_GOLD = (100, 25, 31), (47, 14, 24), (204, 192, 139)
+BANNER_STRENGTH = 2.4
+LINEN = r"textures\clutter\ruins\ruinslinenwrapping01.dds"  # One whole piece of linen near its upper left corner. The banner pictures have holes in their alpha.
+WOOD_IRON = r"textures\clutter\furniturewood01.dds"  # Upright grain along the left edge, black iron right of its upper half.
+WARM = (1.0, 0.78, 0.50)
+HUNT = (0.75, 1.0, 0.50)
+SOUL = (0.50, 1.0, 0.68)
+PALE_WIND = (0.82, 0.97, 0.98)
+Strip = tuple[Sequence[tuple[float, float, float]], tuple[int, int, int], float]
+
+
+def make_cloth(strips: Sequence[Strip], top: float, bottom: float, seed: float, *, depth: float = 2.6, wave: float = 0.21) -> Mesh:
+    """The part of a hanging cloth between two heights, with its folds painted on. Its top edge is at z = 0.
+
+    A strip is (rows, colour, side): rows are (height, left, right) going down, side is how far it lies in front of the cloth; one with a side
+    is drawn on both faces. All strips share one set of folds, so an emblem follows the cloth it is sewn to.
+    """
+    def fold(x: float, z: float) -> float:
+        phase = wave * x + 0.012 * z + seed + 0.32 * math.sin(0.086 * z + seed)
+        return depth * (math.sin(phase) + 0.21 * math.sin(1.8 * phase + 0.06 * z)) * min(1.0, 0.25 - z / 70.0)
+    verts, tris = [], []
+    for rows, color, front in strips:
+        if rows[0][0] <= bottom or rows[-1][0] >= top:
+            continue
+        # Sample steep, narrow borders more finely to keep their facets above the red backing.
+        step = 1 if front and any(abs(r[1] - q[1]) > 0.65 * (q[0] - r[0]) for q, r in zip(rows, rows[1:])) else 4
+        heights = sorted({min(top, rows[0][0]), max(bottom, rows[-1][0]), *(z for z, _, _ in rows if bottom < z < top), *(z for z in range(-240, 1, step) if max(bottom, rows[-1][0]) < z < min(top, rows[0][0]))}, reverse=True)
+        columns = max(1, math.ceil(max(right - left for _, left, right in rows) / 2.45))
+        for face in ((-1.0, 1.0) if front else (0.0,)):
+            b = len(verts)
+            for z in heights:
+                i = next(k for k in range(1, len(rows)) if rows[k][0] <= z)
+                (z0, l0, r0), (z1, l1, r1) = rows[i - 1], rows[i]
+                t = (z0 - z) / max(z0 - z1, 1e-6)
+                left, right = l0 + (l1 - l0) * t, r0 + (r1 - r0) * t
+                for k in range(columns + 1):
+                    x = left + (right - left) * k / columns
+                    lean = (fold(x + 0.5, z) - fold(x - 0.5, z)) * (1.0 if front == 0.0 else 0.8)
+                    light = 0.74 + 0.62 * lean + 0.10 * math.sin(0.9 * x + 0.31 * z)
+                    verts.append(((x, fold(x, z) + face * front, z - top - (0.34 if z == bottom and rows[-1][0] < bottom else 0.0)), (0.245 + 0.0058 * x, 0.195 - 0.0051 * z), (*(max(0, min(255, round(c * light))) for c in color), 255)))
+            for row in range(len(heights) - 1):
+                for k in range(columns):
+                    p = b + row * (columns + 1) + k
+                    tris += [(p, p + 1, p + columns + 2), (p, p + columns + 2, p + columns + 1)]
+    return verts, tris
+
+
+def hang_cloth(model: EffectModel, label: str, strips: Sequence[Strip], at: tuple[float, float, float], drop: float, bands: int, seed: float, *,
+               swing: float, lean: float, duration: float) -> None:
+    """A cloth that ripples: each band hangs from the lower edge of the one above it and swings a little later.
+
+    Every band leans that much further away from the pole behind it, which adds up towards the hem, so the ripple does not carry the cloth into the pole.
+    """
+    size, below = drop / bands, None
+    for i in reversed(range(bands)):
+        late, reach = 0.62 * i + seed, swing * (0.45 + 0.75 * i / bands)
+        keys = [(duration * k / 16.0, (reach * (math.sin(math.tau * k / 16.0 - late) + 0.35 * math.sin(2.0 * math.tau * k / 16.0 - 1.7 * late)) - lean,
+                                       (0.015 if i == 0 else 0.045 * reach) * math.sin(math.tau * k / 16.0 - late + 1.3), 0.0)) for k in range(17)]
+        below = model.layer(f"{label}{i}", make_cloth(strips, -size * i, -size * (i + 1), seed), LINEN, duration=duration, strength=BANNER_STRENGTH, cover=True, solid=True, lit=0.80,
+                            alpha=[(0.0, 1.0), (duration, 1.0)], at=at if i == 0 else (0.0, 0.0, -size), sway=keys, carry=() if below is None else (below,))
+
+
+def make_beam(start: Sequence[float], end: Sequence[float], rows: Sequence[tuple[float, float, tuple[int, int, int]]], sides: int = 7) -> Mesh:
+    """A faceted rod between two points. The heights of the rows run from 0 at the start to 1 at the end."""
+    d = tuple(e - s for s, e in zip(start, end))
+    length = math.sqrt(sum(c * c for c in d))
+    f = normalize3(d)
+    side = normalize3(cross3(f, (0.0, 1.0, 0.0) if abs(f[1]) < 0.9 else (1.0, 0.0, 0.0)))
+    up = cross3(side, f)
+    mesh = make_faceted_rod([(z * length, r, c) for z, r, c in rows], sides)
+    return [(tuple(start[j] + side[j] * x + up[j] * y + f[j] * z for j in range(3)), uv, c) for (x, y, z), uv, c in mesh[0]], mesh[1]
+
+
+def make_timber(low: float, high: float, wide: float, narrow: float, color: tuple[int, int, int], straps: Sequence[float], *, sides: int = 24, steps: int = 22) -> Mesh:
+    """A turned pole of dark wood along z. Its grain runs along it in the vertex colours, and it is darker at the ground and beside the iron straps."""
+    verts = []
+    for i in range(sides + 1):
+        a = math.tau * i / sides
+        for j in range(steps + 1):
+            z = low + (high - low) * j / steps
+            r = wide + (narrow - wide) * j / steps
+            streak = 1.0 + 0.14 * math.sin(9.0 * a + 0.034 * z) + 0.08 * math.sin(15.0 * a - 0.071 * z) + 0.055 * math.sin(3.0 * a + 0.27 * z)
+            streak *= 0.68 if j == 0 else 0.82 if min(abs(z - s) for s in straps) < 3.4 else 1.0
+            verts.append(((r * math.cos(a), r * math.sin(a), z), FLAT, shade(tuple(round(c * streak) for c in color), (math.cos(a), math.sin(a), 0.0))))
+    row = steps + 1
+    return verts, [t for i in range(sides) for j in range(steps) for q in (row * i + j,) for t in ((q, q + row, q + row + 1), (q, q + row + 1, q + 1))]
+
+
+def clad(mesh: Mesh, axis: int) -> Mesh:
+    """Lays WOOD_IRON over a part of the pole that runs along x (axis 0) or z (axis 2): iron where its colour is grey, wood elsewhere."""
+    middle = [sum(p[k] for p, _, _ in mesh[0]) / len(mesh[0]) for k in range(3)]
+    verts = []
+    for p, _, c in mesh[0]:
+        along, across = p[axis] - middle[axis], sum(p[k] - middle[k] for k in range(3) if k != axis)
+        iron = c[2] >= c[0]
+        u, reach = (0.35 + 0.012 * across, (0.23, 0.47)) if iron else (0.095 + 0.017 * across, (0.02, 0.17))
+        verts.append((p, (min(max(u, reach[0]), reach[1]), 0.25 + 0.005 * along if iron else 0.5 + 0.006 * along), c))
+    return verts, mesh[1]
+
+
+OLD_BONE = r"textures\architecture\sovngarde\whalebonebridge01.dds"  # A long bone at its right edge, root down, leaning right.
+
+
+def make_tusk(base: Sequence[float], tip: Sequence[float], bend: Sequence[float], width: float, seed: int, *, sides: int = 9, steps: int = 12, stain: float = 0.30,
+              pale: tuple[int, int, int] = (221, 218, 204), dark: tuple[int, int, int] = (79, 62, 51)) -> Mesh:
+    """A curved spike of old bone, stained near its root and worn pale towards its point. bend moves its middle, stain is how far up the stain reaches."""
+    rng = random.Random(seed)
+    middle = tuple((a + b) * 0.5 + c for a, b, c in zip(base, tip, bend))
+    path = [tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * m + t * t * b for a, m, b in zip(base, middle, tip)) for t in (i / steps for i in range(steps + 1))]
+    groove, turn = [rng.uniform(0.80, 1.0) if k % 3 else rng.uniform(0.55, 0.72) for k in range(sides)], rng.uniform(0.0, math.tau)
+    verts, tris, side = [], [], None
+    for i, p in enumerate(path):
+        d = normalize3(tuple(path[min(i + 1, steps)][j] - path[max(i - 1, 0)][j] for j in range(3)))
+        if side is None:
+            side = normalize3(cross3(d, (0.0, 1.0, 0.0) if abs(d[1]) < 0.9 else (1.0, 0.0, 0.0)))
+        else:  # Carried along, so that the grooves run straight up the bone.
+            along_d = sum(side[j] * d[j] for j in range(3))
+            side = normalize3(tuple(side[j] - along_d * d[j] for j in range(3)))
+        up, t = cross3(side, d), i / steps
+        shoulder = math.exp(-((t - 0.19) / 0.061) ** 2) + 0.6 * math.exp(-((t - 0.70) / 0.04) ** 2)
+        r = 0.5 * width * (1.0 - t) ** 0.64 * (0.93 + 0.32 * shoulder - 0.16 * math.exp(-((t - 0.31) / 0.06) ** 2)) + 0.04
+        clean = min(1.0, t / max(stain, 1e-6)) ** 0.8 * rng.uniform(0.90, 1.0)
+        for k in range(sides + 1):
+            a = k / sides * math.tau + turn + 0.5 * t
+            n = tuple(side[j] * math.cos(a) + up[j] * math.sin(a) for j in range(3))
+            cut = groove[k % sides]
+            wear = math.sin(i * 1.7 + (k % sides) * 2.9 + seed)
+            fibre = 0.95 + 0.08 * wear - (0.06 + 0.065 * math.sin(10.0 * t + 2.0 * a)) * (cut < 0.75)
+            # The knuckles bulge on one side, and the hollows are worn darker.
+            ridge = max(0.0, math.sin(2.0 * a + seed)) ** 3 * shoulder
+            pits = max(0.0, math.sin(3.0 * a + t * 14.0 + seed) * wear) ** 3
+            fibre *= 1.0 + 0.12 * ridge - 0.32 * pits
+            tone = tuple(round((lo + (hi - lo) * clean) * fibre) for lo, hi in zip(dark, pale))
+            bevel = 0.75 + 0.28 * cut + 0.045 * wear + 0.19 * ridge - 0.07 * pits
+            jag = 0.0 if i in (0, steps) else (tip[2] - base[2]) / steps * (0.16 * wear + 0.31 * math.cos(a + seed + t * 15.0))
+            pos = tuple(p[j] + n[j] * r * bevel + d[j] * jag for j in range(3))
+            # The picture goes up one side and is mirrored down the other, so that it has no seam.
+            verts.append((pos, (0.80 + 0.064 * t + 0.10 * abs(2.0 * k / sides - 1.0), 0.74 - 0.66 * t), shade(tone, n)))
+    row = sides + 1
+    for i in range(steps):
+        for k in range(sides):
+            q = i * row + k
+            tris += [(q, q + 1, q + row + 1), (q, q + row + 1, q + row)]
+    b = len(verts)  # the broken root
+    verts += [(path[0], FLAT, shade(dark, (0.0, 0.0, -1.0)))] + [(p, FLAT, shade(dark, (0.0, 0.0, -0.5))) for p, _, _ in verts[:row]]
+    return verts, tris + [(b, b + k + 2, b + k + 1) for k in range(sides)]
+
+
+def make_flat_line(path: Sequence[tuple[float, float]], width: float, *, taper: float = 1.0, fade_in: float = 0.2, fade_out: float = 0.2) -> Mesh:
+    """A soft line in the XY plane, for layers that face the camera."""
+    verts, tris, count = [], [], len(path)
+    for i, p in enumerate(path):
+        q0, q1 = path[max(0, i - 1)], path[min(count - 1, i + 1)]
+        d = normalize3((q1[0] - q0[0], q1[1] - q0[1], 0.0))
+        t = i / (count - 1)
+        w, shown = 0.5 * width * (1.0 + (taper - 1.0) * t), min(1.0, t / fade_in if fade_in else 1.0, (1.0 - t) / fade_out if fade_out else 1.0)
+        verts += [((p[0] - d[1] * s * w, p[1] + d[0] * s * w, 0.0), (u, 0.5), (255, 255, 255, round(255 * shown))) for s, u in ((-1.0, 0.0), (1.0, 1.0))]
+    for i in range(0, 2 * (count - 1), 2):
+        tris += [(i, i + 1, i + 3), (i, i + 3, i + 2)]
+    return verts, tris
+
+
+def make_arc(radius: float, start: float, turns: float, width: float, *, steps: int = 16, fade: float = 0.12) -> Mesh:
+    """Part of a ring in the XY plane. start and turns are in turns from +X."""
+    return make_flat_line([(math.cos(a) * radius, math.sin(a) * radius) for a in ((start + turns * i / steps) * math.tau for i in range(steps + 1))], width, fade_in=fade, fade_out=fade)
+
+
+def turned(mesh: Mesh, angle: float) -> Mesh:
+    ca, sa = math.cos(angle), math.sin(angle)
+    return [((ca * x - sa * y, sa * x + ca * y, z), uv, c) for (x, y, z), uv, c in mesh[0]], mesh[1]
+
+
+def build_banner_plant() -> bytes:
+    """Ground hit at 0.10 s, quick ring, slower shimmer and dirt. Radius 100."""
+    model = EffectModel("BannerPlant", loop=False)
+    end = SHOW_SEC["kBannerPlantSec"]
+    foot = raised(merged([make_star(13, 13.0, 1.6, 7), make_glow_ball(15.0, 11.0, 0.0)]), 1.15)
+    model.layer("Flash", foot, GLOW, duration=0.35, strength=1.75, tint=paled(WARM, 0.25), soft=3.0,
+                alpha=[(0.0, 0.0), (0.093, 0.0), (0.10, 1.0), (0.165, 0.87), (0.35, 0.0)], scale=[(0.0, 0.38), (0.093, 0.38), (0.10, 0.70), (0.165, 1.0), (0.35, 1.2)])
+    for part, (height, begin, full, last, level, seed) in enumerate(((3.0, 0.094, 0.24, 0.58, 1.15, 6), (6.0, 0.13, 0.38, 1.13, 0.55, 15))):
+        add_gusts(model, f"Ring{part}", make_gusts(11, 98.0, height, 9.0, seed, turns=(0.10, 0.19), rise=1.6, thin=1.1, play=0.05), tint=WARM, strength=1.45 * level, soft=8.0, line=0.9,
+                  duration=last, alpha=[(0.0, 0.0), (begin, 0.0), (begin + (0.025 if part else 0.006), 1.0), (full, 0.45 if part else 0.8), (last, 0.0)],
+                  scale=[(0.0, 0.10), (begin, 0.10), ((begin + full) / 2, 0.78), (full, 0.97), (last, 1.0)], spin=(0.0, 0.0, 0.05 if part else -0.04))
+    model.layer("Floor", make_ground_disc(99.0, 0.6, 3.0, 40, 90), SWIRL, duration=0.80, strength=0.9, tint=WARM, soft=6.0,
+                alpha=[(0.0, 0.0), (0.10, 0.0), (0.15, 0.75), (0.80, 0.0)], scale=[(0.0, 0.12), (0.10, 0.12), (0.22, 0.92), (0.80, 1.0)])
+    for part, (count, top, last, seed) in enumerate(((9, 10.0, 0.62, 5), (8, 6.0, 0.48, 18))):
+        model.layer(f"Dirt{part}", make_chips(count, 4.0, 13.0, 0.95, (112, 96, 78), seed, stretch=1.3, dark=(58, 48, 40)), GLOW, duration=1.1, strength=1.0,
+                    cover=True, solid=True, lit=0.9, alpha=[(0.0, 0.0), (0.093, 0.0), (0.10, 1.0), (0.85, 1.0), (1.1, 0.0)], scale=[(0.0, 0.15), (0.093, 0.15), (last * 0.5, 0.75), (last, 1.0), (1.1, 1.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.093, (0.0, 0.0, 0.0)), (last * 0.45, (0.0, 0.0, top)), (last * 0.75, (0.0, 0.0, top * 0.62)), (last, (0.0, 0.0, 0.0)), (1.1, (0.0, 0.0, -0.4))])
+    model.layer("Dust", lifted(make_puffs(13, 13.0, 13.0, 4, squash=0.55, tip=0.4, flat=4), 3.0, 0.5), SMOKE, duration=end, strength=1.15, tint=(0.56, 0.50, 0.43), soft=5.0,
+                cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.10, 0.0), (0.19, 0.88), (0.55, 0.49), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.3), (0.28, 0.95), (end, 1.35)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 3.0))])
+    sparks = make_flecks(26, 4.0, 33.0, 0.6, 6.0, 1.3, 9)
+    model.layer("Sparks", sparks, SPARKS, duration=0.40, strength=2.4, tint=paled(WARM, 0.1), alpha=[(0.0, 0.0), (0.098, 0.0), (0.12, 1.0), (0.235, 0.74), (0.40, 0.0)],
+                scale=[(0.0, 0.2), (0.098, 0.2), (0.24, 0.84), (0.40, 1.02)], move=[(0.0, (0.0, 0.0, 0.0)), (0.10, (0.0, 0.0, 0.0)), (0.23, (0.0, 0.0, 4.0)), (0.40, (0.0, 0.0, 2.0))])
+    return build_show(model, "kBannerPlantSec")
+
+
+def build_banner_pole() -> bytes:
+    """War Banner while it stands: a red cloth with a sword on a tall pole, a narrow strip on either side, and a warm light in the cloth. Origin at the foot. The cloth hangs on the -Y side, towards whoever planted it."""
+    model = EffectModel("BannerPole", loop=True)
+    wood, iron, shine, rope = (135, 117, 90), (133, 135, 145), (250, 252, 255), (172, 170, 144)
+    top, half, drop, notch = 162.0, 25.0, 98.0, 21.0
+    straps = (46.0, 55.0, 98.0)
+    pole = [make_timber(1.0, 162.7, 2.9, 2.1, wood, straps),
+            make_faceted_rod(((-10.0, 0.04, iron), (-2.0, 2.8, iron), (1.4, 3.1, iron), (2.4, 3.0, shine), (2.6, 2.7, iron)), 12),
+            make_faceted_rod(((162.0, 2.1, wood), (163.5, 3.2, iron), (167.6, 3.2, iron), (176.0, 2.2, iron)), 12),
+            make_beam((0.0, 0.0, 176.0), (0.0, 0.0, 200.0), ((0.0, 2.2, iron), (0.18, 5.2, shine), (0.34, 4.4, shine), (1.0, 0.0, shine)), 4),
+            make_beam((-half - 17.0, -4.2, top + 2.0), (half + 17.0, -4.2, top + 2.0), ((0.0, 0.0, iron), (0.001, 3.0, iron), (0.035, 3.0, iron), (0.036, 1.9, wood), (0.964, 1.9, wood), (0.965, 3.0, iron), (0.999, 3.0, iron), (1.0, 0.0, iron)))]
+    pole = [clad(part, 0 if n == len(pole) - 1 else 2) for n, part in enumerate(pole)]
+    for side in (-1.0, 1.0):
+        pole.append(clad(make_beam((side * 2.0, 0.0, 184.0), (side * (half + 13.0), -4.0, top + 3.5), ((0.0, 0.7, rope), (1.0, 0.7, rope)), 4), 0))
+    for z in straps:
+        pole.append(clad(raised(make_faceted_rod(((0.0, 2.2, iron), (0.35, 3.7, iron), (2.7, 3.7, iron), (3.2, 3.25, shine), (3.2, 0.0, iron)), 12), z), 2))
+    for x in (-34.0, -21.0, -8.0, 8.0, 21.0, 34.0):
+        pole.append(clad(make_beam((x, -4.2, top + 2.0), (x, -7.0, top - 1.7), ((0.0, 1.05, wood), (0.95, 1.1, rope), (1.0, 0.0, rope)), 6), 2))
+    model.layer("Pole", merged(pole), WOOD_IRON, duration=6.0, strength=BANNER_STRENGTH, cover=True, solid=True, lit=0.90, alpha=[(0.0, 1.0), (6.0, 1.0)])
+    neck = -(drop - notch)
+    main: list[Strip] = [([(0.0, -half, half), (neck, -half, half)], CLOTH_RED, 0.0), ([(neck, -half, 0.0), (-drop, -half, -half + 3.0)], CLOTH_RED, 0.0),
+                         ([(neck, 0.0, half), (-drop, half - 3.0, half)], CLOTH_RED, 0.0),
+                         ([(-3.0, -half + 4.5, half - 4.5), (-6.0, -half + 4.5, half - 4.5)], CLOTH_GOLD, 0.45)]
+    for side in (-1.0, 1.0):
+        edge = lambda a, b: (min(side * a, side * b), max(side * a, side * b))
+        main += [([(-3.0, *edge(half - 4.5, half - 1.8)), (neck - 2.0, *edge(half - 4.5, half - 1.8)), (-drop + 9.0, *edge(half - 4.5, half - 1.8))], CLOTH_GOLD, 0.45),
+                 ([(neck + 5.0, *edge(0.0, 1.0)), (neck + 1.5, *edge(0.0, 5.0)), (-drop + 9.0, *edge(half - 6.5, half - 1.8))], CLOTH_GOLD, 0.64)]
+    # A sword, point down, between two bent wings.
+    main += [([(-15.0, -0.4, 0.4), (-17.5, -3.0, 3.0), (-20.0, -0.4, 0.4)], CLOTH_GOLD, 0.6), ([(-19.5, -1.5, 1.5), (-29.0, -1.5, 1.5)], CLOTH_GOLD, 0.6),
+             ([(-29.0, -13.0, 13.0), (-32.0, -12.0, 12.0)], CLOTH_GOLD, 0.6), ([(-32.0, -3.6, 3.6), (-68.0, -2.7, 2.7), (-79.0, 0.0, 0.0)], CLOTH_GOLD, 0.6),
+             ([(-34.0, -0.6, 0.6), (-66.0, -0.5, 0.5)], CLOTH_DARK, 0.9)]
+    for side in (-1.0, 1.0):
+        for k in range(3):
+            a, b, z = 7.0 + 0.4 * k, 18.5 - 3.2 * k, -39.0 - 8.5 * k
+            edge = lambda p, q: (min(side * p, side * q), max(side * p, side * q))
+            main.append(([(z + 5.5, *edge(b - 1.6, b)), (z, *edge(a + 3.0, b - 0.8)), (z - 6.0, *edge(a, a + 1.4))], CLOTH_GOLD, 0.6))
+    hang_cloth(model, "Cloth", main, (0.0, -6.4, top), drop, 9, 0.4, swing=0.052, lean=0.015, duration=3.0)
+    for n, side in enumerate((-1.0, 1.0)):
+        length = 66.0 - 9.0 * n
+        strip: list[Strip] = [([(0.0, -4.4, 4.4), (-length + 9.0, -4.4, 4.4), (-length, -0.3, 0.3)], CLOTH_DARK, 0.0),
+                              ([(-6.0, -0.9, 0.9), (-length + 14.0, -0.9, 0.9)], CLOTH_GOLD, 0.45)]
+        hang_cloth(model, f"Side{n}", strip, (side * (half + 9.0), -6.0, top), length, 6, 1.9 + 2.3 * n, swing=0.075, lean=0.004, duration=2.4 + 0.5 * n)
+    model.layer("Warmth", make_glow_cards(120.0, 150.0, 108.0), GLOW, duration=3.2, strength=0.30, tint=WARM, soft=24.0, alpha=pulse(3.2, 0.55, 1.0))
+    add_rising_motes(model, tint=WARM, count=8, radius=34.0, height=130.0, size=4.0, duration=2.8, seed=21)
+    return model.build()
+
+
+def build_banner_ground() -> bytes:
+    """The reach of a standing banner: a thin line of light at its edge with a low shimmer over it, embers that rise inside, a slow pulse at its foot. Radius 100.
+
+    It lies there for ten seconds and is drawn four to eight times this size, so it stays faint and thin.
+    """
+    model = EffectModel("BannerGround", loop=True)
+    contact = make_card((0.0, 0.0, 0.16), (2.35, 0.0, 0.0), (0.0, 2.35, 0.0), (0.0, 0.0, 1.0, 1.0))
+    model.layer("Shade", contact, GLOW, duration=1.0, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.68), (1.0, 0.68)])
+    edge = make_expanding_ring(97.6, 100.0, segments=72, z_height=0.5, jagged_outer=0.0, uv_repeats=18.0, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
+    model.layer("Edge", edge, SWIRL, duration=1.0, strength=1.35, tint=WARM, soft=2.0,
+                alpha=[(0.0, 0.78), (0.24, 0.94), (0.60, 0.84), (1.0, 0.78)])
+    for part, (count, height, turn, seed) in enumerate(((13, 2.2, 1.0, 4), (9, 4.6, -1.0, 17))):
+        add_gusts(model, f"Shimmer{part}", make_gusts(count, 99.0, height, 5.0, seed, turns=(0.05, 0.11), rise=1.2, thin=0.7, play=0.02), tint=WARM, strength=0.62 - 0.14 * part, soft=4.0, line=0.5,
+                  duration=11.0 + 5.0 * part, alpha=pulse(11.0 + 5.0 * part, 0.75, 1.0), spin=(0.0, 0.0, turn))
+    for part in range(3):
+        length = 2.6 + 0.7 * part
+        model.layer(f"Embers{part}", make_flecks(14, 10.0, 97.0, 0.5, 3.0, 0.95, 6 + 7 * part), SPARKS, duration=length, strength=1.65, tint=paled(WARM, 0.05),
+                    alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.6, 0.7), (length, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (length, (0.4, -0.3, 13.0))])
+    model.layer("Heart", make_drift(17.0, 0.5, 2.0, 8), SWIRL, duration=2.2, strength=0.75, tint=WARM, soft=3.0, alpha=pulse(2.2, 0.35, 0.8), spin=(0.0, 0.0, 0.0))
+    return model.build()
+
+
+def make_reticle(radius: float, width: float) -> Mesh:
+    """A sight in the XY plane: four arcs of a ring with gaps, and a tick that points inwards through each gap."""
+    parts = [make_arc(radius, 0.032 + 0.25 * k, 0.186, width) for k in range(4)]
+    for k in range(4):
+        a = k * math.tau / 4
+        parts.append(make_flat_line([(math.cos(a) * r, math.sin(a) * r) for r in (radius * 1.28, radius * 0.95, radius * 0.50)], width * 1.2, taper=0.45, fade_in=0.4, fade_out=0.3))
+    return merged(parts)
+
+
+def build_mark_sigil() -> bytes:
+    """Sniper's Mark over an enemy: a sight that keeps facing the camera and stays upright inside a turning edge, with a steady tip. About 44 tall, origin in its middle."""
+    model = EffectModel("MarkSigil", loop=True)
+    bright = paled(HUNT, 0.30)
+    faced = [model.layer("Sight", make_reticle(9.6, 2.3), GLOW, duration=8.0, strength=1.7, tint=HUNT, alpha=[(0.0, 0.85), (2.0, 1.0), (4.0, 0.8), (6.0, 1.0), (8.0, 0.85)]),
+             model.layer("Core", make_reticle(9.6, 1.05), GLOW, duration=8.0, strength=1.3, tint=bright, alpha=[(0.0, 1.0), (8.0, 1.0)]),
+             model.layer("Outer", merged([make_arc(13.8, 0.06 + k / 3.0, 0.14, 1.1) for k in range(3)]), GLOW, duration=10.0, strength=1.05, tint=HUNT, alpha=[(0.0, 0.6), (5.0, 0.85), (10.0, 0.6)],
+                         spin=(0.0, 0.0, -1.0)),
+             model.layer("Eye", make_flat_line([(0.0, 4.6), (0.0, 0.0), (0.0, -4.6)], 5.0, fade_in=0.5, fade_out=0.5), GLOW, duration=1.1, strength=1.9, tint=bright, alpha=pulse(1.1, 0.65, 1.0)),
+             model.layer("Glow", make_flat_line([(0.0, 27.0), (0.0, 0.0), (0.0, -27.0)], 54.0, fade_in=0.5, fade_out=0.5), GLOW, duration=2.2, strength=0.42, tint=HUNT, soft=6.0,
+                         alpha=pulse(2.2, 0.55, 1.0))]
+    barbs = merged([make_flat_line([(s * 5.0, -15.0), (s * 2.4, -21.0), (0.0, -26.0)], 2.4, taper=0.65, fade_in=0.3, fade_out=0.0)
+                    for s in (-1.0, 1.0)])
+    faced.append(model.layer("Barbs", barbs, GLOW, duration=1.3, strength=2.1, tint=HUNT, alpha=[(0.0, 0.55), (0.40, 1.0), (1.3, 0.55)],
+                             move=[(0.0, (0.0, 0.0, 0.0)), (0.40, (0.0, -3.0, 0.0)), (1.3, (0.0, 0.0, 0.0))]))
+    model.face_camera("Face", faced)
+    for part in range(2):
+        length = 0.88 + 0.31 * part
+        motes = make_spark_debris_cloud(7, 2.0, 10.0, -6.0, 7.0, 3.6, 1.65, WHITE, WHITE, 12 + part * 5)
+        model.layer(f"Fall{part}", motes, SPARKS, duration=length, strength=2.6, tint=HUNT, alpha=[(0.0, 0.0), (length * 0.25, 0.85), (length * 0.72, 0.68), (length, 0.0)],
+                    move=[(0.0, (0.0, 0.0, 2.0)), (length, (0.0, 0.0, -32.0))])
+    return model.build()
+
+
+def build_mark_burst() -> bytes:
+    """A critical hit spends the mark: the sight drops from over the head, closes on the body, flashes and flies apart as embers. Lit from its first frame, so that it takes over from the held mark.
+
+    Origin in the chest, reach about 60. The sight starts MARK_FALL above it.
+    """
+    model = EffectModel("MarkBurst", loop=False)
+    end, hit = SHOW_SEC["kMarkBurstSec"], 0.12
+    faced = [model.layer("Sight", make_reticle(9.6, 2.6), GLOW, duration=0.15, strength=2.4, tint=HUNT, alpha=[(0.0, 1.0), (hit, 1.0), (0.15, 0.0)],
+                         scale=[(0.0, 0.85), (0.05, 0.80), (hit, 0.18), (0.15, 0.06)],
+                         move=[(0.0, (0.0, MARK_FALL, 0.0)), (0.04, (0.0, 0.82 * MARK_FALL, 0.0)), (hit, (0.0, 0.0, 0.0)), (0.15, (0.0, 0.0, 0.0))]),
+             model.layer("Drop", make_flat_line([(0.0, MARK_FALL), (0.0, 0.6 * MARK_FALL), (0.0, 0.0)], 3.8, taper=0.45), GLOW, duration=0.19, strength=1.6, tint=HUNT,
+                         alpha=[(0.0, 0.0), (0.04, 0.42), (0.10, 1.0), (0.19, 0.0)]),
+             model.layer("Wave", merged([make_arc(34.0, 0.25 * k + 0.02, 0.23, 9.0 - 3.0 * (k % 2), fade=0.35) for k in range(4)]), GLOW, duration=0.34, strength=1.6, tint=HUNT, soft=4.0,
+                         alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.23, 0.45), (0.34, 0.0)], scale=[(0.0, 0.2), (hit, 0.2), (0.20, 1.05), (0.34, 1.26)], spin=(0.0, 0.0, -0.10))]
+    model.face_camera("Face", faced)
+    model.layer("Flash", merged([make_star(15, 58.0, 6.0, 13), make_glow_ball(46.0, 46.0, 0.0)]), GLOW, duration=0.32, strength=1.25, tint=paled(HUNT, 0.35), soft=6.0,
+                alpha=[(0.0, 0.0), (hit - 0.02, 0.0), (hit, 1.0), (hit + 0.07, 0.7), (0.32, 0.0)], scale=[(0.0, 0.3), (hit - 0.02, 0.3), (hit + 0.05, 1.0), (0.32, 1.2)])
+    sparks = make_spark_debris_cloud(32, 12.0, 49.0, -24.0, 27.0, 7.0, 1.9, WHITE, WHITE, 21)
+    model.layer("Sparks", sparks, SPARKS, duration=0.24, strength=2.5, tint=HUNT,
+                alpha=[(0.0, 0.0), (hit, 0.0), (0.13, 1.0), (0.24, 0.0)], scale=[(0.0, 0.18), (hit, 0.18), (0.18, 0.85), (0.24, 1.1)])
+    for part, (count, reach, seed) in enumerate(((11, 48.0, 5), (9, 34.0, 19))):
+        cards = make_spark_debris_cloud(count, reach * 0.35, reach, -reach * 0.5, reach * 0.6, 3.8, 1.65, WHITE, WHITE, seed)
+        last = end - 0.14 * part
+        model.layer(f"Embers{part}", cards, SPARKS, duration=last, strength=2.6, tint=paled(HUNT, 0.1), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.08, 1.0), (0.40, 0.85), (last, 0.0)],
+                    scale=[(0.0, 0.12), (hit, 0.12), (hit + 0.10, 0.8), (last, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (hit + 0.10, (0.0, 0.0, 3.0)), (last, (0.0, 0.0, -26.0))])
+    return build_show(model, "kMarkBurstSec")
+
+
+def split_offering_bone(mesh: Mesh, sides: int, cuts: Sequence[int]) -> list[Mesh]:
+    """Cut a bone across at the given steps of its length. The two faces of a cut share one jagged outline and are closed with marrow."""
+    vertices, triangles = mesh
+    row = sides + 1
+    parts = []
+    for low, high in zip(cuts, cuts[1:]):
+        first = low * row
+        v = vertices[first:(high + 1) * row]
+        tri = [(i - first, j - first, k - first) for i, j, k in triangles[2 * sides * low:2 * sides * high]]
+        for start in (0, (high - low) * row):
+            edge = [p for p, _, _ in v[start:start + sides]]
+            mid = tuple(sum(p[j] for p in edge) / sides for j in range(3))
+            b = len(v)
+            v.append((mid, FLAT, (60, 36, 25, 255)))
+            for k, p in enumerate(edge):
+                v.append((tuple(0.47 * a + 0.53 * c for a, c in zip(p, mid)), FLAT,
+                          (136, 109, 84, 255) if k % 3 else (87, 65, 45, 255)))
+                v.append((p, FLAT, (171, 151, 124, 255)))
+            for k in range(sides):
+                i, j = b + 1 + 2 * k, b + 1 + 2 * ((k + 1) % sides)
+                face = [(b, i, j), (i, i + 1, j + 1), (i, j + 1, j)]
+                tri.extend(face if start else [t[::-1] for t in face])
+        parts.append((v, tri))
+    return parts
+
+
+BONE = dict(strength=2.2, tint=(0.78, 0.83, 1.0), cover=True, solid=True, lit=0.95)  # The grain is dark and yellow; this makes it dry, grey bone.
+
+
+def offering_sides(n: int) -> int:
+    """How many sides bone n of the offering has: the stake, its two spurs, then the ring."""
+    return 18 if n == 0 else 12 if n < 3 else 9
+
+
+def offering_parts(*, split: bool) -> list[list[Mesh]]:
+    """The bones of the offering, whole or cut where they will break. Standing and breaking models share them, so that the one takes over from the other unseen."""
+    bones: list[list[Mesh]] = []
+
+    def bone(start: Sequence[float], tip: Sequence[float], bend: Sequence[float], width: float, seed: int, cuts: Sequence[int]) -> None:
+        sides = offering_sides(len(bones))
+        mesh = make_tusk(start, tip, bend, width, seed, sides=sides, steps=cuts[-1])
+        bones.append(split_offering_bone(mesh, sides, cuts) if split else [mesh])
+
+    bone((-13.0, 15.0, -14.0), (12.0, -15.0, 168.0), (6.0, 7.0, 0.0), 16.0, 3, (0, 6, 11, 18, 22, 29, 36))
+    bone((-9.0, 9.0, -10.0), (-29.0, 19.0, 88.0), (4.0, 6.0, 0.0), 10.0, 8, (0, 4, 10, 16))
+    bone((-6.0, 17.0, -10.0), (15.0, 30.0, 63.0), (-7.0, 3.0, 0.0), 8.5, 14, (0, 4, 8, 14))
+    for i, (_, r, extra) in enumerate(scatter(8, 21)):
+        a = (i + 0.6 * extra) / 8.0 * math.tau
+        d, height = 25.0 + 12.0 * r, 26.0 + 32.0 * ((i * 0.618) % 1.0)
+        ca, sa = math.cos(a), math.sin(a)
+        bone((ca * d, sa * d, -8.0), (ca * (d - 8.0 - 9.0 * extra) - sa * 6.0, sa * (d - 8.0 - 9.0 * extra) + ca * 6.0, height),
+             (ca * 9.0, sa * 9.0, 0.0), 6.0 + 2.5 * extra, 30 + i, (0, 4 + (i % 2), 12))
+    return bones
+
+
+def offering_bones() -> tuple[Mesh, Mesh]:
+    """The stake that runs a standing minion through, and the smaller ones that close round its feet."""
+    bones = offering_parts(split=False)
+    return merged([m for chain in bones[:3] for m in chain]), merged([m for chain in bones[3:] for m in chain])
+
+
+def offering_footing() -> tuple[Mesh, Mesh]:
+    """Where the bones leave the ground: a soft shadow round each, and the earth they threw up."""
+    cards = []
+    for n, chain in enumerate(offering_parts(split=False)):
+        row = offering_sides(n) + 1
+        rows = [chain[0][0][k:k + row] for k in range(0, len(chain[0][0]) - row, row)]
+        foot = min(rows, key=lambda ring: abs(sum(p[2] for p, _, _ in ring)))
+        x, y = (sum(p[k] for p, _, _ in foot) / row for k in range(2))
+        reach = 2.1 * max(math.dist((x, y), p[:2]) for p, _, _ in foot)
+        cards.append(make_card((x, y, 0.3), (reach, 0.0, 0.0), (0.0, reach, 0.0), (0.0, 0.0, 1.0, 1.0)))
+    return merged(cards), make_chips(20, 9.0, 47.0, 2.7, (112, 98, 80), 27, stretch=1.3, dark=(56, 47, 39))
+
+
+def break_offering_bones(model: EffectModel, end: float) -> None:
+    """Every piece starts where it stood, tips over and drops to the ground: first the stake, then its spurs and the ring. The roots sink."""
+    bones = offering_parts(split=True)
+    material = dict(duration=end, **BONE)
+    origin = (0.0, 0.0, 0.0)
+    model.layer("Roots", merged([chain[0] for chain in bones]), OLD_BONE, **material,
+                alpha=[(0.0, 1.0), (0.23, 1.0), (0.44, 0.0), (end, 0.0)],
+                move=[(0.0, origin), (0.10, origin), (0.21, (0.0, 0.0, -3.0)), (0.42, (0.0, 0.0, -24.0)), (end, (0.0, 0.0, -24.0))])
+    shade, rubble = offering_footing()
+    model.layer("Shade", shade, GLOW, duration=0.44, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.72), (0.12, 0.72), (0.44, 0.0)])
+    model.layer("Rubble", rubble, GLOW, duration=end, strength=1.0, cover=True, solid=True, lit=0.80, alpha=[(0.0, 1.0), (0.80, 1.0), (end, 0.0)])
+    rng, fading = random.Random(516), random.Random(551)
+    for n, chain in enumerate(bones):
+        for j, (verts, triangles) in enumerate(chain[1:], 1):
+            # A cut piece ends in its two caps, each a centre and two rings.
+            cap = 1 + 2 * offering_sides(n)
+            p0, p1 = verts[-2 * cap][0], verts[-cap][0]
+            center = tuple(0.5 * (min(p[k] for p, _, _ in verts) + max(p[k] for p, _, _ in verts)) for k in range(3))
+            mesh = ([(tuple(a - b for a, b in zip(p, center)), uv, col) for p, uv, col in verts], triangles)
+            x, y, z = center
+            heading = j * 2.40 + 0.45 if n == 0 else math.atan2(y, x) + rng.uniform(-0.65, 0.65)
+            reach = rng.uniform(22.0, 37.0) if n < 3 else rng.uniform(9.0, 19.0)
+            dx, dy = math.cos(heading) * reach, math.sin(heading) * reach
+            delay = (0.006 + 0.011 * abs(j - 3)) if n == 0 else rng.uniform(0.028, 0.093)
+            axis = 1 if abs(dx) > abs(dy) else 0
+            sign = math.copysign(1.0, dx if axis == 1 else -dy)
+            # It comes to rest lying down.
+            tilt = math.atan2((p1[0] - p0[0]) if axis == 1 else (p0[1] - p1[1]), p1[2] - p0[2])
+            angle = sign * math.pi / 2 - tilt
+
+            def contact(a: float) -> float:
+                """The height of its middle when it is tipped by a and touches the ground."""
+                return 0.15 - min(p[2] * math.cos(a) + (p[1] if axis == 0 else -p[0]) * math.sin(a) for p, _, _ in mesh[0])
+
+            # A thick end and a thin one: the lowest of the poses near it is the one that rests on both.
+            angle = min((angle + 0.025 * k for k in range(-12, 13)), key=contact)
+            floor = contact(angle)
+            fly = math.sqrt(2 * max(1.0, z - floor) / 1160.0) + rng.uniform(0.018, 0.049)
+            land = delay + fly
+            bounce = rng.uniform(1.0, 3.8)
+            move, sway = [(0.0, center)], [(0.0, origin)]
+
+            def key(t: float, u: float, h: float, a: float) -> None:
+                move.append((t, (x + u * dx, y + u * dy, h)))
+                sway.append((t, (a, 0.0, 0.0) if axis == 0 else (0.0, a, 0.0)))
+
+            for u in (0.0, 0.16, 0.33, 0.5, 0.67, 0.84, 1.0):
+                a = angle * u
+                h = z + (floor - z) * u * u + 4 * u * (1 - u) * (1.5 if n == 0 else 2.6)
+                key(delay + fly * u, u, max(h, contact(a)), a)
+            tilt2 = angle - sign * 0.10
+            key(land + 0.042, 1.045, contact(tilt2) + bounce, tilt2)
+            key(land + 0.102, 1.08, floor, angle)
+            key(end, 1.08, floor, angle)
+            fade = max(land + 0.106, rng.uniform(0.54, 0.71) + fading.uniform(0.0, 0.28))
+            gone = min(end, fade + 0.30)
+            model.layer(f"Bones{n}_{j}", mesh, OLD_BONE, **material, move=move, sway=sway,
+                        alpha=[(0.0, 1.0), (fade, 1.0), (gone, 0.0)] + ([(end, 0.0)] if gone < end else []))
+
+
+def build_offering_spike() -> bytes:
+    """Soul Offering while the bones stand: a stake through the minion, smaller spikes round it, and pale green spirits that climb off the ground. Origin at the feet."""
+    model = EffectModel("OfferingSpike", loop=True)
+    stake, ring = offering_bones()
+    for label, mesh in (("Stake", stake), ("Ring", ring)):
+        model.layer(label, mesh, OLD_BONE, duration=6.0, **BONE, alpha=[(0.0, 1.0), (6.0, 1.0)])
+    shade, rubble = offering_footing()
+    model.layer("Shade", shade, GLOW, duration=6.0, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.72), (6.0, 0.72)])
+    model.layer("Rubble", rubble, GLOW, duration=6.0, strength=1.0, cover=True, solid=True, lit=0.80, alpha=[(0.0, 1.0), (6.0, 1.0)])
+    model.layer("Pool", make_drift(54.0, 1.4, 2.4, 5), SWIRL, duration=7.0, strength=0.95, ramp="", tint=SOUL, soft=4.0, alpha=pulse(7.0, 0.55, 0.9), spin=(0.0, 0.0, 1.0))
+    for part in range(3):
+        length = 2.1 + 0.5 * part
+        gusts = make_gusts(3, (30.0, 24.0, 35.0)[part], 6.0 + 5.0 * part, 17.0, 5 + 7 * part, turns=(0.24, 0.42), rise=9.0, thin=0.8, play=0.25, flare=4.0)
+        add_gusts(model, f"Spirit{part}", gusts, tint=SOUL, strength=0.78, soft=5.0, duration=length, alpha=[(0.0, 0.0), (length * 0.22, 1.0), (length * 0.62, 0.75), (length, 0.0)],
+                  spin=(0.0, 0.0, 0.55 if part % 2 else -0.45), scale=[(0.0, 1.05), (length, 0.62)], move=[(0.0, (0.0, 0.0, 0.0)), (length, (0.0, 0.0, 104.0 + 14.0 * part))])
+    model.layer("Glow", make_glow_ball(96.0, 130.0, 52.0), GLOW, duration=2.6, strength=0.34, tint=SOUL, soft=18.0, alpha=pulse(2.6, 0.55, 1.0))
+    add_rising_motes(model, tint=(0.593, 1.0, 0.662), count=10, radius=36.0, height=112.0, size=4.6, duration=2.3, seed=13)
+    return model.build()
+
+
+def build_offering_raise() -> bytes:
+    """The bones break out of the ground: dirt and splinters fly, a column of spirit light shoots up and winds off into the air. Origin at the feet."""
+    model = EffectModel("OfferingRaise", loop=False)
+    end = SHOW_SEC["kOfferingRaiseSec"]
+    model.layer("Floor", make_drift(64.0, 1.6, 2.2, 9), SWIRL, duration=0.9, strength=1.20, tint=SOUL, soft=4.0, alpha=[(0.0, 0.0), (0.027, 1.0), (0.30, 0.8), (0.9, 0.0)],
+                scale=[(0.0, 0.25), (0.16, 0.9), (0.9, 1.1)], spin=(0.0, 0.0, 0.12))
+    wave = raised(merged([make_arc(60.0, k / 3.0, 0.32, 6.5, steps=24, fade=0.19) for k in range(3)]), 3.0)
+    model.layer("ShockRing", wave, GLOW, duration=0.725, strength=1.05, tint=SOUL, soft=2.,
+                alpha=[(0.0, 0.0), (0.225, 0.0), (0.278, 0.85), (0.42, 0.61), (0.725, 0.0)],
+                scale=[(0.0, 0.18), (0.225, 0.18), (0.47, 0.92), (0.725, 1.18)])
+    column = merged([turned(make_path_ribbon(178.0, 40.0, 12.0, 255, tail=0.8), 0.5 * k) for k in range(3)])
+    model.layer("Column", column, GLOW, duration=0.42, strength=0.66, tint=SOUL, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.0), (0.10, 1.0), (0.20, 0.65), (0.42, 0.0)],
+                scale=[(0.0, 0.25), (0.05, 0.25), (0.15, 1.0), (0.42, 1.06)])
+    model.layer("SpireBlast", column, GLOW, duration=0.475, strength=0.25, tint=SOUL, soft=7.,
+                alpha=[(0.0, 0.0), (0.235, 0.0), (0.274, 1.0), (0.34, 0.64), (0.475, 0.0)],
+                scale=[(0.0, 0.45), (0.235, 0.45), (0.35, 0.84), (0.475, 1.02)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.235, (0.0, 0.0, 0.0)), (0.475, (0.0, 0.0, 74.0))])
+    for part, (radius, height, begin, last, seed) in enumerate(((42.0, 8.0, 0.05, 0.80, 3), (33.0, 22.0, 0.10, 0.96, 10), (25.0, 40.0, 0.16, 1.10, 16))):
+        gusts = make_gusts(3, radius, height, 24.0, seed, turns=(0.30, 0.50), rise=10.0, thin=0.9, play=0.25, flare=6.0)
+        add_gusts(model, f"Spirit{part}", gusts, tint=SOUL, strength=1.3, soft=5.0, duration=last, alpha=[(0.0, 0.0), (begin, 0.0), (begin + 0.05, 1.0), (last - 0.4, 0.75), (last, 0.0)],
+                  spin=(0.0, 0.0, 0.95), scale=[(0.0, 0.5), (begin, 0.5), (begin + 0.12, 1.0), (last, 0.62)], move=[(0.0, (0.0, 0.0, 0.0)), (begin, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 96.0 + 12.0 * part))])
+    for part, (count, reach, top, land, seed) in enumerate(((13, 66.0, 44.0, 0.52, 6), (11, 48.0, 62.0, 0.62, 22))):
+        color, dark = ((116, 100, 82), (60, 50, 42)) if part == 0 else ((206, 194, 164), (112, 98, 78))
+        model.layer(f"Pieces{part}", make_chips(count, reach * 0.4, reach, 4.6 - part, color, seed, stretch=1.6 + 0.6 * part, dark=dark), GLOW, duration=1.05, strength=1.0, cover=True, solid=True, lit=0.88,
+                    alpha=[(0.0, 0.0), (0.02, 1.0), (0.85, 1.0), (1.05, 0.0)], scale=[(0.0, 0.2), (land * 0.5, 0.72), (land, 1.0), (1.05, 1.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (land * 0.42, (0.0, 0.0, top)), (land * 0.72, (0.0, 0.0, top * 0.66)), (land, (0.0, 0.0, 0.0)), (1.05, (0.0, 0.0, -1.5))])
+    model.layer("Dust", lifted(make_puffs(13, 40.0, 46.0, 6, squash=0.6, tip=0.4, flat=4), 9.0), SMOKE, duration=1.1, strength=1.15, tint=(0.48, 0.46, 0.41), soft=12.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.06, 0.72), (0.45, 0.42), (1.1, 0.0)], scale=[(0.0, 0.35), (0.16, 0.92), (1.1, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (1.1, (0.0, 0.0, 12.0))])
+    for part in range(2):
+        begin = 0.10 + 0.10 * part
+        cards = make_orbiting_sparks(count=13, r_min=14.0, r_max=48.0, size=5.6, color=WHITE, seed=31 + part * 6)
+        flat = [((x, y, z * 0.5 + 24.0), uv, c) for (x, y, z), uv, c in cards[0]]
+        model.layer(f"Motes{part}", (flat, cards[1]), SPARKS, duration=end, strength=2.5, tint=paled(SOUL, 0.15), alpha=[(0.0, 0.0), (begin, 0.0), (begin + 0.06, 1.0), (0.75, 0.7), (end, 0.0)],
+                    scale=[(0.0, 0.5), (begin, 0.5), (end, 1.05)], move=[(0.0, (0.0, 0.0, 0.0)), (begin, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 74.0))])
+    return build_show(model, "kOfferingRaiseSec")
+
+
+def build_offering_break() -> bytes:
+    """The bones give way: they crack apart and drop, and the spirits they held go out. Origin at the feet."""
+    model = EffectModel("OfferingBreak", loop=False)
+    end = SHOW_SEC["kOfferingBreakSec"]
+    break_offering_bones(model, end)
+    for part, (height, seed) in enumerate(((36.0, 7), (86.0, 15))):
+        last = 0.55 + 0.12 * part
+        add_gusts(model, f"Spirit{part}", make_gusts(5, 44.0, height, 22.0, seed, turns=(0.24, 0.42), rise=12.0, thin=0.9, play=0.25, flare=6.0), tint=SOUL, strength=1.05, soft=5.0, duration=last,
+                  alpha=[(0.0, 0.0), (0.03, 1.0), (0.22, 0.7), (last, 0.0)], scale=[(0.0, 0.35), (0.12, 0.85), (last, 1.25)], spin=(0.0, 0.0, -0.30), move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 26.0))])
+    model.layer("Flash", make_glow_ball(110.0, 160.0, 72.0), GLOW, duration=0.24, strength=0.72, tint=SOUL, soft=14.0, alpha=[(0.0, 0.28), (0.045, 1.0), (0.10, 0.6), (0.24, 0.0)])
+    model.layer("Dust", lifted(make_puffs(10, 30.0, 42.0, 13, squash=0.7, tip=0.5, flat=3), 14.0), SMOKE, duration=end, strength=0.95, tint=(0.62, 0.58, 0.50), soft=12.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.08, 0.5), (0.45, 0.34), (end, 0.0)], scale=[(0.0, 0.5), (0.2, 0.9), (end, 1.2)])
+    sparks = make_spark_debris_cloud(18, 14.0, 52.0, 20.0, 120.0, 5.0, 1.6, WHITE, WHITE, 23)
+    model.layer("Motes", sparks, SPARKS, duration=0.8, strength=2.3, tint=paled(SOUL, 0.15), alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.7), (0.8, 0.0)], scale=[(0.0, 0.5), (0.2, 0.95), (0.8, 1.1)])
+    return build_show(model, "kOfferingBreakSec")
+
+
+def build_offering_aura() -> bytes:
+    """Soul Offering on the caster: a thread of spirit light or two that wind up round the body now and then. Origin at the feet. Faint, it lasts for seconds."""
+    model = EffectModel("OfferingAura", loop=True)
+    # Alternate single wisps so a long cast never aligns both trails.
+    for part, (radius, delay, seed) in enumerate(((41.0, 0.0, 6), (38.0, 1.5, 22))):
+        gusts = make_gusts(1, radius, 14.0, 15.0, seed, turns=(0.30, 0.43), rise=8.0, thin=0.75, play=0.15, flare=4.0)
+        alpha = [(0.0, 0.0)] + ([(delay, 0.0)] if delay else []) + [(delay + 0.29, 1.0), (delay + 0.92, 0.73), (delay + 1.5, 0.0)]
+        if not delay:
+            alpha.append((3.0, 0.0))
+        scale = [(0.0, 1.0), (1.5, 0.76), (3.0, 0.76)] if not part else [(0.0, 1.0), (1.5, 1.0), (3.0, 0.76)]
+        move = [(t, (0.0, 0.0, 84.0 * min(1.0, max(0.0, (t - delay) / 1.5)))) for t in (0.0, 1.5, 3.0)]
+        add_gusts(model, f"Spirit{part}", gusts, tint=SOUL, strength=0.97, soft=5., duration=3., alpha=alpha,
+                  spin=(0.0, 0.0, 1.34), start=(0.0, 0.0, 0.60 if not part else 3.50), scale=scale, move=move)
+    add_rising_motes(model, tint=paled(SOUL, 0.2), count=6, radius=40.0, height=92.0, size=3.8, duration=2.4, seed=27)
+    model.layer("Floor", make_drift(40.0, 1.4, 2.0, 12), SWIRL, duration=5.0, strength=0.5, tint=SOUL, soft=4.0, alpha=pulse(5.0, 0.4, 0.8), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_tailwind() -> bytes:
+    """A stack of Tailwind: a gust comes round the legs, lifts along the body and is gone. Origin at the feet. No flash, so that it does not read as a hit or a buff switched on."""
+    model = EffectModel("Tailwind", loop=False)
+    end = SHOW_SEC["kTailwindSec"]
+    for part, (radius, low, high, begin, last, level, seed) in enumerate(((55.0, 16.0, 40.0, 0.0, 0.72, 1.0, 5), (46.0, 28.0, 68.0, 0.09, 0.93, 0.95, 12), (39.0, 50.0, 74.0, 0.20, end, 0.75, 24))):
+        gusts = make_gusts(4 - part, radius, 0.0, 23.0 - 2.5 * part, seed, turns=(0.30, 0.50), rise=10.0, thin=0.75, play=0.21, flare=4.5)
+        add_gusts(model, f"Wind{part}", gusts, tint=PALE_WIND, strength=1.18 * level, soft=6.0, line=0.35, duration=last,
+                  alpha=[(0.0, 0.0), (begin + 0.001, 0.0), (begin + 0.10, 1.0), (last - 0.30, 0.68), (last, 0.0)], spin=(0.0, 0.0, 1.35 * last),
+                  scale=[(0.0, 1.06), (begin + 0.001, 1.06), (last, 0.80)], move=[(0.0, (0.0, 0.0, low)), (begin + 0.001, (0.0, 0.0, low)), (last, (0.0, 0.0, low + high))])
+    model.layer("Dust", lifted(make_puffs(7, 36.0, 26.0, 10, squash=0.45, tip=0.3, flat=4), 7.0), SMOKE, duration=0.80, strength=0.72, tint=(0.62, 0.62, 0.58), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.10, 0.32), (0.38, 0.20), (0.80, 0.0)], scale=[(0.0, 0.7), (0.80, 1.15)], spin=(0.0, 0.0, 0.17))
+    model.layer("Leaves", make_flecks(14, 22.0, 52.0, 12.0, 46.0, 2.8, 8), SPARKS, duration=1.05, strength=1.5, tint=paled(PALE_WIND, 0.2), alpha=[(0.0, 0.0), (0.12, 0.85), (0.6, 0.62), (1.05, 0.0)],
+                spin=(0.0, 0.0, 0.85), move=[(0.0, (0.0, 0.0, 0.0)), (1.05, (0.0, 0.0, 48.0))])
+    return build_show(model, "kTailwindSec")
+
+
+def build_fragment_shot() -> bytes:
+    """Fragmentation Rounds leave the crossbow: a hard white blink, a short tongue of sparks, and a fan of steel that is gone in a fifth of a second. +Y is ahead."""
+    model = EffectModel("FragmentShot", loop=False)
+    end = SHOW_SEC["kFragmentShotSec"]
+    model.layer("Blink", merged([make_star(11, 24.0, 2.6, 5), make_glow_ball(26.0, 26.0, 0.0)]), GLOW, duration=0.11, strength=1.6, tint=(0.92, 0.95, 1.0), soft=4.0, at=(0.0, 10.0, 0.0),
+                alpha=[(0.0, 1.0), (0.04, 0.9), (0.11, 0.0)], scale=[(0.0, 0.7), (0.04, 1.0), (0.11, 0.9)])
+
+    def fan(count: int, seed: int) -> list[tuple[float, float, float]]:
+        ways = []
+        for i, (a, _, _) in enumerate(scatter(count, seed)):
+            # The runtime scatters them with a standard deviation of 8 degrees sideways and 1.5 up and down; a little more height reads as a spray.
+            side = math.radians((2.0 * (i + 0.5) / count - 1.0) * 17.0 + 3.0 * math.sin(a))
+            pitch = 0.064 * math.sin(i * 2.4 + seed)
+            ways.append((math.sin(side) * math.cos(pitch), math.cos(side) * math.cos(pitch), math.sin(pitch)))
+        return ways
+
+    tongue = merged([aimed(make_tail(28.0 + 19.0 * (i % 3), 6.5, plane), tuple(-c for c in way)) for i, way in enumerate(fan(7, 9)) for plane in range(2)])
+    model.layer("Tongue", tongue, GLOW, duration=0.34, strength=1.65, tint=(1.0, 0.56, 0.29), soft=4.0, alpha=[(0.0, 0.9), (0.05, 1.0), (0.14, 0.3), (0.23, 0.11), (0.34, 0.0)], scale=[(0.0, 0.33), (0.06, 1.0), (0.34, 1.16)])
+    # The short group keeps steel visible near the muzzle, even when the long streaks have left the frame.
+    for part, (arrive, reach, count, seed) in enumerate(((0.14, 900.0, 4, 3), (0.17, 660.0, 4, 14), (0.15, 235.0, 5, 23))):
+        heads, tails = [], []
+        for i, way in enumerate(fan(count, seed)):
+            far = reach * (0.82 + 0.18 * ((i * 0.618) % 1.0))
+            at = tuple(c * far for c in way)
+            heads.append(make_splinter(at, way, (0.3, 0.1, 1.0), 20.0 if part < 2 else 12.0, 3.6, 2.0, 0.2 * i % 1.0, bright=(236, 240, 248), dark=(52, 56, 64)))
+            for plane in range(2):
+                line = aimed(make_tail((195.0, 150.0, 62.0)[part], 9.5 if part < 2 else 7.0, plane), way)
+                tails.append(([(tuple(p[j] + at[j] for j in range(3)), uv, c) for p, uv, c in line[0]], line[1]))
+        last = arrive + 0.045
+        grow_keys = [(0.0, 0.035), (arrive, 1.0), (last, 1.12)]
+        model.layer(f"Steel{part}", merged(heads), GLOW, duration=arrive + 0.03, strength=1.15, cover=True, solid=True, lit=0.55, alpha=[(0.0, 0.0), (0.015, 1.0), (arrive, 1.0), (arrive + 0.03, 0.0)],
+                    scale=[(0.0, 0.035), (arrive, 1.0), (arrive + 0.03, 1.06)])
+        model.layer(f"Streak{part}", merged(tails), GLOW, duration=last, strength=2.1, tint=(0.92, 0.92, 0.94), alpha=[(0.0, 0.8), (arrive * 0.5, 1.0), (last, 0.0)], scale=grow_keys)
+    puffs = make_puffs(7, 13.0, 27.0, 5, squash=0.8, tip=0.6)
+    model.layer("Steam", ([((x, y * 1.6 + 26.0, z), uv, c) for (x, y, z), uv, c in puffs[0]], puffs[1]), SMOKE, duration=end, strength=0.75, tint=(0.60, 0.60, 0.62), soft=8.0,
+                cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.05, 0.42), (0.25, 0.28), (end, 0.0)], scale=[(0.0, 0.5), (0.12, 0.9), (end, 1.45)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 16.0, 9.0))])
+    return build_show(model, "kFragmentShotSec")
+
+
+def build_fragment_shatter() -> bytes:
+    """A fragment spends a freeze: the ice on the body bursts, and chipped ice flies and falls inside a wider wave. Origin in the middle of the body, radius 100."""
+    model = EffectModel("FragmentShatter", loop=False)
+    end = SHOW_SEC["kFragmentShatterSec"]
+    model.layer("Flash", merged([make_star(15, 62.0, 6.0, 8), make_glow_ball(70.0, 70.0, 0.0)]), GLOW, duration=0.24, strength=1.6, tint=(0.64, 0.86, 1.0), soft=8.0,
+                alpha=[(0.0, 0.0), (0.015, 1.0), (0.065, 0.60), (0.18, 0.13), (0.24, 0.0)], scale=[(0.0, 0.4), (0.05, 1.0), (0.24, 1.2)])
+    for part, (count, low, high, seed, arrive) in enumerate(((9, -0.28, 0.75, 4, 0.13), (10, -0.42, 0.50, 12, 0.18))):
+        lances, trails = [], []
+        for i, way in enumerate(sphere_directions(count, low, high, seed)):
+            far, size = 36.0 + 27.0 * ((i * 0.618 + 0.2 * part) % 1.0), 6.0 + 8.8 * ((i * 0.414) % 1.0)
+            at = tuple(c * far for c in way)
+            # Tilt each shard independently from its path. Keep the trailing glint radial.
+            axis = normalize3((way[0] + 0.32 * math.sin(i * 1.9), way[1] + 0.25 * math.cos(i * 2.8), way[2] + 0.35 * math.sin(i * 2.1 + part)))
+            if i % 3 == 0 or size > 11.0:
+                base = tuple(at[j] - 0.36 * size * axis[j] for j in range(3))
+                ice, triangles = make_crystal(base, axis, size, (0.115 + 0.017 * (i % 4)) * size)
+                # Crystals with a broken end and dark blue facets between the pale ones.
+                lances.append(([(p, FLAT, (round(0.92 * r), round(55 + 0.76 * r), round(109 + 0.57 * r), a))
+                                for p, _, (r, _, _, a) in ice], triangles))
+            else:
+                face = (math.cos(i * 1.7), math.sin(i * 1.7), 0.48)
+                lances.append(make_splinter(at, axis, face, size, (0.10 + 0.025 * (i % 4)) * size, 0.092 * size, 0.17 * i % 1.0,
+                                             bright=(209, 240, 255), dark=(36, 79, 132)))
+            line = aimed(make_tail(34.0, 4.2, 0), way)
+            trails.append(([(tuple(p[j] + at[j] for j in range(3)), uv, c) for p, uv, c in line[0]], line[1]))
+        fall = 0.49 + 0.13 * part
+        model.layer(f"Lances{part}", merged(lances), GLOW, duration=fall, strength=1.02, cover=True, solid=True, lit=0.56, alpha=[(0.0, 0.0), (0.025, 1.0), (arrive, 0.95), (fall - 0.13, 0.50), (fall, 0.0)],
+                    scale=[(0.0, 0.14), (arrive * 0.5, 0.68), (arrive, 0.94), (fall, 1.09)], move=[(0.0, (0.0, 0.0, 0.0)), (arrive, (0.0, 0.0, 1.0)), (0.30, (0.0, 0.0, -6.0)), (fall, (0.0, 0.0, -24.0))])
+        model.layer(f"Trails{part}", merged(trails), GLOW, duration=0.28, strength=1.5, tint=(0.44, 0.76, 1.0), soft=4.0, alpha=[(0.0, 0.0), (0.02, 1.0), (arrive, 0.7), (0.28, 0.0)],
+                    scale=[(0.0, 0.14), (arrive * 0.5, 0.68), (arrive, 0.94), (0.28, 1.0)])
+    add_gusts(model, "Wave", make_gusts(8, 94.0, -4.0, 26.0, 7, turns=(0.13, 0.24), rise=9.0, thin=1.1, play=0.15), tint=(0.52, 0.80, 1.0), strength=1.25, soft=8.0, line=0.8, duration=0.42,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.42, 0.0)], scale=[(0.0, 0.14), (0.08, 0.62), (0.20, 0.92), (0.42, 1.04)], spin=(0.0, 0.0, 0.10))
+    chips = merged([make_splinter((math.cos(a) * (14.0 + 40.0 * r), math.sin(a) * (14.0 + 40.0 * r), 34.0 * extra - 14.0), normalize3((math.cos(a * 3.1 + i), math.sin(a * 2.3 + i), 0.8 * math.cos(i * 1.7))),
+                                  (0.2, 1.0, 0.3), 2.4 + 3.6 * extra, 0.6 + 0.5 * r, 0.46 + 0.4 * r, extra, **ICE_FACES) for i, (a, r, extra) in enumerate(scatter(32, 15))])
+    model.layer("Chips", chips, GLOW, duration=0.8, strength=0.98, cover=True, solid=True, lit=0.45, alpha=[(0.0, 0.0), (0.02, 1.0), (0.32, 0.96), (0.58, 0.60), (0.8, 0.0)],
+                scale=[(0.0, 0.2), (0.14, 0.8), (0.8, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 0.0, 7.0)), (0.36, (0.0, 0.0, -9.0)), (0.62, (0.0, 0.0, -32.0)), (0.8, (0.0, 0.0, -33.0))])
+    model.layer("Cloud", make_puffs(11, 38.0, 58.0, 9, squash=0.8, tip=0.6), SMOKE, duration=end, strength=0.85, tint=COLD_FOG, soft=14.0, haze=True, alpha=[(0.0, 0.0), (0.05, 0.6), (0.35, 0.34), (end, 0.0)],
+                scale=[(0.0, 0.3), (0.12, 0.85), (end, 1.35)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -10.0))])
+    sparks = make_spark_debris_cloud(20, 26.0, 88.0, -30.0, 42.0, 4.2, 1.5, WHITE, WHITE, 14)
+    model.layer("Sparks", sparks, SPARKS, duration=0.6, strength=2.4, tint=(0.72, 0.90, 1.0), alpha=[(0.0, 0.0), (0.02, 1.0), (0.25, 0.75), (0.6, 0.0)], scale=[(0.0, 0.16), (0.13, 0.85), (0.6, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.6, (0.0, 0.0, -14.0))])
+    return build_show(model, "kFragmentShatterSec")
+
+
 # What the blade leaves in the air during Cyclone. The runtime puts it at the height of the blade's tip and turns it with the body, so
 # +X is where the blade points and the body turns counter-clockwise. The tip is at radius 100. An element replaces the steel one.
 #
@@ -4560,6 +5250,18 @@ ALL_BUILDERS = (
     ("arctic_shards.nif", build_arctic_shards),
     ("arctic_burst.nif", build_arctic_burst),
     ("renewal.nif", build_renewal),
+    ("banner_plant.nif", build_banner_plant),
+    ("banner_pole.nif", build_banner_pole),
+    ("banner_ground.nif", build_banner_ground),
+    ("mark_sigil.nif", build_mark_sigil),
+    ("mark_burst.nif", build_mark_burst),
+    ("offering_raise.nif", build_offering_raise),
+    ("offering_spike.nif", build_offering_spike),
+    ("offering_break.nif", build_offering_break),
+    ("offering_aura.nif", build_offering_aura),
+    ("tailwind.nif", build_tailwind),
+    ("fragment_shot.nif", build_fragment_shot),
+    ("fragment_shatter.nif", build_fragment_shatter),
     ("cyclone_wind.nif", build_cyclone_wind),
     ("cyclone_steel.nif", lambda: build_cyclone_trail("steel")),
     ("cyclone_steel_low.nif", lambda: build_cyclone_low("steel")),
@@ -4609,7 +5311,7 @@ def timing_mismatches() -> list[str]:
     for name, field, expected in (("ArrowRain.h", "fallSec", [RAIN_FALL_SEC, HAIL_FALL_SEC]), ("StormCharge.h", "kStormChargeSec", [STORM_CHARGE_SEC]),
                                   ("CycloneShow.h", "kCycloneFadeSec", [CYCLONE_FADE_SEC]),
                                   *(("Linger.h", field, [seconds]) for field, seconds in AFTER_SEC.items()),
-                                  *(("BuffShow.h", field, [seconds]) for field, seconds in SHOW_SEC.items())):
+                                  ("BuffShow.h", "kMarkFall", [MARK_FALL]), *(("BuffShow.h", field, [seconds]) for field, seconds in SHOW_SEC.items())):
         found = [float(value) for value in re.findall(rf"\b{field} = ([0-9.]+)f?;", (core / name).read_text(encoding="utf-8"))]
         if found != expected:
             wrong.append(f"{name} {field} {found} != {expected}")

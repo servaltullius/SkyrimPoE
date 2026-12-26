@@ -65,7 +65,8 @@ def assemble(inputs, answer):
     core = json.loads(baseline)
     if (gems["meta"]["baselinePackSha256"] != digest((ROOT / assemble_core.GEMS).read_bytes())
             or gems["gems"].keys() != core["gems"].keys() | {
-                "gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap"}
+                "gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap",
+                "gem.WarBanner", "gem.SnipersMark", "gem.SoulOffering", "gem.FragmentationRounds"}
             or items["meta"]["sourceSha256"]["baseline/items.json"] !=
             digest((ROOT / "data/packs/gen1/items.json").read_bytes())):
         raise ValueError("Mismatched generation-one baseline")

@@ -57,6 +57,12 @@ namespace SkyrimPoE::Core
         return { true, 1.0 + bonus / 100.0, target };
     }
 
+    BowCriticalHit BowCriticalAt(const BowShotSnapshot& shot, double travelledSkyrim) noexcept
+    {
+        return shot.aimedRoll >= 0 ? ResolveBowCriticalHit(shot, shot.aimedRoll, ProjectileDistanceScale(travelledSkyrim)) :
+            shot.criticalHit;
+    }
+
     BowCriticalHit BowImpactCritical(const BowShotSnapshot& shot, bool engineCritical) noexcept
     {
         // 엔진 치명 피해는 HitData에 들어 있다. 젬 치명 배율을 또 곱하지 않는다.
@@ -77,6 +83,13 @@ namespace SkyrimPoE::Core
     {
         return critMult * hit.shot->attackDamageMult *
             BowSupportScale(hit.shot->supports, hit.flight.forked, hit.flight.piercedEnemies != 0);
+    }
+
+    double BowRecordedDamage(const BowArrowHit& hit, double critMult) noexcept
+    {
+        const auto& stats = hit.shot->stats;
+        return hit.flight.DrawnWeaponDamage() * BowHitScale(hit, critMult) *
+            (stats && stats->poe2Passives ? stats->NativeAttackFactor(false, false, hit.flight.travel.Total() / 100.0) : 1.0);
     }
 
     double BowAfterChainDamageMult(const BowArrowHit& hit, unsigned lightningBeamHop) noexcept
@@ -124,6 +137,15 @@ namespace SkyrimPoE::Core
         auto retry = flight;
         retry.retriedBody = true;
         return retry;
+    }
+
+    BowShotSnapshot RepeatedBowShot(const BowShotSnapshot& shot, double critRollPct)
+    {
+        auto repeated = shot;
+        repeated.repeats = false;
+        repeated.cost = {};
+        repeated.criticalHit = ResolveBowCriticalHit(repeated, critRollPct);
+        return repeated;
     }
 
     void BowShotState::PublishResources(double magicka, double health) noexcept

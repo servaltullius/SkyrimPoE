@@ -777,7 +777,7 @@ namespace SkyrimPoE::Runtime
         };
 
         // 엔진 Havok 광선 검사(bhkWorld::PickObject, kProjectile): 플레이어 자신·아군·시체·투명 층을 건너뛰고 첫 충돌 지점을 찾는다.
-        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies)
+        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies, bool skipActors = false)
         {
             AimRayHit out;
             auto* cell = player ? player->GetParentCell() : nullptr;
@@ -817,7 +817,7 @@ namespace SkyrimPoE::Runtime
                 const float hitAt = hitFraction * remLen;
                 auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
                 const bool passable = ref == player || IsAimRayIgnorableLayer(layer) ||
-                    (hitActor && hitActor->IsDead()) ||
+                    (hitActor && (skipActors || hitActor->IsDead())) ||
                     (skipAllies && hitActor && SkillExecution::IsAllyOfPlayer(player, hitActor));
                 if (!passable) {
                     out.hit = true;
@@ -2446,6 +2446,12 @@ namespace SkyrimPoE::Runtime
         return SampleTerrainHoverZ(player, position, std::numeric_limits<float>::quiet_NaN(), 0.0f);
     }
 
+    float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach)
+    {
+        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true);
+        return hit.hit ? std::min(reach, hit.position.GetDistance(from)) : reach;
+    }
+
     void ProjectileRuntime::InstallNativePierceTracking()
     {
         using Hook = MissileProcessImpactsHook;
@@ -2932,6 +2938,41 @@ namespace SkyrimPoE::Runtime
             }
             return LaunchGen1Delivery(cast, aimOrigin, aimDir, fixedCenter);
         }
+    }
+
+    RE::NiPointer<RE::Actor> ProjectileRuntime::FindAimed(AimedAt kind, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
+    {
+        constexpr float kReach = 1400.0f;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* lists = RE::ProcessLists::GetSingleton();
+        if (!player || !lists) return {};
+        const bool enemy = kind == AimedAt::Enemy;
+        const auto eligible = [&](RE::Actor* actor) {
+            if (enemy) return SkillExecution::CanDamageTarget(player, actor, false);
+            return actor != player && !actor->IsDead() && actor->Is3DLoaded() && !actor->IsDisabled() && !actor->IsDeleted() &&
+                (actor->IsSummonedByPlayer() || (actor->IsCommandedActor() && actor->GetCommandingActor().get() == player));
+        };
+        const auto ndir = NormalizeVec(aimDir);
+        const auto direct = CastWorldAimRay(player, aimOrigin - ndir * 24.0f, aimOrigin + ndir * kReach, enemy);
+        if (direct.hitActor && eligible(direct.hitActor.get())) return direct.hitActor;
+        const auto center = direct.hit ? direct.position : aimOrigin + ndir * kReach;
+
+        RE::NiPointer<RE::Actor> best;
+        float bestScore = std::numeric_limits<float>::max();
+        for (const auto& handle : lists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || !eligible(actor.get())) continue;
+            const auto body = ActorAimCenter(actor.get());
+            const float away = VecLen(body - aimOrigin);
+            if (away > kReach) continue;
+            const auto score = AimSnapScore(body, aimOrigin, ndir, center);
+            if (!score || *score >= bestScore) continue;
+            const auto sight = CastWorldAimRay(player, aimOrigin, body, true, !enemy);  // 소환수는 적의 몸 너머로도 고른다
+            if (sight.hit && !sight.hitActor && VecLen(body - sight.position) > 60.0f) continue;  // 벽 뒤
+            bestScore = *score;
+            best = actor;
+        }
+        return best;
     }
 
     bool ProjectileRuntime::HasBlastTarget(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)

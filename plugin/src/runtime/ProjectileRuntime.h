@@ -30,6 +30,8 @@ namespace SkyrimPoE::Runtime
     {
     public:
         // Main thread only. A missing floor must not grant a ground effect.
+        // from에서 direction(길이 1)으로 액터를 뺀 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다.
+        [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach);
         [[nodiscard]] static float GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position);
         static bool Install(
             Core::CommandQueue* queue,
@@ -111,6 +113,10 @@ namespace SkyrimPoE::Runtime
 
         // 겨눈 곳에 돌발이 터뜨릴 대상(원소 상태 이상에 걸린 적, 플레이어의 서리 구체)이 있는지. 비용을 내기 전에 본다.
         [[nodiscard]] static bool HasBlastTarget(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
+        // 대상 하나를 고르는 스킬이 겨눈 액터. 적은 조준선 둘레에 있어야 하고 벽 뒤는 고르지 않는다.
+        // 자신의 소환수는 겨눈 것이 없으면 가장 가까운 것을 고른다. 주 갱신 스레드에서만 부른다.
+        enum class AimedAt { Enemy, OwnMinion };
+        [[nodiscard]] static RE::NiPointer<RE::Actor> FindAimed(AimedAt kind, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
 
         // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리.
         // 세대 1(P4b-2): 투사체 수명·사거리 끝 처리, 주기 적중, 얼음 덩이 착지, 봉인 누적, 메아리·봉인 반복.

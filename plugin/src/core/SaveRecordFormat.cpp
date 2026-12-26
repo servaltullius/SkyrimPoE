@@ -392,6 +392,9 @@ namespace SkyrimPoE::Core::SaveRecord
         case SkillInputSlot::SkillKey2:
             return execution == GemForms::GemExecution::S6;
         case SkillInputSlot::ShoutKey:
+            if (execution == GemForms::GemExecution::S13) {
+                return true;
+            }
             if (execution != GemForms::GemExecution::S8) {
                 return false;
             }

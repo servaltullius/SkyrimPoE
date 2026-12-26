@@ -14,6 +14,7 @@
 #include "runtime/ModState.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 
 #include <random>
@@ -85,6 +86,10 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 if (event && event->actor && event->actor->IsPlayerRef() &&
                     (event->type == Type::kWeaponSwing || event->type == Type::kBowRelease) && ModState::AllowsGameplay())
                     Record(PC::Attacked, generation);
+                // 함성은 스카이림의 용언이다. 포효 키로 쓰는 파워(우리 대리 파워 포함)는 주문이라 여기에 들지 않는다.
+                if (event && event->actor && event->actor->IsPlayerRef() && event->type == Type::kVoiceFire &&
+                    event->sourceForm && event->sourceForm->Is(RE::FormType::Shout) && ModState::AllowsGameplay())
+                    SkillBuffRuntime::OnWarcry(generation);
                 return RE::BSEventNotifyControl::kContinue;
             }
         };
@@ -150,19 +155,48 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (auto* source = SKSE::GetActionEventSource()) source->AddEventSink(&attackEvents);
     }
 
-    void RecordHit(bool critical, const Core::StatSnapshot* stats, std::uint64_t generation, double openingLife)
+    void RecordHit(const HitReport& hit)
     {
         if (SaveLoad::WorldGemGeneration() != 1) return;
-        std::scoped_lock lock(historyMutex);
-        if (generation != CombatHooks::CombatGeneration()) return;
-        history.Record(PC::Hit);
-        history.Record(critical ? PC::Crit : PC::NonCrit);
-        if (openingLife > 0.0) pendingInstantRecovery[0] += openingLife;
-        if (critical && stats && stats->passiveAilments.arcaneSurgeOnCritChancePct > 0.0) {
-            static thread_local std::mt19937 rng{std::random_device{}()};
-            if (std::uniform_real_distribution<double>(0.0, 100.0)(rng) < stats->passiveAilments.arcaneSurgeOnCritChancePct)
+        {
+            std::scoped_lock lock(historyMutex);
+            if (hit.generation != CombatHooks::CombatGeneration()) return;
+            history.Record(PC::Hit);
+            history.Record(hit.critical ? PC::Crit : PC::NonCrit);
+            if (hit.openingLife > 0.0) pendingInstantRecovery[0] += hit.openingLife;
+            if (hit.critical && hit.stats && hit.stats->passiveAilments.arcaneSurgeOnCritChancePct > 0.0 &&
+                RollPercent() < hit.stats->passiveAilments.arcaneSurgeOnCritChancePct)
                 history.GrantArcaneSurge();
         }
+        // 징표와 깃발은 자기 상태를 따로 잠근다. 두 잠금을 겹쳐 쥐지 않는다.
+        if (hit.target && hit.stats) SkillBuffRuntime::OnHit(hit);
+    }
+
+    void GainGlory(const Core::StatSnapshot& stats, double amount, std::uint64_t generation,
+        std::uint64_t gemInstanceId, std::uint32_t enemy, Core::GlorySource source)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) (void)glory.Gain(stats, gemInstanceId, amount, enemy, source);
+    }
+
+    bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        return generation == CombatHooks::CombatGeneration() && glory.TrySpend(stats, gemInstanceId);
+    }
+
+    void SetBannerPlanted(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, bool planted)
+    {
+        std::scoped_lock lock(historyMutex);
+        glory.SetActive(stats, gemInstanceId, planted, true);
+    }
+
+    void GainCharge(const Core::StatSnapshot& stats, Core::ChargeKind kind, unsigned amount, std::uint64_t generation)
+    {
+        if (amount == 0) return;
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration())
+            NoteGained(charges.Gain(kind, amount, stats.chargeRules, RollPercent));
     }
 
     void TryGrantOnslaught(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -199,7 +233,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation == CombatHooks::CombatGeneration()) history.RecordPin(actor);
     }
 
-    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, std::uint64_t generation)
+    void RecordIncomingHit(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, RE::FormID attacker, std::uint64_t generation)
     {
         if (SaveLoad::WorldGemGeneration() != 1) return;
         // The caller has already excluded allies, self, DoT, evades and fully blocked hits.
@@ -213,6 +247,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 activate = Core::GetPlayerLifeConditions(current, maximum, maximum, stats).lowLife;
             }
         }
+        SkillBuffRuntime::OnIncomingHit(stats, attacker, generation);
         std::scoped_lock lock(historyMutex);
         if (generation == CombatHooks::CombatGeneration()) history.RecordIncomingHit(activate);
     }
@@ -376,6 +411,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     {
         NativeAttackRuntime::ClearReckoning();
         InfusionRuntime::Reset();
+        SkillBuffRuntime::Reset();
         {
             std::scoped_lock lock(historyMutex);
             history = {};
@@ -550,14 +586,15 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         return p.allyPresenceArmour;
     }
 
-    double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot)
+    double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot, bool attack)
     {
         const auto& p = snapshot.passiveAilments;
-        if (!snapshot.poe2Passives || !p.allyPresenceDamageIncPct || !actor || actor == player ||
+        if (!snapshot.poe2Passives || !actor || actor == player ||
             !(actor->IsPlayerTeammate() || actor->IsSummonedByPlayer()) || !SamePlace(player, actor) ||
-            actor->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p) ||
             target == player || SkillExecution::IsAllyOfPlayer(player, target)) return 1.0;
-        return std::max(0.0, 1.0 + p.allyPresenceDamageIncPct / 100.0);
+        const double banner = attack ? SkillBuffRuntime::AllyBannerFactor(actor, snapshot) : 1.0;
+        if (!p.allyPresenceDamageIncPct || actor->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p)) return banner;
+        return banner * std::max(0.0, 1.0 + p.allyPresenceDamageIncPct / 100.0);
     }
 
     void Tick(RE::PlayerCharacter* player, const Core::StatSnapshot& snapshot, Core::StatEngine& engine,

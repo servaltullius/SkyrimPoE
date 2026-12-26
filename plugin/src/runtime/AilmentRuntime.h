@@ -36,6 +36,7 @@ namespace SkyrimPoE::Runtime
         static void Tick(double deltaSec, bool gamePaused);
         static void CreateJaggedGround(RE::Actor* target, float radius, std::uint64_t generation);
         static void CreateConsecratedGround(RE::Actor* target, std::uint64_t generation);
+        [[nodiscard]] static bool OnConsecratedGround(RE::Actor* actor);
         // 점화 지대: 안에 선 적에게 asThough 피해를 준 것처럼 인화성을 거듭 쌓는다. 겹치면 가장 센 지대 하나만 적용한다.
         static void CreateIgnitedGround(const RE::NiPoint3& center, float radius, double seconds,
             const Core::DamagePacket& asThough, bool generatesMetaEnergy, std::uint64_t generation);

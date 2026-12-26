@@ -26,7 +26,7 @@ namespace SkyrimPoE::Core
         result.critical = !stats.resoluteTechnique && (stats.grantedAttackCritChancePct >= 100.0 ||
             std::clamp(criticalRoll01, 0.0, 1.0) * 100.0 < stats.grantedAttackCritChancePct);
         // The hit interval is fixed. Attack speed is not a second damage multiplier here.
-        const double factor = multiplier * stats.RageDamageFactor() *
+        const double factor = multiplier * stats.AttackDamageFactor() *
             (result.critical ? stats.grantedAttackCritMultiplier : 1.0);
         for (std::size_t i = 0; i < result.base.byType.size(); ++i) {
             const auto& range = stats.grantedAttackBase.byType[i];

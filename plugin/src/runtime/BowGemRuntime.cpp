@@ -9,6 +9,7 @@
 #include "core/MapSystem.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
+#include "runtime/FragmentRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
 #include "runtime/CameraShake.h"
 #include "runtime/FormIds.h"
@@ -97,50 +98,11 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         {
             if (!snapshot.poe2Passives) return { base, base, base.TotalAverage() };
             const bool area = shot.rain || shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
-                              shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt;
+                              shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt ||
+                              shot.gemStats->effect == Core::BowGemEffect::FreezeShatter;
             return ResolveNativeHit(target, base, snapshot, { .attack = true, .projectile = true, .area = area,
                 .supportDamage = shot.supports.supportDamage }, false, false,
                 shot.supports.dealNoElemental, shot.supports.dealNoChaos, critical);
-        }
-
-        bool ElementalHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::BowCriticalHit& roll,
-            const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, double hitDamageMult,
-            Core::AilmentInstance* shock = nullptr)
-        {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            if (!SkillExecution::CanDamageTarget(player, target, false)) return false;
-            const bool critical = roll.critical;
-            const auto generation = CombatHooks::CombatGeneration();
-            const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports),
-                snapshot, roll.targetBonus);
-            const auto& damage = native.hit;
-            const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
-            const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
-            const auto life = PassiveRuntime::TargetLife(target);
-            double dealt = 0.0;
-            const auto hitDamage = damage.TotalAverage() * hitDamageMult *
-                Core::ProjectileHitFactor(snapshot.passiveAilments.Proximity(), travel);
-            if (!SkillExecution::DealDirectSkillDamage(target, hitDamage, dominant, false, false, false,
-                    Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot, true, &dealt,
-                    SkillExecution::Origin::SecondaryAttack)) return false;
-            PassiveRuntime::RecordHit(critical, &snapshot, generation, native.openingLife);
-            // 추가 공격은 무기 결정타를 반복하지 않지만 1.0 재의 전령 초과 처치에는 해당한다.
-            auto ailmentDamage = native.ailments;
-            const double poePerPoint = Core::MapSystem::EstimateVanillaHitPoe(1.0, snapshot.exileLevel, pack);
-            for (auto& range : ailmentDamage.byType) { range.min *= poePerPoint; range.max *= poePerPoint; }
-            auto modifiers = shot.gemStats->effectAilments;
-            modifiers.poisonChancePct = shot.supports.poisonChancePct;
-            modifiers.heavyStunCharges = shot.supports.heavyStunCharges;
-            modifiers.cannotPoison = shot.supports.dealNoChaos;
-            modifiers.projectile = true;
-            modifiers.damageDealtPoe = dealt * poePerPoint;
-            PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * Core::PhysicalDamageFraction(damage));
-            const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
-                0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
-                generation, shot.rain ? shot.stats : nullptr);
-            if (shock && ailments.appliedShock) *shock = ailments.shock;
-            if (critical) MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
-            return true;
         }
 
         std::vector<RE::NiPointer<RE::Actor>> NearestUnvisited(RE::PlayerCharacter* player, const RE::NiPoint3& from,
@@ -187,7 +149,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                     distance += to.GetDistance(from);
                     ProjectileRuntime::DrawArcBolt(from, to);
                     BladePillarRuntime::OnLightningBeam(from, to);
-                    if (ElementalHit(shot, current.get(), skyrimDamage, hit.criticalHit, pack, snapshot,
+                    if (SecondaryHit(shot, current.get(), skyrimDamage, hit.criticalHit, pack, snapshot,
                             distance, Core::BowAfterChainDamageMult(hit, hop)) && SaveLoad::IsTestSessionOpen()) {
                         ++g_counts.lightningHits;
                     }
@@ -280,7 +242,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                     const auto last = rain->lastHit.find(id);
                     if (last != rain->lastHit.end() &&
                         drop->offsetSec - last->second + 1e-9 < plan.minimumTargetHitIntervalSec) continue;
-                    if (ElementalHit(shot, enemy.get(), rain->damage, rain->critical, pack, *shot.stats,
+                    if (SecondaryHit(shot, enemy.get(), rain->damage, rain->critical, pack, *shot.stats,
                             rain->travel, 1.0)) rain->lastHit[id] = drop->offsetSec;
                 }
             }
@@ -324,7 +286,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             Core::AilmentInstance strongest;
             for (const auto& target : targets) {
                 Core::AilmentInstance applied;
-                if (ElementalHit(shot, target.get(), pending.damage, pending.critical, pack, *shot.stats,
+                if (SecondaryHit(shot, target.get(), pending.damage, pending.critical, pack, *shot.stats,
                         pending.travel, 1.0, &applied) && testing) {
                     ++g_counts.stormcallerHits;
                 }
@@ -343,6 +305,46 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         }
     }
 
+    bool SecondaryHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::BowCriticalHit& roll,
+        const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, double hitDamageMult,
+        Core::AilmentInstance* shock, bool aimed)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!SkillExecution::CanDamageTarget(player, target, aimed)) return false;
+        const bool critical = roll.critical;
+        const auto generation = CombatHooks::CombatGeneration();
+        const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports),
+            snapshot, roll.targetBonus);
+        const auto& damage = native.hit;
+        const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
+        const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
+        const auto life = PassiveRuntime::TargetLife(target);
+        double dealt = 0.0;
+        const auto hitDamage = damage.TotalAverage() * hitDamageMult *
+            Core::ProjectileHitFactor(snapshot.passiveAilments.Proximity(), travel);
+        if (!SkillExecution::DealDirectSkillDamage(target, hitDamage, dominant, aimed, false, false,
+                Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot, true, &dealt,
+                SkillExecution::Origin::SecondaryAttack)) return false;
+        PassiveRuntime::RecordHit({ target, critical, true, &snapshot, generation, native.openingLife });
+        // 추가 공격은 무기 결정타를 반복하지 않지만 1.0 재의 전령 초과 처치에는 해당한다.
+        auto ailmentDamage = native.ailments;
+        const double poePerPoint = Core::MapSystem::EstimateVanillaHitPoe(1.0, snapshot.exileLevel, pack);
+        for (auto& range : ailmentDamage.byType) { range.min *= poePerPoint; range.max *= poePerPoint; }
+        auto modifiers = shot.gemStats->effectAilments;
+        modifiers.poisonChancePct = shot.supports.poisonChancePct;
+        modifiers.heavyStunCharges = shot.supports.heavyStunCharges;
+        modifiers.cannotPoison = shot.supports.dealNoChaos;
+        modifiers.projectile = true;
+        modifiers.damageDealtPoe = dealt * poePerPoint;
+        PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * Core::PhysicalDamageFraction(damage));
+        const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
+            0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
+            generation, shot.rain ? shot.stats : nullptr);
+        if (shock && ailments.appliedShock) *shock = ailments.shock;
+        if (critical) MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
+        return true;
+    }
+
     void ApplyImpact(const Core::BowArrowHit& hit, RE::Actor* directTarget, const RE::NiPoint3& point,
         const RE::NiPoint3& direction, double scaledSkyrimDamage, const Core::DataPack& pack,
         const Core::StatSnapshot& snapshot)
@@ -353,6 +355,11 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         const auto& shot = *hit.shot;
         const auto& stats = *shot.gemStats;
         switch (stats.effect) {
+        case Core::BowGemEffect::Fragments:
+            if (directTarget) FragmentRuntime::Land(hit, directTarget->GetFormID(), true);
+            break;
+        case Core::BowGemEffect::FreezeShatter:
+            break;
         case Core::BowGemEffect::Hailstorm:
         case Core::BowGemEffect::ArrowRain: {
             if (!shot.rain || !RainActive(*shot.rain) || !std::isfinite(point.z)) break;
@@ -498,7 +505,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
     void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, const Core::BowCriticalHit& critical,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double distance)
     {
-        if (ElementalHit(shot, target, scaledSkyrimDamage, critical, pack, snapshot, distance, 1.0) &&
+        if (SecondaryHit(shot, target, scaledSkyrimDamage, critical, pack, snapshot, distance, 1.0) &&
             SaveLoad::IsTestSessionOpen()) ++g_counts.shardHits;
     }
 

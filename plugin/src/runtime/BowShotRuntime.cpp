@@ -3,6 +3,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
+#include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/Addresses.h"
@@ -237,7 +238,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     e.arrow = projectile->Is(RE::FormType::ProjectileArrow);
                     auto& rt = projectile->GetProjectileRuntimeData();
                     const auto shot = bound && e.arrow ? BowCombatRuntime::Find(bound) : nullptr;
-                    float speedMultiplier = 1.0f;
+                    float speedMultiplier = 1.0f, range = 0.0f;
                     if (playerWeapon && e.arrow && HooksInstalled() && ModState::AllowsGameplay() &&
                         !MapDeviceRuntime::IsUninstallCleanupActive() && SaveLoad::WorldGemGeneration() == 1 &&
                         epoch == BowCombatRuntime::Epoch()) {
@@ -247,6 +248,12 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                                 (data.weaponSource->IsCrossbow() ? passives.boltSpeedIncPct : 0.0);
                             speedMultiplier = static_cast<float>(std::max(0.1, 1.0 + speedInc / 100.0));
                             BowProjectileRuntime::ApplySpeedMultiplier(*projectile, speedMultiplier);
+                            const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+                            if (local.projectileRangeIncPct != 0.0 && EquipmentSync::MatchesRangedEffects(
+                                    RE::PlayerCharacter::GetSingleton(), Id(data.weaponSource), local)) {
+                                range = Core::ArrowRange(local.projectileRangeIncPct);
+                                rt.range = std::min(rt.range, range);
+                            }
                         }
                     }
                     e.power = rt.power;
@@ -271,7 +278,9 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (shot) {
                             auto flight = BowProjectileRuntime::CaptureFirst(bound, *shot, data, *projectile);
                             flight.source.speedMultiplier = speedMultiplier;
-                            const bool volley = !shot->rain && !g_shot.volleyQueued && shot->supports.additionalProjectiles != 0;
+                            flight.source.range = range;
+                            const bool volley = !shot->rain && !g_shot.volleyQueued &&
+                                (shot->supports.additionalProjectiles != 0 || shot->repeats || shot->fragments != 0);
                             if (BowCombatRuntime::Attach(bound, e.handle, std::move(flight), volley))
                                 g_shot.volleyQueued |= volley;
                         }

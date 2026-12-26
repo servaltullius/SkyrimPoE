@@ -262,13 +262,17 @@ namespace SkyrimPoE::Runtime::MeleeProbe
 
     int SendAttackButton(bool right, float value, float heldSec)
     {
+        const auto* userEvents = RE::UserEvents::GetSingleton();
+        return userEvents ? SendButton(right ? userEvents->rightAttack : userEvents->leftAttack, value, heldSec) : 0;
+    }
+
+    int SendButton(const RE::BSFixedString& name, float value, float heldSec)
+    {
         auto* devices = RE::BSInputDeviceManager::GetSingleton();
-        auto* userEvents = RE::UserEvents::GetSingleton();
         auto* controls = RE::ControlMap::GetSingleton();
-        if (!devices || !userEvents || !controls) {
+        if (!devices || !controls) {
             return 0;
         }
-        const auto& name = right ? userEvents->rightAttack : userEvents->leftAttack;
         const auto mouseKey = controls->GetMappedKey(name.c_str(), RE::INPUT_DEVICE::kMouse);
         const auto keyboardKey = controls->GetMappedKey(name.c_str(), RE::INPUT_DEVICE::kKeyboard);
         const bool useMouse = mouseKey != RE::ControlMap::kInvalid;
@@ -282,7 +286,7 @@ namespace SkyrimPoE::Runtime::MeleeProbe
             return 0;
         }
         // 누르는 중 이벤트는 매 틱 오므로 누름·뗌만 남긴다.
-        if (value == 0.0f || heldSec == 0.0f) Push("send", std::format("{} 버튼 장치 {} 코드 {} 값 {:.0f} 누른 시간 {:.2f}", right ? "오른손" : "왼손",
+        if (value == 0.0f || heldSec == 0.0f) Push("send", std::format("{} 버튼 장치 {} 코드 {} 값 {:.0f} 누른 시간 {:.2f}", name.c_str(),
             static_cast<int>(device), code, value, heldSec));
         RE::InputEvent* head = event;
         devices->SendEvent(&head);

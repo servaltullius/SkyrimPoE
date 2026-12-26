@@ -141,22 +141,39 @@ def test_pending_evidence_records_removed_and_client_stats_without_mutating_the_
     assert row == original
 
 
-@pytest.mark.parametrize(("name", "old_range", "english"), [
-    ("Corvus Mantle", [20, 30], "Temporary Minion Skills have +(1-2) to Limit of Minions summoned"),
-    ("Devout Garb", [7, 13], "Gain Accuracy Rating equal to your Intelligence"),
-    ("Heroic Armour", [60, 80], "Banner Skills have (12-20)% increased Aura Magnitudes"),
-    ("Revered Vestments", [1, 1], "Immune to Curses"),
+@pytest.mark.parametrize(("name", "old_range", "stat_key", "bounds", "english"), [
+    ("Corvus Mantle", [20, 30], "temporaryMinionLimit", [[1, 2]],
+     "Temporary Minion Skills have +(1-2) to Limit of Minions summoned"),
+    ("Devout Garb", [7, 13], "accuracyFromIntelligence", [], "Gain Accuracy Rating equal to your Intelligence"),
+    ("Heroic Armour", [60, 80], "bannerAuraMagnitudeIncPct", [[12, 20]],
+     "Banner Skills have (12-20)% increased Aura Magnitudes"),
+    ("Revered Vestments", [1, 1], "immuneToCurses", [], "Immune to Curses"),
 ])
-def test_display_only_replacement_discards_the_old_roll_in_fresh_trial(inputs, name, old_range, english):
+def test_fresh_replacement_discards_the_old_roll(inputs, name, old_range, stat_key, bounds, english):
     key = "base." + name.replace(" ", "_")
     before, = inputs[0][key]["implicitLines"]
     assert before["ranges"] == [old_range] and "statKey" in before
     assert migrate(inputs, key, name) is None
     line, = migrate(inputs, key, name, fresh_trial=True)["implicitLines"]
-    assert line["scope"] == "global" and line["ranges"] == [] and "statKey" not in line
-    assert line["template"] == line["text"] == english + " [Inactive]"
-    assert any("가" <= char <= "힣" for char in line["templateKo"])
-    assert "[효과 미적용]" not in line["templateKo"] and "{0}" not in line["templateKo"]
+    assert (line["scope"], line["statKey"], line["ranges"], line["text"]) == ("global", stat_key, bounds, english)
+    assert any("가" <= char <= "힣" for char in line["templateKo"]) and ("{0}" in line["templateKo"]) == bool(bounds)
+
+
+@pytest.mark.parametrize(("name", "expected"), [
+    ("Double Limb Bow", [("local", "local.projectileRangeIncPct", "50% reduced Projectile Range"),
+                         ("local", "local.maximumQualityBonus", "+20% to Maximum Quality")]),
+    ("Gladiator Armour", [("global", "gloryWhenHit", "Generate 1 Glory when Hit by an Enemy")]),
+    ("Heavy Bow", [("global", "additionalMarks", "Mark Skills have +1 to Limit")]),
+    ("Spiked Club", [("local", "local.meleeStrikeRangeIncPct", "25% increased Melee Strike Range with this weapon")]),
+    ("Torment Jacket", [("global", "tailwindOnStealth", "Gain 1 Tailwind when you enter Stealth")]),
+])
+def test_new_constant_effect_applies_only_to_fresh_trial(inputs, name, expected):
+    key = "base." + name.replace(" ", "_")
+    assert inputs[0][key]["implicitLines"] == []
+    assert migrate(inputs, key, name) is None
+    lines = migrate(inputs, key, name, fresh_trial=True)["implicitLines"]
+    assert [(line["scope"], line["statKey"], line["text"]) for line in lines] == expected
+    assert all(line["template"] == line["text"] and not line["ranges"] and line["templateKo"] for line in lines)
 
 
 def test_fresh_enlightened_robe_raises_every_infusion_maximum(inputs):
@@ -226,6 +243,12 @@ def test_fresh_crossbow_uses_fixed_local_bolt_pierce(inputs, name):
      "강화된 강타가 {0}%의 초과 확률로 여진 유발"),
     ("Morning Star", "local", "local.sunderChancePct", [15, 20],
      "명중 시 {0}%의 확률로 완전히 파괴된 방어구를 산산조각 냄"),
+    ("Esoteric Crossbow", "local", "local.mergingDoubleChancePct", [15, 20],
+     "{0}% 확률로 합쳐지는 스킬의 투사체 2배"),
+    ("Greatbow", "local", "local.attackRepeatChancePct", [20, 25], "반복 가능 공격이 {0}% 확률로 1회 추가로 반복"),
+    ("Glorious Plate", "global", "gloryOnWarcry", [3, 5], "함성 사용 시 스킬이 영광 {0} 생성"),
+    ("Havoc Raiment", "global", "offeringEffectIncPct", [20, 30], "공물 스킬의 버프 효과 {0}% 증가"),
+    ("Strider Vest", "global", "markEffectIncPct", [15, 20], "플레이어의 징표 스킬의 효과 {0}% 증가"),
 ])
 def test_new_rolled_effect_applies_only_to_fresh_trial(inputs, name, scope, stat_key, bounds, korean):
     key = "base." + name.replace(" ", "_")
@@ -299,18 +322,16 @@ def test_local_break_rejects_old_records_and_changed_source(inputs, name):
     assert migrate((pack, old, (bases, changed)), base_id, name, fresh_trial=True) is None
 
 
-@pytest.mark.parametrize(("key", "ko"), [
-    ("base.Akoyan_Club", "적 처치 시 영광 1 생성"),
-])
-def test_obsolete_display_only_lines_do_not_inherit_old_rolls_or_keys(inputs, key, ko):
+@pytest.mark.parametrize("name", ["Akoyan Club", "Jade Club"])
+def test_club_replaces_the_obsolete_always_hit_line_with_glory_on_kill(inputs, name):
     pack, (old, old_mods), (new, new_mods) = inputs
-    name = key.removeprefix("base.").replace("_", " ")
     base, = [b for b in old.values() if b["Name"] == name and b["Id"] in new]
-    row = deepcopy(pack[key])
+    row = deepcopy(pack["base." + name.replace(" ", "_")])
     args = base, new[base["Id"]], old_mods, new_mods
     assert compiler.migrate_implicit(row, *args) is None
     line, = compiler.migrate_implicit(row, *args, fresh_trial=True)["implicitLines"]
-    assert not line["ranges"] and line["templateKo"] == ko and "statKey" not in line
+    assert (line["scope"], line["statKey"], line["ranges"]) == ("global", "gloryOnKill", [])
+    assert line["templateKo"] == "적 처치 시 영광 1 생성"
     row["implicitLines"][0]["statKey"] = "unexpected"
     assert compiler.migrate_implicit(row, *args, fresh_trial=True) is None
     del row["implicitLines"][0]["statKey"]

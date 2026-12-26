@@ -86,8 +86,8 @@ POE_TEST("P5-3 generation-one Jeweller's Orbs raise support sockets to 3, 4 and 
     auto preview = GemWithSockets(2);
     POE_CHECK(ApplyGen1Jeweller(preview, spell, 4, true) == R::Applied && preview.socketCount == 2);
 
-    // 오라·전령·메타(발동)·공격 루트 젬은 받는다(세대 0의 오라·전령 거절은 쓰지 않음).
-    for (const auto kind : { GemKind::Aura, GemKind::Herald, GemKind::Trigger, GemKind::AttackMelee, GemKind::Guard }) {
+    // 오라·전령·메타(발동)·공격·파워 루트 젬은 받는다(세대 0의 오라·전령 거절은 쓰지 않음).
+    for (const auto kind : { GemKind::Aura, GemKind::Herald, GemKind::Trigger, GemKind::AttackMelee, GemKind::Guard, GemKind::Power }) {
         auto root = GemWithSockets(2);
         POE_CHECK(ApplyGen1Jeweller(root, { .kind = kind }, 3) == R::Applied && root.socketCount == 3);
     }

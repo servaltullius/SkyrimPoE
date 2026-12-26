@@ -141,6 +141,8 @@ namespace SkyrimPoE::Core
     [[nodiscard]] double ArmourPassRatio(double armour, double poeHit, double extraReductionPercent = 0.0,
         double reductionCap = 100.0) noexcept;
     [[nodiscard]] double EvasionHitChance(double evasion, double accuracy) noexcept;
+    // 플레이어 공격이 적을 맞힐 확률(0~1). 2m 밖에서는 정확도가 줄고 9m부터 90% 감폭된다.
+    [[nodiscard]] double PlayerHitChance(double accuracy, double evasion, double distanceMetres = 0.0) noexcept;
     [[nodiscard]] double DeflectionChance(double rating, double accuracy) noexcept;
     [[nodiscard]] double ApplyRollBias(double chance, bool lucky, bool unlucky) noexcept;
     [[nodiscard]] double DeflectionReduction(const StatSnapshot& snapshot, bool critical = false) noexcept;

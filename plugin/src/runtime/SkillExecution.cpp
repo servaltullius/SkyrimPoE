@@ -86,6 +86,14 @@ namespace SkyrimPoE::Runtime
         return t_pluginDirectDamageDepth > 0;
     }
 
+    void SkillExecution::DealWeaponHit(RE::Actor* attacker, RE::Actor* target, bool leftHand)
+    {
+        using Fn = void*(RE::Actor* attacker, RE::Actor* target, RE::Projectile* projectile, bool leftHand);
+        // DllMain 로더 락 안에서 Address Library를 열지 않도록 함수 내부 static으로 지연 해석한다.
+        static const REL::Relocation<Fn> fn{ REL::RelocationID(37673, 38627) };
+        (void)fn(attacker, target, nullptr, leftHand);
+    }
+
     bool SkillExecution::IsAllyOfPlayer(const RE::PlayerCharacter* player, const RE::Actor* actor) noexcept
     {
         if (!actor || !player) {
@@ -174,6 +182,11 @@ namespace SkyrimPoE::Runtime
         const auto* cell = target->GetParentCell();
         const bool inRunCell = cell && MapDeviceRuntime::IsActiveMapCell(cell->GetFormID());
         return (inRunCell && MapDeviceRuntime::IsActiveRunMapActor(target->GetFormID())) || target->IsHostileToActor(player);
+    }
+
+    bool SkillExecution::WasHostileOnFirstHit(RE::FormID target)
+    {
+        return g_killTracker && g_killTracker->GetActorRecordSnapshot(target).wasHostileOnFirstHit;
     }
 
     bool SkillExecution::CanDamageTarget(RE::PlayerCharacter* player, RE::Actor* target, bool isDirectHit)
@@ -420,7 +433,7 @@ namespace SkyrimPoE::Runtime
         if (snapshot) {
             MonsterRuntime::TryApplySpellImpale(target, *snapshot, skyrimDamage * Core::PhysicalDamageFraction(damage));
         }
-        PassiveRuntime::RecordHit(hit.isCrit, snapshot.get(), generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0);
+        PassiveRuntime::RecordHit({ target, hit.isCrit, false, snapshot.get(), generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0 });
         // DoDamage can emit TESDeathEvent synchronously. The listener reads the
         // result in its queued work, after this confirmed hit has been recorded.
         (void)AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, hit.isCrit, AilmentRuntime::HitKind::Spell,

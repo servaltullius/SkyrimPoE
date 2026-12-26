@@ -62,6 +62,8 @@ namespace SkyrimPoE::Runtime
         // "Right Attack/Block"), false면 왼손. value 1은 누름·누르는 중, 0은 뗌. heldSec는 누른 시간.
         // 보낸 이벤트 수를 돌려준다(장치 관리자나 사용자 이벤트 이름을 못 찾으면 0).
         int SendAttackButton(bool right, float value, float heldSec);
+        // 이름으로 고른 조작("Shout", "Sneak" 등)을 같은 길로 보낸다.
+        int SendButton(const RE::BSFixedString& name, float value, float heldSec);
         // 지금 묶인 공격 키(장치, 코드)를 설명 문자열로(시험 기록용).
         std::string DescribeAttackBindings();
     }

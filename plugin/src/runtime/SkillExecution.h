@@ -22,6 +22,9 @@ namespace SkyrimPoE::Runtime
         // 현재 스레드가 우리 DLL의 DoDamage 직접 피해 호출 안에 있는지 여부(재귀 방지)
         [[nodiscard]] static bool IsInPluginDirectDamage() noexcept;
 
+        // 엔진의 근접 타격 하나. 무기 피해와 방어 계산이 보통 휘두르기와 같다.
+        static void DealWeaponHit(RE::Actor* attacker, RE::Actor* target, bool leftHand);
+
         // 결정 52: 플레이어 본인, 동료, 플레이어 소환수/지배 대상은 아군으로 제외
         [[nodiscard]] static bool IsAllyOfPlayer(const RE::PlayerCharacter* player, const RE::Actor* actor) noexcept;
 
@@ -33,6 +36,8 @@ namespace SkyrimPoE::Runtime
         // 결정 134, 148, 181: 처치 보상용 첫 타격 적대 판정. 활성 회차가 스폰한 지도 몬스터는 늘 적대로 보고,
         // 그 밖의 대상은 엔진의 IsHostileToActor(player)를 따른다(엔진은 교전 전의 지도 몬스터를 비적대로 볼 수 있음).
         [[nodiscard]] static bool IsHostileForFirstHitReward(RE::Actor* target, RE::Actor* player);
+        // 그 판정의 기록. 플레이어가 아직 때리지 않았으면 거짓이다.
+        [[nodiscard]] static bool WasHostileOnFirstHit(RE::FormID target);
 
         // 결정 109, 133, 139, 148: 번지는 피해(isDirectHit=false)는 현재 적대(IsHostileToActor) 필수,
         // 직격(isDirectHit=true)은 비적대 대상도 허용(아군은 항상 제외).

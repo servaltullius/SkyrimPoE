@@ -11,6 +11,7 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/CallHook.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
@@ -120,6 +121,7 @@ namespace SkyrimPoE::Runtime
         // 진단·자동 시험용: 플레이어->동료 실제 체력 피해 누적 횟수
         std::atomic<std::uint64_t> g_playerToTeammateHits{ 0 };
         std::atomic<std::uint64_t> g_mapPhysicalDeathClamps{ 0 };
+        std::atomic<std::uint64_t> g_cursesReduced{ 0 };
         std::atomic<std::uint64_t> g_mapMagicDeathClamps{ 0 };
         std::atomic<std::uint64_t> g_mapPhysicalDeathRepeatClamps{ 0 };
         std::atomic<std::uint64_t> g_mapMagicDeathRepeatClamps{ 0 };
@@ -436,7 +438,7 @@ namespace SkyrimPoE::Runtime
                     enqueue = !std::exchange(accum->queued, true);
                 }
             }
-            if (recordHit) PassiveRuntime::RecordHit(isHitCrit, snap, generation, openingLife);
+            if (recordHit) PassiveRuntime::RecordHit({ target, isHitCrit, false, snap, generation, openingLife });
             if (late) {
                 // 처리 작업이 이미 돈 뒤에 온 효과: 그 몫만 따로 처리한다.
                 accum = std::make_shared<NativeHitAccum>();
@@ -568,40 +570,8 @@ namespace SkyrimPoE::Runtime
             });
         }
 
-        bool ContainsAddress(const REL::Segment& seg, std::uintptr_t addr, std::size_t size) noexcept
-        {
-            const auto begin = seg.address();
-            const auto end = begin + seg.size();
-            return addr >= begin && addr <= end && size <= (end - addr);
-        }
-
-        bool ReadRel32Target(std::uintptr_t site, std::uintptr_t expectedTarget, std::uintptr_t& outTarget) noexcept
-        {
-            const auto textSeg = REL::Module::get().segment(REL::Segment::textx);
-            if (!ContainsAddress(textSeg, site, 5)) {
-                return false;
-            }
-            const auto* bytes = reinterpret_cast<const std::uint8_t*>(site);
-            if (bytes[0] != 0xE8) {
-                return false;
-            }
-            std::int32_t rel32 = 0;
-            std::memcpy(&rel32, bytes + 1, sizeof(rel32));
-            outTarget = static_cast<std::uintptr_t>(
-                static_cast<std::intptr_t>(site + 5) + static_cast<std::intptr_t>(rel32));
-            // C-14: 대상이 엔진 .text 내부이면 기대한 AE ID 주소와 정확히 일치하는지 대조한다.
-            // (.text 밖이면 타 SKSE 모드의 트램펄린 체인으로 간주하고 연쇄 훅을 허용한다.)
-            if (expectedTarget != 0 && ContainsAddress(textSeg, outTarget, 1) && outTarget != expectedTarget) {
-                return false;
-            }
-            return true;
-        }
-
-        bool WasRel32CallInstalled(std::uintptr_t site, std::uintptr_t previous) noexcept
-        {
-            std::uintptr_t current = 0;
-            return previous != 0 && ReadRel32Target(site, 0, current) && current != previous;
-        }
+        using CallHook::ReadRel32Target;
+        using CallHook::WasRel32CallInstalled;
 
         void EnqueueCharmBonusSync(std::uint64_t generation, const char* toastMsg)
         {
@@ -777,7 +747,8 @@ namespace SkyrimPoE::Runtime
                 !hit->flags.any(RE::HitData::Flag::kPredictDamage)) {
                 if (const auto snapshot = g_statEngine->GetSnapshot()) {
                     if (aggressor)
-                        hit->totalDamage *= static_cast<float>(PassiveRuntime::AllyDamageFactor(player, aggressor.get(), target, *snapshot));
+                        hit->totalDamage *= static_cast<float>(PassiveRuntime::AllyDamageFactor(player, aggressor.get(), target, *snapshot,
+                            !hit->flags.any(RE::HitData::Flag::kExplosion)));
                     if (target != player && snapshot->passiveAilments.allyPresenceArmour > 0) {
                         const double area = siteIdx == 1 && t_lastExplHit == hit ? t_lastExplRatio : 1.0;
                         hit->totalDamage = static_cast<float>(mitigateAlly(*snapshot, hit->totalDamage,
@@ -877,7 +848,7 @@ namespace SkyrimPoE::Runtime
                             const auto& bonus = stats->passiveAilments.weapons[static_cast<std::size_t>(
                                 bow ? Core::PassiveWeapon::Bow : Core::PassiveWeapon::Crossbow)];
                             if (!bow) boltDamage = Core::ScaleBolt(blackfire, bonus.damageIncPct, bonus.physicalDamageIncPct);
-                            hit->totalDamage *= static_cast<float>(bow ? stats->NativeAttackFactor(false) :
+                            hit->totalDamage *= static_cast<float>(bow ? stats->NativeAttackFactor(false, false, bow->flight.travel.Total() / 100.0) :
                                 boltDamage.multiplier *
                                     std::max(0.1, 1.0 + bonus.speedIncPct / 100.0));
                             if (!stats->resoluteTechnique) {
@@ -898,8 +869,8 @@ namespace SkyrimPoE::Runtime
                     if (bow) {
                         hit->totalDamage = static_cast<float>(hit->totalDamage * BowCombatRuntime::DamageScale(*bow, bowCritical));
                         queueImpact();
-                        if (bow->shot->rain) {
-                            // The engine arrow selects the centre. Only falling arrows deal skill damage.
+                        if (bow->shot->MarksOnly()) {
+                            // The engine arrow only marks the spot. Falling arrows and merged fragments deal the damage.
                             hit->totalDamage = 0;
                             return;
                         }
@@ -1017,7 +988,7 @@ namespace SkyrimPoE::Runtime
                     }
                     if (!isCycloneHit && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))
-                        PassiveRuntime::RecordHit(bowCritical, snap, generation, openingLife);
+                        PassiveRuntime::RecordHit({ target, bowCritical, true, snap, generation, openingLife });
                     if (hit->flags.any(RE::HitData::Flag::kLeftHand)) modifiers.hand = Core::AttackHand::Off;
                     if (connected && weaponHit && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))
@@ -1220,7 +1191,7 @@ namespace SkyrimPoE::Runtime
                                 RE::HitData::Flag::kExplosion, RE::HitData::Flag::kBlocked, RE::HitData::Flag::kBlockWithWeapon) &&
                             Core::LightHitStagger(hit->stagger))
                             hit->stagger = 0;
-                        PassiveRuntime::RecordIncomingHit(player, *snap, generation);
+                        PassiveRuntime::RecordIncomingHit(player, *snap, aggressor->GetFormID(), generation);
                         if (snap->passiveAilments.choiceRules)
                             NativeAttackRuntime::GainReckoning(snap->passiveAilments.reckoningWhenHit, generation);
                     }
@@ -1435,15 +1406,61 @@ namespace SkyrimPoE::Runtime
         };
 
         // ---- 3. AddTarget::SetEffectiveness (34547+0x656 -> 34052) ----
+        // 플레이어나 동료에게 적이 건 저주에 남는 효과. 플레이어가 저주에 면역이면 0, 신성화 지대 안이면 절반이다.
+        double CurseEffect(const RE::ActiveEffect& effect, RE::Actor* target)
+        {
+            if (!CombatHooks::IsCurse(*effect.spell, *effect.effect->baseEffect)) return 1.0;
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto caster = effect.GetCasterActor();
+            if (!caster || SkillExecution::IsAllyOfPlayer(player, caster.get()) || !SkillExecution::IsAllyOfPlayer(player, target)) return 1.0;
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (target == player && stats && stats->passiveAilments.immuneToCurses > 0.0) return 0.0;
+            return AilmentRuntime::OnConsecratedGround(target) ? 0.5 : 1.0;
+        }
+
+        // 방어도, 저항, 공격 피해
+        [[nodiscard]] bool IsCurseValue(RE::ActorValue value)
+        {
+            using Value = RE::ActorValue;
+            constexpr std::array values{ Value::kDamageResist, Value::kResistFire, Value::kResistFrost, Value::kResistShock, Value::kResistMagic,
+                Value::kPoisonResist, Value::kAttackDamageMult, Value::kMeleeDamage, Value::kUnarmedDamage };
+            return std::ranges::contains(values, value);
+        }
+
+        // 저주를 left만큼만 남긴다. 한 효과가 능력치 둘을 깎으면 저주인 쪽만 줄인다.
+        void WeakenCurse(RE::ActiveEffect& effect, double left)
+        {
+            constexpr float kBlockedSec = 0.1f;
+            constexpr double kNearlyNone = 1e-4;
+            const auto& data = effect.effect->baseEffect->data;
+            auto* dual = data.archetype == RE::EffectArchetypes::ArchetypeID::kDualValueModifier ?
+                skyrim_cast<RE::DualValueModifierEffect*>(&effect) : nullptr;
+            const bool first = IsCurseValue(data.primaryAV), second = dual && IsCurseValue(data.secondaryAV);
+            if (dual && second && !first) {
+                dual->secondaryAVWeight *= static_cast<float>(left);
+            } else if (dual && first && !second) {
+                // 둘째 능력치는 크기 × 비중만큼 깎인다. 크기를 줄인 만큼 비중을 늘려 둘째는 그대로 둔다.
+                const auto kept = static_cast<float>(std::max(left, kNearlyNone));
+                effect.magnitude *= kept;
+                dual->secondaryAVWeight /= kept;
+            } else {
+                effect.magnitude *= static_cast<float>(left);
+                if (left <= 0.0) effect.duration = kBlockedSec;  // 막은 효과는 목록에서도 곧 사라진다
+            }
+        }
+
         struct SetEffectivenessHook
         {
             static void Thunk(RE::ActiveEffect* self, float effectiveness, bool flag)
             {
+                double curse = 1.0;
                 try {
                     if (!MapDeviceRuntime::IsUninstallCleanupActive() &&
                         self && self->spell && self->effect && self->effect->baseEffect &&
                         self->effect->baseEffect->IsDetrimental()) {
-                        if (auto* target = self->GetTargetActor(); target && target->IsPlayerRef()) {
+                        auto* target = self->GetTargetActor();
+                        if (target) curse = CurseEffect(*self, target);
+                        if (target && target->IsPlayerRef()) {
                             float resMult = 1.0f;
                             if (self->spell->GetSpellType() != RE::MagicSystem::SpellType::kAbility &&
                                 !self->spell->IgnoresResistance()) {
@@ -1480,6 +1497,10 @@ namespace SkyrimPoE::Runtime
                 if (orig != 0) {
                     using Fn = void (*)(RE::ActiveEffect*, float, bool);
                     reinterpret_cast<Fn>(orig)(self, effectiveness, flag);
+                }
+                if (curse < 1.0) {
+                    WeakenCurse(*self, curse);
+                    g_cursesReduced.fetch_add(1, std::memory_order_relaxed);
                 }
             }
             static inline std::atomic<std::uintptr_t> originalAddr{ 0 };
@@ -1547,7 +1568,7 @@ namespace SkyrimPoE::Runtime
                 const auto caster = self->GetCasterActor();
                 if (caster && caster.get() != player && g_statEngine) {
                     const auto stats = g_statEngine->GetSnapshot();
-                    if (stats) value *= static_cast<float>(PassiveRuntime::AllyDamageFactor(player, caster.get(), actor, *stats));
+                    if (stats) value *= static_cast<float>(PassiveRuntime::AllyDamageFactor(player, caster.get(), actor, *stats, false));
                 }
             }
             // (A) 플레이어가 적에게 거는 바닐라 주문·마법부여·독: 사전 적대 선기록 + C-23 승격 적 ES/감전/희귀 증폭 반영
@@ -1783,7 +1804,7 @@ namespace SkyrimPoE::Runtime
                             (!spell || spell->GetSpellType() != RE::MagicSystem::SpellType::kEnchantment) &&
                             (hitRes.remainingHealthDamage > 0 || hitRes.absorbedByEs > 0) &&
                             !SkillExecution::IsAllyOfPlayer(player, actor))
-                            PassiveRuntime::RecordHit(nativeIsCrit, snap.get(), generation, openingLife);
+                            PassiveRuntime::RecordHit({ actor, nativeIsCrit, false, snap.get(), generation, openingLife });
                         if (boundNativeDirect) {
                             // 결정 300: 연결된 원본 주문의 직격은 원소 상태 이상을 건다(지속 피해·집중 틱 제외[잠정]).
                             // 메타 에너지: 스킬 칸 연결의 직격만 치명타·상태 이상 에너지를 만든다(메타 발동분은 깊이 1 차단).
@@ -1999,7 +2020,7 @@ namespace SkyrimPoE::Runtime
             if (const auto hitCaster = self->GetCasterActor();
                 hitCaster && !hitCaster->IsPlayerRef() && !SkillExecution::IsAllyOfPlayer(player, hitCaster.get())) {
                 if (isHit && preResistD * deflectPass > 0) {
-                    PassiveRuntime::RecordIncomingHit(player, *snap, generation);
+                    PassiveRuntime::RecordIncomingHit(player, *snap, hitCaster->GetFormID(), generation);
                     if (snap->passiveAilments.choiceRules &&
                         self->spell->GetSpellType() != RE::MagicSystem::SpellType::kEnchantment)
                         NativeAttackRuntime::GainReckoning(snap->passiveAilments.reckoningWhenHit, generation,
@@ -2634,9 +2655,21 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
+    std::uint64_t CombatHooks::CursesReduced() noexcept { return g_cursesReduced.load(std::memory_order_relaxed); }
+
     void CombatHooks::SetTestArmourInjection(double armour) noexcept
     {
         g_testArmourInjection.store(std::isfinite(armour) ? armour : 0.0, std::memory_order_relaxed);
+    }
+
+    bool CombatHooks::IsCurse(const RE::MagicItem& spell, const RE::EffectSetting& effect)
+    {
+        using Spell = RE::MagicSystem::SpellType;
+        using Archetype = RE::EffectArchetypes::ArchetypeID;
+        constexpr std::array spells{ Spell::kSpell, Spell::kPower, Spell::kLesserPower, Spell::kVoicePower, Spell::kStaffEnchantment, Spell::kScroll };
+        constexpr std::array archetypes{ Archetype::kValueModifier, Archetype::kPeakValueModifier, Archetype::kDualValueModifier };
+        return effect.IsDetrimental() && std::ranges::contains(spells, spell.GetSpellType()) && std::ranges::contains(archetypes, effect.data.archetype) &&
+            (IsCurseValue(effect.data.primaryAV) || (effect.data.archetype == Archetype::kDualValueModifier && IsCurseValue(effect.data.secondaryAV)));
     }
 
     void CombatHooks::SetTestCritOverride(int overrideValue) noexcept

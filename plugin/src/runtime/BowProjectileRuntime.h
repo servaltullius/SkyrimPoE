@@ -12,6 +12,9 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
     [[nodiscard]] RE::NiPoint3 ExitPoint(RE::Actor* actor, const RE::NiPoint3& hit, const RE::NiPoint3& direction);
     // 주 갱신 전용. 파생 화살은 원래 발사의 예산과 소유권을 이어받는다.
     void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary);
+    // 되풀이한 공격. 가운데 화살까지 모두 새로 쏘고, 그사이 플레이어가 움직인 만큼 발사점을 옮긴다.
+    void LaunchRepeat(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
+        const RE::NiPoint3& moved);
     void Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,
         const RE::NiPoint3& impactDirection);
     void RetryPastActor(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,

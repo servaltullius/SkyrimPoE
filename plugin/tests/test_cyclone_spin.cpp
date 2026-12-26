@@ -231,6 +231,11 @@ POE_TEST("Cyclone goes on after a weapon swap cuts the spin off")
     POE_CHECK(!resume.Update(true, 1.1, 0.3, false, false));
     POE_CHECK(resume.Update(true, 1.6, 0.3, false, true));
     POE_CHECK(!resume.Update(true, 1.7, 0.3, false, true));
+
+    // The new weapon can already be drawn by the first update that sees it.
+    POE_CHECK(!resume.Update(true, 2.0, 0.3, true, true));
+    POE_CHECK(resume.Update(true, 2.1, 0.3, false, true));
+    POE_CHECK(!resume.Update(true, 2.2, 0.3, false, true));
 }
 
 POE_TEST("Cyclone does not start by itself after a stagger when nothing asked for it")

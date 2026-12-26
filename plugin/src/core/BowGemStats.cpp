@@ -22,6 +22,14 @@ namespace SkyrimPoE::Core
             row = &attack->levels.at(level);
             secondary = attack->FindStatSet(2);
         }
+        const SkillStatSetDefinition* shatter = nullptr;
+        if (gemId == "gem.FragmentationRounds") {
+            const auto* attack = def->FindAdditionalEffect("FragmentationRoundsPlayer");
+            if (!attack || !attack->levels.contains(level)) return std::nullopt;
+            row = &attack->levels.at(level);
+            secondary = attack->FindStatSet(2);
+            shatter = attack->FindStatSet(3);
+        }
         if (!row || !primary || (!secondary && gemId != "gem.RainOfArrows")) return std::nullopt;
 
         BowGemStats stats{};
@@ -44,6 +52,20 @@ namespace SkyrimPoE::Core
             stats.effectAilments.chillEffectMorePct = second("active_skill_chill_effect_+%_final");
             stats.effectAilments.freezeBuildupMorePct = second("active_skill_hit_damage_freeze_multiplier_+%_final");
             stats.arrowCannotChain = true;
+        } else if (gemId == "gem.FragmentationRounds") {
+            const auto* burst = shatter ? shatter->GetLevel(level) : nullptr;
+            const auto count = std::floor(second("base_number_of_projectiles"));
+            const auto pierce = second("projectile_base_number_of_targets_to_pierce");
+            if (!burst || !burst->baseMultiplier || !(*burst->baseMultiplier > 0) || !(stats.attackDamageMult > 0) ||
+                first("base_number_of_crossbow_bolts") != 1 || count < 1 || count > 64 || pierce < 0 || pierce != std::floor(pierce) ||
+                shatter->GetEffectiveStat(level, "active_skill_base_physical_damage_%_to_convert_to_cold") != 100) return std::nullopt;
+            stats.effect = BowGemEffect::Fragments;
+            stats.count = static_cast<unsigned>(count);
+            stats.fragments = FragmentStats{ .pierce = static_cast<unsigned>(pierce),
+                .speedVariation = second("active_skill_projectile_speed_+%_variation_final") / 100.0,
+                .shatterDamageMult = *burst->baseMultiplier,
+                .shatterRadiusSkyrim = shatter->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale };
+            stats.effectAilments.neverFreeze = second("never_freeze") != 0;
         } else if (gemId == "gem.RainOfArrows") {
             const auto count = first("base_number_of_projectiles");
             if (count < 30 || count > 49 || count != std::floor(count) ||
@@ -124,8 +146,8 @@ namespace SkyrimPoE::Core
         {
             DamagePacket packet;
             if (!std::isfinite(damage) || !(damage > 0.0)) return packet;
-            if (stats.IsHail() && stats.hailFireShare > 0) {
-                const double fire = damage * std::min(stats.hailFireShare, 1.0);
+            if (stats.boltFireShare > 0) {
+                const double fire = damage * std::min(stats.boltFireShare, 1.0);
                 if (allowElement) packet.byType[static_cast<std::size_t>(DamageType::Fire)] = {fire, fire};
                 damage -= fire;
             }
@@ -133,7 +155,8 @@ namespace SkyrimPoE::Core
             const double physical = damage - elemental;
             packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
             if (allowElement && elemental > 0.0) {
-                const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ? DamageType::Cold : DamageType::Lightning;
+                const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ||
+                    stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
                 packet.byType[static_cast<std::size_t>(element)] = { elemental, elemental };
             }
             return packet;

@@ -58,7 +58,7 @@ def render(ledger_path: Path = DEFAULT_LEDGER, bundle_path: Path = DEFAULT_GEM_B
     content_rows = []
     for form_id, row in sorted(by_form.items()):
         shape, ready = row["shape"], row["ready"]
-        if shape not in {f"S{n}" for n in range(1, 13)} or type(ready) is not bool:
+        if shape not in {f"S{n}" for n in range(1, 14)} or type(ready) is not bool:
             raise ValueError(f"실행 방식 또는 ready 오류: {row['contentId']}")
         if (shape == "S11") != row["contentId"].startswith("sup."):
             raise ValueError(f"콘텐츠 ID 접두와 실행 방식 불일치: {row['contentId']}")
@@ -76,7 +76,7 @@ def render(ledger_path: Path = DEFAULT_LEDGER, bundle_path: Path = DEFAULT_GEM_B
         "#include <optional>", "#include <string_view>", "",
         "namespace SkyrimPoE::Core::GemForms", "{",
         "    enum class GemFormStatus { Generation0, Staged, RetiringInGeneration1 };",
-        "    enum class GemExecution { S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12 };", "",
+        "    enum class GemExecution { S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13 };", "",
         "    struct GemForm", "    {", "        std::uint32_t localFormId;",
         "        GemFormStatus status;", "        std::string_view legacyId;",
         "        std::string_view contentId;", "    };", "",

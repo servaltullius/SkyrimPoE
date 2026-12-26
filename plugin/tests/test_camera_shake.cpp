@@ -10,8 +10,8 @@ using namespace SkyrimPoE::Core;
 
 namespace
 {
-    constexpr std::array kAllShakes{ ShakeKind::IceNova, ShakeKind::ArcHit, ShakeKind::HailVolley, ShakeKind::HailHit,
-        ShakeKind::Aftershock };
+    constexpr std::array kAllShakes{ ShakeKind::IceNova, ShakeKind::ArcHit, ShakeKind::CrossbowShot, ShakeKind::HailHit,
+        ShakeKind::Aftershock, ShakeKind::BannerPlant };
 }
 
 POE_TEST("A camera shake is short, and a scale of zero turns every one off (decision 522)")
@@ -32,7 +32,7 @@ POE_TEST("A camera shake is short, and a scale of zero turns every one off (deci
 
 POE_TEST("Hits that repeat in one cast shake the camera less than an ice nova or an aftershock (decision 522)")
 {
-    for (const auto small : { ShakeKind::ArcHit, ShakeKind::HailVolley, ShakeKind::HailHit }) {
+    for (const auto small : { ShakeKind::ArcHit, ShakeKind::CrossbowShot, ShakeKind::HailHit }) {
         POE_CHECK(VisibleShake(ShakeOf(small)) < VisibleShake(ShakeOf(ShakeKind::IceNova)));
         POE_CHECK(VisibleShake(ShakeOf(small)) < VisibleShake(ShakeOf(ShakeKind::Aftershock)));
     }

@@ -19,7 +19,8 @@ namespace SkyrimPoE::Core
         IdleFire, IdleCold, IdleLightning, GroundFire, GroundCold, DartCharge, PoisonBurst, StormCharge,
         AuraSilver, AuraBlue, AuraCold, AuraFire, AuraLightning, AuraGreen, AuraPlague, AuraGold, AuraElemental,
         MetaTrigger, IronNova, IronNovaStrong, ArcticShield, TimeOfNeed,
-        CycloneWhoosh, CycloneWhooshSlow, CycloneLoop, CycloneFire, CycloneCold, CycloneLightning, Count
+        CycloneWhoosh, CycloneWhooshSlow, CycloneLoop, CycloneFire, CycloneCold, CycloneLightning,
+        BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -42,6 +43,8 @@ namespace SkyrimPoE::Core
         { "meta_trigger", 0.15 }, { "iron_nova", 0.10 }, { "iron_nova_strong", 0.10 }, { "arctic_shield", 0.10 }, { "time_of_need", 0.20 },
         { "cyclone_whoosh", 0.12 }, { "cyclone_whoosh_slow", 0.12 },
         { "cyclone_loop" }, { "cyclone_fire" }, { "cyclone_cold" }, { "cyclone_lightning" },
+        { "banner_plant", 0.20 }, { "banner_loop" }, { "mark_cast", 0.10 }, { "mark_activate", 0.08 },
+        { "offering_raise", 0.20 }, { "offering_break", 0.20 }, { "tailwind", 0.20 }, { "fragment_shot", 0.06 }, { "fragment_shatter", 0.08 },
     } };
 
     struct SoundPoint

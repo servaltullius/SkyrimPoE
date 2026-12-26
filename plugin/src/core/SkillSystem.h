@@ -199,6 +199,8 @@ namespace SkyrimPoE::Core
             bool& outIsCrit) noexcept;
 
         [[nodiscard]] double RemainingCooldown(std::uint64_t spellInstanceId) const;
+        // 스스로 실행하는 스킬(징표·공물)의 재사용 대기를 시작한다. 0 이하면 아무 일도 하지 않는다.
+        void StartCooldown(std::uint64_t gemInstanceId, double seconds);
         [[nodiscard]] std::size_t RoundRobinCursor(std::uint64_t triggerGemInstanceId) const;
 
     private:

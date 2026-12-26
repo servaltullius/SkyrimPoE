@@ -111,7 +111,7 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kVfxSlamBurst = 0x000938;  // 여진의 땅 충격 연출 EXPL(반경 140 기준)
 
     // 스킬 소리(SNDR)의 첫 번호. Core::SoundCue 순서로 이어지고 1.0 개발판 ESP에만 있다(tools/package/dev10.py).
-    inline constexpr RE::FormID kSoundCueBase = 0x00094D;
+    inline constexpr RE::FormID kSoundCueBase = 0x000A00;
 
     struct EditorForm
     {

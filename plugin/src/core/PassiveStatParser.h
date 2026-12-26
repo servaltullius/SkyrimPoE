@@ -275,6 +275,7 @@ namespace SkyrimPoE::Core
         double critBonusVsBleedingPct = 0.0;
         double critBonusVsLowLifePct = 0.0;
         double critBonusVsFullyBrokenPct = 0.0;
+        double markEffect = 0.0;  // 노드가 아니라 저격수의 징표가 채운다. TargetCriticalBonus::markEffect
         double critBonusOpeningPct = 0.0;
         double lifePerOpeningBlow = 0.0;
         double manaLeechFasterPct = 0.0;
@@ -356,6 +357,18 @@ namespace SkyrimPoE::Core
         double empoweredSlamAftershockChancePct = 0.0;
         double slamJaggedGroundChancePct = 0.0;
         double reckoningWhenHit = 0.0;
+        // 장비 고정 줄에서만 온다(Gen1ItemStats의 kFixedLines).
+        double temporaryMinionLimit = 0.0;
+        double accuracyFromIntelligence = 0.0;
+        double gloryWhenHit = 0.0;
+        double gloryOnKill = 0.0;
+        double gloryOnWarcry = 0.0;
+        double offeringEffectIncPct = 0.0;
+        double additionalMarks = 0.0;
+        double markEffectIncPct = 0.0;
+        double bannerAuraMagnitudeIncPct = 0.0;
+        double immuneToCurses = 0.0;
+        double tailwindOnStealth = 0.0;
         double aftershockAreaIncPct = 0.0;
         double heraldDamageIncPct = 0.0;
         double heraldAreaIncPct = 0.0;

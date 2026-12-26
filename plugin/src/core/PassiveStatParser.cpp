@@ -2112,6 +2112,17 @@ namespace SkyrimPoE::Core
         MAP_STAT(empoweredSlamAftershockChancePct);
         MAP_STAT(slamJaggedGroundChancePct);
         MAP_STAT(reckoningWhenHit);
+        MAP_STAT(temporaryMinionLimit);
+        MAP_STAT(accuracyFromIntelligence);
+        MAP_STAT(gloryWhenHit);
+        MAP_STAT(gloryOnKill);
+        MAP_STAT(gloryOnWarcry);
+        MAP_STAT(offeringEffectIncPct);
+        MAP_STAT(additionalMarks);
+        MAP_STAT(markEffectIncPct);
+        MAP_STAT(bannerAuraMagnitudeIncPct);
+        MAP_STAT(immuneToCurses);
+        MAP_STAT(tailwindOnStealth);
         MAP_STAT(aftershockAreaIncPct);
         MAP_STAT(heraldDamageIncPct);
         MAP_STAT(heraldAreaIncPct);

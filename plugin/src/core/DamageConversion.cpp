@@ -365,6 +365,20 @@ namespace SkyrimPoE::Core
         return std::clamp(RoundRulePercent(raw), rule.minPercent, rule.maxPercent) / 100.0;
     }
 
+    double PlayerHitChance(double accuracy, double evasion, double distanceMetres) noexcept
+    {
+        constexpr double kNearMetres = 2.0, kFarMetres = 9.0, kFarPenalty = 0.90;
+        const auto& rule = ActiveRuleValues().hit;
+        if (!std::isfinite(accuracy) || accuracy < 0.0) return rule.negativeAccuracyPercent / 100.0;
+        const double far = std::isfinite(distanceMetres) ?
+            std::clamp((distanceMetres - kNearMetres) / (kFarMetres - kNearMetres), 0.0, 1.0) : 0.0;
+        const double acc = accuracy * (1.0 - kFarPenalty * far);
+        const double ev = std::isfinite(evasion) && evasion > 0.0 ? evasion : 0.0;
+        if (acc + ev <= 0.0) return rule.maxPercent / 100.0;
+        const double raw = 100.0 * rule.playerAccuracyMultiplier * acc / (acc + rule.playerEvasionMultiplier * ev);
+        return std::clamp(raw, rule.minPercent, rule.maxPercent) / 100.0;
+    }
+
     double DeflectionChance(double rating, double accuracy) noexcept
     {
         const auto& rule = ActiveRuleValues().deflect;

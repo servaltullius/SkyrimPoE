@@ -26,6 +26,26 @@ POE_TEST("BuffShow_EveryPersistentGemHasALook")
     POE_CHECK(!AuraTintOf("gem.IceNova") && !AuraTintOf("IronWard"));
 }
 
+POE_TEST("BuffShow_HeldModelsArriveAndLeaveWithoutAJump")
+{
+    // 끝없이 반복되는 모델을 자리와 크기로만 움직인다. 처음에는 멀리 있고, 정한 시간이 지나면 제자리에 멈춘다.
+    POE_CHECK(BannerDrop(0.0) == 70.0f && BannerDrop(0.10) == 0.0f && BannerDrop(9.0) == 0.0f);
+    POE_CHECK(OfferingBuried(0.0) == 170.0f && OfferingBuried(0.16) == 0.0f && OfferingBuried(6.0) == 0.0f);
+    POE_CHECK(MarkScale(0.0, 8.0) == 1.9f && MarkScale(0.22, 7.0) == 1.0f && MarkScale(8.0, 0.0) == 0.0f);
+    for (double t = 0.0; t < 0.3; t += 0.01) {
+        POE_CHECK(BannerDrop(t + 0.01) <= BannerDrop(t) && OfferingBuried(t + 0.01) <= OfferingBuried(t));
+        POE_CHECK(MarkScale(t + 0.01, 8.0) <= MarkScale(t, 8.0) && MarkScale(5.0, t) <= MarkScale(5.0, t + 0.01));
+    }
+    // 시간이 다한 깃대는 서 있다가 끝에 다 묻힌다. 모델의 키는 200이다.
+    POE_CHECK(BannerSunk(10.0) == 0.0f && BannerSunk(kBannerLeaveSec) == 0.0f && BannerSunk(0.0) > 200.0f && BannerSunk(0.1) > BannerSunk(0.2));
+    // 소모되는 징표는 떠 있던 높이에서 내려온다. 너무 작거나 큰 몸에서만 한도에 걸린다.
+    for (const float hung : { 56.0f, 84.0f, 154.0f }) POE_CHECK_NEAR(MarkBurstScale(hung) * kMarkFall, hung, 1e-3);
+    POE_CHECK(MarkBurstScale(0.0f) == 0.6f && MarkBurstScale(900.0f) == 2.4f);
+    // 깃대는 박히는 순간이 가장 빠르고, 말뚝은 땅을 뚫는 순간이 가장 빠르다.
+    POE_CHECK(BannerDrop(0.08) - BannerDrop(0.10) > BannerDrop(0.0) - BannerDrop(0.02));
+    POE_CHECK(OfferingBuried(0.0) - OfferingBuried(0.02) > OfferingBuried(0.14) - OfferingBuried(0.16));
+}
+
 POE_TEST("BuffShow_ShardsGrowFromTheFirstDropToFull")
 {
     POE_CHECK(ShardSetsFor(0, 300) == 0 && ShardSetsFor(1, 300) == 1);

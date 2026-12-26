@@ -40,6 +40,7 @@
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiHost.h"
@@ -439,6 +440,7 @@ namespace SkyrimPoE::Runtime
                 case Core::GemKind::Aura:             return "aura";
                 case Core::GemKind::Herald:           return "herald";
                 case Core::GemKind::Guard:            return "guard";
+                case Core::GemKind::Power:            return "power";
                 default:                              return "unknown";
             }
         }
@@ -665,9 +667,43 @@ namespace SkyrimPoE::Runtime
             return j;
         }
 
+        // 깃발·징표·공물 칸의 상태. 남은 시간은 매 프레임 바뀌므로 1초로 묶어 바뀔 때만 보낸다.
+        json BuildSkillBuffJson(Core::PowerKind kind, const Core::SkillSlot& slot, const Core::ComputedSkillStats* computed,
+            const SkillBuffRuntime::View& view)
+        {
+            const auto gem = slot.gem.instanceId;
+            json j{ { "active", true } };
+            switch (kind) {
+            case Core::PowerKind::Banner:
+                j["kind"] = "banner";
+                j["active"] = computed && computed->auraActive;
+                j["seconds"] = view.bannerGem == gem ? std::ceil(view.bannerSeconds) : 0.0;
+                j["inside"] = view.insideBanner;
+                j["glory"] = std::floor(PassiveRuntime::GloryForSkill(gem));
+                j["gloryCost"] = computed ? computed->gloryCost : 0.0;
+                break;
+            case Core::PowerKind::Mark: {
+                double seconds = 0.0;
+                for (const auto& mark : view.marks) seconds = std::max(seconds, mark.remaining);
+                j["kind"] = "mark";
+                j["active"] = !view.marks.empty();
+                j["count"] = view.marks.size();
+                j["seconds"] = std::ceil(seconds);
+                break;
+            }
+            default:
+                j["kind"] = "offering";
+                j["active"] = view.offeringGem == gem;
+                j["seconds"] = view.offeringGem == gem ? std::ceil(view.offeringSeconds) : 0.0;
+                break;
+            }
+            return j;
+        }
+
         // 칸 하나에 메타·버프 실행 상태를 붙인다(패널 칸 JSON과 실시간 갱신이 같은 모양을 쓴다). 붙였으면 true.
         bool AttachSlotRuntime(json& out, const Core::SkillSlot& slot, std::uint32_t gemGeneration,
-            const MetaRuntime::SlotView& metaView, const BuffRuntime::SlotView& buffView)
+            const MetaRuntime::SlotView& metaView, const BuffRuntime::SlotView& buffView,
+            const Core::ComputedSkillStats* computed, const SkillBuffRuntime::View& skillBuffs)
         {
             if (gemGeneration < 1 || !slot.occupied || !g_dataPack) {
                 return false;
@@ -679,6 +715,11 @@ namespace SkyrimPoE::Runtime
             }
             if (BuffRuntime::IsBuffGemId(slot.gem.gemId)) {
                 out["buff"] = BuildBuffRuntimeJson(slot, buffView);
+                return true;
+            }
+            const auto power = Core::PowerKindOf(slot.gem.gemId);
+            if (power == Core::PowerKind::Banner || power == Core::PowerKind::Mark || power == Core::PowerKind::Offering) {
+                out["buff"] = BuildSkillBuffJson(power, slot, computed, skillBuffs);
                 return true;
             }
             return false;
@@ -759,12 +800,14 @@ namespace SkyrimPoE::Runtime
             const auto gemGeneration = SaveLoad::WorldGemGeneration();
             const auto metaViews = MetaRuntime::GetSlotViews();
             const auto buffViews = BuffRuntime::GetBuffViews();
+            const auto skillBuffs = SkillBuffRuntime::GetView();
             const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             json slots = json::array();
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
                 json entry{ { "slotIndex", i } };
                 const auto& slot = state.slots[i];
-                bool include = AttachSlotRuntime(entry, slot, gemGeneration, metaViews[i], buffViews[i]);
+                bool include = AttachSlotRuntime(entry, slot, gemGeneration, metaViews[i], buffViews[i],
+                    snap ? &snap->slotStats[i] : nullptr, skillBuffs);
                 if (gemGeneration == 1 && slot.occupied && g_dataPack &&
                     Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId)) {
                     const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level,
@@ -880,6 +923,7 @@ namespace SkyrimPoE::Runtime
                 }
             }
             dest["help"] = GemHelp(gem.gemId, level, snap ? snap->SkillQuality(gem.quality) : gem.quality);
+            if (g_dataPack && g_dataPack->FiresBolts(gem.gemId)) dest["firesBolts"] = true;
         }
 
         json SerializeGemInstance(const Core::GemInstance& gem, const Core::StatSnapshot* snap,
@@ -1709,6 +1753,7 @@ namespace SkyrimPoE::Runtime
             json slotsArr = json::array();
             const auto metaViews = MetaRuntime::GetSlotViews();
             const auto buffViews = BuffRuntime::GetBuffViews();
+            const auto skillBuffs = SkillBuffRuntime::GetView();
             const auto triggerCounts = NativeAttackRuntime::GetTriggerCounts();
             const auto bowBag = BowBag(inv);
             for (std::size_t i = 0; i < state.slots.size(); ++i) {
@@ -1810,12 +1855,12 @@ namespace SkyrimPoE::Runtime
                                 auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
                                     snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
                                     snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality);
-                                if (gem && gem->IsHail() && snap && !view->weaponMismatch) {
+                                if (gem && gem->UsesCrossbow() && snap && !view->weaponMismatch) {
                                     auto* weapon = player->GetEquippedObject(false);
                                     const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
                                     if (weapon && local.blackfireShare > 0 &&
                                         EquipmentSync::MatchesRangedEffects(player, weapon->GetFormID(), local))
-                                        gem->hailFireShare = local.blackfireShare;
+                                        gem->boltFireShare = local.blackfireShare;
                                 }
                                 attack["input"] = "bowRelease";
                                 if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
@@ -1835,7 +1880,8 @@ namespace SkyrimPoE::Runtime
                                     Core::BowSupportScale(augment, false, false) * bowPassive *
                                     (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
                                 attack["additionalProjectiles"] = augment.additionalProjectiles;
-                                attack["pierceCount"] = augment.pierceCount;
+                                attack["pierceCount"] = augment.pierceCount + (gem && gem->fragments ? gem->fragments->pierce : 0u);
+                                attack["fragments"] = gem && gem->fragments ? gem->count + augment.additionalProjectiles : 0u;
                                 attack["forkEnabled"] = augment.forkEnabled;
                                 attack["chainCount"] = augment.chainCount;
                                 attack["afterChainDamageMult"] = augment.afterChainDamageMult;
@@ -1862,7 +1908,8 @@ namespace SkyrimPoE::Runtime
                         // P3-7: 대리 파워(포효 키)를 쓰는 칸. 철의 수호는 예약 버프이면서 파워라 켜기와 함께 보인다.
                         sj["powerSlot"] = def != nullptr && ProxySpellRuntime::UsesPowerProxy(*def, worldGeneration);
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
-                        (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i]);
+                        (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i],
+                            snap ? &snap->slotStats[i] : nullptr, skillBuffs);
                         if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
                             const auto& computed = snap->slotStats[i];
                             sj["computed"] = SerializeComputedStats(computed, *snap);
@@ -2828,10 +2875,15 @@ namespace SkyrimPoE::Runtime
                 const RE::MenuOpenCloseEvent* event,
                 RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
-                if (!event || !event->opening) {
+                if (!event) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 const std::string_view name = event->menuName.empty() ? std::string_view{} : std::string_view(event->menuName.c_str());
+                if (!event->opening) {
+                    // 담금질은 장착 사건을 내지 않는다. 품질에 맞춘 피해는 제작을 마칠 때 다시 읽는다(결정 549).
+                    if (name == RE::CraftingMenu::MENU_NAME) EquipmentSync::MarkDirty();
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 if (g_panelOpen.load(std::memory_order_acquire) && !IsIgnoredMenuForAutoClose(name)) {
                     g_needCloseOnMain.store(true, std::memory_order_release);
                 }

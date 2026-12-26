@@ -199,6 +199,128 @@ namespace SkyrimPoE::Core
             return true;
         }
 
+        // 장비 고정 줄 가운데 다른 접사와 문구를 나눠 쓰지 않는 효과. 검증한 장비, 문구, 굴림 범위에서만 작동한다.
+        struct FixedLine
+        {
+            std::string_view statKey;
+            Gen1LineScope scope;
+            std::string_view textTemplate;
+            std::array<std::string_view, 3> baseIds;
+            void (*apply)(LocalModifiers& local, PassiveStatTotals& global, double roll);
+            double minRoll = 0.0;  // maxRoll이 0이면 굴림값이 없는 줄
+            double maxRoll = 0.0;
+        };
+        constexpr auto kLocal = Gen1LineScope::Local;
+        constexpr auto kGlobal = Gen1LineScope::Global;
+        constexpr FixedLine kFixedLines[]{
+            { "local.bowRainIncreasedPct", kLocal, "Bow Rain Skills fire 50% increased number of Projectiles",
+                { "base.Artillery_Bow", "base.Obliterator_Bow" },
+                [](auto& l, auto&, double) { l.weapon.bowRainIncreasedPct = 50.0; } },
+            { "local.additionalBolts", kLocal, "Loads an additional bolt",
+                { "base.Bleak_Crossbow", "base.Engraved_Crossbow", "base.Varnished_Crossbow" },
+                [](auto& l, auto&, double) { l.weapon.additionalBolts = 1; } },
+            { "local.rainAdditionalCount", kLocal, "Rain Skills fire an additional Projectile",
+                { "base.Dyad_Crossbow", "base.Gemini_Crossbow", "base.Twin_Crossbow" },
+                [](auto& l, auto&, double) { l.weapon.rainAdditionalCount = 1; } },
+            { "local.holyflame", kLocal, "Your Strikes are Holyflame Boosted once every 8 seconds",
+                { "base.Lumen_Mace" }, [](auto& l, auto&, double) { l.weapon.holyflame = true; } },
+            { "local.blackfire", kLocal, "20% more Ignite duration",
+                { "base.Blackfire_Crossbow" }, [](auto& l, auto&, double) { l.blackfire = true; } },
+            { "local.allyArmourPct", kLocal, "Grants #% of this item's Armour to Allies in your Presence",
+                { "base.Champion_Cuirass" }, [](auto& l, auto&, double roll) { l.allyArmourPct = roll; }, 10, 15 },
+            { "local.aimedShot", kLocal, "Aimed Shot",
+                { "base.Dedalian_Crossbow" }, [](auto& l, auto&, double) { l.weapon.aimedShot = true; } },
+            { "local.boltPierceCount", kLocal, "Bolts Pierce 1 additional target",
+                { "base.Elegant_Crossbow", "base.Piercing_Crossbow" },
+                [](auto& l, auto&, double) { l.weapon.pierceBolt = true; } },
+            { "local.sunderChancePct", kLocal, "#% chance to Sunder Fully Broken Armour on hit",
+                { "base.Morning_Star" }, [](auto& l, auto&, double roll) { l.weapon.sunderChancePct = roll; }, 15, 20 },
+            { "local.flatArmourBreak", kLocal, "Break # Armour on Hit",
+                { "base.Brigand_Mace" }, [](auto& l, auto&, double roll) { l.weapon.flatArmourBreak = roll; }, 15, 25 },
+            { "local.flatArmourBreak", kLocal, "Break # Armour on Hit",
+                { "base.Marauding_Mace" }, [](auto& l, auto&, double roll) { l.weapon.flatArmourBreak = roll; }, 150, 250 },
+            { "local.projectileRangeIncPct", kLocal, "50% reduced Projectile Range",
+                { "base.Double_Limb_Bow" }, [](auto& l, auto&, double) { l.weapon.projectileRangeIncPct = -50.0; } },
+            { "local.maximumQualityBonus", kLocal, "+20% to Maximum Quality",
+                { "base.Double_Limb_Bow" }, [](auto& l, auto&, double) { l.weapon.maximumQualityBonus = 20.0; } },
+            { "local.mergingDoubleChancePct", kLocal, "#% chance to double Projectiles of Merging Skills",
+                { "base.Esoteric_Crossbow" },
+                [](auto& l, auto&, double roll) { l.weapon.mergingDoubleChancePct = roll; }, 15, 20 },
+            { "local.attackRepeatChancePct", kLocal, "Repeatable Attacks have #% chance to Repeat an additional time",
+                { "base.Greatbow" }, [](auto& l, auto&, double roll) { l.weapon.attackRepeatChancePct = roll; }, 20, 25 },
+            { "local.meleeStrikeRangeIncPct", kLocal, "25% increased Melee Strike Range with this weapon",
+                { "base.Spiked_Club" }, [](auto& l, auto&, double) { l.weapon.meleeStrikeRangeIncPct = 25.0; } },
+            { "skillMovementPenaltyReductionPct", kGlobal,
+                "#% reduced Movement Speed Penalty from using Skills while moving", { "base.Alloy_Crossbow" },
+                [](auto& l, auto&, double roll) { l.weapon.skillMovementPenaltyReductionPct = roll; }, 10, 15 },
+            { "avoidLightStun", kGlobal, "Cannot be Light Stunned",
+                { "base.Colosseum_Plate" }, [](auto&, auto& g, double) { g.avoidLightStun = 1; } },
+            { "ignoreArmourMovementPenalties", kGlobal, "Ignore all Movement Penalties from Armour",
+                { "base.Exquisite_Vest" }, [](auto&, auto& g, double) { g.ignoreArmourMovementPenalties = 1; } },
+            { "slamJaggedGroundChancePct", kGlobal, "25% chance for Slam Skills to create Jagged Ground",
+                { "base.Construct_Hammer", "base.Fortified_Hammer" },
+                [](auto&, auto& g, double) { g.slamJaggedGroundChancePct += 25; } },
+            { "reckoningWhenHit", kGlobal, "Gain 1 Reckoning when Hit by an Enemy",
+                { "base.Execratus_Hammer" }, [](auto&, auto& g, double) { g.reckoningWhenHit += 1; } },
+            { "empoweredSlamAftershockChancePct", kGlobal, "#% Surpassing chance for Empowered Slams to cause an Aftershock",
+                { "base.Plated_Mace", "base.Marching_Mace", "base.Crown_Mace" },
+                [](auto&, auto& g, double roll) { g.empoweredSlamAftershockChancePct += roll; }, 20, 25 },
+            { "intimidateWhenHitSeconds", kGlobal, "Intimidate Enemies for 4 seconds when they Hit you",
+                { "base.Conqueror_Plate" }, [](auto&, auto& g, double) { g.intimidateWhenHitSeconds = 4.0; } },
+            { "maxElementalInfusions", kGlobal, "+1 to maximum number of Elemental Infusions",
+                { "base.Enlightened_Robe" }, [](auto&, auto& g, double) {
+                    ++g.maxFireInfusionBonus;
+                    ++g.maxColdInfusionBonus;
+                    ++g.maxLightningInfusionBonus;
+                } },
+            { "temporaryMinionLimit", kGlobal, "Temporary Minion Skills have +# to Limit of Minions summoned",
+                { "base.Corvus_Mantle" }, [](auto&, auto& g, double roll) { g.temporaryMinionLimit += roll; }, 1, 2 },
+            { "accuracyFromIntelligence", kGlobal, "Gain Accuracy Rating equal to your Intelligence",
+                { "base.Devout_Garb" }, [](auto&, auto& g, double) { g.accuracyFromIntelligence = 1; } },
+            { "gloryWhenHit", kGlobal, "Generate 1 Glory when Hit by an Enemy",
+                { "base.Gladiator_Armour" }, [](auto&, auto& g, double) { g.gloryWhenHit += 1; } },
+            { "gloryOnKill", kGlobal, "Generate 1 Glory when you kill an enemy",
+                { "base.Akoyan_Club", "base.Jade_Club" }, [](auto&, auto& g, double) { g.gloryOnKill += 1; } },
+            { "gloryOnWarcry", kGlobal, "Skills generate # Glory when you Warcry",
+                { "base.Glorious_Plate" }, [](auto&, auto& g, double roll) { g.gloryOnWarcry += roll; }, 3, 5 },
+            { "offeringEffectIncPct", kGlobal, "Offering Skills have #% increased Buff effect",
+                { "base.Havoc_Raiment" }, [](auto&, auto& g, double roll) { g.offeringEffectIncPct += roll; }, 20, 30 },
+            { "additionalMarks", kGlobal, "Mark Skills have +1 to Limit",
+                { "base.Heavy_Bow" }, [](auto&, auto& g, double) { g.additionalMarks += 1; } },
+            { "markEffectIncPct", kGlobal, "#% increased Effect of your Mark Skills",
+                { "base.Strider_Vest" }, [](auto&, auto& g, double roll) { g.markEffectIncPct += roll; }, 15, 20 },
+            { "bannerAuraMagnitudeIncPct", kGlobal, "Banner Skills have #% increased Aura Magnitudes",
+                { "base.Heroic_Armour" },
+                [](auto&, auto& g, double roll) { g.bannerAuraMagnitudeIncPct += roll; }, 12, 20 },
+            { "immuneToCurses", kGlobal, "Immune to Curses",
+                { "base.Revered_Vestments" }, [](auto&, auto& g, double) { g.immuneToCurses = 1; } },
+            { "tailwindOnStealth", kGlobal, "Gain 1 Tailwind when you enter Stealth",
+                { "base.Torment_Jacket" }, [](auto&, auto& g, double) { g.tailwindOnStealth += 1; } }
+        };
+
+        bool IsFixedLineKey(std::string_view key)
+        {
+            return std::ranges::contains(kFixedLines, key, &FixedLine::statKey);
+        }
+
+        bool ApplyFixedLine(const Gen1ItemLine& line, const Gen1ItemBase& base, Values values,
+            LocalModifiers& local, PassiveStatTotals& global)
+        {
+            // 흑염 석궁의 화염 몫은 이 기본 피해에서만 대조했다.
+            if (line.statKey == "local.blackfire" && (base.weapon.physMin != 18 || base.weapon.physMax != 103)) return false;
+            for (const auto& fixed : kFixedLines) {
+                if (fixed.statKey != line.statKey || fixed.scope != line.scope || fixed.textTemplate != line.textTemplate ||
+                    !std::ranges::contains(fixed.baseIds, base.id)) continue;
+                const bool rolled = fixed.maxRoll > 0.0;
+                if (values.size() != (rolled ? 1u : 0u)) return false;
+                const double roll = rolled ? values.front() : 0.0;
+                if (rolled && !(roll >= fixed.minRoll && roll <= fixed.maxRoll && roll == std::floor(roll))) return false;
+                fixed.apply(local, global, roll);
+                return true;
+            }
+            return false;
+        }
+
         void AppendValue(std::string& result, double value)
         {
             if (value < 0 && result.ends_with('+')) {
@@ -324,141 +446,13 @@ namespace SkyrimPoE::Core
                 if (values && (payload || !line.statKey.empty())) {
                     message = FormatLine(line.textTemplate, *values);
                     if (message && !line.statKey.empty()) {
-                        if (line.statKey == "local.bowRainIncreasedPct") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.family == Gen1ItemFamily::Bow &&
-                                (base.id == "base.Artillery_Bow" || base.id == "base.Obliterator_Bow") &&
-                                line.textTemplate == "Bow Rain Skills fire 50% increased number of Projectiles") {
-                                modifiers.weapon.bowRainIncreasedPct = 50.0;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.additionalBolts") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.family == Gen1ItemFamily::Crossbow &&
-                                (base.id == "base.Bleak_Crossbow" || base.id == "base.Engraved_Crossbow" ||
-                                 base.id == "base.Varnished_Crossbow") && line.textTemplate == "Loads an additional bolt") {
-                                modifiers.weapon.additionalBolts = 1;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.rainAdditionalCount") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.family == Gen1ItemFamily::Crossbow &&
-                                (base.id == "base.Dyad_Crossbow" || base.id == "base.Gemini_Crossbow" ||
-                                 base.id == "base.Twin_Crossbow") &&
-                                line.textTemplate == "Rain Skills fire an additional Projectile") {
-                                modifiers.weapon.rainAdditionalCount = 1;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.holyflame") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.id == "base.Lumen_Mace" && line.textTemplate == "Your Strikes are Holyflame Boosted once every 8 seconds") {
-                                modifiers.weapon.holyflame = true;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "avoidLightStun") {
-                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
-                                base.id == "base.Colosseum_Plate" && line.textTemplate == "Cannot be Light Stunned") {
-                                result.global.avoidLightStun = 1;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "ignoreArmourMovementPenalties") {
-                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
-                                base.id == "base.Exquisite_Vest" &&
-                                line.textTemplate == "Ignore all Movement Penalties from Armour") {
-                                result.global.ignoreArmourMovementPenalties = 1;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "skillMovementPenaltyReductionPct") {
-                            const double roll = values->size() == 1 ? values->front() : 0.0;
-                            if (!affix && line.scope == Gen1LineScope::Global && base.id == "base.Alloy_Crossbow" &&
-                                roll >= 10 && roll <= 15 && roll == std::floor(roll) &&
-                                line.textTemplate == "#% reduced Movement Speed Penalty from using Skills while moving") {
-                                modifiers.weapon.skillMovementPenaltyReductionPct = roll;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.blackfire") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.id == "base.Blackfire_Crossbow" && line.textTemplate == "20% more Ignite duration" &&
-                                base.weapon.physMin == 18 && base.weapon.physMax == 103) {
-                                modifiers.blackfire = true;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.allyArmourPct") {
-                            const double roll = values->size() == 1 ? values->front() : 0;
-                            if (!affix && line.scope == Gen1LineScope::Local && base.id == "base.Champion_Cuirass" &&
-                                roll >= 10 && roll <= 15 && std::floor(roll) == roll) {
-                                modifiers.allyArmourPct = roll;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.aimedShot") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                base.id == "base.Dedalian_Crossbow" && line.textTemplate == "Aimed Shot") {
-                                modifiers.weapon.aimedShot = true;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "slamJaggedGroundChancePct") {
-                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
-                                (base.id == "base.Construct_Hammer" || base.id == "base.Fortified_Hammer") &&
-                                line.textTemplate == "25% chance for Slam Skills to create Jagged Ground") {
-                                result.global.slamJaggedGroundChancePct += 25;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "reckoningWhenHit") {
-                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
-                                base.id == "base.Execratus_Hammer" && line.textTemplate == "Gain 1 Reckoning when Hit by an Enemy") {
-                                result.global.reckoningWhenHit += 1;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.boltPierceCount") {
-                            if (!affix && line.scope == Gen1LineScope::Local && values->empty() &&
-                                line.textTemplate == "Bolts Pierce 1 additional target" &&
-                                (base.id == "base.Elegant_Crossbow" || base.id == "base.Piercing_Crossbow")) {
-                                modifiers.weapon.pierceBolt = true;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "local.sunderChancePct") {
-                            const double roll = values->size() == 1 ? values->front() : 0.0;
-                            if (!affix && line.scope == Gen1LineScope::Local && base.id == "base.Morning_Star" &&
-                                roll >= 15 && roll <= 20 && roll == std::floor(roll)) {
-                                modifiers.weapon.sunderChancePct = roll;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "empoweredSlamAftershockChancePct") {
-                            const double roll = values->size() == 1 ? values->front() : 0.0;
-                            if (!affix && line.scope == Gen1LineScope::Global && roll >= 20 && roll <= 25 &&
-                                roll == std::floor(roll) && (base.id == "base.Plated_Mace" ||
-                                base.id == "base.Marching_Mace" || base.id == "base.Crown_Mace")) {
-                                result.global.empoweredSlamAftershockChancePct += roll;
-                                supported = true;
-                            }
-                        } else if (line.scope == Gen1LineScope::Local && line.statKey == "local.flatArmourBreak") {
-                            const double roll = values->size() == 1 ? values->front() : 0.0;
-                            if (!affix && roll == std::floor(roll) &&
-                                ((base.id == "base.Brigand_Mace" && roll >= 15 && roll <= 25) ||
-                                 (base.id == "base.Marauding_Mace" && roll >= 150 && roll <= 250))) {
-                                modifiers.weapon.flatArmourBreak = roll;
-                                supported = true;
-                            }
+                        if (IsFixedLineKey(line.statKey)) {
+                            supported = !affix && ApplyFixedLine(line, base, *values, modifiers, result.global);
                         } else if (line.scope == Gen1LineScope::Local) {
                             supported = ApplyLocalLine(modifiers, line.statKey, *values);
                         } else if (line.statKey == "item.charmSlots") {
                             // Charm capacity is stored separately by the item record.
                             supported = true;
-                        } else if (line.statKey == "intimidateWhenHitSeconds") {
-                            if (!affix && base.id == "base.Conqueror_Plate" && values->empty() &&
-                                line.textTemplate == "Intimidate Enemies for 4 seconds when they Hit you") {
-                                result.global.intimidateWhenHitSeconds = 4.0;
-                                supported = true;
-                            }
-                        } else if (line.statKey == "maxElementalInfusions") {
-                            if (!affix && line.scope == Gen1LineScope::Global && values->empty() &&
-                                base.id == "base.Enlightened_Robe" &&
-                                line.textTemplate == "+1 to maximum number of Elemental Infusions") {
-                                ++result.global.maxFireInfusionBonus;
-                                ++result.global.maxColdInfusionBonus;
-                                ++result.global.maxLightningInfusionBonus;
-                                supported = true;
-                            }
                         } else if (line.statKey == "additionalPoisonStacks") {
                             // Only the verified fixed item effect is enabled in the 1.0 trial.
                             const double count = values->size() == 1 ? values->front() : 0.0;

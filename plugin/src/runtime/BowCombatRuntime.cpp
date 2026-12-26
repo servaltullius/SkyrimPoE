@@ -11,6 +11,7 @@
 #include "runtime/CameraShake.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/FragmentRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/ModelEffects.h"
@@ -77,6 +78,14 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             std::uint64_t shot;
             Core::BowArrowFlight flight;
         };
+        // 되풀이하는 공격(이중날개 활). 활을 놓은 뒤 조금 늦게 같은 방향으로 한 번 더 쏜다.
+        struct Repeat
+        {
+            Volley volley;
+            RE::NiPoint3 shooterAt;
+            double due;
+        };
+        constexpr double kRepeatDelaySec = 0.25;
         struct ArrowImpact
         {
             Core::BowArrowHit hit;
@@ -86,6 +95,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             std::uint64_t run;
         };
         std::vector<Volley> g_volleys;
+        std::vector<Repeat> g_repeats;
         std::vector<ArrowImpact> g_impacts;
 
         // 발사·적중 훅도 같은 잠금 아래에서 읽는다. 메뉴나 일시정지 중에는 화살이 날지 않는다.
@@ -108,7 +118,9 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             g_epoch.store(g_shots.Epoch());
             g_impacts.clear();
             g_volleys.clear();
+            g_repeats.clear();
             BowGemRuntime::ResetStormcallerBolts();
+            FragmentRuntime::Reset();
         }
 
     }
@@ -181,7 +193,6 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             if (epoch != Epoch() || !g_accepting || !GameplayAvailable() || !ModState::AllowsGameplay()) return 0;
             return g_shots.BeginBolt(weapon, ammo, stats, g_flightTimeSec);
         };
-        if (bolt && !SaveLoad::EquippedHail().id) return nativeBolt();
         const auto state = SaveLoad::GetStateCopy();
         const auto stats = g_engine->GetSnapshot();
         if (!stats || stats->gemGeneration != 1) return 0;
@@ -190,9 +201,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             { bolt ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow }, [&](const auto& slot) { return Readiness(slot, stats.get()); }, *g_pack);
         if (!shot.input.slotIndex || shot.input.disabledReason != Core::InputDisabledReason::None) return nativeBolt();
         const auto& slot = state.slots[*shot.input.slotIndex];
-        if (bolt != (slot.gem.gemId == "gem.HailstormRounds")) return nativeBolt();
-        const auto source = bolt ? HailSourceFor(RE::PlayerCharacter::GetSingleton(), *stats) : Core::HailSource{};
-        if (bolt && (source.gem != shot.input.instanceId || source.weapon != weapon)) return nativeBolt();
+        if (bolt != g_pack->FiresBolts(slot.gem.gemId)) return nativeBolt();
+        // 우박만 미리 장전한 볼트를 쓴다.
+        const bool hail = slot.gem.gemId == "gem.HailstormRounds";
+        const auto source = hail ? HailSourceFor(RE::PlayerCharacter::GetSingleton(), *stats) : Core::HailSource{};
+        if (hail && (source.gem != shot.input.instanceId || source.weapon != weapon)) return nativeBolt();
         shot.weaponId = weapon;
         shot.ammoId = ammo;
         const auto* bow = g_pack->FindGem(slot.gem.gemId, 1);
@@ -202,27 +215,44 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         shot.projectileAilmentChanceIncPct = stats->bowProjectileAilmentChanceIncPct;
         shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level,
             stats->requiredAttributeSkillLevels, stats->SkillQuality(slot.gem.quality));
+        const auto& local = stats->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+        const auto weaponMatches = [&] {
+            return EquipmentSync::MatchesRangedEffects(RE::PlayerCharacter::GetSingleton(), weapon, local);
+        };
         if (shot.gemStats) {
-            shot.attackDamageMult = shot.gemStats->DamageAtEngineSpeed();
-            if (shot.gemStats->IsRain()) {
+            auto& gem = *shot.gemStats;
+            shot.attackDamageMult = gem.DamageAtEngineSpeed();
+            const bool boltEffects = bolt && (local.aimedShot || local.blackfireShare > 0) && weaponMatches();
+            if (boltEffects) {
+                if (local.aimedShot) shot.aimedRoll = 0;
+                gem.boltFireShare = local.blackfireShare;
+                gem.effectAilments.blackfireBolt = local.blackfireShare > 0;
+            }
+            if (gem.fragments) {
+                thread_local std::mt19937 rng{std::random_device{}()};
+                const Core::RangedProjectileModifiers merging{
+                    .mergingDoubleChancePct = local.mergingDoubleChancePct > 0 && weaponMatches() ? local.mergingDoubleChancePct : 0.0 };
+                // 추가 투사체도 함께 흩어지는 파편이다. 엔진 볼트를 따로 더 쏘지 않는다.
+                shot.fragments = Core::RollRangedProjectileCount(bow->skillTypes,
+                    static_cast<std::uint8_t>(gem.count + shot.supports.additionalProjectiles), false, merging,
+                    [&] { return std::uniform_real_distribution<double>(0.0, 1.0)(rng); });
+                shot.supports.additionalProjectiles = 0;
+                const unsigned pierce = shot.supports.pierceCount + gem.fragments->pierce +
+                    (local.pierceBolt && weaponMatches() ? 1u : 0u);
+                shot.supports.pierceCount = static_cast<std::uint8_t>(std::min<unsigned>(pierce, Core::kMaxPierceCount));
+            }
+            if (gem.IsRain()) {
                 shot.rain = std::make_shared<Core::RainRelease>();
                 shot.rain->generation = CombatHooks::CombatGeneration();
                 shot.rain->run = MapDeviceRuntime::GetActiveRunId();
-                const auto& local = stats->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
                 if (bolt) {
                     shot.rain->extraRain = source.extraRain;
                     shot.rain->reloadMs = source.reloadMs;
-                    if ((local.aimedShot || local.blackfireShare > 0 || local.skillMovementPenaltyReductionPct > 0) &&
-                        EquipmentSync::MatchesRangedEffects(RE::PlayerCharacter::GetSingleton(), weapon, local)) {
+                    if (local.skillMovementPenaltyReductionPct > 0 && weaponMatches())
                         shot.rain->movementReductionPct = local.skillMovementPenaltyReductionPct;
-                        if (local.aimedShot) shot.rain->aimedRoll = 0;
-                        shot.gemStats->hailFireShare = local.blackfireShare;
-                        shot.gemStats->effectAilments.blackfireBolt = local.blackfireShare > 0;
-                    }
-                }
-                if (!bolt && local.bowRainIncreasedPct > 0 &&
-                    EquipmentSync::MatchesRangedEffects(RE::PlayerCharacter::GetSingleton(), weapon, local))
+                } else if (local.bowRainIncreasedPct > 0 && weaponMatches()) {
                     shot.rain->bowRainIncreasedPct = local.bowRainIncreasedPct;
+                }
             }
         } else if (!Core::IsNativeAttackId(slot.gem.gemId)) {
             return 0;
@@ -237,15 +267,21 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             shot.supports.additionalProjectiles = static_cast<std::uint8_t>(std::min(
                 shot.supports.additionalProjectiles + rolled, static_cast<double>(Core::kMaxAdditionalProjectiles)));
         }
+        if (!bolt && bow && local.attackRepeatChancePct > 0.0 && weaponMatches()) {
+            thread_local std::mt19937 rng{std::random_device{}()};
+            shot.repeats = Core::RepeatsBowAttack(shot, bow->repeatable, local.attackRepeatChancePct,
+                std::uniform_real_distribution<double>(0.0, 100.0)(rng));
+        }
         if (shot.gemStats) {
             thread_local std::mt19937 rng{std::random_device{}()};
-            const auto roll = std::uniform_real_distribution<double>(0.0, 100.0)(rng);
-            if (shot.rain && shot.rain->aimedRoll >= 0) shot.rain->aimedRoll = roll;
+            const int forced = CombatHooks::GetTestCritOverride();
+            const auto roll = forced >= 0 ? (forced == 1 ? 0.0 : 100.0) : std::uniform_real_distribution<double>(0.0, 100.0)(rng);
+            if (shot.aimedRoll >= 0) shot.aimedRoll = roll;
             shot.criticalHit = Core::ResolveBowCriticalHit(shot, roll);
         }
         std::unique_lock lock(g_mutex);
         if (epoch != Epoch() || !g_accepting || !GameplayAvailable() || !ModState::AllowsGameplay()) return 0;
-        if (bolt && (!shot.rain || !g_hail.Available(source))) {
+        if (bolt && (!shot.gemStats || (hail && !g_hail.Available(source)))) {
             lock.unlock();
             return nativeBolt();
         }
@@ -258,7 +294,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             lock.unlock();
             return nativeBolt();
         }
-        if (bolt) {
+        if (hail) {
             rain->hailShot = id;
             rain->loadedBolts = g_hail.Reserve(id);
         }
@@ -326,12 +362,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     static void QueueGroundImpact(Core::BowArrowHit hit, const RE::NiPoint3& point)
     {
         const auto& d = hit.flight.source.direction;
-        const auto& shot = *hit.shot;
-        hit.criticalHit = shot.rain && shot.rain->aimedRoll >= 0 ?
-            Core::ResolveBowCriticalHit(shot, shot.rain->aimedRoll, Core::ProjectileDistanceScale(hit.flight.travel.Total())) :
-            shot.criticalHit;
-        const double damage = hit.flight.DrawnWeaponDamage() * Core::BowHitScale(hit, hit.criticalHit.damageMult) *
-            (shot.stats && shot.stats->poe2Passives ? shot.stats->NativeAttackFactor(false) : 1.0);
+        hit.criticalHit = Core::BowCriticalAt(*hit.shot, hit.flight.travel.Total());
+        const double damage = Core::BowRecordedDamage(hit, hit.criticalHit.damageMult);
         g_impacts.push_back({hit, {}, point, {d[0], d[1], d[2]}, damage, 0});
     }
 
@@ -446,6 +478,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         if (!values) { ClearRainMotion(); return; }
         BowProjectileRuntime::RestoreShooters();
         std::vector<Volley> volleys;
+        std::vector<Repeat> repeats;
         std::vector<ArrowImpact> impacts;
         std::vector<std::shared_ptr<const Core::BowShotSnapshot>> rains;
         Core::SkillResourceCost debit;
@@ -483,6 +516,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             if (stats) g_hail.Advance(source, deltaSec);
             g_accepting = true;
             volleys.swap(g_volleys);
+            std::erase_if(g_repeats, [&](Repeat& repeat) {
+                if (g_flightTimeSec < repeat.due) return false;
+                repeats.push_back(std::move(repeat));
+                return true;
+            });
             impacts.swap(g_impacts);
         }
         if (debit.magicka > 0.0 || debit.health > 0.0) {
@@ -510,7 +548,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             muzzle.z += player->GetHeight() * 0.8f;
             ModelEffects::Play(rain.hailShot ? ModelEffects::kHailVolley : ModelEffects::kArrowVolley, muzzle, 1.0f, 0.55f, forward);
             SoundEffects::Play(rain.hailShot ? Core::SoundCue::VolleyHail : Core::SoundCue::VolleyArrows, muzzle);
-            if (rain.hailShot) CameraShake::Play(Core::ShakeKind::HailVolley, muzzle);
+            if (rain.hailShot) CameraShake::Play(Core::ShakeKind::CrossbowShot, muzzle);
             std::scoped_lock lock(g_mutex);
             if (epoch == Epoch()) {
                 // Bow release lasts 0.8s. The crossbow uses its base reload window, excluding the tail.
@@ -519,11 +557,26 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             }
         }
         for (const auto& volley : volleys) {
-            if (const auto shot = Find(volley.shot); shot && SamePlace(player, volley.flight.source)) {
-                BowProjectileRuntime::LaunchVolley(volley.shot, *shot, volley.flight);
+            const auto shot = Find(volley.shot);
+            if (shot && SamePlace(player, volley.flight.source)) {
+                if (shot->fragments) FragmentRuntime::Launch(volley.shot, shot, volley.flight);
+                else BowProjectileRuntime::LaunchVolley(volley.shot, *shot, volley.flight);
             }
             std::scoped_lock lock(g_mutex);
             g_shots.FinishVolley(volley.shot, g_flightTimeSec);
+            if (shot && shot->repeats) g_repeats.push_back({volley, player->GetPosition(), g_flightTimeSec + kRepeatDelaySec});
+        }
+        for (const auto& repeat : repeats) {
+            const auto original = Find(repeat.volley.shot);
+            if (!original || player->IsDead() || !SamePlace(player, repeat.volley.flight.source)) continue;
+            static std::mt19937 rng{std::random_device{}()};
+            auto shot = Core::RepeatedBowShot(*original, std::uniform_real_distribution<double>(0.0, 100.0)(rng));
+            std::uint64_t id = 0;
+            {
+                std::scoped_lock lock(g_mutex);
+                if (epoch == Epoch() && g_accepting) id = g_shots.Begin(shot, g_flightTimeSec);
+            }
+            if (id) BowProjectileRuntime::LaunchRepeat(id, shot, repeat.volley.flight, player->GetPosition() - repeat.shooterAt);
         }
         BowGemRuntime::TickStormcallerBolts(player, deltaSec, *g_pack);
         for (const auto& event : impacts) {
@@ -542,6 +595,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                     *g_pack, *event.hit.shot->stats);
             }
         }
+        FragmentRuntime::Tick(player, deltaSec, *g_pack);
     }
 
     void Reset()
