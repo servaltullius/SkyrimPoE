@@ -161,7 +161,7 @@
           </div>
 
           <div class="tree-asc-controls">
-            <select id="tree-asc-select" class="link-select" title="전직 선택">
+            <select id="tree-asc-select" class="link-select" title="전직 선택. 노드 수는 전직의 주요 노드만 셉니다.">
               <option value="">전직 선택...</option>
             </select>
             <button id="btn-tree-focus-asc" class="btn" type="button" title="전직 트리 위치로 이동">전직 보기</button>
@@ -187,7 +187,10 @@
           <div id="tree-canvas-wrap" class="tree-canvas-wrap">
             <canvas id="tree-canvas"></canvas>
             <div id="tree-tooltip" class="tree-tooltip hidden"></div>
-            <div class="tree-canvas-help">좌클릭: 최단 경로 할당 · 우클릭: 회수 · 드래그: 이동 · 휠: 확대/축소</div>
+            <div class="tree-canvas-help">
+              좌클릭: 최단 경로 할당 · 우클릭: 회수 · 드래그: 이동 · 휠: 확대/축소
+              <span class="tree-legend"><svg class="tree-legend-dot partial" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6"/><path d="M6 1.4a4.6 4.6 0 0 0 0 9.2"/></svg>일부 적용<svg class="tree-legend-dot inactive" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6"/></svg>아직 효과 없음</span>
+            </div>
 
             <!-- 클래스 선택 모달 -->
             <div id="tree-class-modal" class="tree-modal hidden">

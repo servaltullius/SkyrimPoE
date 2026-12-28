@@ -101,8 +101,14 @@
     step = "전직 " + asc;
     await change("treeSelectAscendancy", () => {
       const select = element("tree-asc-select");
+      const option = [...select.options].find(entry => entry.value === asc);
+      check(option, "전직 항목 없음");
+      // 준비 중인 전직은 패널에서 고를 수 없다(결정 553). 예전 저장처럼 이미 고른 상태를 명령으로 만든다.
+      if (option.disabled) {
+        window.poeSendCommand({ op: "treeSelectAscendancy", reqId: window.poeNextReqId(), ascendancyId: asc });
+        return;
+      }
       select.value = asc;
-      check(select.value === asc, "전직 항목 없음");
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }, () => tree().ascendancyId === asc);
   }

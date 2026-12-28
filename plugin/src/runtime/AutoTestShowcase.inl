@@ -45,6 +45,7 @@
             std::uint64_t menuStops = 0;
             bool drainStamina = false;     // 매 틱 지구력을 0으로 둔다
             bool drainMagicka = false;
+            bool keepWound = false;        // 매 틱 생명을 채우지 않는다. 회복량을 잴 때 쓴다
             float staminaRateTaken = 0.0f;
             RE::NiPoint3 spinFrom{};       // 회전을 시작한 자리
             std::optional<float> runYaw;   // 달리며 도는 장면이 나아갈 방향
@@ -73,6 +74,9 @@
             float turnedDeg = 0.0f;        // 붙드는 동안 가장 크게 밀려난 각도
             RE::FormID summoned = 0;       // 장면이 소환한 액터의 원형. 명령받는 액터로 등록되기 전에도 치우지 않는다
             std::optional<bool> godModeBefore;
+            std::optional<Clock::time_point> panelUntil;  // 연 패널을 닫을 때. 패널은 게임을 멈춰 장면으로는 닫지 못한다
+            std::optional<Clock::time_point> panelScriptAt;  // 연 패널이 그려진 뒤 panelScript를 돌릴 때
+            std::string panelScript;
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -234,7 +238,7 @@
         void ProtectShowcase(RE::PlayerCharacter* player)
         {
             constexpr float kRadius = 5000.0f;
-            RestorePlayerVitals(player, true, true);
+            RestorePlayerVitals(player, true, !g_showcase.keepWound);
             if (auto* values = player->AsActorValueOwner()) {
                 const auto drain = [&](RE::ActorValue value) { values->DamageActorValue(value, std::max(0.0f, values->GetActorValue(value))); };
                 if (g_showcase.drainStamina) drain(RE::ActorValue::kStamina);
@@ -589,6 +593,7 @@
             using Core::SoundCue;
             constexpr std::uint8_t kCycloneSlot = 7;
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Tree) return BuildTreeActions();
             ShowcaseScript script;
             auto& list = script.list;
             const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
@@ -1353,6 +1358,14 @@
         void CloseShowcaseMenus(RE::UI* ui)
         {
             const auto now = Clock::now();
+            if (g_showcase.panelScriptAt && now >= *g_showcase.panelScriptAt) {
+                g_showcase.panelScriptAt.reset();
+                UiHost::Call(UiHost::View::Panel, "eval", g_showcase.panelScript.c_str());
+            }
+            if (g_showcase.panelUntil && now >= *g_showcase.panelUntil) {
+                g_showcase.panelUntil.reset();
+                UiBridge::ClosePanelOnMainThread();
+            }
             std::string_view name;
             if (ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME)) name = RE::RaceSexMenu::MENU_NAME;
             else if (ui && ui->GameIsPaused() && ui->IsMenuOpen("CustomMenu")) name = "CustomMenu";

@@ -590,6 +590,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             mods.hand = s.offHand ? Core::AttackHand::Off : Core::AttackHand::Main;
             if (s.offHand) mods.offHandMace = s.mace;
             const auto& local = snap.weaponLocal[static_cast<std::size_t>(mods.hand)];
+            mods.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(snap.exileLevel);
             mods.damageDealtPoe = dealt * scale;
             mods.weaponArmourBreak = local.flatArmourBreak;
             mods.weaponSunderChancePct = local.sunderChancePct;

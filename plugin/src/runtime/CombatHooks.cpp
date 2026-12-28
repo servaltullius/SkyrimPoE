@@ -316,6 +316,7 @@ namespace SkyrimPoE::Runtime
                 PassiveRuntime::TargetLife(target) : Core::PassiveFlags{};
             const auto runId = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
             const auto hit = convertedHit ? std::optional{ *convertedHit } : std::nullopt;
+            modifiers.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(exileLevel);
             if (g_dataPack && snap->poe2Passives && snap->passiveAilments.armourBreakHitPct > 0.0) {
                 modifiers.damageDealtPoe = Core::MapSystem::EstimateVanillaHitPoe(
                     result.remainingHealthDamage + result.absorbedByEs, exileLevel, *g_dataPack);
@@ -495,12 +496,14 @@ namespace SkyrimPoE::Runtime
                     modifiers.heavyStunCharges = heavyStunCharges;
                     modifiers.cannotPoison = cannotPoison;
                     modifiers.projectile = projectileHit;
+                    modifiers.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(exileLevel);
                     if (const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr; stats && stats->poe2Passives) {
                         if (raw[0] > 0.0) MonsterRuntime::TryApplySpellImpale(tgt, *stats, raw[0], generation);
                         if (stats->passiveAilments.armourBreakHitPct > 0.0 || stats->passiveAilments.spellLifeLeechPct > 0.0) {
                             const double dealt = Core::MapSystem::EstimateVanillaHitPoe(dealtRawTotal, exileLevel, *g_dataPack);
                             modifiers.damageDealtPoe = dealt;
-                            PassiveRuntime::RecordLifeLeech(*stats, dealt * stats->passiveAilments.spellLifeLeechPct / 100.0, generation);
+                            PassiveRuntime::RecordLifeLeech(*stats, dealt * modifiers.damageOverTimeScale *
+                                stats->passiveAilments.spellLifeLeechPct / 100.0, generation);
                         }
                     }
                     const double estPoeDamage = Core::MapSystem::EstimateVanillaHitPoe(totalRaw, exileLevel, *g_dataPack);
@@ -993,7 +996,8 @@ namespace SkyrimPoE::Runtime
                     if (connected && weaponHit && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))
                         PassiveRuntime::RecordAttackRecovery(*snap, modifiers.hand, Core::MapSystem::EstimateVanillaHitPoe(
-                            (monRes.remainingHealthDamage + monRes.absorbedByEs) * physicalFraction, snap->exileLevel, *g_dataPack), generation);
+                            (monRes.remainingHealthDamage + monRes.absorbedByEs) * physicalFraction, snap->exileLevel, *g_dataPack) *
+                            AilmentRuntime::VanillaHitDamageScale(snap->exileLevel), generation);
                     if (!explosion && !sourceHandle && (isCycloneHit || (hitWeapon && !hitWeapon->IsBow())) &&
                         !hit->flags.any(RE::HitData::Flag::kBash) && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))

@@ -87,6 +87,7 @@
 #include "core/PassiveConditions.h"
 #include "core/PassiveTree.h"
 #include "core/SkillSystem.h"
+#include "core/TimedRecovery.h"
 #include "core/UiBuildCheck.h"
 #include "core/WorldStampLink.h"
 

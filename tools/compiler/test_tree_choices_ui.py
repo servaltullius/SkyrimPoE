@@ -197,6 +197,75 @@ def test_served_preview_bridge_allocates_refunds_and_clears_choices():
 
 
 @browser_test
+def test_ascendancy_list_scales_with_the_panel_and_refuses_blank_choices():
+    if not (ROOT / PREVIEW).is_file():
+        pytest.skip("Local 1.0 preview unavailable")
+    with preview_server(PREVIEW) as server:
+        run_node(r"""
+(async () => {
+  const browser = await require(process.env.PWDIR).chromium.launch({ executablePath: process.env.SHELLBIN,
+    headless: true, args: ["--disable-background-networking", "--no-first-run"] });
+  try {
+    const origin = process.argv[3], errors = [], widths = [];
+    for (const viewport of [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }]) {
+      const page = await browser.newPage({ viewport });
+      page.on("pageerror", e => errors.push(e.message));
+      page.setDefaultTimeout(5000);
+      await page.route(/^https?:/, r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+      await page.goto(origin + "/?game=poe2-preview");
+      await page.locator(".class-card").filter({ hasText: "(Huntress)" }).click();
+      const asc = page.locator("#tree-asc-select"), list = page.locator(".select-list");
+      const row = name => list.locator(".select-list-row").filter({ hasText: name });
+      const value = () => asc.inputValue();
+      await asc.click();
+      const box = await list.boundingBox(), select = await asc.boundingBox();
+      const shell = await page.locator(".panel-shell").boundingBox();
+      widths.push(box.width);
+      assert(box.width >= select.width && box.y >= select.y + select.height);
+      assert(box.x >= shell.x && box.x + box.width <= shell.x + shell.width);
+      // Every label fits on one line of the list.
+      assert(await list.evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight));
+      assert.deepEqual(await list.locator(".select-list-row").allInnerTexts(), await asc.locator("option").allInnerTexts());
+      assert.match(await row("Amazon").innerText(), /준비 중$/);
+      assert.match(await row("Ritualist").innerText(), /노드 8개 중 1개만 일부 작동$/);
+      assert.match(await row("Amazon").getAttribute("class"), /is-disabled/);
+      await row("Amazon").click();
+      assert.equal(await value(), "");
+      assert.equal(await list.count(), 1);
+      await page.keyboard.press("Escape");
+      assert.equal(await list.count(), 0);
+      assert(await page.locator("#panel-backdrop").isVisible());
+      await asc.click();
+      await asc.click();
+      assert.equal(await list.count(), 0);
+      await asc.click();
+      await page.locator(".panel-title").click();
+      assert.equal(await list.count(), 0);
+      // The arrow keys pass over the blank ascendancies.
+      await asc.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      const byKey = await value();
+      assert.notEqual(byKey, "");
+      assert.equal(await asc.locator("option:checked").evaluate(o => o.disabled), false);
+      assert.equal(await list.count(), 0);
+      // The prompt cannot blank the box while the ascendancy stays chosen.
+      await asc.click();
+      await list.locator(".select-list-row").first().click();
+      assert.equal(await value(), byKey);
+      await row("Ritualist").click();
+      assert.equal(await value(), "asc.Ritualist");
+      await page.close();
+    }
+    assert(Math.abs(widths[1] / widths[0] - 2) < 0.02, widths.join(" "));
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });
+""", preview=True, url=f"http://{server.netloc}")
+
+
+@browser_test
 def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can_toggle():
     if not (ROOT / PREVIEW).is_file():
         pytest.skip("Local 1.0 preview unavailable")
@@ -645,6 +714,140 @@ assert.ok(!rules.isConnected(next, allocated));
 """)
 
 
+def test_support_levels_follow_the_selected_effect_and_ascendancy():
+    run_node(r"""
+const half = [{ status: "full" }, { status: "unsupported" }], state = { ...base, classId: 0, ascendancyId: "A" };
+const nodes = [
+  { id: 1, k: 6, asc: "A" }, { id: 2, k: 1, asc: "A" }, { id: 3, k: 1, asc: "A", statSupport: half },
+  { id: 4, k: 1, asc: "A", deferred: true }, { id: 5, k: 1, asc: "A", displayDeferred: true, statSupport: half },
+  { id: 6, k: 1, asc: "A", choiceEffects: [{ effectId: 60, deferred: false }, { effectId: 61, deferred: true }] },
+  { id: 7, k: 0, asc: "A" }, { id: 8, k: 6, asc: "B" }, { id: 9, k: 1, asc: "B", deferred: true }, { id: 10, k: 0, asc: "B" },
+].map(n => ({ adj: [], stats: [], ...n }));
+const rules = createTreeRules({ meta: { contentGeneration: 1 }, nodes,
+  classes: [{ id: 0, ascendancies: [{ id: "A", startNodeId: 1 }, { id: "B", startNodeId: 8 }] }] });
+const level = (id, choice) => rules.nodeSupport(rules.nodeById.get(id),
+  { ...state, allocatedNodes: choice ? [id] : [], choiceSelections: choice ? { [id]: choice } : {} });
+assert.deepEqual([2,3,4,5,6].map(id => level(id)), ["full", "partial", "none", "none", "partial"]);
+assert.deepEqual([60,61].map(choice => level(6, choice)), ["full", "none"]);
+assert.deepEqual(rules.ascendancySupport("A"), { full: 1, partial: 2, none: 2, total: 5 });
+// Working small nodes do not make an ascendancy ready.
+assert.deepEqual(rules.ascendancySupport("B"), { full: 0, partial: 0, none: 1, total: 1 });
+// A 0.5 hub works through its options: Path Seeker grants start points, Brew Concoction does nothing yet.
+const old = createTreeRules(JSON.parse(read("data/packs/gen1/tree.json")));
+const hub = (id, allocatedNodes = []) => old.nodeSupport(old.nodeById.get(id), { ...base, allocatedNodes });
+assert.deepEqual([16433, 57141].map(id => hub(id)), ["full", "none"]);
+assert.equal(hub(16433, [12795]), "full");
+assert(old.ascendancySupport("asc.Pathfinder").full >= 1);
+const relic = createTreeRules({ meta: { contentGeneration: 1 }, classes: [], nodes: [
+  { id: 1, k: 1, mc: true, displayDeferred: true }, { id: 2, k: 0, mco: true, mcParent: 1, statSupport: half },
+  { id: 3, k: 0, mco: true, mcParent: 1, displayDeferred: true }].map(n => ({ adj: [], stats: [], ...n })) });
+assert.deepEqual([[], [2], [3]].map(allocatedNodes => relic.nodeSupport(relic.nodeById.get(1), { ...base, allocatedNodes })),
+  ["partial", "partial", "none"]);
+""")
+
+
+@browser_test
+def test_partial_and_inactive_nodes_look_different_when_locked_allocated_or_on_the_hovered_path():
+    run_node(r"""
+(async () => {
+  const browser = await require(process.env.PWDIR).chromium.launch({ executablePath: process.env.SHELLBIN,
+    headless: true, args: ["--disable-background-networking", "--no-first-run"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    page.setDefaultTimeout(4500);
+    await page.route(/^https?:/, route => route.abort());
+    await page.setContent(read("ui/index.html").replace(/<script[^>]*>[\s\S]*?<\/script>|<link[^>]*>/gi, ""));
+    await page.addStyleTag({ content: read("ui/style.css") });
+    const state = { ...base, classId: 0, classContentId: tree.classes[0].contentId };
+    const locked = {}, open = {};
+    for (const n of rules.nodeById.values()) {
+      if (n.asc || n.k !== 1 || n.variants || !rules.isAllocatable(n) || !rules.isVisible(n, state, new Set())) continue;
+      const support = rules.nodeSupport(n, state);
+      if (!rules.requirementsMet(n, new Set(), state)) locked[support] ??= n;
+      else if (!n.choiceEffects) open[support] ??= n;
+    }
+    const picked = { ...Object.fromEntries(Object.entries(locked).map(([k, n]) => ["locked " + k, n])),
+      ...Object.fromEntries(Object.entries(open).map(([k, n]) => ["allocated " + k, n])) };
+    assert.equal(Object.keys(picked).length, 6);
+    // Every node of a hovered path is highlighted. Look at the node one step before the hovered one.
+    const allocatedNodes = Object.values(open).map(n => n.id).sort((a, b) => a - b), hovered = {};
+    for (const target of rules.nodeById.values()) {
+      if (target.asc || target.variants || Object.keys(hovered).length === 3) continue;
+      const step = rules.nodeById.get(rules.computeShortestPath({ ...state, allocatedNodes }, target.id).at(-2));
+      if (!step || step.variants || step.choiceEffects) continue;
+      const support = "path " + rules.nodeSupport(step, state);
+      if (hovered[support]) continue;
+      hovered[support] = target;
+      picked[support] = step;
+    }
+    assert.equal(Object.keys(picked).length, 9);
+    await page.evaluate(tree => {
+      document.querySelector("#panel-backdrop").classList.remove("hidden");
+      document.querySelector("#tab-panel-skills").classList.add("hidden");
+      document.querySelector("#tab-panel-tree").classList.remove("hidden");
+      window.POE_TREE = tree;
+      window.poeSendCommand = window.poeShowToast = () => {};
+      window.poeNextReqId = () => 1;
+      const arc = CanvasRenderingContext2D.prototype.arc;
+      CanvasRenderingContext2D.prototype.arc = function (x, y, r, ...args) {
+        if (window.spot && this.canvas.id === "tree-canvas" && x === spot.x && y === spot.y) {
+          const m = this.getTransform();
+          spot.at = { x: m.a * x + m.e, y: m.d * y + m.f, r: Math.max(spot.at?.r || 0, m.a * r), scale: m.a };
+        }
+        return arc.call(this, x, y, r, ...args);
+      };
+    }, tree);
+    await page.addScriptTag({ content: read("ui/tree.js") });
+    await page.evaluate(state => { poeTreeModule.updateState({ tree: state, exileLevel: 1 }); poeTreeModule.setActive(true); },
+      { ...state, allocatedNodes });
+    await page.mouse.move(2, 2);
+    const look = {};
+    for (const [name, n] of Object.entries(picked)) {
+      const input = page.locator("#tree-search-input"), target = hovered[name];
+      await page.mouse.move(2, 2);
+      await page.evaluate(({ x, y }) => { window.spot = { x, y }; }, n);
+      await input.fill("#" + n.id);
+      await input.press("Enter");
+      if (target) {
+        await page.waitForFunction(() => spot.at);
+        const at = await page.evaluate(({ x, y }) => {
+          const canvas = document.querySelector("#tree-canvas"), box = canvas.getBoundingClientRect(), { at } = spot;
+          return [box.x + (at.x + (x - spot.x) * at.scale) * box.width / canvas.width,
+            box.y + (at.y + (y - spot.y) * at.scale) * box.height / canvas.height];
+        }, target);
+        await page.mouse.move(...at);
+      }
+      await input.fill("");
+      await page.evaluate(({ x, y }) => { window.spot = { x, y }; poeTreeModule.setActive(true); }, n);
+      await page.waitForFunction(() => spot.at);
+      // Brightness around the rim: whole when working, half when partly working, dark when inactive.
+      look[name] = await page.evaluate(async () => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const ctx = document.querySelector("#tree-canvas").getContext("2d"), { x, y, r } = spot.at;
+        return Array.from({ length: 72 }, (_, i) => i * 5).map(deg => {
+          let best = 0;
+          for (let d = -1; d <= 1; d += 0.5) {
+            const p = ctx.getImageData(Math.round(x + (r + d) * Math.cos(deg * Math.PI / 180)),
+              Math.round(y + (r + d) * Math.sin(deg * Math.PI / 180)), 1, 1).data;
+            best = Math.max(best, p[0] + p[1] + p[2]);
+          }
+          return best;
+        });
+      });
+    }
+    for (const kind of ["locked", "allocated", "path"]) {
+      const [full, partial, none] = ["full", "partial", "none"].map(k => look[kind + " " + k]);
+      const rim = full.toSorted((a, b) => a - b)[36], drawn = ring => ring.filter(v => v > rim * 0.8).length / ring.length;
+      const text = kind + " " + JSON.stringify({ full: drawn(full), partial: drawn(partial), none: drawn(none) });
+      assert.ok(drawn(full) > 0.9, text);
+      assert.ok(drawn(partial) > 0.4 && drawn(partial) < 0.6, text);
+      assert.ok(drawn(none) < 0.1, text);
+    }
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });
+""", preview=True)
+
+
 def test_three_preview_starter_paths():
     run_node(r"""
 for (const [classContentId, path] of [
@@ -983,7 +1186,7 @@ def test_canvas_choices_and_modal_commands():
     // The same parser report drives both the keystone badge and per-line notices.
     await update(start(635));
     const stones = tree.nodes.filter(n => n.k === 2);
-    assert.equal(stones.filter(n => n.displayDeferred).length, 24);
+    assert.equal(stones.filter(n => n.displayDeferred).length, 23);
     const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     for (const [id, inactive] of [[14793,true],[55048,false],[16498,false],[59451,false],[14793,true],
         ...[19802,2511,27999,45777,11410,61487,28371,60560,29527,52630,61800,21380,28441,58183,43720,5284,22532,53823,52684,42714,45013,27290,59263,12276,52800,45193,31172,5766,4627,41753,21070,22864,58939,64321].map(id => [id, false])]) {
@@ -998,6 +1201,28 @@ def test_canvas_choices_and_modal_commands():
         assert.deepEqual(await tooltip.locator(".tt-stat").allInnerTexts(), node(id).statsKo);
       }
     }
+    // An ascendancy without a single working notable cannot be picked, but a save that has it keeps it.
+    const shadow = tree.classes.find(c => c.contentId === "cls.Shadow");
+    const blank = { ...base, classId: shadow.id, classContentId: shadow.contentId, ascendancyId: "" };
+    const option = id => page.locator('#tree-asc-select option[value="' + id + '"]');
+    await update(blank);
+    await take();
+    assert.match(await option("asc.Assassin").textContent(), /준비 중$/);
+    assert.equal(await option("asc.Assassin").evaluate(o => o.disabled), true);
+    assert.match(await option("asc.Infiltrator").textContent(), /노드 8개 중 3개 작동\(그중 2개는 일부\)$/);
+    assert.equal(await option("asc.Infiltrator").evaluate(o => o.disabled), false);
+    const pick = id => page.locator("#tree-asc-select").evaluate((select, value) => {
+      select.value = value;
+      select.dispatchEvent(new Event("change"));
+      return select.value;
+    }, id);
+    assert.equal(await pick("asc.Assassin"), "");
+    assert.deepEqual(await take(), []);
+    await pick("asc.Infiltrator");
+    assert.deepEqual((await take()).map(c => [c.op, c.ascendancyId]), [["treeSelectAscendancy", "asc.Infiltrator"]]);
+    await update({ ...blank, ascendancyId: "asc.Assassin" });
+    assert.equal(await option("asc.Assassin").evaluate(o => o.disabled), false);
+    assert.equal(await page.locator("#tree-asc-select").inputValue(), "asc.Assassin");
     // One graph position has class-specific names, stats and support.
     for (const classContentId of ["cls.Duelist", "cls.Mercenary"]) {
       const cls = tree.classes.find(c => c.contentId === classContentId);

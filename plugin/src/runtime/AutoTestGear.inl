@@ -746,6 +746,85 @@ std::vector<MeleeProbeAction> BuildGearActions()
     custom([](RE::PlayerCharacter* p) { p->SetPosition(g_showcase.home, true); });
     script.Dismiss();
 
+    // ---- 원본 타격의 지속 피해와 흡수(결정 553) ----
+    // 한 번 때린 뒤 중독이 준 피해와 플레이어가 흡수한 생명을 잰다. 고치기 전 계산으로는 둘 다 레벨 90에서 약 40배다.
+    script.Title("원본 타격: 중독과 흡수");
+    script.Enemy(Foe::Near);
+    body("base.Havoc_Raiment");
+    custom([](RE::PlayerCharacter* p) {
+        (void)WearShowcaseGear(p, Slot::MainHand, std::vector<RE::FormID>{ kIronMaceId }, "base.Wooden_Club", std::nullopt,
+            { { "affix.LifeLeechLocal2", Core::Gen1AffixType::Suffix, { 6.5 } } });
+        SaveLoad::UpdateState([](PersistentState& st) {
+            st.slots[kStrikeSlot].gem.socketedGems = { { .instanceId = st.nextGemInstanceId++, .gemId = "sup.Poison1", .level = 1 } };
+        });
+        (void)RefreshShowcaseStats();
+        if (const auto foe = ShowcaseScript::NearFoe()) AilmentRuntime::SetAilmentRollTargetForTest(foe->GetFormID(), Core::AilmentKind::Poison);
+        CombatHooks::SetTestCritOverride(0);
+    });
+    wait(1.2f);
+    script.Draw();
+    const auto playerLife = [] { return RE::PlayerCharacter::GetSingleton()->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth); };
+    const auto woundPlayer = [=](RE::PlayerCharacter* p) {
+        p->AsActorValueOwner()->DamageActorValue(RE::ActorValue::kHealth, playerLife() - p->GetActorValueMax(RE::ActorValue::kHealth) * 0.7f);
+        g_gear.before = playerLife();
+    };
+    custom([=](RE::PlayerCharacter* p) {
+        auto* values = p->AsActorValueOwner();
+        const float rate = values->GetActorValue(RE::ActorValue::kHealRate);
+        g_gear.numbers["생명 재생"] = rate;
+        values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealRate, -rate);
+        g_showcase.keepWound = true;
+        woundPlayer(p);
+    });
+    wait(5.0f);
+    custom([=](RE::PlayerCharacter* p) {
+        g_gear.numbers["저절로 찬 생명"] = playerLife() - g_gear.before;
+        g_gear.numbers["첫 타격"] = 0.0;
+        woundPlayer(p);
+    });
+    const auto firstLoss = [](RE::PlayerCharacter*) {
+        const auto foe = ShowcaseScript::NearFoe();
+        auto& first = g_gear.numbers["첫 타격"];
+        if (foe && first <= 0.0) first = std::max(0.0f, BowHealth::Read(foe.get()).LostSince(g_gear.healthBefore));
+    };
+    custom([](RE::PlayerCharacter* p) {
+        HoldShowcaseFacing(p);
+        if (const auto foe = ShowcaseScript::NearFoe()) g_gear.healthBefore = BowHealth::Read(foe.get());
+    });
+    for (int i = 0; i < 4; ++i) {
+        list.push_back({ .kind = K::Tap, .right = true, .skipIf = attacking });
+        list.push_back({ .kind = K::Wait, .value = 0.6f, .run = firstLoss, .skipIf = attacking, .until = attacking });
+    }
+    wait(5.0f, firstLoss);
+    custom([=](RE::PlayerCharacter* p) {
+        CombatHooks::SetTestCritOverride(-1);
+        AilmentRuntime::SetAilmentRollTargetForTest(0, Core::AilmentKind::Count);
+        g_showcase.facing.reset();
+        g_showcase.keepWound = false;
+        p->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealRate,
+            static_cast<float>(g_gear.numbers["생명 재생"]));
+        const auto foe = ShowcaseScript::NearFoe();
+        const auto snap = stats();
+        const double hit = g_gear.numbers["첫 타격"];
+        if (!foe || !snap || hit <= 0.0) return ShowcaseFailed(std::format("원본 타격이 빗나감({})", DescribeShowcaseAim(p)));
+        const double poison = BowHealth::Read(foe.get()).LostSince(g_gear.healthBefore) - hit;
+        const double healed = playerLife() - g_gear.before - g_gear.numbers["저절로 찬 생명"];
+        const double dealtPoe = hit / SkillExecution::GetDifficultyMultiplier(false) / Core::ConvertOffenseHit(1.0, snap->exileLevel, *g_dataPack, *g_config);
+        const double leeched = std::min(dealtPoe * 0.065 / snap->poeMaxLife, Core::kLeechMaxInstanceFraction) * p->GetActorValueMax(RE::ActorValue::kHealth);
+        LogShowcaseGear(std::format("레벨 {} 타격 {:.1f}, 중독 {:.1f}({:.2f}배), 흡수 {:.1f}(기대 {:.1f}), 저절로 찬 생명 {:.1f}.", snap->exileLevel, hit, poison,
+            poison / hit, healed, leeched, g_gear.numbers["저절로 찬 생명"]));
+        // 방어도가 타격만 줄이므로 중독의 몫은 원래 비율보다 클 수 있다.
+        if (poison <= 0.0 || poison > hit * 2.0) ShowcaseFailed(std::format("원본 타격 {:.1f}의 중독 피해 {:.1f}", hit, poison));
+        if (g_gear.numbers["저절로 찬 생명"] > leeched * 0.25) ShowcaseFailed("맞기 전에 생명이 저절로 차서 흡수를 잴 수 없음");
+        else if (healed <= leeched * 0.5 || healed > leeched * 2.0) ShowcaseFailed(std::format("원본 타격의 흡수 {:.1f}(기대 {:.1f})", healed, leeched));
+        SaveLoad::UpdateState([](PersistentState& st) { st.slots[kStrikeSlot].gem.socketedGems.clear(); });
+        TakeOffShowcaseGear(p, Slot::MainHand);
+        (void)RefreshShowcaseStats();
+        RestorePlayerVitals(p, true, true);
+    });
+    rest();
+    script.Dismiss();
+
     // ---- 저주 ----
     script.Title("존경받는 법의: 저주 면역");
     script.Enemy(Foe::Near);
@@ -1209,4 +1288,49 @@ std::vector<MeleeProbeAction> BuildGearActions()
     });
     wait(1.0f);
     return list;
+}
+
+// 패시브 트리를 열어 노드의 작동 표시를 녹화에 남긴다. 위치의 시작점 둘레에는 잠긴 노드가 있고,
+// 레인저의 시작점 둘레에는 일부만 적용되는 노드와 효과가 없는 노드가 함께 있다.
+std::vector<MeleeProbeAction> BuildTreeActions()
+{
+    ShowcaseScript script;
+    // panelScript는 패널이 그려지기를 기다려 3초 뒤에 돌린다.
+    const auto tree = [&](std::string classContentId, std::vector<std::uint32_t> allocated,
+        std::string panelScript = {}, bool ascendancyPoint = false) {
+        script.Title("패시브 트리: " + classContentId);
+        script.Custom([classContentId, allocated, panelScript, ascendancyPoint](RE::PlayerCharacter*) {
+            bool selected = false;
+            SaveLoad::UpdateState([&](PersistentState& st) {
+                st.tree.allocatedNodes.clear();
+                const auto* cls = g_treeData ? g_treeData->FindClassByContentId(classContentId) : nullptr;
+                if (!cls || !Core::PassiveTree::SelectClass(*g_treeData, st.tree, cls->id).ok) return;
+                st.className = cls->name;
+                st.tree.allocatedNodes = allocated;
+                st.tree.ascendancyMilestonesBitmask = ascendancyPoint ? 1 : 0;
+                selected = true;
+            });
+            if (!selected) return ShowcaseFailed(classContentId + " 클래스를 고르지 못함");
+            g_showcase.panelUntil = Clock::now() + std::chrono::seconds(8);
+            if (!panelScript.empty()) {
+                g_showcase.panelScript = panelScript;
+                g_showcase.panelScriptAt = Clock::now() + std::chrono::seconds(3);
+            }
+            if (!UiBridge::TryOpenPanelOnMainThread("tree")) ShowcaseFailed("트리 패널을 열지 못함");
+        });
+        script.Wait(1.0f);
+    };
+    tree("cls.Witch", {});
+    // 노드 10053까지의 경로에는 일부 적용(29843), 정상(35987), 효과 없음(19470)이 모두 있다. 그 노드로 옮겨 마우스를 올린다.
+    tree("cls.Ranger", { 20686, 20831 },
+        "(() => { const input = document.getElementById('tree-search-input');"
+        "const search = text => { input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); };"
+        "search('#10053'); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); search('');"
+        "const box = document.getElementById('tree-canvas').getBoundingClientRect();"
+        "window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, view: window,"
+        "clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 })); })()");
+    tree("cls.Huntress", {},
+        "document.getElementById('tree-asc-select').dispatchEvent("
+        "new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, button: 0 }))", true);
+    return script.list;
 }

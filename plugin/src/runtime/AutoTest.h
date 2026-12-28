@@ -47,7 +47,7 @@ namespace SkyrimPoE::Runtime
         inline constexpr double kDefaultAutoTestTimeoutSec = 2700.0;
         inline constexpr double kMaxAutoTestTimeoutSec = 7200.0;
 
-        enum class ShowcaseScenes { All, Cyclone, Gear };
+        enum class ShowcaseScenes { All, Cyclone, Gear, Tree };
 
         struct AutoTestConfig
         {
@@ -73,7 +73,7 @@ namespace SkyrimPoE::Runtime
             bool newGameOnly = false;
             bool dev10 = false; // newgame의 보호·재로드 경로에서 직접 시작 젬을 고르는 개발판 시험
             bool showcase = false; // newgame으로 들어간 세계의 야외에서 연출을 차례로 보여 준다(저장하지 않음)
-            ShowcaseScenes showcaseScenes = ShowcaseScenes::All;  // showcase에서 한 묶음만 돈다("scenes=cyclone", "scenes=gear")
+            ShowcaseScenes showcaseScenes = ShowcaseScenes::All;  // showcase에서 한 묶음만 돈다("scenes=cyclone", "scenes=gear", "scenes=tree")
             // "preserve": 보존 음성·세대 불일치 세이브 목록을 차례로 불러와 보존·무정리·무지급·<stem>_out 저장 확인(결정 256).
             bool preserveOnly = false;
             // "gen1gate": 세대 1 게이트(C5·결정 248·249·259)와 세대 0 양성 대조.
@@ -480,6 +480,7 @@ namespace SkyrimPoE::Runtime
                     const auto scenes = ToLowerAscii(val);
                     if (scenes == "cyclone") out.showcaseScenes = ShowcaseScenes::Cyclone;
                     else if (scenes == "gear") out.showcaseScenes = ShowcaseScenes::Gear;
+                    else if (scenes == "tree") out.showcaseScenes = ShowcaseScenes::Tree;
                     else return std::nullopt;
                 } else if (key == "timeout_sec") {
                     try {

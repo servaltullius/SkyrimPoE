@@ -78,35 +78,35 @@
     "statKindsOverlap": true,
     "attributeDisplayLinesExcluded": 293,
     "all": {
-      "full": 4778,
+      "full": 4765,
       "partial": 0,
-      "unsupported": 1939
+      "unsupported": 1952
     },
     "ordinaryPath": {
-      "full": 4396,
+      "full": 4392,
       "partial": 0,
-      "unsupported": 1478
+      "unsupported": 1482
     },
     "decision213": {
-      "full": 4552,
+      "full": 4539,
       "partial": 0,
-      "unsupported": 1313
+      "unsupported": 1326
     },
     "decision213OrdinaryPath": {
-      "full": 4198,
+      "full": 4194,
       "partial": 0,
-      "unsupported": 1040
+      "unsupported": 1044
     },
     "byStatKind": {
       "ailments": {
-        "full": 659,
+        "full": 656,
         "partial": 0,
-        "unsupported": 159
+        "unsupported": 162
       },
       "areaOfEffect": {
-        "full": 130,
+        "full": 129,
         "partial": 0,
-        "unsupported": 54
+        "unsupported": 55
       },
       "attributes": {
         "full": 1030,
@@ -134,9 +134,9 @@
         "unsupported": 29
       },
       "cost": {
-        "full": 60,
+        "full": 58,
         "partial": 0,
-        "unsupported": 26
+        "unsupported": 28
       },
       "critical": {
         "full": 220,
@@ -144,14 +144,14 @@
         "unsupported": 107
       },
       "damage": {
-        "full": 1126,
+        "full": 1125,
         "partial": 0,
-        "unsupported": 398
+        "unsupported": 399
       },
       "defences": {
-        "full": 522,
+        "full": 520,
         "partial": 0,
-        "unsupported": 105
+        "unsupported": 107
       },
       "deflection": {
         "full": 69,
@@ -169,14 +169,14 @@
         "unsupported": 47
       },
       "life": {
-        "full": 260,
+        "full": 257,
         "partial": 0,
-        "unsupported": 216
+        "unsupported": 219
       },
       "mana": {
-        "full": 187,
+        "full": 186,
         "partial": 0,
-        "unsupported": 63
+        "unsupported": 64
       },
       "projectiles": {
         "full": 112,
@@ -184,31 +184,31 @@
         "unsupported": 31
       },
       "resistances": {
-        "full": 125,
+        "full": 124,
         "partial": 0,
-        "unsupported": 71
+        "unsupported": 72
       },
       "speed": {
-        "full": 278,
+        "full": 276,
         "partial": 0,
-        "unsupported": 152
+        "unsupported": 154
       },
       "spirit": {
-        "full": 5,
+        "full": 4,
         "partial": 0,
-        "unsupported": 10
+        "unsupported": 11
       }
     },
     "byStatKindOrdinaryPath": {
       "ailments": {
-        "full": 612,
+        "full": 609,
         "partial": 0,
-        "unsupported": 132
+        "unsupported": 135
       },
       "areaOfEffect": {
-        "full": 123,
+        "full": 122,
         "partial": 0,
-        "unsupported": 46
+        "unsupported": 47
       },
       "attributes": {
         "full": 1018,
@@ -305,28 +305,28 @@
       "rule": "All selectable displays must apply for full. Nodes with no effect lines are counted as full only when they provide structural functionality. Stat kinds may overlap.",
       "ordinaryPath": {
         "full": 2679,
-        "partial": 284,
+        "partial": 280,
         "unsupported": 0,
-        "deferred": 946
+        "deferred": 950
       },
       "decision213OrdinaryPath": {
-        "full": 2627,
-        "partial": 182,
+        "full": 2626,
+        "partial": 179,
         "unsupported": 10,
-        "deferred": 692
+        "deferred": 696
       },
       "byStatKindOrdinaryPath": {
         "ailments": {
           "full": 485,
-          "partial": 19,
+          "partial": 16,
           "unsupported": 21,
-          "deferred": 83
+          "deferred": 86
         },
         "areaOfEffect": {
-          "full": 111,
+          "full": 110,
           "partial": 3,
           "unsupported": 3,
-          "deferred": 40
+          "deferred": 41
         },
         "attributes": {
           "full": 422,
@@ -373,8 +373,8 @@
         "damage": {
           "full": 912,
           "partial": 47,
-          "unsupported": 15,
-          "deferred": 244
+          "unsupported": 14,
+          "deferred": 245
         },
         "defences": {
           "full": 424,
@@ -438,7 +438,7 @@
         }
       }
     },
-    "deferredNodeCount": 1234,
+    "deferredNodeCount": 1245,
     "deferredVariantCount": 29,
     "mixedNodes": [
       {
@@ -450,12 +450,48 @@
         ]
       },
       {
+        "drawbacksWithoutBenefit": [
+          "Skills gain a Base Life Cost equal to Base Mana Cost"
+        ],
+        "id": 8415,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
         "id": 12964,
         "implementedDrawbacks": [],
         "treatment": "deferred",
         "unsupportedDrawbacks": [
           "Your Aura Buffs do not affect Allies"
         ]
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "3% reduced Skill Speed"
+        ],
+        "id": 13108,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "30% increased Life Cost of Skills"
+        ],
+        "id": 13468,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "25% reduced Poison Duration"
+        ],
+        "id": 15986,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
       },
       {
         "id": 23630,
@@ -490,6 +526,20 @@
         "unsupportedDrawbacks": []
       },
       {
+        "drawbacksWithoutBenefit": [
+          "Maximum Chance to Evade is 50%",
+          "Maximum Physical Damage Reduction is 50%"
+        ],
+        "id": 32637,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "10% of Damage taken bypasses Energy Shield",
+          "No inherent Mana Regeneration"
+        ],
         "id": 33570,
         "implementedDrawbacks": [
           "10% of Damage taken bypasses Energy Shield"
@@ -525,6 +575,15 @@
         ]
       },
       {
+        "drawbacksWithoutBenefit": [
+          "20% reduced Freeze Duration on Enemies"
+        ],
+        "id": 38329,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
         "id": 39911,
         "implementedDrawbacks": [],
         "treatment": "deferred",
@@ -533,12 +592,30 @@
         ]
       },
       {
+        "drawbacksWithoutBenefit": [
+          "You have no Spirit"
+        ],
+        "id": 41076,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
         "id": 46644,
         "implementedDrawbacks": [],
         "treatment": "deferred",
         "unsupportedDrawbacks": [
           "Reserves 25% of Life"
         ]
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "3% reduced Skill Speed"
+        ],
+        "id": 49543,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
       },
       {
         "id": 52068,
@@ -557,6 +634,25 @@
         ]
       },
       {
+        "drawbacksWithoutBenefit": [
+          "40% reduced Presence Area of Effect"
+        ],
+        "id": 53187,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "-10% to all Elemental Resistances",
+          "5% reduced maximum Life"
+        ],
+        "id": 53910,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
+      },
+      {
         "id": 57471,
         "implementedDrawbacks": [],
         "treatment": "deferred",
@@ -571,6 +667,15 @@
         "unsupportedDrawbacks": [
           "30% reduced Accuracy Rating while Surrounded"
         ]
+      },
+      {
+        "drawbacksWithoutBenefit": [
+          "20% reduced Magnitude of Poison you inflict"
+        ],
+        "id": 63759,
+        "implementedDrawbacks": [],
+        "treatment": "deferred",
+        "unsupportedDrawbacks": []
       }
     ],
     "partialShapes": [],
@@ -2908,6 +3013,18 @@
         "ordinaryNodeCount": 2
       },
       {
+        "shape": "#% reduced Skill Speed",
+        "example": "3% reduced Skill Speed",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "speed"
+        ],
+        "lineCount": 2,
+        "ordinaryLineCount": 0,
+        "nodeCount": 2,
+        "ordinaryNodeCount": 0
+      },
+      {
         "shape": "#% reduced Volatility Explosion delay",
         "example": "15% reduced Volatility Explosion delay",
         "reason": "불안정성 축적·소멸 체계 없음",
@@ -4301,6 +4418,19 @@
         "ordinaryNodeCount": 1
       },
       {
+        "shape": "#% increased Life Cost of Skills",
+        "example": "30% increased Life Cost of Skills",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "cost",
+          "life"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
+      },
+      {
         "shape": "#% increased Life Recovery rate per #% missing Unreserved Life",
         "example": "10% increased Life Recovery rate per 5% missing Unreserved Life",
         "reason": "패시브 판정용 조건 입력 없음 (per #% missing unreserved life)",
@@ -5119,7 +5249,7 @@
       {
         "shape": "#% of Damage taken bypasses Energy Shield",
         "example": "10% of Damage taken bypasses Energy Shield",
-        "reason": "미구현 대가와 함께 노드 효과 보류 (Regenerate Mana equal to 6% of maximum Life per second)",
+        "reason": "장점이 미구현이라 대가도 보류",
         "statKinds": [
           "damage",
           "defences",
@@ -5335,6 +5465,18 @@
         "ordinaryNodeCount": 1
       },
       {
+        "shape": "#% reduced Freeze Duration on Enemies",
+        "example": "20% reduced Freeze Duration on Enemies",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "ailments"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 1,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 1
+      },
+      {
         "shape": "#% reduced Grenade Damage",
         "example": "80% reduced Grenade Damage",
         "reason": "수류탄·폭파·재장전·연계 스킬 상태 체계 없음",
@@ -5393,6 +5535,18 @@
         "ordinaryNodeCount": 1
       },
       {
+        "shape": "#% reduced Magnitude of Poison you inflict",
+        "example": "20% reduced Magnitude of Poison you inflict",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "ailments"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 1,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 1
+      },
+      {
         "shape": "#% reduced Movement Speed Penalty from using Cold Skills while moving",
         "example": "5% reduced Movement Speed Penalty from using Cold Skills while moving",
         "reason": "원천 없음: 스킬·방어구별 이동 감속 원천을 구분하지 않음",
@@ -5422,6 +5576,30 @@
         "reason": "미구현 대가와 함께 노드 효과 보류 (20% reduced Accuracy Rating while moving)",
         "statKinds": [
           "speed"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 1,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 1
+      },
+      {
+        "shape": "#% reduced Poison Duration",
+        "example": "25% reduced Poison Duration",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "ailments"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 1,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 1
+      },
+      {
+        "shape": "#% reduced Presence Area of Effect",
+        "example": "40% reduced Presence Area of Effect",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "areaOfEffect"
         ],
         "lineCount": 1,
         "ordinaryLineCount": 1,
@@ -5469,6 +5647,18 @@
         "ordinaryLineCount": 1,
         "nodeCount": 1,
         "ordinaryNodeCount": 1
+      },
+      {
+        "shape": "#% reduced maximum Life",
+        "example": "5% reduced maximum Life",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "life"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
       },
       {
         "shape": "#% reduced penalty to Accuracy Rating at range",
@@ -6093,6 +6283,18 @@
         "ordinaryLineCount": 1,
         "nodeCount": 1,
         "ordinaryNodeCount": 1
+      },
+      {
+        "shape": "-#% to all Elemental Resistances",
+        "example": "-10% to all Elemental Resistances",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "resistances"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
       },
       {
         "shape": "-#% to all Elemental Resistances per non-Idol Augment in your Equipment",
@@ -9880,11 +10082,36 @@
         "ordinaryNodeCount": 0
       },
       {
+        "shape": "Maximum Chance to Evade is #%",
+        "example": "Maximum Chance to Evade is 50%",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "defences"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
+      },
+      {
         "shape": "Maximum Mana is replaced by twice as much Maximum Infernal Flame",
         "example": "Maximum Mana is replaced by twice as much Maximum Infernal Flame",
         "reason": "전직 전용 자원의 생성·예약·최대치·소비 체계 없음",
         "statKinds": [
           "mana"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
+      },
+      {
+        "shape": "Maximum Physical Damage Reduction is #%",
+        "example": "Maximum Physical Damage Reduction is 50%",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "damage",
+          "defences"
         ],
         "lineCount": 1,
         "ordinaryLineCount": 0,
@@ -10132,7 +10359,7 @@
       {
         "shape": "No inherent Mana Regeneration",
         "example": "No inherent Mana Regeneration",
-        "reason": "미구현 대가와 함께 노드 효과 보류 (Regenerate Mana equal to 6% of maximum Life per second)",
+        "reason": "장점이 미구현이라 대가도 보류",
         "statKinds": [
           "mana"
         ],
@@ -10790,6 +11017,20 @@
         "ordinaryLineCount": 1,
         "nodeCount": 1,
         "ordinaryNodeCount": 1
+      },
+      {
+        "shape": "Skills gain a Base Life Cost equal to Base Mana Cost",
+        "example": "Skills gain a Base Life Cost equal to Base Mana Cost",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "cost",
+          "life",
+          "mana"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
       },
       {
         "shape": "Skills have #% increased Critical Hit Chance per Connected Blue Support Gem",
@@ -11621,6 +11862,18 @@
         "ordinaryNodeCount": 0
       },
       {
+        "shape": "You have no Spirit",
+        "example": "You have no Spirit",
+        "reason": "장점이 미구현이라 대가도 보류",
+        "statKinds": [
+          "spirit"
+        ],
+        "lineCount": 1,
+        "ordinaryLineCount": 0,
+        "nodeCount": 1,
+        "ordinaryNodeCount": 0
+      },
+      {
         "shape": "Your Aura Buffs do not affect Allies",
         "example": "Your Aura Buffs do not affect Allies",
         "reason": "존재감·주변 조건은 판정하지만 이 효과의 부여·회수 또는 추가 사건은 구현되지 않음",
@@ -12021,11 +12274,6 @@
         "ordinaryLines": 1,
         "shapes": 1
       },
-      "미구현 대가와 함께 노드 효과 보류 (Regenerate Mana equal to 6% of maximum Life per second)": {
-        "lines": 2,
-        "ordinaryLines": 0,
-        "shapes": 2
-      },
       "미구현 대가와 함께 노드 효과 보류 (Reserves 25% of Life)": {
         "lines": 3,
         "ordinaryLines": 0,
@@ -12295,6 +12543,11 @@
         "lines": 59,
         "ordinaryLines": 41,
         "shapes": 24
+      },
+      "장점이 미구현이라 대가도 보류": {
+        "lines": 15,
+        "ordinaryLines": 4,
+        "shapes": 14
       },
       "저주 수 상한과 활성화 지연 체계가 필요함.": {
         "lines": 2,

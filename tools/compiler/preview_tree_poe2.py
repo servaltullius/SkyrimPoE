@@ -569,7 +569,8 @@ def attach_display_support(tree, parsed, mixed):
     unlock_sources = {i for node in nodes.values() for i in node.get("unlock", [])}
     for key, node in nodes.items():
         row = reports.get(key, {})
-        causes = {*row.get("unsupportedDrawbacks", []), *row.get("unsupportedManaRegenReplacement", [])}
+        lone_drawbacks = set(row.get("drawbacksWithoutBenefit", []))
+        causes = {*row.get("unsupportedDrawbacks", []), *row.get("unsupportedManaRegenReplacement", []), *lone_drawbacks}
         matched = set()
         for kind, index, entry in compiler.node_displays(node):
             entry.pop("statSupport", None)
@@ -597,7 +598,9 @@ def attach_display_support(tree, parsed, mixed):
                 if status == "partial":
                     annotation["reason"] = "회오리바람은 이동 감속이 없어 품질로 달라지지 않습니다. 다른 스킬 젬에는 적용됩니다."
                 elif status != "full":
-                    if withheld:
+                    if withheld and line["line"] in lone_drawbacks:
+                        annotation["reason"] = "장점을 아직 지원하지 않아 대가도 적용하지 않습니다."
+                    elif withheld and blockers - lone_drawbacks:
                         annotation["reason"] = "필요한 소모나 제한이 미지원이라 효과 전체를 보류합니다."
                     elif node.get("requiresChoice"):
                         annotation["reason"] = "군벌의 투척·회수 효과를 아직 지원하지 않습니다."

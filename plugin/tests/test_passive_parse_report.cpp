@@ -106,13 +106,22 @@ namespace
                 result["variants"][key] = ParseDisplay(variant.stats, keystone, tree, phylactery, node.deferred);
             }
             if (mixed && tree.Generation() == 1) {
-                std::set<std::string> unsupported, implemented, unavailableReplacements;
+                std::set<std::string> unsupported, implemented, unavailableReplacements, loneDrawbacks;
                 const auto collectReplacement = [&](std::span<const std::string> lines) {
                     const auto replacement = PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(lines);
                     if (!replacement.empty()) unavailableReplacements.emplace(replacement);
                 };
+                // 결정 553: 보류된 표시와 키스톤은 따로 판정한다.
+                const auto collectLone = [&](std::span<const std::string> lines, bool deferred) {
+                    if (!keystone && !(tree.UsesChoiceRules() && deferred) &&
+                        PassiveStatParser::LeavesOnlyPoe2Drawbacks(lines, tree.UsesChoiceRules())) {
+                        std::ranges::copy_if(lines, std::inserter(loneDrawbacks, loneDrawbacks.end()),
+                            PassiveStatParser::IsPoe2Drawback);
+                    }
+                };
                 CollectDrawbacks(result.at("node"), unsupported, implemented);
                 collectReplacement(node.stats);
+                collectLone(node.stats, node.deferred);
                 for (const auto& option : node.attrOptions) {
                     CollectDrawbacks(result.at("attributeOptions").at(std::to_string(option.id)), unsupported, implemented);
                     collectReplacement(option.stats);
@@ -120,13 +129,15 @@ namespace
                 for (const auto& effect : node.choiceEffects) {
                     CollectDrawbacks(result.at("choiceEffects").at(std::to_string(effect.effectId)), unsupported, implemented);
                     collectReplacement(effect.stats);
+                    collectLone(effect.stats, effect.deferred);
                 }
                 for (const auto& [key, variant] : node.variants) {
                     CollectDrawbacks(result.at("variants").at(key), unsupported, implemented);
                     collectReplacement(variant.stats);
+                    collectLone(variant.stats, node.deferred);
                 }
-                if (!unsupported.empty() || !implemented.empty() || !unavailableReplacements.empty()) {
-                    const bool deferred = !unsupported.empty() || !unavailableReplacements.empty();
+                if (!unsupported.empty() || !implemented.empty() || !unavailableReplacements.empty() || !loneDrawbacks.empty()) {
+                    const bool deferred = !unsupported.empty() || !unavailableReplacements.empty() || !loneDrawbacks.empty();
                     Json entry{
                         { "id", id },
                         { "unsupportedDrawbacks", unsupported },
@@ -134,6 +145,7 @@ namespace
                         { "treatment", deferred ? "deferred" : "implemented" }
                     };
                     if (!unavailableReplacements.empty()) entry["unsupportedManaRegenReplacement"] = unavailableReplacements;
+                    if (!loneDrawbacks.empty()) entry["drawbacksWithoutBenefit"] = loneDrawbacks;
                     mixedNodes.emplace(id, std::move(entry));
                 }
             }
@@ -196,6 +208,42 @@ POE_TEST("PoE2 mixed node report matches the parsed drawbacks")
     Json mixed;
     (void)BuildReport(data / "packs/gen1/tree.json", &mixed);
     POE_CHECK(mixed.dump(2) + "\n" == ReadBytes(data / "poe2/reports/tree-mixed-nodes.json"));
+}
+
+POE_TEST("Decision 553: a node whose benefit is unsupported never applies its drawback alone")
+{
+    PassiveTreeData tree;
+    std::string error;
+    POE_CHECK(tree.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/tree.json", &error));
+    const auto aggregate = [&](std::uint32_t id) {
+        PassiveTreeState state;
+        state.classSelected = true;
+        state.generation = 1;
+        state.allocatedNodes = { id };
+        return PassiveStatParser::AggregateTree(tree, state);
+    };
+    // Every node of the pack that used to apply nothing but a cost.
+    for (const auto id : { 8415u, 13108u, 13468u, 15986u, 32637u, 38329u, 41076u, 49543u, 53187u, 53910u, 63759u }) {
+        const auto stats = aggregate(id);
+        POE_CHECK(stats.parsedStatLines == 0 && stats.unparsedStatLines >= 2);
+        POE_CHECK(PassiveStatParser::Describe(stats).empty());
+    }
+    // A reduction that protects the player is a benefit: Slippery Ice, Iron Slippers, Unhindered and Momentum.
+    for (const auto id : { 23362u, 31724u, 32543u, 63579u }) {
+        const auto stats = aggregate(id);
+        POE_CHECK(stats.parsedStatLines == 1 && stats.unparsedStatLines == 1);
+    }
+
+    using Lines = std::vector<std::string>;
+    const std::string cost = "10% reduced maximum Life", benefit = "20% increased Fire Damage", unknown = "Unrecognised benefit";
+    for (const bool choices : { false, true }) {
+        POE_CHECK(PassiveStatParser::LeavesOnlyPoe2Drawbacks(Lines{ cost, unknown }, choices));
+        POE_CHECK(!PassiveStatParser::LeavesOnlyPoe2Drawbacks(Lines{ cost, benefit, unknown }, choices));
+        POE_CHECK(!PassiveStatParser::LeavesOnlyPoe2Drawbacks(Lines{ cost, benefit }, choices));
+        // A node made only of costs is what the game shows. Nothing is missing from it.
+        POE_CHECK(!PassiveStatParser::LeavesOnlyPoe2Drawbacks(Lines{ cost }, choices));
+        POE_CHECK(!PassiveStatParser::LeavesOnlyPoe2Drawbacks(Lines{ unknown }, choices));
+    }
 }
 
 POE_TEST("PoE2 1.0 reports and aggregates only the selected non-deferred effect")

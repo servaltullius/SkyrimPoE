@@ -188,6 +188,9 @@ namespace SkyrimPoE::Core
         bool blackfireBolt = false;
         bool holyflameStrike{};
         bool alwaysIgnite = false;  // This hit only. Never add a forced roll to flammability.
+        // 점화·출혈·중독의 크기에만 곱한다. 확률, 누적과 에너지에는 넣지 않는다. 피해를 EstimateVanillaHitPoe로 올린 쪽이
+        // 그때 쓴 레벨로 MapSystem::VanillaHitDamageScale을 넣는다(결정 553).
+        double damageOverTimeScale = 1.0;
         bool cannotPoison = false;         // 카오스 피해 금지는 물리 피해 기반의 중독도 금지한다.
         HeavyStunCharges heavyStunCharges;
         bool twoHandMelee = false;

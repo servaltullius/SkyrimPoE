@@ -10,12 +10,48 @@
       ]
     },
     {
+      "drawbacksWithoutBenefit": [
+        "Skills gain a Base Life Cost equal to Base Mana Cost"
+      ],
+      "id": 8415,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
       "id": 12964,
       "implementedDrawbacks": [],
       "treatment": "deferred",
       "unsupportedDrawbacks": [
         "Your Aura Buffs do not affect Allies"
       ]
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "3% reduced Skill Speed"
+      ],
+      "id": 13108,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "30% increased Life Cost of Skills"
+      ],
+      "id": 13468,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "25% reduced Poison Duration"
+      ],
+      "id": 15986,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
     },
     {
       "id": 23630,
@@ -50,6 +86,20 @@
       "unsupportedDrawbacks": []
     },
     {
+      "drawbacksWithoutBenefit": [
+        "Maximum Chance to Evade is 50%",
+        "Maximum Physical Damage Reduction is 50%"
+      ],
+      "id": 32637,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "10% of Damage taken bypasses Energy Shield",
+        "No inherent Mana Regeneration"
+      ],
       "id": 33570,
       "implementedDrawbacks": [
         "10% of Damage taken bypasses Energy Shield"
@@ -85,6 +135,15 @@
       ]
     },
     {
+      "drawbacksWithoutBenefit": [
+        "20% reduced Freeze Duration on Enemies"
+      ],
+      "id": 38329,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
       "id": 39911,
       "implementedDrawbacks": [],
       "treatment": "deferred",
@@ -93,12 +152,30 @@
       ]
     },
     {
+      "drawbacksWithoutBenefit": [
+        "You have no Spirit"
+      ],
+      "id": 41076,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
       "id": 46644,
       "implementedDrawbacks": [],
       "treatment": "deferred",
       "unsupportedDrawbacks": [
         "Reserves 25% of Life"
       ]
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "3% reduced Skill Speed"
+      ],
+      "id": 49543,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
     },
     {
       "id": 52068,
@@ -117,6 +194,25 @@
       ]
     },
     {
+      "drawbacksWithoutBenefit": [
+        "40% reduced Presence Area of Effect"
+      ],
+      "id": 53187,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "-10% to all Elemental Resistances",
+        "5% reduced maximum Life"
+      ],
+      "id": 53910,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
+    },
+    {
       "id": 57471,
       "implementedDrawbacks": [],
       "treatment": "deferred",
@@ -131,6 +227,15 @@
       "unsupportedDrawbacks": [
         "30% reduced Accuracy Rating while Surrounded"
       ]
+    },
+    {
+      "drawbacksWithoutBenefit": [
+        "20% reduced Magnitude of Poison you inflict"
+      ],
+      "id": 63759,
+      "implementedDrawbacks": [],
+      "treatment": "deferred",
+      "unsupportedDrawbacks": []
     }
   ]
 }

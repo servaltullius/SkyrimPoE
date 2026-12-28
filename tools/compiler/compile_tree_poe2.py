@@ -864,8 +864,10 @@ def build_report(nodes: dict, classes: list, ordinary: set, parser_report: dict,
         node_deferred = []
         node_category_levels = defaultdict(list)
         mixed_entry = mixed.get(node_id, {})
+        # Decision 553: drawbacks the parser supports on a node whose benefits it does not.
+        lone_drawbacks = set(mixed_entry.get("drawbacksWithoutBenefit", []))
         mixed_causes = {*mixed_entry.get("unsupportedDrawbacks", []),
-                        *mixed_entry.get("unsupportedManaRegenReplacement", [])}
+                        *mixed_entry.get("unsupportedManaRegenReplacement", []), *lone_drawbacks}
         found_causes = set()
         parsed_node = parser_report["nodes"][str(node_id)]
         if set(parsed_node.get("attributeOptions", {})) != {str(o["id"]) for o in node.get("attrOptions", [])} or (
@@ -893,9 +895,12 @@ def build_report(nodes: dict, classes: list, ordinary: set, parser_report: dict,
                 line = parsed_line["line"]
                 status = parsed_line["status"]
                 reason = None
-                if withheld and line not in display_causes:
+                if line in lone_drawbacks:
                     status = "unsupported"
-                    reason = "미구현 대가와 함께 노드 효과 보류 (" + " / ".join(sorted(display_causes)) + ")"
+                    reason = "장점이 미구현이라 대가도 보류"
+                elif withheld and display_causes - lone_drawbacks and line not in display_causes:
+                    status = "unsupported"
+                    reason = "미구현 대가와 함께 노드 효과 보류 (" + " / ".join(sorted(display_causes - lone_drawbacks)) + ")"
                 elif status == "unsupported" and implemented_structure(node, line, unlock_sources):
                     status = "full"
                 elif status != "full":

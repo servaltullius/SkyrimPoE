@@ -26,6 +26,9 @@ namespace SkyrimPoE::Runtime
     class AilmentRuntime
     {
     public:
+        // 원본 적중에서 EstimateVanillaHitPoe로 얻은 값을 지속 피해와 흡수의 PoE 피해로 바꾸는 배율(결정 553).
+        [[nodiscard]] static double VanillaHitDamageScale(std::uint32_t exileLevel) noexcept;
+
         static void Initialize(
             Core::StatEngine* statEngine,
             Core::CharmSystem* charmSystem,

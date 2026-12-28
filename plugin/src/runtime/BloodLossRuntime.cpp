@@ -5,6 +5,7 @@
 #include "core/MapSystem.h"
 #include "core/MonsterModSystem.h"
 #include "core/StatEngine.h"
+#include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/PassiveRuntime.h"
@@ -277,7 +278,8 @@ namespace SkyrimPoE::Runtime
         lethal_ = false;
         if (leech > 0.0) {
             const auto& stats = *active->snapshot;
-            const double poe = Core::MapSystem::EstimateVanillaHitPoe(leech, stats.exileLevel, *g_pack);
+            const double poe = Core::MapSystem::EstimateVanillaHitPoe(leech, stats.exileLevel, *g_pack) *
+                AilmentRuntime::VanillaHitDamageScale(stats.exileLevel);
             if (std::isfinite(poe)) PassiveRuntime::RecordLifeLeech(stats, poe, active->scene.generation);
         }
     }

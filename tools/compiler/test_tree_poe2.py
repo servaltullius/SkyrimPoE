@@ -232,6 +232,18 @@ def test_variant_and_mixed_node_support(nodes, report):
     assert treatments[52068] == "implemented" and treatments[52191] == "deferred"
 
 
+def test_a_drawback_never_applies_without_its_benefit(nodes, report):
+    # Decision 553. Every node of the 0.5 pack whose supported lines are all costs.
+    alone = {8415, 13108, 13468, 15986, 32637, 33570, 38329, 41076, 49543, 53187, 53910, 63759}
+    mixed = {entry["id"]: entry for entry in report["coverage"]["mixedNodes"]}
+    assert {key for key, entry in mixed.items() if entry.get("drawbacksWithoutBenefit")} == alone
+    for key in alone:
+        assert nodes[key]["deferred"] and mixed[key]["treatment"] == "deferred"
+        assert {line["status"] for line in nodes[key]["statSupport"]} == {"unsupported"}
+    # Less Chill or Slow on the player is a benefit and stays.
+    assert not any(nodes[key].get("deferred") for key in (23362, 31724, 32543, 63579))
+
+
 def test_korean_game_tables_and_fallback(nodes, report, tmp_path):
     assert nodes[722]["nameKo"] == "능력치"
     assert nodes[722]["attrOptions"][0]["statsKo"] == ["힘 +5"]

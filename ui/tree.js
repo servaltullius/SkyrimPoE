@@ -74,6 +74,36 @@
       const variant = variantFor(node, state);
       return variant ? { ...variant, asc: variant.asc || node.asc || "" } : node;
     }
+    // 노드가 지금 하는 일. none은 아무 효과도 없고, partial은 일부 줄이나 일부 선택지만 적용된다.
+    function viewSupport(view) {
+      if (view.deferred || view.displayDeferred) return "none";
+      return view.statSupport?.some((line) => line.status !== "full") ? "partial" : "full";
+    }
+    // 고르는 노드는 고른 선택지로, 고르기 전에는 모든 선택지로 판단한다.
+    function nodeSupport(node, state) {
+      const { choiceEffects } = node;
+      let views = [resolveNode(node, state)];
+      if (node.mc) {
+        const options = hubOptions.get(node.id) || [];
+        const chosen = options.filter((id) => state.allocatedNodes?.includes(id));
+        views = (chosen.length ? chosen : options).map((id) => resolveNode(nodeById.get(id), state));
+      } else if (choiceEffects?.length && !selectedEffect(node, state)) {
+        views = choiceEffects.map((effect) => effectView(node, effect));
+      }
+      const levels = new Set(views.map(viewSupport));
+      return levels.size > 1 ? "partial" : [...levels][0] ?? "none";
+    }
+    // 전직의 주요 노드 가운데 몇 개가 작동하는지 센다. 작은 노드는 어느 전직이나 비슷해서 넣지 않는다.
+    function ascendancySupport(ascId) {
+      const counts = { full: 0, partial: 0, none: 0 };
+      const state = { classContentId: classById.get(ascById.get(ascId)?.classId)?.contentId,
+        ascendancyId: ascId, allocatedNodes: [] };
+      for (const node of tree.nodes) {
+        if ((node.k === KIND_NOTABLE || node.k === KIND_KEYSTONE) && (node.mc || isAllocatable(node)) &&
+            ascendancyOf(node, state) === ascId) ++counts[nodeSupport(node, state)];
+      }
+      return { ...counts, total: counts.full + counts.partial + counts.none };
+    }
     function isAllocatable(node) {
       return node.k !== KIND_CLASS_START && node.k !== KIND_ASCEND_START &&
         node.k !== KIND_MASTERY && !node.mc && !node.alias && !node.choiceHintFor;
@@ -463,6 +493,7 @@
 
     return {
       generation, nodeById, classById, classByContentId, ascById, canUseTree, resolveNode, ascendancyOf, isAllocatable,
+      nodeSupport, ascendancySupport,
       selectedEffect, effectView, isVisible, isConnected, grantedStart, requirementsMet,
       isJewelSocket, isAllocatedJewelSocket, isPhylactery, jewelEffectMultiplier,
       isMasteryUnlocked, isHubUnlocked, computeShortestPath, refundDependents,
@@ -650,9 +681,25 @@
   const searchText = new Map();
   const effectSearchText = new Map();
   const lockedNodes = new Set();
+  const nodeSupport = new Map(TREE.nodes.map((node) => [node.id, rules.nodeSupport(node, { allocatedNodes: [] })]));
+  // 전직이나 선택에 따라 효과가 바뀌는 노드만 상태를 받을 때마다 다시 본다.
+  const variableNodes = TREE.nodes.filter((node) => node.variants || node.choiceEffects?.length || node.mc);
+  const ascendancySupport = new Map([...ascById.keys()].map((id) => [id, rules.ascendancySupport(id)]));
 
   function localizedName(node) {
     return node.nameKo || node.name;
+  }
+
+  function isAscendancyReady(id) {
+    const { full, partial, total } = ascendancySupport.get(id);
+    return total === 0 || full + partial > 0;
+  }
+
+  function ascendancySupportLabel(id) {
+    const { full, partial, total } = ascendancySupport.get(id);
+    if (!isAscendancyReady(id)) return "준비 중";
+    if (partial && !full) return `노드 ${total}개 중 ${partial}개만 일부 작동`;
+    return `노드 ${total}개 중 ${full + partial}개 작동${partial ? `(그중 ${partial}개는 일부)` : ""}`;
   }
 
   function localizedStats(node) {
@@ -1070,6 +1117,20 @@
     }
   }
 
+  // 작동 정도에 맞는 색으로 노드를 그린다. 일부만 작동하면 왼쪽 절반만 작동하는 색이다.
+  function drawSupportedNode(c, n, r, support, on, off, lineWidth) {
+    const base = support === "full" ? on : off;
+    drawNodeShape(c, n, r, base.fill, base.stroke, lineWidth);
+    if (support !== "partial") return;
+    const edge = r + lineWidth;
+    c.save();
+    c.beginPath();
+    c.rect(n.x - edge, n.y - edge, edge, edge * 2);
+    c.clip();
+    drawNodeShape(c, n, r, on.fill, on.stroke, lineWidth);
+    c.restore();
+  }
+
   // ---- 정적 타일 렌더 (비할당 간선·노드 밑그림) ----
   function renderStaticTile(tx, ty, zBucket) {
     const off = document.createElement("canvas");
@@ -1122,14 +1183,16 @@
           if (n.x < minX - pad || n.x > maxX + pad || n.y < minY - pad || n.y > maxY + pad) continue;
           const r = n.mc ? 40 : (NODE_RADIUS[n.k] || 27);
           const isMastery = n.k === KIND_MASTERY;
-          const fill = isMastery ? "rgba(22, 26, 36, 0.9)" : (n.deferred ? "#1d1a1f" : "#181621");
-          const stroke = n.k === KIND_CLASS_START
-            ? "#b9944c"
-            : (n.k === KIND_KEYSTONE ? "#8f7546" : (isMastery ? "#3a4d62" : "#5e5445"));
-          const lw = n.k === KIND_NORMAL ? 5 : 7;
-          drawNodeShape(tc, n, r, fill, stroke, lw);
+          const support = nodeSupport.get(n.id);
+          const inactive = support === "none";
+          const on = {
+            fill: isMastery ? "rgba(22, 26, 36, 0.9)" : "#221e2c",
+            stroke: n.k === KIND_CLASS_START ? "#b9944c" : n.k === KIND_KEYSTONE ? "#c9a45c" : isMastery ? "#3a4d62" : "#a08e70",
+          };
+          const off = { fill: isMastery ? on.fill : "#121017", stroke: n.k === KIND_CLASS_START ? on.stroke : "#524a40" };
+          drawSupportedNode(tc, n, r, support, on, off, n.k === KIND_NORMAL ? 5 : 7);
           if (drawGlyphs) {
-            drawCategoryGlyph(tc, n.x, n.y, r, n.cat, "rgba(186, 174, 152, 0.58)");
+            drawCategoryGlyph(tc, n.x, n.y, r, n.cat, inactive ? "rgba(186, 174, 152, 0.24)" : "rgba(214, 201, 176, 0.86)");
           }
         }
       }
@@ -1283,9 +1346,11 @@
           const isHubOpen = n.mc && rules.isHubUnlocked(n.id, allocatedSet);
 
           if (isAlloc || isStart || isMasteryAlloc || isHubOpen) {
-            const fill = isStart ? "#3d2c14" : "#2e2313";
-            const stroke = isMasteryAlloc ? "#7ce8ff" : (socketedJ ? "#6ee7b7" : "#ffd369");
-            drawNodeShape(ctx, n, r, fill, stroke, n.k === KIND_NORMAL ? 7 : 10);
+            const support = isAlloc || isHubOpen ? nodeSupport.get(n.id) : "full";
+            const inactive = support === "none";
+            const special = isMasteryAlloc ? "#7ce8ff" : socketedJ ? "#6ee7b7" : "";
+            drawSupportedNode(ctx, n, r, support, { fill: isStart ? "#3d2c14" : "#2e2313", stroke: special || "#ffd369" },
+              { fill: isStart ? "#3d2c14" : "#17130f", stroke: special || "#8a6f3a" }, n.k === KIND_NORMAL ? 7 : 10);
             if (socketedJ) {
               const jr = r * 0.56;
               const jc = socketedJ.jewelColor;
@@ -1301,12 +1366,13 @@
               ctx.fillStyle = jColor;
               ctx.fill();
             } else if (effZoom >= 0.08) {
-              drawCategoryGlyph(ctx, n.x, n.y, r, n.cat, catAccentColor(n.cat));
+              drawCategoryGlyph(ctx, n.x, n.y, r, n.cat, inactive ? "rgba(186, 174, 152, 0.34)" : catAccentColor(n.cat));
             }
           } else if (isPreview) {
-            drawNodeShape(ctx, n, r, "#142a38", "#65e6ff", 9);
+            const support = nodeSupport.get(n.id);
+            drawSupportedNode(ctx, n, r, support, { fill: "#142a38", stroke: "#65e6ff" }, { fill: "#0f1a20", stroke: "#2f6b78" }, 9);
             if (effZoom >= 0.08) {
-              drawCategoryGlyph(ctx, n.x, n.y, r, n.cat, "#a8f2ff");
+              drawCategoryGlyph(ctx, n.x, n.y, r, n.cat, support === "none" ? "rgba(168, 242, 255, 0.34)" : "#a8f2ff");
             }
           } else if (isMasteryOpen) {
             drawNodeShape(ctx, n, r, "#142636", "#56c9ff", 8);
@@ -1314,9 +1380,11 @@
               drawCategoryGlyph(ctx, n.x, n.y, r, "mastery", "#8ee8ff");
             }
           } else if (lockedNodes.has(n.id)) {
-            drawNodeShape(ctx, n, r, "#251a25", "#946177", 8);
+            const support = nodeSupport.get(n.id);
+            const inactive = support === "none";
+            drawSupportedNode(ctx, n, r, support, { fill: "#251a25", stroke: "#946177" }, { fill: "#151017", stroke: "#533a46" }, 8);
             if (effZoom >= 0.06) {
-              ctx.strokeStyle = "#d4a2b5";
+              ctx.strokeStyle = inactive ? "rgba(212, 162, 181, 0.34)" : "#d4a2b5";
               ctx.lineWidth = 5;
               ctx.strokeRect(n.x - 11, n.y - 1, 22, 17);
               ctx.beginPath();
@@ -1434,8 +1502,7 @@
     title.className = "tt-title";
     title.textContent = startClasses ? startClasses.map(localizedName).join(" / ") : localizedName(view);
     head.appendChild(title);
-    if (!n.choiceHintFor && (view.effectId === undefined && n.choiceEffects?.length
-        ? n.choiceEffects.every((effect) => effect.deferred !== false) : view.deferred || view.displayDeferred)) {
+    if (!n.choiceHintFor && rules.nodeSupport(n, treeState) === "none") {
       const tag = document.createElement("span");
       tag.className = "tt-deferred";
       tag.textContent = "[추후 적용]";
@@ -2032,13 +2099,18 @@
     const optEmpty = document.createElement("option");
     optEmpty.value = "";
     optEmpty.textContent = cls ? "전직 선택..." : "클래스 먼저 선택";
+    optEmpty.disabled = Boolean(asc);  // 전직을 푸는 일은 '전직 해제'가 맡는다
     ascSelectEl.appendChild(optEmpty);
     if (cls) {
       for (const a of cls.ascendancies || []) {
         for (const entry of [a, ...(a.replacements || [])]) {
           const opt = document.createElement("option");
           opt.value = entry.id;
-          opt.textContent = `${localizedName(entry)} (${entry.name})${entry === a ? "" : ` · ${localizedName(a)} 대체`}`;
+          const selected = entry.id === treeState.ascendancyId;
+          opt.textContent = `${localizedName(entry)} (${entry.name})${entry === a ? "" : ` · ${localizedName(a)} 대체`}` +
+            (selected ? "" : ` · ${ascendancySupportLabel(entry.id)}`);
+          // 이미 고른 전직은 남겨 둔다. 바꾸는 것은 플레이어가 정한다.
+          opt.disabled = !selected && !isAscendancyReady(entry.id);
           ascSelectEl.appendChild(opt);
         }
       }
@@ -2155,6 +2227,11 @@
   ascSelectEl.onchange = () => {
     const val = ascSelectEl.value;
     if (!val) return;
+    if (!isAscendancyReady(val) && val !== treeState.ascendancyId) {
+      ascSelectEl.value = treeState.ascendancyId || "";
+      window.poeShowToast?.(false, "작동하는 주요 노드가 아직 없는 전직입니다.");
+      return;
+    }
     window.poeSendCommand({
       op: "treeSelectAscendancy",
       reqId: window.poeNextReqId(),
@@ -2538,6 +2615,14 @@
           }
           if (!rules.requirementsMet(node, allocatedSet, treeState)) lockedNodes.add(node.id);
         }
+        let supportChanged = false;
+        for (const node of variableNodes) {
+          const support = rules.nodeSupport(node, treeState);
+          if (support === nodeSupport.get(node.id)) continue;
+          nodeSupport.set(node.id, support);
+          supportChanged = true;
+        }
+        if (supportChanged) tileCache.clear();
         if (visibilityChanged) {
           tileCache.clear();
           hoveredNode = null;

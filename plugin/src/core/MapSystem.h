@@ -14,6 +14,7 @@ namespace SkyrimPoE::Core
 {
     class ItemData;
     class DataPack;
+    struct Config;
 
     struct MapMonsterMultipliers
     {
@@ -135,6 +136,10 @@ namespace SkyrimPoE::Core
         [[nodiscard]] static double PoiseThreshold(std::uint32_t monsterLevel) noexcept;
         [[nodiscard]] static double EstimateVanillaHitPoe(
             double rawHitDamage, std::uint32_t exileLevel, const DataPack& pack) noexcept;
+        // 결정 553: 위 환산은 확률과 누적의 기준이고, PoE 피해가 스카이림 피해로 돌아올 때의 기준과 다르다.
+        // 위 값에 이 배율을 곱하면 같은 스카이림 피해를 준 스킬의 PoE 피해가 된다. 지속 피해와 흡수에 쓴다.
+        [[nodiscard]] static double VanillaHitDamageScale(
+            std::uint32_t exileLevel, const DataPack& pack, const Config& config) noexcept;
 
         // 지도 어픽스 16종 집계 + IIQ/IIR/PackSize 보상 합산
         [[nodiscard]] static MapModSummary AggregateMapMods(const std::vector<RolledAffix>& affixes) noexcept;

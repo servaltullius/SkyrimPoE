@@ -1,6 +1,7 @@
 #include "core/MapSystem.h"
 
 #include "core/ContentFeatures.h"
+#include "core/DamageConversion.h"
 #include "core/DataPack.h"
 #include "core/ItemData.h"
 #include "core/RulesPack.h"
@@ -180,6 +181,13 @@ namespace SkyrimPoE::Core
     {
         // 결정 170 U-4 및 R3 브리프: 바닐라 타격은 유배자 레벨의 몬스터 생명으로 역산한다.
         return rawHitDamage * pack.MonsterLife(exileLevel) / kVanillaHitReferenceLife;
+    }
+
+    double MapSystem::VanillaHitDamageScale(
+        std::uint32_t exileLevel, const DataPack& pack, const Config& config) noexcept
+    {
+        const double roundTrip = ConvertOffenseHit(EstimateVanillaHitPoe(1.0, exileLevel, pack), exileLevel, pack, config);
+        return roundTrip > 0.0 ? 1.0 / roundTrip : 1.0;
     }
 
     double MapActorScaling::ScaleIncomingDamage(double damage, double referenceLife, double permanentHealth) const noexcept

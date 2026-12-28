@@ -336,6 +336,105 @@
     return node;
   }
 
+  // 게임의 화면 엔진이 그리는 <select> 목록은 패널 배율을 따르지 않고 못 고르는 항목도 흐리게 하지 않는다(결정 553).
+  // 그래서 목록만 패널 안에 직접 그린다. 항목, 값, change 처리는 <select>가 그대로 맡는다.
+  let openSelect = null;  // { select, box, index }
+
+  function closeSelectList() {
+    if (!openSelect) return;
+    const { select, box } = openSelect;
+    openSelect = null;
+    box.remove();
+    select.blur();  // 선택 상자에 초점이 남으면 탭 단축키가 듣지 않는다
+  }
+
+  function markSelectRow(index) {
+    const { box } = openSelect;
+    box.children[openSelect.index]?.classList.remove("is-active");
+    openSelect.index = index;
+    const row = box.children[index];
+    if (!row) return;
+    row.classList.add("is-active");
+    if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
+    }
+  }
+
+  function stepSelectRow(step) {
+    const { options } = openSelect.select;
+    for (let i = openSelect.index + step; i >= 0 && i < options.length; i += step) {
+      if (!options[i].disabled) { markSelectRow(i); return; }
+    }
+  }
+
+  function chooseSelectRow(index) {
+    const { select } = openSelect;
+    const option = select.options[index];
+    if (!option || option.disabled) return;
+    closeSelectList();
+    if (select.selectedIndex === index) return;
+    select.selectedIndex = index;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function openSelectList(select) {
+    const box = el("div", "select-list");
+    [...select.options].forEach((option, index) => {
+      const row = el("div", `select-list-row${option.disabled ? " is-disabled" : ""}`, option.textContent);
+      row.addEventListener("mousemove", () => { if (!option.disabled && openSelect?.index !== index) markSelectRow(index); });
+      row.addEventListener("click", () => chooseSelectRow(index));
+      box.appendChild(row);
+    });
+    panelShell.appendChild(box);
+    // 패널은 transform으로 커지므로 화면에서 잰 자리를 배율로 나눈다.
+    const shell = panelShell.getBoundingClientRect();
+    const rect = select.getBoundingClientRect();
+    const scale = shell.width / panelShell.offsetWidth || 1;
+    const gap = 3;
+    const margin = 8;
+    const above = (rect.top - shell.top) / scale - gap - margin;
+    const below = (shell.bottom - rect.bottom) / scale - gap - margin;
+    const upward = box.offsetHeight > below && above > below;
+    box.style.minWidth = `${rect.width / scale}px`;
+    box.style.maxHeight = `${Math.max(0, upward ? above : below)}px`;
+    const left = Math.min((rect.left - shell.left) / scale, panelShell.clientWidth - box.offsetWidth - margin);
+    box.style.left = `${Math.max(margin, left)}px`;
+    box.style.top = `${upward ? above + margin - box.offsetHeight : (rect.bottom - shell.top) / scale + gap}px`;
+    openSelect = { select, box, index: -1 };
+    select.focus();
+    markSelectRow(select.selectedIndex);
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    if (openSelect?.box.contains(e.target)) {
+      e.preventDefault();  // 초점을 선택 상자에 남겨 키보드로도 이어서 고를 수 있게 한다
+      return;
+    }
+    const wasOpen = openSelect?.select;
+    closeSelectList();
+    const select = e.target.closest?.("select.link-select");
+    if (!select || select.disabled || e.button !== 0) return;
+    e.preventDefault();  // 엔진의 목록이 함께 뜨지 않게 한다
+    if (select !== wasOpen) openSelectList(select);
+  }, true);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (!openSelect) {
+      const select = e.target.closest?.("select.link-select");
+      if (!select || select.disabled || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+      e.preventDefault();
+      openSelectList(select);
+      return;
+    }
+    if (e.key === "ArrowDown") stepSelectRow(1);
+    else if (e.key === "ArrowUp") stepSelectRow(-1);
+    else if (e.key === "Enter" || e.key === " ") chooseSelectRow(openSelect.index);
+    else if (e.key === "Escape" || e.key === "Tab") closeSelectList();
+    e.preventDefault();
+  }, true);
+
   function revalidateSelectedTarget(data) {
     if (!selectedTarget) return;
     const slots = (data && data.slots) || [];
@@ -3102,6 +3201,7 @@
     try {
       const data = JSON.parse(jsonStr);
       lastPanelData = data;
+      closeSelectList();
       updateUiScaleSettings(data);
       panelBuildWarning?.classList.toggle("hidden", data.uiBuildMismatch !== true);
       // C-31: 탭 전환 직후 앞서 보낸 명령의 응답이 방금 선택한 탭을 되돌리지 못하게 600ms 보호
@@ -3230,6 +3330,7 @@
   };
 
   window.poeOnPanelClose = () => {
+    closeSelectList();
     setSettingsMenuOpen(false);
     closeUninstallModal();
     selectedTarget = null;

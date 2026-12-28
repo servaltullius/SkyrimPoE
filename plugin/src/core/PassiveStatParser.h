@@ -637,6 +637,8 @@ namespace SkyrimPoE::Core
         static bool ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
         [[nodiscard]] static bool SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules);
         [[nodiscard]] static bool IsPoe2Drawback(std::string_view statLine);
+        // 결정 553: 장점은 미지원이고 해석되는 줄이 모두 대가인 노드인지 본다.
+        [[nodiscard]] static bool LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules);
         [[nodiscard]] static std::string_view UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines);
         [[nodiscard]] static std::map<std::string, double> Describe(const PassiveStatTotals& totals);
 

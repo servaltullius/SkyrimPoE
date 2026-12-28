@@ -1521,6 +1521,11 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    double AilmentRuntime::VanillaHitDamageScale(std::uint32_t exileLevel) noexcept
+    {
+        return g_dataPack && g_config ? Core::MapSystem::VanillaHitDamageScale(exileLevel, *g_dataPack, *g_config) : 1.0;
+    }
+
     std::size_t AilmentRuntime::ApplyIgniteAround(const RE::NiPoint3& origin, float radius, double poeIgniteDps, double durationSec,
         RE::FormID excludeId)
     {
@@ -1553,6 +1558,7 @@ namespace SkyrimPoE::Runtime
         const bool moving = IsMoving(target);
         const auto& passive = snapshot.passiveAilments;
         const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        physicalAndChaosPoe *= VanillaHitDamageScale(snapshot.exileLevel);  // 화살 피해는 원본 적중의 단위로 온다.
         std::scoped_lock lock(g_mutex);
         return g_ailments.ApplyPoisonWithoutHitAt(target->GetFormID(), physicalAndChaosPoe, durationSec,
             passive.ailments[static_cast<std::size_t>(Core::AilmentKind::Poison)], passive.incAilmentMagnitudePct,

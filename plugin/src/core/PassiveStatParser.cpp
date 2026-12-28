@@ -1835,7 +1835,10 @@ namespace SkyrimPoE::Core
             (line.starts_with("sand disks have ") && line.ends_with("% reduced area of effect")) ||
             (line.starts_with("skills have +") && line.ends_with(" to rage cost")) ||
             line == "your aura buffs do not affect allies" ||
-            line == "energy shield does not recharge") {
+            line == "energy shield does not recharge" ||
+            line == "skills gain a base life cost equal to base mana cost" ||
+            line.starts_with("maximum chance to evade is ") || line.starts_with("maximum physical damage reduction is ") ||
+            line.starts_with("maximum block chance is ")) {
             return true;
         }
 
@@ -1846,8 +1849,12 @@ namespace SkyrimPoE::Core
             return ParseLeadingNumber(line.substr(std::string_view("you take ").size()), value, percent, tail) &&
                 value > 0.0 && percent && tail == "of damage from blocked hits";
         }
-        if (!ParseLeadingNumber(line, value, percent, tail) || value <= 0.0 || !percent) return false;
-        if (tail.starts_with("of damage taken bypasses energy shield") ||
+        if (!ParseLeadingNumber(line, value, percent, tail) || !percent) return false;
+        if (value < 0.0) return tail == "to all elemental resistances" || tail == "to chaos resistance";
+        if (value == 0.0) return false;
+        if (tail == "increased life cost of skills" || tail == "increased mana cost of skills" ||
+            tail == "more mana cost of skills if you have no energy shield" ||
+            tail.starts_with("of damage taken bypasses energy shield") ||
             tail.starts_with("increased damage taken") ||
             tail == "increased movement speed penalty from using skills while moving" ||
             tail.starts_with("increased penalty to accuracy rating")) {
@@ -1860,7 +1867,23 @@ namespace SkyrimPoE::Core
             stat.starts_with("cast speed") || stat.starts_with("mana regeneration rate") ||
             stat.starts_with("life regeneration rate") || stat.starts_with("presence area of effect") ||
             stat.starts_with("light radius") || stat == "knockback distance for blocked hits" ||
-            stat == "sand disk travel distance";
+            stat == "sand disk travel distance" ||
+            stat == "maximum life" || stat == "maximum mana" || stat == "maximum energy shield" ||
+            stat == "skill speed" || stat == "movement speed" || stat == "poison duration" ||
+            stat == "magnitude of poison you inflict" || stat == "freeze duration on enemies";
+    }
+
+    bool PassiveStatParser::LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules)
+    {
+        std::size_t drawbacks = 0;
+        for (const auto& line : lines) {
+            PassiveStatTotals probe;
+            probe.choiceRules = choiceRules;
+            if (!ParsePoe2Line(line, probe)) continue;
+            if (!IsPoe2Drawback(line)) return false;
+            ++drawbacks;
+        }
+        return drawbacks > 0 && drawbacks < lines.size();
     }
 
     std::string_view PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines)
@@ -2580,6 +2603,7 @@ namespace SkyrimPoE::Core
         const auto withheld = [&](std::span<const std::string> lines, bool keystone) {
             if (!UnimplementedPoe2ManaRegenReplacement(lines).empty()) return true;
             if (keystone) return !SupportsPoe2Keystone(lines, totals.choiceRules);
+            if (LeavesOnlyPoe2Drawbacks(lines, totals.choiceRules)) return true;
             return std::ranges::any_of(lines, [&](const auto& line) {
                 if (!IsPoe2Drawback(line)) return false;
                 PassiveStatTotals probe;

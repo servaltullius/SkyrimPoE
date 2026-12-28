@@ -42,8 +42,8 @@ param(
     [string]$Only = "",
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @(),
-    # showcase에서 한 묶음만 돌린다. cyclone은 회오리바람, gear는 고정 옵션 장비와 그 장비가 쓰는 젬이다.
-    [ValidateSet("", "cyclone", "gear")]
+    # showcase에서 한 묶음만 돌린다. cyclone은 회오리바람, gear는 고정 옵션 장비와 그 장비가 쓰는 젬, tree는 패시브 트리의 작동 표시다.
+    [ValidateSet("", "cyclone", "gear", "tree")]
     [string]$Scenes = ""
 )
 

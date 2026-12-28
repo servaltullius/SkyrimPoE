@@ -335,8 +335,10 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         modifiers.heavyStunCharges = shot.supports.heavyStunCharges;
         modifiers.cannotPoison = shot.supports.dealNoChaos;
         modifiers.projectile = true;
+        modifiers.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(snapshot.exileLevel);
         modifiers.damageDealtPoe = dealt * poePerPoint;
-        PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * Core::PhysicalDamageFraction(damage));
+        PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * modifiers.damageOverTimeScale *
+            Core::PhysicalDamageFraction(damage));
         const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
             0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
             generation, shot.rain ? shot.stats : nullptr);

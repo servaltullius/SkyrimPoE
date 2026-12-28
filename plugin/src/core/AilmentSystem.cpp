@@ -405,6 +405,7 @@ namespace SkyrimPoE::Core
         const double coldHit = ground ? 0.0 : Positive(in.coldHitPoe);
         const double lightningHit = ground ? 0.0 : Positive(in.lightningHitPoe);
         const double poisonBase = physHit + chaosHit;
+        const double dotScale = Positive(in.skill.damageOverTimeScale);
         const double ailmentThreshold = Positive(in.targetAilmentThresholdPoe);
         const bool unique = in.isBossOrDragon || in.isMapBoss;
         const double poiseThreshold = Positive(in.targetPoiseThresholdPoe) *
@@ -444,7 +445,7 @@ namespace SkyrimPoE::Core
                 if (ignites) {
                     const double dps = fireHit * (rules.ignite.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
                     const double duration = rules.ignite.durationSeconds * (in.skill.blackfireBolt ? 1.2 : 1.0);
-                    res.appliedIgnite = add(AilmentKind::Ignite, dps, duration);
+                    res.appliedIgnite = add(AilmentKind::Ignite, dps * dotScale, duration);
                     if (res.appliedIgnite) {
                         res.igniteTotalPoe = dps * duration;
                     }
@@ -502,7 +503,7 @@ namespace SkyrimPoE::Core
         const double bleedChance = Positive(in.bleedChancePct + st.debuffs.incision * st.debuffs.bleedChancePerIncision) * std::max(0.0, 1.0 + chanceInc(AilmentKind::Bleed) / 100.0);
         if (physHit > 0.0 && !in.targetBleedImmune && RollsHit(bleedChance, in.bleedRoll01)) {
             const double dps = physHit * (rules.bleed.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond) *
-                in.bleedMagnitudeMult;
+                in.bleedMagnitudeMult * dotScale;
             const double baseDuration = in.bleedBaseDuration > 0.0 ? in.bleedBaseDuration : rules.bleed.durationSeconds;
             res.appliedBleed = add(AilmentKind::Bleed, dps, baseDuration, in.aggravatesBleed);
         }
@@ -546,7 +547,7 @@ namespace SkyrimPoE::Core
             std::max(0.0, 1.0 + chanceInc(AilmentKind::Poison) / 100.0);
         if (!in.skill.cannotPoison && poisonBase > 0.0 && RollsHit(poisonChance, in.poisonRoll01)) {
             res.appliedPoison = AddPoison(st.instances[Index(AilmentKind::Poison)],
-                poisonBase * std::max(0.0, 1.0 + in.skill.poisonEffectMorePct / 100.0), rules.poison.durationSeconds,
+                poisonBase * dotScale * std::max(0.0, 1.0 + in.skill.poisonEffectMorePct / 100.0), rules.poison.durationSeconds,
                 in.modifiers[Index(AilmentKind::Poison)], in.ailmentMagnitudeIncPct);
         }
 

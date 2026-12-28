@@ -554,6 +554,18 @@ def test_display_support_keeps_runtime_flags_and_variants_independent():
         preview.attach_display_support(tree, parsed, mixed)
 
 
+def test_a_drawback_without_its_benefit_is_withheld():
+    node = {"id": 18, "k": 1, "stats": ["cost", "gain"]}
+    parsed = {"contentGeneration": 1, "nodes": {"18": {"node": [
+        {"line": "cost", "status": "full", "stats": {}}, {"line": "gain", "status": "unsupported", "stats": {}}]}}}
+    mixed = {"contentGeneration": 1, "nodes": [{"id": 18, "treatment": "deferred", "drawbacksWithoutBenefit": ["cost"]}]}
+    preview.attach_display_support({"nodes": [node]}, parsed, mixed)
+    assert node["displayDeferred"]
+    cost, gain = node["statSupport"]
+    assert cost["status"] == gain["status"] == "unsupported"
+    assert "대가" in cost["reason"] and "reason" not in gain
+
+
 def test_quality_of_all_skills_names_the_one_gem_that_gains_nothing():
     lines = ["+5% to Quality of all Skills", "+5 to all Attributes"]
     node = {"id": 20686, "k": 1, "stats": lines}
