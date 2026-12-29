@@ -130,8 +130,8 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (g_arrows.size() == kMaxArrows) g_arrows.pop_front();
                         g_arrows.push_back({ now, e.handle, e.shot, e.actor, e.weapon, e.power });
                     }
-                    SKSE::log::info("{} T4 B 사수 {:08X} 무기 {:08X} 종류 {} 핸들 {:08X} 화살 {} power {:.6f} {}",
-                        prefix, e.actor, e.weapon, weaponType, e.handle, e.arrow, e.power, e.tag);
+                    SKSE::log::info("{} T4 B 사수 {:08X} 무기 {:08X} 종류 {} 핸들 {:08X} 화살 {} power {:.6f} 지닌 피해 {:.3f} {}",
+                        prefix, e.actor, e.weapon, weaponType, e.handle, e.arrow, e.power, e.rawDamage, e.tag);
                     break;
                 case Kind::BowShot:
                     SKSE::log::info("{} T5 발사 알림 무기 {:08X} shotPower {:.6f}", prefix, e.weapon, e.power);
@@ -146,9 +146,9 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         e.arrow = true;
                     }
                     const auto* kind = e.hit == Hit::Actor ? "액터" : e.hit == Hit::Terrain ? "지형" : "기타";
-                    SKSE::log::info("BowProbe {:.1f}ms 스레드 {}{} T6 C 핸들 {:08X} 발사 {} 대상 {:08X} {} 레이어 {} 기록 일치 {} 엔진 사수 {:08X} actorCause {:08X}",
+                    SKSE::log::info("BowProbe {:.1f}ms 스레드 {}{} T6 C 핸들 {:08X} 발사 {} 대상 {:08X} {} 레이어 {} 기록 일치 {} 엔진 사수 {:08X} actorCause {:08X} 지닌 피해 {:.3f}",
                         ms, e.thread, e.mainThread ? "(주)" : "", e.handle, e.shot, e.target, kind, layer, e.arrow,
-                        e.shooter, e.actorCause);
+                        e.shooter, e.actorCause, e.rawDamage);
                     break;
                 }
                 case Kind::ArrowDamage:
@@ -402,6 +402,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     if (session) {
                         e.target = Id(target);
                         e.weapon = Id(rt.weaponSource);
+                        e.rawDamage = static_cast<double>(rt.weaponDamage) * rt.power;
                         e.shooter = Id(rt.shooter.get().get());
                         e.actorCause = rt.actorCause ? Id(rt.actorCause->actor.get().get()) : 0;
                         e.origin = {point.x, point.y, point.z};

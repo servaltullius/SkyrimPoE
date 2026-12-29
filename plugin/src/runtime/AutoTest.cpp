@@ -120,6 +120,10 @@
 #include <thread>
 #include <utility>
 
+// 시험 함수들의 큰 지역 변수가 부르는 쪽으로 합쳐지면 한 함수가 게임 주 스레드의 1MB 스택을 거의 다 쓴다.
+// 그 위에서 능력치를 다시 계산하다가 튕긴 적이 있어(2026-12-29) 이 파일의 함수는 서로 끼워 넣지 않는다.
+#pragma auto_inline(off)
+
 // Win32 GDI 매크로가 Papyrus Variable::GetObject를 치환하지 않게 한다.
 #undef GetObject
 
@@ -4267,6 +4271,18 @@ namespace SkyrimPoE::Runtime
             mgr->Save(stem.c_str());
             flags.set(SaveDisableFlag::kDisableSaving);
             return true;
+        }
+
+        // 마지막 RequestSessionSave가 .ess와 .skse를 모두 새로 썼는지.
+        bool SessionSaveWritten()
+        {
+            {
+                std::scoped_lock lock(g_msgMutex);
+                if (!g_saveMatched) return false;
+            }
+            const auto& files = g_session.pendingSaveFiles;
+            return files && SaveFileUpdated(files->ess, files->essBefore, g_session.pendingSaveRequestedAt) &&
+                SaveFileUpdated(files->cosave, files->cosaveBefore, g_session.pendingSaveRequestedAt);
         }
 
         bool HasUnexpectedSessionEvent(bool& unexpectedLoadOut, bool& unexpectedSaveOut)
@@ -10791,6 +10807,13 @@ namespace SkyrimPoE::Runtime
                         break;
                     }
                     LogInfo(std::format("dev10: 1.0-dev buildId={}, slot={}.", pack->buildId, g_newGame.outSlot));
+                }
+                if (g_cfg.showcase && g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) {
+                    const auto files = ObserveSaveFiles(fs::path{ g_newGame.outSlot });
+                    if (!files || files->essBefore || files->cosaveBefore) {
+                        fail("젬 장면은 저장과 불러오기를 확인하므로 비어 있는 시험 슬롯(.ess와 .skse 모두 없음)이 필요합니다.");
+                        break;
+                    }
                 }
                 // A10: newgame의 N2·N4 기대는 독립 기대표 전체이므로 GiveStarterGems가 꺼져 있으면 N1 전에 입력 조건 실패.
                 if (!g_config || !g_config->giveStarterGems) {
@@ -19831,6 +19854,11 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        TickScenarios(main, deltaSec);
+    }
+
+    void AutoTest::TickScenarios(RE::Main* main, double deltaSec)
+    {
         const bool sessionSuspended = (g_cfg.saveOnly || g_cfg.enemyEsOnly || g_cfg.reactOnly) && !ModState::AllowsGameplay();
         if (g_phase == Phase::SaveOnlyContent) {
             const auto pack = SaveLoad::GetContentGeneration();
@@ -20905,7 +20933,9 @@ namespace SkyrimPoE::Runtime
                 }
                 if (g_tempEsInjected && g_statEngine && g_dataPack && g_config) {
                     const auto stNow = SaveLoad::GetStateCopy();
-                    Core::Layer1Input l1{ .gemGeneration = SaveLoad::WorldGemGeneration() };
+                    const auto l1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+                    auto& l1 = *l1Box;
+                    l1.gemGeneration = SaveLoad::WorldGemGeneration();
                     l1.exileLevel = stNow.exileLevel;
                     l1.className = stNow.className.empty() ? "Scion" : stNow.className;
                     l1.slots = stNow.slots;
@@ -20925,7 +20955,9 @@ namespace SkyrimPoE::Runtime
                     const auto curSnap = g_statEngine->GetSnapshot();
                     if (!curSnap || curSnap->poeMaxEnergyShield <= 0.0) {
                         const auto stNow = SaveLoad::GetStateCopy();
-                        Core::Layer1Input l1{ .gemGeneration = SaveLoad::WorldGemGeneration() };
+                        const auto l1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+                        auto& l1 = *l1Box;
+                        l1.gemGeneration = SaveLoad::WorldGemGeneration();
                         l1.exileLevel = stNow.exileLevel;
                         l1.className = stNow.className.empty() ? "Scion" : stNow.className;
                         l1.slots = stNow.slots;
@@ -21284,7 +21316,9 @@ namespace SkyrimPoE::Runtime
                     m1Selected, dupRejected, m2Selected, bridgeId, bridgeKept, leafRefunded, autoRefundedM2));
 
             // D5 준비: Chaos Inoculation + 임시 ES 50 적용 후 주 갱신 TickPlayerPools가 안전 체력 하한·ES 풀을 반영하는지 확인
-            Core::Layer1Input ciL1{ .gemGeneration = SaveLoad::WorldGemGeneration() };
+            const auto ciL1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+            auto& ciL1 = *ciL1Box;
+            ciL1.gemGeneration = SaveLoad::WorldGemGeneration();
             ciL1.exileLevel = 50;
             ciL1.className = "Marauder";
             ciL1.slots = stAuto.slots;
@@ -21318,7 +21352,9 @@ namespace SkyrimPoE::Runtime
                 chaosDmg == 0.0 && esIntactUnderCi && !player->IsDead() && ciPermHp >= 1.0 && ciPermHp <= 25.5;
 
             // 2) Blood Magic + MoM 상호작용: 체력 비용 환산 + 1 HP 자살 방지 가드 + Blood Magic 시 MoM 비활성(momRatio == 0)
-            Core::Layer1Input bmL1{ .gemGeneration = SaveLoad::WorldGemGeneration() };
+            const auto bmL1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+            auto& bmL1 = *bmL1Box;
+            bmL1.gemGeneration = SaveLoad::WorldGemGeneration();
             bmL1.exileLevel = 50;
             bmL1.className = "Marauder";
             bmL1.slots = SaveLoad::GetStateCopy().slots;
@@ -21341,7 +21377,9 @@ namespace SkyrimPoE::Runtime
                 allowedAtFullHp.has_value() && allowedAtFullHp->usesHealthCost && allowedAtFullHp->skyrimHealthCost > 0.0;
 
             // 3) Mind Over Matter: StatEngine momRatio=0.40 스냅샷 + 실제 플레이어 매지카/인게임 난이도 배율 정렬 흡수
-            Core::Layer1Input momL1{ .gemGeneration = SaveLoad::WorldGemGeneration() };
+            const auto momL1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+            auto& momL1 = *momL1Box;
+            momL1.gemGeneration = SaveLoad::WorldGemGeneration();
             momL1.exileLevel = 50;
             momL1.className = "Marauder";
             momL1.slots = bmL1.slots;
@@ -21760,8 +21798,10 @@ namespace SkyrimPoE::Runtime
                 (permHpAfter > g_ePermHpBefore + 1.0);
 
             // 순환 자기충족 방지 + 젬 요구치 평가 검증: 요구 힘 300이면서 자기 자신이 힘 +300을 주는 장비는 비활성 유지
-            Core::StatEngine circEngine;
-            Core::Layer1Input circL1;
+            const auto circEngineBox = std::make_unique<Core::StatEngine>();  // 스택에 두기에는 크다
+            auto& circEngine = *circEngineBox;
+            const auto circL1Box = std::make_unique<Core::Layer1Input>();  // 스택에 두기에는 크다
+            auto& circL1 = *circL1Box;
             circL1.exileLevel = 10;
             circL1.className = "Scion";
             circL1.slots[0].occupied = true;

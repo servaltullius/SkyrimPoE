@@ -4855,20 +4855,20 @@ def build_offering_break() -> bytes:
 
 
 def build_offering_aura() -> bytes:
-    """Soul Offering on the caster: a thread of spirit light or two that wind up round the body now and then. Origin at the feet. Faint, it lasts for seconds."""
+    """Soul Offering on the caster: threads of spirit light that keep winding up round the body, so the player can tell the offering is still on. Origin at the feet."""
     model = EffectModel("OfferingAura", loop=True)
     # Alternate single wisps so a long cast never aligns both trails.
     for part, (radius, delay, seed) in enumerate(((41.0, 0.0, 6), (38.0, 1.5, 22))):
-        gusts = make_gusts(1, radius, 14.0, 15.0, seed, turns=(0.30, 0.43), rise=8.0, thin=0.75, play=0.15, flare=4.0)
+        gusts = make_gusts(2, radius, 14.0, 15.0, seed, turns=(0.30, 0.43), rise=8.0, thin=0.75, play=0.15, flare=4.0)
         alpha = [(0.0, 0.0)] + ([(delay, 0.0)] if delay else []) + [(delay + 0.29, 1.0), (delay + 0.92, 0.73), (delay + 1.5, 0.0)]
         if not delay:
             alpha.append((3.0, 0.0))
         scale = [(0.0, 1.0), (1.5, 0.76), (3.0, 0.76)] if not part else [(0.0, 1.0), (1.5, 1.0), (3.0, 0.76)]
         move = [(t, (0.0, 0.0, 84.0 * min(1.0, max(0.0, (t - delay) / 1.5)))) for t in (0.0, 1.5, 3.0)]
-        add_gusts(model, f"Spirit{part}", gusts, tint=SOUL, strength=0.97, soft=5., duration=3., alpha=alpha,
+        add_gusts(model, f"Spirit{part}", gusts, tint=SOUL, strength=1.9, soft=5., duration=3., alpha=alpha,
                   spin=(0.0, 0.0, 1.34), start=(0.0, 0.0, 0.60 if not part else 3.50), scale=scale, move=move)
-    add_rising_motes(model, tint=paled(SOUL, 0.2), count=6, radius=40.0, height=92.0, size=3.8, duration=2.4, seed=27)
-    model.layer("Floor", make_drift(40.0, 1.4, 2.0, 12), SWIRL, duration=5.0, strength=0.5, tint=SOUL, soft=4.0, alpha=pulse(5.0, 0.4, 0.8), spin=(0.0, 0.0, 1.0))
+    add_rising_motes(model, tint=paled(SOUL, 0.2), count=14, radius=40.0, height=104.0, size=5.2, duration=2.4, seed=27)
+    model.layer("Floor", make_drift(40.0, 1.4, 2.0, 12), SWIRL, duration=5.0, strength=1.1, tint=SOUL, soft=4.0, alpha=pulse(5.0, 0.6, 1.0), spin=(0.0, 0.0, 1.0))
     return model.build()
 
 

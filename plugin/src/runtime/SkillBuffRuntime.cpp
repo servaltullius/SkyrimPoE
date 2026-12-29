@@ -285,6 +285,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             if (before.remaining > 0.0) ShatterOffering(before);
             ModelEffects::Play(ModelEffects::kOfferingRaise, at, size, Core::kOfferingRaiseSec);
             SoundEffects::Play(SoundEffects::SoundCue::OfferingRaise, at);
+            // 말뚝은 소환수에게 솟아 다른 것에 가리기 쉽다. 강화가 걸린 것은 플레이어의 몸에서도 알 수 있어야 한다.
+            if (const auto* player = RE::PlayerCharacter::GetSingleton())
+                ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[static_cast<std::size_t>(Core::AuraTint::Green)], 0.0f, player->GetScale(), Core::kAuraOnSec);
             return {};
         }
 

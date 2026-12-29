@@ -65,6 +65,8 @@
             std::uint64_t shotCursor = 0;
             std::vector<RE::SpellItem*> frenzyTaken;
             std::optional<float> zoomBefore;
+            std::optional<RE::NiPoint2> cameraTurn;  // 몸은 그대로 두고 카메라만 돌리는 각도(좌우, 위아래)
+            float lookDown = 0.06f;                  // 장면을 시작할 때 내려다보는 각도
             std::size_t crowdFrom = 0;     // 한 장면에만 세우는 적이 g_melee.targets에서 시작하는 자리
             RE::ActorHandle fighter{};     // AI를 끄지 않고 싸우게 두는 적
             RE::ActorHandle pinned{};      // pinnedAt에 붙들어 두는 적
@@ -77,11 +79,23 @@
             std::optional<Clock::time_point> panelUntil;  // 연 패널을 닫을 때. 패널은 게임을 멈춰 장면으로는 닫지 못한다
             std::optional<Clock::time_point> panelScriptAt;  // 연 패널이 그려진 뒤 panelScript를 돌릴 때
             std::string panelScript;
-            std::uint64_t heraldsBefore = 0;
+            NativeAttackRuntime::TriggerCounts heraldsBefore{};
+            std::uint64_t boltsBefore = 0;
             std::vector<RE::NiPoint3> crowdAt;  // 적을 세운 자리
             std::uint64_t triggers = 0;         // 장면을 시작할 때까지의 발동 수
             Clock::time_point nextBeat{};       // 되풀이하는 동작의 다음 때
             unsigned beats = 0;
+            std::map<RE::FormID, float> lifeSeen;  // 바로 앞 프레임에 본 표적의 생명
+            float hardestHit = 0.0f;            // 한 프레임에 가장 크게 줄어든 표적의 생명. 이어지는 피해가 섞이지 않는다
+            double damageAtCast = 0.0;          // 마지막 손 시전 때 젬의 계산 피해
+            float plainHit = 0.0f;              // 견줄 때 앞 장면의 hardestHit와 damageAtCast
+            double plainDamage = 0.0;
+            bool guardsLogged = false;          // 화살을 맞는 표적의 방어를 한 번 적었는지
+            bool totemStruck = false;           // 적이 토템을 때렸는지
+            double offeringAtCast = 0.0;        // 마지막 손 시전 직후 공물의 남은 시간
+            double totemLeft = 0.0;             // 저장하기 직전 토템의 남은 시간
+            bool totemSaved = false;
+            std::vector<RE::ObjectRefHandle> litter;  // 토템 자리에 흩어 놓은 무기와 화살
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -123,9 +137,27 @@
             }
         }
 
+        // 바로 뒤에서 보면 몸이 스킬을 가린다. 카메라만 옆으로 돌리면 조준은 몸의 방향을 따르므로 그대로 맞는다.
+        void TurnShowcaseCamera()
+        {
+            auto* camera = RE::PlayerCamera::GetSingleton();
+            if (!g_showcase.cameraTurn || !camera || !camera->IsInThirdPerson()) return;
+            auto* view = static_cast<RE::ThirdPersonState*>(camera->currentState.get());
+            view->freeRotationEnabled = true;
+            view->freeRotation = *g_showcase.cameraTurn;
+        }
+
+        void StopShowcaseCameraTurn()
+        {
+            if (!std::exchange(g_showcase.cameraTurn, std::nullopt)) return;
+            if (auto* camera = RE::PlayerCamera::GetSingleton(); camera && camera->IsInThirdPerson())
+                static_cast<RE::ThirdPersonState*>(camera->currentState.get())->ResetFreeRotation();
+        }
+
         void FinishShowcase(const std::string& reason)
         {
             ReleaseMeleeState();
+            StopShowcaseCameraTurn();
             CombatHooks::SetTestCritOverride(-1);
             if (g_config && std::exchange(g_hasSavedEnforceGemReq, false)) g_config->enforceGemRequirements = g_savedEnforceGemReq;
             ReturnShowcaseFrenzy();
@@ -243,6 +275,7 @@
         void ProtectShowcase(RE::PlayerCharacter* player)
         {
             constexpr float kRadius = 5000.0f;
+            TurnShowcaseCamera();
             RestorePlayerVitals(player, true, !g_showcase.keepWound);
             if (auto* values = player->AsActorValueOwner()) {
                 const auto drain = [&](RE::ActorValue value) { values->DamageActorValue(value, std::max(0.0f, values->GetActorValue(value))); };
@@ -264,6 +297,13 @@
                 auto* values = pinned->AsActorValueOwner();
                 if (const float over = values->GetActorValue(RE::ActorValue::kHealth) - g_showcase.pinnedLife; g_showcase.pinnedLife > 0.0f && over > 0.0f)
                     values->DamageActorValue(RE::ActorValue::kHealth, over);
+            }
+            for (const auto& handle : g_melee.targets) {
+                const auto target = handle.get();
+                if (!target) continue;
+                const float life = target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+                const auto [seen, fresh] = g_showcase.lifeSeen.try_emplace(target->GetFormID(), life);
+                if (!fresh) g_showcase.hardestHit = std::max(g_showcase.hardestHit, std::exchange(seen->second, life) - life);
             }
             // 꺼 둔 표적의 AI가 장면 도중에 다시 켜지면 플레이어를 때려눕혀 활을 쏘지 못한다.
             for (const auto& handle : g_melee.targets) {
@@ -478,7 +518,7 @@
                     auto& show = g_showcase;
                     show.sceneStart = Clock::now();
                     if (p->GetPosition().GetDistance(show.home) > 60.0f) p->SetPosition(show.home, true);
-                    p->SetAngle({ 0.06f, 0.0f, show.yaw });
+                    p->SetAngle({ show.lookDown, 0.0f, show.yaw });
                     RestorePlayerVitals(p, true, true);
                     if (auto* values = p->AsActorValueOwner()) {
                         // A power attack leaves the player winded, and the engine then turns the next scene's hold into a light attack.

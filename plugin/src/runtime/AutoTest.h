@@ -631,6 +631,7 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 프레임 콜백에서 호출(비활성 시 즉시 반환)
         static void Tick(RE::Main* main, double deltaSec);
+        static void TickScenarios(RE::Main* main, double deltaSec);  // Tick만 부른다
         // 모드가 멈춘 프레임에서도 세이브 시험의 결과 보고와 종료를 처리한다.
         static void TickSaveOnlyWhileSuspended(RE::Main* main);
 
