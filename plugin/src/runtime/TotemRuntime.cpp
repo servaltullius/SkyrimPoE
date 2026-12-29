@@ -301,6 +301,23 @@ namespace SkyrimPoE::Runtime::TotemRuntime
             req.freeSpirit = Budget(stats);
         }
 
+        // 까닭을 알리지 않으면 누른 것이 먹지 않은 것처럼 보인다. 알림도 게임 호출이라 상태 잠금 밖에서 부른다.
+        void Refuse(std::string_view why)
+        {
+            SKSE::log::info("TotemRuntime: placement refused: {}", why);
+            RE::SendHUDMessage::ShowHUDMessage(std::string(why).c_str());
+        }
+
+        constexpr std::string_view RefusalText(TotemRefusal why) noexcept
+        {
+            switch (why) {
+            case TotemRefusal::Mana: return "SkyrimPoE: 매지카가 부족합니다.";
+            case TotemRefusal::Charges: return "SkyrimPoE: 토템을 설치할 충전이 부족합니다.";
+            case TotemRefusal::Spirit: return "SkyrimPoE: 토템을 설치할 정신력이 부족합니다.";
+            default: return "SkyrimPoE: 지금은 토템을 설치할 수 없습니다.";
+            }
+        }
+
         void Request(Aim aim, RE::PlayerCharacter* player, const StatSnapshot& stats,
                      const TotemPassives& p, std::uint64_t generation)
         {
@@ -315,16 +332,23 @@ namespace SkyrimPoE::Runtime::TotemRuntime
             req.source = kind == TotemKind::Spell ? EquippedSpell(player) :
                 (weapon ? weapon->GetFormID() : TotemWorld::Power()->GetFormID());
             Point ground{};
-            if (!cell || !req.source || !ProjectileRuntime::FindTotemGround(
-                    aim.origin, aim.direction, static_cast<float>(p.PlacementRange() * kUnitsPerMetre), ground)) return;
+            if (!cell) return;
+            if (!req.source) return Refuse("SkyrimPoE: 주문 토템은 손에 든 단발 공격 주문을 연결해야 합니다.");
+            if (!ProjectileRuntime::FindTotemGround(
+                    aim.origin, aim.direction, static_cast<float>(p.PlacementRange() * kUnitsPerMetre), ground))
+                return Refuse(std::format("SkyrimPoE: {:.0f}m 안의 평평한 땅을 겨누세요.", p.PlacementRange()));
             req.validGround = true;
             req.position = Pos(ground);
             Resources(req, player, stats, generation);
-            std::lock_guard lock(g_mutex);
-            if (generation != g_generation || g_placing) return;
-            req.freeSpirit = std::max(0.0, req.freeSpirit - g_state.ReservedSpirit());
-            if (const auto plan = g_state.Prepare(p, req))
-                g_placing = Placement{*plan, req, cell, plan->seconds};
+            TotemRefusal why{};
+            {
+                std::lock_guard lock(g_mutex);
+                if (generation != g_generation || g_placing) return;
+                req.freeSpirit = std::max(0.0, req.freeSpirit - g_state.ReservedSpirit());
+                if (const auto plan = g_state.Prepare(p, req, &why))
+                    g_placing = Placement{*plan, req, cell, plan->seconds};
+            }
+            if (why != TotemRefusal::None) Refuse(RefusalText(why));
         }
 
         void Complete(Placement placement, RE::PlayerCharacter* player,
@@ -351,8 +375,14 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 if (g_generation == generation) g_state.Cancel(plan.token);
             };
             const auto point = World(req.position);
-            if (!valid() || !ProjectileRuntime::CheckTotemGround(player, point, replacing)) {
+            if (!valid()) {
                 cancel();
+                Refuse("SkyrimPoE: 다른 토템과 너무 가깝거나 설치하는 사이 조건이 바뀌었습니다.");
+                return;
+            }
+            if (const auto why = ProjectileRuntime::TotemGroundProblem(player, point, replacing); !why.empty()) {
+                cancel();
+                Refuse(why);
                 return;
             }
             auto actor = TotemWorld::Spawn(player, point);

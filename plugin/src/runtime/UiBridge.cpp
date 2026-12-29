@@ -4169,6 +4169,10 @@ namespace SkyrimPoE::Runtime
                         SaveLoad::UpdateState([&](PersistentState& cur) {
                             if (txRes.partialSlotMutation) {
                                 cur.slots = st.slots;
+                                if (!cur.slots[slot].occupied) {
+                                    cur.activeAuraMask &= static_cast<std::uint16_t>(~(1u << slot));
+                                    (void)Core::SaveRecord::ClearInputAssignmentsForSlot(cur, slot);
+                                }
                             }
                             cur.nextGemInstanceId = std::max(cur.nextGemInstanceId, st.nextGemInstanceId);
                         });

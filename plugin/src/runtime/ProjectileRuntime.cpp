@@ -776,16 +776,44 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        // 바닥에 떨어진 무기와 화살, 시체 조각처럼 발에 차이는 물건인가. 통이나 수레 같은 큰 물건은 아니다.
+        bool IsLooseObject(RE::COL_LAYER layer, const RE::TESObjectREFR* ref)
+        {
+            switch (layer) {
+            case RE::COL_LAYER::kWeapon:
+            case RE::COL_LAYER::kBiped:
+            case RE::COL_LAYER::kBipedNoCC:
+            case RE::COL_LAYER::kDeadBip:
+            case RE::COL_LAYER::kDebrisSmall:
+            case RE::COL_LAYER::kDebrisLarge:
+            case RE::COL_LAYER::kShellCasting:
+                return true;
+            case RE::COL_LAYER::kClutter: {
+                const auto* base = ref ? ref->GetBaseObject() : nullptr;
+                if (!base) return false;
+                if (base->IsInventoryObject()) return true;
+                constexpr float kSmallObject = 48.0f;
+                const auto size = ref->GetBoundMax() - ref->GetBoundMin();
+                return std::max({ size.x, size.y, size.z }) <= kSmallObject;
+            }
+            default:
+                return false;
+            }
+        }
+
         struct AimRayHit
         {
             float normalZ{};
             bool hit = false;
             RE::NiPoint3 position{};
             RE::NiPointer<RE::Actor> hitActor;
+            RE::COL_LAYER layer = RE::COL_LAYER::kUnidentified;
+            RE::FormID base = 0;
         };
 
         // 엔진 Havok 광선 검사(bhkWorld::PickObject, kProjectile): 플레이어 자신·아군·시체·투명 층을 건너뛰고 첫 충돌 지점을 찾는다.
-        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies, bool skipActors = false, RE::FormID ignored = 0)
+        // skipLoose이면 바닥에 떨어진 물건도 건너뛴다. 바닥에 닿아 있는 물건 너머의 땅을 놓치지 않게 조금씩 나아간다.
+        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies, bool skipActors = false, RE::FormID ignored = 0, bool skipLoose = false)
         {
             AimRayHit out;
             auto* cell = player ? player->GetParentCell() : nullptr;
@@ -798,7 +826,8 @@ namespace SkyrimPoE::Runtime
             const auto dir = total / length;
             const float scale = RE::bhkWorld::GetWorldScale();
             float travelled = 0.0f;
-            for (int attempt = 0; attempt < 16 && travelled + 1.0f < length; ++attempt) {
+            const int attempts = skipLoose ? 64 : 16;
+            for (int attempt = 0; attempt < attempts && travelled + 1.0f < length; ++attempt) {
                 RE::bhkPickData pick;
                 pick.rayInput.from = RE::hkVector4(from * scale);
                 pick.rayInput.to = RE::hkVector4(to * scale);
@@ -826,15 +855,18 @@ namespace SkyrimPoE::Runtime
                 auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
                 const bool passable = ref == player || IsAimRayIgnorableLayer(layer) ||
                     (hitActor && (skipActors || hitActor->IsDead() || (ignored && hitActor->GetFormID() == ignored))) ||
-                    (skipAllies && hitActor && SkillExecution::IsAllyOfPlayer(player, hitActor));
+                    (skipAllies && hitActor && SkillExecution::IsAllyOfPlayer(player, hitActor)) ||
+                    (skipLoose && !hitActor && IsLooseObject(layer, ref));
                 if (!passable) {
                     out.normalZ = pick.rayOutput.normal.quad.m128_f32[2];
                     out.hit = true;
                     out.position = from + dir * hitAt;
                     out.hitActor = RE::NiPointer<RE::Actor>{ hitActor };
+                    out.layer = layer;
+                    out.base = ref && ref->GetBaseObject() ? ref->GetBaseObject()->GetFormID() : 0;
                     return out;
                 }
-                const float advance = hitAt + (hitActor ? 12.0f : 5.0f);
+                const float advance = hitAt + (skipLoose ? 0.25f : hitActor ? 12.0f : 5.0f);
                 travelled += advance;
                 from = from + dir * advance;
             }
@@ -2341,42 +2373,53 @@ namespace SkyrimPoE::Runtime
         // Aim can originate at a third-person camera. Limit the final distance
         // from the player and also test the player's own unobstructed line.
         const auto distance = range + origin.GetDistance(player->GetPosition());
-        const auto ray = CastWorldAimRay(player, origin, origin + direction * (distance / length), true);
+        const auto ray = CastWorldAimRay(player, origin, origin + direction * (distance / length), true, false, 0, true);
         if (!ray.hit || ray.hitActor || !(ray.normalZ >= 0.7071f) ||
             !(ray.position.GetDistance(player->GetPosition()) <= range)) return false;
         result = ray.position + RE::NiPoint3{0, 0, 2};
         return true;  // Check the footprint after the ledger has identified any replacement.
     }
 
-    bool ProjectileRuntime::CheckTotemGround(RE::PlayerCharacter* player, const RE::NiPoint3& point, RE::FormID replacing)
+    std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+        RE::FormID replacing, bool skipLoose)
     {
-        if (!player) return false;
+        constexpr std::string_view kNear = "SkyrimPoE: 너무 가까운 자리에는 토템을 설치할 수 없습니다.";
+        constexpr std::string_view kBlocked = "SkyrimPoE: 토템을 설치할 자리가 막혀 있습니다. 빈 땅을 겨누세요.";
+        constexpr std::string_view kUneven = "SkyrimPoE: 토템은 평평한 땅에만 설치할 수 있습니다.";
+        const auto refuse = [](std::string_view why, const char* check, const AimRayHit& ray) {
+            SKSE::log::info("TotemGround: {} 검사에서 막힘(층 {}, 물건 {:08X}, 기울기 {:.2f}).", check, static_cast<int>(ray.layer), ray.base, ray.normalZ);
+            return why;
+        };
+        auto* lists = RE::ProcessLists::GetSingleton();
+        if (!player || !lists) return kBlocked;
         const auto up = RE::NiPoint3{0, 0, 1};
         const auto start = player->GetPosition() + up * 54.0f;
         const auto eye = point + up * 36.0f;
-        auto* lists = RE::ProcessLists::GetSingleton();
-        if (!lists || player->GetPosition().GetDistance(point) < Core::kTotemRadius + 24.0f) return false;
+        const auto cast = [&](const RE::NiPoint3& from, const RE::NiPoint3& to) {
+            return CastWorldAimRay(player, from, to, false, false, replacing, skipLoose);
+        };
+        if (player->GetPosition().GetDistance(point) < Core::kTotemRadius + 24.0f) return kNear;
         for (const auto& handle : lists->highActorHandles) {
             const auto actor = handle.get();
             if (!actor || actor->GetFormID() == replacing || actor->IsDisabled() || actor->IsDead()) continue;
-            if (ProjectileGeometry::DistanceToBody(eye, actor.get()) < Core::kTotemRadius) return false;
+            if (ProjectileGeometry::DistanceToBody(eye, actor.get()) < Core::kTotemRadius) return kBlocked;
         }
-        const auto sight = CastWorldAimRay(player, start, eye, false, false, replacing);
-        if (sight.hit && sight.position.GetDistance(eye) > 2.0f) return false;
-        const auto floor = CastWorldAimRay(player, eye, point - up * 10.0f, false, false, replacing);
+        const auto sight = cast(start, eye);
+        if (sight.hit && sight.position.GetDistance(eye) > 2.0f) return refuse(kBlocked, "시야", sight);
+        const auto floor = cast(eye, point - up * 10.0f);
         if (!floor.hit || floor.hitActor || !(floor.normalZ >= 0.7071f) ||
-            !(floor.position.GetDistance(point) <= 6.0f)) return false;
-        const auto overhead = CastWorldAimRay(player, point + up * 4.0f, point + up * 76.0f, false, false, replacing);
-        if (overhead.hit) return false;
+            !(floor.position.GetDistance(point) <= 6.0f)) return refuse(kUneven, "바닥", floor);
+        const auto overhead = cast(point + up * 4.0f, point + up * 76.0f);
+        if (overhead.hit) return refuse(kBlocked, "머리 위", overhead);
         for (unsigned i = 0; i < 8; ++i) {
             const auto angle = static_cast<float>(i) * 0.7853981634f;
             const auto edge = eye + RE::NiPoint3{std::cos(angle), std::sin(angle), 0} * Core::kTotemRadius;
-            if (CastWorldAimRay(player, eye, edge, false, false, replacing).hit) return false;
-            const auto foot = CastWorldAimRay(player, edge, edge - up * 56.0f, false, false, replacing);
+            if (const auto side = cast(eye, edge); side.hit) return refuse(kBlocked, "둘레", side);
+            const auto foot = cast(edge, edge - up * 56.0f);
             if (!foot.hit || foot.hitActor || !(foot.normalZ >= 0.7071f) || std::abs(foot.position.z - point.z) > 18.0f)
-                return false;
+                return refuse(kUneven, "발밑", foot);
         }
-        return true;
+        return {};
     }
 
     RE::NiPoint3 ProjectileRuntime::TotemAimPoint(RE::Actor* target)

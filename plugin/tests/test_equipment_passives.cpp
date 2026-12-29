@@ -2,6 +2,7 @@
 #include "core/EquipmentPassives.h"
 #include "core/Gen1Charms.h"
 #include "core/GuardPassives.h"
+#include "core/HeraldCore.h"
 #include "core/PassiveTree.h"
 #include "core/StatEngine.h"
 #include "core/Totems.h"
@@ -192,6 +193,42 @@ POE_TEST("Equipment: local breakpoints do not read modifiers on the wearer and c
     POE_CHECK(first->maxSpirit == bare->maxSpirit + 2);
     POE_CHECK(first->armour == bare->armour + 150);
     POE_CHECK(!bare->passiveAilments.flatEnergyShield && !bare->passiveAilments.flatLife);
+}
+
+POE_TEST("Equipment: a herald explosion counts its own connected red and blue supports")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.enforceGemReadiness = false;
+    input.passives = ParseEquipment({ "Skills deal 20% increased Damage per Connected Red Support Gem",
+        "Skills have 20% increased Critical Hit Chance per Connected Blue Support Gem", "50% increased Critical Hit Chance" });
+    input.passives.heraldDamageIncPct = 30;
+    input.passives.heraldBaseCritPct = 10;
+    input.slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "gem.HeraldOfIce", .level = 1 } };
+    const auto bare = EquipmentSnapshot(input);
+    input.slots[0].gem.socketedGems = { { .instanceId = 2, .gemId = "sup.HeavySwing", .level = 1 },
+        { .instanceId = 3, .gemId = "sup.Brutality1", .level = 1 }, { .instanceId = 4, .gemId = "sup.SpellEcho", .level = 1 } };
+    const auto colours = CountSupportColours(input.slots[0], EquipmentPack());
+    POE_CHECK(colours.red > 0 && colours.blue > 0);
+    const auto linked = EquipmentSnapshot(input);
+    for (const bool connected : { false, true }) {
+        const auto increase = [&](const StatSnapshot& s) { return HeraldIncreasePct(DamageType::Cold, s, s.slotStats[0].supportDamage, connected); };
+        POE_CHECK_NEAR(increase(*linked) - increase(*bare), 20.0 * colours.red, 1e-9);
+    }
+    const auto& slot = linked->slotStats[0];
+    POE_CHECK_NEAR(HeraldCritChancePct(*bare, &bare->slotStats[0]), 15.0, 1e-9);
+    POE_CHECK_NEAR(HeraldCritChancePct(*linked, &slot), 10.0 * (1.5 + 0.2 * colours.blue) * slot.critChanceMoreMult, 1e-9);
+    POE_CHECK_NEAR(HeraldCritChancePct(*linked, nullptr), 15.0, 1e-9);
+
+    // 함께 얻는 물리 피해도 같은 증가를 받는다.
+    SupportDamage support;
+    support.gainAsPhysicalPct = 25;
+    const auto physical = [&] {
+        return HeraldAttackDamage(DamageType::Cold, 100, 1.0, 1.0, *linked, support, true, false).byType[0].Average();
+    };
+    const double before = physical();
+    support.linkedDamageIncPct = 40;
+    POE_CHECK_NEAR(physical() - before, 25 * 0.4, 1e-9);
 }
 
 POE_TEST("Equipment: support colours count actual sockets and only a single winning colour")

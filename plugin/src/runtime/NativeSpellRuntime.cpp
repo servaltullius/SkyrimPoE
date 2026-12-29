@@ -505,7 +505,12 @@ namespace SkyrimPoE::Runtime
             return true;
         }
         const auto bound = FindBoundSpell(spell);
-        if (!bound || !bound->aug.valid || bound->aug.manaCostMult <= 1.01) {
+        const double costMult = bound && bound->aug.valid && bound->aug.manaCostMult > 1.01 ? bound->aug.manaCostMult : 1.0;
+        // 기본 비용은 엔진이 확인했다. 엔진은 예약해 둔 매지카를 모르므로 예약이 있으면 연결하지 않은 주문도 다시 본다.
+        if (costMult == 1.0 && !CombatHooks::HasReservedMagicka()) {
+            return true;
+        }
+        if (!bound && spell->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
             return true;
         }
         // 검수: 집중형(Concentration) 주문은 초당 연속 소모라 시전 시 일회성 차액/선행 차단 기준이 맞지 않으므로 건너뛴다.
@@ -518,7 +523,7 @@ namespace SkyrimPoE::Runtime
             return true;
         }
         const double baseCost = static_cast<double>(spell->CalculateMagickaCost(player)) * ReadDualCastMult(dualCast);
-        const double totalCost = baseCost * bound->aug.manaCostMult;
+        const double totalCost = baseCost * costMult;
         if (CombatHooks::SpendableMagicka(*av) + 0.01 < totalCost) {
             if (reason) {
                 *reason = RE::MagicSystem::CannotCastReason::kMagicka;
@@ -574,6 +579,13 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        // 보조 마나 배율 추가 차액만 DLL이 청구(원본 주문 BaseCost 미변경; 집중형은 초당 소모 불일치 방지로 제외).
+        // 시전한 순간에 예약한다. 다음 갱신에서 빠지기 전에 맞아도 같은 매지카로 피해를 대신 받지 않는다.
+        if (bound->aug.manaCostMult > 1.01 && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration) {
+            const double baseCost = static_cast<double>(spell->CalculateMagickaCost(player)) * ReadDualCastMult(dualCast);
+            CombatHooks::ReserveMagicka(baseCost * (bound->aug.manaCostMult - 1.0));
+        }
+
         const auto gen = g_queue->CurrentGeneration();
         auto entry = *bound;
         const auto& nodes = stats ? stats->passiveAilments.weaponNodes : Core::WeaponPassives{};
@@ -596,19 +608,6 @@ namespace SkyrimPoE::Runtime
             if (MapDeviceRuntime::IsUninstallCleanupActive()) return;
             auto* pl = RE::PlayerCharacter::GetSingleton();
             if (!pl || pl->IsDead() || !entry.spell) return;
-
-            // 보조 마나 배율 추가 차액만 DLL이 청구(원본 주문 BaseCost 미변경; 집중형은 초당 소모 불일치 방지로 제외)
-            if (entry.aug.manaCostMult > 1.01 &&
-                entry.spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration) {
-                if (auto* av = pl->AsActorValueOwner()) {
-                    const double baseCost = static_cast<double>(entry.spell->CalculateMagickaCost(pl)) * ReadDualCastMult(dualCast);
-                    const double extraCost = baseCost * (entry.aug.manaCostMult - 1.0);
-                    if (extraCost > 0.05) {
-                        av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,
-                            -static_cast<float>(extraCost));
-                    }
-                }
-            }
 
             // 검수(2026-11-30): 추가 발·반복 발도 엔진 0번 발과 같은 기본 power(이중 시전이면 그 배율)를 받는다.
             // 0번 발을 찾지 못하면(이미 부딪혀 사라짐 등) 이중 시전 효과 GMST로 대신한다.

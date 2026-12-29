@@ -8,6 +8,25 @@
 
 namespace SkyrimPoE::Core
 {
+    double HeraldIncreasePct(DamageType element, const StatSnapshot& stats, const SupportDamage& support, bool connected) noexcept
+    {
+        const auto& p = stats.passiveAilments;
+        // 전령별 원소 증가는 연결한 공격의 합에 이미 들어 있다.
+        const double own = connected
+            ? stats.nativeHits.IncreasedPct({ .attack = true, .area = true })[static_cast<std::size_t>(element)]
+            : element == DamageType::Cold ? p.heraldIceColdDamageIncPct
+            : element == DamageType::Fire ? p.heraldAshFireDamageIncPct : p.heraldThunderLightningDamageIncPct;
+        return p.heraldDamageIncPct + support.linkedDamageIncPct + own;
+    }
+
+    double HeraldCritChancePct(const StatSnapshot& stats, const ComputedSkillStats* slot) noexcept
+    {
+        const auto& p = stats.passiveAilments;
+        if (stats.resoluteTechnique || !(p.heraldBaseCritPct > 0.0)) return 0.0;
+        const double increased = p.incGlobalCritChancePct + (slot ? slot->supportDamage.linkedCritIncPct : 0.0);
+        return p.heraldBaseCritPct * (1.0 + increased / 100.0) * (slot ? slot->critChanceMoreMult : 1.0);
+    }
+
     DamagePacket HeraldAttackDamage(DamageType element, double base, double elementalFactor,
         double critFactor, const StatSnapshot& stats, const SupportDamage& support, bool connected, bool opening) noexcept
     {
@@ -19,7 +38,7 @@ namespace SkyrimPoE::Core
         if (support.gainAsPhysicalPct > 0.0 && !p.dealOnlyFire) {
             const double attack = connected ? stats.nativeHits.IncreasedPct({ .attack = true, .area = true })[
                 static_cast<std::size_t>(DamageType::Physical)] : 0.0;
-            const auto increase = p.heraldDamageIncPct + attack + (connected && opening ? p.OpeningBlowIncrease() : 0.0);
+            const auto increase = p.heraldDamageIncPct + support.linkedDamageIncPct + attack + (connected && opening ? p.OpeningBlowIncrease() : 0.0);
             const double physical = base * (support.gainAsPhysicalPct / 100.0) * critFactor * std::max(0.0, 1.0 + increase / 100.0);
             packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
         }

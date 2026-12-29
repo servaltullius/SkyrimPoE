@@ -13,6 +13,13 @@ namespace SkyrimPoE::Core
     class DataPack;
     struct StatSnapshot;
     struct SupportDamage;
+    struct ComputedSkillStats;
+
+    // 전령 폭발의 원소 피해가 받는 증가의 합(%). 연결한 공격의 전령은 범위 공격 피해로서 공격·원소 증가도 받는다.
+    [[nodiscard]] double HeraldIncreasePct(DamageType element, const StatSnapshot& stats,
+        const SupportDamage& support, bool connected) noexcept;
+    // 전령 폭발의 치명타 확률(%). 기본 확률을 주는 패시브가 없으면 0이다. slot이 없으면 칸의 보조를 셈하지 않는다.
+    [[nodiscard]] double HeraldCritChancePct(const StatSnapshot& stats, const ComputedSkillStats* slot) noexcept;
 
     // The elemental and gained physical portions share one critical roll.
     [[nodiscard]] DamagePacket HeraldAttackDamage(DamageType element, double base, double elementalFactor,

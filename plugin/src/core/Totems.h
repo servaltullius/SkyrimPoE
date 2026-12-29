@@ -103,6 +103,8 @@ namespace SkyrimPoE::Core
         bool validGround{};
         unsigned power{};
     };
+    // 설치를 시작하지 못한 까닭. 플레이어가 손쓸 수 있는 자원만 나눠 적는다.
+    enum class TotemRefusal : std::uint8_t { None, Other, Mana, Charges, Spirit };
     struct TotemPlan
     {
         std::uint64_t token{}, replaceId{};
@@ -143,7 +145,8 @@ namespace SkyrimPoE::Core
         void Reconcile(const TotemPassives& p, double spiritBudget);
         void Reset() noexcept;
         bool Remove(std::uint64_t id) noexcept;
-        [[nodiscard]] std::optional<TotemPlan> Prepare(const TotemPassives& p, const TotemPlacement& request);
+        [[nodiscard]] std::optional<TotemPlan> Prepare(const TotemPassives& p, const TotemPlacement& request,
+            TotemRefusal* why = nullptr);
         // Revalidate before paying. Commit with the same pre-debit request after successful spawn/payment.
         [[nodiscard]] std::optional<TotemPlan> Revalidate(std::uint64_t token, const TotemPassives& p,
             const TotemPlacement& current) const;
@@ -175,7 +178,7 @@ namespace SkyrimPoE::Core
         std::uint64_t sequence_{}, latestShot_{};
         TotemPlan pending_{};
         TotemPlacement request_{};
-        [[nodiscard]] std::optional<TotemPlan> Plan(const TotemPassives&, const TotemPlacement&) const;
+        [[nodiscard]] std::optional<TotemPlan> Plan(const TotemPassives&, const TotemPlacement&, TotemRefusal* why = nullptr) const;
         double LoseLife(const TotemPassives&, TotemEntry&, double amount);
     };
 }

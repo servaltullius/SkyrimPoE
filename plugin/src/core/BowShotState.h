@@ -64,15 +64,17 @@ namespace SkyrimPoE::Core
         }
 
         // 스킬 칸에 연결한 발사가 받는 투사체 패시브. 발사마다 한 번 부른다. roll은 [0, 1).
+        // 0.5 비교판에서는 활 전용 패시브만 받는다.
         template <class Roll>
         void AddPassiveProjectiles(const PassiveStatTotals& p, bool bolt, bool lightningSkill, Roll&& roll)
         {
-            const double extraPct = 100.0 * std::clamp(p.additionalProjectiles, 0.0, 15.0) +
-                p.additionalProjectileChancePct + (bolt ? 0.0 : p.bowExtraArrowChancePct);
+            const double extraPct = (p.choiceRules ? 100.0 * std::clamp(p.additionalProjectiles, 0.0, 15.0) +
+                p.additionalProjectileChancePct : 0.0) + (bolt ? 0.0 : p.bowExtraArrowChancePct);
             if (extraPct > 0.0) supports.additionalProjectiles = static_cast<std::uint8_t>(std::min<double>(
                 supports.additionalProjectiles + std::floor(extraPct / 100.0 + roll()), kMaxAdditionalProjectiles));
             supports.pierceCount = static_cast<std::uint8_t>(std::clamp(
                 supports.pierceCount + (bolt ? 0 : p.bowExtraPierce), 0, kMaxPierceCount));
+            if (!p.choiceRules) return;
             pierceEachHitPct = std::clamp(p.projectilePierceChancePct, 0.0, 100.0);
             extraForkChancePct = p.additionalForkProjectileChancePct;
             if (lightningSkill) supports.chainCount = RollCastChainCount(supports.chainCount, p.additionalChainChancePct, roll);

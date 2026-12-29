@@ -519,6 +519,7 @@ POE_TEST("P4b5 pierce fork chain consume independent budgets and retain original
 POE_TEST("Passive projectile bonuses reach a linked bow shot and roll per hit, not once per arrow")
 {
     PassiveStatTotals p;
+    p.choiceRules = true;
     p.projectilePierceChancePct = 40.0;
     p.additionalProjectiles = 1.0;
     p.additionalProjectileChancePct = 50.0;
@@ -538,6 +539,12 @@ POE_TEST("Passive projectile bonuses reach a linked bow shot and roll per hit, n
     POE_CHECK(bow.pierceEachHitPct == 40.0 && bow.extraForkChancePct == 30.0);
     const auto bolt = shotWith(true, true, 0.49);
     POE_CHECK(bolt.supports.additionalProjectiles == 3 && bolt.supports.pierceCount == 0 && bolt.supports.chainCount == 1);
+
+    // 0.5 비교판은 활 전용 패시브만 받는다.
+    p.choiceRules = false;
+    const auto old = shotWith(false, true, 0.0);
+    POE_CHECK(old.supports.additionalProjectiles == 3 && old.supports.pierceCount == 1 && old.supports.chainCount == 0);
+    POE_CHECK(old.pierceEachHitPct == 0.0 && old.extraForkChancePct == 0.0);
 
     // 패시브의 확률은 맞을 때마다 다시 굴린다. 보조의 확률(50%)은 한 번 쓰면 사라진다.
     BowArrowFlight flight{ .pierceChancePct = 50.0, .pierceEachHitPct = 40.0 };

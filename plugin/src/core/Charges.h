@@ -100,14 +100,16 @@ namespace SkyrimPoE::Core
             PerCharge<unsigned> consumed{};
             if (!std::isfinite(seconds) || seconds < 0.0) return consumed;
             frenzyCooldown_ = std::max(0.0, frenzyCooldown_ - seconds);
+            // 이만큼은 같은 순간으로 본다. 없으면 소모와 만료의 순서가 갱신을 나눈 방법의 반올림으로 갈린다.
+            constexpr double kSameMoment = 1e-6;
             for (std::size_t i = 0; i < stacks_.size(); ++i) {
                 auto& stack = stacks_[i];
                 stack.count = std::min(stack.count, rules.maximum[i]);
                 if (rules.regulationSeconds > 0.0) {
                     stack.regulationElapsed += seconds;
-                    // 한 갱신 안에서 충전이 만료되기 전에 돌아온 소모만 센다.
+                    // 한 갱신 안에서 충전이 만료되기 전에 돌아온 소모만 센다. 같은 순간이면 만료가 먼저다.
                     while (stack.count > 0 && stack.regulationElapsed >= rules.regulationSeconds &&
-                        seconds - (stack.regulationElapsed - rules.regulationSeconds) < stack.remaining) {
+                        seconds - (stack.regulationElapsed - rules.regulationSeconds) < stack.remaining - kSameMoment) {
                         stack.regulationElapsed -= rules.regulationSeconds;
                         consumed[i] += Consume(static_cast<ChargeKind>(i), rules, roll);
                     }
@@ -115,7 +117,7 @@ namespace SkyrimPoE::Core
                     stack.regulationElapsed = 0.0;
                 }
                 stack.remaining -= seconds;
-                if (stack.remaining <= 0.0) stack.count = 0;
+                if (stack.remaining <= kSameMoment) stack.count = 0;
             }
             return consumed;
         }

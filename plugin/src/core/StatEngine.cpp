@@ -969,9 +969,10 @@ namespace SkyrimPoE::Core
             // Copy only when a connected-support bonus is present. Never modify a sibling slot.
             std::unique_ptr<PassiveStatTotals> linked;
             const auto& equipment = globalPassives.equipment;
+            SupportColours colours{};
             if (l1.gemGeneration == 1 && globalPassives.choiceRules &&
                 (equipment.damagePerRedPct || equipment.speedPerGreenPct || equipment.critPerBluePct)) {
-                const auto colours = CountSupportColours(gemInst, pack);
+                colours = CountSupportColours(gemInst, pack);
                 linked = std::make_unique<PassiveStatTotals>(globalPassives);
                 linked->incGlobalDamagePct += colours.red * equipment.damagePerRedPct;
                 linked->incAttackSpeedPct += colours.green * equipment.speedPerGreenPct;
@@ -1663,6 +1664,9 @@ namespace SkyrimPoE::Core
                     def->skillTypes.contains("Attack")) {
                     incAreaPct += p.heraldAreaIncPct;
                     if (!isAttack) incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
+                    // 폭발은 처치한 공격의 피해에서 따로 셈한다. 이 칸의 보조가 준 증가를 함께 넘긴다(HeraldIncreasePct).
+                    out.supportDamage.linkedDamageIncPct = colours.red * equipment.damagePerRedPct;
+                    out.supportDamage.linkedCritIncPct = colours.blue * equipment.critPerBluePct;
                 }
                 if (p.choiceRules && PowerKindOf(def->id) == PowerKind::Banner) incAreaPct += p.allies.bannerAreaIncPct;
                 const auto aoePair = ComputeAreaMod(incAreaPct, gen1AreaMorePcts);

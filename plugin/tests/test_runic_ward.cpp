@@ -77,6 +77,22 @@ POE_TEST("Runic Ward keeps the character above the health at which a map counts 
     }
 }
 
+POE_TEST("Runic Ward that exactly covers the cost keeps the character alive after unit conversion")
+{
+    constexpr double ratio = 870.0 / 400.0, line = 1.0, health = 81.0;
+    const auto left = [&](double ward) {
+        RunicWard pool;
+        pool.SetMaximum(1000);
+        pool.Recover(ward);
+        const double result = health - pool.Protect(health * ratio, 120.0 * ratio, line * ratio) / ratio;
+        POE_CHECK(pool.Amount() >= 0 && pool.Amount() <= 1);
+        return result;
+    };
+    POE_CHECK_NEAR(left(88.0), line + 1 / ratio, 1e-9);
+    POE_CHECK_NEAR(left(88.001), line + 1 / ratio, 1e-9);
+    POE_CHECK(left(87.999) <= line);
+}
+
 POE_TEST("Leylines drain instead of regenerating. Remnants overflow, equipment changes never refill")
 {
     RunicWard ward;

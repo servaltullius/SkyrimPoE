@@ -144,6 +144,24 @@ namespace
         POE_CHECK(!state.Prepare(p, req) && state.Find(id));
     }
 
+    POE_TEST("Totem placement tells the player which resource is missing")
+    {
+        TotemState state;
+        auto why = TotemRefusal::Other;
+        auto req = Ground(TK::Warrior);
+        POE_CHECK(state.Prepare(Rules(), req, &why) && why == TotemRefusal::None);
+        req.endurance = 2;
+        POE_CHECK(!state.Prepare(Rules(), req, &why) && why == TotemRefusal::Charges);
+        req.mana = 9;
+        POE_CHECK(!state.Prepare(Rules(), req, &why) && why == TotemRefusal::Mana);
+        req.freeSpirit = 74;
+        POE_CHECK(!state.Prepare(Rules(true), req, &why) && why == TotemRefusal::Spirit);
+        req.freeSpirit = 75;
+        POE_CHECK(state.Prepare(Rules(true), req, &why) && why == TotemRefusal::None);
+        req.validGround = false;
+        POE_CHECK(!state.Prepare(Rules(true), req, &why) && why == TotemRefusal::Other);
+    }
+
     POE_TEST("Ancestral Bond: 74/75/149/150, failed swaps, refund once, revert to base limit")
     {
         auto p = ReadTotems({ "Your Totem Limit is doubled", "No Charge requirement for placing Totems",

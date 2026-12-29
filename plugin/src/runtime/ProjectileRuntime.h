@@ -55,7 +55,9 @@ namespace SkyrimPoE::Runtime
             const RE::NiPoint3& origin, const RE::NiPoint3& direction, double speedMult, double skyrimDamage);
         [[nodiscard]] static bool FindTotemGround(const RE::NiPoint3& origin, const RE::NiPoint3& direction,
             float range, RE::NiPoint3& result);
-        [[nodiscard]] static bool CheckTotemGround(RE::PlayerCharacter* player, const RE::NiPoint3& point, RE::FormID replacing);
+        // 설치할 수 없으면 플레이어에게 보일 까닭을, 되면 빈 문자열을 돌려준다. skipLoose가 false이면 바닥에 떨어진 물건도 막힌 것으로 본다.
+        [[nodiscard]] static std::string_view TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+            RE::FormID replacing, bool skipLoose = true);
         [[nodiscard]] static RE::NiPoint3 TotemAimPoint(RE::Actor* target);
         [[nodiscard]] static RE::NiPointer<RE::Actor> TraceTotemShot(const RE::NiPoint3& from,
             const RE::NiPoint3& unitDir, float range, RE::NiPoint3& end);

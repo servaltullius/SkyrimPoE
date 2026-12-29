@@ -91,6 +91,7 @@ namespace SkyrimPoE::Runtime
             bool spellBlocked = false;
             bool spellDeflected = false;
             double hitPass = 1.0;  // 첫 타격이 막기·회피·편향을 지난 비율. 같은 효과의 꼬리 피해도 이만큼만 들어온다(결정 82·87)
+            std::chrono::steady_clock::time_point seen{};
 
             [[nodiscard]] bool Matches(const RE::ActiveEffect* ae) const noexcept
             {
@@ -98,6 +99,13 @@ namespace SkyrimPoE::Runtime
             }
         };
         std::unordered_map<const RE::ActiveEffect*, EffectCacheEntry> g_effectCache;
+
+        // 끝난 효과의 기록만 버린다. 이어지는 효과는 피해를 줄 때마다 seen이 새로워진다. 통째로 비우면 막은 주문의 남은 화상이 모두 들어온다.
+        void TrimEffectCacheLocked(std::chrono::steady_clock::time_point now)
+        {
+            if (g_effectCache.size() > 2048)
+                std::erase_if(g_effectCache, [now](const auto& item) { return now - item.second.seen > std::chrono::minutes(1); });
+        }
 
         // 주 갱신 스레드에서만 읽고 쓰는 동기화 기준값(스카이림 레벨업·장비 강화 변화도 감지)
         std::uint64_t g_lastSyncedSnapVersion = 0;
@@ -1563,10 +1571,9 @@ namespace SkyrimPoE::Runtime
                                     resMult = mt->CheckResistance(self->spell, self->effect, self->source);
                                 }
                             }
+                            const auto now = std::chrono::steady_clock::now();
                             std::scoped_lock lock(g_effectCacheMutex);
-                            if (g_effectCache.size() > 2048) {
-                                g_effectCache.clear();
-                            }
+                            TrimEffectCacheLocked(now);
                             // 풀 주소 재사용 시 이전 효과의 판정이 남지 않도록 엔트리 전체를 새로 덮어쓴다.
                             EffectCacheEntry fresh;
                             fresh.uniqueId = self->usUniqueID;
@@ -1574,6 +1581,7 @@ namespace SkyrimPoE::Runtime
                             fresh.effect = self->effect;
                             fresh.hasSkyrimResist = true;
                             fresh.skyrimResistMult = resMult;
+                            fresh.seen = now;
                             g_effectCache[self] = fresh;
                         } else if (target && !target->IsPlayerRef() && !TotemRuntime::IsTotem(target) && g_killTracker &&
                             self->effect->baseEffect && self->effect->baseEffect->IsDetrimental()) {
@@ -1993,6 +2001,7 @@ namespace SkyrimPoE::Runtime
                 std::scoped_lock lock(g_effectCacheMutex);
                 if (const auto it = g_effectCache.find(self); it != g_effectCache.end()) {
                     if (it->second.Matches(self)) {
+                        it->second.seen = std::chrono::steady_clock::now();
                         if (it->second.hasSkyrimResist) {
                             skyrimRes = it->second.skyrimResistMult;
                             hasCachedRes = true;
@@ -2072,10 +2081,9 @@ namespace SkyrimPoE::Runtime
                     bool evaded = false;
                     bool firstRoll = false;
                     {
+                        const auto now = std::chrono::steady_clock::now();
                         std::scoped_lock lock(g_effectCacheMutex);
-                        if (g_effectCache.size() > 2048) {
-                            g_effectCache.clear();
-                        }
+                        TrimEffectCacheLocked(now);
                         auto& entry = g_effectCache[self];
                         if (!entry.Matches(self)) {
                             entry = EffectCacheEntry{};
@@ -2083,6 +2091,7 @@ namespace SkyrimPoE::Runtime
                             entry.spell = self->spell;
                             entry.effect = self->effect;
                         }
+                        entry.seen = now;
                         if (!entry.hasHitRoll) {
                             entry.hasHitRoll = true;
                             entry.spellEvaded = hitChance < 1.0 && RollUnit() >= hitChance &&
@@ -2845,6 +2854,16 @@ namespace SkyrimPoE::Runtime
         if (magickaRateDelta != 0.0f) {
             values.ModActorValue(temporary, kMagickaRateMult, magickaRateDelta);
         }
+    }
+
+    void CombatHooks::ReserveMagicka(double amount) noexcept
+    {
+        if (amount > 0.0 && std::isfinite(amount)) g_pendingMomDrain.fetch_add(amount, std::memory_order_acq_rel);
+    }
+
+    bool CombatHooks::HasReservedMagicka() noexcept
+    {
+        return g_pendingMomDrain.load(std::memory_order_acquire) > 0.0;
     }
 
     double CombatHooks::SpendableMagicka(const RE::ActorValueOwner& values)

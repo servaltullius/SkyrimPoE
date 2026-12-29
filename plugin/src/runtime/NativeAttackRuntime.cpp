@@ -871,24 +871,16 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             bool* critical, double* openingDelta, const Core::ComputedSkillStats* slot, double* rolledCrit)
         {
             if (!snap || !snap->poe2Passives) return 1.0;
-            const auto& p = snap->passiveAilments;
-            const double elemental = type == Core::DamageType::Cold ? p.heraldIceColdDamageIncPct :
-                type == Core::DamageType::Fire ? p.heraldAshFireDamageIncPct : p.heraldThunderLightningDamageIncPct;
-            // 연결한 공격의 전령은 범위 공격 피해로서 공격·원소 증가를 받는다. 전령별 원소 증가는 그 합에 이미 들어 있다.
-            const double own = connected
-                ? snap->nativeHits.IncreasedPct({ .attack = true, .area = true })[static_cast<std::size_t>(type)] : elemental;
-            const double increased = p.heraldDamageIncPct + own;
+            const double increased = Core::HeraldIncreasePct(type, *snap, slot ? slot->supportDamage : Core::SupportDamage{}, connected);
             double critFactor = 1.0;
-            if (critical && !snap->resoluteTechnique && p.heraldBaseCritPct > 0.0 &&
-                RollPercent(p.heraldBaseCritPct * (1.0 + p.incGlobalCritChancePct / 100.0) *
-                    (slot ? slot->critChanceMoreMult : 1.0))) {
+            if (const double chance = critical ? Core::HeraldCritChancePct(*snap, slot) : 0.0; chance > 0.0 && RollPercent(chance)) {
                 critFactor += Core::ActiveRuleValues().critical.playerBonusPercent / 100.0 *
                     (slot ? slot->critDamageBonusMoreMult : 1.0);
                 *critical = true;
             }
             if (rolledCrit) *rolledCrit = critFactor;
             if (openingDelta && connected)
-                *openingDelta = critFactor * Core::HitIncreaseDelta(increased, p.OpeningBlowIncrease());
+                *openingDelta = critFactor * Core::HitIncreaseDelta(increased, snap->passiveAilments.OpeningBlowIncrease());
             return std::max(0.0, 1.0 + increased / 100.0) * critFactor;
         }
 

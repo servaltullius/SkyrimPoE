@@ -103,18 +103,18 @@ namespace SkyrimPoE::Core
     double RunicWard::Protect(double life, double damage, double deathLine) noexcept
     {
         const double fatal = std::max(0.0, life - std::max(0.0, deathLine));
-        // 게임 단위에서 꼭 사망선까지 떨어뜨리는 피해가 PoE 단위로 바꾸는 반올림 때문에 빠져나가지 않게 한다.
+        // PoE 단위로 바꾸는 반올림 때문에 꼭 사망선까지 떨어뜨리는 피해가 빠져나가거나, 꼭 맞는 수호가 모자란 것으로 읽히지 않게 한다.
         const double rounding = life * 1e-9;
         if (amount_ <= 0 || life <= 0 || !(damage > 0) || damage < fatal - rounding || !std::isfinite(life) || !std::isfinite(damage)) return damage;
         const double allowed = std::max(0.0, fatal - 1.0);
         const double cost = damage - allowed;
-        if (amount_ < cost) {
+        if (amount_ < cost - rounding) {
             const auto remaining = damage - amount_;
             amount_ = 0;
             // A fractional remainder cannot leave the character alive when the pool was insufficient.
             return std::max(fatal, remaining);
         }
-        amount_ -= cost;
+        amount_ = std::max(0.0, amount_ - cost);
         return allowed;
     }
 

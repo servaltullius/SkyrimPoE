@@ -3,7 +3,10 @@
 #include "core/NativeBinding.h"
 
 #include <algorithm>
+#include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace SkyrimPoE::Core
 {
@@ -193,7 +196,8 @@ namespace SkyrimPoE::Core
         }
 
         bool ReturnNativeSlotChildren(GemInstance& nativeSlotGem, IGemInventoryAdapter& inventory,
-            std::optional<InventoryItemKey>& lastReturnedKey, bool& anyReturned)
+            std::optional<InventoryItemKey>& lastReturnedKey, bool& anyReturned,
+            std::vector<std::pair<InventoryItemKey, std::string>>* returned = nullptr)
         {
             anyReturned = false;
             for (auto it = nativeSlotGem.socketedGems.begin(); it != nativeSlotGem.socketedGems.end();) {
@@ -204,6 +208,7 @@ namespace SkyrimPoE::Core
                 }
                 anyReturned = true;
                 lastReturnedKey = key;
+                if (returned) returned->emplace_back(*key, it->gemId);
                 it = nativeSlotGem.socketedGems.erase(it);
             }
             return true;
@@ -337,46 +342,64 @@ namespace SkyrimPoE::Core
             return { false, "가방이 가득 차 기존 젬을 돌려놓을 수 없습니다. 장비나 젬을 정리한 뒤 다시 장착하세요.", std::nullopt };
         }
 
-        // 1. 인벤토리에서 새 젬 1개 회수 시도(실패하면 기존 칸을 전혀 건드리지 않음)
+        constexpr auto kMismatch = "인벤토리 젬 정보가 요청과 일치하지 않거나 장착할 수 없는 종류입니다.";
+        if (itemKey.IsValid()) {
+            const auto peeked = inventory.PeekTrackedGem(itemKey);
+            if (peeked && peeked->gemId != def->id) return { false, kMismatch, std::nullopt };
+        }
+
+        // 기존 젬을 먼저 돌려놓고 새 젬을 꺼낸다. 새 젬을 먼저 꺼내면 되돌리기까지 실패했을 때 둘 곳이 없다.
+        // 이 순서에서는 어느 단계가 실패해도 모든 젬이 칸이나 가방에 남는다.
+        auto& slot = slots[slotIndex];
+        std::optional<InventoryItemKey> returnedKey;
+        std::vector<std::pair<InventoryItemKey, std::string>> returnedChildren;
+        const bool native = slot.occupied && IsNativeBindingId(slot.gem.gemId);
+        if (native) {
+            bool anyReturned = false;
+            if (!ReturnNativeSlotChildren(slot.gem, inventory, returnedKey, anyReturned, &returnedChildren)) {
+                return { false, "기존 칸의 보조 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", returnedKey, anyReturned };
+            }
+        } else if (slot.occupied) {
+            returnedKey = inventory.ReturnGem(slot.gem);
+            if (!returnedKey) {
+                return { false, "기존 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", std::nullopt };
+            }
+        }
+
         const std::uint8_t sockets = SupportsSubSockets(def->kind, generation)
             ? static_cast<std::uint8_t>(std::min<std::uint32_t>(defaultSockets, kMaxGemSockets))
             : static_cast<std::uint8_t>(0);
         auto taken = inventory.TakeGem(itemKey, gemId, sockets, nextInstanceId);
-        if (!taken) {
-            return { false, "인벤토리에 해당 젬이 남아 있지 않습니다.", std::nullopt };
-        }
-
         // 회수된 데이터 젬의 실제 ID와 종류를 다시 검증(위조/불일치 요청 방어)
-        const auto* takenDef = pack.FindGem(taken->gemId, generation);
+        const auto* takenDef = taken ? pack.FindGem(taken->gemId, generation) : nullptr;
         if (!takenDef || taken->gemId != def->id || !IsMainSlotEquipable(takenDef->kind)) {
-            (void)inventory.ReturnGem(std::move(*taken));
-            return { false, "인벤토리 젬 정보가 요청과 일치하지 않거나 장착할 수 없는 종류입니다.", std::nullopt };
+            std::string message = taken ? kMismatch : "인벤토리에 해당 젬이 남아 있지 않습니다.";
+            if (taken) (void)inventory.ReturnGem(std::move(*taken));
+            // 돌려놓은 젬을 다시 끼운다. 꺼내지 못한 것은 가방에 남긴다.
+            bool restored = true;
+            if (native) {
+                for (const auto& [key, id] : returnedChildren) {
+                    if (auto child = inventory.TakeGem(key, id, 0, nextInstanceId)) slot.gem.socketedGems.push_back(std::move(*child));
+                    else restored = false;
+                }
+            } else if (returnedKey) {
+                const auto id = slot.gem.gemId;
+                const auto count = slot.gem.socketCount;
+                if (auto old = inventory.TakeGem(*returnedKey, id, count, nextInstanceId)) {
+                    slot.gem = std::move(*old);
+                } else {
+                    restored = false;
+                    slot = SkillSlot{ .slotIndex = slotIndex };
+                    UnlinkTriggersPointingTo(slots, slotIndex);
+                }
+            }
+            if (restored) return { false, std::move(message), std::nullopt };
+            return { false, message + " 끼워 둔 젬은 가방에 돌려놓았습니다.", returnedKey, true };
         }
         if (!SupportsSubSockets(takenDef->kind, generation)) {
             taken->socketCount = 0;
         }
-
-        // 2. 기존 칸이 차 있으면 기존 젬(또는 네이티브 바인딩의 보조 젬들)을 인벤토리로 반환
-        auto& slot = slots[slotIndex];
-        std::optional<InventoryItemKey> returnedKey;
-        if (slot.occupied) {
-            if (IsNativeBindingId(slot.gem.gemId)) {
-                bool anyReturned = false;
-                if (!ReturnNativeSlotChildren(slot.gem, inventory, returnedKey, anyReturned)) {
-                    (void)inventory.ReturnGem(std::move(*taken));
-                    return { false, "기존 칸의 보조 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", returnedKey, anyReturned };
-                }
-            } else {
-                GemInstance oldGem = std::move(slot.gem);
-                returnedKey = inventory.ReturnGem(oldGem);
-                if (!returnedKey) {
-                    slot.gem = std::move(oldGem);
-                    (void)inventory.ReturnGem(std::move(*taken));
-                    return { false, "기존 젬을 인벤토리로 반환하지 못해 장착을 취소했습니다.", std::nullopt };
-                }
-            }
-            UnlinkTriggersPointingTo(slots, slotIndex);
-        }
+        if (slot.occupied) UnlinkTriggersPointingTo(slots, slotIndex);
 
         slot.slotIndex = slotIndex;
         slot.occupied = true;

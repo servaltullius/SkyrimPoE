@@ -98,6 +98,27 @@ POE_TEST("Charge Regulation ends the same way whether time passes in one update 
     }
 }
 
+POE_TEST("Charge Regulation loses to an expiry at the same moment however the last quarter second is divided")
+{
+    ChargeParameters rules;
+    rules.regulationSeconds = 10.0;
+    const auto run = [&](std::initializer_list<double> last) {
+        ChargePool pool;
+        (void)pool.Gain(ChargeKind::Power, 1, rules, kNever);
+        for (int i = 0; i < 20; ++i) (void)pool.Advance(0.25, rules, kNever);
+        (void)pool.Gain(ChargeKind::Power, 1, rules, kNever);  // 두 번째 주기와 만료가 모두 20초다
+        for (int i = 0; i < 59; ++i) (void)pool.Advance(0.25, rules, kNever);
+        POE_CHECK(pool.Counts()[kPower] == 1);
+        unsigned consumed = 0;
+        for (const double seconds : last) consumed += pool.Advance(seconds, rules, kNever)[kPower];
+        POE_CHECK(pool.Counts()[kPower] == 0);
+        return consumed;
+    };
+    POE_CHECK(run({ 0.25 }) == 0);
+    POE_CHECK(run({ 0.045, 0.205 }) == 0);
+    POE_CHECK(run({ 0.1, 0.1, 0.05 }) == 0);
+}
+
 POE_TEST("Charges follow the tree: duration, extra charges, filling, keeping and Resonance")
 {
     const auto stats = ChargeEngine({ "20% increased Frenzy Charge Duration", "15% increased Endurance, Frenzy and Power Charge Duration",

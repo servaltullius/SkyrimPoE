@@ -327,8 +327,13 @@ namespace SkyrimPoE::Core
         return true;
     }
 
-    std::optional<TotemPlan> TotemState::Plan(const P& p, const TotemPlacement& req) const
+    std::optional<TotemPlan> TotemState::Plan(const P& p, const TotemPlacement& req, TotemRefusal* why) const
     {
+        const auto refuse = [why](TotemRefusal reason) {
+            if (why) *why = reason;
+            return std::nullopt;
+        };
+        if (why) *why = TotemRefusal::Other;
         if (!p.enabled || req.kind >= K::Count || !req.owner || !req.validGround || !Finite(req.position) ||
             (req.kind == K::Spell && !req.source) || (data_.count && data_.entries[0].owner != req.owner) ||
             !std::isfinite(req.distanceMetres) || req.distanceMetres < 0 || req.distanceMetres > p.PlacementRange() ||
@@ -351,7 +356,7 @@ namespace SkyrimPoE::Core
         if (p.Bond()) {
             plan.spirit = kSpiritPerTotem;
             const auto* refund = Find(plan.replaceId);
-            if (req.freeSpirit + (refund ? refund->spirit : 0) < plan.spirit) return std::nullopt;
+            if (req.freeSpirit + (refund ? refund->spirit : 0) < plan.spirit) return refuse(TotemRefusal::Spirit);
         } else {
             plan.mana = 10;
             // 1.0.1 ActiveSkills: ancestral_warrior_totem and summon_meta_totem_spell.
@@ -360,15 +365,17 @@ namespace SkyrimPoE::Core
                 plan.power = std::min(3u, req.power);
                 plan.endurance = 3 - plan.power;
             }
-            if (req.mana < plan.mana || req.endurance < plan.endurance) return std::nullopt;
+            if (req.mana < plan.mana) return refuse(TotemRefusal::Mana);
+            if (req.endurance < plan.endurance) return refuse(TotemRefusal::Charges);
         }
+        if (why) *why = TotemRefusal::None;
         return plan;
     }
 
-    std::optional<TotemPlan> TotemState::Prepare(const P& p, const TotemPlacement& req)
+    std::optional<TotemPlan> TotemState::Prepare(const P& p, const TotemPlacement& req, TotemRefusal* why)
     {
         pending_ = {};
-        auto plan = Plan(p, req);
+        auto plan = Plan(p, req, why);
         if (!plan || sequence_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
         plan->token = ++sequence_;
         pending_ = *plan;

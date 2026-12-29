@@ -28,6 +28,7 @@ namespace
         std::unordered_map<std::uint16_t, GemInstance> trackedByUid;
         std::uint16_t nextUid = 0x7001;
         bool failNextReturn = false;
+        int failTakes = 0;
         std::size_t freeNumbers = 1000;
 
         bool CanReturnGems(std::size_t count) const override { return freeNumbers >= count; }
@@ -38,6 +39,10 @@ namespace
             std::uint8_t defaultSockets,
             std::uint64_t& nextInstanceId) override
         {
+            if (failTakes > 0) {
+                --failTakes;
+                return std::nullopt;
+            }
             if (key.IsValid()) {
                 const auto it = trackedByUid.find(key.uniqueId);
                 if (it != trackedByUid.end()) {
@@ -102,6 +107,56 @@ POE_TEST("GemTransaction: replacing a gem takes nothing out when the bag has no 
     POE_CHECK(slots[1].gem.gemId == "Cyclone" && inv.trackedByUid.size() == 3);
 }
 
+POE_TEST("GemTransaction: no gem disappears when both the swap and its undo fail")
+{
+    const DataPack pack = LoadStage2Pack();
+    const auto setup = [&](auto&& run) {
+        std::array<SkillSlot, kSkillSlotCount> slots{};
+        std::uint64_t nextId = 100;
+        MockGemInventory inv;
+        slots[0] = { .slotIndex = 0, .occupied = true, .gem = { .instanceId = 1, .gemId = "Cyclone", .level = 9, .socketCount = 3 } };
+        slots[1] = { .slotIndex = 1, .occupied = true, .gem = { .instanceId = 2, .gemId = "SupportCastOnCriticalStrike" }, .linkedAttackSlot = 0 };
+        slots[2] = { .slotIndex = 2, .occupied = true, .gem = { .instanceId = 3, .gemId = "spell:Skyrim.esm|00012FCD", .socketCount = 3,
+            .socketedGems = { { .instanceId = 4, .gemId = "SupportMeleePhysicalDamage" }, { .instanceId = 5, .gemId = "SupportConcentratedEffect" } } } };
+        inv.plainCounts["IceNova"] = 1;
+        run(slots, nextId, inv);
+        POE_CHECK(inv.plainCounts["IceNova"] == 1);
+    };
+    // 옛 젬을 돌려놓지 못하면 아무것도 꺼내지 않는다.
+    setup([&](auto& slots, auto& nextId, auto& inv) {
+        inv.failNextReturn = true;
+        const auto result = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "IceNova", 3, pack, inv);
+        POE_CHECK(!result.ok && !result.partialSlotMutation && inv.trackedByUid.empty());
+        POE_CHECK(slots[0].gem.instanceId == 1 && slots[1].linkedAttackSlot == 0);
+    });
+    // 새 젬을 꺼내지 못하면 옛 젬을 다시 끼운다.
+    setup([&](auto& slots, auto& nextId, auto& inv) {
+        inv.failTakes = 1;
+        const auto result = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "IceNova", 3, pack, inv);
+        POE_CHECK(!result.ok && !result.partialSlotMutation && inv.trackedByUid.empty());
+        POE_CHECK(slots[0].occupied && slots[0].gem.instanceId == 1 && slots[0].gem.level == 9 && slots[1].linkedAttackSlot == 0);
+    });
+    // 다시 끼우지도 못하면 옛 젬은 가방에 남고, 빈 칸을 저장하라고 알린다.
+    setup([&](auto& slots, auto& nextId, auto& inv) {
+        inv.failTakes = 2;
+        const auto result = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "IceNova", 3, pack, inv);
+        POE_CHECK(!result.ok && result.partialSlotMutation && result.returnedKey);
+        POE_CHECK(!slots[0].occupied && slots[1].linkedAttackSlot == -1);
+        POE_CHECK(inv.trackedByUid.size() == 1 && inv.trackedByUid.begin()->second.instanceId == 1 && inv.trackedByUid.begin()->second.level == 9);
+    });
+    // 원본 주문 칸의 보조도 같다.
+    for (const int failures : { 1, 2, 3 }) {
+        setup([&](auto& slots, auto& nextId, auto& inv) {
+            inv.failTakes = failures;
+            const auto result = GemTransaction::EquipSkillGem(slots, nextId, 2, {}, "IceNova", 3, pack, inv);
+            POE_CHECK(!result.ok && result.partialSlotMutation == (failures > 1));
+            POE_CHECK(slots[2].occupied && slots[2].gem.gemId == "spell:Skyrim.esm|00012FCD");
+            POE_CHECK(slots[2].gem.socketedGems.size() == static_cast<std::size_t>(3 - failures));
+            POE_CHECK(inv.trackedByUid.size() == static_cast<std::size_t>(failures - 1));
+        });
+    }
+}
+
 POE_TEST("GemTransaction: duplicate request on last gem, rollback on failure, and data-gem round-trip preservation")
 {
     const DataPack pack = LoadStage2Pack();
@@ -163,13 +218,13 @@ POE_TEST("GemTransaction: duplicate request on last gem, rollback on failure, an
     POE_CHECK(slots[4].gem.socketedGems.size() == 1 && slots[4].gem.socketedGems[0].level == 7);
     POE_CHECK(slots[4].gem.socketedGems[0].socketedGems.size() == 1 && slots[4].gem.socketedGems[0].socketedGems[0].level == 4);
 
-    // 4. 중간 실패 롤백: 슬롯 0 교체 시 기존 Cyclone 반환이 실패하면 슬롯 0 유지 + 새 젬도 인벤토리로 복구
+    // 4. 슬롯 0 교체 시 기존 Cyclone 반환이 실패하면 슬롯 0 유지 + 새 젬은 꺼내지 않음
     inv.plainCounts["SupportCastOnCriticalStrike"] = 1;
     inv.failNextReturn = true;
     const auto failSwap = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "SupportCastOnCriticalStrike", 3, pack, inv);
     POE_CHECK(!failSwap.ok);
     POE_CHECK(slots[0].occupied && slots[0].gem.gemId == "Cyclone");
-    POE_CHECK(inv.trackedByUid.size() == 1);  // 새 젬이 유실되지 않고 인벤토리로 되돌려짐
+    POE_CHECK(inv.plainCounts["SupportCastOnCriticalStrike"] == 1 && inv.trackedByUid.empty());
 
     // 5. 추적 키 미존재 요청 시 순정 젬 스택을 오소비하지 않음(결정 137(마))
     inv.plainCounts["Cyclone"] = 1;
