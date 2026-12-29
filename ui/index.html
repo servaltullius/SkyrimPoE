@@ -134,25 +134,29 @@
         </section>
       </div>
 
-      <!-- 탭 1(세대 1, 결정 308): 칸 행 + 오른쪽 상황 패널(상세 ↔ 선택 창 ↔ 가방 ↔ 미가공 젬). 세대 0은 위 화면을 그대로 쓴다. -->
+      <!-- 탭 1(세대 1, 결정 557): 스킬 칸 | 고른 칸의 소켓과 수치 | 넣을 수 있는 것, 아래 능력치 한 줄. 세대 0은 위 화면을 그대로 쓴다. -->
       <div id="tab-panel-skills2" class="sk2 hidden">
-        <section class="sk2-main">
+        <section class="sk2-main" aria-label="스킬 칸">
           <div class="sk2-spirit">
             <div class="sk2-spirit-top">
               <span class="sk2-spirit-label">정신력</span>
-              <div id="sk2-spirit-bar" class="sk2-spirit-bar" role="img" aria-label="정신력 예약"></div>
-              <span id="sk2-spirit-text" class="sk2-spirit-text">0 / 100</span>
+              <span id="sk2-spirit-text" class="sk2-spirit-text"></span>
             </div>
-            <div id="sk2-spirit-note" class="sk2-spirit-note"></div>
+            <div id="sk2-spirit-bar" class="sk2-spirit-bar" role="img" aria-label="정신력 예약"></div>
           </div>
-          <button type="button" id="starter-entry" class="starter-entry hidden"></button>
+          <div class="sk2-notices">
+            <button type="button" id="starter-entry" class="starter-entry hidden"></button>
+            <button type="button" id="sk2-grants-open" class="sk2-grants-open hidden" data-focus="grants" aria-controls="sk2-side"></button>
+          </div>
           <section id="sk2-grants" class="sk2-grants hidden" aria-labelledby="sk2-grants-heading">
             <h2 id="sk2-grants-heading">전직 스킬 <span id="sk2-grant-count"></span></h2>
             <div id="sk2-grant-list" class="sk2-grant-list"></div>
           </section>
           <div id="sk2-rows" class="sk2-rows"></div>
         </section>
-        <aside id="sk2-side" class="sk2-side"></aside>
+        <section id="sk2-board" class="sk2-board" aria-label="고른 스킬"></section>
+        <aside id="sk2-side" class="sk2-side" aria-label="넣을 수 있는 것"></aside>
+        <div id="sk2-strip" class="sk2-strip"></div>
       </div>
 
       <!-- 탭 2: 패시브 스킬 트리 (Canvas 2D + 타일 캐시 + HTML 오버레이) -->
@@ -486,6 +490,7 @@
   <div id="layout-root" class="layout-root hidden"></div>
 
   <script src="tree-data.js"></script>
+  <script src="gem-art.js"></script>
   <script src="app.js"></script>
   <script src="tree.js"></script>
   <script src="gear.js"></script>

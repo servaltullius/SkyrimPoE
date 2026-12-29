@@ -302,6 +302,7 @@ add_executable(skyrimpoe_tests
     tests/test_skill_buffs.cpp
     tests/test_fragment_shot.cpp
     tests/test_spirit_breakdown.cpp
+    tests/test_socket_preview.cpp
     tests/test_items.cpp
     tests/test_p5_item_pack.cpp
     tests/test_p5_item_roll.cpp
@@ -485,8 +486,9 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/hud.js"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/hud.js"
-    # 결정 556: HUD와 화면 배치가 함께 쓰는 조각 그림, 화면 배치
+    # 젬 문양(결정 557), HUD와 화면 배치가 함께 쓰는 조각 그림과 화면 배치(결정 556)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/gem-art.js"
         "${POE_UI_DIR}/hud-pieces.js"
         "${POE_UI_DIR}/layout.js"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel"

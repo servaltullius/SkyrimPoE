@@ -11,7 +11,6 @@
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/FragmentRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
-#include "runtime/CameraShake.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -233,7 +232,6 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                     static_cast<float>(drop->position.y), rain->height};
                 const float radius = static_cast<float>(plan.impactRadiusSkyrim);
                 SoundEffects::Play(plan.outward ? Core::SoundCue::HailHit : Core::SoundCue::ArrowHit, at);
-                if (plan.outward) CameraShake::Play(Core::ShakeKind::HailHit, at);
                 if (!cue.visual) SkillExecution::SpawnHarmlessVfx(at, plan.outward ? FormIds::kVfxIceNova : FormIds::kVfxSlamBurst, {}, radius / 140.0f);
                 for (const auto& enemy : SkillExecution::CollectHostileTargets(player, at, radius)) {
                     if (!valid()) break;

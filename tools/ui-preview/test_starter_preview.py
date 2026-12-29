@@ -50,8 +50,8 @@ def test_starter_routes(preview_page, query, gem, expected):
     assert js("q('.start-gem').dataset.gem") == gem
     js("act();act()")
     assert js("model.slots[0].occupied && model.starter.received.length===1")
-    content = js("q('#sk2-side').innerText")
-    assert expected in content and "undefined" not in content
+    content = js("q('#tab-panel-skills2').innerText")
+    assert expected in js("q('#sk2-board').innerText") and "undefined" not in content
     assert not preview_page[-1]
 
 

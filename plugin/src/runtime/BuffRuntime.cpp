@@ -58,6 +58,7 @@ namespace SkyrimPoE::Runtime
             std::string_view gemId;
             std::string signature;
             std::uint64_t instanceId = 0;
+            std::uint8_t level = 0;
             std::uint8_t quality = 0;
             bool active = false;
             std::variant<std::monostate, IronWard, ArcticArmour, TimeOfNeed> buff;
@@ -124,7 +125,7 @@ namespace SkyrimPoE::Runtime
                 s.instanceId = slot.gem.instanceId;
                 s.quality = quality;
                 s.active = active;
-                const auto level = slot.gem.level;
+                const auto level = s.level = slot.gem.level;
                 if (id == BuffRuntime::kIronWardGemId) {
                     s.gemId = BuffRuntime::kIronWardGemId;
                     if (const auto values = Core::ReadIronWardValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
@@ -159,6 +160,8 @@ namespace SkyrimPoE::Runtime
                 const auto& s = g_slots[i];
                 auto& v = views[i];
                 v.gemId = s.gemId;
+                v.instanceId = s.instanceId;
+                v.level = s.level;
                 v.active = s.active;
                 if (const auto* ward = std::get_if<IronWard>(&s.buff)) {
                     v.kind = BuffRuntime::BuffKind::IronWard;

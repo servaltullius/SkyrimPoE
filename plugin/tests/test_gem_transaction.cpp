@@ -227,3 +227,20 @@ POE_TEST("Uninstall clears links and retries only gems that could not be returne
     POE_CHECK(attempted == secondAttempt);
     POE_CHECK(!slots[1].occupied && slots[1].gem.gemId.empty());
 }
+
+POE_TEST("GemTransaction: a repeated unsocket request removes only the gem it names")
+{
+    std::array<SkillSlot, kSkillSlotCount> slots{};
+    slots[0] = { .slotIndex = 0, .occupied = true,
+        .gem = { .instanceId = 1, .gemId = "gem.Spark", .level = 1, .socketCount = 3, .socketedGems = {
+            { .instanceId = 2, .gemId = "sup.Pierce1", .level = 1 },
+            { .instanceId = 3, .gemId = "sup.Multishot1", .level = 1 },
+            { .instanceId = 4, .gemId = "sup.ControlledDestruction", .level = 1 } } } };
+    MockGemInventory inv;
+    POE_CHECK(GemTransaction::UnsocketSubGem(slots, 0, -1, 0, inv, 1, 2).ok);
+    POE_CHECK(!GemTransaction::UnsocketSubGem(slots, 0, -1, 0, inv, 1, 2).ok);  // 이미 뺀 젬
+    POE_CHECK(slots[0].gem.socketedGems.size() == 2 && inv.trackedByUid.size() == 1);
+    // 앞의 젬이 빠져 번호가 밀렸어도 화면에서 고른 젬이 빠진다.
+    POE_CHECK(GemTransaction::UnsocketSubGem(slots, 0, -1, 2, inv, 1, 4).ok);
+    POE_CHECK(slots[0].gem.socketedGems.size() == 1 && slots[0].gem.socketedGems[0].gemId == "sup.Multishot1");
+}

@@ -42,16 +42,13 @@ def preview_tree_script(path):
 
 
 def skill_gems():
-    """Render level-one starter, bow and decision 408 gems from the plugin's pack."""
+    """Render level-one support, starter, bow and decision 408 gems from the plugin's pack."""
     gems = json.loads((ROOT / "data/packs/gen1/gems.json").read_bytes())["gems"]
     result = []
     for gem in gems.values():
         content_id = gem["contentId"]
         shape = gem["shape"]
-        if shape != "S7" and content_id not in GEMS2 and content_id not in {
-            "sup.DeadlyHerald", "sup.Multishot1", "sup.Pierce1", "sup.Aftershock1",
-            "sup.FistOfWar1", "sup.RapidCasting1", "gem.Spark",
-        }:
+        if shape not in ("S7", "S11") and content_id not in GEMS2 and content_id != "gem.Spark":
             continue
         effect = gem["effects"][0]
         level = effect["levels"]["1"]
@@ -72,13 +69,14 @@ def skill_gems():
             sign = -1 if key.startswith("-") else 1
             return f"{sign * values[key.removeprefix('-')] / float(divisor or 1):g}"
 
-        help_text = re.sub(r"\{([^{}]+)\}", expand, gem.get("helpKo", ""))
+        values["@spirit"] = level.get("spiritReservationFlat", 0)
+        help_text, effect_text = (re.sub(r"\{([^{}]+)\}", expand, gem.get(key, "")) for key in ("helpKo", "effectKo"))
         if level.get("costMultiplier", 1) > 1:
             help_text += f" 비용 ×{level['costMultiplier']:g}."
         if shape == "S11" and level.get("spiritReservationFlat", 0):
             help_text += f" 정신력 예약 +{level['spiritReservationFlat']}."
         result.append({
-            "gemId": content_id, "name": gem["nameKo"], "help": help_text,
+            "gemId": content_id, "name": gem["nameKo"], "help": help_text, "effect": effect_text,
             "kind": {"S1": "spell", "S7": "attack_bow", "S9": "herald", "S11": "support"}[shape],
             "gemFamily": gem["source"].get("gemFamily"), "decision408": content_id in GEMS2,
             "hitDamageMult": values["@bowAttack"] / 100, "magickaCost": values["@mana"],
@@ -141,7 +139,7 @@ def main():
         "/gear-preview.js": (JS_TYPE, ("window.POE_PREVIEW_JEWELS = " + json.dumps(preview_jewels()) + ";\n").encode()
                              + (HERE / "gear-preview.js").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
-           for name in ("app", "tree", "gear", "maps", "hud", "hud-pieces", "layout")},
+           for name in ("app", "tree", "gear", "maps", "hud", "hud-pieces", "layout", "gem-art")},
         "/hud-preview.js": (JS_TYPE, b"window.POE_HUD_LAYOUT = " + (HERE / "hud-layout.json").read_bytes() + b";\n"
                             + (HERE / "hud-preview.js").read_bytes()),
         # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html?state=fight).

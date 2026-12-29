@@ -54,6 +54,7 @@ namespace SkyrimPoE::Runtime
         {
             bool isMeta = false;
             std::string gemId;
+            std::string gemSignature;
             std::string signature;
             std::uint64_t planSnapVersion = 0;
             bool active = false;
@@ -151,7 +152,8 @@ namespace SkyrimPoE::Runtime
                 return plan;
             }
             if (plan.delivery == Core::NativeMetaDelivery::Unverified) {
-                plan.reason = "확인 전 주문(지면 대상·대상 지정·접촉·망토, 결정 305)";
+                // 확인하지 않은 갈래는 막아 둔다(결정 305).
+                plan.reason = "아직 발동할 수 없는 주문(지면 대상·대상 지정·접촉·망토)";
                 return plan;
             }
 
@@ -189,6 +191,7 @@ namespace SkyrimPoE::Runtime
                 v.isMeta = s.isMeta;
                 v.active = s.active;
                 v.gemId = s.gemId;
+                v.gemSignature = s.gemSignature;
                 v.energy = s.energy.DisplayEnergy();
                 v.maxEnergy = s.maxEnergy;
                 v.triggers = s.triggers;
@@ -230,7 +233,8 @@ namespace SkyrimPoE::Runtime
                 // 켜짐: Spirit을 예약해 실제로 적용된 칸. 시험 세션의 미준비 우회는 요청한 켜기로 본다.
                 const bool active = ready ? (snap->effectiveActiveAuraMask & bit) != 0
                                           : (allowUnready && (state.activeAuraMask & bit) != 0);
-                const auto signature = Core::MakeMetaEnergySignature(slot.gem) + ':' +
+                s.gemSignature = Core::MakeMetaEnergySignature(slot.gem);
+                const auto signature = s.gemSignature + ':' +
                     std::to_string(def->CalculationLevel(slot.gem.level, snap->requiredAttributeSkillLevels));
                 if (!s.isMeta || s.signature != signature || s.active != active) {
                     // 담긴 것·켜기·레벨이 바뀌면 에너지를 0으로(계획 4.5)

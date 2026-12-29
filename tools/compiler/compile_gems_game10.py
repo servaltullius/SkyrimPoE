@@ -239,7 +239,8 @@ def apply_hit_effects(gems, catalog, tables, game, hashes):
         gem.update(name=name, nameKo=names[identity["gameId"]]["Name"], tags=entry["gemTags"],
                    displayGrade="", tagString="Lightning, Cold, Fire",
                    attributeMultipliers={"reqStr": 0, "reqDex": 0, "reqInt": 100},
-                   helpKo="명중 시 적의 화염·냉기·번개 저항을 {" + ELEMENTAL + "}% 관통합니다.")
+                   helpKo="명중 시 적의 화염·냉기·번개 저항을 {" + ELEMENTAL + "}% 관통합니다.",
+                   effectKo="원소 저항 {" + ELEMENTAL + "}% 관통")
         gem["source"].update(identity, gemFamily=name)
         primary.update(name=name, grantedEffectId=pen_id, color=3, gemFamily=[identity["variantId"]],
                        requireSkillTypes=hit_types, excludeSkillTypes=[], addSkillTypes=[])
@@ -346,6 +347,7 @@ def apply_enduring_impact(gems, catalog, tables):
         effect["addSkillTypes"] = source["addedSkillTypes"]
         gems[key]["helpKo"] = ("강한 기절을 일으키면 적 위력 1당 {" + STUN_POWER +
                                "}% 확률로 인내 충전을 얻습니다. 보스를 강하게 기절시키면 " + str(chance // 5) + "개를 얻습니다.")
+        gems[key]["effectKo"] = "강한 기절에 인내 충전, 위력 1당 {" + STUN_POWER + "}%"
         applied[key] = {"effect": effect_id, "constantStats": constants}
     return applied
 
@@ -371,6 +373,7 @@ def apply_chain_support(gem, client, client_set):
     target["constantStats"] = [list(pair) for pair in constants.items()]
     gem["helpKo"] = ("투사체가 {number_of_chains}번 더 연쇄합니다. "
                      "연쇄 후 명중 피해가 {-" + CHAIN_FOLLOWUP_PENALTY + "}% 감소합니다.")
+    gem["effectKo"] = "{number_of_chains}번 연쇄, 연쇄 뒤 피해 {" + CHAIN_FOLLOWUP_PENALTY + "}%"
     return {"effect": effect_id, "constantStats": constants}
 
 
@@ -436,6 +439,7 @@ def apply_brutality_support(gem, client, client_set):
     target.pop("statMap", None)
     gem["helpKo"] = ("피해의 {" + BRUTALITY_GAIN + "}%를 물리 피해로 추가 획득합니다. "
                      "원소 피해가 {-" + BRUTALITY_ELEMENTAL + "}% 감소합니다.")
+    gem["effectKo"] = "물리 추가 피해 {" + BRUTALITY_GAIN + "}%, 원소 피해 {" + BRUTALITY_ELEMENTAL + "}%"
     return {"effect": effect_id, "clientSkillTypes": owned["allowedSkillTypes"],
             "runtimeSkillTypes": runtime_types, "constantStats": constants}
 

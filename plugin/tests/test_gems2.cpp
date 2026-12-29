@@ -510,6 +510,19 @@ POE_TEST("Gems2 marker requires a protected p4b_save session")
     }
 }
 
+POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
+{
+    using SkyrimPoE::Runtime::AutoTestMarker::ParseMarker;
+    using SkyrimPoE::Runtime::AutoTestMarker::ShowcaseScenes;
+    std::istringstream gems("only=showcase\nscenes=gems\nout_save=showcase_probe\nquit=true\n");
+    const auto parsed = ParseMarker(gems);
+    POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
+    for (const auto* marker : { "only=showcase\nscenes=gem\nout_save=showcase_probe\nquit=true\n", "only=gems2\nscenes=gems\nquit=true\n" }) {
+        std::istringstream invalid(marker);
+        POE_CHECK(!ParseMarker(invalid));
+    }
+}
+
 POE_TEST("Gems2 non-weapon player kills spread Plague without modifying the Thunder storm")
 {
     const auto& pack = Gems2Pack();

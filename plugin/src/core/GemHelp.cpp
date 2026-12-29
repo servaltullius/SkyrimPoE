@@ -26,6 +26,7 @@ namespace SkyrimPoE::Core
                 if (key == "@attackSpeed") return 100.0 + row->attackSpeedMultiplier;
                 if (key == "@bowAttack") return row->baseMultiplier * (100.0 + row->attackSpeedMultiplier);
                 if (key == "@mana") return row->manaCost;
+                if (key == "@spirit") return row->spiritReservationAddition;
             }
             return std::nullopt;
         }
@@ -91,5 +92,10 @@ namespace SkyrimPoE::Core
             }
         }
         return out;
+    }
+
+    std::string BuildGemEffectText(const SkillEffectDefinition& gem, std::uint8_t level)
+    {
+        return ExpandText(gem.effectText, [&](const std::string& key) { return FindValue(gem, level, key); });
     }
 }

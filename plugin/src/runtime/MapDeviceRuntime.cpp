@@ -1437,29 +1437,6 @@ namespace SkyrimPoE::Runtime
             return RE::NiPointer<RE::Actor>{ actor };
         }
 
-        void SpawnHarmlessVfxAtActor(RE::Actor* target, RE::FormID vfxLocalId)
-        {
-            if (!target || vfxLocalId == 0) {
-                return;
-            }
-            auto* expl = FormIds::Lookup<RE::BGSExplosion>(vfxLocalId);
-            auto* dataHandler = RE::TESDataHandler::GetSingleton();
-            if (!expl || !dataHandler) {
-                return;
-            }
-            (void)dataHandler->CreateReferenceAtLocation(
-                expl,
-                target->GetPosition(),
-                RE::NiPoint3{},
-                target->GetParentCell(),
-                target->GetWorldspace(),
-                nullptr,
-                nullptr,
-                RE::ObjectRefHandle{},
-                false,
-                true);
-        }
-
         void ExecuteArena4PhaseTransitionOnMainThread(
             std::uint8_t newPhase, RE::FormID bossFormId, std::uint64_t runId)
         {
@@ -1481,7 +1458,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             {
-                SpawnHarmlessVfxAtActor(boss.get(), FormIds::kVfxFireBurst);
+                SkillExecution::SpawnHarmlessVfx(boss->GetPosition(), FormIds::kVfxFireBurst);
                 PromoteMapBoss(boss.get(), true, newPhase, {});
             }
 

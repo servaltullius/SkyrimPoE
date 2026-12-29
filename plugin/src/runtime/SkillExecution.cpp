@@ -12,6 +12,10 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 
+#include <array>
+#include <unordered_map>
+#include <utility>
+
 namespace SkyrimPoE::Runtime
 {
     namespace
@@ -33,6 +37,28 @@ namespace SkyrimPoE::Runtime
             DirectDamageScope& operator=(const DirectDamageScope&) = delete;
         };
 
+        // 엔진은 소리가 붙은 폭발이 터질 때마다 카메라를 1.25초 흔든다(AE 43869가 ShakeCamera를 부름, 세기는 반경 × 0.001).
+        // 우리 폭발은 연출뿐이라 폼에서 소리를 떼어 두고 같은 소리를 직접 튼다. 화면은 CameraShake만 흔든다(결정 522).
+        // 주 갱신 스레드 전용.
+        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at)
+        {
+            using Sounds = std::array<RE::BGSSoundDescriptorForm*, 2>;
+            static std::unordered_map<RE::FormID, Sounds> taken;
+            const auto [entry, first] = taken.try_emplace(explosion.GetFormID());
+            if (first) {
+                entry->second = { std::exchange(explosion.data.sound1, nullptr), std::exchange(explosion.data.sound2, nullptr) };
+            }
+            constexpr std::uint32_t kExplosionSoundFlags = 0x10;  // 엔진이 폭발 소리에 쓰는 값
+            auto* audio = RE::BSAudioManager::GetSingleton();
+            for (auto* sound : entry->second) {
+                RE::BSSoundHandle handle;
+                if (audio && sound && audio->GetSoundHandle(handle, sound, kExplosionSoundFlags) &&
+                    handle.SetPosition(at.x, at.y, at.z)) {
+                    handle.Play();
+                }
+            }
+        }
+
         void SpawnHarmlessExplosionAt(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& origin,
@@ -46,6 +72,7 @@ namespace SkyrimPoE::Runtime
             if (!player || !expl || !dataHandler) {
                 return;
             }
+            PlayExplosionSounds(*expl, origin);
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
             const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,

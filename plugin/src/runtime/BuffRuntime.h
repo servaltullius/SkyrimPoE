@@ -68,6 +68,8 @@ namespace SkyrimPoE::Runtime
         struct SlotView
         {
             std::string_view gemId;
+            std::uint64_t instanceId = 0;  // 이 값을 계산한 때의 젬과 레벨
+            std::uint8_t level = 0;
             BuffKind kind = BuffKind::None;
             bool active = false;
             double storedDamagePoe = 0.0;

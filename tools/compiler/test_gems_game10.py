@@ -692,3 +692,17 @@ def test_enduring_impact_uses_monster_power(candidate):
         assert effect["statSets"][0]["constantStats"] == [[compiler.STUN_POWER, chance]]
         assert effect["addSkillTypes"] == ["GeneratesCharges"]
         assert f"{chance // 5}개" in gem["helpKo"]
+
+
+def test_every_support_has_a_short_effect_with_known_figures(candidate):
+    """보조 젬 목록의 짧은 효과 글이 1.0 수치로 모두 채워지는지 본다. 자료에 없는 토큰은 화면에 그대로 나온다."""
+    supports = {key: gem for key, gem in candidate["gems"].items() if gem["shape"] == "S11" and gem["ready"]}
+    assert supports
+    for key, gem in supports.items():
+        level = gem["effects"][0]["levels"]["1"]
+        known = {"@spirit"} if level.get("spiritReservationFlat") else set()
+        for effect in gem["effects"]:
+            for stat_set in effect["statSets"]:
+                known |= {name for name, _ in stat_set.get("constantStats", [])} | set(stat_set["stats"])
+        tokens = {token.removeprefix("-").partition("/")[0] for token in re.findall(r"\{([^{}]+)\}", gem["effectKo"])}
+        assert tokens <= known, (key, tokens - known)

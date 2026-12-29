@@ -304,12 +304,25 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
       await page.locator('#tree-attribute-list input[value="' + id + '"]').check();
       await page.locator("#btn-attribute-apply").click();
     };
-    const rows = page.locator(".sk2-grant-row");
+    const rows = page.locator("#sk2-grant-list .sk2-grant-row");
     const side = page.locator(".sk2-grant-detail");
+    const fits = async selector => {
+      const found = page.locator(selector);
+      assert.equal(await found.count(), 1, selector);
+      assert.ok(await found.evaluate(e => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), "horizontal overflow: " + selector);
+    };
     const verifyLayout = async () => {
-      for (const selector of ["#sk2-grant-list", ".sk2-grant-detail", ".mode-grant .sk2-side-head"])
-        assert.ok(await page.locator(selector).evaluate(e => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth),
-          "horizontal overflow: " + selector);
+      await fits(".sk2-grant-detail");
+      await fits(".mode-grant .sk2-side-head");
+    };
+    // A short panel lists the granted skills on the right, behind a button (decision 557).
+    const openGrant = async (name = "") => {
+      const button = page.locator("#sk2-grants-open");
+      if (await button.isVisible()) {
+        await button.click();
+        await fits("#sk2-side .sk2-grant-list");
+      } else await fits("#sk2-grant-list");
+      await page.locator(".sk2-grant-row:visible").filter({ hasText: name }).click();
     };
     await clickClass("(Shadow)");
     await page.locator("#tree-asc-select").selectOption("asc.Infiltrator");
@@ -323,7 +336,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
       assert.equal(await rows.locator(".sk2-grant-name").innerText(), name);
       assert.equal(await rows.locator(".sk2-grant-type").innerText(), mode);
       await page.evaluate(() => commands.length = 0);
-      await rows.click();
+      await openGrant();
       const text = await side.innerText();
       for (const part of ["Lv.20","준비 중","발동하지 않습니다","5개 · 장착 미지원",value,"#15622","#" + id])
         assert.ok(text.includes(part), part);
@@ -337,7 +350,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
         await select(42117);
         await tab("skills");
         assert.equal(await rows.count(), 2);
-        await rows.filter({ hasText: "이자로의 프로토타입" }).click();
+        await openGrant("이자로의 프로토타입");
         assert.match(await side.innerText(), /#42117/);
         await page.setViewportSize({ width: 900, height: 600 });
         await verifyLayout();
@@ -362,7 +375,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
       await page.locator("#tree-asc-select").selectOption(asc);
       await select(effect);
       await tab("skills");
-      await rows.click();
+      await openGrant();
       assert.ok((await side.innerText()).includes(expected));
       assert.match(await side.innerText(), /준비 중/);
       await tab("tree");
@@ -373,7 +386,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
     await page.locator("#tree-asc-select").selectOption("asc.Infernalist");
     await select(60556);
     await tab("skills");
-    await rows.click();
+    await openGrant();
     for (const part of ["마나 25%", "초당 비용", "마나 5%", "30초", "1회"])
       assert.ok((await side.innerText()).includes(part), part);
     // The local bridge cannot activate a skill. Exercise ready/refresh messages separately.
@@ -401,7 +414,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
       window.toggleTemplate = panel.grantedSkills[0];
       poeUpdatePanel(JSON.stringify(panel));
     });
-    await rows.click();
+    await openGrant();
     const toggle = page.locator(".sk2-grant-toggle");
     for (const override of [{ ready: false }, { activation: "builtIn" }, { activation: "manual" },
       { reservation: 10 }, { enabled: null }, { sources: [] }]) {

@@ -233,13 +233,15 @@ namespace SkyrimPoE::Core
 
         // 소켓 탈착: 보조 젬 또는 발동/메타 안 주문 젬을 인벤토리로 반환(세대 1에서 triggeredSpellIndex >= 0은 거절).
         // 메타 안 스카이림 원본 주문은 실물이 없어 반환 없이 연결만 풀고, 이때 returnedKey는 비어 있다.
+        // instanceId를 주면 소켓 번호 대신 그 젬을 찾는다. 앞선 명령으로 번호가 밀렸어도 화면에서 고른 젬만 빠진다.
         static GemTransactionResult UnsocketSubGem(
             std::array<SkillSlot, kSkillSlotCount>& slots,
             std::uint8_t slotIndex,
             std::int32_t triggeredSpellIndex,
             std::size_t socketIndex,
             IGemInventoryAdapter& inventory,
-            std::uint32_t generation = 0);
+            std::uint32_t generation = 0,
+            std::uint64_t instanceId = 0);
 
         // 발동 젬의 연결 공격 칸 변경(세대 0 전용, 결정 100·131; 세대 1에서는 항상 거절, 결정 269·274)
         static GemTransactionResult LinkTriggerAttack(

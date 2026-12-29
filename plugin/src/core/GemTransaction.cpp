@@ -507,7 +507,7 @@ namespace SkyrimPoE::Core
             return { false, "집중 주문은 메타 젬에 담을 수 없습니다." };
         }
         if (ClassifyNativeMetaDelivery(desc) == NativeMetaDelivery::Unverified) {
-            return { false, "확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)이라 아직 메타 젬에 담을 수 없습니다(결정 305)." };
+            return { false, "땅을 겨누거나 대상을 지정하는 주문, 접촉 주문, 망토 주문은 아직 메타 젬에 담을 수 없습니다." };
         }
         if (!CanMetaSocketNativeSpell(*metaDef, InferNativeSpellSkillTypes(desc))) {
             return { false, "이 메타 젬에 담을 수 없는 스카이림 원본 주문입니다." };
@@ -864,7 +864,8 @@ namespace SkyrimPoE::Core
         std::int32_t triggeredSpellIndex,
         std::size_t socketIndex,
         IGemInventoryAdapter& inventory,
-        std::uint32_t generation)
+        std::uint32_t generation,
+        std::uint64_t instanceId)
     {
         if (generation >= 1 && triggeredSpellIndex >= 0) {
             return { false, "메타 젬에 담긴 주문 젬의 자체 소켓에는 접근할 수 없습니다.", std::nullopt };
@@ -884,11 +885,18 @@ namespace SkyrimPoE::Core
             targetParent = &rootGem.socketedGems[static_cast<std::size_t>(triggeredSpellIndex)];
         }
 
-        if (socketIndex >= targetParent->socketedGems.size()) {
+        auto& children = targetParent->socketedGems;
+        if (instanceId != 0) {
+            const auto it = std::ranges::find(children, instanceId, &GemInstance::instanceId);
+            if (it == children.end()) {
+                return { false, "이미 뺀 젬입니다.", std::nullopt };
+            }
+            socketIndex = static_cast<std::size_t>(it - children.begin());
+        }
+        if (socketIndex >= children.size()) {
             return { false, "잘못된 소켓 번호입니다.", std::nullopt };
         }
 
-        auto& children = targetParent->socketedGems;
         if (IsNativeBindingId(children[socketIndex].gemId)) {
             children.erase(children.begin() + static_cast<std::ptrdiff_t>(socketIndex));
             return { true, "메타 젬의 스카이림 원본 주문 연결을 해제했습니다.", std::nullopt };

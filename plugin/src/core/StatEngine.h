@@ -854,6 +854,10 @@ namespace SkyrimPoE::Core
         [[nodiscard]] std::shared_ptr<const StatSnapshot> GetSnapshot() const;
         [[nodiscard]] SpiritTogglePreview PreviewSpiritToggle(std::size_t slotIndex, std::uint16_t proposedMask,
             const DataPack& pack, const Config& config) const;
+        // 칸의 빈 소켓에 보조 젬 하나를 더 끼웠을 때의 계산(결정 557). 게시된 사본과 같은 층 ①·②를 읽고 아무것도 바꾸지 않는다.
+        // 빈 소켓이 없는 칸이면 nullptr.
+        [[nodiscard]] std::shared_ptr<const StatSnapshot> PreviewSocket(std::size_t slotIndex, const GemInstance& support,
+            const DataPack& pack, const Config& config) const;
         [[nodiscard]] bool IsDirty() const noexcept { return dirty_.load(std::memory_order_acquire); }
 
     private:

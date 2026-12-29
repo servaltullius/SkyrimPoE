@@ -308,6 +308,7 @@ namespace SkyrimPoE::Core
                 def.id = id;
                 def.name = gem.at("nameKo").get<std::string>();
                 def.helpText = gem.value("helpKo", std::string{});
+                def.effectText = gem.value("effectKo", std::string{});
                 def.qualityHelpText = gem.value("qualityHelpKo", std::string{});
                 def.color = primaryEffect.value("color", std::uint8_t{});
                 def.castTime = primaryEffect.value("castTime", 0.0);

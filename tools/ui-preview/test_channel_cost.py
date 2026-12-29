@@ -20,13 +20,16 @@ def test_channel_resource_cost(preview_page):
             pay(7.3,0);
         };
         poeCommand(JSON.stringify({op:'refresh'}))""")
-    wait("document.querySelector('.sk2-row').textContent.includes('초당마나 7.3')")
-    js("document.querySelector('.sk2-name').click()")
-    wait("document.querySelector('#sk2-side').textContent.includes('초당 마나 7.3')")
-
-    for mana, life, label in [(0, 7.3, "초당 생명 7.3"), (4, 3.3, "초당 마나 4 + 생명 3.3")]:
+    wait("document.querySelector('.sk2-row').textContent.includes('초당 마나 7.3')")
+    js("""document.querySelector('.sk2-name').click();
+        window.figures=()=>Object.fromEntries(Array.from(document.querySelectorAll('.sk2-figure'),
+            f=>[f.children[0].textContent,f.children[1].textContent]))""")
+    for mana, life, costs in [(7.3, 0, {"초당 마나": "7.3"}), (0, 7.3, {"초당 생명력": "7.3"}),
+                              (4, 3.3, {"초당 마나": "4", "초당 생명력": "3.3"})]:
         js(f"pay({mana},{life})")
-        wait(f"document.querySelector('#sk2-side').textContent.includes('{label}')")
+        shown = js("figures()")
+        assert {k: v for k, v in shown.items() if "마나" in k or "생명" in k} == costs
     js("pay(9,0,false)")
-    wait("!document.querySelector('#sk2-side').textContent.includes('초당 마나')")
+    assert js("figures()['마나']") == "9"
+    assert "초당" not in js("document.querySelector('#tab-panel-skills2').textContent")
     assert not errors

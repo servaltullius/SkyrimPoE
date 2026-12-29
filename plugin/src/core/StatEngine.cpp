@@ -2071,6 +2071,21 @@ namespace SkyrimPoE::Core
             preview->maxSpirit, preview->reservedSpirit };
     }
 
+    std::shared_ptr<const StatSnapshot> StatEngine::PreviewSocket(std::size_t slotIndex, const GemInstance& support,
+        const DataPack& pack, const Config& config) const
+    {
+        Layer1Input l1;
+        Layer2Input l2;
+        {
+            std::scoped_lock lock(inputMutex_);
+            l1 = *layer1_;
+            l2 = layer2_;
+        }
+        if (slotIndex >= l1.slots.size() || !l1.slots[slotIndex].HasFreeSocket()) return nullptr;
+        l1.slots[slotIndex].gem.socketedGems.push_back(support);
+        return ComputeSnapshot(l1, l2, pack, config, 0);
+    }
+
     std::shared_ptr<const StatSnapshot> StatEngine::ComputeSnapshot(
         const Layer1Input& l1,
         const Layer2Input& l2,

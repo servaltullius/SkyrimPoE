@@ -744,6 +744,7 @@ namespace SkyrimPoE::Runtime
             CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Knockbacks);
         }
 
+        // 그룹 번호가 없는 광선은 엔진의 충돌 표를 거치지 않고 모든 층에 부딪힌다(AE ID 78553). 지나갈 층은 여기에 모두 적어야 한다.
         bool IsAimRayIgnorableLayer(RE::COL_LAYER layer) noexcept
         {
             switch (layer) {
@@ -762,6 +763,7 @@ namespace SkyrimPoE::Runtime
             case RE::COL_LAYER::kConeProjectile:
             case RE::COL_LAYER::kCameraPick:
             case RE::COL_LAYER::kProjectile:
+            case RE::COL_LAYER::kSpell:  // 충돌층을 정하지 않은 투사체의 기본값(AE ID 17136). 빠지면 전기불꽃이 제 몸을 바닥으로 읽고 계속 떠오른다.
             case RE::COL_LAYER::kSpellExplosion:
                 return true;
             default:
@@ -1262,7 +1264,6 @@ namespace SkyrimPoE::Runtime
                 RE::Actor* const target = current.get();
                 const auto targetCenter = ActorAimCenter(target);
                 SpawnArcBoltBetween(player, prevHopOrigin, targetCenter);
-                CameraShake::Play(Core::ShakeKind::ArcHit, targetCenter);
                 if (gen1Primary) {
                     chainTravel += VecLen(targetCenter - prevHopOrigin);
                     BladePillarRuntime::OnLightningBeam(prevHopOrigin, targetCenter);

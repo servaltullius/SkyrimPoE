@@ -407,12 +407,15 @@ class StatDescriptions:
 
 
 def bundle_fields(row: dict) -> dict:
-    """묶음에서 팩으로 옮기는 표시·실행 필드. ready 젬은 화면 설명(helpKo)이 있어야 한다."""
+    """묶음에서 팩으로 옮기는 표시·실행 필드. ready 젬은 화면 설명(helpKo), 보조 젬은 짧은 효과(effectKo)도 있어야 한다."""
     if row["ready"] and not row.get("helpKo", "").strip():
         raise ValueError(f"{row['contentId']}: ready 젬에 화면 설명(helpKo)이 없습니다.")
+    if row["ready"] and row["shape"] == "S11" and not row.get("effectKo", "").strip():
+        raise ValueError(f"{row['contentId']}: ready 보조 젬에 짧은 효과(effectKo)가 없습니다.")
     fields = {key: row[key] for key in ("contentId", "nameKo", "displayGrade", "shape", "defaultInput", "ready")}
-    if "helpKo" in row:
-        fields["helpKo"] = row["helpKo"]
+    for key in ("helpKo", "effectKo"):
+        if key in row:
+            fields[key] = row[key]
     return fields
 
 

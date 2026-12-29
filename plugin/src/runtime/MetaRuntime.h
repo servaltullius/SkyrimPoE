@@ -56,6 +56,7 @@ namespace SkyrimPoE::Runtime
             bool isMeta = false;
             bool active = false;
             std::string gemId;
+            std::string gemSignature;  // 이 값을 계산한 때의 메타 젬과 담긴 것(Core::MakeMetaEnergySignature)
             double energy = 0.0;       // 표시용(0.01 내림)
             double maxEnergy = 0.0;
             std::uint32_t triggers = 0;

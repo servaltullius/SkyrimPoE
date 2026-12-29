@@ -1,22 +1,31 @@
 """세대 1 활 비교는 실제 앱을, 명령 응답과 발사 기록은 브라우저용 예시를 사용한다."""
 
 
-def test_bow_compare_and_change(preview_page):
-    origin, c, js, wait, shot, errors = preview_page
+def open_bow(page, view):
+    """활 칸을 열고 가운데를 소켓에서 view(compare, record, detail)로 바꾼다."""
+    origin, c, js, wait, _, _ = page
     c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
     c("Page.navigate", url=origin + "/?game=poe2&panel=skills&compare=1")
-    wait("!!document.querySelector('.bow-compare')")
+    wait("!!document.querySelector('[data-focus=\"view:compare\"]')")
     js("""window.q=s=>document.querySelector(s);
+        window.show=view=>q('[data-focus="view:'+view+'"]').click()""")
+    assert js("q('.sk2-ring').offsetHeight>0 && !q('.bow-compare')")
+    js(f"show('{view}')")
+
+
+def test_bow_compare_and_change(preview_page):
+    _, _, js, _, shot, errors = preview_page
+    open_bow(preview_page, "record")
+    last = js("q('.bow-last').textContent")
+    assert "추가 1/2발" in last
+    js("""show('compare');
         window.pick=i=>q('[data-option="'+i+'"]').click();
         window.apply=()=>q('.bow-apply').click();
         window.values=()=>Array.from(document.querySelectorAll('.bow-next'),n=>n.textContent)""")
     assert js("""q('.bow-apply').disabled &&
-        q('.bow-last').getBoundingClientRect().bottom <= q('.sk2-side-scroll').getBoundingClientRect().bottom &&
-        q('.bow-compare').getBoundingClientRect().right <= q('.bow-last').getBoundingClientRect().left &&
+        q('.bow-content').scrollHeight <= q('.bow-content').clientHeight + 1 &&
         q('.bow-diff').getBoundingClientRect().bottom <= q('.bow-apply').getBoundingClientRect().top""")
     assert js("values()") == ["1발", "×1", "없음", "—"]
-    last = js("q('.bow-last').textContent")
-    assert "추가 1/2발" in last
     assert js("pick(1); values()") == ["3발", "×0.52", "없음", "—"]
     assert js("Array.from(document.querySelectorAll('.bow-next[data-change]'),n=>n.dataset.change)") == ["up", "down"]
     # Hold a request, click twice, then deliver a failure for a different command first.
@@ -38,24 +47,23 @@ def test_bow_compare_and_change(preview_page):
     assert "현재 · 두 젬 모두" in js("q('.bow-compare-head').textContent")
     js("pick(0);apply()")
     assert "현재 · 둘 다 없음" in js("q('.bow-compare-head').textContent")
+    js("show('record')")
     assert js("q('.bow-last').textContent") == last
+    js("show('compare')")
     js("poeUpdateSkillRuntime(JSON.stringify({slots:[{slotIndex:0,bow:{weaponMismatch:true}}]}))")
     assert js("q('.bow-state.warn').textContent") == "활 필요"
     assert not errors, errors
 
 
 def test_bow_keyboard_large_type_and_context(preview_page):
-    origin, c, js, wait, _, errors = preview_page
-    c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
-    c("Page.navigate", url=origin + "/?game=poe2&panel=skills&compare=1")
-    wait("!!document.querySelector('.bow-compare')")
-    js("""window.q=s=>document.querySelector(s);
-        const push=poeUpdatePanel;
+    _, c, js, _, _, errors = preview_page
+    open_bow(preview_page, "sockets")
+    js("""const push=poeUpdatePanel;
         window.poeUpdatePanel=s=>{
           window.model=JSON.parse(s); model.uiScale={multiplier:1.25}; push(JSON.stringify(model))
         };
         poeCommand(JSON.stringify({op:'refresh'}));
-        q('.sk2-name').focus()""")
+        q('[data-focus="view:compare"]').focus()""")
 
     def key(name, code):
         # Chromium dispatches native button activation from the Enter character.
@@ -67,7 +75,8 @@ def test_bow_keyboard_large_type_and_context(preview_page):
         c("Input.dispatchKeyEvent", type="keyUp", **params)
 
     key("Enter", 13)
-    assert js("document.activeElement.dataset.option") == "0"
+    assert js("document.activeElement.dataset.focus") == "view:compare"
+    js("q('[data-option=\"0\"]').focus()")
     key("ArrowRight", 39)
     assert js("document.activeElement.dataset.option") == "1"
     assert js("model.slots[0].nativeAttack.comparison.current") == 0
@@ -78,10 +87,10 @@ def test_bow_keyboard_large_type_and_context(preview_page):
     key("Enter", 13)
     assert js("document.activeElement.dataset.option") == "1"
     assert js("model.slots[0].nativeAttack.comparison.current") == 1
-    js("""q('[data-option="3"]').click(); q('.bow-views button:last-child').click();
+    js("""q('[data-option="3"]').click(); show('record');
         q('.sk2-entry-btn').click(); q('.sk2-close').click()""")
-    assert js("q('.bow-last').offsetHeight>0 && !q('.bow-apply').offsetHeight")
-    js("q('.bow-views button').click()")
+    assert js("q('.bow-last').offsetHeight>0 && !q('.bow-apply')")
+    js("show('compare')")
     assert js("q('.bow-choices [aria-pressed=true]').dataset.option") == "3"
     js("""const a=model.slots[0].nativeAttack; a.lastShot=null;
         a.comparison.options[3].reason='남은 보조 소켓이 없습니다.';
@@ -89,16 +98,14 @@ def test_bow_keyboard_large_type_and_context(preview_page):
         push(JSON.stringify(model))""")
     assert js("q('.bow-apply').disabled && !q('.bow-readings')")
     assert "소켓" in js("q('.bow-hint.warn').textContent")
-    assert js("""['.sk2-rows','.bow-content','.sk2-name-text','.bow-apply'].every(
+    assert js("""['.sk2-rows','.sk2-row','.bow-content','.bow-apply'].every(
         s=>q(s).scrollWidth<=q(s).clientWidth+1)""")
     assert not errors, errors
 
 
 def test_after_chain_is_not_a_first_hit_penalty(preview_page):
-    origin, c, js, wait, _, errors = preview_page
-    c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
-    c("Page.navigate", url=origin + "/?game=poe2&panel=skills&compare=1")
-    wait("!!document.querySelector('[data-bow-details]')")
+    _, _, js, wait, _, errors = preview_page
+    open_bow(preview_page, "detail")
     js("""window.pushChain=poeUpdatePanel;
         window.poeUpdatePanel=s=>{
             window.model=JSON.parse(s);
@@ -107,8 +114,8 @@ def test_after_chain_is_not_a_first_hit_penalty(preview_page):
             pushChain(JSON.stringify(model));
         };
         poeCommand(JSON.stringify({op:'refresh'}))""")
-    wait("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해')")
-    assert js("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해×0.7')")
+    wait("document.querySelector('[data-sk2-table]').textContent.includes('연쇄 후 명중 피해')")
+    assert js("document.querySelector('[data-sk2-table]').textContent.includes('연쇄 후 명중 피해×0.7')")
     js("model.slots[0].nativeAttack.afterChainDamageMult=1; pushChain(JSON.stringify(model))")
-    assert not js("document.querySelector('[data-bow-details]').textContent.includes('연쇄 후 명중 피해')")
+    assert not js("document.querySelector('[data-sk2-table]').textContent.includes('연쇄 후 명중 피해')")
     assert not errors

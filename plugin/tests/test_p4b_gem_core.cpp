@@ -807,7 +807,7 @@ POE_TEST("P4b-3 meta native spell picker check gives the rejection reason for ea
     const auto channel = check(0, MakeMetaPickerSpell("spell:Skyrim.esm|012FD1", NativeDelivery::Aimed, NativeProjectileKind::Flame, false));
     POE_CHECK(!channel.ok && channel.reason == "집중 주문은 메타 젬에 담을 수 없습니다.");
     const std::string unverifiedReason =
-        "확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)이라 아직 메타 젬에 담을 수 없습니다(결정 305).";
+        "땅을 겨누거나 대상을 지정하는 주문, 접촉 주문, 망토 주문은 아직 메타 젬에 담을 수 없습니다.";
     for (const auto& desc : {
              MakeMetaPickerSpell("spell:Skyrim.esm|0A26E1", NativeDelivery::TargetLocation, NativeProjectileKind::Lobber),
              MakeMetaPickerSpell("spell:Skyrim.esm|0A26E2", NativeDelivery::TargetActor, NativeProjectileKind::None),
@@ -843,7 +843,7 @@ POE_TEST("P4b-3 meta native spell UI transaction stores the descriptor key and r
 
     const auto rune = MakeMetaPickerSpell("spell:Skyrim.esm|0A26E1", NativeDelivery::TargetLocation, NativeProjectileKind::Lobber);
     const auto runeResult = GemTransaction::BindNativeSpellDescriptorInMeta(slots, nextId, 3, rune, pack, 1, kAllGen1Ready);
-    POE_CHECK(!runeResult.ok && runeResult.message.find("결정 305") != std::string::npos);
+    POE_CHECK(!runeResult.ok && runeResult.message.find("아직 메타 젬에 담을 수 없습니다") != std::string::npos);
     const auto outOfRange = GemTransaction::BindNativeSpellDescriptorInMeta(
         slots, nextId, static_cast<std::uint8_t>(kSkillSlotCount), rune, pack, 1, kAllGen1Ready);
     POE_CHECK(!outOfRange.ok && outOfRange.message == "잘못된 스킬 칸 번호입니다.");

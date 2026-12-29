@@ -146,8 +146,9 @@ def test_decision_408_preserves_the_existing_gem_records(catalog):
                     if row["category"] == "gem" and row.get("contentId")}
     assert len(existing_ids) == 43
     unchanged = {content_id: deepcopy(catalog[content_id]) for content_id in existing_ids}
-    # 결정 453에 따라 공개 팩에서 빠진 원문 스킬 설명은 비교에서 제외한다.
+    # 결정 453에 따라 공개 팩에서 빠진 원문 스킬 설명과, 결정 557에서 더한 짧은 효과 글은 비교에서 제외한다.
     for gem in unchanged.values():
+        gem.pop("effectKo", None)
         for effect in gem["effects"]:
             effect.pop("description", None)
     payload = json.dumps(unchanged, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

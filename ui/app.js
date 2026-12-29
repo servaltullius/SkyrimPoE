@@ -36,12 +36,14 @@
   const tabPanelSkills2 = document.getElementById("tab-panel-skills2");
   const sk2Rows = document.getElementById("sk2-rows");
   const sk2Grants = document.getElementById("sk2-grants");
+  const sk2GrantsOpen = document.getElementById("sk2-grants-open");
   const sk2GrantCount = document.getElementById("sk2-grant-count");
   const sk2GrantList = document.getElementById("sk2-grant-list");
+  const sk2Board = document.getElementById("sk2-board");
   const sk2SideEl = document.getElementById("sk2-side");
+  const sk2Strip = document.getElementById("sk2-strip");
   const sk2SpiritBar = document.getElementById("sk2-spirit-bar");
   const sk2SpiritText = document.getElementById("sk2-spirit-text");
-  const sk2SpiritNote = document.getElementById("sk2-spirit-note");
   const panelShell = document.querySelector(".panel-shell");
 
   const UI_PROTOCOL_VERSION = 7;
@@ -113,6 +115,7 @@
 
   // applyUiScale은 배율·위치가 그대로면 바로 끝나므로, 자기가 보내는 resize로 다시 불려도 반복되지 않는다.
   window.addEventListener("resize", applyUiScale);
+  window.addEventListener("resize", () => fitSk2List());
   const treeBuildId = window.POE_TREE?.meta?.buildId;
   const uiBuildId = typeof treeBuildId === "string" ? treeBuildId : "";
 
@@ -141,19 +144,25 @@
   let selectedTarget = null; // { mode: "equip"|"socket", slot: number, spellIdx: number, label: string }
   let pickerSource = "gems"; // "gems" | "nativeSpells"
   let nativeSpellFilter = "all"; // "all" | "projectile" | "area"
-  // 세대 1 오른쪽 열은 detail(선택 칸) · grant(전직 스킬) · picker(후보) · bag(가방) · uncut(미가공 젬).
+  // 세대 1 스킬 탭(결정 557). 칸 하나(빈 칸도 됨)가 늘 골라져 있다.
+  // 가운데(sk2View): sockets · detail(자세히) · compare(활 보조 비교) · record(최근 발사)
+  // 오른쪽(sk2Mode): pick(넣을 것 목록) · bag(가방 전체) · uncut(미가공 젬) · stats(전체 능력치) · grants(전직 스킬 목록) · grant(전직 스킬) · starter(시작 젬)
   let skillsGen1 = false;
   let sk2Selected = null;
+  let sk2View = "sockets";
+  let sk2Mode = "pick";
+  let sk2List = { slot: null, kind: null, source: null, page: 0 };
   let sk2GrantId = null;
-  let sk2Mode = "detail";
-  let sk2Picker = null; // { kind: "equip"|"socket", slot, meta, label, source }
-  let sk2Hover = null; // 정신력 미리보기 { slot, cost }
+  let sk2Hover = null; // 스위치에 올렸을 때 켜면 되는 정신력 { cost, requested, reserved, blocked }
+  let sk2Peek = ""; // 목록의 젬에 올렸을 때 가운데 한 줄에 보일 전체 설명
   let sk2SlotError = null; // { slot, message }
-  // 마지막으로 보낸 칸 명령 { slot, op, reqId }. 응답의 op·reqId가 같을 때만 그 칸에 결과를 붙인다.
+  let sk2Notice = null; // 방금 끝난 칸 명령 { slot, text, before: { gemId, figures } | null }
+  let sk2NoticeTimer = 0;
+  let sk2Sent = {}; // 아직 답을 받지 못한 칸 명령 { command, at }
+  // 마지막으로 보낸 칸 명령 { slot, op, reqId, done, before }. 응답의 op·reqId가 같을 때만 그 칸에 결과를 붙인다.
   let lastCommandSlot = null;
   let bowSelection = null;
   let pendingBow = null;
-  let bowView = null;
   let toastTimer = 0;
   let lastLockSignature = "";
 
@@ -227,6 +236,7 @@
     if (previousTab !== activeTab) {
       hideToast();
       sk2SlotError = null;
+      clearSk2Notice();
       if (window.poeGearModule && typeof window.poeGearModule.clearTransientErrors === "function") {
         window.poeGearModule.clearTransientErrors();
       }
@@ -272,6 +282,7 @@
     if (window.poeMapsModule && typeof window.poeMapsModule.setActive === "function") {
       window.poeMapsModule.setActive(isMaps && visible && !lockedEntry);
     }
+    if (isSkills && skillsGen1) fitSk2List(); // 다른 탭을 보는 동안에는 목록 높이를 잴 수 없었다.
   }
 
   tabBtnSkills.onclick = () => {
@@ -509,7 +520,8 @@
   }
 
   // P4b-3 작업 순서 6: 메타·버프 칸의 실행 상태(MetaRuntime·BuffRuntime 뷰). 패널 렌더와 실시간 갱신이 같이 쓴다.
-  // 뷰는 게임에서 0.25초마다 맞춰지므로, 칸 젬·담긴 주문과 아직 맞지 않으면 "계산 중"으로 둔다.
+  // 뷰는 게임에서 0.25초마다 맞춰진다. 패널이 열려 있으면 게임이 멈춰 있어, 방금 넣은 젬과 주문의 값은 닫은 뒤에 생긴다.
+  const PENDING_TEXT = "값은 패널을 닫은 뒤에 나옵니다.";
   function runtimeLine(node, text, extraCls) {
     node.appendChild(el("div", extraCls ? `slot-stats-line ${extraCls}` : "slot-stats-line", text));
   }
@@ -544,7 +556,7 @@
     }
     const v = findMetaChildView(slot, child, idx);
     if (!v) {
-      node.textContent = "계산 중…";
+      node.textContent = PENDING_TEXT;
       node.classList.add("runtime-pending");
       return;
     }
@@ -559,7 +571,7 @@
   function fillMetaRuntime(node, slot) {
     const m = slot.meta;
     if (m.pending) {
-      runtimeLine(node, "메타 에너지 계산 중…", "runtime-pending");
+      runtimeLine(node, PENDING_TEXT, "runtime-pending");
       return;
     }
     if (!m.valuesLoaded) {
@@ -577,7 +589,7 @@
       .map((child, idx) => ({ child, idx }))
       .filter(({ child }) => child.kind === "nativeSpell");
     if (nativeChildren.length === 0) {
-      runtimeLine(node, "담긴 스카이림 원본 주문이 없어 발동하지 않습니다. [+ 주문·보조 담기]로 연결하세요.", "runtime-empty");
+      runtimeLine(node, "담긴 스카이림 원본 주문이 없어 발동하지 않습니다. 오른쪽의 '담을 주문'에서 고르세요.", "runtime-empty");
     } else {
       const views = nativeChildren.map(({ child, idx }) => findMetaChildView(slot, child, idx));
       if (views.every(v => v !== null) && !views.some(v => v.valid)) {
@@ -591,7 +603,7 @@
 
   function fillBuffRuntime(node, b) {
     if (b.pending) {
-      runtimeLine(node, "버프 상태 계산 중…", "runtime-pending");
+      runtimeLine(node, PENDING_TEXT, "runtime-pending");
       return;
     }
     switch (b.kind) {
@@ -1078,7 +1090,7 @@
         ? selectedTarget.slot : null;
       if (metaTarget !== null) {
         inventoryList.appendChild(el("div", "section-sub picker-note",
-          `칸 ${metaTarget + 1} 메타 젬에 담을 주문을 고르세요. 집중 주문과 확인 전 전달 방식(지면 대상·대상 지정·접촉·망토)은 담을 수 없습니다.`));
+          `칸 ${metaTarget + 1} 메타 젬에 담을 주문을 고르세요. 집중 주문, 땅을 겨누거나 대상을 지정하는 주문, 접촉 주문, 망토 주문은 담을 수 없습니다.`));
       }
       const metaCheckFor = (sp) => (Array.isArray(sp.metaChecks) ? sp.metaChecks.find(c => c.slot === metaTarget) : null)
         || { ok: false, reason: "이 메타 칸의 판정을 받지 못했습니다. 패널을 다시 열어 주세요." };
@@ -1366,18 +1378,10 @@
     renderUncutDetail(stacks.find(s => s.contentId === selectedUncutId));
   }
 
-  // ---- 결정 308: 세대 1 스킬 탭 ----
-  // 왼쪽은 칸 행(문양·이름·원형 보조 소켓·핵심 수치·켜기 스위치), 오른쪽은 상황에 따라 바뀌는 한 열이다.
-  // 빈 칸·빈 소켓을 누르면 오른쪽이 그 자리에 넣을 수 있는 후보만 앞에 둔 선택 창이 된다(상시 인벤토리 목록 없음).
+  // ---- 결정 557: 세대 1 스킬 탭 ----
+  // 왼쪽은 스킬 칸 9개, 가운데는 고른 칸의 소켓과 수치, 오른쪽은 그 칸에 넣을 수 있는 것이다.
+  // 늘 칸 하나(sk2Selected, 빈 칸도 됨)가 골라져 있고 세 열을 모두 그 칸에서 그린다. 배치 순서를 따로 기억하는 상태는 없다.
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const GLYPH_PATHS = {
-    spell: ["M12 2.5 20 7.2v9.6L12 21.5 4 16.8V7.2Z", "M12 2.5v19M4 7.2l8 4.8 8-4.8"],
-    attack: ["M12 2.2 21.5 12 12 21.8 2.5 12Z", "M2.5 12h19M12 2.2v19.6"],
-    buff: ["M12 2.8 20 8.6 17 19.5H7L4 8.6Z", "M12 2.8V19.5M4 8.6l8 3.4 8-3.4"],
-    meta: ["M8.2 2.8h7.6l5.4 5.4v7.6l-5.4 5.4H8.2l-5.4-5.4V8.2Z", "M9.6 7h4.8l3.4 3.4v3.2L14.4 17H9.6l-3.4-3.4v-3.2Z"],
-    support: ["M12 4.2a7.8 7.8 0 1 0 0 15.6 7.8 7.8 0 1 0 0-15.6Z", "M12 8.4v7.2M8.4 12h7.2"],
-    native: ["M12 2.2 18.2 12 12 21.8 5.8 12Z", "M5.8 12h12.4M12 2.2v19.6"]
-  };
 
   function gemTone(kind) {
     if (kind === "spell") return "spell";
@@ -1388,6 +1392,10 @@
     if (kind === "nativeSpell") return "native";
     if (kind === "nativeAttack") return "attack";
     return "spell";
+  }
+
+  function gemArt(gem, extraCls) {
+    return window.poeGemArt.draw(gem, gemTone(gem.kind), extraCls);
   }
 
   // 스카이림 원본에 연결한 칸은 실물 젬이 없어 레벨을 보이지 않는다.
@@ -1466,30 +1474,6 @@
     }
   }
 
-  function glyph(tone, extraCls) {
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", `sk2-glyph tone-${tone}${extraCls ? ` ${extraCls}` : ""}`);
-    svg.setAttribute("aria-hidden", "true");
-    const [outline, facet] = GLYPH_PATHS[tone] || GLYPH_PATHS.spell;
-    const body = document.createElementNS(SVG_NS, "path");
-    body.setAttribute("d", outline);
-    body.setAttribute("class", "glyph-body");
-    const cut = document.createElementNS(SVG_NS, "path");
-    cut.setAttribute("d", facet);
-    cut.setAttribute("class", "glyph-cut");
-    svg.appendChild(body);
-    svg.appendChild(cut);
-    return svg;
-  }
-
-  function numText(label, value, unit) {
-    const span = el("span", "sk2-metric");
-    span.appendChild(el("span", "sk2-metric-k", label));
-    span.appendChild(el("span", "sk2-metric-v", `${value}${unit || ""}`));
-    return span;
-  }
-
   function slotSpiritCost(slot) {
     return (slot && slot.computed && slot.computed.spiritCost) ? Number(slot.computed.spiritCost) : 0;
   }
@@ -1505,11 +1489,19 @@
     return Boolean(slot && slot.gem && slot.gem.kind === "trigger");
   }
 
-  function sendSlotCommand(payload) {
+  // done은 성공했을 때 가운데에 보일 글이다. 없으면 게임이 보낸 글을 쓴다.
+  // 답을 받아 화면을 새로 그리기 전에 같은 단추를 또 누른 것은 한 번으로 친다.
+  function sendSlotCommand(payload, done) {
     if (pendingBow && payload.slot === pendingBow.slot && payload.op !== "setBowSupports") return;
+    const same = JSON.stringify(payload);
+    if (same === sk2Sent.command && Date.now() - sk2Sent.at < 1000) return;
+    sk2Sent = { command: same, at: Date.now() };
     const reqId = Number.isInteger(payload.reqId) ? payload.reqId : window.poeNextReqId();
-    lastCommandSlot = Number.isInteger(payload.slot) ? { slot: payload.slot, op: payload.op, reqId } : null;
+    const slot = lastPanelData?.slots?.[payload.slot];
+    lastCommandSlot = Number.isInteger(payload.slot) ? { slot: payload.slot, op: payload.op, reqId, done,
+      before: slot?.occupied && slot.gem ? { gemId: slot.gem.gemId, figures: sk2Figures(slot, lastPanelData) } : null } : null;
     sk2SlotError = null;
+    clearSk2Notice();
     sendCommand({ ...payload, reqId });
   }
 
@@ -1521,691 +1513,1067 @@
     return Boolean(lastCommandSlot && d.op === lastCommandSlot.op && Number(d.reqId) === lastCommandSlot.reqId);
   }
 
-  // ---- 정신력 막대: 켜진 칸의 예약을 쌓아 보이고, 꺼진 젬의 스위치에 올리면 켰을 때를 미리 보인다 ----
-  function renderSk2Spirit(data) {
-    sk2SpiritBar.textContent = "";
-    sk2SpiritNote.textContent = "";
-    sk2SpiritNote.className = "sk2-spirit-note";
-    const stats = data.stats || {};
-    const max = Math.max(1, Number(stats.spiritMax ?? 100));
-    const reserved = Number(stats.spiritReserved ?? 0);
-    const parts = [];
-    for (const slot of data.slots || []) {
-      if (slot.occupied && slotReservable(slot) && slot.auraActive) {
-        parts.push({ slot, cost: slotSpiritCost(slot) });
-      }
-    }
-    // 요구치 미달이나 맞지 않는 무기로 꺼진 칸은 정신력 문제가 아니므로 빼고, 정신력이 모자라 적용되지 않은 칸만 모은다.
-    const blocked = (data.slots || []).filter(s => s.occupied && slotReservable(s) && s.auraRequested && !s.auraActive &&
-      !s.auraWeaponUnmet &&
-      !(data.enforceGemRequirements !== false && s.computed && s.computed.requirementMet === false));
-    for (const p of parts) {
-      const seg = el("div", `sk2-spirit-seg tone-${gemTone(p.slot.gem.kind)}`);
-      seg.style.width = `${Math.min(100, (p.cost / max) * 100)}%`;
-      seg.title = `칸 ${p.slot.slotIndex + 1} ${p.slot.gem.name} ${p.cost}`;
-      sk2SpiritBar.appendChild(seg);
-    }
-    let shown = reserved;
-    if (sk2Hover) {
-      const remain = Math.max(0, max - reserved);
-      const after = reserved + sk2Hover.cost;
-      const fits = after <= max;
-      const seg = el("div", `sk2-spirit-seg sk2-spirit-preview${fits ? "" : " is-over"}`);
-      seg.style.width = `${Math.min(remain, sk2Hover.cost) / max * 100}%`;
-      sk2SpiritBar.appendChild(seg);
-      shown = after;
-      sk2SpiritNote.textContent = fits
-        ? `켜면 ${after} / ${max} · 남음 ${max - after}`
-        : `켜면 ${after} / ${max} · ${after - max} 부족`;
-      sk2SpiritNote.classList.add(fits ? "is-preview" : "is-over");
-    } else if (blocked.length > 0) {
-      // 켜 두었지만 정신력이 모자라 적용되지 않은 칸을 막대 아래에도 알린다(U5).
-      sk2SpiritNote.textContent = blocked.map(s =>
-        `${s.gem.name} 켜려면 ${slotSpiritCost(s)} 필요 · 남음 ${Math.max(0, max - reserved)}`).join(" · ");
-      sk2SpiritNote.classList.add("is-over");
-    } else if (parts.length > 0) {
-      sk2SpiritNote.textContent = parts.map(p => `${p.slot.gem.name} ${p.cost}`).join(" · ");
-    } else {
-      sk2SpiritNote.textContent = "켜 둔 버프·메타 젬이 없습니다.";
-    }
-    sk2SpiritText.textContent = `${shown} / ${max}`;
-    sk2SpiritText.classList.toggle("is-over", shown > max);
+  // 칸 명령이 끝난 뒤 가운데 한 줄에 잠깐 보이는 결과. 달라진 수치는 그릴 때 견주므로 새 자료가 응답보다 늦게 와도 맞다.
+  function clearSk2Notice() {
+    clearTimeout(sk2NoticeTimer);
+    sk2Notice = null;
   }
 
-  // ---- 왼쪽: 칸 행 ----
-  function sk2Switch(slot, data) {
-    const isOn = Boolean(slot.auraActive);
-    const isRequested = Boolean(slot.auraRequested);
-    const cost = slotSpiritCost(slot);
-    let state = "off";
-    let label = "꺼짐";
-    let title = `켜면 정신력 ${cost}을 예약합니다.`;
-    if (isOn) {
-      state = "on";
-      label = "켜짐";
-      title = `정신력 ${cost}을 예약하고 있습니다. 누르면 끕니다.`;
-    } else if (isRequested) {
-      state = "blocked";
-      const reqUnmet = data.enforceGemRequirements !== false &&
-        Boolean(slot.computed && slot.computed.requirementMet === false);
-      label = slot.auraWeaponUnmet ? "무기 필요" : reqUnmet ? "요구치 미달" : "정신력 부족";
-      title = slot.auraWeaponUnmet
-        ? "든 무기로는 쓸 수 없어 꺼져 있습니다. 무기를 들면 저절로 켜집니다. 누르면 켜기를 취소합니다."
-        : "켜 두었지만 적용되지 않았습니다. 누르면 켜기를 취소합니다.";
-    }
-    const btn = el("button", `sk2-switch is-${state}`);
-    btn.type = "button";
-    btn.title = title;
-    btn.setAttribute("role", "switch");
-    btn.setAttribute("aria-checked", isOn ? "true" : "false");
-    btn.appendChild(el("span", "sk2-switch-dot"));
-    btn.appendChild(el("span", "sk2-switch-label", label));
-    btn.appendChild(el("span", "sk2-switch-cost", String(cost)));
-    btn.onmouseenter = () => {
-      if (!isOn && !isRequested) {
-        sk2Hover = { slot: slot.slotIndex, cost };
-        renderSk2Spirit(data);
-      }
-    };
-    btn.onmouseleave = () => {
-      if (sk2Hover) {
-        sk2Hover = null;
-        renderSk2Spirit(data);
-      }
-    };
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      sk2Hover = null;
-      sendSlotCommand({ op: "toggleAura", reqId: window.poeNextReqId(), slot: slot.slotIndex });
-    };
-    return btn;
+  function showSk2Notice(sent, message) {
+    clearSk2Notice();
+    sk2Notice = { slot: sent.slot, text: sent.done || message, before: sent.before };
+    sk2NoticeTimer = setTimeout(() => {
+      clearSk2Notice();
+      const slot = lastPanelData?.slots?.[sk2Selected];
+      const node = sk2Board.querySelector("[data-sk2-status]");
+      if (slot && node) fillSk2Status(node, slot, lastPanelData);
+    }, 6000);
   }
 
-  function sk2SocketButtons(slot, data) {
+  // 목적격 조사. 젬 이름 끝의 I·II는 '원'·'투'로 읽는다.
+  function withObject(name) {
+    const last = name.charCodeAt(name.length - 1);
+    if (last >= 0xac00 && last <= 0xd7a3) return name + ((last - 0xac00) % 28 ? "을" : "를");
+    if (/ II$/.test(name)) return name + "를";
+    if (/ I$/.test(name)) return name + "을";
+    return name + "을(를)";
+  }
+
+  // ---- 칸 수치 ----
+  // 칸 하나의 수치를 이름과 값의 목록으로 만든다. 가운데 아래 네 칸(main), 왼쪽 행의 짧은 글(row는 그때 쓸 이름), 자세한 표,
+  // 보조를 끼웠을 때의 변화가 모두 이 목록에서 나온다. extra는 표에만 보이는 내역과 상태다.
+  function sk2Figures(slot, data) {
+    const list = [];
+    const add = (label, value, opts) => list.push({ label, value: String(value), ...opts });
+    const MAIN = { main: true };
+    const EXTRA = { extra: true };
     const gem = slot.gem;
-    const box = el("div", "sk2-sockets");
-    const children = gem.socketedGems || [];
-    const meta = isMetaSlot(slot);
-    for (let i = 0; i < gem.socketCount; ++i) {
-      const child = children[i];
-      const b = el("button", "sk2-socket");
-      b.type = "button";
-      if (child) {
-        b.classList.add("is-filled", `tone-${gemTone(child.kind)}`);
-        b.title = child.kind === "nativeSpell" ? `${child.name} (원본 주문)` : `${child.name} Lv.${child.level}`;
-        const runtimeView = meta ? findMetaChildView(slot, child, i) : null;
-        if (child.hasTarget === false || child.reason || (runtimeView && !runtimeView.valid)) b.classList.add("is-inert");
-        b.onclick = (ev) => {
-          ev.stopPropagation();
-          selectSk2Slot(slot.slotIndex, data);
-        };
-      } else {
-        b.classList.add("is-empty");
-        b.title = meta ? "빈 소켓: 원본 주문이나 보조 젬을 담습니다" : "빈 보조 소켓";
-        b.appendChild(el("span", "sk2-socket-plus", "+"));
-        if (sk2Mode === "picker" && sk2Picker && sk2Picker.kind === "socket" && sk2Picker.slot === slot.slotIndex) {
-          b.classList.add("is-target");
-        }
-        b.onclick = (ev) => {
-          ev.stopPropagation();
-          openSk2Picker({ kind: "socket", slot: slot.slotIndex, meta }, data);
-        };
-      }
-      box.appendChild(b);
-    }
-    return box;
-  }
-
-  function sk2Metrics(slot, data) {
-    const box = el("div", "sk2-metrics");
-    const gem = slot.gem;
-    if (gem.kind === "nativeSpell" && slot.nativeComputed) {
-      const nc = slot.nativeComputed;
-      box.appendChild(numText("피해", `×${nc.damageMult}`));
-      box.appendChild(numText("치명", nc.cannotCrit ? "불가" : `${nc.critPct}%`));
-      return box;
-    }
-    if (slot.nativeAttack) {
-      box.appendChild(numText("피해", `×${slot.nativeAttack.hitDamageMult}`));
-      if (gem.kind === "attack_bow") {
-        const a = slot.nativeAttack;
-        box.dataset.bowMetrics = String(slot.slotIndex);
-        if (a.magickaCost > 0 || !a.healthCost) box.appendChild(numText("매지카", a.resourceKnown ? String(a.magickaCost) : "…"));
-        if (a.healthCost > 0) box.appendChild(numText("생명", String(a.healthCost)));
-        const ammo = isHailGem(gem) ? hailAmmoStatus(a) : null;
-        if (ammo !== null) box.appendChild(numText("탄약", ammo));
-      }
-      if ((slot.nativeAttack.costMult ?? 1) > 1 && slot.nativeAttack.input === "powerAttack") {
-        box.appendChild(numText("기력", `×${slot.nativeAttack.costMult}`));
-      }
-      return box;
-    }
-    const c = slot.computed;
-    if (!c) return box;
-    if (slotReservable(slot) || isMetaSlot(slot)) {
-      return box;
-    }
-    // 징표와 공물은 피해를 주지 않는다.
-    if (gem.kind !== "power") {
-      box.appendChild(numText("피해", c.avgDamage));
-      box.appendChild(numText("치명", c.critPct, "%"));
-    }
-    if (c.costPerSecond) {
-      box.appendChild(numText("초당", channelCost(c, data.stats?.bloodMagic)));
-      return box;
-    }
-    const cost = (c.lifeCost > 0 || data.stats?.bloodMagic) ? `생명 ${c.lifeCost}` : `${c.manaCost}`;
-    box.appendChild(numText((c.lifeCost > 0 || data.stats?.bloodMagic) ? "비용" : "마나", cost));
-    return box;
-  }
-
-  // 행 안의 실행 상태(짧게). 자세한 설명은 오른쪽 상세의 fillSlotRuntime이 맡는다.
-  function fillSk2RowRuntime(node, slot) {
-    node.textContent = "";
-    node.className = "sk2-row-runtime";
-    const m = slot.meta;
-    const b = slot.buff;
-    if (m) {
-      if (m.pending) {
-        node.appendChild(el("span", "sk2-rt-text is-pending", "에너지 계산 중…"));
-        return;
-      }
-      if (!m.valuesLoaded) {
-        node.appendChild(el("span", "sk2-rt-text is-error", "수치를 읽지 못해 발동하지 않음"));
-        return;
-      }
-      const energy = Number(m.energy) || 0;
-      const maxEnergy = Number(m.maxEnergy) || 0;
-      const bar = el("div", "sk2-rt-bar tone-meta");
-      const fill = el("div", "sk2-rt-fill");
-      fill.style.width = `${maxEnergy > 0 ? Math.min(100, (energy / maxEnergy) * 100) : 0}%`;
-      bar.appendChild(fill);
-      node.appendChild(bar);
-      node.appendChild(el("span", "sk2-rt-text", `에너지 ${energy} / ${maxEnergy}`));
-      node.appendChild(el("span", "sk2-rt-sub", `발동 ${m.triggers ?? 0}`));
-      const natives = (slot.gem.socketedGems || []).filter(ch => ch.kind === "nativeSpell");
-      if (natives.length === 0) {
-        node.appendChild(el("span", "sk2-rt-sub is-warn", "담긴 주문 없음"));
-      }
-      return;
-    }
-    if (!b || !b.active) {
-      node.classList.add("hidden");
-      return;
-    }
-    if (b.pending) {
-      node.appendChild(el("span", "sk2-rt-text is-pending", "상태 확인 중…"));
-      return;
-    }
-    const addBar = (value, max, tone) => {
-      const bar = el("div", `sk2-rt-bar tone-${tone}`);
-      const fill = el("div", "sk2-rt-fill");
-      fill.style.width = `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%`;
-      bar.appendChild(fill);
-      node.appendChild(bar);
-    };
-    switch (b.kind) {
-      case "ironWard":
-        addBar(Number(b.stored) || 0, Number(b.maxStored) || 0, "ward");
-        node.appendChild(el("span", "sk2-rt-text", `저장 ${b.stored ?? 0} / ${b.maxStored ?? 0}`));
-        node.appendChild(el("span", "sk2-rt-sub", "포효 키로 방출"));
-        break;
-      case "arcticArmour":
-        addBar(Number(b.stages) || 0, Number(b.maxStages) || 0, "frost");
-        node.appendChild(el("span", "sk2-rt-text", `단계 ${b.stages ?? 0} / ${b.maxStages ?? 0}`));
-        node.appendChild(el("span", "sk2-rt-sub", `폭발 ${b.bursts ?? 0}`));
-        break;
-      case "banner":
-        if (b.seconds > 0) {
-          node.appendChild(el("span", "sk2-rt-text", `깃발 ${b.seconds}초`));
-          if (!b.inside) node.appendChild(el("span", "sk2-rt-sub is-warn", "범위 밖"));
-          break;
-        }
-        addBar(Number(b.glory) || 0, Number(b.gloryCost) || 0, "ward");
-        node.appendChild(el("span", "sk2-rt-text", `영광 ${b.glory ?? 0} / ${b.gloryCost ?? 0}`));
-        node.appendChild(el("span", "sk2-rt-sub", "포효 키로 설치"));
-        break;
-      case "mark":
-        node.appendChild(el("span", "sk2-rt-text", `징표 ${b.count} · ${b.seconds}초`));
-        break;
-      case "offering":
-        node.appendChild(el("span", "sk2-rt-text", `공물 ${b.seconds}초`));
-        break;
-      case "timeOfNeed":
-        node.appendChild(el("span", "sk2-rt-text", `다음 회복 ${b.nextRecoverySec ?? 0}초`));
-        node.appendChild(el("span", "sk2-rt-sub", `회복 ${b.recoveries ?? 0}`));
-        break;
-      default:
-        node.appendChild(el("span", "sk2-rt-text is-error", "수치를 읽지 못해 효과 없음"));
-        break;
-    }
-  }
-
-  function sk2Row(slot, data) {
-    const row = el("div", "sk2-row");
-    row.dataset.slot = String(slot.slotIndex);
-    row.appendChild(el("span", "sk2-slot-num", String(slot.slotIndex + 1).padStart(2, "0")));
-
-    if (!slot.occupied || !slot.gem) {
-      row.classList.add("is-empty");
-      const btn = el("button", "sk2-empty-btn", "+ 스킬 넣기");
-      btn.type = "button";
-      if (sk2Mode === "picker" && sk2Picker && sk2Picker.kind === "equip" && sk2Picker.slot === slot.slotIndex) {
-        row.classList.add("is-target");
-      }
-      btn.onclick = () => openSk2Picker({ kind: "equip", slot: slot.slotIndex, meta: false }, data);
-      row.appendChild(btn);
-      if (sk2SlotError && sk2SlotError.slot === slot.slotIndex) {
-        row.appendChild(el("div", "sk2-row-error is-empty-slot", sk2SlotError.message));
-      }
-      return row;
-    }
-
-    const gem = slot.gem;
-    const tone = gemTone(gem.kind);
-    if (sk2Mode !== "grant" && sk2Selected === slot.slotIndex) row.classList.add("is-selected");
-    if (slotReservable(slot) && slot.auraActive) row.classList.add("is-on");
-    row.classList.add(`tone-${tone}`);
-
-    const head = el("div", "sk2-row-head");
-    head.appendChild(glyph(tone));
-    const names = el("div", "sk2-names");
-    const nameLine = el("button", "sk2-name");
-    nameLine.type = "button";
-    nameLine.title = gem.name;
-    nameLine.setAttribute("aria-controls", "sk2-side");
-    nameLine.setAttribute("aria-pressed", String(row.classList.contains("is-selected")));
-    nameLine.appendChild(el("span", "sk2-name-text", gem.name));
-    if (!isNativeKind(gem.kind)) nameLine.appendChild(el("span", "sk2-level", gemLevelLabel(gem)));
-    names.appendChild(nameLine);
-    const sub = el("div", "sk2-sub", skillKindLabel(gem));
-    const attackStatus = nativeAttackStatus(slot);
-    if (attackStatus) {
-      const status = el("span", attackStatus.warn ? "sk2-sub-warn" : "sk2-sub-tag", attackStatus.text);
-      if (slot.nativeAttack.input === "bowRelease") status.dataset.bowStatus = String(slot.slotIndex);
-      sub.appendChild(status);
-    }
-    if (slot.powerSlot) sub.appendChild(el("span", "sk2-sub-tag", "파워 · 포효 키"));
-    if (gem.reason) sub.appendChild(el("span", "sk2-sub-warn", gem.reason));
-    if (slot.computed && slot.computed.requirementMet === false) {
-      sub.appendChild(el("span", "sk2-sub-warn", data.enforceGemRequirements === false ? "요구치 미달" : "요구치 미달 · 쓸 수 없음"));
-    }
-    names.appendChild(sub);
-    head.appendChild(names);
-    head.appendChild(sk2SocketButtons(slot, data));
-    head.appendChild(sk2Metrics(slot, data));
-
-    const tail = el("div", "sk2-row-tail");
-    if (slotReservable(slot)) tail.appendChild(sk2Switch(slot, data));
-    const btnOut = el("button", "sk2-icon-btn", "×");
-    btnOut.type = "button";
-    btnOut.title = "이 칸에서 빼기";
-    btnOut.setAttribute("aria-label", `칸 ${slot.slotIndex + 1} 비우기`);
-    btnOut.onclick = (ev) => {
-      ev.stopPropagation();
-      if (sk2Selected === slot.slotIndex) sk2Selected = null;
-      sendSlotCommand({ op: "unequip", reqId: window.poeNextReqId(), slot: slot.slotIndex });
-    };
-    tail.appendChild(btnOut);
-    head.appendChild(tail);
-    row.appendChild(head);
-
-    if (slot.meta || slot.buff) {
-      const rt = el("div", "sk2-row-runtime");
-      rt.dataset.sk2Runtime = String(slot.slotIndex);
-      fillSk2RowRuntime(rt, slot);
-      row.appendChild(rt);
-    }
-    if (sk2SlotError && sk2SlotError.slot === slot.slotIndex) {
-      row.appendChild(el("div", "sk2-row-error", sk2SlotError.message));
-    }
-    row.onclick = e => {
-      bowView = null;
-      selectSk2Slot(slot.slotIndex, data);
-      if (e.detail === 0) {
-        const choice = sk2SideEl.querySelector(".bow-choices [aria-pressed=true]");
-        const current = sk2Rows.querySelector(".is-selected .sk2-name");
-        (choice || current)?.focus({ preventScroll: true });
-      }
-    };
-    return row;
-  }
-
-  function selectSk2Slot(slotIndex, data) {
-    sk2Selected = slotIndex;
-    sk2Mode = "detail";
-    sk2Picker = null;
-    renderSkills2(data);
-  }
-
-  // ---- 오른쪽: 선택 창 ----
-  function equipCandidates(data) {
-    return (data.inventory || []).filter(item => item.kind !== "support");
-  }
-
-  function supportCandidates(data) {
-    return (data.inventory || []).filter(item => item.kind === "support");
-  }
-
-  function pickerSources(picker, data) {
-    const gen1Native = data.nativeSpells || [];
-    if (picker.kind === "equip") {
-      return [
-        { key: "gems", label: "스킬 젬", count: equipCandidates(data).length },
-        { key: "nativeSpells", label: "원본 주문", count: gen1Native.length },
-        { key: "nativeAttacks", label: "원본 공격", count: (data.nativeAttacks || []).length }
-      ];
-    }
-    if (picker.meta) {
-      return [
-        { key: "nativeSpells", label: "담을 주문", count: gen1Native.length },
-        { key: "gems", label: "보조 젬", count: supportCandidates(data).length }
-      ];
-    }
-    return [{ key: "gems", label: "보조 젬", count: supportCandidates(data).length }];
-  }
-
-  function openSk2Picker(picker, data) {
-    const slot = (data.slots || [])[picker.slot];
-    let label = `칸 ${picker.slot + 1}에 넣기`;
-    if (picker.kind === "socket" && slot && slot.gem) {
-      const used = (slot.gem.socketedGems || []).length;
-      label = `칸 ${picker.slot + 1} · ${slot.gem.name} — ${picker.meta ? "소켓" : "보조 소켓"} ${used + 1}`;
-    }
-    const sources = pickerSources(picker, data);
-    // 빈 칸은 가진 스킬 젬이 있으면 그것부터, 메타 소켓은 담을 주문부터(결정 299·308).
-    let source = sources[0].key;
-    if (picker.kind === "equip" && sources[0].count === 0 && sources[1].count > 0) source = "nativeSpells";
-    sk2Picker = { ...picker, label, source, scroll: 0 };
-    sk2Mode = "picker";
-    // 빈 칸에 넣을 때는 앞서 고른 행의 강조를 지워 대상 칸 하나만 눈에 띄게 한다.
-    sk2Selected = slot && slot.occupied ? picker.slot : null;
-    renderSkills2(data);
-  }
-
-  function closeSk2Picker(data) {
-    sk2Picker = null;
-    sk2Mode = "detail";
-    renderSkills2(data);
-  }
-
-  // 고른 뒤에는 창을 먼저 닫고 명령을 보낸다. 응답(패널 갱신)이 같은 호출 안에서 바로 와도
-  // 닫으면서 그리는 화면이 그 새 데이터를 옛 데이터로 덮지 않게 한다.
-  function pickAndClose(p, data, payload) {
-    closeSk2Picker(lastPanelData || data);
-    // 빈 칸에 넣을 때는 닫으며 그린 화면에서 아직 빈 칸이라 선택이 풀리므로, 그린 뒤에 다시 고른다.
-    // 넣기가 실패해 칸이 비어 있으면 다음 그리기(renderSkills2)가 선택을 푼다.
-    sk2Selected = p.slot;
-    sendSlotCommand(payload);
-  }
-
-  function pickerItemButton(opts) {
-    const btn = el("button", "sk2-pick");
-    btn.type = "button";
-    btn.appendChild(glyph(opts.tone, "sk2-pick-glyph"));
-    const body = el("div", "sk2-pick-body");
-    const top = el("div", "sk2-pick-top");
-    top.appendChild(el("span", "sk2-pick-name", opts.name));
-    if (opts.level) top.appendChild(el("span", "sk2-level", opts.level));
-    body.appendChild(top);
-    if (opts.tags && opts.tags.length > 0) {
-      body.appendChild(el("div", "sk2-pick-tags", opts.tags.join(" · ")));
-    }
-    if (opts.help) body.appendChild(el("div", "sk2-help", opts.help));
-    if (!opts.ok) {
-      btn.classList.add("is-blocked");
-      btn.disabled = true;
-      body.appendChild(el("div", "sk2-pick-reason", opts.reason || "이 자리에 넣을 수 없습니다."));
-    }
-    btn.appendChild(body);
-    if (opts.right) btn.appendChild(el("span", "sk2-pick-right", opts.right));
-    if (opts.ok) btn.onclick = opts.onPick;
-    return btn;
-  }
-
-  function renderSk2Picker(data) {
-    const p = sk2Picker;
-    const side = sk2SideEl;
-    const head = el("div", "sk2-side-head");
-    head.appendChild(el("h2", "sk2-side-title", p.label));
-    const btnX = el("button", "sk2-icon-btn sk2-close", "×");
-    btnX.type = "button";
-    btnX.setAttribute("aria-label", "선택 창 닫기");
-    btnX.onclick = () => closeSk2Picker(data);
-    head.appendChild(btnX);
-    side.appendChild(head);
-
-    const sources = pickerSources(p, data);
-    if (sources.length > 1) {
-      const tabs = el("div", "sk2-tabs");
-      for (const s of sources) {
-        const t = el("button", `sk2-tab${p.source === s.key ? " is-active" : ""}`);
-        t.type = "button";
-        t.appendChild(el("span", "", s.label));
-        t.appendChild(el("span", "sk2-tab-count", String(s.count)));
-        t.onclick = () => {
-          p.source = s.key;
-          p.scroll = 0;
-          renderSkills2(data);
-        };
-        tabs.appendChild(t);
-      }
-      side.appendChild(tabs);
-    }
-    if (p.source === "nativeSpells") {
-      const chips = el("div", "sk2-chips");
-      for (const f of [{ key: "all", label: "전체" }, { key: "projectile", label: "투사체" }, { key: "area", label: "범위" }]) {
-        const c = el("button", `sk2-chip${nativeSpellFilter === f.key ? " is-active" : ""}`, f.label);
-        c.type = "button";
-        c.onclick = () => {
-          nativeSpellFilter = f.key;
-          p.scroll = 0;
-          renderSkills2(data);
-        };
-        chips.appendChild(c);
-      }
-      side.appendChild(chips);
-    }
-
-    const list = el("div", "sk2-pick-list");
-    const entries = [];
-    if (p.source === "nativeAttacks") {
-      for (const at of data.nativeAttacks || []) {
-        const bound = at.boundSlots || [];
-        entries.push({
-          ok: true,
-          node: pickerItemButton({
-            tone: "attack", name: at.name, tags: [], help: at.description, ok: true, reason: "",
-            right: bound.length > 0 ? `연결: 칸 ${bound.map(b => b + 1).join("·")}` : "",
-            onPick: () => pickAndClose(p, data, { op: "bindNativeAttack", reqId: window.poeNextReqId(), slot: p.slot, bindingId: at.bindingId })
-          })
-        });
-      }
-    } else if (p.source === "nativeSpells") {
-      const spells = (data.nativeSpells || []).filter(sp => {
-        if (nativeSpellFilter === "projectile") return Boolean(sp.isProjectile);
-        if (nativeSpellFilter === "area") return Boolean(sp.isArea);
-        return true;
-      });
-      for (const sp of spells) {
-        let ok = true;
-        let reason = "";
-        const linked = [];
-        if (sp.boundSlot >= 0) linked.push(`칸 ${sp.boundSlot + 1}`);
-        if (Array.isArray(sp.metaSlots) && sp.metaSlots.length > 0) linked.push(`메타 ${sp.metaSlots.map(m => m + 1).join("·")}`);
-        if (p.kind === "socket" && p.meta) {
-          const check = (Array.isArray(sp.metaChecks) ? sp.metaChecks.find(c => c.slot === p.slot) : null)
-            || { ok: false, reason: "이 메타 칸의 판정을 받지 못했습니다. 패널을 다시 열어 주세요." };
-          ok = Boolean(check.ok);
-          reason = check.reason || "";
-        }
-        entries.push({
-          ok,
-          node: pickerItemButton({
-            tone: "native", name: sp.name, tags: (sp.tags || []).slice(0, 3), ok, reason,
-            right: linked.length > 0 ? `연결: ${linked.join(", ")}` : (sp.school || ""),
-            onPick: () => {
-              pickAndClose(p, data, p.kind === "socket"
-                ? { op: "bindNativeSpellInMeta", reqId: window.poeNextReqId(), slot: p.slot, bindingId: sp.bindingId }
-                : { op: "bindNativeSpell", reqId: window.poeNextReqId(), slot: p.slot, bindingId: sp.bindingId });
-            }
-          })
-        });
-      }
-    } else {
-      const items = p.kind === "equip" ? equipCandidates(data) : supportCandidates(data);
-      for (const item of items) {
-        let ok = !item.reason;
-        let reason = item.reason || "";
-        if (ok && p.kind === "socket" && p.meta && item.metaBlock) {
-          ok = false;
-          reason = item.metaBlock;
-        }
-        if (ok && p.kind === "socket" && Array.isArray(item.slotChecks)) {
-          const check = item.slotChecks.find(c => c.slot === p.slot);
-          if (check && !check.ok) {
-            ok = false;
-            reason = check.reason || "이 스킬과 호환되지 않습니다.";
-          }
-        }
-        const detail = item.tracked
-          ? (item.socketCount > 0 ? `소켓 ${item.socketedCount}/${item.socketCount}` : "보관")
-          : `×${item.count}`;
-        entries.push({
-          ok,
-          node: pickerItemButton({
-            tone: gemTone(item.kind), name: item.name,
-            level: item.tracked ? gemLevelLabel(item) : "",
-            tags: [skillKindLabel(item)], help: item.help, ok, reason, right: detail,
-            onPick: () => {
-              pickAndClose(p, data, p.kind === "equip"
-                ? { op: "equip", reqId: window.poeNextReqId(), slot: p.slot, gemId: item.gemId,
-                    ownerFormId: item.ownerFormId || 0, uniqueId: item.uniqueId || 0 }
-                : { op: "socket", reqId: window.poeNextReqId(), slot: p.slot, spellIdx: -1, gemId: item.gemId,
-                    ownerFormId: item.ownerFormId || 0, uniqueId: item.uniqueId || 0 });
-            }
-          })
-        });
-      }
-    }
-    const usable = entries.filter(e => e.ok);
-    const blocked = entries.filter(e => !e.ok);
-    if (entries.length === 0) {
-      list.appendChild(el("div", "sk2-empty-note", p.source === "nativeAttacks" ? "연결할 수 있는 원본 공격이 없습니다."
-        : p.source === "nativeSpells"
-        ? "익힌 스카이림 마법이 없습니다. 주문서를 읽어 배우면 여기에 나옵니다."
-        : (p.kind === "equip" ? "가방에 넣을 스킬 젬이 없습니다. 미가공 젬을 새기면 생깁니다." : "가방에 보조 젬이 없습니다. 미가공 보조 젬을 새기면 생깁니다.")));
-    } else if (usable.length === 0) {
-      list.appendChild(el("div", "sk2-empty-note", "지금 이 자리에 넣을 수 있는 것이 없습니다. 아래에 이유가 있습니다."));
-    }
-    for (const e of usable) list.appendChild(e.node);
-    if (blocked.length > 0 && usable.length > 0) {
-      list.appendChild(el("div", "sk2-list-divider", "넣을 수 없음"));
-    }
-    for (const e of blocked) list.appendChild(e.node);
-    list.onscroll = () => { p.scroll = list.scrollTop; };
-    side.appendChild(list);
-    side.appendChild(el("div", "sk2-side-foot", "고르면 바로 넣고 창이 닫힙니다."));
-    // 패널 갱신으로 다시 그려도 보던 위치를 지킨다. 문서에 붙인 직후라 바로 맞출 수 있고,
-    // 다음 프레임으로 미루면 그 사이 끼어든 다른 그리기가 위치를 잃는다.
-    list.scrollTop = p.scroll || 0;
-  }
-
-  // ---- 오른쪽: 선택 칸 상세 ----
-  function sk2DetailStats(slot, data) {
-    const grid = el("div", "sk2-kv");
-    const add = (k, v) => {
-      grid.appendChild(el("span", "sk2-kv-k", k));
-      grid.appendChild(el("span", "sk2-kv-v", v));
-    };
-    const chainStats = (stats, title = "연쇄") => {
+    const more = (value) => Number.isFinite(value) && value !== 1;
+    const chain = (stats, title = "연쇄") => {
       if (!(stats.chainCount > 0)) return;
       add(title, `+${stats.chainCount}`);
-      if (Number.isFinite(stats.afterChainDamageMult) && stats.afterChainDamageMult !== 1) {
-        add("연쇄 후 명중 피해", `×${Number(stats.afterChainDamageMult.toFixed(2))}`);
-      }
+      if (more(stats.afterChainDamageMult)) add("연쇄 후 명중 피해", `×${Number(stats.afterChainDamageMult.toFixed(2))}`);
     };
-    const gem = slot.gem;
-    if (gem.kind === "nativeSpell" && slot.nativeComputed) {
+
+    if (gem.kind === "nativeSpell") {
       const nc = slot.nativeComputed;
-      add("원본 피해", `×${nc.damageMult}`);
-      if ((nc.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${nc.passiveDamageMult}`);
-      add("치명타", nc.cannotCrit ? "불가" : `${nc.critPct}%`);
-      add("마나 비용", `×${nc.manaCostMult}`);
-      if (Number.isFinite(nc.castSpeedMult)) add("시전 속도", `×${nc.castSpeedMult}`);
-      if ((nc.penetrationPct ?? 0) > 0) add("저항 관통", `${nc.penetrationPct}%`);
-      if ((nc.additionalProjectiles ?? 0) > 0) add("추가 투사체", `+${nc.additionalProjectiles}`);
-      chainStats(nc);
-      if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨");
-      return grid;
+      if (!nc) return list;
+      add("원본 피해", `×${nc.damageMult}`, { main: true, row: "피해" });
+      add("치명타", nc.cannotCrit ? "불가" : `${nc.critPct}%`, MAIN);
+      add("마나 비용", `×${nc.manaCostMult}`, { main: true, row: "마나" });
+      if (nc.additionalProjectiles > 0) add("추가 투사체", `+${nc.additionalProjectiles}`, MAIN);
+      if (Number.isFinite(nc.castSpeedMult)) add("시전 속도", `×${nc.castSpeedMult}`, MAIN);
+      if (more(nc.passiveDamageMult)) add("그중 노드·장비", `×${nc.passiveDamageMult}`, EXTRA);
+      if (more(nc.areaDamageMult)) add("범위 피해", `×${nc.areaDamageMult}`);
+      if (nc.penetrationPct > 0) add("저항 관통", `${nc.penetrationPct}%`);
+      if (nc.pierceCount > 0) add("관통", `${nc.pierceCount}회`);
+      else if (nc.pierceChancePct > 0) add("관통 확률", `${nc.pierceChancePct}%`);
+      if ((nc.pierceCount > 0 || nc.pierceChancePct > 0) && more(nc.piercedEnemyDamageMult)) add("관통 후 피해", `×${nc.piercedEnemyDamageMult}`);
+      if (nc.forkEnabled) add("갈래", more(nc.forkedDamageMult) ? `적중 후 두 발 · 피해 ×${nc.forkedDamageMult}` : "적중 후 두 발");
+      chain(nc);
+      if (nc.echoCascades > 0) add("메아리", `+${nc.echoCascades}번`);
+      if (nc.maxSeals > 0) add("촉발 봉인", more(nc.repeatDamageMult) ? `${nc.maxSeals}개 · 반복 피해 ×${nc.repeatDamageMult}` : `${nc.maxSeals}개`);
+      if (nc.areaSizeIgnored) add("범위 크기 보조", "원본 주문에는 적용 안 됨", EXTRA);
+      return list;
     }
+
     if (slot.nativeAttack) {
       const na = slot.nativeAttack;
-      const status = nativeAttackStatus(slot);
-      if (status && !na.comparison) add("상태", status.text);
-      add("적중 피해", `×${na.hitDamageMult}`);
-      if ((na.weaponDamageMult ?? 1) !== 1) add("그중 무기", `×${na.weaponDamageMult}`);
-      if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
-      if (na.input === "bowRelease") {
-        grid.dataset.bowDetails = String(slot.slotIndex);
-        add("필요 무기", `${firesBolts(gem) ? "석궁" : "활"} · 장착 ${na.weaponMismatch ? "필요" : "중"}`);
+      const bow = na.input === "bowRelease";
+      add("적중 피해", `×${na.hitDamageMult}`, { main: true, row: "피해" });
+      if (bow) {
         if (gem.kind === "attack_bow" && (na.magickaCost > 0 || !na.healthCost))
-          add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중");
-        if (na.healthCost > 0) add("발사당 생명", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`);
-        if (!na.resolved && (na.requirementUnmet || na.notReady)) add("사용 조건", na.notReady ? "미준비" : "요구치 미달");
+          add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중", { main: true, row: "매지카" });
+        if (na.healthCost > 0) add("발사당 생명력", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`, { main: true, row: "생명력" });
         if (isHailGem(gem)) {
           const ammo = hailAmmoStatus(na);
           if (ammo !== null) {
-            add("탄약", ammo);
+            add("탄약", ammo, { main: true, row: "탄약" });
             if (Number.isInteger(na.reloadMs) && na.reloadMs > 0) add("볼트 생성", `${na.reloadMs / 1000}초마다 1발`);
           }
           add("일제사격", "장전한 볼트 전부 발사");
           if (!na.weaponMismatch && na.extraRain === 1) add("추가 비 투사체", "+1발");
         } else {
           // 추가 투사체도 함께 흩어지는 파편이라 파편 수에 이미 들어 있다.
-          if (na.fragments > 0) add("파편", `${na.fragments}개`);
-          else if (na.additionalProjectiles > 0) add("추가 화살", String(na.additionalProjectiles));
-          if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`);
+          if (na.fragments > 0) add("파편", `${na.fragments}개`, MAIN);
+          else if (na.additionalProjectiles > 0) add("추가 화살", `+${na.additionalProjectiles}발`, MAIN);
+          if (na.pierceCount > 0) add("관통", `${na.pierceCount}회`, MAIN);
           if (na.forkEnabled) add("갈래", "적중 후 두 발");
-          chainStats(na, na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄");
+          chain(na, na.beamChain ? "번개 줄기 연쇄" : "화살 연쇄");
         }
-        if (na.critChanceMult !== undefined && na.critChanceMult !== 1) add("치명타 확률", `×${na.critChanceMult}`);
-        if (na.critBonusMult !== undefined && na.critBonusMult !== 1) add("치명타 추가 피해", `×${na.critBonusMult}`);
+        if (more(na.critChanceMult)) add("치명타 확률", `×${na.critChanceMult}`);
+        if (more(na.critBonusMult)) add("치명타 추가 피해", `×${na.critBonusMult}`);
+      } else {
+        if (na.input === "powerAttack") add("기력 비용", `×${na.costMult}`, MAIN);
+        // 횟수는 이 입력을 지금 맡은 칸에만 보인다(같은 공격을 연결해 둔 다른 칸이 터뜨린 것으로 읽히지 않게).
+        const count = (label, value) => { if (na.resolved && value > 0) add(label, `${value}번`, EXTRA); };
+        if (na.aftershockChancePct > 0) {
+          add("여진 확률", `${na.aftershockChancePct}%`, MAIN);
+          count("불러온 뒤 여진", na.aftershockCount);
+        }
+        if (na.ancestralIntervalSec > 0) {
+          add("조상 강화", `${na.ancestralIntervalSec}초마다 피해 ×${na.ancestralDamageMult}`, MAIN);
+          count("불러온 뒤 조상 강화", na.ancestralCount);
+        }
       }
-      if (na.input === "powerAttack") add("기력 비용", `×${na.costMult}`);
-      // 횟수는 이 입력을 지금 맡은 칸에만 보인다(같은 공격을 연결해 둔 다른 칸이 터뜨린 것으로 읽히지 않게).
-      const since = (count) => (na.resolved ? ` · 불러온 뒤 ${count ?? 0}번` : "");
-      if (na.aftershockChancePct > 0) add("여진", `${na.aftershockChancePct}%${since(na.aftershockCount)}`);
-      if (na.ancestralIntervalSec > 0) add("조상 강화", `${na.ancestralIntervalSec}초마다 피해 ×${na.ancestralDamageMult}${since(na.ancestralCount)}`);
-      return grid;
+      if (more(na.weaponDamageMult)) add("그중 무기", `×${na.weaponDamageMult}`, EXTRA);
+      if (more(na.passiveDamageMult)) add("그중 노드·장비", `×${na.passiveDamageMult}`, EXTRA);
+      if (bow && !na.resolved && (na.requirementUnmet || na.notReady)) add("사용 조건", na.notReady ? "미준비" : "요구치 미달", EXTRA);
+      if (bow) add("필요 무기", `${firesBolts(gem) ? "석궁" : "활"} · 장착 ${na.weaponMismatch ? "필요" : "중"}`, EXTRA);
+      return list;
     }
+
     const c = slot.computed;
-    if (!c) return grid;
-    if (slotReservable(slot)) {
-      add("정신력 예약", String(c.spiritCost ?? 0));
-      add("상태", slot.auraActive ? "켜짐" : slot.auraWeaponUnmet ? "무기를 들면 켜짐" : (slot.auraRequested ? "켜 두었지만 적용 안 됨" : "꺼짐"));
-      if (slot.triggerCount !== undefined) add("발동", `불러온 뒤 ${slot.triggerCount}번`);
-      if (c.gloryCost > 0) add("필요 영광", String(c.gloryCost));
-      return grid;
+    if (!c) return list;
+    if (slotReservable(slot) || isMetaSlot(slot)) {
+      sk2RuntimeFigures(slot, add);
+      if (slot.triggerCount !== undefined) add("발동", `${slot.triggerCount}번`, MAIN);
+      add("정신력", c.spiritCost ?? 0, MAIN);
+      if (c.gloryCost > 0 && !slot.buff) add("필요 영광", c.gloryCost);
+      return list;
     }
-    if (isMetaSlot(slot)) {
-      add("정신력 예약", String(c.spiritCost ?? 0));
-      return grid;
+    const power = gem.kind === "power";
+    if (!power) {
+      add("피해", c.avgDamage, { main: true, row: "피해" });
+      if (c.areaDamage !== undefined) add("폭발 피해", c.areaDamage, MAIN);
+      add("치명타", `${c.critPct}%`, MAIN);
     }
-    if (slot.gem.kind === "power") {
-      add("비용", formatSkillCost(c, data.stats?.bloodMagic).replace("마나 비용 ", "마나 "));
-      if (c.cooldownSec > 0) add("재사용 대기", `${c.cooldownSec}초`);
-      return grid;
+    const every = c.costPerSecond ? "초당 " : "";
+    const mana = c.manaCost > 0 || !(c.lifeCost > 0 || data.stats?.bloodMagic);
+    const life = c.lifeCost > 0 || data.stats?.bloodMagic;
+    if (mana) add(`${every}마나`, c.manaCost, { main: true, row: `${every}마나` });
+    if (life) add(`${every}생명력`, c.lifeCost, { main: true, row: `${every}생명력` });
+    if (!power) {
+      if ((c.projectileCount ?? 1) > 1) add("투사체", `${c.projectileCount}발`, MAIN);
+      if (c.areaMult !== undefined) add("반경", `×${c.areaMult}`, MAIN);
+      if (c.gloryCost > 0) add("영광", `${c.glory ?? 0} / ${c.gloryCost}`);
+      if (c.pierceCount > 0) add("관통", `${c.pierceCount}회`);
+      if (c.forkEnabled) add("갈래", "적중 후 두 발");
+      chain(c);
+      if (c.spellRepeatCount > 0) add("반복", `+${c.spellRepeatCount}번`);
     }
-    add("평균 피해", String(c.avgDamage));
-    add("치명타", `${c.critPct}%`);
-    add("비용", formatSkillCost(c, data.stats?.bloodMagic).replace("마나 비용 ", "마나 "));
-    add("범위", `×${c.areaMult}`);
-    if (c.gloryCost > 0) add("영광", `${c.glory ?? 0} / ${c.gloryCost}`);
-    if ((c.projectileCount ?? 1) > 1) add("투사체", String(c.projectileCount));
-    chainStats(c);
-    if ((c.pierceCount ?? 0) > 0) add("관통", `+${c.pierceCount}`);
-    return grid;
+    if (c.cooldownSec > 0) add("재사용 대기", `${c.cooldownSec}초`, power ? MAIN : undefined);
+    sk2RuntimeFigures(slot, add);
+    return list;
+  }
+
+  // 메타 에너지와 버프 단계처럼 전투 중에 바뀌는 값. 꺼 둔 버프의 값은 보이지 않는다.
+  function sk2RuntimeFigures(slot, add) {
+    const LIVE = (row) => ({ main: true, row });
+    if (slot.meta) {
+      const m = slot.meta;
+      add("에너지", m.pending ? "–" : !m.valuesLoaded ? "읽지 못함" : `${Number(m.energy) || 0} / ${Number(m.maxEnergy) || 0}`, LIVE("에너지"));
+      add("발동", `${m.triggers ?? 0}번`, { main: true });
+      return;
+    }
+    const b = slot.buff;
+    if (!b) return;
+    if (b.pending) {
+      add("상태", "–", LIVE("상태"));
+      return;
+    }
+    const spent = b.active || b.kind === "mark" || b.kind === "offering";
+    if (!spent) return;
+    switch (b.kind) {
+      case "ironWard":
+        add("저장한 피해", `${b.stored ?? 0} / ${b.maxStored ?? 0}`, LIVE("저장"));
+        add("방출", `${b.releases ?? 0}번`, { main: true });
+        break;
+      case "arcticArmour":
+        add("단계", `${b.stages ?? 0} / ${b.maxStages ?? 0}`, LIVE("단계"));
+        add("폭발", `${b.bursts ?? 0}번`, { main: true });
+        break;
+      case "banner":
+        if (b.seconds > 0) add("깃발", `${b.seconds}초${b.inside ? "" : " · 범위 밖"}`, LIVE("깃발"));
+        else add("영광", `${b.glory ?? 0} / ${b.gloryCost ?? 0}`, LIVE("영광"));
+        break;
+      case "timeOfNeed":
+        add("다음 회복", `${b.nextRecoverySec ?? 0}초`, LIVE("다음 회복"));
+        add("회복", `${b.recoveries ?? 0}번`, { main: true });
+        break;
+      case "mark":
+        add("징표", b.count > 0 ? `${b.count}명 · ${b.seconds}초` : "없음", LIVE("징표"));
+        break;
+      case "offering":
+        add("공물", b.seconds > 0 ? `${b.seconds}초` : "없음", LIVE("공물"));
+        break;
+      default:
+        add("상태", "수치를 읽지 못함", LIVE("상태"));
+        break;
+    }
+  }
+
+  // 두 목록에서 달라진 수치만 "마나 18 → 27"처럼 적는다. 새로 생긴 수치는 값만 적는다.
+  function figureChanges(before, after) {
+    const old = new Map(before.map(f => [f.label, f.value]));
+    const changes = [];
+    for (const f of after) {
+      if (f.extra || old.get(f.label) === f.value) continue;
+      changes.push(old.has(f.label) ? `${f.label} ${old.get(f.label)} → ${f.value}` : `${f.label} ${f.value}`);
+    }
+    return changes;
+  }
+
+  // next는 보조를 끼웠을 때 지금 칸 자료와 달라지는 값만 담고 있다(UiBridge SocketPreviewJson).
+  function socketGains(slot, next, data) {
+    if (!next) return [];
+    const after = { ...slot };
+    for (const key of ["computed", "nativeComputed", "nativeAttack"]) {
+      if (slot[key]) after[key] = { ...slot[key], ...next };
+    }
+    return figureChanges(sk2Figures(slot, data), sk2Figures(after, data));
+  }
+
+  // ---- 왼쪽: 정신력 막대와 칸 행 ----
+  // 켜진 칸의 예약을 쌓아 보이고, 꺼진 젬의 스위치에 올리면 켰을 때를 미리 보인다.
+  function renderSk2Spirit(data) {
+    sk2SpiritBar.textContent = "";
+    const stats = data.stats || {};
+    const max = Math.max(1, Number(stats.spiritMax ?? 100));
+    const reserved = Number(stats.spiritReserved ?? 0);
+    const left = Math.max(0, max - reserved);
+    const names = [];
+    for (const slot of data.slots || []) {
+      if (!slot.occupied || !slotReservable(slot) || !slot.auraActive) continue;
+      const cost = slotSpiritCost(slot);
+      const seg = el("div", `sk2-spirit-seg tone-${gemTone(slot.gem.kind)}`);
+      seg.style.width = `${Math.min(100, (cost / max) * 100)}%`;
+      sk2SpiritBar.appendChild(seg);
+      names.push(`${slot.gem.name} ${cost}`);
+    }
+    // 요구치 미달이나 맞지 않는 무기로 꺼진 칸은 정신력 문제가 아니므로 빼고, 정신력이 모자라 적용되지 않은 칸만 알린다.
+    const blocked = (data.slots || []).find(s => s.occupied && slotReservable(s) && s.auraRequested && !s.auraActive &&
+      !s.auraWeaponUnmet && !sk2RequirementUnmet(s, data));
+    let text = `${reserved} 예약 · ${left} 남음`;
+    let tone = reserved > max ? "is-over" : "";
+    if (sk2Hover) {
+      // 무기가 맞지 않아 잠시 꺼진 젬의 몫도 요청(requested)에 남아 있어, 남은 정신력이 넉넉해 보여도 켤 수 없을 수 있다.
+      const { requested, reserved: after, blocked: why } = sk2Hover;
+      const fits = !why && requested <= max;
+      const seg = el("div", `sk2-spirit-seg sk2-spirit-preview${fits ? "" : " is-over"}`);
+      seg.style.width = `${Math.min(left, fits ? after - reserved : sk2Hover.cost) / max * 100}%`;
+      sk2SpiritBar.appendChild(seg);
+      text = why || (fits ? `켜면 ${after} 예약 · ${max - after} 남음` : `켜려면 ${requested - max} 부족`);
+      tone = fits ? "is-preview" : "is-over";
+    } else if (blocked) {
+      text = `${blocked.gem.name} ${slotSpiritCost(blocked)} 필요 · ${left} 남음`;
+      tone = "is-over";
+    }
+    sk2SpiritText.textContent = text;
+    sk2SpiritText.className = `sk2-spirit-text ${tone}`;
+    sk2SpiritText.title = names.length ? `예약: ${names.join(" · ")}` : "켜 둔 버프·메타 젬이 없습니다.";
+  }
+
+  function sk2RequirementUnmet(slot, data) {
+    return data.enforceGemRequirements !== false && slot.computed?.requirementMet === false;
+  }
+
+  // 켜고 끄는 스킬의 지금 상태. 왼쪽 스위치와 가운데 단추가 함께 쓴다.
+  function sk2SwitchState(slot, data) {
+    const cost = slotSpiritCost(slot);
+    if (slot.auraActive) return { cost, state: "on", label: "켜짐", title: `정신력 ${cost}을 예약하고 있습니다. 누르면 끕니다.` };
+    if (!slot.auraRequested) return { cost, state: "off", label: "꺼짐", title: `켜면 정신력 ${cost}을 예약합니다.` };
+    if (slot.auraWeaponUnmet) return { cost, state: "blocked", label: "무기 필요",
+      title: "든 무기로는 쓸 수 없어 꺼져 있습니다. 무기를 들면 저절로 켜집니다. 누르면 켜기를 취소합니다." };
+    return { cost, state: "blocked", label: sk2RequirementUnmet(slot, data) ? "요구치 미달" : "정신력 부족",
+      title: "켜 두었지만 적용되지 않았습니다. 누르면 켜기를 취소합니다." };
+  }
+
+  function sk2Switch(slot, data, cls, focusKey, text) {
+    const s = sk2SwitchState(slot, data);
+    const btn = el("button", `${cls} is-${s.state}`);
+    btn.append(...text(s));
+    btn.type = "button";
+    btn.title = s.title;
+    btn.dataset.focus = focusKey;
+    btn.setAttribute("role", "switch");
+    btn.setAttribute("aria-checked", String(s.state === "on"));
+    btn.setAttribute("aria-label", `${slot.gem.name} ${s.label}, 정신력 ${s.cost}`);
+    const hover = (on) => {
+      if (on ? s.state !== "off" : !sk2Hover) return;
+      sk2Hover = on && slot.ifOn ? { cost: s.cost, ...slot.ifOn } : null;
+      renderSk2Spirit(data);
+    };
+    btn.onmouseenter = () => hover(true);
+    btn.onmouseleave = () => hover(false);
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      sk2Hover = null;
+      sendSlotCommand({ op: "toggleAura", slot: slot.slotIndex });
+    };
+    return btn;
+  }
+
+  // 행의 둘째 줄. 고쳐야 할 것이 있으면 그것을, 아니면 핵심 수치를 짧게 적는다. 자세한 설명은 가운데가 맡는다.
+  function sk2RowNote(slot, data) {
+    // 괄호 안의 자세한 수치는 가운데에 나온다. 행에는 이유만 적는다.
+    if (sk2SlotError?.slot === slot.slotIndex) return { text: sk2SlotError.message.replace(/ \(.*$/, ""), cls: "sk2-row-error" };
+    if (!slot.occupied) return { text: "스킬 넣기", cls: "" };
+    const gem = slot.gem;
+    const warn = "is-warn";
+    if (gem.reason) return { text: gem.reason, cls: warn };
+    if (slot.computed?.requirementMet === false) return { text: "요구치 미달", cls: warn };
+    const attack = nativeAttackStatus(slot);
+    if (attack?.warn) return { text: attack.text, cls: warn };
+    if (attack && !slot.nativeAttack.resolved && slot.nativeAttack.resolvedSlot >= 0)
+      return { text: `대기 · 칸 ${slot.nativeAttack.resolvedSlot + 1} 적용 중`, cls: "" };
+    if (slot.meta && !slot.meta.pending && slot.meta.valuesLoaded && !(gem.socketedGems || []).some(ch => ch.kind === "nativeSpell"))
+      return { text: "담긴 주문 없음", cls: warn };
+    if (slotReservable(slot) && !slot.auraActive) return { text: slot.powerSlot ? "포효 키로 사용" : skillKindLabel(gem), cls: "" };
+    const parts = sk2Figures(slot, data).filter(f => f.row).map(f => `${f.row} ${f.value}`);
+    return { text: parts.join(" · ") || skillKindLabel(gem), cls: "" };
+  }
+
+  function fillSk2RowNote(node, slot, data) {
+    const note = sk2RowNote(slot, data);
+    node.textContent = note.text;
+    node.title = note.text;
+    node.className = `sk2-sub ${note.cls}`;
+  }
+
+  function sk2Row(slot, data) {
+    const index = slot.slotIndex;
+    const gem = slot.occupied ? slot.gem : null;
+    const selected = sk2Selected === index;
+    const row = el("div", `sk2-row${gem ? "" : " is-empty"}${selected ? " is-selected" : ""}`);
+    row.dataset.slot = String(index);
+    row.classList.toggle("is-long-name", !!gem && gem.name.length > 9);
+    row.appendChild(el("span", "sk2-slot-num", String(index + 1).padStart(2, "0")));
+    row.appendChild(gem ? gemArt(gem) : window.poeGemArt.plus());
+    const name = el("button", "sk2-name");
+    name.type = "button";
+    name.dataset.focus = `row:${index}`;
+    name.setAttribute("aria-controls", "sk2-board sk2-side");
+    name.setAttribute("aria-pressed", String(selected));
+    if (gem) name.appendChild(el("span", "sk2-name-text", gem.name));
+    const note = el("span");
+    note.dataset.sk2Note = String(index);
+    fillSk2RowNote(note, slot, data);
+    name.appendChild(note);
+    row.appendChild(name);
+    if (gem) {
+      const right = el("div", "sk2-row-right");
+      if (slotReservable(slot)) right.appendChild(sk2Switch(slot, data, "sk2-switch", `switch:${index}`, s => [s.label, el("small", "", ` · ${s.cost}`)]));
+      if (gem.socketCount > 0) {
+        const children = gem.socketedGems || [];
+        const dots = el("div", "sk2-dots");
+        dots.title = `소켓 ${children.length} / ${gem.socketCount}`;
+        for (let i = 0; i < gem.socketCount; ++i) {
+          const child = children[i];
+          dots.appendChild(el("i", !child ? "" : childProblem(slot, child, i) ? "is-filled is-inert" : "is-filled"));
+        }
+        right.appendChild(dots);
+      }
+      row.appendChild(right);
+    }
+    row.onclick = () => selectSk2Slot(index, data);
+    return row;
+  }
+
+  function selectSk2Slot(slotIndex, data) {
+    if (sk2Selected !== slotIndex) {
+      sk2View = "sockets";
+      clearSk2Notice();
+    }
+    sk2Selected = slotIndex;
+    sk2Mode = "pick";
+    renderSkills2(data);
+  }
+
+  // ---- 가운데: 고른 칸의 소켓과 수치 ----
+  // 위에서 시계 방향으로 놓는 소켓 각도(도). 개수가 늘어도 이름 글이 서로 겹치지 않는 자리다.
+  const SOCKET_ANGLES = [[], [0], [-44, 44], [-66, 0, 66], [-90, -30, 30, 90], [-96, -48, 0, 48, 96]];
+  const SOCKET_RADIUS = 182;
+
+  // 끼운 것이 제 몫을 못 하는 사유. 없으면 빈 문자열.
+  function childProblem(slot, child, i) {
+    if (child.hasTarget === false) return child.statusReason || "적용 대상 없음";
+    if (child.reason) return child.reason;
+    const view = child.kind === "nativeSpell" && isMetaSlot(slot) ? findMetaChildView(slot, child, i) : null;
+    return view && !view.valid ? view.reason || "발동할 수 없음" : "";
+  }
+
+  function fillSocketNote(node, slot, child, i) {
+    const problem = childProblem(slot, child, i);
+    const view = child.kind === "nativeSpell" ? findMetaChildView(slot, child, i) : null;
+    node.textContent = problem || (view ? `발동 피해 ×${view.damageScale}` : child.effect || "");
+    node.className = `sk2-node-note${problem ? " is-warn" : ""}`;
+  }
+
+  function sk2Ring(slot, data) {
+    const gem = slot.gem;
+    const children = gem?.socketedGems || [];
+    const angles = SOCKET_ANGLES[Math.min(gem?.socketCount || 0, SOCKET_ANGLES.length - 1)];
+    const at = angles.map(deg => [Math.sin(deg * Math.PI / 180), -Math.cos(deg * Math.PI / 180)]);
+    const ring = el("div", `sk2-ring has-${angles.length}`);
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "-230 -230 460 460");
+    svg.setAttribute("class", "sk2-ring-lines");
+    svg.setAttribute("aria-hidden", "true");
+    const line = (d, cls) => {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", cls);
+      svg.appendChild(path);
+    };
+    const n = (value) => value.toFixed(1);
+    if (angles.length) {
+      const x = SOCKET_RADIUS * Math.sin(105 * Math.PI / 180);
+      const y = -SOCKET_RADIUS * Math.cos(105 * Math.PI / 180);
+      line(`M${n(-x)} ${n(y)}A${SOCKET_RADIUS} ${SOCKET_RADIUS} 0 1 1 ${n(x)} ${n(y)}`, "arc");
+    }
+    line("M-73 0a73 73 0 1 0 146 0a73 73 0 1 0-146 0", "halo");
+    at.forEach(([x, y], i) => line(`M${n(x * 76)} ${n(y * 76)}L${n(x * 141)} ${n(y * 141)}`, children[i] ? "spoke" : "spoke is-open"));
+    ring.appendChild(svg);
+
+    const hub = el("div", "sk2-hub");
+    hub.appendChild(gem ? gemArt(gem) : window.poeGemArt.plus());
+    ring.appendChild(hub);
+    at.forEach(([x, y], i) => {
+      const child = children[i];
+      const node = el("div", `sk2-node${angles[i] === 0 ? " is-top" : Math.abs(angles[i]) < 60 ? " is-inner" : ""}${angles[i] ? angles[i] < 0 ? " is-left" : " is-right" : ""}`);
+      node.style.setProperty("--x", n(x * SOCKET_RADIUS));
+      node.style.setProperty("--y", n(y * SOCKET_RADIUS));
+      const btn = el("button", "sk2-socket");
+      btn.type = "button";
+      btn.dataset.focus = `socket:${i}`;
+      const label = el("div", "sk2-node-label");
+      if (child) {
+        const bound = child.kind === "nativeSpell";
+        btn.classList.add("is-filled");
+        btn.appendChild(gemArt(child));
+        const out = bound ? "누르면 연결을 풉니다. 언제든 다시 담을 수 있습니다." : "누르면 가방으로 돌려보냅니다.";
+        btn.title = [childProblem(slot, child, i) || child.effect, out].filter(Boolean).join("\n");
+        btn.setAttribute("aria-label", `소켓 ${i + 1} ${child.name} ${bound ? "연결 해제" : "빼기"}`);
+        btn.onclick = () => sendSlotCommand({ op: "unsocket", slot: slot.slotIndex, spellIdx: -1, socketIdx: i, gemInstanceId: child.instanceId },
+          `${gem.name}에서 ${withObject(child.name)} 뺐습니다.`);
+        label.appendChild(el("span", "sk2-node-name", child.name));
+        const note = el("span");
+        note.dataset.sk2Child = String(i);
+        fillSocketNote(note, slot, child, i);
+        label.appendChild(note);
+      } else {
+        // 넣는 자리는 늘 첫 빈 소켓이다(게임이 맨 뒤에 붙인다).
+        const next = i === children.length;
+        btn.classList.add(next ? "is-next" : "is-empty");
+        btn.appendChild(window.poeGemArt.plus());
+        btn.setAttribute("aria-label", `소켓 ${i + 1} 비어 있음`);
+        btn.onclick = () => focusSk2List(data);
+        if (next) label.appendChild(el("span", "sk2-node-name", "빈 소켓"));
+      }
+      node.append(btn, label);
+      ring.appendChild(node);
+    });
+    return ring;
+  }
+
+  // 빈 소켓을 누르면 오른쪽 목록의 첫 후보로 옮긴다. 다른 것을 보고 있었으면 목록으로 되돌린다.
+  function focusSk2List(data) {
+    if (sk2Mode !== "pick") {
+      sk2Mode = "pick";
+      renderSkills2(data);
+    }
+    firstSk2Pick()?.focus({ preventScroll: true });
+  }
+
+  function firstSk2Pick() {
+    return Array.from(sk2SideEl.querySelectorAll(".sk2-pick:not(.is-idle)")).find(b => b.offsetHeight > 0);
+  }
+
+  function sk2ViewList(slot) {
+    const gem = slot.gem;
+    const used = (gem.socketedGems || []).length;
+    const views = [["sockets", gem.socketCount > 0 ? `소켓 ${used} / ${gem.socketCount}` : "소켓 없음"]];
+    if (slot.nativeAttack?.comparison) views.push(["compare", "보조 비교"], ["record", "최근 발사"]);
+    views.push(["detail", "자세히"]);
+    return views;
+  }
+
+  function setSk2View(view, data) {
+    sk2View = view;
+    renderSkills2(data);
+  }
+
+  function sk2BoardTop(slot, data) {
+    const top = el("div", "sk2-board-top");
+    if (!slot.occupied) {
+      top.appendChild(el("span", "sk2-board-hint", `칸 ${slot.slotIndex + 1}`));
+      return top;
+    }
+    const views = sk2ViewList(slot);
+    if (sk2View === "sockets" && !slot.nativeAttack?.comparison) {
+      const hint = el("span", "sk2-board-hint", views[0][1]);
+      if ((slot.gem.socketedGems || []).length) hint.appendChild(el("span", "sk2-board-tip", "끼운 젬을 누르면 빠집니다"));
+      top.appendChild(hint);
+    } else {
+      const nav = el("div", "sk2-views");
+      nav.setAttribute("role", "group");
+      nav.setAttribute("aria-label", "가운데에 볼 것");
+      for (const [view, label] of views) {
+        const btn = el("button", "", label);
+        btn.type = "button";
+        btn.dataset.focus = `view:${view}`;
+        btn.setAttribute("aria-pressed", String(sk2View === view));
+        btn.onclick = () => setSk2View(view, data);
+        nav.appendChild(btn);
+      }
+      top.appendChild(nav);
+    }
+    const out = el("button", "sk2-line-btn", "칸 비우기");
+    out.type = "button";
+    out.dataset.focus = "unequip";
+    out.title = isNativeKind(slot.gem.kind) ? "연결을 풀고 보조 젬을 가방으로 돌려보냅니다." : "스킬 젬과 보조 젬을 가방으로 돌려보냅니다.";
+    out.onclick = () => sendSlotCommand({ op: "unequip", slot: slot.slotIndex });
+    top.appendChild(out);
+    return top;
+  }
+
+  function sk2BoardTitle(slot) {
+    const gem = slot.gem;
+    const title = el("h2", "sk2-board-title", gem.name);
+    const kind = skillKindLabel(gem);
+    title.appendChild(el("small", "", isNativeKind(gem.kind) ? kind : `${gemLevelLabel(gem)} · ${kind}`));
+    return title;
+  }
+
+  // 가운데 한 줄의 글. 방금 한 조작의 결과, 고쳐야 할 것, 지금 상태, 안내 순서로 하나만 보인다.
+  function sk2Status(slot, data) {
+    if (sk2Notice?.slot === slot.slotIndex) {
+      const { before, text } = sk2Notice;
+      const same = before && slot.occupied && slot.gem.gemId === before.gemId;
+      return { text, changes: same ? figureChanges(before.figures, sk2Figures(slot, data)).slice(0, 3) : [] };
+    }
+    if (sk2Peek) return { text: sk2Peek };
+    if (sk2SlotError?.slot === slot.slotIndex) return { text: sk2SlotError.message, warn: true };
+    if (!slot.occupied) return { text: "오른쪽에서 이 칸에 넣을 스킬을 고르세요." };
+    const gem = slot.gem;
+    if (gem.reason) return { text: gem.reason, warn: true };
+    if (slot.computed?.requirementMet === false)
+      return { text: data.enforceGemRequirements === false ? "요구치 미달" : "요구치 미달 · 쓸 수 없음", warn: true };
+    const attack = nativeAttackStatus(slot);
+    if (attack) return attack;
+    if (slot.meta) {
+      const m = slot.meta;
+      if (m.pending) return { text: PENDING_TEXT };
+      if (!m.valuesLoaded) return { text: "수치를 읽지 못해 발동하지 않습니다.", warn: true };
+      if (!(gem.socketedGems || []).some(ch => ch.kind === "nativeSpell")) return { text: "담긴 주문이 없어 발동하지 않습니다.", warn: true };
+      return { text: slot.auraActive ? "발동 대기" : "켜면 에너지를 모읍니다." };
+    }
+    const free = gem.socketCount > (gem.socketedGems || []).length;
+    if (slotReservable(slot)) return { text: free || !slot.auraActive ? "" : "소켓이 모두 찼습니다." };
+    if (free) return { text: "왼쪽에서 스킬을 고른 뒤, 오른쪽에서 보조 젬을 누르세요." };
+    return { text: gem.socketCount > 0 ? "소켓이 모두 찼습니다. 끼운 젬을 누르면 빠집니다." : "" };
+  }
+
+  function fillSk2Status(node, slot, data) {
+    const status = sk2Status(slot, data);
+    node.textContent = status.text;
+    node.className = `sk2-status${status.warn ? " is-warn" : ""}`;
+    for (const change of status.changes || []) node.appendChild(el("b", "", change));
+  }
+
+  function sk2AssignText(slot) {
+    const na = slot.nativeAttack;
+    return na.assigned
+      ? `이 칸을 ${skillInputLabel(slot.gem, na.input)}에 직접 배정했습니다.`
+      : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 ${na.input === "bowRelease" ? "현재 무기에 맞는 칸 중 " : ""}번호가 가장 낮은 칸을 사용합니다.`;
+  }
+
+  // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
+  function sk2AssignButton(slot) {
+    const na = slot.nativeAttack;
+    if (!na || !na.input || !(na.candidates > 1 || na.assigned)) return null;
+    const btn = el("button", "sk2-line-btn sk2-assign", na.assigned ? "자동 배정으로" : "이 칸에 배정");
+    btn.type = "button";
+    btn.dataset.focus = "assign";
+    btn.title = sk2AssignText(slot);
+    btn.onclick = () => sendSlotCommand({ op: na.assigned ? "clearInput" : "assignInput", slot: slot.slotIndex, input: na.input });
+    return btn;
+  }
+
+  function sk2ActionLine(slot, data) {
+    const line = el("div", "sk2-act");
+    if (slot.occupied) {
+      if (slotReservable(slot)) {
+        line.appendChild(sk2Switch(slot, data, "sk2-toggle", "toggle",
+          s => [`${s.state === "off" ? "켜기" : s.label} · 정신력 ${s.cost}`]));
+      }
+      if (slot.powerSlot) line.appendChild(el("span", "sk2-key", "포효 키로 사용"));
+      const assign = sk2AssignButton(slot);
+      if (assign) line.appendChild(assign);
+    }
+    const status = el("p");
+    status.dataset.sk2Status = "";
+    status.setAttribute("role", "status");
+    fillSk2Status(status, slot, data);
+    line.appendChild(status);
+    return line;
+  }
+
+  function fillSk2Readout(node, slot, data) {
+    node.textContent = "";
+    for (const f of sk2Figures(slot, data).filter(f => f.main).slice(0, 4)) {
+      const cell = el("div", "sk2-figure");
+      cell.appendChild(el("span", "sk2-figure-k", f.label));
+      cell.appendChild(el("strong", f.value.length > 9 ? "is-long" : "", f.value));
+      node.appendChild(cell);
+    }
+  }
+
+  function fillSk2Table(node, slot, data) {
+    node.textContent = "";
+    for (const f of sk2Figures(slot, data)) {
+      const pair = el("div", "sk2-table-row");
+      pair.append(el("span", "sk2-table-k", f.label), el("span", "sk2-table-v", f.value));
+      node.appendChild(pair);
+    }
+  }
+
+  // 설명 전문, 모든 수치, 실행 상태, 끼운 젬의 설명. 가운데 고리 자리를 대신한다.
+  function sk2DetailView(slot, data) {
+    const gem = slot.gem;
+    const box = el("div", "sk2-detail");
+    box.appendChild(sk2BoardTitle(slot));
+    if (gem.help) {
+      // 표의 수치는 보조·패시브까지 넣은 값이라, 설명의 숫자가 젬 기본값임을 알린다.
+      const base = gem.kind !== "nativeAttack" && /\d/.test(gem.help) ? " 설명의 숫자는 젬 기본값입니다." : "";
+      box.appendChild(el("p", "sk2-help", gem.help + base));
+    }
+    const table = el("div", "sk2-table");
+    table.dataset.sk2Table = "";
+    fillSk2Table(table, slot, data);
+    box.appendChild(table);
+    if (slot.nativeAttack?.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned))
+      box.appendChild(el("p", "sk2-help", sk2AssignText(slot)));
+    if (slot.meta || slot.buff) {
+      const rt = el("div", "sk2-detail-runtime");
+      rt.dataset.runtimeSlot = String(slot.slotIndex);
+      fillSlotRuntime(rt, slot);
+      box.appendChild(rt);
+    }
+    (gem.socketedGems || []).forEach((child, i) => {
+      const line = el("div", "sk2-detail-child");
+      line.appendChild(gemArt(child));
+      const body = el("div");
+      const name = el("strong", "", child.name);
+      body.appendChild(name);
+      if (child.kind === "nativeSpell") {
+        const status = el("p", "sk2-help");
+        status.dataset.runtimeChild = `${slot.slotIndex}:${i}`;
+        fillMetaChildStatus(status, slot, child, i);
+        body.appendChild(status);
+      } else {
+        const problem = childProblem(slot, child, i);
+        if (problem) body.appendChild(el("p", "sk2-help runtime-error", problem));
+      }
+      if (child.help) body.appendChild(el("p", "sk2-help", child.help));
+      line.appendChild(body);
+      box.appendChild(line);
+    });
+    return box;
+  }
+
+  function renderSk2Board(slot, data) {
+    sk2Board.textContent = "";
+    sk2Board.className = `sk2-board view-${sk2View}`;
+    sk2Board.appendChild(sk2BoardTop(slot, data));
+    if (sk2View === "compare") {
+      sk2Board.appendChild(bowComparison(slot, data));
+      return;
+    }
+    if (sk2View === "record") {
+      sk2Board.appendChild(bowRecord(slot.nativeAttack.lastShot));
+      return;
+    }
+    if (sk2View === "detail") {
+      sk2Board.appendChild(sk2DetailView(slot, data));
+      return;
+    }
+    sk2Board.appendChild(sk2Ring(slot, data));
+    if (!slot.occupied) {
+      sk2Board.appendChild(el("h2", "sk2-board-title", "비어 있는 칸"));
+      sk2Board.appendChild(el("p", "sk2-board-help", "스킬 젬을 넣거나, 익힌 마법과 스카이림 공격을 연결할 수 있습니다."));
+      sk2Board.appendChild(sk2ActionLine(slot, data));
+      return;
+    }
+    sk2Board.appendChild(sk2BoardTitle(slot));
+    sk2Board.appendChild(el("p", "sk2-board-help", slot.gem.help || (slot.gem.tags || []).join(" · ")));
+    sk2Board.appendChild(sk2ActionLine(slot, data));
+    const readout = el("div", "sk2-readout");
+    readout.dataset.sk2Readout = "";
+    fillSk2Readout(readout, slot, data);
+    sk2Board.appendChild(readout);
+    const foot = el("div", "sk2-board-foot");
+    if (!slot.nativeAttack?.comparison) {
+      const more = el("button", "sk2-more", "자세히");
+      more.type = "button";
+      more.dataset.focus = "view:detail";
+      more.onclick = () => setSk2View("detail", data);
+      foot.appendChild(more);
+    }
+    sk2Board.appendChild(foot);
+  }
+
+  // 게임이 0.25초마다 보내는 실행 상태는 글자만 바꾼다. 단추를 새로 만들지 않아 초점과 누르던 조작이 남는다.
+  function refreshSk2Runtime(slot, data) {
+    const note = sk2Rows.querySelector(`[data-sk2-note="${slot.slotIndex}"]`);
+    if (note) fillSk2RowNote(note, slot, data);
+    if (sk2Selected !== slot.slotIndex) return;
+    for (const [key, fill] of [["status", fillSk2Status], ["readout", fillSk2Readout], ["table", fillSk2Table]]) {
+      const node = sk2Board.querySelector(`[data-sk2-${key}]`);
+      if (node) fill(node, slot, data);
+    }
+    (slot.gem.socketedGems || []).forEach((child, i) => {
+      const node = child.kind === "nativeSpell" && sk2Board.querySelector(`[data-sk2-child="${i}"]`);
+      if (node) fillSocketNote(node, slot, child, i);
+    });
+    const bow = sk2Board.querySelector(".bow-state");
+    if (bow) {
+      const status = nativeAttackStatus(slot);
+      bow.textContent = status.text;
+      bow.classList.toggle("warn", status.warn);
+    }
+  }
+
+  // ---- 오른쪽: 고른 칸에 넣을 수 있는 것 ----
+  // 칸이나 넣을 것의 종류가 바뀌면 처음 쪽으로 돌아간다. 빈 칸은 가진 스킬 젬이 있으면 그것부터,
+  // 메타 젬은 담긴 주문이 없으면 담을 주문부터 보인다(결정 299·308).
+  function sk2ListFor(slot, data) {
+    const items = data.inventory || [];
+    const spells = data.nativeSpells || [];
+    const owned = (support) => items.reduce((sum, i) => (i.kind === "support") === support ? sum + (i.count || 1) : sum, 0);
+    const supports = { key: "gems", label: "보조 젬", count: owned(true) };
+    const kind = !slot.occupied ? "equip" : isMetaSlot(slot) ? "meta" : "support";
+    const sources = kind === "equip" ? [
+      { key: "gems", label: "스킬 젬", count: owned(false) },
+      { key: "nativeSpells", label: "원본 주문", count: spells.length },
+      { key: "nativeAttacks", label: "원본 공격", count: (data.nativeAttacks || []).length }
+    ] : kind === "meta" ? [{ key: "nativeSpells", label: "담을 주문",
+      count: spells.filter(sp => sp.metaChecks?.some(c => c.slot === slot.slotIndex && c.ok)).length }, supports] : [supports];
+    if (sk2List.slot !== slot.slotIndex || sk2List.kind !== kind) {
+      let source = sources[0].key;
+      if (kind === "equip" && !sources[0].count && sources[1].count) source = "nativeSpells";
+      if (kind === "meta" && slot.gem.socketedGems?.some(ch => ch.kind === "nativeSpell")) source = "gems";
+      sk2List = { slot: slot.slotIndex, kind, source, page: 0 };
+    }
+    return sources;
+  }
+
+  // 같은 젬이 여러 개면 한 줄로 묶는다. 소켓에 무언가 들어 있는 스킬 젬은 서로 다르므로 묶지 않는다.
+  // 보조 젬은 레벨이 하나뿐이라, 한 번 끼웠던 것(tracked)과 새것을 가르지 않고 레벨도 적지 않는다.
+  // 1.0에서 하나로 합쳐진 원소 관통 셋처럼, 젬 번호가 달라도 이름과 효과가 같으면 같은 젬으로 본다.
+  function groupGems(items) {
+    const groups = new Map();
+    for (const item of items) {
+      const key = item.kind === "support" ? [item.name, item.effect || item.help, item.level, item.quality || 0].join("|") : [item.gemId, item.level, item.effectiveLevel, item.quality, item.tracked, item.socketCount,
+        item.socketedCount ? item.uniqueId : ""].join("|");
+      const group = groups.get(key);
+      if (group) group.count += item.count || 1;
+      else groups.set(key, { key, item, count: item.count || 1 });
+    }
+    return [...groups.values()];
+  }
+
+  function gemEntry({ key, item, count }) {
+    const kind = item.kind === "support" ? "" : skillKindLabel(item);
+    return {
+      key, gem: item, name: item.name, level: item.tracked && item.kind !== "support" ? gemLevelLabel(item) : "", count,
+      tag: item.socketCount > 0 ? `${kind} · 소켓 ${item.socketedCount || 0}/${item.socketCount}` : kind,
+      help: item.help, effect: item.effect, ok: !item.reason, reason: item.reason || ""
+    };
+  }
+
+  function sk2Entries(slot, data) {
+    const index = slot.slotIndex;
+    const { kind, source } = sk2List;
+    if (source === "nativeAttacks") {
+      return (data.nativeAttacks || []).map(at => ({
+        key: at.bindingId, gem: { gemId: at.bindingId, kind: "nativeAttack" }, name: at.name, help: at.description, ok: true,
+        tag: at.boundSlots?.length ? `칸 ${at.boundSlots.map(b => b + 1).join("·")}에 연결됨` : "", action: "연결",
+        onPick: () => sendSlotCommand({ op: "bindNativeAttack", slot: index, bindingId: at.bindingId },
+          `칸 ${index + 1}에 ${withObject(at.name)} 연결했습니다.`)
+      }));
+    }
+    if (source === "nativeSpells") {
+      const full = kind === "meta" && slot.gem.socketedGems.length >= slot.gem.socketCount;
+      return (data.nativeSpells || []).filter(sp => nativeSpellFilter === "projectile" ? sp.isProjectile
+        : nativeSpellFilter === "area" ? sp.isArea : true).map(sp => {
+        const linked = [];
+        if (sp.boundSlot >= 0) linked.push(`칸 ${sp.boundSlot + 1}`);
+        if (sp.metaSlots?.length) linked.push(`메타 ${sp.metaSlots.map(m => m + 1).join("·")}`);
+        const held = kind === "meta" ? slot.gem.socketedGems.filter(ch => ch.gemId === sp.bindingId).length : 0;
+        const check = kind !== "meta" ? { ok: !(sp.boundSlot >= 0), reason: `이미 칸 ${sp.boundSlot + 1}에 연결한 주문입니다.` } : sp.metaChecks?.find(c => c.slot === index)
+          || { ok: false, reason: "이 메타 칸의 판정을 받지 못했습니다. 패널을 다시 열어 주세요." };
+        return {
+          key: sp.bindingId, gem: { gemId: sp.bindingId, kind: "nativeSpell", tags: sp.tags }, name: sp.name,
+          help: (sp.tags || []).slice(0, 3).join(" · "), tag: held ? `이 젬에 ${held}개 담김` : linked.length ? `${linked.join(", ")}에 연결됨` : sp.school || "",
+          ok: Boolean(check.ok), reason: check.reason || "", full, action: kind === "meta" ? "담기" : "연결",
+          onPick: () => kind === "meta"
+            ? sendSlotCommand({ op: "bindNativeSpellInMeta", slot: index, bindingId: sp.bindingId }, `${slot.gem.name}에 ${withObject(sp.name)} 담았습니다.`)
+            : sendSlotCommand({ op: "bindNativeSpell", slot: index, bindingId: sp.bindingId }, `칸 ${index + 1}에 ${withObject(sp.name)} 연결했습니다.`)
+        };
+      });
+    }
+    const equip = kind === "equip";
+    const full = !equip && (slot.gem.socketedGems || []).length >= slot.gem.socketCount;
+    return groupGems((data.inventory || []).filter(item => (item.kind === "support") !== equip)).map(group => {
+      const { item } = group;
+      const entry = gemEntry(group);
+      const send = { slot: index, gemId: item.gemId, ownerFormId: item.ownerFormId || 0, uniqueId: item.uniqueId || 0 };
+      entry.action = equip ? "넣기" : "끼우기";
+      if (equip) {
+        entry.onPick = () => sendSlotCommand({ op: "equip", ...send }, `칸 ${index + 1}에 ${withObject(item.name)} 넣었습니다.`);
+        return entry;
+      }
+      entry.full = full;
+      const check = item.slotChecks?.find(c => c.slot === index);
+      if (entry.ok && kind === "meta" && item.metaBlock) Object.assign(entry, { ok: false, reason: item.metaBlock });
+      else if (entry.ok && check && !check.ok) Object.assign(entry, { ok: false, reason: check.reason || "이 스킬과 호환되지 않습니다." });
+      if (entry.ok && check?.note) entry.note = `끼워도 효과 없음 · ${check.note}`;
+      if (entry.ok && !entry.note) Object.assign(entry, { gains: socketGains(slot, check?.next, data), note: check?.partNote });
+      entry.onPick = () => sendSlotCommand({ op: "socket", spellIdx: -1, ...send }, `${slot.gem.name}에 ${withObject(item.name)} 끼웠습니다.`);
+      return entry;
+    });
+  }
+
+  // 목록 한 줄. 넣을 수 없는 것은 설명 대신 이유를 보인다. 줄이 많으면 설명을 짧은 효과로 바꿔 한 줄로 줄인다(is-dense).
+  // 좁아서 짧은 효과만 적은 줄과 못 끼우는 줄은, 올리거나 초점을 두면 전체 설명을 가운데 한 줄에 보인다.
+  function peekSk2(slot, data, btn, help) {
+    const show = (on) => {
+      const text = on && !Array.from(btn.querySelectorAll(".sk2-pick-help")).some(p => p.offsetHeight) ? help : "";
+      const node = sk2Board.querySelector("[data-sk2-status]");
+      if (!node || text === sk2Peek) return;
+      sk2Peek = text;
+      sk2Board.classList.toggle("is-peek", Boolean(text));
+      fillSk2Status(node, slot, data);
+    };
+    btn.onmouseenter = btn.onfocus = () => show(true);
+    btn.onmouseleave = btn.onblur = () => show(false);
+  }
+
+  function sk2PickRow(entry) {
+    const btn = el("button", `sk2-pick${entry.ok ? entry.full ? " is-full" : "" : " is-blocked"}`);
+    btn.type = "button";
+    btn.dataset.focus = `pick:${entry.key}`;
+    btn.appendChild(gemArt(entry.gem));
+    const body = el("div", "sk2-pick-body");
+    const top = el("div", "sk2-pick-top");
+    top.appendChild(el("strong", "", entry.name));
+    if (entry.level) top.appendChild(el("small", "", entry.level));
+    if (entry.count > 1) top.appendChild(el("small", "sk2-pick-count", `×${entry.count}`));
+    if (entry.tag) top.appendChild(el("small", "sk2-pick-tag", entry.tag));
+    const usable = entry.ok && entry.onPick && !entry.full;
+    if (usable) top.appendChild(el("span", "sk2-pick-do", entry.action));
+    body.appendChild(top);
+    if (!entry.ok) {
+      body.appendChild(el("p", "sk2-pick-reason", entry.reason || "이 자리에 넣을 수 없습니다."));
+    } else {
+      if (entry.help) body.appendChild(el("p", entry.effect ? "sk2-pick-help" : "", entry.help));
+      if (entry.effect) body.appendChild(el("p", "sk2-pick-effect", entry.effect));
+      if (entry.note) body.appendChild(el("p", `sk2-pick-note${entry.gains?.length ? " is-part" : ""}`, entry.note));
+      if (entry.gains?.length && !entry.full) {
+        const gain = el("p", "sk2-pick-gain");
+        gain.appendChild(el("span", "", "장착 시"));
+        for (const change of entry.gains.slice(0, 3)) gain.appendChild(el("b", "", change));
+        body.appendChild(gain);
+      }
+    }
+    btn.appendChild(body);
+    // 쓸 수 없는 줄도 설명은 봐야 하므로 disabled로 막지 않는다. disabled 단추에는 마우스 신호가 오지 않는다.
+    if (usable) {
+      btn.onclick = entry.onPick;
+    } else {
+      btn.classList.add("is-idle");
+      btn.setAttribute("aria-disabled", "true");
+      btn.tabIndex = -1;
+    }
+    if (entry.effect) peekSk2(lastPanelData.slots[sk2Selected], lastPanelData, btn, entry.help);
+    return btn;
+  }
+
+  function sk2SideHead(title, note) {
+    const head = el("div", "sk2-side-head");
+    head.appendChild(el("h2", "sk2-side-title", title));
+    if (note) head.appendChild(el("span", "sk2-side-note", note));
+    sk2SideEl.appendChild(head);
+    return head;
+  }
+
+  // 넣을 수 있는 것을 앞에 두고, 넘치면 스크롤 대신 쪽으로 나눈다. 나누는 일은 높이를 재는 fitSk2List가 한다.
+  function appendSk2List(entries, empty) {
+    const list = el("div", "sk2-pick-list");
+    if (!entries.length) list.appendChild(el("p", "sk2-empty-note", empty));
+    for (const ok of [true, false]) {
+      for (const entry of entries) if (entry.ok === ok) list.appendChild(sk2PickRow(entry));
+    }
+    const nav = el("div", "sk2-pages hidden");
+    const turn = (step) => {
+      sk2List.page += step;
+      fitSk2List();
+    };
+    for (const [label, step] of [["이전", -1], ["다음", 1]]) {
+      const btn = el("button", "sk2-line-btn", label);
+      btn.type = "button";
+      btn.dataset.focus = `page:${step}`;
+      btn.onclick = () => turn(step);
+      nav.appendChild(btn);
+    }
+    nav.insertBefore(el("span"), nav.lastChild);
+    let turned = 0;
+    list.addEventListener("wheel", (e) => {
+      if (nav.classList.contains("hidden") || !e.deltaY) return;
+      e.preventDefault();
+      const next = nav.querySelector(`[data-focus="page:${Math.sign(e.deltaY)}"]`);
+      const now = Date.now();
+      if (next.disabled || now - turned < 140) return;
+      turned = now;
+      next.click();
+    }, { passive: false });
+    sk2SideEl.append(list, nav);
+  }
+
+  function fitSk2List() {
+    const list = sk2SideEl.querySelector(".sk2-pick-list");
+    if (!list || !list.clientHeight) return; // 패널이 숨어 있으면 잴 수 없다. 열 때 다시 그린다.
+    const nav = list.nextElementSibling;
+    const rows = Array.from(list.children);
+    for (const row of rows) row.classList.remove("hidden");
+    nav.classList.add("hidden");
+    list.classList.remove("is-dense");
+    if (list.scrollHeight <= list.clientHeight) return;
+    list.classList.add("is-dense");
+    if (list.scrollHeight <= list.clientHeight) return;
+    nav.classList.remove("hidden");
+    const room = list.clientHeight;
+    const pages = [[]];
+    let used = 0;
+    rows.forEach((row, i) => {
+      const height = row.offsetHeight;
+      if (used + height > room && pages[pages.length - 1].length) {
+        pages.push([]);
+        used = 0;
+      }
+      pages[pages.length - 1].push(i);
+      used += height;
+    });
+    sk2List.page = Math.min(pages.length - 1, Math.max(0, sk2List.page));
+    const shown = pages[sk2List.page];
+    rows.forEach((row, i) => row.classList.toggle("hidden", !shown.includes(i)));
+    const [prev, label, next] = nav.children;
+    prev.disabled = sk2List.page === 0;
+    next.disabled = sk2List.page === pages.length - 1;
+    label.textContent = `${sk2List.page + 1} / ${pages.length}쪽`;
+  }
+
+  function renderSk2Pick(slot, data) {
+    const sources = sk2ListFor(slot, data);
+    const { kind, source } = sk2List;
+    const count = sources.find(s => s.key === source).count;
+    const free = slot.occupied && (slot.gem.socketedGems || []).length < slot.gem.socketCount;
+    if (kind === "equip") sk2SideHead(`칸 ${slot.slotIndex + 1}에 넣을 스킬`, "누르면 바로 들어갑니다");
+    else sk2SideHead(source === "gems" ? `가방의 보조 젬 ${count}개` : `담을 주문 ${count}개`,
+      free ? (source === "gems" ? "누르면 빈 소켓에 장착" : "누르면 빈 소켓에 담김") : slot.gem.socketCount > 0 ? "빈 소켓이 없습니다" : "보조 소켓 없음");
+    if (sources.length > 1) {
+      const tabs = el("div", "sk2-tabs");
+      for (const s of sources) {
+        const tab = el("button", "sk2-tab", s.label);
+        tab.type = "button";
+        tab.dataset.focus = `source:${s.key}`;
+        tab.setAttribute("aria-pressed", String(s.key === source));
+        tab.appendChild(el("span", "sk2-tab-count", String(s.count)));
+        tab.onclick = () => {
+          Object.assign(sk2List, { source: s.key, page: 0 });
+          renderSkills2(data);
+        };
+        tabs.appendChild(tab);
+      }
+      if (source === "nativeSpells") {
+        const next = { all: "projectile", projectile: "area", area: "all" }[nativeSpellFilter];
+        const chip = el("button", "sk2-line-btn sk2-filter", { all: "전체", projectile: "투사체만", area: "범위만" }[nativeSpellFilter]);
+        chip.type = "button";
+        chip.dataset.focus = "filter";
+        chip.title = "누를 때마다 전체, 투사체만, 범위만으로 바뀝니다.";
+        chip.onclick = () => {
+          nativeSpellFilter = next;
+          sk2List.page = 0;
+          renderSkills2(data);
+        };
+        tabs.appendChild(chip);
+      }
+      sk2SideEl.appendChild(tabs);
+    }
+    appendSk2List(sk2Entries(slot, data),
+      source === "nativeAttacks" ? "연결할 수 있는 원본 공격이 없습니다."
+        : source === "nativeSpells" ? (count ? "이 조건에 맞는 주문이 없습니다." : "익힌 스카이림 마법이 없습니다. 주문서를 읽어 배우면 여기에 나옵니다.")
+        : kind === "equip" ? "가방에 넣을 스킬 젬이 없습니다. 미가공 젬을 새기면 생깁니다."
+        : "가방에 보조 젬이 없습니다. 미가공 보조 젬을 새기면 생깁니다.");
+    renderSk2Foot(data);
+  }
+
+  function renderSk2Foot(data) {
+    const foot = el("div", "sk2-foot");
+    const open = (mode, label, count) => {
+      const btn = el("button", `sk2-entry-btn is-${mode}`);
+      btn.type = "button";
+      btn.dataset.focus = `open:${mode}`;
+      btn.append(el("span", "", label), el("span", "", `${count}개`));
+      btn.onclick = () => openSk2Mode(mode, data);
+      foot.appendChild(btn);
+    };
+    // 미가공 젬이 없으면 들어갈 곳도 없으므로 입구를 그리지 않는다(U3).
+    const uncut = (data.uncutGems || []).reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+    if (uncut > 0) open("uncut", "미가공 젬 새기기", uncut);
+    open("bag", "가방 전체", (data.inventory || []).reduce((sum, i) => sum + (i.count || 1), 0));
+    sk2SideEl.appendChild(foot);
+  }
+
+  function openSk2Mode(mode, data) {
+    sk2Mode = mode;
+    sk2List.page = 0;
+    renderSkills2(data);
+  }
+
+  function sk2BackHead(title, data) {
+    const back = el("button", "sk2-close", "×");
+    back.type = "button";
+    back.dataset.focus = "close";
+    back.setAttribute("aria-label", "닫고 넣을 것 목록으로");
+    back.onclick = () => openSk2Mode("pick", data);
+    sk2SideHead(title).appendChild(back);
+  }
+
+  function renderSk2Bag(data) {
+    sk2BackHead("가방의 젬", data);
+    appendSk2List(groupGems(data.inventory || []).map(gemEntry), "가방에 젬이 없습니다. 미가공 젬을 새기면 생깁니다.");
+  }
+
+  function renderSk2Stats(data) {
+    sk2BackHead("전체 능력치", data);
+    const grid = el("div", "sk2-kv sk2-kv-stats");
+    renderStats(data, grid);
+    sk2SideEl.appendChild(grid);
+  }
+
+  // 창 맨 아래 한 줄. 자주 보는 능력치만 두고 나머지는 오른쪽 열에 편다.
+  function renderSk2Strip(data) {
+    sk2Strip.textContent = "";
+    const s = data.stats;
+    if (!s) return;
+    for (const [label, value, minor] of [
+      ["힘", s.str, 1], ["민첩", s.dex, 1], ["지능", s.intel, 1], ["생명력", s.poeMaxLife], ["최대 PoE 마나", s.poeMaxMana],
+      ["에너지 실드", s.esMax], ["방어도", s.armour, 1], ["회피", s.evasion, 1],
+      ["화염", `${s.fireResist}%`], ["냉기", `${s.coldResist}%`], ["번개", `${s.lightningResist}%`], ["카오스", `${s.chaosResist}%`]
+    ]) {
+      const item = el("span", minor ? "is-minor" : "", label);
+      item.appendChild(el("b", "", String(value ?? 0)));
+      sk2Strip.appendChild(item);
+    }
+    const all = el("button", "sk2-more", "전체 능력치");
+    all.type = "button";
+    all.dataset.focus = "open:stats";
+    all.setAttribute("aria-pressed", String(sk2Mode === "stats"));
+    all.onclick = () => openSk2Mode(sk2Mode === "stats" ? "pick" : "stats", data);
+    sk2Strip.appendChild(all);
   }
 
   const bowLabels = ["두 젬 제외", "다중 사격 I", "관통 I", "함께 연결"];
@@ -2270,15 +2638,19 @@
     return record;
   }
 
-  function bowComparison(slot, data, head) {
+  function bowComparison(slot, data) {
     const menu = slot.nativeAttack.comparison;
     const box = el("section", "bow-compare");
     box.setAttribute("aria-label", "활 보조 비교");
     box.tabIndex = -1;
     const status = nativeAttackStatus(slot);
-    head.appendChild(el("div", "bow-state" + (status.warn ? " warn" : ""), status.text));
     const content = el("div", "bow-content");
-    content.appendChild(head);
+    const state = el("div", "bow-top");
+    state.appendChild(el("div", "bow-state" + (status.warn ? " warn" : ""), status.text));
+    // 다른 칸이 활 발사를 맡고 있으면 여기서 바로 넘겨받을 수 있게 한다.
+    const assign = slot.nativeAttack.resolved ? null : sk2AssignButton(slot);
+    if (assign) state.appendChild(assign);
+    content.appendChild(state);
     const line = el("div", "bow-compare-head");
     line.appendChild(el("h3", "", "보조 젬 비교"));
     const names = ["둘 다 없음", bowLabels[1], bowLabels[2], "두 젬 모두"];
@@ -2384,193 +2756,6 @@
     return box;
   }
 
-  // 좁은 패널은 목록 옆에서 비교와 기록을 전환한다. 두 화면 모두 같은 칸과 견적을 유지한다.
-  function bowViews(side, slot) {
-    const nav = el("div", "bow-views");
-    function choose(record) {
-      bowView = { slot, record };
-      side.classList.toggle("show-record", record);
-      nav.firstElementChild.setAttribute("aria-pressed", String(!record));
-      nav.lastElementChild.setAttribute("aria-pressed", String(record));
-    }
-    for (const label of ["보조 비교", "최근 발사 · 소켓"]) {
-      const button = el("button", "", label);
-      button.type = "button";
-      button.onclick = () => choose(button === nav.lastElementChild);
-      nav.appendChild(button);
-    }
-    choose(bowView?.slot === slot && bowView.record);
-    return nav;
-  }
-
-  function renderSk2Detail(data) {
-    const side = sk2SideEl;
-    const slot = sk2Selected !== null ? (data.slots || [])[sk2Selected] : null;
-    if (slot && slot.occupied && slot.gem) {
-      const gem = slot.gem;
-      const head = el("div", "sk2-side-head");
-      head.appendChild(glyph(gemTone(gem.kind), "sk2-glyph-lg"));
-      const t = el("div", "sk2-detail-title");
-      const nm = el("h2", "sk2-side-title", gem.name);
-      t.appendChild(nm);
-      const kind = skillKindLabel(gem);
-      t.appendChild(el("div", "sk2-sub", `칸 ${slot.slotIndex + 1} · ${kind}${!isNativeKind(gem.kind) ? ` · ${gemLevelLabel(gem)}` : ""}`));
-      head.appendChild(t);
-      const comparing = Boolean(slot.nativeAttack?.comparison);
-      const scroll = el("div", "sk2-side-scroll");
-      if (comparing) {
-        side.classList.add("is-bow");
-        side.appendChild(bowViews(side, slot.slotIndex));
-        side.appendChild(bowComparison(slot, data, head));
-        scroll.appendChild(bowRecord(slot.nativeAttack.lastShot));
-        scroll.appendChild(el("h3", "bow-detail-label", "현재 연결"));
-      } else side.appendChild(head);
-      if (gem.help) {
-        // 아래 수치는 보조·패시브까지 넣은 값이라, 설명의 숫자가 젬 기본값임을 알린다.
-        const base = gem.kind !== "nativeAttack" && /\d/.test(gem.help) ? " 설명의 숫자는 젬 기본값입니다." : "";
-        scroll.appendChild(el("p", "sk2-help sk2-help-main", gem.help + base));
-      }
-      scroll.appendChild(sk2DetailStats(slot, data));
-
-      // 같은 공격을 여러 칸에 연결했을 때만 어느 칸이 맡을지 고른다. 하나뿐이면 그 칸이 늘 맡는다.
-      if (slot.nativeAttack && slot.nativeAttack.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned)) {
-        const na = slot.nativeAttack;
-        const label = skillInputLabel(slot.gem, na.input);
-        const line = el("div", "sk2-assign");
-        line.appendChild(el("span", "sk2-assign-text", na.assigned
-          ? `이 칸을 ${label}에 직접 배정했습니다.`
-          : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 ${na.input === "bowRelease" ? "현재 무기에 맞는 칸 중 " : ""}번호가 가장 낮은 칸을 사용합니다.`));
-        const btn = el("button", "sk2-text-btn", na.assigned ? "자동으로" : "이 칸에 배정");
-        btn.type = "button";
-        btn.onclick = () => sendSlotCommand(na.assigned
-          ? { op: "clearInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input }
-          : { op: "assignInput", reqId: window.poeNextReqId(), slot: slot.slotIndex, input: na.input });
-        line.appendChild(btn);
-        if (na.comparison && !na.resolved) side.querySelector(".bow-content").insertBefore(line, head.nextSibling);
-        else scroll.appendChild(line);
-      }
-
-      if (slot.meta || slot.buff) {
-        const rt = el("div", "sk2-detail-runtime");
-        rt.dataset.runtimeSlot = String(slot.slotIndex);
-        fillSlotRuntime(rt, slot);
-        scroll.appendChild(rt);
-      }
-
-      if (gem.socketCount > 0) {
-        scroll.appendChild(el("div", "sk2-section-label", isMetaSlot(slot) ? "담긴 주문과 보조" : "보조 소켓"));
-        const children = gem.socketedGems || [];
-        for (let i = 0; i < gem.socketCount; ++i) {
-          const child = children[i];
-          const line = el("div", "sk2-socket-line");
-          if (child) {
-            line.appendChild(glyph(gemTone(child.kind), "sk2-glyph-sm"));
-            const body = el("div", "sk2-socket-body");
-            body.appendChild(el("span", "sk2-socket-name", child.kind === "nativeSpell" ? child.name : `${child.name} Lv.${child.level}`));
-            if (child.kind === "nativeSpell") {
-              const status = el("span", "sk2-socket-status");
-              status.dataset.runtimeChild = `${slot.slotIndex}:${i}`;
-              fillMetaChildStatus(status, slot, child, i);
-              body.appendChild(status);
-            } else if (child.hasTarget === false) {
-              body.appendChild(el("span", "sk2-socket-status runtime-error", child.statusReason || "적용 대상 없음"));
-            } else if (child.reason) {
-              body.appendChild(el("span", "sk2-socket-status runtime-error", child.reason));
-            }
-            if (child.help) body.appendChild(el("span", "sk2-help", child.help));
-            line.appendChild(body);
-            const out = el("button", "sk2-text-btn", child.kind === "nativeSpell" ? "연결 해제" : "빼기");
-            out.type = "button";
-            out.title = child.kind === "nativeSpell"
-              ? "원본 주문 연결만 풉니다. 돌려받는 젬은 없고, 언제든 다시 연결할 수 있습니다."
-              : "보조 젬을 가방으로 돌려보냅니다.";
-            const idx = i;
-            out.onclick = () => sendSlotCommand({ op: "unsocket", reqId: window.poeNextReqId(), slot: slot.slotIndex, spellIdx: -1, socketIdx: idx });
-            line.appendChild(out);
-          } else {
-            line.classList.add("is-empty");
-            const add = el("button", "sk2-socket-add", isMetaSlot(slot) ? "+ 주문이나 보조 담기" : "+ 보조 젬 넣기");
-            add.type = "button";
-            add.onclick = () => openSk2Picker({ kind: "socket", slot: slot.slotIndex, meta: isMetaSlot(slot) }, data);
-            line.appendChild(add);
-            line.appendChild(el("span", "sk2-socket-index", `소켓 ${i + 1}`));
-          }
-          scroll.appendChild(line);
-        }
-      }
-      side.appendChild(scroll);
-    } else {
-      const head = el("div", "sk2-side-head");
-      head.appendChild(el("h2", "sk2-side-title", "스킬 칸"));
-      side.appendChild(head);
-      const scroll = el("div", "sk2-side-scroll");
-      scroll.appendChild(el("p", "sk2-hint", "칸을 누르면 자세한 수치와 소켓이 여기에 보입니다. 빈 칸이나 빈 소켓(+)을 누르면 그 자리에 넣을 수 있는 젬과 주문이 나옵니다."));
-      side.appendChild(scroll);
-    }
-    renderSk2Entry(data);
-  }
-
-  function renderSk2Entry(data) {
-    const bar = el("div", "sk2-entry");
-    const bag = el("button", "sk2-entry-btn");
-    bag.type = "button";
-    bag.appendChild(el("span", "", "가방의 젬"));
-    bag.appendChild(el("span", "sk2-tab-count", String((data.inventory || []).length)));
-    bag.onclick = () => { sk2Mode = "bag"; renderSkills2(data); };
-    bar.appendChild(bag);
-    // 미가공 젬이 없으면 들어갈 곳도 없으므로 입구를 그리지 않는다(U3).
-    const uncutCount = (data.uncutGems || []).reduce((sum, s) => sum + (Number(s.count) || 0), 0);
-    if (uncutCount > 0) {
-      const uncut = el("button", "sk2-entry-btn has-items");
-      uncut.type = "button";
-      uncut.appendChild(el("span", "", "미가공 젬"));
-      uncut.appendChild(el("span", "sk2-tab-count", String(uncutCount)));
-      uncut.onclick = () => { sk2Mode = "uncut"; renderSkills2(data); };
-      bar.appendChild(uncut);
-    }
-    sk2SideEl.appendChild(bar);
-    const stats = el("div", "sk2-stats");
-    stats.appendChild(el("div", "sk2-section-label", "능력치"));
-    const grid = el("div", "sk2-kv sk2-kv-stats");
-    renderStats(data, grid);
-    stats.appendChild(grid);
-    const scroll = sk2SideEl.classList.contains("is-bow") && sk2SideEl.querySelector(".sk2-side-scroll");
-    (scroll || sk2SideEl).appendChild(stats);
-  }
-
-  function sk2BackHead(title, data) {
-    const head = el("div", "sk2-side-head");
-    head.appendChild(el("h2", "sk2-side-title", title));
-    const back = el("button", "sk2-icon-btn sk2-close", "×");
-    back.type = "button";
-    back.setAttribute("aria-label", "닫기");
-    back.onclick = () => { sk2Mode = "detail"; renderSkills2(data); };
-    head.appendChild(back);
-    sk2SideEl.appendChild(head);
-  }
-
-  function renderSk2Bag(data) {
-    sk2BackHead("가방의 젬", data);
-    const list = el("div", "sk2-pick-list");
-    const items = data.inventory || [];
-    if (items.length === 0) {
-      list.appendChild(el("div", "sk2-empty-note", "가방에 젬이 없습니다. 미가공 젬을 새기면 생깁니다."));
-    }
-    for (const item of items) {
-      const node = pickerItemButton({
-        tone: gemTone(item.kind), name: item.name, level: item.tracked ? gemLevelLabel(item) : "",
-        tags: [skillKindLabel(item)], help: item.help, ok: true,
-        right: item.tracked ? "보관" : `×${item.count}`, onPick: () => {}
-      });
-      node.classList.add("is-static");
-      node.disabled = true;
-      if (item.reason) node.appendChild(el("span", "sk2-pick-reason", item.reason));
-      list.appendChild(node);
-    }
-    sk2SideEl.appendChild(list);
-    sk2SideEl.appendChild(el("div", "sk2-side-foot", "넣으려면 왼쪽 칸의 빈 자리(+)를 누르세요."));
-  }
-
   // 미가공 젬 화면은 기존 새기기·레벨 올리기 블록을 그대로 옮겨 쓴다(renderUncut).
   let uncutHome = null;
   function renderSk2Uncut(data) {
@@ -2625,36 +2810,51 @@
     const selected = sk2Mode === "grant" && grants.find((entry) => entry.id === sk2GrantId);
     if (!selected) {
       sk2GrantId = null;
-      if (sk2Mode === "grant") sk2Mode = "detail";
+      if (sk2Mode === "grant" || (sk2Mode === "grants" && !grants.length)) sk2Mode = "pick";
     }
     const scroll = sk2GrantList.scrollTop;
     sk2Grants.classList.toggle("hidden", !grants.length);
     sk2GrantCount.textContent = String(grants.length);
     sk2GrantList.textContent = "";
-    for (const skill of grants) {
+    sk2GrantList.append(...sk2GrantRows(data, grants, selected));
+    sk2GrantList.scrollTop = scroll;
+    // 낮은 창에서는 왼쪽 목록 대신 이 단추로 오른쪽에 목록을 연다.
+    sk2GrantsOpen.classList.toggle("hidden", !grants.length);
+    sk2GrantsOpen.textContent = `전직 스킬 ${grants.length}`;
+    sk2GrantsOpen.setAttribute("aria-pressed", String(sk2Mode === "grants" || Boolean(selected)));
+    sk2GrantsOpen.onclick = () => openSk2Mode("grants", data);
+    return selected;
+  }
+
+  function sk2GrantRows(data, grants, selected) {
+    return grants.map(skill => {
       const row = el("button", "sk2-grant-row");
       row.type = "button";
+      row.dataset.focus = `grant:${skill.id}`;
       row.setAttribute("aria-controls", "sk2-side");
       row.setAttribute("aria-pressed", String(skill === selected));
       row.appendChild(el("span", "sk2-grant-name", grantText(skill.name)));
       row.appendChild(el("span", "sk2-grant-level", `Lv.${skill.level}`));
       const state = grantToggleSource(skill) ? ` · ${grantStatus(skill)}` : "";
       row.appendChild(el("span", "sk2-grant-type", grantActivation(skill) + state));
-      row.appendChild(el("span", "sk2-grant-more", "상세 ›"));
       if (!skill.ready) row.appendChild(el("span", "sk2-grant-reason", `준비 중 · ${grantReason(skill)}`));
       row.onclick = () => {
         sk2GrantId = skill.id;
         sk2Mode = "grant";
-        sk2Picker = null;
         renderSkills2(data);
       };
-      sk2GrantList.appendChild(row);
-    }
-    sk2GrantList.scrollTop = scroll;
-    return selected;
+      return row;
+    });
   }
 
-  function renderSk2GrantDetail(data, skill, scrollTop) {
+  function renderSk2GrantList(data) {
+    sk2BackHead("전직 스킬", data);
+    const list = el("div", "sk2-side-scroll sk2-grant-list");
+    list.append(...sk2GrantRows(data, data.grantedSkills));
+    sk2SideEl.appendChild(list);
+  }
+
+  function renderSk2GrantDetail(data, skill) {
     sk2BackHead(grantText(skill.name), data);
     const scroll = el("div", "sk2-side-scroll sk2-grant-detail");
     scroll.dataset.skillId = skill.id;
@@ -2710,7 +2910,6 @@
         nodeId === effectId ? `노드 #${nodeId}` : `노드 #${nodeId} · 효과 #${effectId}`));
     }
     sk2SideEl.appendChild(scroll);
-    scroll.scrollTop = scrollTop;
   }
 
   const starterText = {
@@ -2770,7 +2969,6 @@
     starterError = "";
     starterFocus = true;
     sk2Mode = "starter";
-    sk2Picker = null;
     renderSkills2(data);
   }
 
@@ -2800,7 +2998,8 @@
           starterFocus = true;
           if (linked) {
             sk2Selected = option.slot;
-            sk2Mode = "detail";
+            sk2View = "sockets";
+            sk2Mode = "pick";
             starterPick = null;
           } else {
             const mine = links.filter(o => o.id === option.id);
@@ -2811,14 +3010,14 @@
     }
     if (!starterSeen && activeTab === "skills" && model && !data.uiBuildMismatch) {
       starterSeen = true;
-      if ((model.next || links.length) && sk2Mode === "detail") {
+      if ((model.next || links.length) && sk2Mode === "pick") {
         sk2Mode = "starter";
         starterPick = { option: choices[0] || links[0], link: !choices.length && links.length > 0 };
         starterFocus = true;
       }
     }
     if (!model || data.uiBuildMismatch || (!available && !starterPick?.link)) {
-      if (sk2Mode === "starter") sk2Mode = "detail";
+      if (sk2Mode === "starter") sk2Mode = "pick";
       starterPick = null;
     }
     tabPanelSkills2.classList.toggle("starter-open", sk2Mode === "starter");
@@ -2913,7 +3112,7 @@
     const later = starterButton(footer, "sk2-close start-later", "나중에", () => {
       starterPick = null;
       starterError = "";
-      sk2Mode = "detail";
+      sk2Mode = "pick";
       renderSkills2(data);
       if (starterEntry) starterEntry.focus();
     });
@@ -2938,54 +3137,61 @@
     }
   }
 
+  // 다시 그리면 단추가 모두 새로 생긴다. 같은 자리(data-focus)로 초점을 돌리고, 쓴 젬처럼 사라진 자리면 다음 후보나 고른 칸으로 보낸다.
+  function restoreSk2Focus(key) {
+    const nodes = Array.from(tabPanelSkills2.querySelectorAll("[data-focus]")).filter(n => !n.disabled && n.offsetHeight > 0);
+    const target = nodes.find(n => n.dataset.focus === key) || (key.startsWith("pick:") && firstSk2Pick()) ||
+      nodes.find(n => n.dataset.focus === `row:${sk2Selected}`);
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  // 스크롤한 채로 다시 그릴 때 보던 자리를 지킬 요소. key가 같을 때만 이어 간다.
+  function keepSk2Scroll(root, key, selector, render) {
+    const top = root.dataset.view === key ? root.querySelector(selector)?.scrollTop || 0 : 0;
+    render();
+    root.dataset.view = key;
+    const node = top && root.querySelector(selector);
+    if (node) node.scrollTop = top;
+  }
+
   function renderSkills2(data) {
-    if (!tabPanelSkills2 || !data) return;
-    if (sk2Mode === "starter" && document.activeElement?.classList?.contains("start-gem")) starterFocus = true;
+    const slots = data?.slots || [];
+    if (!tabPanelSkills2 || !slots.length) return;
+    const focused = tabPanelSkills2.contains(document.activeElement) ? document.activeElement : null;
+    const focusKey = focused?.closest("[data-focus]")?.dataset.focus;
+    const inCompare = Boolean(focused?.closest(".bow-compare"));
+    if (sk2Mode === "starter" && focused?.classList.contains("start-gem")) starterFocus = true;
     starterState(data);
-    const slots = data.slots || [];
-    if (sk2Selected !== null && !(slots[sk2Selected] && slots[sk2Selected].occupied)) sk2Selected = null;
-    if (sk2Selected === null && sk2Mode === "detail") {
-      const current = slots.find(s => s.nativeAttack?.resolved && !s.nativeAttack.weaponMismatch && s.nativeAttack.comparison);
-      if (current) sk2Selected = current.slotIndex;
+    if (!slots[sk2Selected]) {
+      sk2Selected = (slots.find(s => s.nativeAttack?.resolved && !s.nativeAttack.weaponMismatch && s.nativeAttack.comparison) ||
+        slots.find(s => s.occupied) || slots[0]).slotIndex;
     }
+    const slot = slots[sk2Selected];
     if (pendingBow && !slots.some(s => s.nativeAttack?.comparison?.revision === pendingBow.revision)) pendingBow = null;
-    if (sk2Picker) {
-      const target = slots[sk2Picker.slot];
-      const stillValid = sk2Picker.kind === "equip"
-        ? target && !target.occupied
-        : target && target.occupied && target.gem && (target.gem.socketedGems || []).length < target.gem.socketCount;
-      if (!stillValid) {
-        sk2Picker = null;
-        if (sk2Mode === "picker") sk2Mode = "detail";
-      }
-    }
+    if (!slot.occupied || ((sk2View === "compare" || sk2View === "record") && !slot.nativeAttack?.comparison)) sk2View = "sockets";
     if (sk2Mode !== "uncut") restoreUncutHome();
+    sk2Hover = null;
+    sk2Peek = "";
     renderSk2Spirit(data);
     const grant = renderSk2Grants(data);
-    const previous = grant && sk2SideEl.querySelector(".sk2-grant-detail");
-    const scrollTop = previous && previous.dataset.skillId === grant.id ? previous.scrollTop : 0;
-    const sameSlot = sk2SideEl.dataset.slot === String(sk2Selected);
-    const sideScroll = sameSlot && sk2SideEl.classList.contains("is-bow") && sk2SideEl.querySelector(".sk2-side-scroll");
-    const bowScrollTop = sideScroll ? sideScroll.scrollTop : 0;
-    const restoreChoice = sameSlot && sk2SideEl.querySelector(".bow-compare")?.contains(document.activeElement);
-    const listScroll = sk2Rows.scrollTop;
-    tabPanelSkills2.classList.toggle("has-bow", slots.some(s => s.nativeAttack?.comparison));
     sk2Rows.textContent = "";
-    for (const slot of slots) sk2Rows.appendChild(sk2Row(slot, data));
-    sk2Rows.scrollTop = listScroll;
-    sk2SideEl.textContent = "";
-    sk2SideEl.dataset.slot = String(sk2Selected);
-    sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
-    if (sk2Mode === "starter") renderStarter(data);
-    else if (grant) renderSk2GrantDetail(data, grant, scrollTop);
-    else if (sk2Mode === "picker" && sk2Picker) renderSk2Picker(data);
-    else if (sk2Mode === "bag") renderSk2Bag(data);
-    else if (sk2Mode === "uncut") renderSk2Uncut(data);
-    else renderSk2Detail(data);
-    if (sk2SideEl.classList.contains("is-bow")) {
-      if (bowScrollTop) sk2SideEl.querySelector(".sk2-side-scroll").scrollTop = bowScrollTop;
-      if (restoreChoice) sk2SideEl.querySelector(".bow-choices [aria-pressed=true]")?.focus({ preventScroll: true });
-    }
+    for (const s of slots) sk2Rows.appendChild(sk2Row(s, data));
+    keepSk2Scroll(sk2Board, `${sk2Selected}:${sk2View}`, ".sk2-detail, .bow-content", () => renderSk2Board(slot, data));
+    keepSk2Scroll(sk2SideEl, `${sk2Mode}:${sk2GrantId}`, ".sk2-side-scroll", () => {
+      sk2SideEl.textContent = "";
+      sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
+      if (sk2Mode === "starter") renderStarter(data);
+      else if (grant) renderSk2GrantDetail(data, grant);
+      else if (sk2Mode === "grants") renderSk2GrantList(data);
+      else if (sk2Mode === "bag") renderSk2Bag(data);
+      else if (sk2Mode === "uncut") renderSk2Uncut(data);
+      else if (sk2Mode === "stats") renderSk2Stats(data);
+      else renderSk2Pick(slot, data);
+    });
+    renderSk2Strip(data);
+    fitSk2List();
+    if (inCompare) sk2Board.querySelector(".bow-choices [aria-pressed=true]")?.focus({ preventScroll: true });
+    else if (focusKey) restoreSk2Focus(focusKey);
   }
 
   function renderStats(data, target) {
@@ -3065,7 +3271,7 @@
     }
     // 활 비교가 열린 칸은 갱신된 조합과 버튼 자체가 결과를 표시한다.
     if (ok && activeTab === "skills" && detail?.op === "setBowSupports" && isSlotCommandReply(detail) &&
-        lastCommandSlot?.slot === sk2Selected && sk2SideEl.querySelector(".bow-apply")?.offsetWidth) {
+        lastCommandSlot?.slot === sk2Selected && sk2Board.querySelector(".bow-apply")?.offsetWidth) {
       panelToast.classList.add("hidden");
     }
     if (fromServer && activeTab === "tree" && window.poeTreeModule?.onJewelReply?.(ok, message, detail)) {
@@ -3088,11 +3294,18 @@
     }
     // 다른 명령(예: 장비 탭에서 늦게 온 감정 응답)의 응답은 칸 명령 기록을 건드리지 않는다.
     if (fromServer && skillsGen1 && activeTab === "skills" && lastPanelData && isSlotCommandReply(detail)) {
-      const slotIndex = lastCommandSlot ? lastCommandSlot.slot : null;
+      const sent = lastCommandSlot;
       lastCommandSlot = null;
       const hadError = sk2SlotError !== null;
-      sk2SlotError = !ok && Number.isInteger(slotIndex) ? { slot: slotIndex, message } : null;
+      sk2SlotError = !ok && sent ? { slot: sent.slot, message } : null;
+      if (ok && sent) showSk2Notice(sent, message);
       if (hadError || sk2SlotError) renderSkills2(lastPanelData);
+      // 고른 칸의 결과는 가운데 한 줄에 달라진 수치와 함께 보이므로 떠 있는 알림을 거둔다.
+      const status = sk2Notice?.slot === sk2Selected && sk2Board.querySelector("[data-sk2-status]");
+      if (status) {
+        fillSk2Status(status, lastPanelData.slots[sk2Selected], lastPanelData);
+        if (status.offsetWidth) panelToast.classList.add("hidden");
+      }
       // 칸 행에 실제로 붙은 오류만 떠 있는 알림을 거둔다. 붙지 못했으면(칸이 사라짐 등) 알림으로 남긴다.
       if (sk2SlotError && sk2Rows.querySelector(".sk2-row-error")) panelToast.classList.add("hidden");
     }
@@ -3214,6 +3427,7 @@
     try {
       const data = JSON.parse(jsonStr);
       lastPanelData = data;
+      sk2Sent = {};
       closeSelectList();
       updateUiScaleSettings(data);
       panelBuildWarning?.classList.toggle("hidden", data.uiBuildMismatch !== true);
@@ -3236,7 +3450,7 @@
       const gen1Now = (data.gemGeneration ?? 0) >= 1;
       if (gen1Now !== skillsGen1) {
         sk2GrantId = null;
-        if (sk2Mode === "grant") sk2Mode = "detail";
+        if (sk2Mode === "grant") sk2Mode = "pick";
         skillsGen1 = gen1Now;
         applyActiveTab(activeTab);
       }
@@ -3279,40 +3493,19 @@
             (upd.bow.hail === undefined || (upd.bow.hail === true) === isHailGem(slot.gem)) &&
             Object.entries(upd.bow).some(([key, value]) => slot.nativeAttack[key] !== value)) {
           Object.assign(slot.nativeAttack, upd.bow);
-          const comparison = sk2Selected === slot.slotIndex && sk2SideEl.querySelector(".bow-state");
-          if (comparison) {
-            const status = nativeAttackStatus(slot);
-            comparison.textContent = status.text;
-            comparison.classList.toggle("warn", status.warn);
-          }
-          const node = sk2Rows.querySelector(`[data-bow-status="${slot.slotIndex}"]`);
-          if (node) {
-            const status = nativeAttackStatus(slot);
-            node.textContent = status.text;
-            node.className = status.warn ? "sk2-sub-warn" : "sk2-sub-tag";
-          }
-          const details = sk2SideEl.querySelector(`[data-bow-details="${slot.slotIndex}"]`);
-          if (details) details.replaceWith(sk2DetailStats(slot, lastPanelData));
-          const metrics = sk2Rows.querySelector(`[data-bow-metrics="${slot.slotIndex}"]`);
-          if (metrics) metrics.replaceWith(sk2Metrics(slot, lastPanelData));
         }
         if (upd.meta && slot.meta) slot.meta = upd.meta;
         if (upd.buff && slot.buff) slot.buff = upd.buff;
-        // 세대 0 칸 카드, 세대 1 행(짧은 상태)과 오른쪽 상세(자세한 상태)를 각각 제자리에서 채운다.
-        const roots = skillsGen1 ? [sk2Rows, sk2SideEl] : [slotsList];
-        for (const root of roots) {
-          const node = root.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);
-          if (node) fillSlotRuntime(node, slot);
-          (slot.gem.socketedGems || []).forEach((child, idx) => {
-            if (child.kind !== "nativeSpell") return;
-            const childNode = root.querySelector(`[data-runtime-child="${upd.slotIndex}:${idx}"]`);
-            if (childNode) fillMetaChildStatus(childNode, slot, child, idx);
-          });
-        }
-        if (skillsGen1) {
-          const rowRt = sk2Rows.querySelector(`[data-sk2-runtime="${upd.slotIndex}"]`);
-          if (rowRt) fillSk2RowRuntime(rowRt, slot);
-        }
+        // 세대 0은 칸 카드, 세대 1은 가운데의 자세한 상태를 제자리에서 채운다.
+        const root = skillsGen1 ? sk2Board : slotsList;
+        const node = root.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);
+        if (node) fillSlotRuntime(node, slot);
+        (slot.gem.socketedGems || []).forEach((child, idx) => {
+          if (child.kind !== "nativeSpell") return;
+          const childNode = root.querySelector(`[data-runtime-child="${upd.slotIndex}:${idx}"]`);
+          if (childNode) fillMetaChildStatus(childNode, slot, child, idx);
+        });
+        if (skillsGen1) refreshSk2Runtime(slot, lastPanelData);
       }
     } catch (err) {
       showToast(false, `스킬 상태 갱신 오류: ${err && err.message ? err.message : "알 수 없는 오류"}`);
@@ -3365,9 +3558,10 @@
     starterAll = false;
     pendingBow = null;
     bowSelection = null;
-    sk2Picker = null;
-    sk2Mode = "detail";
-    bowView = null;
+    sk2Mode = "pick";
+    sk2View = "sockets";
+    sk2List = { slot: null, kind: null, source: null, page: 0 };
+    clearSk2Notice();
     sk2Hover = null;
     sk2SlotError = null;
     lastCommandSlot = null;
@@ -3417,10 +3611,14 @@
         return true;
       }
     }
-    if (activeTab === "skills" && skillsGen1 && sk2Mode !== "detail") {
-      const closeBtn = sk2SideEl && sk2SideEl.querySelector(".sk2-close");
+    if (activeTab === "skills" && skillsGen1 && lastPanelData) {
+      const closeBtn = sk2Mode !== "pick" && sk2SideEl.querySelector(".sk2-close");
       if (closeBtn) {
         closeBtn.click();
+        return true;
+      }
+      if (sk2View !== "sockets") {
+        setSk2View("sockets", lastPanelData);
         return true;
       }
     }

@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "0ba4ca2cee5fadc89ccc60b8deaa24cc99b145a6bed2e64677f9ba6086dc4c84",
+      "data/packs/gen1/gems.json": "36f032d90b37e39f4af85ace8eacaf3da0c462dd12e3f9db79e10e9ad5124ce7",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -36261,7 +36261,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다."
+      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다.",
+      "effectKo": "투사체 +{number_of_additional_projectiles}, 피해 {support_multiple_damage_+%_final}%, 속도 {support_scattershot_skill_speed_+%_final}%"
     },
     "sup.Chain1": {
       "name": "Chain I",
@@ -36375,7 +36376,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체가 {number_of_chains}번 더 옮겨 갑니다. 적중 피해가 {-support_chain_hit_damage_+%_final}% 줄어듭니다."
+      "helpKo": "투사체가 {number_of_chains}번 더 옮겨 갑니다. 적중 피해가 {-support_chain_hit_damage_+%_final}% 줄어듭니다.",
+      "effectKo": "{number_of_chains}번 연쇄, 피해 {support_chain_hit_damage_+%_final}%"
     },
     "sup.Fork": {
       "name": "Fork",
@@ -36506,7 +36508,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체가 맞은 뒤 둘로 갈라집니다. 갈라진 투사체는 피해가 {-support_fork_forked_projectile_damage_+%_final}% 적습니다."
+      "helpKo": "투사체가 맞은 뒤 둘로 갈라집니다. 갈라진 투사체는 피해가 {-support_fork_forked_projectile_damage_+%_final}% 적습니다.",
+      "effectKo": "둘로 갈라짐, 갈라진 피해 {support_fork_forked_projectile_damage_+%_final}%"
     },
     "sup.Pierce1": {
       "name": "Pierce I",
@@ -36602,7 +36605,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 {-support_pierce_projectile_damage_+%_final_if_pierced_enemy}% 줄어듭니다."
+      "helpKo": "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 {-support_pierce_projectile_damage_+%_final_if_pierced_enemy}% 줄어듭니다.",
+      "effectKo": "적 하나 관통, 관통 뒤 피해 {support_pierce_projectile_damage_+%_final_if_pierced_enemy}%"
     },
     "sup.SpellEcho": {
       "name": "Spell Echo",
@@ -36721,7 +36725,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "주문이 한 번 더 터지고, 그때 범위가 {echoed_spell_area_of_effect_+%}% 넓습니다. 시전 속도가 {-support_multicast_cast_speed_+%_final}% 느려집니다."
+      "helpKo": "주문이 한 번 더 터지고, 그때 범위가 {echoed_spell_area_of_effect_+%}% 넓습니다. 시전 속도가 {-support_multicast_cast_speed_+%_final}% 느려집니다.",
+      "effectKo": "한 번 더 터짐, 시전 속도 {support_multicast_cast_speed_+%_final}%"
     },
     "sup.Unleash": {
       "name": "Unleash",
@@ -36852,7 +36857,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "시간이 지나면 봉인이 최대 {base_maximum_seals_for_skill}개 쌓이고, 시전할 때 봉인마다 주문이 한 번씩 더 나갑니다. 반복된 주문은 피해가 {-support_spell_rapid_fire_repeat_use_damage_+%_final}% 적습니다."
+      "helpKo": "시간이 지나면 봉인이 최대 {base_maximum_seals_for_skill}개 쌓이고, 시전할 때 봉인마다 주문이 한 번씩 더 나갑니다. 반복된 주문은 피해가 {-support_spell_rapid_fire_repeat_use_damage_+%_final}% 적습니다.",
+      "effectKo": "봉인 {base_maximum_seals_for_skill}개, 반복 피해 {support_spell_rapid_fire_repeat_use_damage_+%_final}%"
     },
     "sup.ControlledDestruction": {
       "name": "Controlled Destruction",
@@ -36960,7 +36966,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "주문 피해가 {support_controlled_destruction_spell_damage_+%_final}% 커집니다. 대신 치명타가 나지 않습니다."
+      "helpKo": "주문 피해가 {support_controlled_destruction_spell_damage_+%_final}% 커집니다. 대신 치명타가 나지 않습니다.",
+      "effectKo": "주문 피해 +{support_controlled_destruction_spell_damage_+%_final}%, 치명타 없음"
     },
     "sup.MagnifiedArea1": {
       "name": "Magnified Area I",
@@ -37056,7 +37063,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "효과 범위가 {base_skill_area_of_effect_+%}% 넓어집니다."
+      "helpKo": "효과 범위가 {base_skill_area_of_effect_+%}% 넓어집니다.",
+      "effectKo": "범위 +{base_skill_area_of_effect_+%}%"
     },
     "sup.ConcentratedArea": {
       "name": "Concentrated Area",
@@ -37176,7 +37184,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "범위 피해가 {support_area_concentrate_area_damage_+%_final}% 커집니다. 대신 범위가 {-support_concentrated_effect_skill_area_of_effect_+%_final}% 좁아집니다."
+      "helpKo": "범위 피해가 {support_area_concentrate_area_damage_+%_final}% 커집니다. 대신 범위가 {-support_concentrated_effect_skill_area_of_effect_+%_final}% 좁아집니다.",
+      "effectKo": "범위 피해 +{support_area_concentrate_area_damage_+%_final}%, 범위 {support_concentrated_effect_skill_area_of_effect_+%_final}%"
     },
     "sup.PinpointCritical": {
       "name": "Pinpoint Critical",
@@ -37292,7 +37301,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "치명타 확률이 {support_pinpoint_critical_strike_chance_+%_final}% 커집니다. 대신 치명타의 추가 피해가 {-support_pinpoint_critical_strike_multiplier_+%_final}% 줄어듭니다."
+      "helpKo": "치명타 확률이 {support_pinpoint_critical_strike_chance_+%_final}% 커집니다. 대신 치명타의 추가 피해가 {-support_pinpoint_critical_strike_multiplier_+%_final}% 줄어듭니다.",
+      "effectKo": "치명타 확률 +{support_pinpoint_critical_strike_chance_+%_final}%, 치명타 추가 피해 {support_pinpoint_critical_strike_multiplier_+%_final}%"
     },
     "sup.Brutality1": {
       "name": "Brutality I",
@@ -37400,7 +37410,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "물리 피해가 {support_brutality_physical_damage_+%_final}% 커집니다. 젬 스킬의 원소·카오스 피해와 화살의 중독이 막힙니다. 무기의 마법부여는 그대로 발동합니다."
+      "helpKo": "물리 피해가 {support_brutality_physical_damage_+%_final}% 커집니다. 젬 스킬의 원소·카오스 피해와 화살의 중독이 막힙니다. 무기의 마법부여는 그대로 발동합니다.",
+      "effectKo": "물리 피해 +{support_brutality_physical_damage_+%_final}%, 원소·카오스 피해 없음"
     },
     "sup.HeavySwing": {
       "name": "Heavy Swing",
@@ -37524,7 +37535,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "근접 물리 피해가 {support_melee_physical_damage_+%_final}% 커지고 공격 속도가 {-support_melee_physical_damage_attack_speed_+%_final}% 느려집니다. 스카이림 원본 공격은 속도 대신 피해를 그만큼 줄입니다."
+      "helpKo": "근접 물리 피해가 {support_melee_physical_damage_+%_final}% 커지고 공격 속도가 {-support_melee_physical_damage_attack_speed_+%_final}% 느려집니다. 스카이림 원본 공격은 속도 대신 피해를 그만큼 줄입니다.",
+      "effectKo": "근접 물리 +{support_melee_physical_damage_+%_final}%, 공격 속도 {support_melee_physical_damage_attack_speed_+%_final}%"
     },
     "sup.FirePenetration1": {
       "name": "Fire Penetration I",
@@ -37616,7 +37628,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적의 화염 저항 {base_reduce_enemy_fire_resistance_%}%를 무시합니다."
+      "helpKo": "적의 화염 저항 {base_reduce_enemy_fire_resistance_%}%를 무시합니다.",
+      "effectKo": "화염 저항 {base_reduce_enemy_fire_resistance_%}% 무시"
     },
     "sup.ColdPenetration": {
       "name": "Cold Penetration",
@@ -37708,7 +37721,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적의 냉기 저항 {base_reduce_enemy_cold_resistance_%}%를 무시합니다."
+      "helpKo": "적의 냉기 저항 {base_reduce_enemy_cold_resistance_%}%를 무시합니다.",
+      "effectKo": "냉기 저항 {base_reduce_enemy_cold_resistance_%}% 무시"
     },
     "sup.LightningPenetration": {
       "name": "Lightning Penetration",
@@ -37800,7 +37814,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적의 번개 저항 {base_reduce_enemy_lightning_resistance_%}%를 무시합니다."
+      "helpKo": "적의 번개 저항 {base_reduce_enemy_lightning_resistance_%}%를 무시합니다.",
+      "effectKo": "번개 저항 {base_reduce_enemy_lightning_resistance_%}% 무시"
     },
     "sup.DeadlyHerald": {
       "name": "Deadly Herald",
@@ -37902,7 +37917,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "전령이 일으키는 피해가 {support_deadly_heralds_damage_+%_final}% 커집니다."
+      "helpKo": "전령이 일으키는 피해가 {support_deadly_heralds_damage_+%_final}% 커집니다.",
+      "effectKo": "전령 피해 +{support_deadly_heralds_damage_+%_final}%, 정신력 +{@spirit}"
     },
     "sup.Aftershock1": {
       "name": "Aftershock I",
@@ -37998,7 +38014,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다."
+      "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다.",
+      "effectKo": "{slam_aftershock_chance_%}% 확률로 여진"
     },
     "sup.FistOfWar1": {
       "name": "Fist of War I",
@@ -38099,7 +38116,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "{ancestral_slam_interval_duration/1000}초마다 다음 강공격이 강화되어 피해가 30% 커지고 여진 범위가 25% 넓어집니다."
+      "helpKo": "{ancestral_slam_interval_duration/1000}초마다 다음 강공격이 강화되어 피해가 30% 커지고 여진 범위가 25% 넓어집니다.",
+      "effectKo": "{ancestral_slam_interval_duration/1000}초마다 강공격 강화"
     },
     "sup.RapidCasting1": {
       "name": "Rapid Casting I",
@@ -38193,7 +38211,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다."
+      "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다.",
+      "effectKo": "시전 속도 +{base_cast_speed_+%}%"
     },
     "sup.Multishot2": {
       "name": "Multishot II",
@@ -38339,7 +38358,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다."
+      "helpKo": "투사체를 {number_of_additional_projectiles}발 더 쏩니다. 피해가 {-support_multiple_damage_+%_final}%, 스킬 속도가 {-support_scattershot_skill_speed_+%_final}% 줄어듭니다. 활은 속도 감소분도 화살 피해에 반영합니다.",
+      "effectKo": "투사체 +{number_of_additional_projectiles}, 피해 {support_multiple_damage_+%_final}%, 속도 {support_scattershot_skill_speed_+%_final}%"
     },
     "sup.Pierce2": {
       "name": "Pierce II",
@@ -38431,7 +38451,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "투사체가 적 하나를 꿰뚫습니다."
+      "helpKo": "투사체가 적 하나를 꿰뚫습니다.",
+      "effectKo": "적 하나 관통"
     },
     "sup.Aftershock2": {
       "name": "Aftershock II",
@@ -38527,7 +38548,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다."
+      "helpKo": "강공격이 맞으면 {slam_aftershock_chance_%}% 확률로 잠시 뒤 그 자리가 한 번 더 터집니다.",
+      "effectKo": "{slam_aftershock_chance_%}% 확률로 여진"
     },
     "sup.RapidCasting2": {
       "name": "Rapid Casting II",
@@ -38621,7 +38643,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다."
+      "helpKo": "시전 속도가 {base_cast_speed_+%}% 빨라집니다.",
+      "effectKo": "시전 속도 +{base_cast_speed_+%}%"
     },
     "gem.StormcallerArrow": {
       "name": "Stormcaller Arrow",
@@ -40095,7 +40118,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적중 시 {base_chance_to_poison_on_hit_%}% 확률로 적을 중독시킵니다."
+      "helpKo": "적중 시 {base_chance_to_poison_on_hit_%}% 확률로 적을 중독시킵니다.",
+      "effectKo": "중독 확률 {base_chance_to_poison_on_hit_%}%"
     },
     "gem.HeraldOfPlague": {
       "name": "Herald of Plague",
@@ -41134,7 +41158,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다."
+      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다.",
+      "effectKo": "강한 기절에 인내 충전 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}%"
     },
     "sup.EnduringImpact2": {
       "name": "Enduring Impact II",
@@ -41228,7 +41253,8 @@
       "shape": "S11",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다."
+      "helpKo": "적을 강하게 기절시키면 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}% 확률로 인내 충전을 하나 얻습니다. 보스를 강하게 기절시키면 반드시 {gain_x_endurance_charges_on_heavy_stunning_unique_enemy}개를 얻습니다.",
+      "effectKo": "강한 기절에 인내 충전 {chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%}%"
     },
     "gem.CombatFrenzy": {
       "name": "Combat Frenzy",

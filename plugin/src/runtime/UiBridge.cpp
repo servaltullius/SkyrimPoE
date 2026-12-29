@@ -59,6 +59,7 @@
 #include "core/ItemFormatter.h"
 #include "core/KillTracker.h"
 #include "core/MapSystem.h"
+#include "core/MetaBuffCore.h"
 #include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/Config.h"
@@ -72,6 +73,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
@@ -443,6 +445,14 @@ namespace SkyrimPoE::Runtime
             return def ? Core::BuildGemHelpText(*def, std::max<std::uint8_t>(level, 1), quality) : std::string{};
         }
 
+        // 보조 젬의 짧은 효과. 없으면 빈 문자열.
+        std::string GemEffect(const std::string& gemId, std::uint8_t level)
+        {
+            const auto generation = SaveLoad::WorldGemGeneration();
+            const auto* def = g_dataPack && generation >= 1 ? g_dataPack->FindGem(gemId, generation) : nullptr;
+            return def ? Core::BuildGemEffectText(*def, std::max<std::uint8_t>(level, 1)) : std::string{};
+        }
+
         std::string_view NativeAttackHelpKo(std::string_view bindingId)
         {
             if (bindingId == "attack:Bow") return "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다. 활에 붙은 옵션은 연결하지 않아도 들어갑니다.";
@@ -583,7 +593,7 @@ namespace SkyrimPoE::Runtime
                 ? cs.poeManaCost : cs.poeLifeCost;
             const auto cooldown = cs.kind == Core::GemKind::Guard ? std::max(4.0, cs.cooldownSec)
                 : triggered ? std::max(Core::SkillSystem::kMinTriggerCooldownSec, cs.cooldownSec) : cs.cooldownSec;
-            return json{
+            json j{
                 { "avgDamage", std::round(cs.baseHitDamage.TotalAverage() * 10.0) / 10.0 },
                 { "critPct", std::round(cs.EffectiveCritChancePct() * 10.0) / 10.0 },
                 { "costPerSecond", cs.CostPerSecond() },
@@ -601,6 +611,15 @@ namespace SkyrimPoE::Runtime
                 { "forkEnabled", cs.forkEnabled },
                 { "spellRepeatCount", cs.spellRepeatCount }
             };
+            // 화염구처럼 날아가 맞는 피해와 폭발 피해가 따로인 스킬. avgDamage는 앞의 것이고 범위 피해 보조는 폭발에만 걸린다(결정 557).
+            const auto blast = std::ranges::find_if(cs.damageSources, [](const Core::SkillDamageSource& s) {
+                return s.isAreaDamage && s.hitDamage.TotalAverage() > 0.0 &&
+                    (s.role == Core::DamageSourceRole::OnProjectileImpact || s.role == Core::DamageSourceRole::OnTerrainCollision);
+            });
+            if (blast != cs.damageSources.end()) {
+                j["areaDamage"] = std::round(blast->hitDamage.TotalAverage() * 10.0) / 10.0;
+            }
+            return j;
         }
 
         json NativeDescriptorTagsJson(const Core::NativeSpellDescriptor& desc)
@@ -634,11 +653,10 @@ namespace SkyrimPoE::Runtime
         double RoundHundredth(double v) { return std::round(v * 100.0) / 100.0; }
 
         // P4b-3 작업 순서 6: 메타 칸의 에너지·발동·담긴 원본 주문의 유효 여부(MetaRuntime::GetSlotViews).
-        // 뷰는 MetaRuntime이 0.25초마다 맞추므로, 칸 젬과 다르면 pending(계산 중)으로 둔다. 자식은 UI가
-        // 소켓 번호와 연결 키가 모두 맞을 때만 붙인다(거래 직후의 늦은 뷰).
-        json BuildMetaRuntimeJson(const Core::SkillSlot& slot, const MetaRuntime::SlotView& view)
+        // 뷰는 게임이 멈춘 동안(패널이 열린 동안) 그대로다. 젬이나 끼운 것이 그사이 바뀌었으면 pending으로 둔다.
+        json BuildMetaRuntimeJson(const Core::SkillSlot& slot, const MetaRuntime::SlotView& view, const Core::ComputedSkillStats* computed)
         {
-            if (!view.isMeta || view.gemId != slot.gem.gemId) {
+            if (!view.isMeta || view.gemSignature != Core::MakeMetaEnergySignature(slot.gem)) {
                 return json{ { "pending", true } };
             }
             json children = json::array();
@@ -657,7 +675,7 @@ namespace SkyrimPoE::Runtime
                 { "pending", false },
                 { "active", view.active },
                 { "valuesLoaded", view.valuesLoaded },
-                { "energy", FloorTenth(view.energy) },
+                { "energy", computed && !computed->auraActive ? 0.0 : FloorTenth(view.energy) },  // 끄면 에너지가 사라진다
                 { "maxEnergy", RoundTenth(view.maxEnergy) },
                 { "triggers", view.triggers },
                 { "skippedForMagicka", view.skippedForMagicka },
@@ -668,7 +686,7 @@ namespace SkyrimPoE::Runtime
         // P4b-3 작업 순서 6: 버프 칸(BuffRuntime::GetBuffViews). 뷰가 아직 이 칸 젬을 따라오지 않았으면 pending.
         json BuildBuffRuntimeJson(const Core::SkillSlot& slot, const BuffRuntime::SlotView& view)
         {
-            if (view.gemId.empty() || view.gemId != slot.gem.gemId) {
+            if (view.gemId != slot.gem.gemId || view.instanceId != slot.gem.instanceId || view.level != slot.gem.level) {
                 return json{ { "pending", true } };
             }
             json j{ { "pending", false }, { "active", view.active } };
@@ -742,7 +760,7 @@ namespace SkyrimPoE::Runtime
             }
             const auto* def = g_dataPack->FindGem(slot.gem.gemId, gemGeneration);
             if (def && def->kind == Core::GemKind::Trigger) {
-                out["meta"] = BuildMetaRuntimeJson(slot, metaView);
+                out["meta"] = BuildMetaRuntimeJson(slot, metaView, computed);
                 return true;
             }
             if (BuffRuntime::IsBuffGemId(slot.gem.gemId)) {
@@ -955,6 +973,7 @@ namespace SkyrimPoE::Runtime
                 }
             }
             dest["help"] = GemHelp(gem.gemId, level, snap ? snap->SkillQuality(gem.quality) : gem.quality);
+            if (auto effect = GemEffect(gem.gemId, level); !effect.empty()) dest["effect"] = std::move(effect);
             if (g_dataPack && g_dataPack->FiresBolts(gem.gemId)) dest["firesBolts"] = true;
         }
 
@@ -1485,6 +1504,176 @@ namespace SkyrimPoE::Runtime
             };
         }
 
+        // 연결한 원본 주문 칸의 수치. 지금 값과 보조를 더 끼웠을 때의 값이 같은 함수를 쓴다(결정 557).
+        json NativeSpellStatsJson(const Core::NativeSpellDescriptor& desc, const Core::NativeSpellAugmentStats& a,
+            const Core::StatSnapshot* snap)
+        {
+            double maxPen = 0.0;
+            for (const double p : a.penetrationPct) {
+                maxPen = std::max(maxPen, p);
+            }
+            // 결정 410: 연결한 원본 주문이 받는 패시브·장비의 증가.
+            const auto element = Core::NativeSpellElement(desc);
+            const double passiveMult = Core::NativeIncreaseMult(Core::NativeSpellBasePacket(element, 1.0), snap, a.hitKind);
+            const auto critical = Core::ResolveNativeSpellCritical(a, snap);
+            return json{
+                { "damageMult", RoundHundredth(a.damageMult * passiveMult) },
+                { "passiveDamageMult", RoundHundredth(passiveMult) },
+                { "areaDamageMult", RoundHundredth(a.areaDamageMult) },
+                { "critPct", RoundTenth(critical.chancePct) },
+                { "cannotCrit", a.cannotCrit },
+                { "additionalProjectiles", a.additionalProjectiles },
+                { "pierceCount", a.pierceCount },
+                { "pierceChancePct", std::round(a.pierceChancePct) },
+                { "forkEnabled", a.forkEnabled },
+                { "chainCount", a.chainCount },
+                { "afterChainDamageMult", a.afterChainDamageMult },
+                { "echoCascades", a.echoCascades },
+                { "maxSeals", a.maxSeals },
+                { "castSpeedMult", RoundHundredth(Core::NativeCastSpeedMult(a, snap, element)) },
+                { "areaMult", RoundHundredth(a.areaMult) },
+                { "manaCostMult", RoundHundredth(a.manaCostMult) },
+                { "penetrationPct", std::round(maxPen) },
+                // 결정 297: 갈래 투사체·관통한 뒤·촉발 반복이 받는 적중 배율, 원본 주문에 적용되지 않는 범위 크기 보조
+                { "forkedDamageMult", RoundHundredth(a.forkedDamageMult) },
+                { "piercedEnemyDamageMult", RoundHundredth(a.piercedEnemyDamageMult) },
+                { "repeatDamageMult", RoundHundredth(a.repeatDamageMult) },
+                { "isSealedSkill", a.isSealedSkill },
+                { "areaSizeIgnored", Core::NativeAreaSizeSupportIgnored(a) }
+            };
+        }
+
+        Core::NativeAttackAugmentStats AttackAugment(const Core::SkillSlot& slot, const Core::StatSnapshot* snap)
+        {
+            return g_dataPack ? Core::ComputeNativeAttackAugment(slot, *g_dataPack, 1, {},
+                                    g_config && g_config->enforceGemRequirements ? snap : nullptr)
+                              : Core::NativeAttackAugmentStats{};
+        }
+
+        // 원본 공격과 활 스킬 칸의 수치. 지금 값과 보조를 더 끼웠을 때의 값이 같은 함수를 쓴다(결정 557).
+        json NativeAttackStatsJson(RE::PlayerCharacter* player, const Core::SkillSlot& s,
+            const Core::NativeAttackAugmentStats& augment, const std::optional<NativeAttackRuntime::AttackSlotView>& view,
+            const Core::StatSnapshot* snap)
+        {
+            // 결정 410: 연결한 원본 공격이 받는 패시브·장비의 증가(공격 속도는 피해로 환산, 격노 포함).
+            const auto passiveMult = [&](const Core::DamagePacket& base, Core::NativeHitKind kind) {
+                kind.supportDamage = augment.supportDamage;
+                return snap && snap->poe2Passives
+                    ? Core::NativeIncreaseMult(base, snap, kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
+            };
+            const bool bowSlot = view && view->input == Core::SkillInputSlot::BowRelease;
+            const auto gem = bowSlot ? Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
+                snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
+                snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality) : std::nullopt;
+            // 결정 554: 지금 든 무기의 옵션, 품질과 다른 장비의 고정 피해. 맞지 않는 무기를 들었으면 1이다.
+            Core::WeaponHitScale weaponHit;
+            if (snap && snap->poe2Passives && view) {
+                const auto kind = EquipmentSync::ClassifyHeldWeapon(player, false).kind;
+                const auto* held = player->GetEquippedObject(false);
+                const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+                if (held && (bowSlot ? kind == (gem && gem->UsesCrossbow() ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow) &&
+                        EquipmentSync::MatchesRangedEffects(player, held->GetFormID(), local) : Core::IsMeleeWeapon(kind)))
+                    weaponHit = snap->NativeWeaponHit(local, true);
+                weaponHit.Block(augment.dealNoElemental, augment.dealNoChaos);
+            }
+            const double weaponDamage = weaponHit.Damage();
+            auto meleeHit = weaponHit;
+            meleeHit.byType[static_cast<std::size_t>(Core::DamageType::Physical)] *= augment.physicalDamageMult;
+            const double meleePassive = passiveMult(meleeHit.Split(1.0), { .attack = true, .melee = true,
+                .area = Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::MeleeSlam });
+            json attack{
+                // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
+                { "hitDamageMult", RoundHundredth(meleeHit.Damage() * augment.attackSpeedMult * meleePassive) },
+                { "weaponDamageMult", RoundHundredth(weaponDamage) },
+                { "passiveDamageMult", RoundHundredth(meleePassive) },
+                { "costMult", RoundHundredth(augment.costMult) },
+                { "aftershockChancePct", RoundHundredth(augment.aftershockChancePct) },
+                { "ancestralIntervalSec", RoundHundredth(augment.ancestralBoostIntervalSec) },
+                { "ancestralDamageMult", RoundHundredth(augment.ancestralBoostDamageMult) },
+            };
+            if (!view) return attack;
+            if (!bowSlot) {
+                attack["input"] = view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack";
+                return attack;
+            }
+            attack["input"] = "bowRelease";
+            attack.update(BowCostStatus(gem, augment, snap, view->readiness, s.gem));
+            const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment, weaponHit) :
+                gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment, weaponHit) : weaponHit.Split(1.0),
+                { .attack = true, .projectile = true, .area = gem && gem->IsRain() });
+            attack["passiveDamageMult"] = RoundHundredth(bowPassive);
+            attack["hitDamageMult"] = RoundHundredth((gem ? gem->DamageAtEngineSpeed() : 1.0) * weaponDamage *
+                Core::BowSupportScale(augment, false, false) * bowPassive *
+                (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
+            attack["additionalProjectiles"] = augment.additionalProjectiles;
+            attack["pierceCount"] = augment.pierceCount + (gem && gem->fragments ? gem->fragments->pierce : 0u);
+            attack["fragments"] = gem && gem->fragments ? gem->count + augment.additionalProjectiles : 0u;
+            attack["forkEnabled"] = augment.forkEnabled;
+            attack["chainCount"] = augment.chainCount;
+            attack["afterChainDamageMult"] = augment.afterChainDamageMult;
+            attack["beamChain"] = gem && gem->arrowCannotChain;
+            attack["critChanceMult"] = RoundHundredth(augment.critChanceMult);
+            attack["critBonusMult"] = RoundHundredth(augment.critBonusMult);
+            return attack;
+        }
+
+        // 보조 젬을 이 칸의 빈 소켓에 끼웠을 때 지금(card)과 달라지는 수치(next)와, 끼워도 효과가 없는 사유(note),
+        // 효과의 일부만 적용되는 사유(partNote)(결정 557). 칸 표시와 같은 계산을 쓰므로, 끼운 뒤 칸에 나오는 값과 같다.
+        json SocketPreviewJson(RE::PlayerCharacter* player, const PersistentState& state, std::size_t index,
+            const Core::GemInstance& support, const json& card, const Core::StatSnapshot* snap)
+        {
+            auto slot = state.slots[index];
+            if (!slot.HasFreeSocket() || !g_dataPack || !g_config) return json::object();
+            slot.gem.socketedGems.push_back(support);
+            const char* key = "computed";
+            json next, preview = json::object();
+            bool cannotCrit = false, sizeIgnored = false;
+            const auto noteUnused = [&](const std::vector<Core::NativeSupportEvalRow>& rows) {
+                if (!rows.empty() && !rows.back().applied) preview["note"] = rows.back().reason;
+            };
+            if (card.contains("nativeAttack")) {
+                key = "nativeAttack";
+                const auto augment = AttackAugment(slot, snap);
+                noteUnused(augment.supportRows);
+                next = NativeAttackStatsJson(player, slot, augment,
+                    NativeAttackRuntime::DescribeAttackSlot(state, index, snap), snap);
+            } else if (Core::IsNativeSpellId(slot.gem.gemId)) {
+                key = "nativeComputed";
+                if (const auto bound = NativeSpellRuntime::FindBoundSlot(static_cast<std::uint8_t>(index))) {
+                    const auto augment = Core::ComputeNativeSpellAugment(slot, bound->desc, *g_dataPack, snap,
+                        g_config->enforceGemRequirements, 1);
+                    noteUnused(augment.supportRows);
+                    cannotCrit = augment.cannotCrit;
+                    sizeIgnored = augment.areaMult != bound->aug.areaMult || augment.echoedAreaMult != bound->aug.echoedAreaMult;
+                    next = NativeSpellStatsJson(bound->desc, augment, snap);
+                }
+            } else if (const auto stats = g_statEngine->PreviewSocket(index, support, *g_dataPack, *g_config)) {
+                cannotCrit = stats->slotStats[index].cannotCrit;
+                next = SerializeComputedStats(stats->slotStats[index], *stats);
+            }
+            const auto* def = g_dataPack->FindGem(support.gemId, 1);
+            const auto* level = def ? def->GetLevel(support.level) : nullptr;
+            if (cannotCrit && level && Core::SummarizeGen1SupportEffect(*level).critChanceMorePct != 0.0) {
+                preview["note"] = "이 스킬은 치명타가 나지 않습니다.";
+            }
+            const auto now = card.find(key);
+            if (now == card.end()) return preview;
+            json changed = json::object();
+            for (const auto& [name, value] : next.items()) {
+                if (const auto it = now->find(name); it == now->end() || *it != value) changed[name] = value;
+            }
+            // 원본 주문의 폭발 크기는 바꿀 수 없다(결정 297). 크기 말고 좋아지는 것이 없으면 비용만 느는 보조다.
+            if (sizeIgnored && !preview.contains("note")) {
+                bool helps = false;
+                for (const auto& [name, value] : changed.items()) {
+                    helps = helps || (name != "areaMult" && name != "areaSizeIgnored" && name != "manaCostMult");
+                }
+                preview[helps ? "partNote" : "note"] = "범위 크기는 원본 주문에 적용되지 않습니다.";
+            }
+            preview["next"] = std::move(changed);
+            return preview;
+        }
+
         std::string BuildPanelPayloadJson()
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1821,124 +2010,30 @@ namespace SkyrimPoE::Runtime
                         sj["reservable"] = false;
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
                         if (const auto bound = NativeSpellRuntime::FindBoundSlot(static_cast<std::uint8_t>(i))) {
-                            const auto& a = bound->aug;
-                            double maxPen = 0.0;
-                            for (const double p : a.penetrationPct) {
-                                maxPen = std::max(maxPen, p);
-                            }
-                            // 결정 410: 연결한 원본 주문이 받는 패시브·장비의 증가.
-                            const auto element = Core::NativeSpellElement(bound->desc);
-                            const double passiveMult = Core::NativeIncreaseMult(Core::NativeSpellBasePacket(element, 1.0), snap.get(), a.hitKind);
-                            const auto critical = Core::ResolveNativeSpellCritical(a, snap.get());
-                            sj["nativeComputed"] = json{
-                                { "damageMult", std::round(a.damageMult * passiveMult * 100.0) / 100.0 },
-                                { "passiveDamageMult", std::round(passiveMult * 100.0) / 100.0 },
-                                { "areaDamageMult", std::round(a.areaDamageMult * 100.0) / 100.0 },
-                                { "critPct", std::round(critical.chancePct * 10.0) / 10.0 },
-                                { "cannotCrit", a.cannotCrit },
-                                { "additionalProjectiles", a.additionalProjectiles },
-                                { "pierceCount", a.pierceCount },
-                                { "pierceChancePct", std::round(a.pierceChancePct) },
-                                { "forkEnabled", a.forkEnabled },
-                                { "chainCount", a.chainCount },
-                                { "afterChainDamageMult", a.afterChainDamageMult },
-                                { "echoCascades", a.echoCascades },
-                                { "maxSeals", a.maxSeals },
-                                { "castSpeedMult", std::round(Core::NativeCastSpeedMult(a, snap.get(), element) * 100.0) / 100.0 },
-                                { "areaMult", std::round(a.areaMult * 100.0) / 100.0 },
-                                { "manaCostMult", std::round(a.manaCostMult * 100.0) / 100.0 },
-                                { "penetrationPct", std::round(maxPen) },
-                                // 결정 297: 갈래 투사체·관통한 뒤·촉발 반복이 받는 적중 배율, 원본 주문에 적용되지 않는 범위 크기 보조
-                                { "forkedDamageMult", std::round(a.forkedDamageMult * 100.0) / 100.0 },
-                                { "piercedEnemyDamageMult", std::round(a.piercedEnemyDamageMult * 100.0) / 100.0 },
-                                { "repeatDamageMult", std::round(a.repeatDamageMult * 100.0) / 100.0 },
-                                { "isSealedSkill", a.isSealedSkill },
-                                { "areaSizeIgnored", Core::NativeAreaSizeSupportIgnored(a) }
-                            };
+                            sj["nativeComputed"] = NativeSpellStatsJson(bound->desc, bound->aug, snap.get());
                         }
                     } else if (worldGeneration == 1 && (Core::IsNativeAttackId(s.gem.gemId) ||
                         Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, s.gem.gemId))) {
                         sj["reservable"] = false;
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
-                        const auto augment = g_dataPack ? Core::ComputeNativeAttackAugment(s, *g_dataPack, worldGeneration,
-                            {}, g_config && g_config->enforceGemRequirements ? snap.get() : nullptr)
-                                                        : Core::NativeAttackAugmentStats{};
+                        const auto augment = AttackAugment(s, snap.get());
                         auto& children = sj["gem"]["socketedGems"];
                         for (const auto& row : augment.supportRows) {
                             children[row.socketIndex]["hasTarget"] = row.applied;
                             children[row.socketIndex]["statusReason"] = row.reason;
                         }
-                        const auto round2 = [](double v) { return std::round(v * 100.0) / 100.0; };
-                        // 결정 410: 연결한 원본 공격이 받는 패시브·장비의 증가(공격 속도는 피해로 환산, 격노 포함).
-                        const auto passiveMult = [&](const Core::DamagePacket& base, Core::NativeHitKind kind) {
-                            kind.supportDamage = augment.supportDamage;
-                            return snap && snap->poe2Passives
-                                ? Core::NativeIncreaseMult(base, snap.get(), kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
-                        };
                         const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get());
-                        const bool bowSlot = view && view->input == Core::SkillInputSlot::BowRelease;
-                        const auto bowGem = bowSlot ? Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
-                            snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
-                            snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality) : std::nullopt;
-                        // 결정 554: 지금 든 무기의 옵션, 품질과 다른 장비의 고정 피해. 맞지 않는 무기를 들었으면 1이다.
-                        Core::WeaponHitScale weaponHit;
-                        if (snap && snap->poe2Passives && view) {
-                            const auto kind = EquipmentSync::ClassifyHeldWeapon(player, false).kind;
-                            const auto* held = player->GetEquippedObject(false);
-                            const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
-                            if (held && (bowSlot ? kind == (bowGem && bowGem->UsesCrossbow() ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow) &&
-                                    EquipmentSync::MatchesRangedEffects(player, held->GetFormID(), local) : Core::IsMeleeWeapon(kind)))
-                                weaponHit = snap->NativeWeaponHit(local, true);
-                            weaponHit.Block(augment.dealNoElemental, augment.dealNoChaos);
-                        }
-                        const double weaponDamage = weaponHit.Damage();
-                        auto meleeHit = weaponHit;
-                        meleeHit.byType[static_cast<std::size_t>(Core::DamageType::Physical)] *= augment.physicalDamageMult;
-                        const double meleePassive = passiveMult(meleeHit.Split(1.0), { .attack = true, .melee = true,
-                            .area = Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::MeleeSlam });
-                        json attack{
-                            // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
-                            { "hitDamageMult", round2(meleeHit.Damage() * augment.attackSpeedMult * meleePassive) },
-                            { "weaponDamageMult", round2(weaponDamage) },
-                            { "passiveDamageMult", round2(meleePassive) },
-                            { "costMult", round2(augment.costMult) },
-                            { "aftershockChancePct", round2(augment.aftershockChancePct) },
-                            { "aftershockCount", triggerCounts.aftershock },
-                            { "ancestralCount", triggerCounts.ancestral },
-                            { "ancestralIntervalSec", round2(augment.ancestralBoostIntervalSec) },
-                            { "ancestralDamageMult", round2(augment.ancestralBoostDamageMult) },
-                        };
+                        auto attack = NativeAttackStatsJson(player, s, augment, view, snap.get());
+                        attack["aftershockCount"] = triggerCounts.aftershock;
+                        attack["ancestralCount"] = triggerCounts.ancestral;
                         if (view) {
-                            if (bowSlot) {
-                                const auto& gem = bowGem;
-                                attack["input"] = "bowRelease";
-                                if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
-                                    const auto menu = Core::CompareBowSupports(s, bowBag, *g_dataPack,
-                                        g_config->enforceGemRequirements ? snap.get() : nullptr, g_queue->CurrentGeneration());
-                                    if (!menu.revision.empty()) {
-                                        attack["comparison"] = BowMenuJson(menu);
-                                        attack["lastShot"] = BowReportJson(BowCombatRuntime::LatestReport(s.gem.instanceId));
-                                    }
+                            if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
+                                const auto menu = Core::CompareBowSupports(s, bowBag, *g_dataPack,
+                                    g_config->enforceGemRequirements ? snap.get() : nullptr, g_queue->CurrentGeneration());
+                                if (!menu.revision.empty()) {
+                                    attack["comparison"] = BowMenuJson(menu);
+                                    attack["lastShot"] = BowReportJson(BowCombatRuntime::LatestReport(s.gem.instanceId));
                                 }
-                                attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness, s.gem));
-                                const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment, weaponHit) :
-                                    gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment, weaponHit) : weaponHit.Split(1.0),
-                                    { .attack = true, .projectile = true, .area = gem && gem->IsRain() });
-                                attack["passiveDamageMult"] = round2(bowPassive);
-                                attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) * weaponDamage *
-                                    Core::BowSupportScale(augment, false, false) * bowPassive *
-                                    (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
-                                attack["additionalProjectiles"] = augment.additionalProjectiles;
-                                attack["pierceCount"] = augment.pierceCount + (gem && gem->fragments ? gem->fragments->pierce : 0u);
-                                attack["fragments"] = gem && gem->fragments ? gem->count + augment.additionalProjectiles : 0u;
-                                attack["forkEnabled"] = augment.forkEnabled;
-                                attack["chainCount"] = augment.chainCount;
-                                attack["afterChainDamageMult"] = augment.afterChainDamageMult;
-                                attack["beamChain"] = gem && gem->arrowCannotChain;
-                                attack["critChanceMult"] = round2(augment.critChanceMult);
-                                attack["critBonusMult"] = round2(augment.critBonusMult);
-                            } else {
-                                attack["input"] = view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack";
                             }
                             attack["resolved"] = view->resolved;
                             attack["assigned"] = view->assigned;
@@ -1954,6 +2049,14 @@ namespace SkyrimPoE::Runtime
                         sj["reservable"] = def != nullptr && (worldGeneration >= 1
                             ? def->skillTypes.contains("HasReservation")
                             : (def->kind == Core::GemKind::Aura || def->kind == Core::GemKind::Herald));
+                        // 켰을 때의 정신력. 켜기 명령(ToggleAuraSlot)과 같은 판정을 쓴다.
+                        if (sj["reservable"] == true && sj["auraRequested"] == false) {
+                            const auto on = g_statEngine->PreviewSpiritToggle(i, static_cast<std::uint16_t>(state.activeAuraMask | bit),
+                                *g_dataPack, *g_config);
+                            if (on.canReserve) sj["ifOn"] = { { "requested", on.requestedSpirit }, { "reserved", on.reservedSpirit },
+                                { "blocked", g_config->enforceGemRequirements && !on.meetsRequirements ? "요구치가 모자라 켤 수 없습니다."
+                                    : on.weaponBlocked ? "맞는 무기를 들어야 켤 수 있습니다." : "" } };
+                        }
                         // P3-7: 대리 파워(포효 키)를 쓰는 칸. 철의 수호는 예약 버프이면서 파워라 켜기와 함께 보인다.
                         sj["powerSlot"] = def != nullptr && ProxySpellRuntime::UsesPowerProxy(*def, worldGeneration);
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
@@ -2003,11 +2106,14 @@ namespace SkyrimPoE::Runtime
                     }
                 }
             }
-            const auto supportSlotChecks = [&](std::string_view gemId, Core::GemKind kind) {
-                json checks = json::array();
-                if (gemGeneration < 1 || kind != Core::GemKind::Support || !g_dataPack) {
-                    return checks;
-                }
+            // 꽂을 수 있는 칸에는 끼운 뒤 달라질 수치(next)도 싣는다. 같은 젬이 여러 묶음이면 한 번만 계산한다.
+            std::map<std::tuple<std::string, std::uint8_t, std::uint8_t>, json> checksByGem;
+            const auto supportSlotChecks = [&](const Core::GemInstance& support) {
+                const auto& gemId = support.gemId;
+                auto& checks = checksByGem[{ gemId, support.level, support.quality }];
+                if (!checks.is_null()) return checks;
+                checks = json::array();
+                if (!g_dataPack) return checks;
                 for (std::size_t i = 0; i < state.slots.size(); ++i) {
                     if (!state.slots[i].occupied) {
                         continue;
@@ -2016,7 +2122,9 @@ namespace SkyrimPoE::Runtime
                     const auto check = Core::GemTransaction::EvaluateSupportForSlot(
                         state.slots[i], gemId, *g_dataPack, gemGeneration, false, {},
                         types ? &*types : nullptr, metaChildTypes);
-                    checks.push_back(json{ { "slot", i }, { "ok", check.ok }, { "reason", check.reason } });
+                    json entry{ { "slot", i }, { "ok", check.ok }, { "reason", check.reason } };
+                    if (check.ok) entry.update(SocketPreviewJson(player, state, i, support, root["slots"][i], snap.get()));
+                    checks.push_back(std::move(entry));
                 }
                 return checks;
             };
@@ -2045,7 +2153,7 @@ namespace SkyrimPoE::Runtime
                 if (gemGeneration >= 1) {
                     tj["metaBlock"] = MetaSocketBlockText(t.gem.gemId, kind, gemGeneration);
                     if (kind == Core::GemKind::Support) {
-                        tj["slotChecks"] = supportSlotChecks(t.gem.gemId, kind);
+                        tj["slotChecks"] = supportSlotChecks(t.gem);
                     }
                 }
                 invArr.push_back(std::move(tj));
@@ -2064,6 +2172,7 @@ namespace SkyrimPoE::Runtime
                 pj["gemId"] = p.gemId;
                 pj["name"] = DisplayGemName(p.gemId);
                 pj["help"] = GemHelp(p.gemId, 1);
+                if (auto effect = GemEffect(p.gemId, 1); !effect.empty()) pj["effect"] = std::move(effect);
                 pj["reason"] = Core::GemForms::UseReasonText(
                     Core::GemForms::ClassifyUse(gemGeneration, p.gemId).reason);
                 pj["level"] = 1;
@@ -2076,7 +2185,7 @@ namespace SkyrimPoE::Runtime
                 if (gemGeneration >= 1) {
                     pj["metaBlock"] = MetaSocketBlockText(p.gemId, kind, gemGeneration);
                     if (kind == Core::GemKind::Support) {
-                        pj["slotChecks"] = supportSlotChecks(p.gemId, kind);
+                        pj["slotChecks"] = supportSlotChecks(Core::GemInstance{ .gemId = p.gemId, .level = 1, .socketCount = 0 });
                     }
                 }
                 invArr.push_back(std::move(pj));
@@ -3972,8 +4081,11 @@ namespace SkyrimPoE::Runtime
                             txRes = { false, "잘못된 소켓 번호입니다.", std::nullopt };
                             return;
                         }
+                        std::int64_t gemInstance = 0;
+                        (void)ReadBoundedInt(cmd, "gemInstanceId", 0, std::numeric_limits<std::int64_t>::max(), gemInstance);
                         txRes = Core::GemTransaction::UnsocketSubGem(
-                            st.slots, slot, static_cast<std::int32_t>(spellIdx), static_cast<std::size_t>(socketIdx), adapter, gemGeneration);
+                            st.slots, slot, static_cast<std::int32_t>(spellIdx), static_cast<std::size_t>(socketIdx), adapter, gemGeneration,
+                            static_cast<std::uint64_t>(gemInstance));
                     } else if (op == "link") {
                         if (gemGeneration != 0) {
                             txRes = { false, "세대 1 메타 젬은 공격 칸에 연결할 수 없습니다.", std::nullopt };

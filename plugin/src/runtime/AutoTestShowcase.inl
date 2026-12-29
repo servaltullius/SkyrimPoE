@@ -77,6 +77,7 @@
             std::optional<Clock::time_point> panelUntil;  // 연 패널을 닫을 때. 패널은 게임을 멈춰 장면으로는 닫지 못한다
             std::optional<Clock::time_point> panelScriptAt;  // 연 패널이 그려진 뒤 panelScript를 돌릴 때
             std::string panelScript;
+            std::uint64_t heraldsBefore = 0;
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -585,6 +586,7 @@
         };
 
 #include "AutoTestGear.inl"
+#include "AutoTestGems.inl"
 
         std::vector<MeleeProbeAction> BuildShowcaseActions()
         {
@@ -594,6 +596,7 @@
             constexpr std::uint8_t kCycloneSlot = 7;
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Tree) return BuildTreeActions();
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) return BuildGemSceneActions();
             ShowcaseScript script;
             auto& list = script.list;
             const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
@@ -1467,9 +1470,9 @@
                 }
                 // 연출을 가리지 않게 연출 자리 뒤에 세운다. 연출 자리를 겨눈 투사체는 앞의 표적에 맞는다.
                 // 개발판 시험은 화살 하나가 둘을 꿰뚫도록 한 줄로 세운다.
-                // 장비 장면은 은신과 조준을 보므로 필요한 적만 그때그때 세운다.
+                // 장비 장면은 은신과 조준을 보고 젬 장면은 적을 벌려 세우므로, 필요한 적만 그때그때 세운다.
                 const auto spots = g_cfg.dev10 ? std::vector{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
-                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear ? std::vector<std::pair<float, float>>{} :
+                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems ? std::vector<std::pair<float, float>>{} :
                     std::vector{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
                 for (const auto& [forward, side] : spots) {
                     const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, forward, side, 5000.0f, false);

@@ -152,19 +152,25 @@
     await change("treeRefundNode", () => clickNode(id, true),
       () => !has(id) && tree().choiceSelections[id] === undefined);
   }
+  // 낮은 창에서는 전직 스킬 목록을 단추로 오른쪽에 연다(결정 557). 화면에 보이는 행만 돌려준다.
+  function grantRow(name) {
+    const open = document.getElementById("sk2-grants-open");
+    if (open?.getClientRects().length) open.click();
+    return [...document.querySelectorAll(".sk2-grant-row")].find(button =>
+      button.getClientRects().length && button.querySelector(".sk2-grant-name").textContent === name);
+  }
   async function triggeredSkill(expected, blade = false) {
     const [id, name, effect] = blade ? ["WeaponmasterTriggeredBladePillarPlayer", "검은 근위대의 칼날", 19496]
       : ["SandDiskPlayer", "사구의 모래", 52303];
     step = expected ? name + " 상세" : "회수 후 전직 스킬";
     await tab("skills");
     const skill = panel.grantedSkills?.find(item => item.id === id);
-    const row = [...document.querySelectorAll(".sk2-grant-row")].find(button =>
-      button.querySelector(".sk2-grant-name").textContent === name);
+    const row = grantRow(name);
     if (expected) {
       check(skill?.ready && skill.enabled && skill.level === 20 && skill.activation === "builtIn" &&
         skill.sources.some(src => src.nodeId === 30726 && src.effectId === effect), "부여 스킬 자료 불일치");
       if (blade) check(skill.storedUses === 5 && skill.cooldownMs === 500, "칼날 사용 횟수 또는 회복 시간");
-      check(row && row.getClientRects().length && row.querySelector(".sk2-grant-type").textContent === "자동",
+      check(row && row.querySelector(".sk2-grant-type").textContent === "자동",
         "자동 스킬 행 없음");
       check(capture(() => row.click()).length === 0, "상세 열기가 명령을 보냄");
       const detail = element("sk2-side").querySelector(".sk2-grant-detail");
@@ -184,8 +190,7 @@
     check(skill?.ready && skill.level === 20 && skill.enabled === expected && skill.reservation === 0 &&
       skill.activation === "persistent" && skill.sources.some(src => src.nodeId === 30726 && src.effectId === 49529),
       "지속 스킬 상태 불일치");
-    const row = [...document.querySelectorAll(".sk2-grant-row")].find(button =>
-      button.querySelector(".sk2-grant-name").textContent === "투기장의 피");
+    const row = grantRow("투기장의 피");
     check(row && capture(() => row.click()).length === 0, "투기장의 피 행 없음");
     const toggle = () => element("sk2-side").querySelector(".sk2-grant-toggle");
     check(toggle()?.textContent === (expected ? "끄기" : "켜기"), "지속 스킬 버튼 불일치");
@@ -302,8 +307,7 @@
     check(panel.grantedSkills.length === 1 && skill?.level === 20 && skill.ready && !skill.enabled &&
       skill.reservation === 0 && skill.activation === "persistent" &&
       skill.sources.some(src => src.nodeId === 15622 && src.effectId === effect), "룬 스킬 출처 또는 점유 불일치");
-    const row = [...document.querySelectorAll(".sk2-grant-row")].find(button =>
-      button.querySelector(".sk2-grant-name").textContent === name);
+    const row = grantRow(name);
     check(row && capture(() => row.click()).length === 0, "룬 스킬 행 없음");
     const toggle = () => element("sk2-side").querySelector(".sk2-grant-toggle");
     check(toggle()?.textContent === "켜기", "룬 스킬 버튼 없음");
@@ -342,8 +346,7 @@
     check(!tree().choiceSelections[50098] && !breachSkill().enabled && breachSkill().level === 20,
       "선택 없는 백일몽의 초기 상태");
     await tab("skills");
-    const row = [...document.querySelectorAll(".sk2-grant-row")].find(button =>
-      button.querySelector(".sk2-grant-name").textContent === "균열 속으로");
+    const row = grantRow("균열 속으로");
     check(row && capture(() => row.click()).length === 0, "균열 속으로 행 없음");
     await change("treeToggleGrantedSkill", () => element("sk2-side").querySelector(".sk2-grant-toggle").click(),
       () => breachSkill()?.enabled);

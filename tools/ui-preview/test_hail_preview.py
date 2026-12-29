@@ -5,13 +5,12 @@ def test_hailstorm_equipped_panel_and_runtime_updates(preview_page):
     origin, c, js, wait, _, errors = preview_page
     c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
     c("Page.navigate", url=origin + "/?game=poe2&panel=skills&compare=1")
-    wait("!!document.querySelector('[data-bow-details]')")
+    wait("!!document.querySelector('[data-focus=\"view:detail\"]')")
     js("""window.fullHailPanel = poeUpdatePanel;
         window.hailRuntime = bow => poeUpdateSkillRuntime(JSON.stringify({slots:[{slotIndex:0,bow}]}));
         window.hailPairs = () => {
-            const nodes = [...document.querySelector('[data-bow-details="0"]').children];
-            return Object.fromEntries(nodes.filter((_, i) => i % 2 === 0)
-                .map((key, i) => [key.textContent, nodes[i * 2 + 1].textContent]));
+            const rows = [...document.querySelector('[data-sk2-table]').children];
+            return Object.fromEntries(rows.map(row => [row.children[0].textContent, row.children[1].textContent]));
         };
         window.poeUpdatePanel = raw => {
             window.ordinaryBow = JSON.parse(raw);
@@ -27,12 +26,15 @@ def test_hailstorm_equipped_panel_and_runtime_updates(preview_page):
         };
         poeCommand(JSON.stringify({op:"refresh"}))""")
     wait("document.querySelector('.sk2-name')?.textContent.includes('우박폭풍 탄환')")
-    wait("""document.querySelector('[data-bow-details="0"]').textContent.includes('7/50발')""")
-    assert js("""document.querySelector('[data-bow-status="0"]').textContent""") == "석궁 발사에 적용 중"
-    assert "undefined" not in js("document.querySelector('#sk2-side').textContent")
-    assert js("document.querySelector('.sk2-row .sk2-sub').textContent.includes('석궁 공격')")
-    assert js("document.querySelector('#sk2-side .sk2-sub').textContent.includes('석궁 공격')")
-    assert js("""document.querySelector('[data-bow-metrics="0"]').textContent.includes('7/50발')""")
+    js("""window.show = view => document.querySelector('[data-focus="view:' + view + '"]').click();
+        window.rowNote = () => document.querySelector('[data-sk2-note="0"]').textContent;
+        window.bowStatus = () => { show("sockets"); const text = document.querySelector("[data-sk2-status]").textContent;
+            show("detail"); return text; };
+        show("detail")""")
+    assert js("bowStatus()") == "석궁 발사에 적용 중"
+    assert "undefined" not in js("document.querySelector('#tab-panel-skills2').textContent")
+    assert js("document.querySelector('.sk2-board-title small').textContent.includes('석궁 공격')")
+    assert "7/50발" in js("rowNote()")
     details = js("hailPairs()")
     assert details["필요 무기"] == "석궁 · 장착 중"
     assert details["탄약"] == "7/50발"
@@ -44,18 +46,18 @@ def test_hailstorm_equipped_panel_and_runtime_updates(preview_page):
 
     js("""window.hailNameNode=document.querySelector('.sk2-name');
         hailRuntime({hail:true, loadedBolts:0, capacity:51, reloadMs:600, extraRain:0});""")
+    assert js("hailNameNode === document.querySelector('.sk2-name')")
     assert js("hailPairs()['탄약']") == "0/51발"
-    assert js("""document.querySelector('[data-bow-status="0"]').textContent""") == "탄약 비축 중 · 평범한 볼트"
+    assert js("bowStatus()") == "탄약 비축 중 · 평범한 볼트"
     js("hailRuntime({hail:true, resolved:false, resolvedSlot:1, loadedBolts:1})")
     assert "탄약" not in js("hailPairs()")
     js("hailRuntime({hail:true, resolved:true, resolvedSlot:0, loadedBolts:1})")
     assert js("hailPairs()['탄약']") == "1/51발"
     assert js("hailPairs()['볼트 생성']") == "0.6초마다 1발"
     assert "추가 비 투사체" not in js("hailPairs()")
-    assert js("hailNameNode === document.querySelector('.sk2-name')")
 
     js("hailRuntime({hail:true, resolved:false, resolvedSlot:1, weaponMismatch:true, extraRain:1})")
-    assert js("""document.querySelector('[data-bow-status="0"]').textContent""") == "석궁 필요"
+    assert js("rowNote()") == js("bowStatus()") == "석궁 필요"
     assert js("hailPairs()['필요 무기']") == "석궁 · 장착 필요"
     assert {"탄약", "볼트 생성", "추가 비 투사체"}.isdisjoint(js("hailPairs()"))
 
@@ -65,5 +67,5 @@ def test_hailstorm_equipped_panel_and_runtime_updates(preview_page):
     assert details["필요 무기"] == "활 · 장착 중"
     assert {"탄약", "볼트 생성", "일제사격", "추가 비 투사체"}.isdisjoint(details)
     js("hailRuntime({weaponMismatch:true})")
-    assert js("""document.querySelector('[data-bow-status="0"]').textContent""") == "활 필요"
+    assert js("rowNote()") == js("bowStatus()") == "활 필요"
     assert not errors, errors

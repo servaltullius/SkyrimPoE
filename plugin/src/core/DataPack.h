@@ -155,6 +155,7 @@ namespace SkyrimPoE::Core
         std::string id;
         std::string name;
         std::string helpText;    // 세대 1 화면 설명 틀(GemHelp가 레벨 수치를 채움)
+        std::string effectText;  // 보조 젬 소켓 옆에 붙는 짧은 효과 틀(결정 557)
         std::string qualityHelpText;  // 품질이 붙은 젬에만 덧붙이는 설명 틀(GemHelp가 품질 수치를 채움)
         std::uint8_t color = 0;  // 1=Str, 2=Dex, 3=Int
         bool isSupport = false;

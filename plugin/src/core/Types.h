@@ -194,6 +194,8 @@ namespace SkyrimPoE::Core
         bool occupied = false;
         GemInstance gem;
         std::int8_t linkedAttackSlot = -1;  // 발동 젬 전용: 연결된 공격 칸 인덱스 (결정 100, 131)
+
+        [[nodiscard]] bool HasFreeSocket() const noexcept { return occupied && gem.socketedGems.size() < gem.socketCount; }
     };
 
     // 결정 59: 인벤토리 아이템을 (소유자 FormID, 고유 번호)로 가리키는 키
