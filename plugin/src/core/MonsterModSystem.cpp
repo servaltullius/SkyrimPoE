@@ -146,6 +146,7 @@ namespace SkyrimPoE::Core
         const auto applyDamagePart = [&](double rawPart, DamageType type) {
             const double scaled = rawPart * IncomingDamageMultiplier(profile, type, resistance);
             const double previous = res.remainingHealthDamage;
+            const double previousAbsorbed = res.absorbedByEs;
             if (bypassesEs || (!resistance.poe2 && type == DamageType::Chaos)) {
                 res.remainingHealthDamage += scaled;
             } else if (resistance.poe2) {
@@ -161,8 +162,10 @@ namespace SkyrimPoE::Core
                 res.absorbedByEs += absorbed;
                 res.remainingHealthDamage += scaled - absorbed;
             }
-            if (type == DamageType::Physical)
+            if (type == DamageType::Physical) {
                 res.physicalHealthDamage += res.remainingHealthDamage - previous;
+                res.physicalAbsorbedByEs += res.absorbedByEs - previousAbsorbed;
+            }
         };
 
         double total = 0.0;

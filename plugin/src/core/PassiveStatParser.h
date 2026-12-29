@@ -16,7 +16,6 @@
 
 namespace SkyrimPoE::Core
 {
-    using DamageTypeValues = std::array<double, static_cast<std::size_t>(DamageType::Count)>;
 
     struct ExtraDamageStats
     {

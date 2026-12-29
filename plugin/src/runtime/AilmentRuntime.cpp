@@ -884,7 +884,7 @@ namespace SkyrimPoE::Runtime
         }
         Core::FilterDamagePacket(out.hit, noElemental, noChaos);
         Core::FilterDamagePacket(targetHit.basis, noElemental, noChaos);
-        out.beforeTarget = out.hit.TotalAverage();
+        out.beforeTarget = out.hit;
         if (kind.area) out.aftershockOpeningExtra = targetHit.AftershockOpeningExtra();
         Core::PassiveFlags life;
         if (target && targetHit.openingLife > 0.0) {

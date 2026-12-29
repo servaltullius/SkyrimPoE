@@ -109,7 +109,6 @@ namespace SkyrimPoE::Core
 
         struct LocalModifiers
         {
-            bool blackfire = false;
             double allyArmourPct = 0.0;
             double flatArmour = 0;
             double flatEvasion = 0;
@@ -225,7 +224,7 @@ namespace SkyrimPoE::Core
             { "local.holyflame", kLocal, "Your Strikes are Holyflame Boosted once every 8 seconds",
                 { "base.Lumen_Mace" }, [](auto& l, auto&, double) { l.weapon.holyflame = true; } },
             { "local.blackfire", kLocal, "20% more Ignite duration",
-                { "base.Blackfire_Crossbow" }, [](auto& l, auto&, double) { l.blackfire = true; } },
+                { "base.Blackfire_Crossbow" }, [](auto& l, auto&, double) { l.weapon.blackfire = true; } },
             { "local.allyArmourPct", kLocal, "Grants #% of this item's Armour to Allies in your Presence",
                 { "base.Champion_Cuirass" }, [](auto& l, auto&, double roll) { l.allyArmourPct = roll; }, 10, 15 },
             { "local.aimedShot", kLocal, "Aimed Shot",
@@ -395,7 +394,13 @@ namespace SkyrimPoE::Core
             }
         }
 
-        Gen1EquipmentValues ApplyLocalModifiers(const Gen1EquipmentValues& base, const LocalModifiers& mods)
+        double WeaponAverage(const Gen1WeaponCurvePoint* point) noexcept
+        {
+            return point ? 0.5 * (point->weapon.physMin + point->weapon.physMax) : 0.0;
+        }
+
+        // curveAverage: 그 아이템 레벨에서 기록 없는 무기가 따르는 베이스의 평균 피해.
+        Gen1EquipmentValues ApplyLocalModifiers(const Gen1EquipmentValues& base, const LocalModifiers& mods, double curveAverage)
         {
             const auto increase = [](double value, double pct) { return value * (1.0 + pct / 100.0); };
             Gen1EquipmentValues local;
@@ -405,8 +410,8 @@ namespace SkyrimPoE::Core
             local.blockChance = std::floor(increase(base.blockChance, mods.incBlock));
             if (base.weapon.attackRate > 0) {
                 // The client stores unsplit base damage. Floor both channels before adding local affixes.
-                const auto phys = [&](double v) { return mods.blackfire ? std::floor(v * 0.65) : v; };
-                const auto fire = [&](double v) { return mods.blackfire ? std::floor(v * 0.35) : 0.0; };
+                const auto phys = [&](double v) { return mods.weapon.blackfire ? std::floor(v * 0.65) : v; };
+                const auto fire = [&](double v) { return mods.weapon.blackfire ? std::floor(v * 0.35) : 0.0; };
                 local.weapon.physMin = PobRound(increase(phys(base.weapon.physMin) + mods.addedPhysicalMin, mods.incPhysical));
                 local.weapon.physMax = PobRound(increase(phys(base.weapon.physMax) + mods.addedPhysicalMax, mods.incPhysical));
                 local.weapon.critChance = PobRoundDec(base.weapon.critChance + mods.critChance, 2);
@@ -415,10 +420,22 @@ namespace SkyrimPoE::Core
                 local.cold = { PobRound(mods.coldMin), PobRound(mods.coldMax) };
                 local.lightning = { PobRound(mods.lightningMin), PobRound(mods.lightningMax) };
                 local.weaponLocal = mods.weapon;
-                if (mods.blackfire) {
-                    const double innate = fire(base.weapon.physMin) + fire(base.weapon.physMax);
-                    local.weaponLocal.blackfireShare = innate / (innate + local.weapon.physMin + local.weapon.physMax);
+                // 스카이림의 무기 피해가 베이스의 몫을 맡는다. 옵션만 그 피해에 대한 비율로 바꾼다.
+                // 낮은 베이스에 높은 옵션이 붙어도 폭주하지 않게, 고정 피해는 아이템 레벨에 맞는 베이스보다 작은 값으로 나누지 않는다.
+                auto& hit = local.weaponLocal.hit;
+                const double innatePhys = phys(base.weapon.physMin) + phys(base.weapon.physMax);
+                const double innateFire = fire(base.weapon.physMin) + fire(base.weapon.physMax);
+                const double innate = innatePhys + innateFire;
+                hit.poePerEngine = std::max(0.5 * innate, curveAverage);
+                if (innate > 0.0) {
+                    hit.byType[static_cast<std::size_t>(DamageType::Physical)] = innatePhys / innate;
+                    hit.byType[static_cast<std::size_t>(DamageType::Fire)] = innateFire / innate;
                 }
+                hit.AddFlat({ 0.5 * (mods.addedPhysicalMin + mods.addedPhysicalMax), 0.5 * (mods.fireMin + mods.fireMax),
+                    0.5 * (mods.coldMin + mods.coldMax), 0.5 * (mods.lightningMin + mods.lightningMax) });
+                hit.Increase(0.0, mods.incPhysical);
+                hit.speed = increase(1.0, mods.incAttackSpeed);
+                hit.critChancePct = mods.critChance;
             }
             return local;
         }
@@ -519,7 +536,7 @@ namespace SkyrimPoE::Core
             result.requirements.strength = requiredAttribute(base.req.strength);
             result.requirements.dexterity = requiredAttribute(base.req.dexterity);
             result.requirements.intelligence = requiredAttribute(base.req.intelligence);
-            result.local = ApplyLocalModifiers(result.base, modifiers);
+            result.local = ApplyLocalModifiers(result.base, modifiers, WeaponAverage(pack.WeaponAt(base.family, level)));
             result.local.weaponLocal.reloadMs = base.reloadMs;
             result.global.allyPresenceArmour = std::floor(result.local.armour * modifiers.allyArmourPct / 100.0);
             return result;
@@ -537,7 +554,11 @@ namespace SkyrimPoE::Core
                 if (!ValidateGen1ItemAgainstPack(pack, *tracked)) {
                     return std::nullopt;
                 }
-                return EvaluateItem(pack, *base, tracked->itemLevel, tracked);
+                auto stats = EvaluateItem(pack, *base, tracked->itemLevel, tracked);
+                // 다른 장비의 고정 피해는 유배자의 레벨에 맞춰 붙는다. 낮은 레벨의 무기가 그것을 부풀리지 않게 한다.
+                auto& reference = stats.local.weaponLocal.hit.poePerEngine;
+                if (reference > 0.0) reference = std::max(reference, WeaponAverage(pack.WeaponAt(base->family, exileLevel)));
+                return stats;
             }
             // A saved item whose base is absent still supplies the Skyrim item's curve values.
         }
@@ -656,7 +677,8 @@ namespace SkyrimPoE::Core
                 { "localFlatColdMax", local.cold.max },
                 { "localFlatLightningMin", local.lightning.min },
                 { "localFlatLightningMax", local.lightning.max },
-                { "critDamageBonusPct", local.weaponLocal.critDamageBonusPct }
+                { "critDamageBonusPct", local.weaponLocal.critDamageBonusPct },
+                { "weaponDamageMult", local.weaponLocal.hit.Damage() }  // 스카이림 무기 피해에 곱하는 배율(결정 554)
             };
             return payload;
         }

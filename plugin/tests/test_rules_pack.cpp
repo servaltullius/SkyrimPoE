@@ -1326,8 +1326,6 @@ static void CheckMorningStar()
 
 POE_TEST("1.0 presence armour mitigates only physical damage and never increases an unprotected hit")
 {
-    const auto standard = ScaleBolt(0, 20, 30);
-    POE_CHECK(standard.multiplier == 1.5 && standard.fireShare == 0);
     POE_CHECK_NEAR(AllyArmourDamage(100, 60, 66, 50), 40 + 60 * ArmourPassRatio(66, 50), 1e-8);
     POE_CHECK(AllyArmourDamage(100, 0, 66, 50) == 100);
     POE_CHECK(AllyArmourDamage(100, 60, 0, 50) == 100);
@@ -1441,28 +1439,38 @@ namespace
         const auto base = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
         POE_CHECK(base && base->local.weapon.physMin == 11 && base->local.weapon.physMax == 66);
         POE_CHECK(base->local.fire.min == 6 && base->local.fire.max == 36);
-        POE_CHECK_NEAR(base->local.weaponLocal.blackfireShare, 42.0 / 119.0, 1e-9);
+        const auto& split = base->local.weaponLocal;
+        POE_CHECK(split.blackfire);
+        POE_CHECK_NEAR(split.hit.byType[1], 42.0 / 119.0, 1e-9);
+        POE_CHECK_NEAR(split.hit.Damage(), 1.0, 1e-9);
         for (auto level : {44u, 45u, 66u, 67u}) {
             const auto curve = ComputeGen1ItemStats(pack, crossbow, level);
-            POE_CHECK(curve && (curve->local.weaponLocal.blackfireShare > 0) == (level >= 45 && level <= 66));
+            POE_CHECK(curve && curve->local.weaponLocal.blackfire == (level >= 45 && level <= 66));
+            POE_CHECK(curve->local.weaponLocal.hit.HasElemental() == curve->local.weaponLocal.blackfire);
+            POE_CHECK_NEAR(curve->local.weaponLocal.hit.Damage(), 1.0, 1e-9);
         }
         bolt.rarity = Gen1Rarity::Magic;
         bolt.affixes.push_back({"affix.LocalAddedPhysicalDamage1", Gen1AffixType::Prefix, {2, 5}});
         const auto added = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
         POE_CHECK(added && added->local.weapon.physMin == 13 && added->local.weapon.physMax == 71);
-        POE_CHECK_NEAR(added->local.weaponLocal.blackfireShare, 42.0 / 126.0, 1e-9);
-        const auto boltScale = ScaleBolt(added->local.weaponLocal.blackfireShare, 0, 100);
-        auto damage = boltScale.Split(126 * boltScale.multiplier);
-        POE_CHECK_NEAR(damage.byType[0].Average(), 168, 1e-8);
-        POE_CHECK_NEAR(damage.byType[1].Average(), 42, 1e-8);
+        // 고정 물리 피해는 아이템 레벨 80의 곡선 베이스 평균으로 나눈다.
+        const auto& curve80 = pack.WeaponAt(Gen1ItemFamily::Crossbow, 80)->weapon;
+        const double phys = 77.0 / 119.0 + 3.5 / (0.5 * (curve80.physMin + curve80.physMax));
+        const double fire = 42.0 / 119.0;
+        auto boltScale = added->local.weaponLocal.hit;
+        POE_CHECK_NEAR(boltScale.Damage(), phys + fire, 1e-9);
+        boltScale.Increase(0, 100);
+        auto damage = boltScale.Split(100 * boltScale.Damage());
+        POE_CHECK_NEAR(damage.byType[0].Average(), 200 * phys, 1e-8);
+        POE_CHECK_NEAR(damage.byType[1].Average(), 100 * fire, 1e-8);
         PassiveStatTotals passives;
         passives.convertToFirePct = 50;
         ConvertGlobalHitDamage(damage, passives, false);
-        POE_CHECK_NEAR(damage.byType[0].Average(), 84, 1e-8);
-        POE_CHECK_NEAR(damage.byType[1].Average(), 126, 1e-8);
+        POE_CHECK_NEAR(damage.byType[0].Average(), 100 * phys, 1e-8);
+        POE_CHECK_NEAR(damage.byType[1].Average(), 100 * (phys + fire), 1e-8);
         bolt.implicitValues = {20};
         const auto stale = ComputeGen1ItemStats(pack, crossbow, 80, &bolt);
-        POE_CHECK(stale && !stale->local.weaponLocal.TracksBolt());
+        POE_CHECK(stale && !stale->local.weaponLocal.blackfire && !stale->local.weaponLocal.hit.HasElemental());
 
         Gen1ItemRecord chest;
         chest.baseId = "base.Champion_Cuirass";
@@ -1640,7 +1648,8 @@ namespace
             POE_CHECK(effect.at("rollable") == true && effect.at("textKo") == line.textTemplateKo);
             decoded.implicitValues = { 35 };
             const auto stale = ComputeGen1ItemStats(pack, category, 80, &decoded);
-            POE_CHECK(stale && stale->global.intimidateWhenHitSeconds == 0 && !stale->local.weaponLocal.TracksBolt() &&
+            POE_CHECK(stale && stale->global.intimidateWhenHitSeconds == 0 && !stale->local.weaponLocal.blackfire &&
+                !stale->local.weaponLocal.pierceBolt && !stale->local.weaponLocal.aimedShot &&
                 !stale->local.weaponLocal.bowRainIncreasedPct && !stale->local.weaponLocal.holyflame &&
                 !stale->local.weaponLocal.additionalBolts && !stale->local.weaponLocal.rainAdditionalCount &&
                 !stale->global.avoidLightStun && !stale->global.slamJaggedGroundChancePct && !stale->global.reckoningWhenHit);

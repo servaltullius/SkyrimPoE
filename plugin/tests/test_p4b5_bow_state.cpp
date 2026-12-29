@@ -189,6 +189,41 @@ POE_TEST("P4b5 bow enchantments use the latest matching contact even on the same
     POE_CHECK(hits.Effect(target, 0, enchant, DamageType::Cold, epoch, 1.04, apply).status == Status::Unrelated);
 }
 
+POE_TEST("An enchantment judges only the part of the hit the weapon mods have not judged")
+{
+    using Status = BowEnchantmentHits::Status;
+    constexpr std::uint32_t target = 10, weapon = 3, enchant = 4;
+    DamagePacket packet;
+    packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { 60, 60 };
+    packet.byType[static_cast<std::size_t>(DamageType::Cold)] = { 20, 20 };
+    packet.byType[static_cast<std::size_t>(DamageType::Fire)] = { 20, 20 };
+    const auto share = WeaponAilmentElements::ShareOf(packet);
+    POE_CHECK_NEAR(share.Left(DamageType::Cold), 0.8, 1e-9);
+    POE_CHECK(share.Left(DamageType::Lightning) == 1.0 && !share.Includes(DamageType::Cold));
+    POE_CHECK(WeaponAilmentElements::ShareOf({}).Left(DamageType::Cold) == 1.0);
+    POE_CHECK(WeaponAilmentElements::FromHit(packet).Includes(DamageType::Cold));
+    for (const bool effectFirst : { false, true }) {
+        BowEnchantmentHits hits;
+        double judged = 0.0;
+        const auto apply = [&](double damage, double) { judged += damage; };
+        hits.Launch(1, SkyrimWeaponKind::Bow, weapon, enchant, 1, 60.0, 0.0);
+        POE_CHECK(hits.Contact(1, target, weapon, enchant, 1, 1.0));
+        const auto run = [&](const BowEnchantmentHits::Delivery& delivery) {
+            if (delivery.apply) delivery.apply(delivery.weaponDamage, delivery.projectileChance);
+        };
+        if (effectFirst) {
+            POE_CHECK(hits.Effect(target, 0, enchant, DamageType::Cold, 1, 1.0, apply).status == Status::WaitingForHit);
+            const auto late = hits.Hit(1, target, weapon, 1, 1.01, 50.0, share);
+            POE_CHECK(late);
+            for (const auto& delivery : *late) run(delivery);
+        } else {
+            POE_CHECK(hits.Hit(1, target, weapon, 1, 1.0, 50.0, share));
+            run(hits.Effect(target, 0, enchant, DamageType::Cold, 1, 1.01, apply).delivery);
+        }
+        POE_CHECK_NEAR(judged, 40.0, 1e-9);
+    }
+}
+
 POE_TEST("P4b5 enchantment shock uses each arrow's projectile chance at release independently of slot assignment")
 {
     BowEnchantmentHits hits;
@@ -223,11 +258,11 @@ POE_TEST("1.0 aimed bolts capture distance scaling without gaining pierce or bow
     BowShotState state;
     auto stats = std::make_shared<StatSnapshot>();
     stats->gemGeneration = 1;
-    stats->passiveAilments.choiceRules = true;
+    stats->poe2Passives = true;
     stats->passiveAilments.bowExtraPierce = 3;
     stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)].aimedShot = true;
-    const auto shot = state.FindShot(state.BeginBolt(1, 2, stats, 0), 0);
-    POE_CHECK(shot && shot->nativeBolt && !shot->supports.pierceCount && !shot->input.slotIndex);
+    const auto shot = state.FindShot(state.BeginNative(1, 2, stats, 0), 0);
+    POE_CHECK(shot && shot->nativeShot && !shot->supports.pierceCount && !shot->input.slotIndex);
     POE_CHECK(ProjectileDistanceScale(350) == 0 && ProjectileDistanceScale(525) == 0.5);
     POE_CHECK(ProjectileDistanceScale(700) == 1 && ProjectileDistanceScale(900) == 1);
     POE_CHECK(!ProjectileDistanceScale(-1) && !ProjectileDistanceScale(std::numeric_limits<double>::infinity()));
@@ -289,17 +324,18 @@ POE_TEST("1.0 bolt pierces one target without bow input, supports, cost or bow r
     stats->gemGeneration = 1;
     auto& local = stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)];
     local.pierceBolt = true;
-    POE_CHECK(!state.BeginBolt(1, 2, stats, 0));
-    stats->passiveAilments.choiceRules = true;
+    POE_CHECK(!state.BeginNative(1, 2, stats, 0));
+    stats->poe2Passives = true;
     stats->passiveAilments.bowExtraPierce = 4;
     stats->passiveAilments.bowExtraArrowChancePct = 100;
-    POE_CHECK(!state.BeginBolt(0, 2, stats, 0) && !state.BeginBolt(1, 0, stats, 0));
+    POE_CHECK(!state.BeginNative(0, 2, stats, 0) && !state.BeginNative(1, 0, stats, 0));
     local.pierceBolt = false;
-    POE_CHECK(!state.BeginBolt(1, 2, stats, 0));
+    const auto plain = state.FindShot(state.BeginNative(1, 2, stats, 0), 0);
+    POE_CHECK(plain && plain->nativeShot && !plain->supports.pierceCount && !plain->supports.additionalProjectiles);
     local.pierceBolt = true;
-    const auto id = state.BeginBolt(1, 2, stats, 0);
+    const auto id = state.BeginNative(1, 2, stats, 0);
     const auto shot = state.FindShot(id, 0);
-    POE_CHECK(shot && shot->nativeBolt && !shot->input.slotIndex && !shot->gemStats && !state.Begin(*shot, 0));
+    POE_CHECK(shot && shot->nativeShot && !shot->input.slotIndex && !shot->gemStats && !state.Begin(*shot, 0));
     POE_CHECK(shot->supports.pierceCount == 1 && !shot->supports.additionalProjectiles &&
         !shot->supports.chainCount && !shot->supports.pierceChancePct && !shot->supports.forkEnabled);
     BowArrowFlight flight;
@@ -430,6 +466,44 @@ POE_TEST("P4b5 bow disabled inputs and resource failures fall through without sp
     auto native = state.Begin(shot, 1.0);
     POE_CHECK(native && state.AttachArrow(native, 40, {}, 1.0));
     POE_CHECK(state.TakeCommittedCost().magicka == 0.0);
+}
+
+POE_TEST("A gem arrow that cannot be paid for flies on as a plain arrow with its weapon's mods")
+{
+    auto stats = std::make_shared<StatSnapshot>();
+    stats->gemGeneration = 1;
+    stats->poe2Passives = true;
+    WeaponLocalStats bow;
+    bow.hit.byType[0] = 2.0;
+    auto skill = IceShot();
+    skill.stats = stats;
+    skill.weapon = bow;
+    skill.weaponHit = bow.hit;
+    skill.cost.magicka = 12.0;
+    skill.supports.additionalProjectiles = 2;
+    for (const bool cancel : { false, true }) {
+        BowShotState state;
+        state.PublishResources(20.0, 100.0);
+        const auto id = state.Begin(skill, 0.0);
+        BowArrowFlight flight;
+        flight.remainingPierce = flight.remainingChain = 2;
+        flight.pierceChancePct = 50.0;
+        flight.canFork = true;
+        POE_CHECK(id && state.AttachArrow(id, 1, flight, 0.0) && state.AttachArrow(id, 2, flight, 0.0));
+        if (cancel) state.CancelUnpaid(id);
+        else state.PublishResources(5.0, 100.0);  // 쏜 뒤에 다른 주문이 매지카를 썼다
+        POE_CHECK(state.TakeCommittedCost().magicka == 0.0);
+        const auto shot = state.FindShot(id, 0.1);
+        POE_CHECK(shot && shot->nativeShot && !shot->gemStats && !shot->supports.additionalProjectiles);
+        const auto hit = state.TakeActorHit(1, 0.1, 91, false, true);
+        POE_CHECK(hit && hit->flight.remainingPierce == 0 && hit->flight.remainingChain == 0 &&
+            hit->flight.pierceChancePct == 0.0 && !hit->flight.canFork);
+        POE_CHECK_NEAR(hit->shot->weaponHit.Damage(), 2.0, 1e-9);
+        POE_CHECK(!state.TakeTerrainImpact(2, 0.1));
+        // 뒤에 매지카가 차도 그 발사의 비용을 다시 받지 않는다.
+        state.PublishResources(100.0, 100.0);
+        POE_CHECK(state.TakeCommittedCost().magicka == 0.0);
+    }
 }
 
 POE_TEST("P4b5 outside magicka spending cancels only unaffordable bow releases in fire order")

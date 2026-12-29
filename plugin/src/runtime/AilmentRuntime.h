@@ -200,7 +200,7 @@ namespace SkyrimPoE::Runtime
     {
         Core::DamagePacket hit;
         Core::DamagePacket ailments;   // 적중 피해에만 붙는 증가는 뺀다
-        double beforeTarget = 0.0;     // 대상 조건을 더하기 전 적중 피해
+        Core::DamagePacket beforeTarget;  // 대상 조건을 더하기 전 적중 피해. 여진이 같은 유형으로 나뉜다
         double aftershockOpeningExtra = 0.0;
         double openingLife = 0.0;
     };

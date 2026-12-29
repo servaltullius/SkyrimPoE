@@ -67,7 +67,7 @@ namespace SkyrimPoE::Runtime
             Core::DamageType dominantType = Core::DamageType::Cold,
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
-            const AreaHitCallback& onHit = {});
+            const AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr);  // types: 피해를 나눌 유형별 비율
 
         // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
@@ -97,6 +97,6 @@ namespace SkyrimPoE::Runtime
             const Core::DamageTypeValues* skillPenetrationPct = nullptr,
             const Core::StatSnapshot* attackSnapshot = nullptr, bool sendHitReaction = true,
             double* damageDealtBeforeDifficulty = nullptr, Origin origin = Origin::Other,
-            std::optional<double> holyflameDotFraction = std::nullopt);
+            std::optional<double> holyflameDotFraction = std::nullopt, double* physicalDealtBeforeDifficulty = nullptr);
     };
 }

@@ -303,9 +303,7 @@ namespace SkyrimPoE::Runtime
             std::scoped_lock lock(g_gearMutex);
             if (matchedKey) *matchedKey = key;
             return g_meta[main].occupied && g_meta[main].baseFormId == weapon && g_meta[main].key == key &&
-                (key.IsValid() || (!g_meta[main].gen1Record && (local.blackfireShare > 0 || local.bowRainIncreasedPct > 0 ||
-                    local.additionalBolts || local.rainAdditionalCount || local.reloadMs || local.projectileRangeIncPct != 0.0 ||
-                    local.attackRepeatChancePct > 0 || local.mergingDoubleChancePct > 0))) &&
+                (key.IsValid() || !g_meta[main].gen1Record) &&
                 g_equipment.gen1WeaponLocal[main] == local;
         }
         return false;

@@ -322,8 +322,9 @@ POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that 
         { "affix.StunDamageIncrease1", Gen1AffixType::Suffix, { 30 } } };
     const auto stats = ComputeGen1ItemStats(pack, { Gen1ItemFamily::OneHandMelee, {} }, 1, &item);
     const WeaponLocalStats main{ .critDamageBonusPct = stats ? stats->local.weaponLocal.critDamageBonusPct : 0.0,
-        .lifeLeechPct = 6.5, .lifePerHit = 2.0, .stunBuildupIncPct = 30.0 };
-    POE_CHECK(stats && stats->local.weaponLocal == main);
+        .lifeLeechPct = 6.5, .lifePerHit = 2.0, .stunBuildupIncPct = 30.0,
+        .hit = stats ? stats->local.weaponLocal.hit : WeaponHitScale{} };
+    POE_CHECK(stats && stats->local.weaponLocal == main && main.hit.Damage() == 1.0);
 
     constexpr auto mainHand = static_cast<std::size_t>(EquipSlot::MainHand), offHand = static_cast<std::size_t>(EquipSlot::OffHand);
     DataPack core;
@@ -357,7 +358,9 @@ POE_TEST("P5 weapon leech, life on hit and stun buildup stay with the hand that 
     input.equippedGear[offHand].reqStr = 10000;
     hands = compute();
     POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Off)] == WeaponLocalStats{});
-    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)] == main);
+    auto spinning = main;
+    spinning.hit = {};  // 사이클론은 PoE 무기 피해를 직접 쓰므로 원본 타격의 배율을 갖지 않는다
+    POE_CHECK(hands[static_cast<std::size_t>(AttackHand::Both)] == spinning);
     input.gen1WeaponLocal[mainHand].flatArmourBreak = 150;
     input.gen1WeaponLocal[mainHand].sunderChancePct = 20;
     hands = compute();

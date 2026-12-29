@@ -38,12 +38,14 @@ namespace SkyrimPoE::Core
         std::uint32_t ammoId = 0;
         NativeAttackAugmentStats supports;
         double attackDamageMult = 1.0;
+        WeaponLocalStats weapon;    // 쏜 무기 자체의 옵션
+        WeaponHitScale weaponHit;   // 그 옵션이 이 화살의 피해에 주는 배율. 연결한 발사는 다른 장비의 고정 피해도 든다
         SkillResourceCost cost;
         double projectileAilmentChanceIncPct = 0.0;
         std::optional<BowGemStats> gemStats;
         std::shared_ptr<const StatSnapshot> stats;
         BowCriticalHit criticalHit;
-        bool nativeBolt = false;
+        bool nativeShot = false;  // 스킬 칸에 연결하지 않은 원본 화살·볼트. 쏜 무기의 옵션만 따라간다
         bool repeats = false;  // 이중날개 활: 이 발사를 한 번 더 되풀이한다
         double aimedRoll = -1;  // 조준 사격 석궁: 치명타 난수를 남겨 두고 맞은 거리에서 확률을 정한다
         unsigned fragments = 0;  // 이 볼트가 흩어지는 파편 수. 엔진이 쏜 볼트까지 센다
@@ -173,7 +175,7 @@ namespace SkyrimPoE::Core
         void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch) noexcept;
         // A에서 1회. 0이면 이번에는 엔진 화살만 나간다.
         [[nodiscard]] std::uint64_t Begin(BowShotSnapshot snapshot, double now);
-        [[nodiscard]] std::uint64_t BeginBolt(std::uint32_t weapon, std::uint32_t ammo,
+        [[nodiscard]] std::uint64_t BeginNative(std::uint32_t weapon, std::uint32_t ammo,
             std::shared_ptr<const StatSnapshot> stats, double now);
         [[nodiscard]] std::shared_ptr<const BowShotSnapshot> FindShot(std::uint64_t shotId, double now) const noexcept;
 
@@ -186,6 +188,7 @@ namespace SkyrimPoE::Core
         void FinishVolley(std::uint64_t shotId, double now) noexcept;
         [[nodiscard]] BowShotReport LatestReport(std::uint64_t binding = 0) const noexcept;
         // 주 틱에서 실제 잔액을 알린 뒤 정산한다. 이미 적중한 발사는 남은 자원까지 지불한다.
+        // 비용을 못 낸 발사는 젬의 효과를 잃고, 쏜 무기의 옵션만 따라가는 평범한 화살이 된다.
         [[nodiscard]] SkillResourceCost TakeCommittedCost(
             std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases = nullptr);
 
@@ -220,6 +223,7 @@ namespace SkyrimPoE::Core
             bool effectsTaken = false;
             bool stoppedOnActor = false;
         };
+        [[nodiscard]] bool MakeNative(std::uint64_t shotId, Shot& shot);
         enum class ImpactSource { HitData, Prediction, Contact, Terrain };
         std::optional<BowArrowHit> TakeImpact(std::uint32_t handle, double now, ImpactSource source,
             std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool playerOwned = true);

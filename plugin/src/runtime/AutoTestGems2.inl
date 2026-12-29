@@ -206,7 +206,7 @@ void TickGems2Scenes(RE::PlayerCharacter* player)
             hit.weapon = scene.equippedMace;
             hit.flags.set(RE::HitData::Flag::kPowerAttack);
             for (int i = 0; i < 2; ++i) {
-                (void)NativeAttackRuntime::PlayerWeaponHitMultiplier(target.get(), hit);
+                (void)NativeAttackRuntime::PlayerWeaponHitMultiplier(target.get(), hit, false);
                 NativeAttackRuntime::NoteWeaponHit(target.get(), 20.0, 2000.0, 20.0, 0, {}, 0, BowCombatRuntime::Epoch(),
                     false, false, 20.0);
             }

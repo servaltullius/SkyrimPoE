@@ -25,22 +25,6 @@ namespace SkyrimPoE::Core
         }
     }
 
-    BoltDamage ScaleBolt(double fireShare, double damageInc, double physicalInc) noexcept
-    {
-        const double fire = fireShare * std::max(0.0, 1.0 + damageInc / 100.0);
-        const double phys = (1.0 - fireShare) * std::max(0.0, 1.0 + (damageInc + physicalInc) / 100.0);
-        return {phys + fire, phys + fire > 0.0 ? fire / (phys + fire) : 0.0};
-    }
-
-    DamagePacket BoltDamage::Split(double damage) const noexcept
-    {
-        DamagePacket result{};
-        const double fire = damage * fireShare;
-        result.byType[static_cast<std::size_t>(DamageType::Physical)] = {damage - fire, damage - fire};
-        result.byType[static_cast<std::size_t>(DamageType::Fire)] = {fire, fire};
-        return result;
-    }
-
     double AllyArmourDamage(double total, double physical, double armour, double poePhysical) noexcept
     {
         if (!(total > 0 && physical > 0 && armour > 0 && poePhysical > 0)) return total;

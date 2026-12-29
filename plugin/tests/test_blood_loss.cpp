@@ -102,6 +102,7 @@ POE_TEST("Blood Loss tracks actual physical health damage after resistance and E
     const auto mixed = MonsterModSystem::ApplyPlayerHitToMonster(target, 100, DamageType::Fire, false, resist);
     POE_CHECK_NEAR(mixed.remainingHealthDamage, 70, 1e-8);
     POE_CHECK_NEAR(mixed.physicalHealthDamage, 60, 1e-8);
+    POE_CHECK_NEAR(mixed.PhysicalDealt(), 60, 1e-8);  // 화염 저항이 화염만 줄인다. 흡수는 물리 60을 센다
     BloodLossPool pool;
     // The engine accepted only 35 health damage. The 30 physical damage produces 6 Blood Loss.
     POE_CHECK(!pool.Record(rules, 100, 65, 100,
@@ -110,6 +111,8 @@ POE_TEST("Blood Loss tracks actual physical health damage after resistance and E
     target.currentEsSkyrim = 90;
     const auto shield = MonsterModSystem::ApplyPlayerHitToMonster(target, 100, DamageType::Physical, false, resist);
     POE_CHECK(shield.hadAnyImpact && !shield.remainingHealthDamage && !shield.physicalHealthDamage);
+    POE_CHECK_NEAR(shield.absorbedByEs, 80, 1e-8);
+    POE_CHECK_NEAR(shield.PhysicalDealt(), 60, 1e-8);  // 실드가 막은 물리 피해도 흡수에 센다
     POE_CHECK(!pool.Record(rules, 65, 65, 100, 1, false, false));
     POE_CHECK_NEAR(pool.Amount(), 6, 1e-8);
     resist.hitTypes = nullptr;

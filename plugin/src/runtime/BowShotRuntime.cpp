@@ -190,13 +190,12 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                 shot.actor = Id(actor);
                 shot.weapon = Id(weapon);
                 if (player && weapon && HooksInstalled()) {
+                    auto* loaded = ammo ? ammo : actor->GetCurrentAmmo();
                     if (weapon->IsBow()) {
-                        shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(ammo), *shot.epoch);
-                    } else if (weapon->IsCrossbow() && actor->GetEquippedObject(false) == weapon) {
-                        if (auto* loaded = ammo ? ammo : actor->GetCurrentAmmo(); loaded && loaded->IsBolt()) {
-                            shot.boltAmmo = Id(loaded);
-                            shot.bound = BowCombatRuntime::Begin(shot.weapon, shot.boltAmmo, *shot.epoch, true);
-                        }
+                        shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(loaded), *shot.epoch);
+                    } else if (weapon->IsCrossbow() && actor->GetEquippedObject(false) == weapon && loaded && loaded->IsBolt()) {
+                        shot.boltAmmo = Id(loaded);
+                        shot.bound = BowCombatRuntime::Begin(shot.weapon, shot.boltAmmo, *shot.epoch, true);
                     }
                 }
             } catch (...) {
@@ -262,7 +261,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         if (!enchant) enchant = data.enchantItem ? data.enchantItem : data.weaponSource->formEnchanting;
                         if (enchant && (!shot || !shot->rain)) NativeAttackRuntime::NoteBowEnchantedArrow(e.handle,
                             Core::ToSkyrimWeaponKind(WeaponType(data.weaponSource)), e.weapon, Id(enchant), epoch,
-                            shot ? std::optional{shot->projectileAilmentChanceIncPct} : std::nullopt);
+                            shot && !shot->nativeShot ? std::optional{shot->projectileAilmentChanceIncPct} : std::nullopt);
                     }
                     if (session) {
                         e.bound = bound;
@@ -562,7 +561,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
         const auto event = flight.retriedBody ? Kind::RetryLaunch : Kind::ChildLaunch;
         if (!BowCombatRuntime::Attach(shot, handle, std::move(flight), false)) return false;
         if (enchantment) {
-            if (const auto snapshot = BowCombatRuntime::Find(shot); snapshot && !snapshot->nativeBolt)
+            if (const auto snapshot = BowCombatRuntime::Find(shot); snapshot && !snapshot->nativeShot)
                 NativeAttackRuntime::NoteBowEnchantedArrow(handle, Core::SkyrimWeaponKind::Bow, snapshot->weaponId,
                     enchantment, epoch, snapshot->projectileAilmentChanceIncPct);
         }

@@ -190,7 +190,18 @@ namespace SkyrimPoE::Core
     [[nodiscard]] NativeSpellCritical ResolveNativeSpellCritical(const NativeSpellAugmentStats& aug, const StatSnapshot* stats) noexcept;
     [[nodiscard]] TargetCriticalBonus NativeSpellTargetCritical(const NativeSpellAugmentStats& aug,
         const StatSnapshot& stats) noexcept;
-    [[nodiscard]] TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow) noexcept;
+    // weaponBonusPct: 때린 무기의 치명타 피해 보너스 옵션.
+    [[nodiscard]] TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow, double weaponBonusPct = 0.0) noexcept;
+
+    // 원본 타격의 치명타는 엔진이 정한다. 노드와 무기 옵션은 그 피해를 키우거나, 치명타가 아닐 때 한 번 더 굴린다.
+    struct NativeCritical
+    {
+        double chancePct = 0.0;        // 더 굴리는 확률
+        double engineDamageMult = 1.0;  // 엔진 치명타에 곱한다
+        double addedDamageMult = 1.0;   // 더 굴려 나온 치명타에 곱한다
+    };
+    [[nodiscard]] NativeCritical NativeWeaponCritical(const StatSnapshot& stats, const WeaponLocalStats& weapon,
+        const PassiveWeaponStats* nodes, double chanceIncPct = 0.0) noexcept;
 
     // 화면 표시용: base의 유형 비율대로 평균한 패시브의 피해 증가 배율.
     [[nodiscard]] double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept;

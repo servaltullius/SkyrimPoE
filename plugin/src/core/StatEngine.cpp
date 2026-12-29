@@ -2733,6 +2733,16 @@ namespace SkyrimPoE::Core
             const double chanceInc = l1.incCritChancePct + p.incGlobalCritChancePct + gear.incGlobalCritChancePct +
                 aura.incGlobalCritChancePct + p.incAttackCritChancePct + weaponPassives.critChanceIncPct;
             snap.bowWeaponBaseCritChancePct = base + p.baseAttackCritPct + p.baseGlobalCritPct;
+            const auto average = [](double min, double max) { return 0.5 * (min + max); };
+            snap.addedAttackDamage = {
+                average(gear.addedAttackPhysMin + p.addedAttackPhysicalMin, gear.addedAttackPhysMax + p.addedAttackPhysicalMax),
+                average(gear.addedAttackFireMin + aura.addedAttackFireMin + p.addedAttackFireMin,
+                    gear.addedAttackFireMax + aura.addedAttackFireMax + p.addedAttackFireMax),
+                average(gear.addedAttackColdMin + aura.addedAttackColdMin + p.addedAttackColdMin,
+                    gear.addedAttackColdMax + aura.addedAttackColdMax + p.addedAttackColdMax),
+                average(gear.addedAttackLightningMin + aura.addedAttackLightMin + p.addedAttackLightningMin,
+                    gear.addedAttackLightningMax + aura.addedAttackLightMax + p.addedAttackLightningMax),
+                average(gear.addedAttackChaosMin, gear.addedAttackChaosMax) };
             snap.bowBaseCritChancePct = snap.resoluteTechnique ? 0.0 :
                 snap.bowWeaponBaseCritChancePct * (1.0 + chanceInc / 100.0) * (1.0 + aura.critChanceMorePct / 100.0);
             const double baseBonus = rules.critical.playerBonusPercent + p.globalCritMultiplierPct +

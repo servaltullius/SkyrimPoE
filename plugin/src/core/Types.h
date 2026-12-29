@@ -60,6 +60,8 @@ namespace SkyrimPoE::Core
         Count = 5
     };
 
+    using DamageTypeValues = std::array<double, static_cast<std::size_t>(DamageType::Count)>;
+
     enum class GemKind : std::uint8_t
     {
         Unknown = 0,

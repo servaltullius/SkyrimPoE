@@ -307,9 +307,10 @@ namespace SkyrimPoE::Runtime
         const Core::DamagePacket* hitTypes,
         const Core::DamageTypeValues* skillPenetrationPct,
         const Core::StatSnapshot* attackSnapshot, bool sendHitReaction, double* damageDealtBeforeDifficulty, Origin origin,
-        std::optional<double> holyflameDotFraction)
+        std::optional<double> holyflameDotFraction, double* physicalDealtBeforeDifficulty)
     {
         if (damageDealtBeforeDifficulty) *damageDealtBeforeDifficulty = 0.0;
+        if (physicalDealtBeforeDifficulty) *physicalDealtBeforeDifficulty = 0.0;
         const auto generation = CombatHooks::CombatGeneration();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !CanDamageTarget(player, target, isDirectHit)) {
@@ -391,6 +392,10 @@ namespace SkyrimPoE::Runtime
         if (damageDealtBeforeDifficulty) {
             *damageDealtBeforeDifficulty = hitRes.absorbedByEs + actualHpLoss / engineDiffMult;
         }
+        if (physicalDealtBeforeDifficulty) {
+            *physicalDealtBeforeDifficulty = hitRes.physicalAbsorbedByEs + (hitRes.remainingHealthDamage > 0.0 ?
+                hitRes.physicalHealthDamage * (actualHpLoss / engineDiffMult) / hitRes.remainingHealthDamage : 0.0);
+        }
         if (g_killTracker && confirmedLoss > 0.0) {
             g_killTracker->ConfirmDamageContribution(targetId, confirmedLoss);
         }
@@ -462,7 +467,7 @@ namespace SkyrimPoE::Runtime
             const AilmentRuntime::SpellHit* spellHit, const Core::TargetAilmentHitDamage& targetHit,
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
-            const SkillExecution::AreaHitCallback& onHit = {})
+            const SkillExecution::AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
@@ -490,8 +495,13 @@ namespace SkyrimPoE::Runtime
                 const bool opening = Core::IsOpening(life);
                 const double damage = (skyrimDamage + (opening ? openingExtra : 0.0)) *
                     TargetCriticalFactor(victim.get(), critical, checkOpening ? &life : nullptr);
+                std::optional<Core::DamagePacket> split;
+                if (const double total = types ? types->TotalAverage() : 0.0; total > 0.0) {
+                    split = *types;
+                    for (auto& range : split->byType) { range.min *= damage / total; range.max *= damage / total; }
+                }
                 if (SkillExecution::DealDirectSkillDamage(victim.get(), damage, dominantType, false, false,
-                        false, std::nullopt, nullptr, penetration, attack)) {
+                        false, split ? std::optional{ Core::PhysicalDamageFraction(*split) } : std::nullopt, split ? &*split : nullptr, penetration, attack)) {
                     if (opening) PassiveRuntime::QueueInstantRecovery(openingLife, 0.0, generation);
                     if (onHit) onHit(victim.get(), life);
                     ++hitCount;
@@ -507,10 +517,11 @@ namespace SkyrimPoE::Runtime
         double skyrimDamage,
         RE::FormID vfxExplosionLocalId,
         Core::DamageType dominantType, const Core::TargetCriticalBonus& critical, double openingExtra, double openingLife,
-        const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack, const AreaHitCallback& onHit)
+        const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack, const AreaHitCallback& onHit,
+        const Core::DamagePacket* types)
     {
         return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical, openingExtra, openingLife,
-            penetration, attack, onHit);
+            penetration, attack, onHit, types);
     }
 
     std::size_t AilmentRuntime::ExecuteSpellNova(

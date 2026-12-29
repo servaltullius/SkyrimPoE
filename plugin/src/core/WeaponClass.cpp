@@ -1,9 +1,55 @@
 #include "core/WeaponClass.h"
 
 #include <algorithm>
+#include <cmath>
+#include <numeric>
 
 namespace SkyrimPoE::Core
 {
+    double WeaponHitScale::Total() const noexcept
+    {
+        return std::accumulate(byType.begin(), byType.end(), 0.0);
+    }
+
+    bool WeaponHitScale::HasElemental() const noexcept
+    {
+        return std::any_of(byType.begin() + 1, byType.end(), [](double share) { return share > 0.0; });
+    }
+
+    DamagePacket WeaponHitScale::Split(double damage) const noexcept
+    {
+        DamagePacket result;
+        const double total = Total();
+        if (!(damage > 0.0 && total > 0.0) || !std::isfinite(damage)) return result;
+        for (std::size_t i = 0; i < byType.size(); ++i) {
+            const double part = damage * (byType[i] / total);
+            result.byType[i] = { part, part };
+        }
+        return result;
+    }
+
+    void WeaponHitScale::AddFlat(const DamageTypeValues& poeDamage) noexcept
+    {
+        if (!(poePerEngine > 0.0)) return;
+        for (std::size_t i = 0; i < byType.size(); ++i) byType[i] += std::max(0.0, poeDamage[i]) / poePerEngine;
+    }
+
+    void WeaponHitScale::Increase(double damageIncPct, double physicalIncPct) noexcept
+    {
+        for (std::size_t i = 0; i < byType.size(); ++i) {
+            const double physical = i == static_cast<std::size_t>(DamageType::Physical) ? physicalIncPct : 0.0;
+            byType[i] *= std::max(0.0, 1.0 + (damageIncPct + physical) / 100.0);
+        }
+    }
+
+    void WeaponHitScale::Block(bool elemental, bool chaos) noexcept
+    {
+        if (elemental) {
+            for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning }) byType[static_cast<std::size_t>(type)] = 0.0;
+        }
+        if (chaos) byType[static_cast<std::size_t>(DamageType::Chaos)] = 0.0;
+    }
+
     SkyrimWeaponKind ToSkyrimWeaponKind(int weaponType) noexcept
     {
         if (weaponType < 0 || weaponType > static_cast<int>(SkyrimWeaponKind::Crossbow)) {

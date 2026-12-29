@@ -1094,7 +1094,7 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
                 RE::HitData hit{};
                 hit.weapon = mace;
                 hit.flags.set(RE::HitData::Flag::kPowerAttack);
-                (void)NativeAttackRuntime::PlayerWeaponHitMultiplier(target.get(), hit);
+                (void)NativeAttackRuntime::PlayerWeaponHitMultiplier(target.get(), hit, false);
                 NativeAttackRuntime::NoteWeaponHit(target.get(), 20.0, 2000.0, 20.0, 0, {}, 0, BowCombatRuntime::Epoch(),
                     false, false, 20.0);
                 NativeAttackRuntime::SetAftershockAlwaysForTest(false);

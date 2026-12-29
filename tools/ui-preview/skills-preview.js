@@ -44,11 +44,11 @@
     // 스킬 칸에 연결하는 스카이림 원본 공격(P4b-4). &weapon=staff면 지금 든 무기가 맞지 않는 상태를 보인다.
     const nativeAttacks = [
       { bindingId: "attack:MeleeStrike", name: "일반 공격", input: "normalAttack",
-        description: "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+        description: "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션을 그대로 씁니다. 무기에 붙은 옵션은 연결하지 않아도 들어갑니다." },
       { bindingId: "attack:MeleeSlam", name: "강공격", input: "powerAttack",
-        description: "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 무기 피해는 그대로입니다." },
+        description: "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션을 그대로 씁니다. 무기에 붙은 옵션은 연결하지 않아도 들어갑니다." },
       { bindingId: "attack:Bow", name: "활 발사", input: "bowRelease",
-        description: "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다." },
+        description: "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다. 활에 붙은 옵션은 연결하지 않아도 들어갑니다." },
     ];
     const bowScene = GENERATION === 1 && options.get("bow") === "1";
     const comparisonScene = GENERATION === 1 && options.get("compare") === "1";
@@ -94,8 +94,9 @@
       const magickaCost = bloodMagic ? 0 : cost;
       const healthCost = bloodMagic ? cost : 0;
       const passiveDamageMult = 1.35;  // 결정 410: 연결한 원본 공격이 받는 노드·장비 배율
-      return { ...slam, passiveDamageMult,
-        hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * bowDamage * passiveDamageMult * 100) / 100,
+      const weaponDamageMult = bow ? weapon === "bow" ? 1.45 : 1 : weapon === "sword" ? 1.45 : 1;  // 결정 554: 든 무기의 옵션
+      return { ...slam, passiveDamageMult, weaponDamageMult,
+        hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * bowDamage * passiveDamageMult * weaponDamageMult * 100) / 100,
         costMult, input, resolved: resolvedSlot === i, assigned: assigned === i, resolvedSlot, candidates: candidates.length,
         weaponMismatch: bow ? weapon !== "bow" : weapon !== "sword" && resolvedSlot === i,
         resourceKnown: hooksMissing || options.get("loading") !== "1", hooksMissing,

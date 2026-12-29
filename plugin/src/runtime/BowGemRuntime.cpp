@@ -313,18 +313,18 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         if (!SkillExecution::CanDamageTarget(player, target, aimed)) return false;
         const bool critical = roll.critical;
         const auto generation = CombatHooks::CombatGeneration();
-        const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports),
+        const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports, shot.weaponHit),
             snapshot, roll.targetBonus);
         const auto& damage = native.hit;
         const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
         const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
         const auto life = PassiveRuntime::TargetLife(target);
-        double dealt = 0.0;
+        double dealt = 0.0, physicalDealt = 0.0;
         const auto hitDamage = damage.TotalAverage() * hitDamageMult *
             Core::ProjectileHitFactor(snapshot.passiveAilments.Proximity(), travel);
         if (!SkillExecution::DealDirectSkillDamage(target, hitDamage, dominant, aimed, false, false,
                 Core::PhysicalDamageFraction(damage), &damage, &shot.supports.penetrationPct, &snapshot, true, &dealt,
-                SkillExecution::Origin::SecondaryAttack)) return false;
+                SkillExecution::Origin::SecondaryAttack, std::nullopt, &physicalDealt)) return false;
         PassiveRuntime::RecordHit({ target, critical, true, &snapshot, generation, native.openingLife });
         // 추가 공격은 무기 결정타를 반복하지 않지만 1.0 재의 전령 초과 처치에는 해당한다.
         auto ailmentDamage = native.ailments;
@@ -337,8 +337,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         modifiers.projectile = true;
         modifiers.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(snapshot.exileLevel);
         modifiers.damageDealtPoe = dealt * poePerPoint;
-        PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, dealt * poePerPoint * modifiers.damageOverTimeScale *
-            Core::PhysicalDamageFraction(damage));
+        PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, physicalDealt * poePerPoint * modifiers.damageOverTimeScale);
         const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
             0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
             generation, shot.rain ? shot.stats : nullptr);
@@ -433,7 +432,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             ProjectileRuntime::DrawPoisonBurst(point, radius);
             const double poe = Core::MapSystem::EstimateVanillaHitPoe(scaledSkyrimDamage * shot.supports.areaDamageMult,
                 snapshot.exileLevel, pack);
-            const auto packet = NativeDamage(shot, nullptr, Core::BowPrimaryAilmentPacket(stats, poe, shot.supports), snapshot).ailments;
+            const auto packet = NativeDamage(shot, nullptr, Core::BowPrimaryAilmentPacket(stats, poe, shot.supports, shot.weaponHit), snapshot).ailments;
             const double base = (packet.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average() +
                                  packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average()) *
                                 std::max(0.0, 1.0 + stats.effectAilments.poisonEffectMorePct / 100.0);

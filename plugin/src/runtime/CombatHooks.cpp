@@ -785,23 +785,20 @@ namespace SkyrimPoE::Runtime
                         bow->flight.source.direction);
                     BowCombatRuntime::Impact(*bow, target, hit->hitPosition, {dir[0], dir[1], dir[2]}, hit->totalDamage, bowEpoch);
                 };
-                // Bolts retain launch stats and actual travel, without inheriting bow skill supports.
-                const auto boltStats = bow && bow->shot->nativeBolt ? bow->shot->stats : nullptr;
-                const auto boltWeapon = boltStats ? bow->shot->weaponId : 0;
-                const auto blackfire = boltStats ?
-                    boltStats->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)].blackfireShare : 0.0;
-                Core::BoltDamage boltDamage{1.0, blackfire};
+                // Arrows and bolts retain launch stats and actual travel, without inheriting bow skill supports.
+                const auto nativeShot = bow && bow->shot->nativeShot ? bow->shot : nullptr;
+                const bool blackfire = nativeShot && nativeShot->weapon.blackfire;
                 double aimedChanceInc = 0.0;
-                if (boltStats) {
+                if (nativeShot) {
                     queueImpact();
-                    if (boltStats->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)].aimedShot)
+                    if (nativeShot->weapon.aimedShot)
                         aimedChanceInc = 100.0 * Core::ProjectileDistanceScale(bow->flight.travel.Total());
                     bow.reset();
                 }
                 bool bowCritical = hit->flags.any(RE::HitData::Flag::kCritical);
                 const RE::TESObjectWEAP* hitWeapon = hit->weapon;
-                if (boltWeapon && (!hitWeapon || hitWeapon->GetFormID() != boltWeapon))
-                    hitWeapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(boltWeapon);
+                if (nativeShot && (!hitWeapon || hitWeapon->GetFormID() != nativeShot->weaponId))
+                    hitWeapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(nativeShot->weaponId);
                 if (!hitWeapon && sourceHandle && !bow && SaveLoad::WorldGemGeneration() == 1) {
                     const auto source = hit->sourceRef.get();
                     if (auto* arrow = source ? source->As<RE::ArrowProjectile>() : nullptr) {
@@ -843,33 +840,37 @@ namespace SkyrimPoE::Runtime
                     bow->shot->supports.elementalPenetration ? bow->shot->supports.penetrationPct : Core::DamageTypeValues{},
                     bow->shot->supports.supportDamage };
                 const double rawWeaponDamage = hit->totalDamage;
+                Core::WeaponHitScale weaponScale;  // 때린 무기의 옵션이 주는 배율과 유형별 몫(결정 554)
+                double weaponCritBonusPct = 0.0;
                 if (!explosion && !isCycloneHit && applyHere && isRealHit && hit->totalDamage > 0.0f) {
+                    const auto stats = bow ? bow->shot->stats : nativeShot ? nativeShot->stats : g_statEngine->GetSnapshot();
+                    const bool poe2 = stats && stats->poe2Passives;
+                    const bool leftHand = hit->flags.any(RE::HitData::Flag::kLeftHand);
+                    // 능력치는 지금 든 무기의 것이다. 때린 무기가 그 손에 그대로 있을 때만 옵션을 쓴다.
+                    const bool held = poe2 && weaponHit && !bow && !sourceHandle && hitWeapon &&
+                        Core::IsMeleeWeapon(EquipmentSync::ClassifyWeapon(hitWeapon).kind) && player->GetEquippedObject(leftHand) == hitWeapon;
+                    const auto weapon = bow ? bow->shot->weapon : nativeShot ? nativeShot->weapon :
+                        held ? stats->weaponLocal[leftHand ? 1 : 0] : Core::WeaponLocalStats{};
                     // 석궁은 스킬 칸에 연결할 수 없어, 석궁 전용 노드만 예외로 늘 붙는다.
-                    if (g_statEngine && (boltStats || (hitWeapon && (bow || (sourceHandle && hitWeapon->IsCrossbow()))))) {
-                        const auto stats = bow ? bow->shot->stats : boltStats ? boltStats : g_statEngine->GetSnapshot();
-                        if (stats && stats->poe2Passives) {
-                            const auto& bonus = stats->passiveAilments.weapons[static_cast<std::size_t>(
-                                bow ? Core::PassiveWeapon::Bow : Core::PassiveWeapon::Crossbow)];
-                            if (!bow) boltDamage = Core::ScaleBolt(blackfire, bonus.damageIncPct, bonus.physicalDamageIncPct);
-                            hit->totalDamage *= static_cast<float>(bow ? stats->NativeAttackFactor(false, false, bow->flight.travel.Total() / 100.0) :
-                                boltDamage.multiplier *
-                                    std::max(0.1, 1.0 + bonus.speedIncPct / 100.0));
-                            if (!stats->resoluteTechnique) {
-                                const double baseBonus = Core::ActiveRuleValues().critical.playerBonusPercent;
-                                if (bowCritical && bonus.critBonusIncPct != 0.0) {
-                                    const double increase = baseBonus * bonus.critBonusIncPct / 100.0;
-                                    hit->totalDamage *= static_cast<float>(std::max(0.0, 1.0 + increase / (100.0 + baseBonus)));
-                                } else if (!bowCritical && bonus.critChanceIncPct + aimedChanceInc > 0.0 && (!bow || !bow->shot->gemStats)) {
-                                    const double chance = stats->bowWeaponBaseCritChancePct * (bonus.critChanceIncPct + aimedChanceInc) / 100.0;
-                                    if (RollUnit() * 100.0 < chance) {
-                                        bowCritical = true;
-                                        hit->totalDamage *= static_cast<float>(1.0 + baseBonus * (1.0 + bonus.critBonusIncPct / 100.0) / 100.0);
-                                    }
-                                }
+                    const bool crossbow = !bow && (nativeShot || sourceHandle) && hitWeapon && hitWeapon->IsCrossbow();
+                    const auto* nodes = poe2 && (bow || crossbow) ? &stats->passiveAilments.weapons[static_cast<std::size_t>(
+                        bow ? Core::PassiveWeapon::Bow : Core::PassiveWeapon::Crossbow)] : nullptr;
+                    if (poe2) {
+                        weaponCritBonusPct = weapon.critDamageBonusPct;
+                        const auto critical = Core::NativeWeaponCritical(*stats, weapon, nodes, aimedChanceInc);
+                        if (bowCritical) {
+                            hit->totalDamage *= static_cast<float>(critical.engineDamageMult);
+                        } else if (critical.chancePct > 0.0 && (!bow || !bow->shot->gemStats)) {  // 활 젬은 쏠 때 PoE 치명타를 굴렸다
+                            const int forced = CombatHooks::GetTestCritOverride();
+                            if (forced >= 0 ? forced == 1 : RollUnit() * 100.0 < critical.chancePct) {
+                                bowCritical = true;
+                                hit->totalDamage *= static_cast<float>(critical.addedDamageMult);
                             }
                         }
                     }
                     if (bow) {
+                        weaponScale = bow->shot->weaponHit;
+                        if (poe2) hit->totalDamage *= static_cast<float>(stats->NativeAttackFactor(false, false, bow->flight.travel.Total() / 100.0));
                         hit->totalDamage = static_cast<float>(hit->totalDamage * BowCombatRuntime::DamageScale(*bow, bowCritical));
                         queueImpact();
                         if (bow->shot->MarksOnly()) {
@@ -878,11 +879,16 @@ namespace SkyrimPoE::Runtime
                             return;
                         }
                     } else {
-                        hit->totalDamage = static_cast<float>(
-                            hit->totalDamage * NativeAttackRuntime::PlayerWeaponHitMultiplier(target, *hit, &modifiers, &link, generation));
-                        if (const auto stats = link.connected && g_statEngine ? g_statEngine->GetSnapshot() : nullptr; stats && stats->poe2Passives) {
-                            hit->totalDamage *= static_cast<float>(stats->NativeAttackFactor(true, hit->flags.any(RE::HitData::Flag::kLeftHand)));
+                        double attack = NativeAttackRuntime::PlayerWeaponHitMultiplier(target, *hit, bowCritical, &modifiers, &link, generation);
+                        if (poe2 && link.connected) attack *= stats->NativeAttackFactor(true, leftHand);
+                        if (nativeShot) weaponScale = nativeShot->weaponHit;
+                        else if (held) weaponScale = stats->NativeWeaponHit(weapon, link.connected);
+                        weaponScale.byType[static_cast<std::size_t>(Core::DamageType::Physical)] *= link.physicalDamageMult;
+                        if (nodes) {
+                            weaponScale.Increase(nodes->damageIncPct, nodes->physicalDamageIncPct);
+                            weaponScale.speed *= std::max(0.1, 1.0 + nodes->speedIncPct / 100.0);
                         }
+                        hit->totalDamage = static_cast<float>(hit->totalDamage * weaponScale.Damage() * attack);
                     }
                     if (!bow && sourceHandle && hitWeapon && hitWeapon->IsBow())
                         BowShotRuntime::RecordDamage(sourceHandle, target->GetFormID(), nullptr, rawWeaponDamage,
@@ -892,7 +898,8 @@ namespace SkyrimPoE::Runtime
                 // 5단계(결정 163, 164) + 검수 C2: task_queue(siteIdx==7) 2중 적용 차단(siteIdx < 7)
                 if (applyHere && isRealHit && hit->totalDamage > 0.0f) {
                     const auto current = g_statEngine->GetSnapshot();
-                    const auto* snap = bow ? bow->shot->stats.get() : blackfire > 0 ? boltStats.get() :
+                    const auto launchStats = bow ? bow->shot->stats : nativeShot ? nativeShot->stats : nullptr;
+                    const auto* snap = launchStats ? launchStats.get() :
                         isCycloneHit && t_cycloneCtx.snapshot ? t_cycloneCtx.snapshot : current.get();
                     const bool connected = link.connected && snap && snap->poe2Passives;
                     // R4: 전령 효과 피해의 기반(결정 396)과 초과 피해 계산에 쓸, 우리 처리 전 엔진 피해와 적중 전 생명.
@@ -909,16 +916,17 @@ namespace SkyrimPoE::Runtime
                     std::optional<Core::DamagePacket> weaponAilmentBasis;
                     const bool maceWeapon = hitWeapon && hit->flags.any(RE::HitData::Flag::kLeftHand) ?
                         hitWeapon->GetWeaponType() == RE::WEAPON_TYPE::kOneHandMace : snap && snap->mainHandMace;
-                    const bool projectileWeapon = bow || boltStats || (hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
+                    const bool projectileWeapon = bow || nativeShot || (hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
                     double aftershockOpeningExtra = 0.0;
                     double openingLife = 0.0;
                     double skillDamage = attackDamage;  // 여진과 치명타 에너지가 쓰는, 대상 조건을 더하기 전 적중 피해
+                    std::optional<Core::DamagePacket> skillTypes;
                     if (connected) {
                         const bool convertsType = snap->passiveAilments.convertToFirePct > 0.0 || snap->passiveAilments.dealOnlyFire;
                         const auto* gem = bow && bow->shot->gemStats ? &*bow->shot->gemStats : nullptr;
                         Core::DamagePacket base;
-                        if (gem) base = Core::BowPrimaryAilmentPacket(*gem, attackDamage, bow->shot->supports);
-                        else base.byType[0] = { attackDamage, attackDamage };
+                        if (gem) base = Core::BowPrimaryAilmentPacket(*gem, attackDamage, bow->shot->supports, weaponScale);
+                        else base = weaponScale.Split(attackDamage);
                         if (modifiers.holyflameStrike) Core::ConvertHolyflame(base);
                         auto native = ResolveNativeHit(target, base, *snap,
                             { .attack = true, .melee = !projectileWeapon, .projectile = projectileWeapon, .area = link.slam,
@@ -926,24 +934,24 @@ namespace SkyrimPoE::Runtime
                               .piercedEnemies = bow ? bow->flight.piercedEnemies : 0u, .supportDamage = link.supportDamage },
                             false, maceWeapon, link.noElemental, link.noChaos,
                             bow ? bow->criticalHit.targetBonus : bowCritical ?
-                                Core::EngineWeaponTargetCritical(*snap, false) : Core::TargetCriticalBonus{});
+                                Core::EngineWeaponTargetCritical(*snap, false, weaponCritBonusPct) : Core::TargetCriticalBonus{});
                         baseHitDmg = native.hit.TotalAverage();
-                        skillDamage = native.beforeTarget;
+                        skillDamage = native.beforeTarget.TotalAverage();
+                        skillTypes = native.beforeTarget;
                         aftershockOpeningExtra = native.aftershockOpeningExtra;
                         openingLife = native.openingLife;
                         if (gem && !convertsType) {
-                            // 활 젬의 주 화살은 물리로 맞는다. 유형별 증가는 크기에만 반영한다.
-                            native.hit = {};
-                            native.hit.byType[0] = { baseHitDmg, baseHitDmg };
+                            // 활 젬의 주 화살은 젬의 원소가 아니라 쏜 무기의 유형으로 맞는다.
+                            native.hit = Core::BowPrimaryHitPacket(native.hit, base, weaponScale.Split(attackDamage));
                         }
                         convertedVanillaHit = native.hit;
                         weaponAilmentBasis = native.ailments;
                         physicalFraction = Core::PhysicalDamageFraction(*convertedVanillaHit);
                         hitTypes = &*convertedVanillaHit;
                     } else if (!isCycloneHit && snap && snap->poe2Passives &&
-                        (modifiers.holyflameStrike || blackfire > 0 || snap->passiveAilments.convertToFirePct > 0.0 || snap->passiveAilments.dealOnlyFire)) {
-                        convertedVanillaHit = boltDamage.Split(baseHitDmg);
-                        modifiers.blackfireBolt = blackfire > 0;
+                        (modifiers.holyflameStrike || weaponScale.HasElemental() || snap->passiveAilments.convertToFirePct > 0.0 || snap->passiveAilments.dealOnlyFire)) {
+                        convertedVanillaHit = weaponScale.Split(baseHitDmg);
+                        modifiers.blackfireBolt = blackfire;
                         if (modifiers.holyflameStrike) Core::ConvertHolyflame(*convertedVanillaHit);
                         Core::ConvertGlobalHitDamage(*convertedVanillaHit, snap->passiveAilments, false);
                         if (snap->passiveAilments.dealOnlyFire) {
@@ -989,6 +997,8 @@ namespace SkyrimPoE::Runtime
                     if (isCycloneHit && t_cycloneCtx.outDamageBeforeDifficulty) {
                         *t_cycloneCtx.outDamageBeforeDifficulty = monRes.remainingHealthDamage + monRes.absorbedByEs;
                     }
+                    if (isCycloneHit && t_cycloneCtx.outPhysicalBeforeDifficulty)
+                        *t_cycloneCtx.outPhysicalBeforeDifficulty = monRes.PhysicalDealt();
                     if (!isCycloneHit && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))
                         PassiveRuntime::RecordHit({ target, bowCritical, true, snap, generation, openingLife });
@@ -996,7 +1006,7 @@ namespace SkyrimPoE::Runtime
                     if (connected && weaponHit && !SkillExecution::IsAllyOfPlayer(player, target) &&
                         (monRes.remainingHealthDamage > 0 || monRes.absorbedByEs > 0))
                         PassiveRuntime::RecordAttackRecovery(*snap, modifiers.hand, Core::MapSystem::EstimateVanillaHitPoe(
-                            (monRes.remainingHealthDamage + monRes.absorbedByEs) * physicalFraction, snap->exileLevel, *g_dataPack) *
+                            monRes.PhysicalDealt(), snap->exileLevel, *g_dataPack) *
                             AilmentRuntime::VanillaHitDamageScale(snap->exileLevel), generation);
                     if (!explosion && !sourceHandle && (isCycloneHit || (hitWeapon && !hitWeapon->IsBow())) &&
                         !hit->flags.any(RE::HitData::Flag::kBash) && !SkillExecution::IsAllyOfPlayer(player, target) &&
@@ -1004,29 +1014,27 @@ namespace SkyrimPoE::Runtime
                         PassiveRuntime::Record(Core::PassiveCondition::MeleeHit, generation);
                     std::optional<Core::DamagePacket> ailments = weaponAilmentBasis ? weaponAilmentBasis : convertedVanillaHit;
                     Core::WeaponAilmentElements skillElements;
-                    if (bow) {
-                        if (bow->shot->gemStats) {
-                            if (!connected) ailments = Core::BowPrimaryAilmentPacket(*bow->shot->gemStats, attackDamage, bow->shot->supports);
-                            if (monRes.remainingHealthDamage > 0.0 || monRes.absorbedByEs > 0.0)
-                                skillElements = Core::WeaponAilmentElements::FromHit(*ailments);
-                        }
-                        modifiers = Core::BowPrimaryAilmentModifiers(bow->shot->gemStats, bow->shot->supports);
-                    }
-                    if (explosion || (!bow && !boltStats && !isCycloneHit && (!hitWeapon || hit->flags.any(RE::HitData::Flag::kBash)))) {
+                    const bool gemShot = bow && bow->shot->gemStats;
+                    if (gemShot && !connected)
+                        ailments = Core::BowPrimaryAilmentPacket(*bow->shot->gemStats, attackDamage, bow->shot->supports, weaponScale);
+                    if (ailments && (monRes.remainingHealthDamage > 0.0 || monRes.absorbedByEs > 0.0))
+                        skillElements = gemShot ? Core::WeaponAilmentElements::FromHit(*ailments) : Core::WeaponAilmentElements::ShareOf(*ailments);
+                    if (bow) modifiers = Core::BowPrimaryAilmentModifiers(bow->shot->gemStats, bow->shot->supports);
+                    if (explosion || (!bow && !nativeShot && !isCycloneHit && (!hitWeapon || hit->flags.any(RE::HitData::Flag::kBash)))) {
                         NativeAttackRuntime::NoteOtherDamage(target->GetFormID(), false);  // 밀치기·폭발·함정은 무기 공격 적중이 아니다
                     } else {
                         // 엔진은 이 뒤에 난이도 배율을 곱해 생명을 깎는다(결정 53).
                         if (link.splashRadius > 0)
-                            NativeAttackRuntime::QueueSplash(target, link, attackDamage, bowCritical, maceWeapon,
+                            NativeAttackRuntime::QueueSplash(target, link, weaponScale.Split(attackDamage), bowCritical, maceWeapon,
                                 hit->flags.any(RE::HitData::Flag::kLeftHand), current, generation);
                         NativeAttackRuntime::NoteWeaponHit(target, attackDamage, heraldLifeBefore,
                             monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false),
-                            bow ? bow->shot->weaponId : boltWeapon ? boltWeapon : !isCycloneHit && hitWeapon ? hitWeapon->GetFormID() : 0, skillElements,
+                            bow ? bow->shot->weaponId : nativeShot ? nativeShot->weaponId : !isCycloneHit && hitWeapon ? hitWeapon->GetFormID() : 0, skillElements,
                             bow || (hitWeapon && hitWeapon->IsBow()) ? sourceHandle : 0, bowEpoch,
                             snap && snap->passiveAilments.onslaughtOnAxeKillChancePct > 0.0 &&
                                 (isCycloneHit ? snap->mainHandAxe : hitWeapon && EquipmentSync::ClassifyWeapon(hitWeapon).IsAxe()),
                             connected, skillDamage, aftershockOpeningExtra,
-                            connected && snap ? snap->passiveAilments.OpeningLifeGain() : 0.0);
+                            connected && snap ? snap->passiveAilments.OpeningLifeGain() : 0.0, skillTypes ? &*skillTypes : hitTypes);
                     }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
@@ -1043,7 +1051,7 @@ namespace SkyrimPoE::Runtime
                     if (!t_cycloneCtx.active) {
                         if (hitWeapon && hit->flags.any(RE::HitData::Flag::kLeftHand))
                             modifiers.offHandMace = hitWeapon->GetWeaponType() == RE::WEAPON_TYPE::kOneHandMace;
-                        modifiers.projectile = bow || boltStats || (sourceHandle && hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
+                        modifiers.projectile = bow || nativeShot || (sourceHandle && hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
                         modifiers.rageMeleeHit = weaponHit && !sourceHandle && !projectileWeapon;
                         if (modifiers.rageMeleeHit && hitWeapon && snap && snap->passiveAilments.choiceRules) {
                             const auto& local = snap->weaponLocal[static_cast<std::size_t>(modifiers.hand)];
@@ -1059,7 +1067,7 @@ namespace SkyrimPoE::Runtime
                         QueueVanillaHitAilments(Core::VanillaHitSource::Attack, target, baseHitDmg, bowCritical,
                             snap, monRes, generation, ailments ? &*ailments : nullptr, true, modifiers,
                             bow ? bow->shot->projectileAilmentChanceIncPct : 0.0,
-                            bow ? bow->shot->supports.penetrationPct : link.penetrationPct, blackfire > 0 ? boltStats : nullptr);
+                            bow ? bow->shot->supports.penetrationPct : link.penetrationPct, launchStats);
                         if (bow && bowCritical && !SkillExecution::IsAllyOfPlayer(player, target) &&
                             (monRes.remainingHealthDamage > 0.0 || monRes.absorbedByEs > 0.0)) {
                             MetaRuntime::ReportCrit(target, skillDamage, true);
@@ -2337,7 +2345,8 @@ namespace SkyrimPoE::Runtime
         bool* outAbsorbedByMonsterEs,
         const Core::DamagePacket* hitTypes,
         const Core::StatSnapshot* snapshot,
-        double* outDamageBeforeDifficulty, Core::DamageTypeValues penetrationPct) noexcept
+        double* outDamageBeforeDifficulty, Core::DamageTypeValues penetrationPct,
+        double* outPhysicalBeforeDifficulty) noexcept
         : previous_(t_cycloneCtx)
     {
         t_cycloneCtx.active = true;
@@ -2350,6 +2359,7 @@ namespace SkyrimPoE::Runtime
         t_cycloneCtx.penetrationPct = penetrationPct;
         t_cycloneCtx.snapshot = snapshot;
         t_cycloneCtx.outDamageBeforeDifficulty = outDamageBeforeDifficulty;
+        t_cycloneCtx.outPhysicalBeforeDifficulty = outPhysicalBeforeDifficulty;
     }
 
     ScopedCycloneHitContext::~ScopedCycloneHitContext() noexcept

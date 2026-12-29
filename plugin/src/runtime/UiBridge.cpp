@@ -413,10 +413,10 @@ namespace SkyrimPoE::Runtime
 
         std::string_view NativeAttackHelpKo(std::string_view bindingId)
         {
-            if (bindingId == "attack:Bow") return "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다.";
+            if (bindingId == "attack:Bow") return "활을 놓아 쏘는 화살에 보조 젬을 적용합니다. 매지카 비용이 없습니다. 활에 붙은 옵션은 연결하지 않아도 들어갑니다.";
             return bindingId == "attack:MeleeSlam"
-                ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다."
-                : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션과 기본 무기 피해를 그대로 씁니다.";
+                ? "스카이림 강공격(내려찍기)에 보조 젬을 얹습니다. 원래 모션을 그대로 씁니다. 무기에 붙은 옵션은 연결하지 않아도 들어갑니다."
+                : "스카이림 일반 공격(일격)에 보조 젬을 얹습니다. 원래 모션을 그대로 씁니다. 무기에 붙은 옵션은 연결하지 않아도 들어갑니다.";
         }
 
         std::string DisplayClassName(const std::string& className)
@@ -1835,13 +1835,31 @@ namespace SkyrimPoE::Runtime
                             return snap && snap->poe2Passives
                                 ? Core::NativeIncreaseMult(base, snap.get(), kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
                         };
-                        Core::DamagePacket weaponBase;
-                        weaponBase.byType[0] = { 1.0, 1.0 };
-                        const double meleePassive = passiveMult(weaponBase, { .attack = true, .melee = true,
+                        const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get());
+                        const bool bowSlot = view && view->input == Core::SkillInputSlot::BowRelease;
+                        const auto bowGem = bowSlot ? Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
+                            snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
+                            snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality) : std::nullopt;
+                        // 결정 554: 지금 든 무기의 옵션, 품질과 다른 장비의 고정 피해. 맞지 않는 무기를 들었으면 1이다.
+                        Core::WeaponHitScale weaponHit;
+                        if (snap && snap->poe2Passives && view) {
+                            const auto kind = EquipmentSync::ClassifyHeldWeapon(player, false).kind;
+                            const auto* held = player->GetEquippedObject(false);
+                            const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
+                            if (held && (bowSlot ? kind == (bowGem && bowGem->UsesCrossbow() ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow) &&
+                                    EquipmentSync::MatchesRangedEffects(player, held->GetFormID(), local) : Core::IsMeleeWeapon(kind)))
+                                weaponHit = snap->NativeWeaponHit(local, true);
+                            weaponHit.Block(augment.dealNoElemental, augment.dealNoChaos);
+                        }
+                        const double weaponDamage = weaponHit.Damage();
+                        auto meleeHit = weaponHit;
+                        meleeHit.byType[static_cast<std::size_t>(Core::DamageType::Physical)] *= augment.physicalDamageMult;
+                        const double meleePassive = passiveMult(meleeHit.Split(1.0), { .attack = true, .melee = true,
                             .area = Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::MeleeSlam });
                         json attack{
                             // 결정 393: 공격 속도 감소는 피해로 환산한 값이 실제 적중 배율이다.
-                            { "hitDamageMult", round2(augment.physicalDamageMult * augment.attackSpeedMult * meleePassive) },
+                            { "hitDamageMult", round2(meleeHit.Damage() * augment.attackSpeedMult * meleePassive) },
+                            { "weaponDamageMult", round2(weaponDamage) },
                             { "passiveDamageMult", round2(meleePassive) },
                             { "costMult", round2(augment.costMult) },
                             { "aftershockChancePct", round2(augment.aftershockChancePct) },
@@ -1850,18 +1868,9 @@ namespace SkyrimPoE::Runtime
                             { "ancestralIntervalSec", round2(augment.ancestralBoostIntervalSec) },
                             { "ancestralDamageMult", round2(augment.ancestralBoostDamageMult) },
                         };
-                        if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
-                            if (view->input == Core::SkillInputSlot::BowRelease) {
-                                auto gem = Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
-                                    snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
-                                    snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality);
-                                if (gem && gem->UsesCrossbow() && snap && !view->weaponMismatch) {
-                                    auto* weapon = player->GetEquippedObject(false);
-                                    const auto& local = snap->weaponLocal[static_cast<std::size_t>(Core::AttackHand::Main)];
-                                    if (weapon && local.blackfireShare > 0 &&
-                                        EquipmentSync::MatchesRangedEffects(player, weapon->GetFormID(), local))
-                                        gem->boltFireShare = local.blackfireShare;
-                                }
+                        if (view) {
+                            if (bowSlot) {
+                                const auto& gem = bowGem;
                                 attack["input"] = "bowRelease";
                                 if (g_queue && Core::ParseAttackBindingId(s.gem.gemId) == Core::NativeAttackKind::BowShot) {
                                     const auto menu = Core::CompareBowSupports(s, bowBag, *g_dataPack,
@@ -1872,11 +1881,11 @@ namespace SkyrimPoE::Runtime
                                     }
                                 }
                                 attack.update(BowCostStatus(gem, augment, snap.get(), view->readiness, s.gem));
-                                const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment) :
-                                    gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment) : weaponBase,
+                                const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment, weaponHit) :
+                                    gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment, weaponHit) : weaponHit.Split(1.0),
                                     { .attack = true, .projectile = true, .area = gem && gem->IsRain() });
                                 attack["passiveDamageMult"] = round2(bowPassive);
-                                attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) *
+                                attack["hitDamageMult"] = round2((gem ? gem->DamageAtEngineSpeed() : 1.0) * weaponDamage *
                                     Core::BowSupportScale(augment, false, false) * bowPassive *
                                     (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
                                 attack["additionalProjectiles"] = augment.additionalProjectiles;

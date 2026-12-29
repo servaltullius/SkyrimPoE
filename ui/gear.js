@@ -851,6 +851,7 @@
       }
       rows.push(["치명타 확률", `${fmt(local.weaponCritChance, 2)}%`]);
       rows.push(["초당 공격", fmt(local.weaponAttackRate, 2)]);
+      if (Number(local.weaponDamageMult) > 0) rows.push(["기본 공격 피해", `×${fmt(local.weaponDamageMult, 2)}`]);
     }
     if (Number(local.critDamageBonusPct) > 0) rows.push(["치명타 피해 보너스", `+${fmt(local.critDamageBonusPct, 2)}%`]);
     if (Number(local.armour) > 0) rows.push(["방어도", fmt(local.armour)]);

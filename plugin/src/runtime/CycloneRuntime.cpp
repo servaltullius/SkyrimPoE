@@ -641,11 +641,11 @@ namespace SkyrimPoE::Runtime
 
                 const float healthBefore = targetAv->GetActorValue(RE::ActorValue::kHealth);
                 bool absorbedByMonsterEs = false;
-                double dealtBeforeDifficulty = 0.0;
+                double dealtBeforeDifficulty = 0.0, physicalBeforeDifficulty = 0.0;
                 {
                     const ScopedCycloneHitContext hitCtx(convertedSkyrimDmg, Core::PhysicalDamageFraction(poeHit),
                         isCrit, target->GetFormID(), &absorbedByMonsterEs, &poeHit, &snap, &dealtBeforeDifficulty,
-                        cycStats.elementalPenetration ? cycStats.penetrationPct : Core::DamageTypeValues{});
+                        cycStats.elementalPenetration ? cycStats.penetrationPct : Core::DamageTypeValues{}, &physicalBeforeDifficulty);
                     SkillExecution::DealWeaponHit(player, target.get(), leftHand);
                 }
                 const float healthAfter = targetAv->GetActorValue(RE::ActorValue::kHealth);
@@ -676,9 +676,9 @@ namespace SkyrimPoE::Runtime
                         modifiers.weaponSunderChancePct = local.sunderChancePct;
                     }
                     if (convertedSkyrimDmg > 0.0) {
-                        const double dealtPoe = poeHit.TotalAverage() * dealtBeforeDifficulty / convertedSkyrimDmg;
-                        modifiers.damageDealtPoe = dealtPoe;
-                        PassiveRuntime::RecordAttackRecovery(snap, modifiers.hand, dealtPoe * Core::PhysicalDamageFraction(poeHit));
+                        const double poePerPoint = poeHit.TotalAverage() / convertedSkyrimDmg;
+                        modifiers.damageDealtPoe = dealtBeforeDifficulty * poePerPoint;
+                        PassiveRuntime::RecordAttackRecovery(snap, modifiers.hand, physicalBeforeDifficulty * poePerPoint);
                     }
                     (void)AilmentRuntime::ApplyPlayerHitAilments(
                         target.get(), ailmentDamage,

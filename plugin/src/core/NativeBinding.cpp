@@ -553,13 +553,35 @@ namespace SkyrimPoE::Core
             p.globalCritBonusIncPct + p.spellCritBonusIncPct, stats.nativeHits.spellCritLifeFactor);
     }
 
-    TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow) noexcept
+    TargetCriticalBonus EngineWeaponTargetCritical(const StatSnapshot& stats, bool bow, double weaponBonusPct) noexcept
     {
         // Skyrim has already applied its critical hit. Use the same reference bonus
         // as the existing bow correction and never apply a second base critical.
         const auto& p = stats.passiveAilments;
         const double inc = bow ? p.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)].critBonusIncPct : 0.0;
-        return TargetCriticalBonus::From(p, ActiveRuleValues().critical.playerBonusPercent, inc);
+        return TargetCriticalBonus::From(p, ActiveRuleValues().critical.playerBonusPercent + weaponBonusPct, inc);
+    }
+
+    NativeCritical NativeWeaponCritical(const StatSnapshot& stats, const WeaponLocalStats& weapon,
+        const PassiveWeaponStats* nodes, double chanceIncPct) noexcept
+    {
+        if (stats.resoluteTechnique) return {};
+        const double engineBonus = ActiveRuleValues().critical.playerBonusPercent;
+        const double bonus = std::max(0.0, (engineBonus + weapon.critDamageBonusPct) *
+            (1.0 + (nodes ? nodes->critBonusIncPct : 0.0) / 100.0));
+        const double increased = chanceIncPct + (nodes ? nodes->critChanceIncPct : 0.0);
+        return { std::max(0.0, weapon.hit.critChancePct + stats.bowWeaponBaseCritChancePct * increased / 100.0),
+            (100.0 + bonus) / (100.0 + engineBonus), 1.0 + bonus / 100.0 };
+    }
+
+    WeaponHitScale StatSnapshot::NativeWeaponHit(const WeaponLocalStats& weapon, bool connected) const noexcept
+    {
+        auto scale = weapon.hit;
+        if (connected) {
+            scale.byType[static_cast<std::size_t>(DamageType::Physical)] *= 1.0 + weapon.temperQualityPct / 100.0;
+            scale.AddFlat(addedAttackDamage);
+        }
+        return scale;
     }
 
     double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept

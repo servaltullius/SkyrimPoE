@@ -142,35 +142,52 @@ namespace SkyrimPoE::Core
 
     namespace
     {
-        DamagePacket BowDamage(const BowGemStats& stats, double damage, double fraction, bool allowElement) noexcept
+        DamagePacket BowDamage(const BowGemStats& stats, double damage, double fraction, bool allowElement,
+            const WeaponHitScale& weapon) noexcept
         {
-            DamagePacket packet;
-            if (!std::isfinite(damage) || !(damage > 0.0)) return packet;
-            if (stats.boltFireShare > 0) {
-                const double fire = damage * std::min(stats.boltFireShare, 1.0);
-                if (allowElement) packet.byType[static_cast<std::size_t>(DamageType::Fire)] = {fire, fire};
-                damage -= fire;
-            }
-            const double elemental = damage * std::clamp(fraction, 0.0, 1.0);
-            const double physical = damage - elemental;
-            packet.byType[static_cast<std::size_t>(DamageType::Physical)] = { physical, physical };
-            if (allowElement && elemental > 0.0) {
+            auto packet = weapon.Split(damage);
+            const auto set = [&](DamageType type, double value) { packet.byType[static_cast<std::size_t>(type)] = { value, value }; };
+            const double whole = packet.byType[static_cast<std::size_t>(DamageType::Physical)].Average();
+            const double elemental = whole * std::clamp(fraction, 0.0, 1.0);
+            set(DamageType::Physical, whole - elemental);
+            if (!allowElement) {
+                for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning }) set(type, 0.0);
+            } else if (elemental > 0.0) {
                 const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ||
                     stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
-                packet.byType[static_cast<std::size_t>(element)] = { elemental, elemental };
+                set(element, packet.byType[static_cast<std::size_t>(element)].Average() + elemental);
             }
             return packet;
         }
     }
 
-    DamagePacket BowPrimaryAilmentPacket(const BowGemStats& stats, double damage, const NativeAttackAugmentStats& supports) noexcept
+    DamagePacket BowPrimaryAilmentPacket(const BowGemStats& stats, double damage, const NativeAttackAugmentStats& supports,
+        const WeaponHitScale& weapon) noexcept
     {
-        return BowDamage(stats, damage, supports.dealNoElemental ? 0.0 : stats.primaryElementFraction, true);
+        return BowDamage(stats, damage, supports.dealNoElemental ? 0.0 : stats.primaryElementFraction, true, weapon);
     }
 
-    DamagePacket BowSecondaryHitPacket(const BowGemStats& stats, double damage, const NativeAttackAugmentStats& supports) noexcept
+    DamagePacket BowPrimaryHitPacket(DamagePacket hit, const DamagePacket& base, const DamagePacket& weapon) noexcept
     {
-        return BowDamage(stats, damage, stats.effectElementFraction, !supports.dealNoElemental);
+        auto& physical = hit.byType[static_cast<std::size_t>(DamageType::Physical)];
+        for (std::size_t i = 1; i < hit.byType.size(); ++i) {
+            const double total = base.byType[i].Average();
+            const double converted = total - weapon.byType[i].Average();
+            if (!(converted > 0.0)) continue;
+            auto& part = hit.byType[i];
+            const DamageRange moved{ part.min * converted / total, part.max * converted / total };
+            physical.min += moved.min;
+            physical.max += moved.max;
+            part.min -= moved.min;
+            part.max -= moved.max;
+        }
+        return hit;
+    }
+
+    DamagePacket BowSecondaryHitPacket(const BowGemStats& stats, double damage, const NativeAttackAugmentStats& supports,
+        const WeaponHitScale& weapon) noexcept
+    {
+        return BowDamage(stats, damage, stats.effectElementFraction, !supports.dealNoElemental, weapon);
     }
 
     double IceShardYaw(const BowGemStats& stats, unsigned index, unsigned count) noexcept

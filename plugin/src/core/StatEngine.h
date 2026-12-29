@@ -687,13 +687,15 @@ namespace SkyrimPoE::Core
         {
             return RageDamageFactor() * bannerDamageMult * AccuracyDamageFactor(distanceMetres);
         }
-        // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도, 무기 품질, 공격 증폭.
+        // 연결한 원본 공격의 적중에 곱한다(결정 410): 피해로 환산한 공격 속도와 공격 증폭.
         [[nodiscard]] double NativeAttackFactor(bool melee, bool offHand = false, double distanceMetres = 0.0) const noexcept
         {
-            const auto& weapon = weaponLocal[static_cast<std::size_t>(offHand ? AttackHand::Off : AttackHand::Main)];
-            return NativeHits(offHand).AttackSpeedFactor(melee) * (1.0 + weapon.temperQualityPct / 100.0) *
-                AttackDamageFactor(distanceMetres);
+            return NativeHits(offHand).AttackSpeedFactor(melee) * AttackDamageFactor(distanceMetres);
         }
+        DamageTypeValues addedAttackDamage{};  // 반지·장갑·화살통·패시브·오라가 공격에 더하는 PoE 고정 피해의 평균
+        // 이 무기로 때린 원본 타격의 배율(결정 554). 무기 옵션은 늘 붙고, 무기 품질과 다른 장비의 고정 피해는
+        // 스킬 칸에 연결한 공격만 받는다(결정 410).
+        [[nodiscard]] WeaponHitScale NativeWeaponHit(const WeaponLocalStats& weapon, bool connected) const noexcept;
         double lifeRegenPerSec = 0.0;      // 4단계 검수 C2: 장비 생명력 재생
         double incManaRegenPct = 0.0;      // 4단계 검수 C2: 장비 마나 재생 속도 증가(%)
         double armourMovementPenaltyPct = 0.0;

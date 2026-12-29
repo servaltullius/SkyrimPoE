@@ -45,7 +45,7 @@
         { affixId: "affix.Legacy", type: "suffix", text: null, scope: null, rollable: false },
       ],
       requirements: req(18, 41, 0, 0),
-      local: local({ weaponPhysMin: 18, weaponPhysMax: 34, weaponCritChance: 6.25, weaponAttackRate: 1.52, critDamageBonusPct: 7 }),
+      local: local({ weaponPhysMin: 18, weaponPhysMax: 34, weaponCritChance: 6.25, weaponAttackRate: 1.52, critDamageBonusPct: 7, weaponDamageMult: 1.45 }),
     };
     // 미추적 갑옷(레벨 곡선 기본 수치, 요구치 0).
     const curveBody = {
@@ -92,7 +92,7 @@
       // 기록 없는 가방 장비(처음 화폐를 쓰면 기록이 생김).
       bag.push({ baseFormId: 0x13790, uniqueId: 0, displayName: "철 전투 도끼", equipped: false, tracked: false, count: 2,
         item: { ...rareMace, name: "좁은 철퇴", baseId: "base.Slim_Mace", rarity: "normal", affixes: [], implicit: [],
-          requirements: req(0, 0, 0, 0), local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55 }) } });
+          requirements: req(0, 0, 0, 0), local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55, weaponDamageMult: 1 }) } });
     }
     const sockets = new Map();
     const unidentified = new Map();
@@ -341,7 +341,7 @@
             affix("affix.LocalIncreasedAttackSpeed1", "suffix", "7% increased Attack Speed", "공격 속도 7% 증가"),
           ],
           requirements: req(16, 0, 32, 0),
-          local: local({ weaponPhysMin: 7, weaponPhysMax: 14, weaponCritChance: 5, weaponAttackRate: 1.6,
+          local: local({ weaponPhysMin: 7, weaponPhysMax: 14, weaponCritChance: 5, weaponAttackRate: 1.6, weaponDamageMult: 1.36,
             localFlatFireMin: 3, localFlatFireMax: 5 }),
         },
       };

@@ -13,6 +13,8 @@ struct GearTrial
     RE::ActorHandle second;                 // 징표를 옮겨 걸 둘째 적, 또는 바칠 소환수
     BowHealth healthBefore{};
     float peak = 0.0f;                      // 휘두르는 동안 적의 생명이 가장 많이 준 양
+    double freeze = 0.0;                    // 적에게 쌓인 동결 비율
+    bool coldHit = false;                   // 동결이 더 쌓였는지. 냉기로 맞아야 쌓인다
     struct Struck
     {
         struct Blow { double loss = 0.0, armor = 0.0; };
@@ -27,6 +29,8 @@ struct GearTrial
         }
     };
     std::map<std::string, Struck> struck;   // 장면 이름 → 타격
+    std::array<double, 2> handRaw{};        // 마지막 공격에서 오른손과 왼손이 낸 엔진 피해. 무기 옵션을 넣기 전의 값이다
+    bool powerHit = false;                  // 그 공격이 강공격이었는지
     int misses = 0;                         // 거리를 늘리며 잇달아 빗나간 수
     Clock::time_point shoutPressed{};
     bool voiced = false;                    // 외침이 시작됐는지
@@ -55,6 +59,7 @@ constexpr std::array<RE::FormID, 1> kShowcaseHelmets{ kIronHelmetId };
 constexpr std::array<RE::FormID, 1> kShowcaseGloves{ 0x00012E46 };  // ArmorIronGauntlets
 constexpr std::array<RE::FormID, 1> kShowcaseBoots{ 0x00012E4B };   // ArmorIronBoots
 constexpr std::array<RE::FormID, 2> kShowcaseRings{ 0x0001CF2B, 0x0003B97C };
+constexpr std::array<RE::FormID, 2> kShowcaseNecklaces{ 0x0009171B, 0x000877D5 };
 constexpr std::array<RE::FormID, 1> kShowcaseBows{ kBowWeapon };
 constexpr std::uint8_t kGearLevel = 90;  // 가장 높은 요구 레벨(아코야의 곤봉 78)을 채운다
 
@@ -101,7 +106,8 @@ bool WearShowcaseGear(RE::PlayerCharacter* p, Core::EquipSlot slot, std::span<co
     const auto key = ItemTracker::AddObjectWithTrackedUniqueId(p, form, UniqueIdUtil::CreateGameExtraDataList(), nullptr,
         ItemTracker::UntrackedAddPolicy::RemoveAgain, nullptr, true);
     if (!key.IsValid() || !ItemTracker::UpsertGen1(key, form->GetFormID(), record, false, true) ||
-        !EquipItemsTracked(p, RE::ActorEquipManager::GetSingleton(), { form->GetFormID(), key, record }, nullptr)) {
+        !EquipItemsTracked(p, RE::ActorEquipManager::GetSingleton(), { form->GetFormID(), key, record },
+            slot == Core::EquipSlot::OffHand ? RE::TESForm::LookupByID<RE::BGSEquipSlot>(kLeftHandSlotId) : nullptr)) {
         ShowcaseFailed(std::format("{}: 추적·기록·착용 실패(키 {})", baseId, key.IsValid()));
         return false;
     }
@@ -355,9 +361,10 @@ std::vector<MeleeProbeAction> BuildGearActions()
         custom([=](RE::PlayerCharacter* p) { (void)WearShowcaseBody(p, baseId, value); });
         wait(0.6f);
     };
-    const auto weapon = [&](std::vector<RE::FormID> forms, const char* baseId, std::optional<double> value = std::nullopt) {
+    using Affixes = std::vector<Core::Gen1RolledAffix>;
+    const auto weapon = [&](std::vector<RE::FormID> forms, const char* baseId, std::optional<double> value = std::nullopt, Affixes affixes = {}) {
         list.push_back({ .kind = K::UnequipLeft });
-        custom([=](RE::PlayerCharacter* p) { (void)WearShowcaseGear(p, Slot::MainHand, forms, baseId, value); });
+        custom([=](RE::PlayerCharacter* p) { (void)WearShowcaseGear(p, Slot::MainHand, forms, baseId, value, affixes); });
         wait(1.2f);
         script.Draw();
     };
@@ -373,10 +380,41 @@ std::vector<MeleeProbeAction> BuildGearActions()
         until(5.0f, [=] { return !attacking(); }, each);
         wait(0.3f, each);
     };
-    const auto watchLoss = [](RE::PlayerCharacter*) {
-        if (const auto foe = ShowcaseScript::NearFoe()) g_gear.peak = std::max(g_gear.peak, BowHealth::Read(foe.get()).LostSince(g_gear.healthBefore));
+    const auto freezeOnFoe = [] {
+        const auto foe = ShowcaseScript::NearFoe();
+        const auto state = foe ? AilmentRuntime::GetStateCopy(foe->GetFormID()) : std::nullopt;
+        return state ? state->poise[static_cast<std::size_t>(Core::PoiseKind::Freeze)].ratio : 0.0;
     };
-    const auto swing = [=, &list](Act before) {
+    const auto watchCold = [=] {
+        const double freeze = freezeOnFoe();
+        if (freeze > g_gear.freeze) g_gear.coldHit = true;
+        g_gear.freeze = freeze;
+    };
+    const auto beginCold = [=, &script] {
+        script.Custom([=](RE::PlayerCharacter*) { g_gear.freeze = freezeOnFoe(); g_gear.coldHit = false; });
+    };
+    const auto expectCold = [&](const std::string& name, bool cold) {
+        script.Custom([=](RE::PlayerCharacter*) {
+            LogShowcaseGear(std::format("{}: 냉기 적중 {}, 동결 {:.4f}.", name, g_gear.coldHit, g_gear.freeze));
+            if (g_gear.coldHit != cold) ShowcaseFailed(std::format("{}: 냉기 적중 {}(기대 {})", name, g_gear.coldHit, cold));
+        });
+    };
+    const auto watchLoss = [=](RE::PlayerCharacter*) {
+        const auto foe = ShowcaseScript::NearFoe();
+        if (!foe) return;
+        g_gear.peak = std::max(g_gear.peak, BowHealth::Read(foe.get()).LostSince(g_gear.healthBefore));
+        watchCold();
+    };
+    // 적의 생명을 채우고 읽는다. 다친 적은 때리는 사이에 조금씩 회복해, 그만큼 덜 닳은 것으로 재진다.
+    constexpr auto freshFoe = [] {
+        const auto foe = ShowcaseScript::NearFoe();
+        if (!foe) return;
+        if (const float lost = -BowHealth::Read(foe.get()).damage; lost > 0.0f) foe->AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, lost);
+        g_gear.healthBefore = BowHealth::Read(foe.get());
+    };
+    // 어떤 일격인지. 강공격은 버튼을 누르고 있으면 엔진이 낸다.
+    struct Blow { bool connected = true, crit = false, power = false, left = false; };
+    const auto swing = [=, &list](Act before, Blow blow = {}) {
         rest();
         custom([before = std::move(before)](RE::PlayerCharacter* p) {
             p->SetPosition(g_showcase.home, true);
@@ -385,26 +423,56 @@ std::vector<MeleeProbeAction> BuildGearActions()
             HoldShowcaseFacing(p);
             g_gear.peak = 0.0f;
         });
-        for (int i = 0; i < 4; ++i) {
-            list.push_back({ .kind = K::Tap, .right = true, .skipIf = attacking });
-            list.push_back({ .kind = K::Wait, .value = 0.6f, .skipIf = attacking, .until = attacking });
+        const bool probed = blow.power || blow.left;
+        if (probed) custom([](RE::PlayerCharacter* p) {
+            p->AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kStamina, p->GetActorValueMax(RE::ActorValue::kStamina));
+            Bow::Begin(p);
+            g_gear.shotCursor = Bow::Cursor();
+        });
+        if (blow.power) {
+            list.push_back({ .kind = K::Hold, .value = 1.0f, .right = !blow.left, .run = watchLoss });
+        } else {
+            for (int i = 0; i < 4; ++i) {
+                list.push_back({ .kind = K::Tap, .right = !blow.left, .skipIf = attacking });
+                list.push_back({ .kind = K::Wait, .value = 0.6f, .skipIf = attacking, .until = attacking });
+            }
+            custom([=](RE::PlayerCharacter*) { if (!attacking()) ShowcaseFailed("일반 공격이 시작되지 않음"); });
         }
-        custom([=](RE::PlayerCharacter*) { if (!attacking()) ShowcaseFailed("일반 공격이 시작되지 않음"); });
         rest(watchLoss);
+        if (probed) custom([=](RE::PlayerCharacter* p) {
+            g_gear.handRaw = {};
+            g_gear.powerHit = false;
+            for (const auto& e : Bow::EventsSince(g_gear.shotCursor)) {
+                if (e.kind != Bow::Kind::HitData || e.site != 0) continue;
+                g_gear.handRaw[(e.flags & std::to_underlying(RE::HitData::Flag::kLeftHand)) != 0 ? 1 : 0] += e.rawDamage;
+                if ((e.flags & std::to_underlying(RE::HitData::Flag::kPowerAttack)) != 0) g_gear.powerHit = true;
+            }
+            Bow::End(p);
+            LogShowcaseGear(std::format("엔진 피해 오른손 {:.3f}, 왼손 {:.3f}, 강공격 {}.", g_gear.handRaw[0], g_gear.handRaw[1], g_gear.powerHit));
+            if (blow.power && !g_gear.powerHit) ShowcaseFailed("강공격으로 맞지 않음");
+            if (blow.left && g_gear.handRaw[1] <= 0.0) ShowcaseFailed("왼손으로 맞지 않음");
+        });
         custom([](RE::PlayerCharacter*) { g_showcase.facing.reset(); });
     };
     const std::vector<RE::FormID> maces{ kIronMaceId, 0x00013988 };
     const std::vector<RE::FormID> bows{ kBowWeapon, 0x0003B562 };
 
+    // 지금 든 무기로 때릴 때 능력치가 말하는 배율. 무기 옵션은 연결하지 않아도 들어간다(결정 554).
+    constexpr auto kMain = static_cast<std::size_t>(Core::AttackHand::Main);
+    const auto hitFactor = [=](bool melee, Blow blow) {
+        const auto snap = stats();
+        if (!snap) return 0.0;
+        const auto& local = snap->weaponLocal[blow.left ? static_cast<std::size_t>(Core::AttackHand::Off) : kMain];
+        return (blow.connected ? snap->NativeAttackFactor(melee, blow.left) : 1.0) * snap->NativeWeaponHit(local, blow.connected).Damage() *
+            (blow.crit ? Core::NativeWeaponCritical(*snap, local, nullptr).addedDamageMult : 1.0);
+    };
     // 앞에 붙들어 둔 적을 서로 떨어진 일반 공격으로 때리고 피해를 적는다. 같은 이름으로 다시 부르면 이어서 모은다.
-    const auto strikes = [&](const std::string& name, int count) {
-        custom([](RE::PlayerCharacter*) {
-            CombatHooks::SetTestCritOverride(0);
+    const auto strikes = [&](const std::string& name, int count, Blow blow = {}) {
+        custom([=](RE::PlayerCharacter*) {
+            CombatHooks::SetTestCritOverride(blow.crit ? 1 : 0);
         });
         for (int i = 0; i < count; ++i) {
-            swing([](RE::PlayerCharacter*) {
-                if (const auto foe = ShowcaseScript::NearFoe()) g_gear.healthBefore = BowHealth::Read(foe.get());
-            });
+            swing([=](RE::PlayerCharacter*) { freshFoe(); }, blow);
             custom([name](RE::PlayerCharacter* p) {
                 const auto foe = ShowcaseScript::NearFoe();
                 if (g_gear.peak > 0.0f && foe) g_gear.struck[name].blows.push_back({ g_gear.peak, foe->AsActorValueOwner()->GetActorValue(RE::ActorValue::kDamageResist) });
@@ -412,9 +480,18 @@ std::vector<MeleeProbeAction> BuildGearActions()
             });
         }
         custom([=](RE::PlayerCharacter*) {
-            const auto snap = stats();
             CombatHooks::SetTestCritOverride(-1);
-            g_gear.struck[name].factor = snap ? snap->NativeAttackFactor(true) : 0.0;
+            auto& factor = g_gear.struck[name].factor;
+            factor = hitFactor(true, blow);
+            if (!blow.left) return;
+            // 양손에 무기를 들고 왼손 버튼을 누르면 두 손이 함께 때릴 수 있다. 손마다 제 무기의 배율을 받는다.
+            Blow hand = blow;
+            hand.connected = blow.connected && !g_gear.powerHit;  // 젬은 일반 공격에만 연결했다
+            hand.left = false;
+            const double right = hitFactor(true, hand);
+            hand.left = true;
+            const auto& raw = g_gear.handRaw;
+            factor = raw[0] + raw[1] > 0.0 ? (raw[0] * right + raw[1] * hitFactor(true, hand)) / (raw[0] + raw[1]) : 0.0;
         });
     };
     // 파워로 등록된 즉발 젬(결정 47)을 포효 키로 쓴다.
@@ -462,7 +539,6 @@ std::vector<MeleeProbeAction> BuildGearActions()
     // ---- 16종의 고정 옵션이 능력치로 들어오는지 ----
     using Stats = Core::StatSnapshot;
     struct Line { const char* base; Slot slot; std::vector<RE::FormID> forms; double (*read)(const Stats&); };
-    constexpr auto kMain = static_cast<std::size_t>(Core::AttackHand::Main);
     std::vector<RE::FormID> cuirasses(kItemsHeavyCuirassIds.begin(), kItemsHeavyCuirassIds.end());
     std::vector<RE::FormID> crossbows, bolts;
     if (auto* data = RE::TESDataHandler::GetSingleton()) {
@@ -561,13 +637,27 @@ std::vector<MeleeProbeAction> BuildGearActions()
         script.Title("처치 영광: " + name);
         weapon(maces, baseId);
         script.Enemy(kind);
-        swing([=](RE::PlayerCharacter* p) {
-            if (const auto foe = ShowcaseScript::NearFoe()) {
-                if (foe->IsHostileToActor(p) == (kind == Foe::Neutral)) ShowcaseFailed(std::format("{}: 때리기 전의 적대가 {}", name, foe->IsHostileToActor(p)));
+        // 한 번 휘두른 것이 빗나갈 수 있어 맞을 때까지 세 번 휘두른다. 맞았는데 죽지 않으면 더 휘두르지 않고 실패로 적는다.
+        const auto landed = [] {
+            const auto foe = ShowcaseScript::NearFoe();
+            return foe && (foe->IsDead() || g_gear.peak > 0.0f);
+        };
+        custom([](RE::PlayerCharacter*) { g_gear.peak = 0.0f; });
+        for (int i = 0; i < 3; ++i) {
+            const auto first = list.size();
+            swing([=](RE::PlayerCharacter* p) {
+                const auto foe = ShowcaseScript::NearFoe();
+                if (i > 0) LogShowcaseGear(std::format("{}: 빗나가 다시 휘두름({}).", name, DescribeShowcaseAim(p)));
+                else if (foe && foe->IsHostileToActor(p) == (kind == Foe::Neutral)) ShowcaseFailed(std::format("{}: 때리기 전의 적대가 {}", name, foe->IsHostileToActor(p)));
+                WeakenShowcaseFoe();
+                if (foe) g_gear.healthBefore = BowHealth::Read(foe.get());
+                g_gear.before = glory();
+            });
+            if (i == 0) continue;
+            for (auto at = first; at < list.size(); ++at) {
+                list[at].skipIf = [landed, own = list[at].skipIf] { return landed() || (own && own()); };
             }
-            WeakenShowcaseFoe();
-            g_gear.before = glory();
-        });
+        }
         custom([=](RE::PlayerCharacter*) {
             const auto foe = ShowcaseScript::NearFoe();
             g_gear.numbers[name] = glory() - g_gear.before;
@@ -682,6 +772,92 @@ std::vector<MeleeProbeAction> BuildGearActions()
     custom([](RE::PlayerCharacter*) { CompareShowcaseStrikes("영웅의 방어구", "전쟁 깃발"); });
     script.Dismiss();
     wait(3.0f);
+
+    // ---- 무기 옵션이 원본 타격에 들어가는지(결정 554) ----
+    // 같은 곤봉을 옵션 없이, 물리 증가로, 물리·냉기·공격 속도로, 치명타로 바꿔 들고 때린다. 냉기는 화염과 달리 지속 피해를 남기지 않는다.
+    const Affixes physicalMods{ { "affix.LocalIncreasedPhysicalDamagePercent4", Core::Gen1AffixType::Prefix, { 100.0 } } };
+    const Affixes mixedMods{ physicalMods.front(), { "affix.LocalAddedColdDamage8", Core::Gen1AffixType::Prefix, { 53.0, 80.0 } },
+        { "affix.LocalIncreasedAttackSpeed5", Core::Gen1AffixType::Suffix, { 18.0 } } };
+    const Affixes criticalMods{ { "affix.LocalCriticalStrikeChance6", Core::Gen1AffixType::Suffix, { 5.0 } },
+        { "affix.LocalCriticalMultiplier6", Core::Gen1AffixType::Suffix, { 25.0 } } };
+    struct Trial { const char* name; Affixes mods; bool cold = false, crit = false; };
+    const std::vector<Trial> trials{ { "", {} }, { ": 물리 증가", physicalMods }, { ": 물리·냉기·속도", mixedMods, true }, { ": 치명타", criticalMods, false, true } };
+    const auto compareTrials = [&](const std::string& from) {
+        custom([from, trials](RE::PlayerCharacter*) {
+            for (const auto& trial : trials) if (*trial.name) CompareShowcaseStrikes(from + trial.name, from);
+        });
+    };
+    // 목걸이의 공격 고정 피해는 연결한 공격에만 들어간다. 끼워 두면 연결했는지가 피해로도 갈린다.
+    const auto necklace = [&] {
+        custom([](RE::PlayerCharacter* p) {
+            (void)WearShowcaseGear(p, Slot::Amulet, kShowcaseNecklaces, "base.Azure_Amulet", std::nullopt,
+                Affixes{ { "affix.AddedPhysicalDamage9", Core::Gen1AffixType::Prefix, { 19.0, 32.0 } } });
+        });
+        wait(0.6f);
+    };
+    // 입력 배정만 비우면 맞는 젬이 든 칸이 저절로 연결된다(Core::ResolveInput). 연결을 끊으려면 칸의 젬까지 뺀다.
+    const auto connect = [&](Core::SkillInputSlot input, std::uint8_t slot, Core::NativeAttackKind attack, Core::SkyrimWeaponKind held, bool connected) {
+        custom([=](RE::PlayerCharacter*) {
+            if (connected) SetShowcaseGem(slot, Core::FormatAttackBindingId(attack), 1, kGearLevel);
+            SaveLoad::UpdateState([=](PersistentState& st) {
+                if (!connected) {
+                    for (auto& each : st.slots)
+                        if (each.occupied && Core::SaveRecord::CanAssignGemToInput(input, each.gem.gemId, g_dataPack)) each = { .slotIndex = each.slotIndex };
+                }
+                st.inputAssignments[static_cast<std::size_t>(input)] = connected ? slot : Core::kUnassignedSkillSlot;
+            });
+            (void)RefreshShowcaseStats();
+            const auto state = SaveLoad::GetStateCopy();
+            const auto found = Core::ResolveInput(state.inputAssignments, state.slots, input, { held }, {}, *g_dataPack).slotIndex;
+            if (found != (connected ? std::optional{ slot } : std::nullopt))
+                ShowcaseFailed(std::format("무기 옵션: 연결 {}이어야 하는데 연결된 칸 {}", connected, found ? static_cast<int>(*found) : -1));
+        });
+        wait(0.3f);
+    };
+    script.Title("무기 옵션: 평타");
+    script.Enemy(Foe::Near);
+    custom([](RE::PlayerCharacter*) {
+        const auto foe = ShowcaseScript::NearFoe();
+        const auto profile = foe ? MonsterRuntime::GetProfileCopy(foe->GetFormID()) : std::nullopt;
+        if (profile) ShowcaseFailed("무기 옵션: 견줄 적이 승격되어 저항이 있음");
+    });
+    necklace();
+    for (const bool connected : { false, true }) {
+        const std::string from = connected ? "연결한 평타" : "연결하지 않은 평타";
+        connect(Core::SkillInputSlot::NormalAttack, kStrikeSlot, Core::NativeAttackKind::MeleeStrike, Core::SkyrimWeaponKind::OneHandMace, connected);
+        for (const auto& trial : trials) {
+            weapon(maces, "base.Wooden_Club", std::nullopt, trial.mods);
+            beginCold();
+            strikes(from + trial.name, 2, { .connected = connected, .crit = trial.crit });
+            expectCold(from + trial.name, trial.cold);
+        }
+        compareTrials(from);
+    }
+    for (const auto& trial : { trials[0], trials[2] }) {
+        weapon(maces, "base.Wooden_Club", std::nullopt, trial.mods);
+        beginCold();
+        strikes(std::string("강공격") + trial.name, 2, { .connected = false, .power = true });
+        expectCold(std::string("강공격") + trial.name, trial.cold);
+    }
+    // 왼손 공격은 왼손 무기의 옵션만 받는다. 오른손에는 옵션 없는 곤봉을 든다.
+    for (const auto& trial : { trials[0], trials[2] }) {
+        custom([](RE::PlayerCharacter* p) { TakeOffShowcaseGear(p, Slot::OffHand); });
+        weapon(maces, "base.Wooden_Club");
+        custom([=](RE::PlayerCharacter* p) { (void)WearShowcaseGear(p, Slot::OffHand, maces, "base.Wooden_Club", std::nullopt, trial.mods); });
+        wait(1.2f);
+        script.Draw();
+        beginCold();
+        strikes(std::string("왼손 공격") + trial.name, 2, { .left = true });
+        expectCold(std::string("왼손 공격") + trial.name, trial.cold);
+    }
+    custom([](RE::PlayerCharacter* p) {
+        CompareShowcaseStrikes("연결한 평타", "연결하지 않은 평타");
+        CompareShowcaseStrikes("강공격: 물리·냉기·속도", "강공격");
+        CompareShowcaseStrikes("왼손 공격: 물리·냉기·속도", "왼손 공격");
+        TakeOffShowcaseGear(p, Slot::OffHand);
+        TakeOffShowcaseGear(p, Slot::Amulet);
+    });
+    script.Dismiss();
 
     // ---- 근접 타격 범위 ----
     // 멈춰 선 적의 팔이 뻗은 정도가 적마다 달라, 한 적을 세워 두고 나무 곤봉으로 앞뒤를 재어 견준다.
@@ -995,9 +1171,10 @@ std::vector<MeleeProbeAction> BuildGearActions()
     wait(1.0f);
 
     // ---- 활과 징표 ----
-    const auto draw = [&](const std::vector<RE::FormID>& forms, const char* baseId, RE::FormID ammoId, std::optional<double> value = std::nullopt) {
+    const auto draw = [&](const std::vector<RE::FormID>& forms, const char* baseId, RE::FormID ammoId, std::optional<double> value = std::nullopt,
+        Affixes affixes = {}) {
         custom([=](RE::PlayerCharacter* p) {
-            (void)WearShowcaseGear(p, Slot::MainHand, forms, baseId, value);
+            (void)WearShowcaseGear(p, Slot::MainHand, forms, baseId, value, affixes);
             if (auto* ammo = RE::TESForm::LookupByID<RE::TESAmmo>(ammoId)) p->AddObjectToContainer(ammo, nullptr, 40, nullptr);
         });
         wait(1.2f);
@@ -1093,6 +1270,54 @@ std::vector<MeleeProbeAction> BuildGearActions()
         LogShowcaseGear(std::format("대궁: 전설 등급 담금질의 품질 {:.1f}%.", quality));
         if (std::abs(quality - 20.0) > 0.5) ShowcaseFailed(std::format("대궁: 담금질 품질 {:.1f}%", quality));
     });
+
+    // 앞의 적을 옵션만 다른 무기로 쏘아 견준다. 화살은 쏠 때의 무기로 맞는다.
+    const auto shots = [&](const std::string& from, const std::vector<RE::FormID>& forms, const char* baseId, RE::FormID ammoId, float hold, float reload,
+        bool connected) {
+        for (const auto& trial : trials) {
+            const auto label = from + trial.name;
+            const Blow blow{ .connected = connected, .crit = trial.crit };
+            draw(forms, baseId, ammoId, std::nullopt, trial.mods);
+            beginCold();
+            for (int i = 0; i < 2; ++i) {
+                loose(hold, 2.0f, [=](RE::PlayerCharacter* p) {
+                    CombatHooks::SetTestCritOverride(blow.crit ? 1 : 0);
+                    freshFoe();
+                    g_gear.peak = 0.0f;
+                    atFoe(p);
+                }, watchLoss);
+                custom([=](RE::PlayerCharacter* p) {
+                    Bow::End(p);
+                    CombatHooks::SetTestCritOverride(-1);
+                    const auto foe = ShowcaseScript::NearFoe();
+                    if (g_gear.peak > 0.0f && foe) g_gear.struck[label].blows.push_back({ g_gear.peak, foe->AsActorValueOwner()->GetActorValue(RE::ActorValue::kDamageResist) });
+                    else ShowcaseFailed(std::format("{}: 빗나감({})", label, DescribeShowcaseAim(p)));
+                    g_gear.struck[label].factor = hitFactor(false, blow);
+                });
+                wait(reload);
+            }
+            expectCold(label, trial.cold);
+        }
+        compareTrials(from);
+    };
+    script.Title("무기 옵션: 활과 석궁");
+    script.Enemy(Foe::Near);
+    custom([](RE::PlayerCharacter* p) {
+        if (const auto foe = ShowcaseScript::NearFoe()) g_showcase.pinnedAt = ShowcaseScript::StandAt(p, foe.get(), 260.0f);
+    });
+    necklace();
+    connect(Core::SkillInputSlot::BowRelease, kBowRootSlot, Core::NativeAttackKind::BowShot, Core::SkyrimWeaponKind::Bow, false);
+    shots("연결하지 않은 활", bows, "base.Heavy_Bow", kBowAmmo, 2.2f, 0.5f, false);
+    if (!crossbows.empty() && !bolts.empty())
+        shots("연결하지 않은 석궁", crossbows, "base.Makeshift_Crossbow", bolts.front(), kCrossbowTriggerSec, 3.5f, false);
+    connect(Core::SkillInputSlot::BowRelease, kBowRootSlot, Core::NativeAttackKind::BowShot, Core::SkyrimWeaponKind::Bow, true);
+    shots("연결한 활", bows, "base.Heavy_Bow", kBowAmmo, 2.2f, 0.5f, true);
+    custom([](RE::PlayerCharacter* p) {
+        CompareShowcaseStrikes("연결한 활", "연결하지 않은 활");
+        TakeOffShowcaseGear(p, Slot::Amulet);
+        SetShowcaseGem(kBowRootSlot, "gem.LightningArrow", kGemLevel, kGearLevel);
+    });
+    script.Dismiss();
 
     script.Title("이중날개 활: 추가 반복");
     script.Enemy(Foe::Near);

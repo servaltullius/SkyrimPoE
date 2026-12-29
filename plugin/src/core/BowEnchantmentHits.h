@@ -60,7 +60,8 @@ namespace SkyrimPoE::Core
                 hit->covered = covered;
                 for (std::size_t i = 0; i < kElements.size(); ++i) {
                     auto apply = std::move(hit->pending[i]);
-                    if (apply && !covered.Includes(kElements[i])) effects[i] = {std::move(apply), damage, hit->projectileChance};
+                    if (apply && !covered.Includes(kElements[i]))
+                        effects[i] = {std::move(apply), damage * covered.Left(kElements[i]), hit->projectileChance};
                 }
             }
             return effects;
@@ -83,7 +84,7 @@ namespace SkyrimPoE::Core
             const auto i = element == DamageType::Cold ? 0 : 1;
             if (std::exchange(latest->taken[i], true)) return {Status::Duplicate, arrow};
             if (latest->covered.Includes(element)) return {Status::Covered, arrow};
-            if (latest->damage) return {Status::Matched, arrow, {apply, *latest->damage, latest->projectileChance}};
+            if (latest->damage) return {Status::Matched, arrow, {apply, *latest->damage * latest->covered.Left(element), latest->projectileChance}};
             latest->pending[i] = apply;
             return {Status::WaitingForHit, arrow};
         }

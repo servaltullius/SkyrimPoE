@@ -225,8 +225,11 @@ POE_TEST("Weapon quality from tempering amplifies physical weapon damage in both
         };
     };
     const auto plain = Snapshot(bow(0)), tempered = Snapshot(bow(20));
-    POE_CHECK(Near(tempered->NativeAttackFactor(false) / plain->NativeAttackFactor(false), 1.2));
-    POE_CHECK(Near(tempered->NativeAttackFactor(false, true) / plain->NativeAttackFactor(false, true), 1.0));
+    const auto native = [](const auto& snap, AttackHand hand) {
+        return snap->NativeWeaponHit(snap->weaponLocal[static_cast<std::size_t>(hand)], true).Damage();
+    };
+    POE_CHECK(Near(native(tempered, AttackHand::Main) / native(plain, AttackHand::Main), 1.2));
+    POE_CHECK(Near(native(tempered, AttackHand::Off) / native(plain, AttackHand::Off), 1.0));
     const auto phys = [](const auto& snap) { return snap->grantedAttackBase.byType[0].min; };
     POE_CHECK(phys(plain) == 0 || Near(phys(tempered) / phys(plain), 1.2));
 }

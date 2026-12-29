@@ -2144,6 +2144,7 @@
       const status = nativeAttackStatus(slot);
       if (status && !na.comparison) add("상태", status.text);
       add("적중 피해", `×${na.hitDamageMult}`);
+      if ((na.weaponDamageMult ?? 1) !== 1) add("그중 무기", `×${na.weaponDamageMult}`);
       if ((na.passiveDamageMult ?? 1) !== 1) add("그중 노드·장비", `×${na.passiveDamageMult}`);
       if (na.input === "bowRelease") {
         grid.dataset.bowDetails = String(slot.slotIndex);

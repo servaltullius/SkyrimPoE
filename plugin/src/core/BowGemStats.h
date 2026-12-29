@@ -40,7 +40,6 @@ namespace SkyrimPoE::Core
         double manaCost = 0.0;
         double primaryElementFraction = 0.0;
         double effectElementFraction = 0.0;
-        double boltFireShare = 0.0;               // 검은 불꽃 석궁이 볼트 피해에서 화염으로 바꾸는 몫
         SkillAilmentModifiers primaryAilments{};  // 화살의 직격
         SkillAilmentModifiers effectAilments{};   // 화살이 일으킨 효과(줄기·파편·폭발·낙뢰·우박)
         double arrowSpeedIncPct = 0.0;            // 화살비가 떨어지는 속도
@@ -64,11 +63,15 @@ namespace SkyrimPoE::Core
     [[nodiscard]] SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
         const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept;
     // 이미 엔진이 계산한 화살 피해의 상태 이상용 분포. 숫자의 단위(Skyrim 또는 PoE)는 그대로 유지한다.
+    // weapon: 쏜 무기의 유형별 몫. 무기 옵션의 원소는 그대로 두고 물리 몫만 젬의 원소로 바꾼다.
     [[nodiscard]] DamagePacket BowPrimaryAilmentPacket(const BowGemStats& stats, double damage,
-        const NativeAttackAugmentStats& supports) noexcept;
+        const NativeAttackAugmentStats& supports, const WeaponHitScale& weapon = {}) noexcept;
+    // 젬의 전환은 크기와 상태 이상에만 쓴다(결정 402). hit에서 전환으로 생긴 몫만 물리로 되돌린다.
+    // base: 증가를 적용하기 전의 BowPrimaryAilmentPacket, weapon: 그 피해를 쏜 무기의 유형으로 나눈 것.
+    [[nodiscard]] DamagePacket BowPrimaryHitPacket(DamagePacket hit, const DamagePacket& base, const DamagePacket& weapon) noexcept;
     // 번개 줄기와 파편의 실제 피해 분포. 포악함이 막은 원소 몫은 피해에 포함하지 않는다.
     [[nodiscard]] DamagePacket BowSecondaryHitPacket(const BowGemStats& stats, double damage,
-        const NativeAttackAugmentStats& supports) noexcept;
+        const NativeAttackAugmentStats& supports, const WeaponHitScale& weapon = {}) noexcept;
     [[nodiscard]] inline SkillAilmentModifiers BowPrimaryAilmentModifiers(const std::optional<BowGemStats>& gem,
         const NativeAttackAugmentStats& supports) noexcept
     {

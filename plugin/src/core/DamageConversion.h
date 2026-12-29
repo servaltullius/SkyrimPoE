@@ -90,14 +90,6 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] EnemyArmourBreaks& ActiveEnemyArmourBreaks() noexcept;
     [[nodiscard]] double EnemyArmourBreakThreshold(std::uint32_t monsterLevel) noexcept;
-    // Scale the two parts separately, then normalize the native hit after critical bonuses.
-    struct BoltDamage
-    {
-        double multiplier = 1.0;
-        double fireShare = 0.0;
-        [[nodiscard]] DamagePacket Split(double damage) const noexcept;
-    };
-    [[nodiscard]] BoltDamage ScaleBolt(double fireShare, double damageInc, double physicalInc) noexcept;
     [[nodiscard]] double AllyArmourDamage(double total, double physical, double armour, double poePhysical) noexcept;
 
     [[nodiscard]] double PhysicalDamageFraction(const DamagePacket& packet) noexcept;

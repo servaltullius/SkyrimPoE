@@ -55,12 +55,14 @@ namespace SkyrimPoE::Runtime
             Core::SupportDamage supportDamage;
             float splashRadius{};
             Core::SkillAilmentModifiers splashModifiers{};
+            double physicalDamageMult = 1.0;  // 보조 젬의 물리 피해 증폭. 무기 옵션의 원소 몫에는 붙지 않는다
         };
-        void QueueSplash(RE::Actor* primary, const AttackLink& link, double attackDamage, bool critical,
+        void QueueSplash(RE::Actor* primary, const AttackLink& link, const Core::DamagePacket& attackDamage, bool critical,
             bool mace, bool offHand, std::shared_ptr<const Core::StatSnapshot> stats, std::uint64_t generation);
 
         // 플레이어가 공격자인 실제 무기 적중(주 스레드, 사이클론 제외). 엔진 피해에 곱할 배율을 돌려준다(연결 없으면 1).
-        [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit,
+        // 물리에만 붙는 배율은 link에 따로 담는다. critical은 엔진 치명타와 무기 옵션으로 더 굴린 치명타를 합친 결과다.
+        [[nodiscard]] double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit, bool critical,
             Core::SkillAilmentModifiers* modifiers = nullptr, AttackLink* link = nullptr,
             std::optional<std::uint64_t> generation = {});
         void GainReckoning(double amount, std::uint64_t generation, std::uint32_t caster = 0,
@@ -80,7 +82,8 @@ namespace SkyrimPoE::Runtime
         void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
             std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage,
-            double openingExtra = 0.0, double openingLife = 0.0);
+            double openingExtra = 0.0, double openingLife = 0.0,
+            const Core::DamagePacket* hitTypes = nullptr);  // 여진도 최초 타격과 같은 유형으로 나눠 준다
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,

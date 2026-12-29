@@ -228,19 +228,30 @@ namespace SkyrimPoE::Core
         }
     };
 
+    // 이 적중이 냉기·번개로 이미 판정한 몫(0~1). 같은 무기의 마법부여(결정 400)는 남은 몫만 판정한다.
     struct WeaponAilmentElements
     {
-        bool cold{}, lightning{};
+        double cold{}, lightning{};
 
+        // 활 젬이 그 원소를 내면 마법부여는 다시 판정하지 않는다.
         static WeaponAilmentElements FromHit(const DamagePacket& hit) noexcept
         {
-            return { hit.byType[static_cast<std::size_t>(DamageType::Cold)].Average() > 0.0,
-                     hit.byType[static_cast<std::size_t>(DamageType::Lightning)].Average() > 0.0 };
+            return { hit.byType[static_cast<std::size_t>(DamageType::Cold)].Average() > 0.0 ? 1.0 : 0.0,
+                     hit.byType[static_cast<std::size_t>(DamageType::Lightning)].Average() > 0.0 ? 1.0 : 0.0 };
         }
-        bool Includes(DamageType type) const noexcept
+        // 무기 옵션과 패시브의 원소는 피해에서 차지한 만큼만 뺀다. 전부 빼면 작은 냉기 옵션이 냉기 마법부여를 꺼 버린다.
+        static WeaponAilmentElements ShareOf(const DamagePacket& hit) noexcept
         {
-            return (type == DamageType::Cold && cold) || (type == DamageType::Lightning && lightning);
+            const double total = hit.TotalAverage();
+            if (!(total > 0.0)) return {};
+            return { hit.byType[static_cast<std::size_t>(DamageType::Cold)].Average() / total,
+                     hit.byType[static_cast<std::size_t>(DamageType::Lightning)].Average() / total };
         }
+        double Left(DamageType type) const noexcept
+        {
+            return 1.0 - (type == DamageType::Cold ? cold : type == DamageType::Lightning ? lightning : 0.0);
+        }
+        bool Includes(DamageType type) const noexcept { return !(Left(type) > 0.0); }
     };
 
     // 결정 400: 냉기·번개 마법부여 무기의 동결·감전 판정. 바닐라 무기 피해는 PoE 단위가 없으므로, 그 적중이 깎은 생명이 대상 최대

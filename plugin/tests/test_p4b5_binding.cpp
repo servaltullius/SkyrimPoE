@@ -738,9 +738,10 @@ POE_TEST("Hailstorm uses crossbow and two-hand critical bonuses exactly once")
     POE_CHECK_NEAR(stats->bowCritBonusPct, base->bowCritBonusPct * 1.35, 1e-6);
     BowShotSnapshot shot;
     shot.stats = stats;
-    shot.gemStats = BowGemStats{.effect = BowGemEffect::Hailstorm, .effectElementFraction = 0.8, .boltFireShare = 0.25};
+    shot.gemStats = BowGemStats{.effect = BowGemEffect::Hailstorm, .effectElementFraction = 0.8};
+    shot.weaponHit.byType = {0.75, 0.25};
     POE_CHECK(!ResolveBowCriticalHit(shot, 15).critical && ResolveBowCriticalHit(shot, 15, 1).critical);
-    const auto packet = BowSecondaryHitPacket(*shot.gemStats, 100, {});
+    const auto packet = BowSecondaryHitPacket(*shot.gemStats, 100, {}, shot.weaponHit);
     POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Physical)].Average() == 15);
     POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Cold)].Average() == 60);
     POE_CHECK(packet.byType[static_cast<std::size_t>(DamageType::Fire)].Average() == 25);

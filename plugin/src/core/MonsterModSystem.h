@@ -31,6 +31,8 @@ namespace SkyrimPoE::Core
         double remainingHealthDamage = 0.0;
         bool hadAnyImpact = false;  // ES가 100% 흡수해도 true -> KillTracker 기여 보장
         double physicalHealthDamage = 0.0;  // Physical part left after type modifiers and ES.
+        double physicalAbsorbedByEs = 0.0;
+        [[nodiscard]] double PhysicalDealt() const noexcept { return physicalHealthDamage + physicalAbsorbedByEs; }
     };
 
     struct MonsterOutgoingModifier
