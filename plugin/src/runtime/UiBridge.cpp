@@ -46,6 +46,8 @@
 #include "runtime/UiHost.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/UncutGemRuntime.h"
+#include "runtime/SettingsMenu.h"
+#include "runtime/UserSettingsStore.h"
 
 #include "core/GemHelp.h"
 #include "core/InputAssignment.h"
@@ -108,6 +110,7 @@ namespace SkyrimPoE::Runtime
         constexpr auto kEnLangPath = "Data/SKSE/Plugins/SkyrimPoE/lang/en-US.json";
         constexpr auto kJsUpdateHud = "poeUpdateHud";
         constexpr auto kJsUpdateEnemyEs = "poeUpdateEnemyEs";
+        constexpr auto kJsSetHudLayout = "poeSetHudLayout";
         constexpr auto kJsUpdatePanel = "poeUpdatePanel";
         constexpr auto kJsOnPanelOpen = "poeOnPanelOpen";
         constexpr auto kJsOnPanelClose = "poeOnPanelClose";
@@ -231,7 +234,7 @@ namespace SkyrimPoE::Runtime
             std::uint8_t charmActiveMask = 0;
             std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
             std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
-            std::array<int, Core::kMaxGen1CharmSlots> charmActiveFlags{};
+            std::vector<Core::Gen1CharmSystem::ActiveEffect> charmEffects;
             bool mapActive = false;
             bool mapIsArena4 = false;
             bool mapInCell = false;
@@ -252,8 +255,31 @@ namespace SkyrimPoE::Runtime
             bool valid = false;
             Core::EnemyEsView view{};
             std::string name;
+            bool fighting = false;
         };
         CachedEnemyEs g_lastEnemyEs;
+
+        // HUD 뷰가 지금 그리는 배치(결정 556). 설정이 바뀌면 다른 스냅숏이 되므로 다시 보낸다.
+        UserSettingsStore::Snapshot g_sentHudSettings;
+        // 세이브를 불러올 때마다 바뀐다. HUD가 불러오기로 바뀐 레벨·경험치를 얻은 것으로 보지 않게 한다.
+        std::uint32_t g_hudSession = 0;
+
+        json PanelKeyLabels()
+        {
+            const auto settings = UserSettingsStore::Get();
+            json labels = json::object();
+            for (std::size_t i = 0; i < Core::kPanelActionCount; ++i) {
+                labels[std::string(Core::PanelActions()[i].id)] = UserSettingsStore::KeyLabel(settings->keys[i]);
+            }
+            return labels;
+        }
+
+        json HudLayoutPayload()
+        {
+            json layout = Core::HudLayoutJson(*UserSettingsStore::Get());
+            layout["keyLabels"] = PanelKeyLabels();
+            return layout;
+        }
 
         // 표시 후보로 쓸 수 있는 액터인지 보고, 적인지와 몬스터 프로필의 최대 ES를 붙인다(주 갱신 스레드).
         Core::EnemyEsCandidate MakeEnemyEsCandidate(RE::Actor* actor, RE::PlayerCharacter* player)
@@ -281,6 +307,7 @@ namespace SkyrimPoE::Runtime
             auto* player = RE::PlayerCharacter::GetSingleton();
             RE::NiPointer<RE::Actor> target;
             Core::EnemyEsView view{};
+            bool fighting = false;
             if (!panelOpen && player && !TrueHudBridge::OwnsSpecialBar()) {
                 RE::NiPointer<RE::Actor> crosshairActor;
                 if (const auto* pick = RE::CrosshairPickData::GetSingleton()) {
@@ -291,6 +318,7 @@ namespace SkyrimPoE::Runtime
                 const auto crosshairCandidate = MakeEnemyEsCandidate(crosshairActor.get(), player);
                 // 교전 기록이 아직 유효할 때만 폼을 찾는다(만료 뒤 매 프레임 조회하지 않음).
                 const auto engaged = MonsterRuntime::GetLastEngagedEnemy();
+                fighting = player->IsInCombat() || (engaged.actorId != 0 && Core::IsEnemyEsEngagementRecent(engaged.ageSec));
                 RE::NiPointer<RE::Actor> engagedActor;
                 Core::EnemyEsCandidate engagedCandidate;
                 if (engaged.actorId != 0 && Core::IsEnemyEsEngagementRecent(engaged.ageSec) &&
@@ -311,12 +339,15 @@ namespace SkyrimPoE::Runtime
                 const char* displayName = target->GetDisplayFullName();
                 name = displayName ? displayName : "";
             }
-            if (g_lastEnemyEs.valid && g_lastEnemyEs.view == view && g_lastEnemyEs.name == name) {
+            fighting = fighting && view.visible;
+            if (g_lastEnemyEs.valid && g_lastEnemyEs.view == view && g_lastEnemyEs.name == name &&
+                g_lastEnemyEs.fighting == fighting) {
                 return;
             }
             g_lastEnemyEs.valid = true;
             g_lastEnemyEs.view = view;
             g_lastEnemyEs.name = name;
+            g_lastEnemyEs.fighting = fighting;
 
             json payload{ { "visible", view.visible } };
             if (view.visible) {
@@ -325,6 +356,7 @@ namespace SkyrimPoE::Runtime
                 payload["current"] = view.current;
                 payload["max"] = view.max;
                 payload["fillPermille"] = view.fillPermille;
+                payload["fighting"] = fighting;
             }
             const std::string text = payload.dump(-1, ' ', false, json::error_handler_t::replace);
             UiHost::Call(UiHost::View::Hud, kJsUpdateEnemyEs, text.c_str());
@@ -1137,10 +1169,10 @@ namespace SkyrimPoE::Runtime
         using Core::Gen1CharmTriggerText;
 
         // 팩의 효과 원문(영어)을 화면용 한국어 문장으로. 수치는 팩 값을 쓴다.
-        std::string Gen1CharmEffectText(const Core::Gen1CharmDefinition& charm)
+        std::string Gen1CharmEffectText(const Core::Gen1CharmDefinition& charm, double amount)
         {
             using Kind = Core::Gen1CharmEffectKind;
-            const auto value = std::format("{:g}", charm.effect.value);
+            const auto value = std::format("{:g}", std::round(amount * 10.0) / 10.0);
             switch (charm.effect.kind) {
                 case Kind::ImmuneFreeze: return "빙결 면역";
                 case Kind::ImmuneBleed: return "출혈 면역";
@@ -1156,6 +1188,11 @@ namespace SkyrimPoE::Runtime
                 case Kind::ItemRarity: return "아이템 희귀도 " + value + "% 증가";
             }
             return charm.buffText;
+        }
+
+        std::string Gen1CharmEffectText(const Core::Gen1CharmDefinition& charm)
+        {
+            return Gen1CharmEffectText(charm, charm.effect.value);
         }
 
         json BuildGen1CharmsPayload(RE::PlayerCharacter* player, bool charmsEnabled)
@@ -1503,13 +1540,16 @@ namespace SkyrimPoE::Runtime
                 root["contentGeneration"] = Core::ActiveContentGeneration();
                 // 젬 규칙(소켓, 메타 젬, 미가공 젬)은 불러온 세계의 젬 세대를 따른다.
                 root["gemGeneration"] = SaveLoad::WorldGemGeneration();
-                root["uiScale"] = { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } };
+                const auto user = UserSettingsStore::Get();
+                root["uiScale"] = { { "auto", user->autoScale }, { "multiplier", user->scaleMultiplier } };
                 // 결정 311: 패널이 열린 동안(UI 모드) Magelight가 게임의 키보드 읽기를 막으므로 탭 단축키는 페이지가 받는다.
                 // DirectInput 스캔 코드 그대로 보내고, 페이지가 KeyboardEvent.code로 바꿔 맞춘다.
-                root["panelKeys"] = {
-                    { "skills", g_config->panelKey }, { "tree", g_config->treePanelKey },
-                    { "gear", g_config->gearPanelKey }, { "maps", g_config->mapPanelKey },
-                };
+                root["panelKeys"] = json::object();
+                for (std::size_t i = 0; i < Core::kPanelActionCount; ++i) {
+                    root["panelKeys"][std::string(Core::PanelActions()[i].id)] = user->keys[i];
+                }
+                root["hudLayout"] = HudLayoutPayload();
+                root["settingsMenuInstalled"] = SettingsMenu::IsInstalled();
                 root["enforceGemRequirements"] = g_config->enforceGemRequirements;
                 root["contentFeatures"] = {
                     { "crafting", features.crafting }, { "mapEntry", features.mapEntry },
@@ -2681,7 +2721,7 @@ namespace SkyrimPoE::Runtime
             return open && event.GetEventType() == RE::INPUT_EVENT_TYPE::kChar;
         }
 
-        void OpenPanelOnMainThread(std::uint8_t targetTab);
+        void OpenPanelOnMainThread(std::uint8_t targetTab, bool layout = false);
 
         void SwitchTabOnMainThread(std::uint8_t targetTab)
         {
@@ -2694,16 +2734,35 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        void TogglePanelOnMainThread(Core::PanelAction action)
+        {
+            // 단축키 순서의 앞 넷은 탭 번호와 같다. 화면 배치는 탭이 아니다.
+            static_assert(static_cast<std::uint8_t>(Core::PanelAction::Skills) == kTabSkills &&
+                static_cast<std::uint8_t>(Core::PanelAction::Tree) == kTabTree &&
+                static_cast<std::uint8_t>(Core::PanelAction::Gear) == kTabGear &&
+                static_cast<std::uint8_t>(Core::PanelAction::Maps) == kTabMaps);
+            const bool layout = action == Core::PanelAction::Layout;
+            const auto tab = layout ? kTabSkills : static_cast<std::uint8_t>(action);
+            if (!g_panelOpen.load(std::memory_order_acquire)) {
+                OpenPanelOnMainThread(tab, layout);
+            } else if (!layout && g_activeTab.load(std::memory_order_acquire) == tab) {
+                UiBridge::ClosePanelOnMainThread();
+            } else if (!layout) {
+                SwitchTabOnMainThread(tab);
+            }
+        }
+
         void HandleKeyboardEvents(RE::InputEvent* events)
         {
             if (!ModState::AllowsGameplay() || !g_config || !g_queue) {
                 return;
             }
+            // 결정 556: 설정 메뉴(SKSE Menu Framework)가 입력을 쥔 동안 누른 키로 패널을 열지 않는다(단축키를 바꾸려고 누른 키 포함).
+            if (SettingsMenu::IsBlockingInput()) {
+                return;
+            }
             const auto generation = g_queue->CurrentGeneration();
-            const std::uint32_t panelKey = g_config->panelKey;
-            const std::uint32_t treeKey = g_config->treePanelKey;
-            const std::uint32_t gearKey = g_config->gearPanelKey;
-            const std::uint32_t mapKey = g_config->mapPanelKey;
+            const auto settings = UserSettingsStore::Get();
             const bool open = g_panelOpen.load(std::memory_order_acquire);
 
             for (auto* ev = events; ev; ev = ev->next) {
@@ -2719,51 +2778,16 @@ namespace SkyrimPoE::Runtime
 
                 // 결정 311: 패널이 열린 동안의 탭 단축키·Esc는 페이지가 받는다(Magelight UI 모드는 게임의 키보드 읽기를 막음).
                 // 여기서는 닫힌 패널을 여는 것만 한다.
-                if (open) {
+                if (open || code == 0) {
                     continue;
                 }
 
-                if (code == panelKey) {
-                    g_queue->EnqueueForGeneration(generation, []() {
-                        if (!g_panelOpen.load(std::memory_order_acquire)) {
-                            OpenPanelOnMainThread(kTabSkills);
-                        } else if (g_activeTab.load(std::memory_order_acquire) == kTabSkills) {
-                            UiBridge::ClosePanelOnMainThread();
-                        } else {
-                            SwitchTabOnMainThread(kTabSkills);
-                        }
-                    });
-                } else if (code == treeKey) {
-                    g_queue->EnqueueForGeneration(generation, []() {
-                        if (!g_panelOpen.load(std::memory_order_acquire)) {
-                            OpenPanelOnMainThread(kTabTree);
-                        } else if (g_activeTab.load(std::memory_order_acquire) == kTabTree) {
-                            UiBridge::ClosePanelOnMainThread();
-                        } else {
-                            SwitchTabOnMainThread(kTabTree);
-                        }
-                    });
-                } else if (code == gearKey) {
-                    g_queue->EnqueueForGeneration(generation, []() {
-                        if (!g_panelOpen.load(std::memory_order_acquire)) {
-                            OpenPanelOnMainThread(kTabGear);
-                        } else if (g_activeTab.load(std::memory_order_acquire) == kTabGear) {
-                            UiBridge::ClosePanelOnMainThread();
-                        } else {
-                            SwitchTabOnMainThread(kTabGear);
-                        }
-                    });
-                } else if (code == mapKey) {
-                    g_queue->EnqueueForGeneration(generation, []() {
-                        if (!g_panelOpen.load(std::memory_order_acquire)) {
-                            OpenPanelOnMainThread(kTabMaps);
-                        } else if (g_activeTab.load(std::memory_order_acquire) == kTabMaps) {
-                            UiBridge::ClosePanelOnMainThread();
-                        } else {
-                            SwitchTabOnMainThread(kTabMaps);
-                        }
-                    });
+                const auto found = std::ranges::find(settings->keys, code);
+                if (found == settings->keys.end()) {
+                    continue;
                 }
+                const auto action = static_cast<Core::PanelAction>(found - settings->keys.begin());
+                g_queue->EnqueueForGeneration(generation, [action]() { TogglePanelOnMainThread(action); });
             }
         }
 
@@ -3012,6 +3036,30 @@ namespace SkyrimPoE::Runtime
                 if (op == "switchTab") {
                     const std::string tab = cmd.contains("tab") && cmd["tab"].is_string() ? cmd["tab"].get<std::string>() : "skills";
                     SwitchTabOnMainThread(TabIdFromName(tab));
+                    return;
+                }
+
+                // 결정 556: 화면 배치 저장. 세이브가 아니라 설정 파일에 남기므로 게임 상태 검사보다 앞에 둔다.
+                if (op == "saveHudLayout") {
+                    Core::HudLayout layout = UserSettingsStore::Get()->hud;
+                    std::string error = "pieces is missing";
+                    const bool valid = cmd.contains("pieces") && Core::ReadHudLayout(cmd["pieces"], layout, error);
+                    const bool saved = valid && UserSettingsStore::Update([&](Core::UserSettings& s) { s.hud = layout; });
+                    const std::string message = saved ? "화면 배치를 저장했습니다."
+                        : valid ? "화면 배치를 파일에 쓰지 못했습니다. 게임을 끄면 이번에 바꾼 자리가 사라집니다."
+                                : "화면 배치에 잘못된 값이 있어 저장하지 않았습니다.";
+                    if (!valid) {
+                        SKSE::log::warn("UiBridge: rejected HUD layout ({}).", error);
+                    }
+                    if (testResult) {
+                        *testResult = { saved, message };
+                    }
+                    if (!saved) {
+                        // 배치 화면만 열었으면 저장과 함께 닫히므로 게임 화면에도 알린다.
+                        RE::SendHUDMessage::ShowHUDMessage(("[SkyrimPoE] " + message).c_str());
+                    }
+                    PushToastToJs(saved, message);
+                    PushPanelStateToJs();
                     return;
                 }
 
@@ -4083,7 +4131,8 @@ namespace SkyrimPoE::Runtime
             RE::SendHUDMessage::ShowHUDMessage(text.c_str());
         }
 
-        void OpenPanelOnMainThread(std::uint8_t targetTab)
+        // layout이면 탭 대신 화면 배치를 띄운다(결정 556). 저장하거나 취소하면 패널째 닫힌다.
+        void OpenPanelOnMainThread(std::uint8_t targetTab, bool layout)
         {
             if (g_panelOpen.load(std::memory_order_acquire)) {
                 SwitchTabOnMainThread(targetTab);
@@ -4148,9 +4197,15 @@ namespace SkyrimPoE::Runtime
             g_panelOpen.store(true, std::memory_order_release);
             // 결정 263: 새 게임·일반 로드 뒤 미뤄 둔 시작 젬 보충을 패널을 처음 열 때 한다(패널 상태에 바로 보이게 먼저).
             (void)SaveLoad::GrantPendingStarterOnPanelOpen();
-            const std::string openArg = json{ { "tab", std::string(TabNameFromId(targetTab)) } }.dump();
+            // 화면 배치는 자리 자료가 있어야 그리므로 상태를 먼저 보낸다.
+            if (layout) {
+                PushPanelStateToJs();
+            }
+            const std::string openArg = json{ { "tab", std::string(TabNameFromId(targetTab)) }, { "layout", layout } }.dump();
             UiHost::Call(UiHost::View::Panel, kJsOnPanelOpen, openArg.c_str());
-            PushPanelStateToJs();
+            if (!layout) {
+                PushPanelStateToJs();
+            }
         }
     }
 
@@ -4255,6 +4310,7 @@ namespace SkyrimPoE::Runtime
         if (g_needResetOnMain.exchange(false, std::memory_order_acq_rel)) {
             g_searchFocused.store(false, std::memory_order_release);
             g_lastHud = CachedHud{};
+            ++g_hudSession;
             g_lastProcessedReqId.store(0, std::memory_order_release);
             g_hiddenKeys.reset();
         }
@@ -4301,6 +4357,11 @@ namespace SkyrimPoE::Runtime
             (void)UiHost::ReleaseStrayUiMode();
         }
 
+        // 결정 556: 설정 메뉴에서 "화면 배치 열기"를 누르고 그 메뉴가 닫혔으면 연다.
+        if (SettingsMenu::TakeLayoutRequest() && !g_panelOpen.load(std::memory_order_acquire)) {
+            OpenPanelOnMainThread(kTabSkills, true);
+        }
+
         // 빠진 뷰는 다시 만들되, 남은 뷰의 일은 계속한다(HUD가 없어도 열린 패널은 실시간 갱신을 받는다).
         if (!ViewUsable() && inGameplay) {
             EnsureViewCreated(false);
@@ -4335,6 +4396,7 @@ namespace SkyrimPoE::Runtime
         if (g_hudReloaded.exchange(false, std::memory_order_acq_rel)) {
             g_lastHud.valid = false;
             g_lastEnemyEs.valid = false;
+            g_sentHudSettings.reset();
         }
         // U8(결정 308·311): 패널이 열린 동안과 메인 메뉴·로딩·바닐라 전체화면 메뉴 중에는 HUD 뷰를 숨긴다.
         const bool showHud = inGameplay && !panelOpen && !IsOtherBlockingMenuOpen();
@@ -4349,6 +4411,10 @@ namespace SkyrimPoE::Runtime
             g_lastEnemyEs.valid = false;
         }
 
+        if (auto settings = UserSettingsStore::Get(); settings != g_sentHudSettings) {
+            UiHost::Call(UiHost::View::Hud, kJsSetHudLayout, HudLayoutPayload().dump().c_str());
+            g_sentHudSettings = std::move(settings);
+        }
         PushEnemyEsIfChanged(panelOpen);
 
         // HUD 값 변경 시에만 C++ -> JS 푸시(프레임 유휴 비용 0 유지)
@@ -4377,7 +4443,7 @@ namespace SkyrimPoE::Runtime
         const auto charmSlots = g_charmSystem ? g_charmSystem->Slots() : state.charmSlots;
         std::array<int, Core::kMaxCharmSlots> charmCharges{ -1, -1, -1 };
         std::array<int, Core::kMaxCharmSlots> charmKinds{ -1, -1, -1 };
-        std::array<int, Core::kMaxGen1CharmSlots> charmActiveFlags{};
+        std::vector<Core::Gen1CharmSystem::ActiveEffect> charmEffects;
         // HUD 칩 배열은 세대 0·1 칸 수가 같다고 본다(같은 charmCharges·charmKinds 배열을 씀).
         static_assert(Core::kMaxGen1CharmSlots == Core::kMaxCharmSlots);
         std::optional<std::array<Core::Gen1CharmSystem::SlotView, Core::kMaxGen1CharmSlots>> gen1CharmViews;
@@ -4400,10 +4466,12 @@ namespace SkyrimPoE::Runtime
                 if (form != forms.end()) {
                     charmKinds[i] = static_cast<int>(form - forms.begin());
                 }
-                // 소수 충전(예: 39.5)을 올림하면 발동 가능해 보이므로 내림한다. HUD는 남은 시간을 그리지 않아 발동 여부만 비교한다.
+                // 소수 충전(예: 39.5)을 올림하면 발동 가능해 보이므로 내림한다.
                 charmCharges[i] = static_cast<int>(std::floor(slot.charges));
-                charmActiveFlags[i] = slot.remainingSec > 0.0 ? 1 : 0;
             }
+            charmEffects = system->ActiveEffects();
+            // 남은 시간은 초 단위로 올려 1초에 한 번만 보낸다.
+            for (auto& effect : charmEffects) effect.remainingSec = std::ceil(effect.remainingSec);
         }
 
         const auto activeMapHud = MapDeviceRuntime::GetActiveMapStateCopy();
@@ -4444,7 +4512,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask != charmBonuses.activeMask ||
             g_lastHud.charmCharges != charmCharges ||
             g_lastHud.charmKinds != charmKinds ||
-            g_lastHud.charmActiveFlags != charmActiveFlags ||
+            g_lastHud.charmEffects != charmEffects ||
             g_lastHud.mapActive != mapActive ||
             g_lastHud.mapIsArena4 != mapIsArena4 ||
             g_lastHud.mapInCell != mapInCell ||
@@ -4474,7 +4542,7 @@ namespace SkyrimPoE::Runtime
             g_lastHud.charmActiveMask = charmBonuses.activeMask;
             g_lastHud.charmCharges = charmCharges;
             g_lastHud.charmKinds = charmKinds;
-            g_lastHud.charmActiveFlags = charmActiveFlags;
+            g_lastHud.charmEffects = charmEffects;
             g_lastHud.mapActive = mapActive;
             g_lastHud.mapIsArena4 = mapIsArena4;
             g_lastHud.mapInCell = mapInCell;
@@ -4500,7 +4568,6 @@ namespace SkyrimPoE::Runtime
                         { "charges", charmCharges[ci] },
                         { "maxCharges", slot.chargesMax },
                         { "active", slot.remainingSec > 0.0 },
-                        { "remainingSec", slot.remainingSec },
                     });
                     continue;
                 }
@@ -4518,8 +4585,29 @@ namespace SkyrimPoE::Runtime
                 });
             }
 
+            // 걸려 있는 효과는 칸이 아니라 효과마다 하나씩 보낸다. 칸에서 뺀 호신부의 효과도 끝날 때까지 남는다.
+            json charmEffectArr = json::array();
+            for (const auto& effect : charmEffects) {
+                const auto* charm = g_gen1Items->FindCharm(effect.charmId);
+                charmEffectArr.push_back({
+                    { "text", charm ? Gen1CharmEffectText(*charm, effect.value) : effect.charmId },
+                    { "secondsLeft", effect.remainingSec },
+                });
+            }
+            for (std::size_t kind = 0; kind < Core::kCharmKindCount; ++kind) {
+                if ((charmBonuses.activeMask & (1u << kind)) != 0) {
+                    const auto* cMeta = (g_itemData && g_itemData->IsLoaded()) ? g_itemData->FindCharm(static_cast<Core::CharmKind>(kind)) : nullptr;
+                    charmEffectArr.push_back({ { "text", cMeta ? cMeta->koName : std::string("참") }, { "secondsLeft", 0 } });
+                }
+            }
+
+            auto shot = BowReportJson(bow);
+            if (!shot.is_null()) {
+                shot["id"] = bow.shotId;  // 앞 발사와 결과가 같아도 새 발사로 보이게 한다
+            }
             json hud{
-                { "bowShot", BowReportJson(bow) },
+                { "bowShot", std::move(shot) },
+                { "charmEffects", std::move(charmEffectArr) },
                 { "esCurrent", esCur },
                 { "esMax", esMax },
                 { "exileLevel", state.exileLevel },
@@ -4548,8 +4636,7 @@ namespace SkyrimPoE::Runtime
                 { "mapPortalsTotal", mapIsArena4 ? Core::kArena4MaxPortals : Core::kNormalMapMaxPortals },
                 { "mapArenaPhase", mapArenaPhase },
                 { "mapAreaLevel", mapAreaLevel },
-                // 결정 283: 고해상도 UI 배율 설정(자동 배율은 UI가 화면 높이로 계산)
-                { "uiScale", { { "auto", g_config->uiAutoScale }, { "multiplier", g_config->uiScaleMultiplier } } }
+                { "session", g_hudSession }
             };
             const std::string payload = hud.dump(-1, ' ', false, json::error_handler_t::replace);
             UiHost::Call(UiHost::View::Hud, kJsUpdateHud, payload.c_str());
@@ -4574,6 +4661,11 @@ namespace SkyrimPoE::Runtime
     bool UiBridge::IsHudShown() noexcept
     {
         return g_hudShown.load(std::memory_order_acquire);
+    }
+
+    bool UiBridge::CanDrawHud() noexcept
+    {
+        return UiHost::ViewUsable(UiHost::View::Hud);
     }
 
     bool UiBridge::IsSearchFocused() noexcept

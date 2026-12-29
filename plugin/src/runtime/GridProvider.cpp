@@ -17,6 +17,7 @@
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UniqueIdUtil.h"
+#include "runtime/UserSettingsStore.h"
 
 namespace SkyrimPoE::Runtime::GridProvider
 {
@@ -33,7 +34,6 @@ namespace SkyrimPoE::Runtime::GridProvider
         std::atomic<std::uint64_t> world{1};
         std::atomic<bool> hostPresent{};
         bool providerEnabled{};
-        std::string gearKeyName;
         std::atomic<std::uint32_t> playerOwner{}, partnerOwner{}, merchantContainerOwner{};
         std::atomic<bool> worldReady{};
 
@@ -63,7 +63,7 @@ namespace SkyrimPoE::Runtime::GridProvider
                     Core::ItemTooltip tip;
                     const char* name = !only ? obj->GetName() : nullptr;
                     if (DescribeItem(row, items, gems, stat, meta, Proof::Grid, name ? name : "", !only, tip) && !only)
-                        row.tile.lines = Core::BuildItemTooltipLines(tip, gearKeyName);
+                        row.tile.lines = Core::BuildItemTooltipLines(tip, UserSettingsStore::KeyLabel(Core::PanelAction::Gear));
                     if (row.tile.role != Role::Other || !row.tile.lines.empty()) rows.push_back(std::move(row));
                 };
                 int numbered = 0;
@@ -419,21 +419,12 @@ namespace SkyrimPoE::Runtime::GridProvider
         if (!messaging->RegisterListener(nullptr, OnMessage)) SKSE::log::warn("Grid Inventory: listener registration failed.");
     }
     void Initialize(const Core::Gen1ItemPack* pack, const Core::DataPack* data, Core::StatEngine* engine,
-        bool enabled, bool drops, std::uint32_t gearKey)
+        bool enabled, bool drops)
     {
         items = pack;
         gems = data;
         stats = engine;
-        if (gearKey) {
-            // Skyrim uses DirectInput scan codes; the high bit denotes an extended key.
-            // Windows names Num Lock with the extended bit and Pause without it.
-            if (gearKey == 0x45 || gearKey == 0xC5) gearKey ^= 0x80;
-            const auto scan = ((gearKey & 0x7f) << 16) | ((gearKey & 0x80) << 17);
-            wchar_t label[64]{};
-            const auto length = REX::W32::GetKeyNameTextW(static_cast<std::int32_t>(scan), label, std::size(label));
-            if (length > 0) gearKeyName = SKSE::stl::utf16_to_utf8(std::wstring_view(label, length)).value_or("");
-        }
-        SkyUiTooltip::SetSources(items, gems, stats, gearKeyName);
+        SkyUiTooltip::SetSources(items, gems, stats);
         live.SetDropsEnabled(drops);
         providerEnabled = enabled && pack;
         RegisterProvider();

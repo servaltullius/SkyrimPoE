@@ -58,6 +58,7 @@
 #include "runtime/SoundEffects.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
+#include "runtime/UserSettingsStore.h"
 #include "runtime/UncutFormTables.generated.h"
 #include "runtime/UncutGemRuntime.h"
 #include "runtime/UniqueIdUtil.h"
@@ -22840,7 +22841,7 @@ namespace SkyrimPoE::Runtime
                 std::uint32_t quickInvKey = RE::ControlMap::kInvalid;
                 std::uint32_t quickMapKey = RE::ControlMap::kInvalid;
                 std::uint32_t journalKey = RE::ControlMap::kInvalid;
-                std::uint32_t treeKey = g_config ? g_config->treePanelKey : 0x26u;
+                std::uint32_t treeKey = UserSettingsStore::Get()->Key(Core::PanelAction::Tree);
                 if (auto* cm = RE::ControlMap::GetSingleton()) {
                     if (auto* ue = RE::UserEvents::GetSingleton()) {
                         quickMagicKey = cm->GetMappedKey(ue->quickMagic, RE::INPUT_DEVICE::kKeyboard);
@@ -23345,7 +23346,7 @@ namespace SkyrimPoE::Runtime
             if (FormIds::Lookup<RE::TESObjectMISC>(FormIds::kAscendancy4Tribute) != nullptr) ++s6Found;
             if (FormIds::Lookup<RE::TESObjectSTAT>(FormIds::kLootBeamMap) != nullptr) ++s6Found;
 
-            const std::uint32_t mapKey = g_config->mapPanelKey;
+            const std::uint32_t mapKey = UserSettingsStore::Get()->Key(Core::PanelAction::Maps);
             bool mapKeyCollides = false;
             if (auto* cm = RE::ControlMap::GetSingleton()) {
                 constexpr std::array<std::string_view, 6> kVanillaKeys = {

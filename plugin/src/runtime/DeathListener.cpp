@@ -14,6 +14,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/UiBridge.h"
 #include "runtime/WorldDropTracker.h"
 
 #include "core/ContentFeatures.h"
@@ -406,8 +407,10 @@ namespace SkyrimPoE::Runtime
                     }
 
                     if (exileRes.levelsGained > 0) {
-                        const auto msg = std::format("[SkyrimPoE] 유배자 레벨 {} 달성!", exileRes.newLevel);
-                        RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
+                        if (!UiBridge::CanDrawHud()) {
+                            const auto msg = std::format("[SkyrimPoE] 유배자 레벨 {} 달성!", exileRes.newLevel);
+                            RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
+                        }
                         SKSE::log::info("DeathListener: Exile leveled up to {} (+{} lvl, +{} XP, M_eff={}, mult={:.2f}).",
                             exileRes.newLevel, exileRes.levelsGained, reward.exileXpGained,
                             reward.effectiveMonsterLevel, reward.xpMultiplier);

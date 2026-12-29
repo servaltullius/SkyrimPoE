@@ -31,7 +31,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
     TestRecovery GetTestRecovery();
     bool PageReady();
 #endif
-    std::string_view GearKey() noexcept;
+    std::string GearKey();
     bool Shown();
     void ObservePage();
     void HoldNextMeasurement();
@@ -41,8 +41,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
     bool ViewAvailable();
     bool DisabledForWorld();
 
-    void SetSources(const Core::Gen1ItemPack* items, const Core::DataPack* gems, Core::StatEngine* engine,
-                    std::string_view gearKey);
+    void SetSources(const Core::Gen1ItemPack* items, const Core::DataPack* gems, Core::StatEngine* engine);
     bool CanShow();
     Core::SkyTooltip::CardContent DescribeSelection(const TooltipProbe::Sample& sample);
     Core::SkyTooltip::Geometry Geometry(const TooltipProbe::Sample& sample);

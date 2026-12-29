@@ -8,7 +8,7 @@ namespace SkyrimPoE::Runtime::GridProvider
 {
     void Listen(const SKSE::MessagingInterface* messaging);
     void Initialize(const Core::Gen1ItemPack* items, const Core::DataPack* gems, Core::StatEngine* stats,
-        bool enabled, bool drops, std::uint32_t gearKey);
+        bool enabled, bool drops);
     void InventoryChanged(std::uint32_t oldOwner, std::uint32_t newOwner) noexcept;
     void Invalidate() noexcept;
     void WorldReady() noexcept;

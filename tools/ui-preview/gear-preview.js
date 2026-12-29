@@ -297,7 +297,7 @@
           itemDrops: true, identification: true, equipmentStats: true, virtualSlots: slotsMode, contentGeneration: 1,
         },
         className, unallocatedPoints: 0, enforceGemRequirements: true,
-        panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
+        ...window.poePreviewHud.panel(),
         slots: Array.from({ length: 9 }, (_, i) => ({ slotIndex: i, occupied: false })),
         inventory: [], nativeSpells: [], uncutGems: [],
         stats: {
@@ -518,6 +518,7 @@
 
     window.poeCommand = (message) => {
       const cmd = JSON.parse(message);
+      if (window.poePreviewHud.command(cmd)) return push();
       if (cmd.op === "close") {
         window.poeOnPanelClose();
         return;

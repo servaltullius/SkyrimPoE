@@ -14,6 +14,12 @@ A work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot 
 - `prototypes/`에는 위험 요소를 먼저 확인한 시험용 코드와 모드가 있습니다.
 - 설계 문서에는 아직 정하지 않은 항목과 실행으로 확인하지 못한 가정이 남아 있습니다. 문서 안에서 `[확정]`, `[잠정]`, `[미정]`, `미확인`으로 구분해 적습니다.
 
+### 단축키와 화면 표시 설정
+
+[SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)를 설치하면 게임 안에서 설정할 수 있습니다. 그 메뉴(처음 키 F1)의 **Skyrim PoE**에서 패널을 여는 키, 게임 중 표시가 나오는 때와 크기, 화면 배율을 바꿉니다. 메뉴 글꼴에 한글이 없으면 영어로 나옵니다. 한글로 보려면 `SKSEMenuFramework.ini`에서 `EnableKorean = true`로 바꾸세요.
+
+표시의 자리는 패널 오른쪽 위 **화면 배치**에서 끌어서 옮깁니다. 바꾼 값은 `SKSE/Plugins/SkyrimPoE_User.json`에 저장되고 모든 세이브에 함께 쓰입니다. 이 파일을 지우면 `SkyrimPoE.ini`의 값으로 돌아갑니다. 프레임워크를 설치하지 않으면 단축키와 배율은 `SkyrimPoE.ini`에서 바꿉니다.
+
 ### Grid Inventory 선택 연동 (세대 1)
 
 기본 장비·제작 화면은 자체 패널입니다. 확장 API v1(배지·툴팁·끌어다 놓기)과 두 반지 연동은 이 API를 제공하는 Grid Inventory 1.6.6 이상에서 지원합니다. SkyrimPoE는 Grid의 준비 메시지로 연동 여부를 감지하므로 1.6.6 이전 버전은 지원하지 않습니다.
@@ -102,7 +108,7 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 
 프로토타입 2는 엔진의 근접 타격 함수의 주소와 인자를 [Precision](https://github.com/ersh1/Precision)(ersh1, GPL-3.0)의 소스에서 확인해 씁니다. 빌드에는 [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG)(alandtse, GPL-3.0-or-later와 모딩 예외·GPL-3.0 링크 예외)가 필요합니다. 프로토타입 1·3·4는 v9.0.2로 빌드했고 그 판은 이 저장소에 포함하지 않았습니다. 프로토타입 2·5(2026-11-19부터)와 6 이후는 아래의 v16.4.0으로 빌드합니다. 본 모드는 v16.4.0으로 빌드하기로 했고, 그 판을 `external/CommonLibSSE-NG`에 서브모듈로 두었습니다(`git submodule update --init external/CommonLibSSE-NG`로 받습니다).
 
-본 모드 DLL은 [Magelight UI](https://github.com/Severause/MagelightUI)의 API 헤더(MIT, `plugin/src/runtime/magelight/`의 LICENSE)를 포함합니다. Magelight UI 자체(Ultralight 런타임 포함)는 함께 배포하지 않으며, 사용자가 따로 설치하는 선행 모드입니다.
+본 모드 DLL은 [Magelight UI](https://github.com/Severause/MagelightUI)의 API 헤더(MIT, `plugin/src/runtime/magelight/`의 LICENSE)를 포함합니다. Magelight UI 자체(Ultralight 런타임 포함)는 함께 배포하지 않으며, 사용자가 따로 설치하는 선행 모드입니다. [SKSE Menu Framework](https://github.com/QTR-Modding/SKSE-Menu-Framework-3-API)의 API 헤더(LGPL-2.1, `plugin/external/SKSEMenuFramework/`의 LICENSE)도 포함하며, 프레임워크 본체는 배포하지 않습니다.
 
 ## 알림
 

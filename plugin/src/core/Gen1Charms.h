@@ -33,6 +33,16 @@ namespace SkyrimPoE::Core
             bool unlocked = false;
         };
 
+        // 지금 걸려 있는 효과. 같은 호신부가 여러 칸에 있어도 하나이고, 칸에서 빼도 끝날 때까지 남는다.
+        struct ActiveEffect
+        {
+            std::string charmId;
+            double value = 0.0;         // 효과 증가까지 곱한 값
+            double remainingSec = 0.0;  // 실제로 남은 시간. 끝나지 않으면 0
+
+            [[nodiscard]] bool operator==(const ActiveEffect&) const noexcept = default;
+        };
+
         // 팩은 이 객체보다 오래 살아야 하며, 메서드 호출 중에는 변경되지 않아야 한다.
         explicit Gen1CharmSystem(const Gen1ItemPack* pack) noexcept : pack_(pack) {}
 
@@ -56,6 +66,7 @@ namespace SkyrimPoE::Core
         bool Tick(double deltaSec, bool gamePaused);
 
         [[nodiscard]] CharmActiveBonuses ComputeActiveBonuses() const;
+        [[nodiscard]] std::vector<ActiveEffect> ActiveEffects() const;
         [[nodiscard]] GateStats GetGateStatsForTest() const;
 
     private:
@@ -67,6 +78,7 @@ namespace SkyrimPoE::Core
         mutable std::mutex mutex_;
         std::array<CharmSlot, kMaxGen1CharmSlots> slots_{};
         [[nodiscard]] std::size_t EffectiveSlots() const noexcept;
+        [[nodiscard]] double EffectMultiplier() const noexcept;
         std::size_t unlockedSlots_ = 0;
         double chargeGainFactor_ = 1.0;
         double chargeCostFactor_ = 1.0;

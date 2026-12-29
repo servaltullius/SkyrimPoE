@@ -92,7 +92,7 @@
         .map((id) => [id, settings.freeRefund ? 0 : 1]));
       const cls = tree.classSelected ? rules.classById.get(tree.classId) : null;
       window.poeUpdatePanel(JSON.stringify({
-        activeTab, exileLevel, exileXp: 0, exileReqXp: 0,
+        ...window.poePreviewHud.panel(), activeTab, exileLevel, exileXp: 0, exileReqXp: 0,
         ...(preview10 ? { gemGeneration: 1, grantedSkills: grantedSkills(),
           slots: Array.from({ length: 9 }, (_, slotIndex) => ({ slotIndex, occupied: false })) } : {}),
         className: cls ? cls.nameKo || cls.name : "미선택",
@@ -188,6 +188,7 @@
 
     window.poeCommand = (message) => {
       const cmd = JSON.parse(message);
+      if (window.poePreviewHud.command(cmd)) return updatePanel();
       if (cmd.op === "close") {
         window.poeOnPanelClose();
         return;

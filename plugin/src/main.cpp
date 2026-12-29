@@ -62,6 +62,8 @@
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
 #include "runtime/UncutFormTables.generated.h"
+#include "runtime/UserSettingsStore.h"
+#include "runtime/SettingsMenu.h"
 #include "runtime/WorldDropTracker.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
@@ -418,6 +420,7 @@ namespace
         for (const auto& w : cfgRes.warnings) {
             SKSE::log::warn("Config warning: {}", w);
         }
+        Runtime::UserSettingsStore::Load(g_config);
 
         if (generation && g_serializationInstalled) {
             if (auto reason = VerifyEspForms(generation->contentGeneration, generation->gameVersion); !reason.empty()) {
@@ -449,7 +452,7 @@ namespace
         const auto* gen1Items = generation->contentGeneration == 1 ? &g_gen1Items : nullptr;
         auto* legacyCharms = gen1Items ? nullptr : &g_charmSystem;
         Runtime::GridProvider::Initialize(gen1Items, &g_dataPack, &g_statEngine,
-            g_config.gridEnabled, g_config.gridDrops, g_config.gearPanelKey);
+            g_config.gridEnabled, g_config.gridDrops);
         Runtime::Gen1CharmRuntime::Initialize(gen1Items);
         Runtime::EquipmentSync::Initialize(&g_itemData, legacyCharms, gen1Items);
         Runtime::CraftingRuntime::Initialize(&g_itemData, &g_dataPack, &g_treeData, &g_config,
@@ -501,6 +504,7 @@ namespace
             &g_commandQueue, &g_statEngine, &g_energyShield, &g_dataPack, &g_treeData, &g_itemData, &g_config,
             &g_skillSystem, legacyCharms, gen1Items);
         Runtime::TrueHudBridge::Initialize(&g_config);  // 결정 184 ④·186: 선택 연동(기본 끔)
+        Runtime::SettingsMenu::Install();  // 결정 556: 선택 연동(SKSE Menu Framework가 있으면)
 
         Runtime::SaveLoad::AddRevertCallback([]() {
             Runtime::MonsterRuntime::ResetOnRevert();

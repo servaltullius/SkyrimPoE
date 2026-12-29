@@ -5,6 +5,7 @@
 #include "core/Types.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/UiHost.h"
+#include "runtime/UserSettingsStore.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/GridProvider.h"
 #include "core/StatEngine.h"
@@ -87,12 +88,17 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
         bool mouseDriven{};
         std::array<Timer, 9> times;
         Clock::time_point reportSince{};
+        json UiScale()
+        {
+            const auto user = UserSettingsStore::Get();
+            return {{"auto", user->autoScale}, {"multiplier", user->scaleMultiplier}};
+        }
+
         double Milliseconds(Clock::duration d)
         {
             return std::chrono::duration<double, std::milli>(d).count();
         }
 
-        json uiScale;
         bool disabledForWorld = false;
         bool permanentlyDisabled = false;
         Clock::time_point nextCreate{};
@@ -377,7 +383,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
 
         bool Draw(const Sample& sample, std::uint32_t worldId)
         {
-            const auto drawing = TooltipProbe::Drawing(sample, page.ReadyPage(), seenDomEpoch, measurement, uiScale);
+            const auto drawing = TooltipProbe::Drawing(sample, page.ReadyPage(), seenDomEpoch, measurement, UiScale());
             std::unique_lock lock(viewMutex);
             if (!worldReady.load() || worldId != world.load() || seenDomEpoch != UiHost::TooltipDomEpoch() || !activeMenu ||
                 activeMenuEpoch != MenuEpoch(*activeMenu))
@@ -396,7 +402,6 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
 #endif
         // UiBridge::Install이 SaveLoad::SetContentCheck보다 먼저 돌므로, 콘텐츠 검사가 먼저 정해 둔 세대를 본다.
         popup = config.tooltipDiagnostics && config.tooltipDiagnosticsLayer == Core::Config::TooltipLayer::Popup;
-        uiScale = {{"auto", config.uiAutoScale}, {"multiplier", config.uiScaleMultiplier}};
         static MenuSink sink;
         if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(&sink);
         enabled.store(true);
@@ -919,7 +924,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             if (omitted)
                 pageLines.push_back({{"text", std::format("…외 {}줄", omitted)}, {"kind", 7}, {"separator", true}});
             Send("poeTooltipMeasure", {{"id", Id(pending->id)},
-                                       {"uiScale", uiScale},
+                                       {"uiScale", UiScale()},
                                        {"minimum", minimumCard},
                                        {"maxWidth", settings.tooltipMaxWidth},
                                        {"pixelWidth", maxPixelWidth},

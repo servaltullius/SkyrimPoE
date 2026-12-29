@@ -110,6 +110,7 @@ POE_TEST("P5 charms: duplicate charms use the first charged open slot in slot or
     auto views = charms.SlotViews();
     POE_CHECK(views[0].charges == 0.0 && views[1].charges == 40.0);
     POE_CHECK(views[0].remainingSec == 4.0 && views[1].remainingSec == 4.0);
+    POE_CHECK((charms.ActiveEffects() == std::vector{ Gen1CharmSystem::ActiveEffect{ "charm.Ruby", 25.0, 4.0 } }));
     POE_CHECK(!charms.TryTrigger(Gen1CharmTrigger::FireHit));
     POE_CHECK(charms.SlotViews()[1].charges == 40.0);
     POE_CHECK(charms.Tick(4.0, false));
@@ -256,6 +257,15 @@ POE_TEST("P5 charms: equipment changes preserve active buffs and revert clears s
     POE_CHECK(charms.TryTrigger(Gen1CharmTrigger::FireHit));
     POE_CHECK(charms.TryTrigger(Gen1CharmTrigger::Stun));
     POE_CHECK(charms.UnequipCharm(0));
+    // 화면에 보일 효과는 칸에서 뺀 호신부도 담고, 수치는 실제로 걸린 만큼이며 시간은 느려진 만큼 길다
+    PassiveStatTotals passives;
+    passives.charmEffectIncPct = 20.0;
+    passives.buffExpirySlowerPct = 50.0;
+    charms.SetPassives(passives);
+    const auto effects = charms.ActiveEffects();
+    POE_CHECK(effects.size() == 2 && effects[0].charmId == "charm.Ruby" && effects[0].value == charms.ComputeActiveBonuses().fireResist);
+    POE_CHECK(effects[0].value == 30.0 && effects[0].remainingSec == 8.0);
+    charms.SetPassives({});
     const auto active = charms.ComputeActiveBonuses();
     POE_CHECK(active.activeGen1CharmIds.size() == 2 && active.fireResist == 25.0 && active.cannotBeStunned);
     POE_CHECK(charms.Tick(3.0, false));

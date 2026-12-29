@@ -127,11 +127,12 @@ def main():
     page = (UI / "index.html").read_text(encoding="utf-8")
     html = page.replace(
         '<script src="app.js"></script>',
-        '<script src="preview.js"></script>\n  <script src="skill-gems-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
+        '<script src="hud-preview.js"></script>\n  <script src="preview.js"></script>\n  <script src="skill-gems-preview.js"></script>\n  <script src="skills-preview.js"></script>\n'
         '  <script src="gear-preview.js"></script>\n  <script src="maps-preview.js"></script>\n  <script src="app.js"></script>',
     )
     preview_html = page.replace('<script src="app.js"></script>',
-                                '<script src="preview.js"></script>\n  <script src="app.js"></script>')
+                                '<script src="hud-preview.js"></script>\n  <script src="preview.js"></script>\n'
+                                '  <script src="app.js"></script>')
     assets = {
         "/skill-gems-preview.js": (JS_TYPE, ("window.POE_SKILL_GEMS = " + json.dumps(skill_gems()) + ";").encode("utf-8")),
         "/style.css": ("text/css; charset=utf-8", (UI / "style.css").read_bytes()),
@@ -140,9 +141,12 @@ def main():
         "/gear-preview.js": (JS_TYPE, ("window.POE_PREVIEW_JEWELS = " + json.dumps(preview_jewels()) + ";\n").encode()
                              + (HERE / "gear-preview.js").read_bytes()),
         **{f"/{name}.js": (JS_TYPE, (UI / f"{name}.js").read_bytes())
-           for name in ("app", "tree", "gear", "maps", "hud")},
-        # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html, 값은 비어 있음).
-        "/hud.html": ("text/html; charset=utf-8", (UI / "hud.html").read_bytes()),
+           for name in ("app", "tree", "gear", "maps", "hud", "hud-pieces", "layout")},
+        "/hud-preview.js": (JS_TYPE, b"window.POE_HUD_LAYOUT = " + (HERE / "hud-layout.json").read_bytes() + b";\n"
+                            + (HERE / "hud-preview.js").read_bytes()),
+        # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html?state=fight).
+        "/hud.html": ("text/html; charset=utf-8", (UI / "hud.html").read_text(encoding="utf-8").replace(
+            "</body>", '  <script src="hud-preview.js"></script>\n</body>').encode("utf-8")),
         **{f"/img/{png.name}": ("image/png", png.read_bytes()) for png in sorted((UI / "img").glob("*.png"))},
     }
     tree_scripts = {

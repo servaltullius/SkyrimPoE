@@ -27,6 +27,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/UiBridge.h"
 
 #include <atomic>
 #include <mutex>
@@ -594,7 +595,7 @@ namespace SkyrimPoE::Runtime
                     });
                     SaveLoad::PersistCharmSlotsFromSystem();
                 }
-                if (!msg.empty()) {
+                if (!msg.empty() && !UiBridge::CanDrawHud()) {
                     RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
                 }
             });
@@ -2417,9 +2418,12 @@ namespace SkyrimPoE::Runtime
                 continue;
             }
             const auto* pack = EquipmentSync::Gen1Items();
-            if (const auto* definition = pack ? pack->FindCharm(id) : nullptr) {
-                const auto message = std::format("[호신부] {} 발동!", definition->nameKo.value_or(definition->nameEn));
-                PostHudNotice(generation, message.c_str());
+            if (const auto* definition = pack ? pack->FindCharm(id) : nullptr; definition && g_queue) {
+                g_queue->EnqueueForGeneration(generation, [name = definition->nameKo.value_or(definition->nameEn)]() {
+                    if (!UiBridge::CanDrawHud()) {
+                        RE::SendHUDMessage::ShowHUDMessage(std::format("[호신부] {} 발동!", name).c_str());
+                    }
+                });
             }
         }
         return true;

@@ -303,6 +303,7 @@ POE_TEST("UiBuildCheck: classifies every known operation and treats unknown oper
         "gearIdentifyToken", "gearIdentifyUnique", "gearApplyOrb", "gearApplyJeweller",
         "gearEquipRing2", "gearUnequipRing2", "gearEquipBelt", "gearUnequipBelt", "gearEquipCharm", "gearUnequipCharm",
         "mapOpen", "mapOpenArena4", "mapReenter", "mapReturnPortal", "mapAbandon", "mapSafeEscape", "mapSafeUninstall",
+        "saveHudLayout",
     };
 
     static_assert(std::size(kOperations) == std::size(readOnly) + std::size(stateChanging));
@@ -321,13 +322,13 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    // 6: 시작 선택 및 연결.
-    static_assert(kUiProtocolVersion == 6);
-    const auto result = Evaluate(buildId, 6, buildId, kUiProtocolVersion);
+    // 7: 게임 중 표시와 화면 배치.
+    static_assert(kUiProtocolVersion == 7);
+    const auto result = Evaluate(buildId, 7, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
-    // 앞 판(5)의 UI는 상태를 바꾸지 못한다.
-    const auto stale = Evaluate(buildId, 5, buildId, kUiProtocolVersion);
+    // 앞 판(6)의 UI는 상태를 바꾸지 못한다.
+    const auto stale = Evaluate(buildId, 6, buildId, kUiProtocolVersion);
     POE_CHECK(!stale.match);
     POE_CHECK(stale.reason == "UI protocol mismatch");
 }

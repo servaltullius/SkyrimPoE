@@ -19,10 +19,10 @@
         <div class="panel-title-group">
           <h1 class="panel-title">SKYRIM POE</h1>
           <nav class="panel-tabs" aria-label="메인 탭">
-            <button id="tab-btn-skills" class="tab-btn active" type="button"><span class="tab-label">스킬 및 젬</span><span class="tab-key">K</span></button>
-            <button id="tab-btn-tree" class="tab-btn" type="button"><span class="tab-label">패시브 트리</span><span class="tab-key">L</span></button>
-            <button id="tab-btn-gear" class="tab-btn" type="button"><span class="tab-label">장비·제작</span><span class="tab-key">O</span></button>
-            <button id="tab-btn-maps" class="tab-btn" type="button"><span class="tab-label">지도 장치</span><span class="tab-key">U</span></button>
+            <button id="tab-btn-skills" class="tab-btn active" type="button"><span class="tab-label">스킬 및 젬</span><span class="tab-key"></span></button>
+            <button id="tab-btn-tree" class="tab-btn" type="button"><span class="tab-label">패시브 트리</span><span class="tab-key"></span></button>
+            <button id="tab-btn-gear" class="tab-btn" type="button"><span class="tab-label">장비·제작</span><span class="tab-key"></span></button>
+            <button id="tab-btn-maps" class="tab-btn" type="button"><span class="tab-label">지도 장치</span><span class="tab-key"></span></button>
           </nav>
         </div>
         <div class="panel-header-right">
@@ -35,13 +35,18 @@
               <span id="pm-points" class="pm-points">미배분 0</span>
             </div>
           </div>
+          <button id="btn-layout" class="btn-close btn-layout" type="button">화면 배치</button>
           <button id="btn-settings" class="btn-close btn-settings" type="button" aria-haspopup="menu" aria-expanded="false">설정</button>
           <button id="btn-close" class="btn-close" type="button"><span>닫기</span><span class="tab-key">Esc</span></button>
         </div>
       </header>
 
-      <!-- 설정 메뉴(결정 308 U7). 지금은 안전 제거 정리 하나. -->
+      <!-- 설정 메뉴(결정 308 U7). 단축키와 크기는 SKSE Menu Framework 메뉴에서 바꾸므로 어디인지만 알린다(결정 556). -->
       <div id="settings-menu" class="settings-menu hidden" role="menu" aria-label="설정">
+        <div class="settings-item is-note">
+          <span class="settings-item-title">단축키와 화면 크기</span>
+          <span id="settings-where" class="settings-item-sub"></span>
+        </div>
         <button id="settings-uninstall" class="settings-item" type="button" role="menuitem">
           <span class="settings-item-title">모드 안전 제거 정리</span>
           <span id="settings-uninstall-state" class="settings-item-sub">모드를 지우기 전에 한 번 실행합니다</span>
@@ -467,7 +472,7 @@
               <h2>보유 지도 목록</h2>
               <span id="maps-bag-count" class="section-sub">0장</span>
             </div>
-            <p id="maps-bag-help" class="maps-desc">지도에 화폐 오브를 바르려면 [O] 장비·제작 탭의 가방 목록에서 지도를 선택해 제작하세요.</p>
+            <p id="maps-bag-help" class="maps-desc">지도에 화폐 오브를 바르려면 장비·제작 탭의 가방 목록에서 지도를 선택해 제작하세요.</p>
             <p id="maps-open-reason" class="maps-desc" hidden></p>
             <div id="maps-bag-list" class="maps-bag-list"></div>
           </div>
@@ -477,10 +482,15 @@
     </div>
   </div>
 
+  <!-- 화면 배치(결정 555). 패널을 가리고 게임 화면 위에 조각과 배치 상자를 그린다. -->
+  <div id="layout-root" class="layout-root hidden"></div>
+
   <script src="tree-data.js"></script>
   <script src="app.js"></script>
   <script src="tree.js"></script>
   <script src="gear.js"></script>
   <script src="maps.js"></script>
+  <script src="hud-pieces.js"></script>
+  <script src="layout.js"></script>
 </body>
 </html>

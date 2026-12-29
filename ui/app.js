@@ -44,12 +44,12 @@
   const sk2SpiritNote = document.getElementById("sk2-spirit-note");
   const panelShell = document.querySelector(".panel-shell");
 
-  const UI_PROTOCOL_VERSION = 6;
+  const UI_PROTOCOL_VERSION = 7;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
-  // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). INI [UI] AutoScale·ScaleMultiplier가 조절한다.
+  // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). 자동 배율과 배수는 설정 메뉴(결정 556)나 INI [UI]에서 바꾼다.
   // 레이아웃을 바꾸지 않도록 transform으로 키우고, 키운 뒤에도 화면 안에 들어가게 패널 크기를 배율로 나눈다.
-  // HUD와 적 ES 막대는 결정 311 뒤로 HUD 뷰(hud.js)가 같은 규칙으로 키운다.
+  // 게임 중 표시와 화면 배치는 hud-pieces.js가 같은 규칙으로 키운다.
   const BASE_UI_HEIGHT = 1080;
   let uiScaleSettings = { auto: true, multiplier: 1 };
   let appliedUiKey = "";
@@ -3156,6 +3156,18 @@
     uninstallRun.disabled = !canRun || !uninstallCheck.checked;
   }
 
+  // 단축키는 게임 안에서 바꿀 수 있으므로 탭에 붙는 키 이름을 자료에서 받는다(결정 556).
+  const settingsWhere = document.getElementById("settings-where");
+  function renderKeyLabels(data) {
+    const labels = (data.hudLayout && data.hudLayout.keyLabels) || {};
+    for (const [tab, node] of Object.entries(TAB_BUTTONS)) {
+      node.querySelector(".tab-key").textContent = labels[tab] || "";
+    }
+    settingsWhere.textContent = data.settingsMenuInstalled
+      ? "SKSE Menu Framework 메뉴(처음 키 F1)의 Skyrim PoE에서 바꿉니다"
+      : "SkyrimPoE.ini에서 바꿉니다. SKSE Menu Framework를 설치하면 게임 안에서 바꿀 수 있습니다";
+  }
+
   function setSettingsMenuOpen(open) {
     settingsMenu.classList.toggle("hidden", !open);
     btnSettings.setAttribute("aria-expanded", open ? "true" : "false");
@@ -3213,6 +3225,8 @@
       renderHeaderMeta(data);
       if (data.contentFeatures) lastLockSource = { contentFeatures: data.contentFeatures, maps: data.maps };
       renderSettingsState(data);
+      renderKeyLabels(data);
+      window.poeLayoutModule?.updateState(data.hudLayout);
       // 잠금 여부와 장비 탭 화면 종류는 패널 자료(contentFeatures)로 정해지므로, 바뀌면 탭 표시를 다시 맞춘다.
       const lockSignature = `${isTabLocked("gear")},${isTabLocked("maps")},${gearUsesGen1View()}`;
       if (lockSignature !== lastLockSignature) {
@@ -3310,16 +3324,19 @@
     panelBackdrop.classList.remove("hidden");
     // 결정 308: 패널이 열린 동안 뒤의 HUD는 숨긴다(패널 안에 같은 정보가 있다).
     let tab = activeTab;
+    let layout = false;
     if (jsonStr) {
       try {
         const parsed = JSON.parse(jsonStr);
         if (parsed && parsed.tab) {
           tab = parsed.tab;
         }
+        layout = Boolean(parsed && parsed.layout);
       } catch (_) {
       }
     }
     applyActiveTab(tab);
+    if (layout) window.poeLayoutModule?.open({ closesPanel: true });
     if (lastPanelData) {
       if (skillsGen1) renderSkills2(lastPanelData);
       else renderSlots(lastPanelData);
@@ -3332,6 +3349,7 @@
 
   window.poeOnPanelClose = () => {
     closeSelectList();
+    window.poeLayoutModule?.onPanelClose();
     setSettingsMenuOpen(false);
     closeUninstallModal();
     selectedTarget = null;
@@ -3409,7 +3427,7 @@
     return false;
   }
 
-  // 결정 311: 패널이 열린 동안의 탭 단축키(K/L/O/U, INI에서 바꿀 수 있음). DLL이 DirectInput 스캔 코드를 보내 주면
+  // 결정 311: 패널이 열린 동안의 탭 단축키(설정 메뉴나 INI에서 바꿀 수 있음). DLL이 DirectInput 스캔 코드를 보내 주면
   // 같은 물리 키의 KeyboardEvent.code로 바꿔 맞춘다. 지금 탭의 키면 닫고, 다른 탭의 키면 그 탭으로 간다.
   const DIK_TO_CODE = {
     0x02: "Digit1", 0x03: "Digit2", 0x04: "Digit3", 0x05: "Digit4", 0x06: "Digit5",
@@ -3440,7 +3458,7 @@
   function tabForKeyCode(code) {
     const keys = lastPanelData && lastPanelData.panelKeys;
     if (!keys || !code) return null;
-    // 0은 INI에서 그 단축키를 끈 것이다.
+    // 0은 그 단축키를 지운 것이다.
     const unmapped = Object.keys(TAB_BUTTONS).filter((tab) => Number(keys[tab]) > 0 && !DIK_TO_CODE[Number(keys[tab])]);
     const signature = unmapped.map((tab) => `${tab}=0x${Number(keys[tab]).toString(16)}`).join(",");
     if (signature && signature !== warnedUnmappedKeys) {

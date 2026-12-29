@@ -49,6 +49,9 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static Core::EnemyEsView GetLastEnemyEsViewForTest();
         [[nodiscard]] static bool IsDomReady() noexcept;
         [[nodiscard]] static bool IsHudShown() noexcept;
+        // 게임 중 표시를 그릴 수 있다. 레벨 상승과 호신부 발동은 그 조각이 알리므로(사용자가 끌 수 있음),
+        // 스카이림 기본 알림은 이 값이 거짓일 때만 띄운다(결정 555).
+        [[nodiscard]] static bool CanDrawHud() noexcept;
         [[nodiscard]] static bool IsSearchFocused() noexcept;
         [[nodiscard]] static std::string_view ActiveTab() noexcept;
 

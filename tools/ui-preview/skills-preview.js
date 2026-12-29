@@ -400,7 +400,7 @@
           identification: GENERATION === 0, equipmentStats: GENERATION === 0,
         },
         className: "마녀", unallocatedPoints: 0, enforceGemRequirements: true,
-        panelKeys: { skills: 0x25, tree: 0x26, gear: 0x18, maps: 0x16 },
+        ...window.poePreviewHud.panel(),
         slots: slots.map((s, i) => slotView(s, i, spirit)),
         inventory: bag.map((item) => ({
           gemId: item.gemId, name: item.name, kind: item.kind, help: item.help, level: item.level, tracked: true,
@@ -591,6 +591,7 @@
 
     window.poeCommand = (message) => {
       const cmd = JSON.parse(message);
+      if (window.poePreviewHud.command(cmd)) return push();
       if (cmd.op === "close") {
         window.poeOnPanelClose();
         return;

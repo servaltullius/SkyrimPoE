@@ -34,6 +34,8 @@ LICENSE_SOURCES = {
         "EXCEPTIONS.md": "EXCEPTIONS.md",
         "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
         "MagelightUI-LICENSE": "plugin/src/runtime/magelight/LICENSE",
+        "SKSEMenuFramework-LICENSE": "plugin/external/SKSEMenuFramework/LICENSE",
+        "SKSEMenuFramework-README.md": "plugin/external/SKSEMenuFramework/README.md",
         "GridInventoryAPI-README.md": "plugin/external/GridInventoryAPI/README.md",
         # Vendored verbatim from the header revision linked in the Grid Inventory README.
         "GridInventoryAPI-EXCEPTIONS.txt": "tools/package/licenses/GridInventoryAPI-EXCEPTIONS.txt",

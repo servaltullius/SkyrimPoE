@@ -94,23 +94,6 @@ def test_bow_keyboard_large_type_and_context(preview_page):
     assert not errors, errors
 
 
-def test_bow_hud_reports_successful_launches(preview_page):
-    origin, c, js, wait, _, errors = preview_page
-    c("Page.navigate", url=origin + "/hud.html")
-    wait("typeof window.poeUpdateHud==='function'")
-    js("""window.line=document.querySelector('#hud-bow');
-        window.draw=bowShot=>poeUpdateHud(JSON.stringify({bowShot}));
-        draw({slot:0,primary:1,extra:1,plannedExtra:2,pierces:1,hits:2})""")
-    assert js("line.offsetHeight>0 && line.textContent") == "활 1칸 · 2발 · 추가 1/2 · 관통 1회 · 적중 2회"
-    assert js("line.querySelector('.partial').textContent") == "추가 1/2"
-    assert js("""draw({slot:8,primary:1,extra:4,plannedExtra:4,pierces:24,hits:29});
-        !line.querySelector('.partial') && line.scrollWidth <= line.clientWidth &&
-        line.querySelector('.hud-bow-total').getBoundingClientRect().top ===
-        line.querySelector('.hud-bow-hits').getBoundingClientRect().top""")
-    assert js("draw(null);line.offsetHeight===0 && !line.textContent")
-    assert not errors, errors
-
-
 def test_after_chain_is_not_a_first_hit_penalty(preview_page):
     origin, c, js, wait, _, errors = preview_page
     c("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)

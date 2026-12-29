@@ -2197,7 +2197,7 @@
       { goal: "드래곤 1 / 보스 5", cur: `용 ${dKills}/1 · 보스 ${bKills}/5` },
       { goal: "드래곤 3 / 보스 15", cur: `용 ${dKills}/3 · 보스 ${bKills}/15` },
       { goal: "드래곤 6 / 보스 30", cur: `용 ${dKills}/6 · 보스 ${bKills}/30` },
-      { goal: "4차 결투장 정복", cur: "지도 장치 [U]" },
+      { goal: "4차 결투장 정복", cur: "지도 장치 탭" },
     ];
     for (const [index, t] of tiers.entries()) {
       const row = document.createElement("div");

@@ -30,6 +30,8 @@ def notice_sources(tmp_path):
         "EXCEPTIONS.md": stamp.ROOT / "EXCEPTIONS.md",
         "THIRD_PARTY_NOTICES.md": stamp.ROOT / "THIRD_PARTY_NOTICES.md",
         "MagelightUI-LICENSE": stamp.ROOT / "plugin/src/runtime/magelight/LICENSE",
+        "SKSEMenuFramework-LICENSE": stamp.ROOT / "plugin/external/SKSEMenuFramework/LICENSE",
+        "SKSEMenuFramework-README.md": stamp.ROOT / "plugin/external/SKSEMenuFramework/README.md",
         "GridInventoryAPI-README.md": stamp.ROOT / "plugin/external/GridInventoryAPI/README.md",
         "GridInventoryAPI-EXCEPTIONS.txt": stamp.ROOT / "tools/package/licenses/GridInventoryAPI-EXCEPTIONS.txt",
         **external_notices,

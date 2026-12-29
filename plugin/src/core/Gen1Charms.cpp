@@ -233,6 +233,31 @@ namespace SkyrimPoE::Core
         return anyExpired;
     }
 
+    double Gen1CharmSystem::EffectMultiplier() const noexcept
+    {
+        std::size_t emptySlots = 0;
+        if (effectPerEmptySlotIncPct_ != 0.0) {
+            for (std::size_t i = 0; i < EffectiveSlots(); ++i) emptySlots += slots_[i].charmId.empty();
+        }
+        return std::max(0.0, 1.0 + (effectIncPct_ + emptySlots * effectPerEmptySlotIncPct_) / 100.0);
+    }
+
+    std::vector<Gen1CharmSystem::ActiveEffect> Gen1CharmSystem::ActiveEffects() const
+    {
+        std::vector<ActiveEffect> effects;
+        std::scoped_lock lock(mutex_);
+        if (!ActiveContentFeatures().charms) {
+            return effects;
+        }
+        for (const auto& [charmId, remainingSec] : activeTimers_) {
+            if (const auto* definition = FindCharm(charmId)) {
+                effects.push_back({ charmId, definition->effect.value * EffectMultiplier(),
+                    effectExpiryRate_ > 0.0 ? remainingSec / effectExpiryRate_ : 0.0 });
+            }
+        }
+        return effects;
+    }
+
     CharmActiveBonuses Gen1CharmSystem::ComputeActiveBonuses() const
     {
         CharmActiveBonuses bonuses;
@@ -241,11 +266,7 @@ namespace SkyrimPoE::Core
             return bonuses;
         }
 
-        std::size_t emptySlots = 0;
-        if (effectPerEmptySlotIncPct_ != 0.0) {
-            for (std::size_t i = 0; i < EffectiveSlots(); ++i) emptySlots += slots_[i].charmId.empty();
-        }
-        const double effectMultiplier = std::max(0.0, 1.0 + (effectIncPct_ + emptySlots * effectPerEmptySlotIncPct_) / 100.0);
+        const double effectMultiplier = EffectMultiplier();
         for (const auto& [charmId, remainingSec] : activeTimers_) {
             const auto* definition = FindCharm(charmId);
             if (!definition) {

@@ -2,11 +2,13 @@
 #include "core/RulesPack.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 namespace SkyrimPoE::Core
 {
@@ -53,6 +55,12 @@ namespace SkyrimPoE::Core
             }
             out = parsed;
             return true;
+        }
+
+        // DirectInput 스캔 코드. 0은 없음이고, Esc(1)는 패널을 닫는 키라 쓸 수 없다.
+        bool ParsePanelKey(std::string_view v, std::uint32_t& out)
+        {
+            return ParseUint(v, out) && out <= 0xFF && out != 0x01;
         }
 
         bool ParseInt(std::string_view v, std::int32_t& out)
@@ -176,7 +184,7 @@ namespace SkyrimPoE::Core
             } else if (section == "General") {
                 if (key == "PanelKey") {
                     std::uint32_t u = 0;
-                    if (ParseUint(val, u) && u <= 0xFF) c.panelKey = u; else warnInvalid();
+                    if (ParsePanelKey(val, u)) c.panelKey = u; else warnInvalid();
                 } else if (key == "YieldToFrenzy") {
                     if (!ParseBool(val, c.yieldToFrenzy)) warnInvalid();
                 } else if (key == "GiveStarterGems") {
@@ -267,7 +275,7 @@ namespace SkyrimPoE::Core
                 std::uint32_t u = 0;
                 std::int32_t i = 0;
                 if (key == "TreePanelKey") {
-                    if (ParseUint(val, u) && u <= 0xFF) c.treePanelKey = u; else warnInvalid();
+                    if (ParsePanelKey(val, u)) c.treePanelKey = u; else warnInvalid();
                 } else if (key == "FreePassiveRefund") {
                     if (!ParseBool(val, c.freePassiveRefund)) warnInvalid();
                 } else if (key == "SimpleImeMode") {
@@ -287,7 +295,7 @@ namespace SkyrimPoE::Core
             } else if (section == "Items") {
                 std::uint32_t u = 0;
                 if (key == "GearPanelKey") {
-                    if (ParseUint(val, u) && u <= 0xFF) c.gearPanelKey = u; else warnInvalid();
+                    if (ParsePanelKey(val, u)) c.gearPanelKey = u; else warnInvalid();
                 } else if (key == "GiveStarterCurrency") {
                     if (!ParseBool(val, c.giveStarterCurrency)) warnInvalid();
                 } else if (key == "EnforceGemRequirements") {
@@ -367,7 +375,7 @@ namespace SkyrimPoE::Core
                 std::uint32_t u = 0;
                 double d = 0.0;
                 if (key == "MapPanelKey") {
-                    if (ParseUint(val, u) && u <= 0xFF) c.mapPanelKey = u; else warnInvalid();
+                    if (ParsePanelKey(val, u)) c.mapPanelKey = u; else warnInvalid();
                 } else if (key == "MapDeathInterceptEnabled") {
                     if (!ParseBool(val, c.mapDeathInterceptEnabled)) warnInvalid();
                 } else if (key == "MapBasePackCount") {
@@ -447,12 +455,29 @@ namespace SkyrimPoE::Core
                     if (!ParseBool(val, c.uiAutoScale)) warnInvalid();
                 } else if (key == "ScaleMultiplier") {
                     if (ParseDouble(val, d) && d >= 0.5 && d <= 3.0) c.uiScaleMultiplier = d; else warnInvalid();
+                } else if (key == "LayoutKey") {
+                    std::uint32_t u = 0;
+                    if (ParsePanelKey(val, u)) c.layoutKey = u; else warnInvalid();
                 } else {
                     warnInvalid();
                 }
             } else {
                 // C-11: 알 수 없는 INI 섹션(오타 등)은 조용히 무시하지 않고 경고를 남긴다.
                 result.warnings.emplace_back("Unknown INI section [" + section + "] for key " + std::string(key));
+            }
+        }
+
+        // 한 키는 한 동작만 연다. 겹치면 앞의 것만 남긴다.
+        const std::array<std::pair<const char*, std::uint32_t*>, 5> panelKeys = { {
+            { "PanelKey", &result.config.panelKey }, { "TreePanelKey", &result.config.treePanelKey },
+            { "GearPanelKey", &result.config.gearPanelKey }, { "MapPanelKey", &result.config.mapPanelKey },
+            { "LayoutKey", &result.config.layoutKey } } };
+        for (std::size_t later = 1; later < panelKeys.size(); ++later) {
+            for (std::size_t first = 0; first < later; ++first) {
+                if (*panelKeys[later].second != 0 && *panelKeys[later].second == *panelKeys[first].second) {
+                    *panelKeys[later].second = 0;
+                    result.warnings.push_back(std::string(panelKeys[later].first) + " repeats " + panelKeys[first].first + "; cleared it.");
+                }
             }
         }
 

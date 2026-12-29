@@ -30,12 +30,13 @@
     let tab = "maps";
     function update() {
       window.poeUpdatePanel(JSON.stringify({
-        activeTab: tab, contentGeneration: 1, gemGeneration: 1,
+        ...window.poePreviewHud.panel(), activeTab: tab, contentGeneration: 1, gemGeneration: 1,
         contentFeatures: { mapEntry: true, crafting: true }, maps, slots: [], inventory: [], stats: {},
       }));
     }
     window.poeCommand = (message) => {
       const cmd = JSON.parse(message);
+      if (window.poePreviewHud.command(cmd)) return update();
       if (cmd.op === "close") return window.poeOnPanelClose();
       if (cmd.op === "switchTab") tab = cmd.tab;
       if (cmd.op === "mapOpen" || cmd.op === "mapOpenArena4") {

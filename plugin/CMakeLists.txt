@@ -145,6 +145,7 @@ add_library(skyrimpoe_core STATIC
     src/core/MapTravel.cpp
     src/core/EnemyEsHud.cpp
     src/core/HitReaction.cpp
+    src/core/UserSettings.cpp
 )
 option(POE_TOOLTIP_TEST_HOOKS "AutoTest 툴팁 뷰 실패 주입" OFF)
 if(POE_TOOLTIP_TEST_HOOKS)
@@ -229,6 +230,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
         src/runtime/UiHost.cpp
+        src/runtime/UserSettingsStore.cpp
+        src/runtime/SettingsMenu.cpp
         src/runtime/TooltipProbe.cpp
         src/runtime/TooltipProbeMenu.cpp
         src/runtime/TrueHudBridge.cpp
@@ -332,6 +335,7 @@ add_executable(skyrimpoe_tests
     tests/test_map_travel.cpp
     tests/test_map_spawn_disable_wait.cpp
     tests/test_enemy_es_hud.cpp
+    tests/test_user_settings.cpp
 )
 target_compile_options(skyrimpoe_tests PRIVATE /utf-8 /W4)
 target_compile_definitions(skyrimpoe_tests PRIVATE
@@ -481,6 +485,11 @@ add_custom_target(package_mod
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/hud.js"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/hud.js"
+    # 결정 556: HUD와 화면 배치가 함께 쓰는 조각 그림, 화면 배치
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${POE_UI_DIR}/hud-pieces.js"
+        "${POE_UI_DIR}/layout.js"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_UI_DIR}/tooltip.html"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/tooltip.html"

@@ -11,6 +11,7 @@ SkyrimPoE의 자체 소스 코드는 [GPL-3.0](LICENSE)과 [예외 조항](EXCEP
 | [TrueHUD](https://github.com/ersh1/TrueHUD) API 헤더 (ersh1) | `plugin/src/runtime/TrueHUDAPI.h` | 원본 `src/TrueHUDAPI.h`를 반입하고 `RequestPluginAPI`의 Windows API 호출만 CommonLibSSE-NG의 `REX::W32`로 바꿈(파일 머리말에 기록) | GPL-3.0 |
 | Grid Inventory API 헤더 ([skypia0147-dev/grid-inventory](https://github.com/skypia0147-dev/grid-inventory), 커밋 `0700608`) | `plugin/external/GridInventoryAPI/GridInventoryAPI.h` | 헤더를 원문 그대로 포함 | GPL-3.0과 원 프로젝트의 모딩·링크 예외 (같은 폴더 `README.md`) |
 | [Magelight UI](https://github.com/Severause/MagelightUI) API 헤더 (Severause) | `plugin/src/runtime/magelight/` | 헤더를 포함. Magelight UI 본체와 Ultralight 런타임은 배포하지 않음 | MIT (같은 폴더 `LICENSE`) |
+| [SKSE Menu Framework](https://github.com/QTR-Modding/SKSE-Menu-Framework-3-API) API 헤더 (QTR-Modding, 커밋 `1dcb701`) | `plugin/external/SKSEMenuFramework/` | 헤더를 원문 그대로 포함. SKSE Menu Framework 본체는 배포하지 않음 | LGPL-2.1 (같은 폴더 `LICENSE`) |
 | [nlohmann/json](https://github.com/nlohmann/json) (Niels Lohmann) | vcpkg 의존성(`plugin/vcpkg.json`) | 헤더 전용, 모드 코드가 직접 사용 | MIT |
 | [spdlog](https://github.com/gabime/spdlog) (Gabi Melman) | vcpkg 의존성 | 모드 코드가 직접 로거를 구성하고 CommonLibSSE-NG도 사용. DLL에 정적 링크 | MIT |
 | [{fmt}](https://github.com/fmtlib/fmt) (Victor Zverovich 외) | vcpkg 의존성 | spdlog·CommonLibSSE-NG를 통해 DLL에 들어감 | MIT. 컴파일 결과에 들어간 부분은 고지 없이 재배포할 수 있다는 선택적 예외가 있음 |

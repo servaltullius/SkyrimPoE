@@ -7,6 +7,7 @@
 #include "runtime/ItemTracker.h"
 #include "runtime/FormIds.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/UserSettingsStore.h"
 #include "runtime/ModState.h"
 #include "runtime/MapDeviceRuntime.h"
 
@@ -17,22 +18,19 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
         const Core::Gen1ItemPack* items{};
         const Core::DataPack* gems{};
         Core::StatEngine* stats{};
-        std::string gearKey;
         using json = nlohmann::json;
     }
 
-    void SetSources(const Core::Gen1ItemPack* i, const Core::DataPack* g, Core::StatEngine* engine,
-                    std::string_view key)
+    void SetSources(const Core::Gen1ItemPack* i, const Core::DataPack* g, Core::StatEngine* engine)
     {
         items = i;
         gems = g;
         stats = engine;
-        gearKey = key;
     }
 
-    std::string_view GearKey() noexcept
+    std::string GearKey()
     {
-        return gearKey;
+        return UserSettingsStore::KeyLabel(Core::PanelAction::Gear);
     }
 
     bool CanShow()
@@ -118,7 +116,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
             }
             if (item.unknownInstance) return lines;
             if (gem || item.uncutLevel || item.equipment || item.untrackedEquipment || item.unidentifiedJewel)
-                AppendFooter(lines, holder, owned, gem || item.uncutLevel, false, gearKey);
+                AppendFooter(lines, holder, owned, gem || item.uncutLevel, false, GearKey());
             if (item.equipment && row.kind != RowKind::Multiple && !lines.empty()) {
                 lines.front().text = name;
                 lines.insert(lines.begin() + 1, {item.equipment->at("name").get<std::string>(), 0, 0, false, Meta});

@@ -14,7 +14,8 @@ namespace SkyrimPoE::Core::UiBuildCheck
     //   감정만 켜진 장비 탭(gearIdentifyToken), 참 장착 게이트 분리(gearEquipCharm은 charms를 따름).
     // 5(P3): treeAllocatePath.choices는 새로 만나는 부모별 선택, tree.choiceSelections는 서버 확정 상태.
     // 6: 시작 젬 선택·연결을 분리한다. 이전 화면은 자동 지급 중단을 설명하지 못한다.
-    inline constexpr std::uint64_t kUiProtocolVersion = 6;
+    // 7(결정 556): 패널의 hudLayout(키 이름 포함), 화면 배치를 저장하는 saveHudLayout, HUD 뷰의 poeSetHudLayout.
+    inline constexpr std::uint64_t kUiProtocolVersion = 7;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -23,6 +24,7 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "refresh", OperationKind::ReadOnly },
         { "treeSearchFocus", OperationKind::ReadOnly },
         { "switchTab", OperationKind::ReadOnly },
+        { "saveHudLayout", OperationKind::StateChanging },
         { "equip", OperationKind::StateChanging },
         { "bindNativeSpell", OperationKind::StateChanging },
         { "bindNativeSpellInMeta", OperationKind::StateChanging },

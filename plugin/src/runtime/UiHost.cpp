@@ -573,19 +573,7 @@ namespace SkyrimPoE::Runtime::UiHost
         if (!state.compare_exchange_strong(ready, PageTest::Pending)) return ready == PageTest::Passed;
         constexpr std::array scripts{
             "Number.isSafeInteger(window.poeNextReqId()) && typeof window.poeUpdatePanel === 'function'",
-            R"JS((() => {
-                const root = document.getElementById('enemy-es-root');
-                const hidden = root.classList.contains('hidden'), aria = root.getAttribute('aria-hidden');
-                try {
-                    root.classList.remove('hidden');
-                    root.setAttribute('aria-hidden','false');
-                    window.poeUpdateEnemyEs('{"visible":false}');
-                    return root.classList.contains('hidden') && root.getAttribute('aria-hidden') === 'true';
-                } finally {
-                    root.classList.toggle('hidden',hidden);
-                    if (aria === null) root.removeAttribute('aria-hidden'); else root.setAttribute('aria-hidden',aria);
-                }
-            })())JS",
+            "typeof window.poeUpdateHud === 'function' && document.querySelectorAll('#hud-root .hud-piece').length > 0",
             "typeof window.poeTooltipPlace === 'function' && document.getElementById('tooltip') !== null"
         };
         const auto completed = [](ML::ViewId view, const char* result, const char* error, void*) {

@@ -170,8 +170,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     {
         std::scoped_lock lock(g_mutex);
         const auto report = g_shots.LatestReport(binding);
-        // 칸 상세는 마지막 기록을 보존한다. HUD는 실제 발사가 끝난 뒤 잠시만 표시한다.
-        if (!binding && (report.volleyPending || g_flightTimeSec - report.changedAt >= 2.0)) return {};
+        // 칸 상세는 쏘는 중의 기록도 보인다. HUD에는 추가 화살까지 다 나간 뒤에 보내고, 얼마나 보일지는 화면이 정한다(결정 555).
+        if (!binding && report.volleyPending) return {};
         return report;
     }
 

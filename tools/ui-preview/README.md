@@ -28,6 +28,14 @@ python -B tools/ui-preview/serve.py --port 8000 --preview-tree "$source"
 
 자동 시험은 저장소 루트에서 `python -B -m pytest -q -rs -p no:cacheprovider tools/compiler/test_tree_choices_ui.py`로 실행합니다. 별도 비교본을 시험할 때는 위 예시의 `$source`를 `$env:POE_TREE_PREVIEW`에 지정합니다. 경로 시험에는 Node.js가 필요합니다. 브라우저 시험은 `PWDIR`에 설치된 `playwright-core` 모듈 폴더, `SHELLBIN`에 Chromium 실행 파일 경로를 지정하면 실행됩니다. 시험은 임의의 로컬 포트를 열고 종료 시 닫습니다.
 
+## 게임 중 표시와 화면 배치 (결정 555·556)
+
+[전투 장면](http://127.0.0.1:8000/hud.html?state=fight)을 엽니다. `state`는 `calm`, `fight`, `charm`, `map`, `level`, `everything` 가운데 하나입니다. `&preset=need`나 `&preset=all`을 붙이면 처음에 꺼 둔 조각까지 나옵니다. 배경이 비어 있으므로 색을 볼 때는 콘솔에서 배경을 정합니다.
+
+화면 배치는 아무 패널 미리보기에서 오른쪽 위 **화면 배치**로 엽니다. 조각을 끌고, 휠로 크기를 바꾸고, 저장한 뒤 다시 열어 봅니다. 새로 고치면 처음 배치로 돌아갑니다.
+
+조각의 이름, 설명, 처음 자리는 `plugin/src/core/UserSettings.cpp`가 정하고 `hud-layout.json`은 그 복사본입니다. 둘이 다르면 단위 시험이 실패하며 맞는 내용을 출력합니다. 규칙과 조작은 `test_hud_layout.py`가 확인합니다.
+
 ## 스킬 탭 미리보기 (결정 308)
 
 <a id="starter-choice"></a>
@@ -45,7 +53,7 @@ python -B tools/ui-preview/serve.py --port 8000 --preview-tree "$source"
 - 활 발사 이름에 초점을 두고 Enter를 누릅니다. 방향키로 조합을 바꿔도 **현재**는 유지됩니다. Tab으로 적용 버튼에 가서 Enter를 누르면 **현재**가 바뀌고 선택한 조합으로 초점이 돌아옵니다.
 - 화면 폭을 줄이면 **보조 비교**와 **최근 발사 · 소켓**이 나타납니다. 후보를 고른 뒤 기록 화면에서 가방을 열고 Esc로 돌아와, 기록 화면과 비교 후보가 유지되는지 확인합니다.
 
-저장소 루트에서 `python -B -I -m pytest -q tools/ui-preview`로 시작 선택과 연결, 활 비교, 키보드와 확대, 전투 HUD, 주얼 회귀를 검사합니다. Python의 pytest와 websocket-client가 필요합니다. 임시 프로필과 로컬 서버를 사용하며 Edge가 없으면 브라우저 시험을 건너뜁니다. 시험이 실패하거나 강제로 끊겨도 서버와 Edge는 함께 꺼집니다. 표시용 예시로 실제 게임의 발사 판정이나 젬 소모를 검증할 수는 없습니다.
+저장소 루트에서 `python -B -I -m pytest -q tools/ui-preview`로 시작 선택과 연결, 활 비교, 키보드와 확대, 게임 중 표시와 화면 배치, 주얼 회귀를 검사합니다. Python의 pytest와 websocket-client가 필요합니다. 임시 프로필과 로컬 서버를 사용하며 Edge가 없으면 브라우저 시험을 건너뜁니다. 시험이 실패하거나 강제로 끊겨도 서버와 Edge는 함께 꺼집니다. 표시용 예시로 실제 게임의 발사 판정이나 젬 소모를 검증할 수는 없습니다.
 
 같은 서버에서 [세대 1 스킬 탭](http://127.0.0.1:8000/?game=poe2&panel=skills)을 엽니다. `&gen=0`을 붙이면 같은 예시 데이터를 세대 0 화면(기존 칸 카드)으로 그립니다. 세대 0과 모양이 다른 것(원본 주문 연결, 메타 젬에 담긴 젬)은 빼고 보냅니다. 서버는 시작할 때 `ui/`(창틀 장식 `ui/img/*.png` 포함)와 이 폴더의 파일을 읽어 두므로, 고친 뒤에는 서버를 다시 띄웁니다.
 
