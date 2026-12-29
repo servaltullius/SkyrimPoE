@@ -12,6 +12,7 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CallHook.h"
+#include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/Gen1CharmRuntime.h"
@@ -27,6 +28,8 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillBuffRuntime.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/UiBridge.h"
 
 #include <atomic>
@@ -60,6 +63,7 @@ namespace SkyrimPoE::Runtime
         bool g_installed = false;
         std::atomic_bool g_allHooksInstalled{ false };
         std::atomic_bool g_physicalHitHooksInstalled{ false };
+        std::atomic_bool g_totemHitHooksInstalled{ false };
         std::atomic<double> g_testArmourInjection{ 0.0 };
         std::atomic<int> g_testCritOverride{ -1 };
         std::atomic<RE::FormID> g_testArrowAttacker{ 0 };
@@ -118,6 +122,47 @@ namespace SkyrimPoE::Runtime
 
         // 3단계 Mind Over Matter: 피해 훅(임의 스레드 가능)에서 흡수한 매지카를 원자 누적해 주 갱신 스레드에서 일괄 차감(결정 119)
         std::atomic<double> g_pendingMomDrain{ 0.0 };
+        std::atomic<unsigned> g_elementHitFlags{};
+        Core::RecentElements g_recentElements;  // main-thread durations, game time
+
+        void NoteElement(Core::DamageType type, std::uint64_t generation)
+        {
+            if (type >= Core::DamageType::Fire && type <= Core::DamageType::Lightning &&
+                generation == CombatHooks::CombatGeneration())
+                g_elementHitFlags.fetch_or(1u << (static_cast<unsigned>(type) -
+                    static_cast<unsigned>(Core::DamageType::Fire)), std::memory_order_relaxed);
+        }
+
+        void UpdateElements(double seconds, bool enabled)
+        {
+            const auto before = g_recentElements.Mask();
+            const auto hits = g_elementHitFlags.exchange(0, std::memory_order_relaxed);
+            if (!enabled) {
+                g_recentElements = {};
+            } else {
+                g_recentElements.Advance(seconds);
+                for (unsigned i = 0; i < 3; ++i)
+                    if (hits & (1u << i))
+                        g_recentElements.Record(static_cast<Core::DamageType>(static_cast<unsigned>(Core::DamageType::Fire) + i));
+            }
+            if (const auto active = g_recentElements.Mask(); before != active && g_statEngine)
+                g_statEngine->UpdateLayer2([active](Core::Layer2Input& l2) { l2.recentElementHits = active; });
+        }
+
+        double IncomingDistance(RE::Actor* player, RE::Actor* source)
+        {
+            return source && player ? player->GetPosition().GetDistance(source->GetPosition()) /
+                (10.0 * Core::kPoe2ToSkyrimDistanceScale) : 0.0;
+        }
+
+        double AccuracyFactor(const Core::StatSnapshot& stats, RE::Actor* source, double distance)
+        {
+            if (!stats.poe2Passives || !source) return 1.0;
+            const auto& guards = stats.passiveAilments.guardNodes;
+            const auto id = source->GetFormID();
+            const bool marked = guards.markedAccuracyReductionPct > 0 && SkillBuffRuntime::IsMarked(id);
+            return AilmentRuntime::EnemyAccuracyFactor(id) * guards.AttackAccuracy(distance, marked);
+        }
 
         // 진단·자동 시험용: 플레이어->동료 실제 체력 피해 누적 횟수
         std::atomic<std::uint64_t> g_playerToTeammateHits{ 0 };
@@ -528,9 +573,11 @@ namespace SkyrimPoE::Runtime
             double diffMult,
             const Core::StatSnapshot& snap,
             RE::PlayerCharacter* player,
-            std::uint64_t generation) noexcept
+            std::uint64_t generation, bool hit = false) noexcept
         {
-            if (rawAfterEs <= 0.0 || snap.momRatio <= 0.0 || snap.bloodMagic || snap.poeMaxMana <= 0.0 || !player) {
+            const auto& guard = snap.passiveAilments.guardNodes;
+            if (rawAfterEs <= 0.0 || (snap.momRatio <= 0.0 && !(hit && guard.manaBeforeLife)) ||
+                snap.bloodMagic || snap.poeMaxMana <= 0.0 || !player) {
                 return rawAfterEs;
             }
             auto* avOwner = player->AsActorValueOwner();
@@ -539,13 +586,15 @@ namespace SkyrimPoE::Runtime
             }
             const double curMagicka = static_cast<double>(avOwner->GetActorValue(RE::ActorValue::kMagicka));
             // 검수 Minor #5: 동시 멀티스레드 타격에서 매지카 초과 예약 방지를 위해 단일 CAS 루프로 흡수량을 원자 예약
+            const double life = avOwner->GetActorValue(RE::ActorValue::kHealth);
             double curPending = g_pendingMomDrain.load(std::memory_order_acquire);
             for (;;) {
                 if (!CanApplyCombatEffects(generation)) {
                     return rawAfterEs;
                 }
                 const double availMagicka = std::max(0.0, curMagicka - curPending);
-                const auto res = Core::AbsorbWithMindOverMatter(rawAfterEs, diffMult, snap.momRatio, availMagicka);
+                const auto ratio = guard.ManaShare(snap.momRatio, availMagicka, life, hit);
+                const auto res = Core::AbsorbWithMindOverMatter(rawAfterEs, diffMult, ratio, availMagicka);
                 if (res.absorbedMagicka <= 0.0) {
                     return res.remainingRawDamage;
                 }
@@ -720,6 +769,14 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             const auto aggressor = hit->aggressor.get();
+            if (TotemRuntime::IsTotem(target)) {
+                if (hit->flags.any(RE::HitData::Flag::kPredictDamage)) return;
+                if (aggressor && !SkillExecution::IsAllyOfPlayer(player, aggressor.get()))
+                    TotemRuntime::Hit(target, hit->totalDamage, Core::DamageType::Physical, generation);
+                hit->totalDamage = 0.0f;
+                hit->stagger = 0.0f;
+                return;
+            }
             const auto sourceHandle = BowShotRuntime::HitSource(target, *hit, bowEpoch);
             const bool explosion = hit->flags.any(RE::HitData::Flag::kExplosion);
             std::optional<Core::BowArrowHit> bow;
@@ -858,7 +915,10 @@ namespace SkyrimPoE::Runtime
                         bow ? Core::PassiveWeapon::Bow : Core::PassiveWeapon::Crossbow)] : nullptr;
                     if (poe2) {
                         weaponCritBonusPct = weapon.critDamageBonusPct;
-                        const auto critical = Core::NativeWeaponCritical(*stats, weapon, nodes, aimedChanceInc);
+                        const auto critical = Core::NativeWeaponCritical(*stats, weapon, nodes, aimedChanceInc,
+                        bow ? bow->shot->supports.supportDamage.linkedCritIncPct :
+                            held ? NativeAttackRuntime::MeleeCritInc(*hit, *stats) : 0.0,
+                        held && stats->twoHandMelee);
                         if (bowCritical) {
                             hit->totalDamage *= static_cast<float>(critical.engineDamageMult);
                         } else if (critical.chancePct > 0.0 && (!bow || !bow->shot->gemStats)) {  // 활 젬은 쏠 때 PoE 치명타를 굴렸다
@@ -919,6 +979,7 @@ namespace SkyrimPoE::Runtime
                         hitWeapon->GetWeaponType() == RE::WEAPON_TYPE::kOneHandMace : snap && snap->mainHandMace;
                     const bool projectileWeapon = bow || nativeShot || (hitWeapon && (hitWeapon->IsBow() || hitWeapon->IsCrossbow()));
                     double aftershockOpeningExtra = 0.0;
+                    Core::MeleeDistanceDamage aftershockDistance;
                     double openingLife = 0.0;
                     double skillDamage = attackDamage;  // 여진과 치명타 에너지가 쓰는, 대상 조건을 더하기 전 적중 피해
                     std::optional<Core::DamagePacket> skillTypes;
@@ -940,6 +1001,7 @@ namespace SkyrimPoE::Runtime
                         skillDamage = native.beforeTarget.TotalAverage();
                         skillTypes = native.beforeTarget;
                         aftershockOpeningExtra = native.aftershockOpeningExtra;
+                        aftershockDistance = native.aftershockDistance;
                         openingLife = native.openingLife;
                         if (gem && !convertsType) {
                             // 활 젬의 주 화살은 젬의 원소가 아니라 쏜 무기의 유형으로 맞는다.
@@ -992,7 +1054,7 @@ namespace SkyrimPoE::Runtime
                         target, SkillExecution::GetDifficultyMultiplier(false), generation,
                         hitTypes, false, true, snap, isCycloneHit ? &t_cycloneCtx.penetrationPct : &link.penetrationPct,
                         weaponHit, shockMultiplier);
-                    hit->totalDamage = static_cast<float>(std::max(0.0, monRes.remainingHealthDamage));
+                    hit->totalDamage = static_cast<float>(std::max(0.0, monRes.EngineDamage()));
                     if (snap && snap->passiveAilments.choiceRules)
                         bloodLoss = { monRes, false, generation };
                     if (isCycloneHit && t_cycloneCtx.outDamageBeforeDifficulty) {
@@ -1035,7 +1097,8 @@ namespace SkyrimPoE::Runtime
                             snap && snap->passiveAilments.onslaughtOnAxeKillChancePct > 0.0 &&
                                 (isCycloneHit ? snap->mainHandAxe : hitWeapon && EquipmentSync::ClassifyWeapon(hitWeapon).IsAxe()),
                             connected, skillDamage, aftershockOpeningExtra,
-                            connected && snap ? snap->passiveAilments.OpeningLifeGain() : 0.0, skillTypes ? &*skillTypes : hitTypes);
+                            connected && snap ? snap->passiveAilments.OpeningLifeGain() : 0.0, skillTypes ? &*skillTypes : hitTypes,
+                            aftershockDistance);
                     }
                     if (monRes.absorbedByEs > 1e-4) {
                         // 검수 M3: 적 ES가 사이클론 타격을 100% 흡수해도 CoC·상태이상 발동 경로에 적중 전달
@@ -1165,9 +1228,10 @@ namespace SkyrimPoE::Runtime
 
                 // 1) PoE 회피 판정(결정 72, 170: 유배자 레벨 기준)
                 const double acc = g_dataPack->MonsterAccuracy(snap->exileLevel);
+                const auto distance = IncomingDistance(player, aggressor.get());
                 if (snap->evasion > 0.0) {
                     const double hitChance = std::max(Core::EvasionHitChance(AilmentRuntime::PlayerEvasion(*snap),
-                        acc * (snap->poe2Passives && aggressor ? AilmentRuntime::EnemyAccuracyFactor(aggressor->GetFormID()) : 1.0)),
+                        acc * AccuracyFactor(*snap, aggressor.get(), distance)),
                         1.0 - snap->maximumEvadePct / 100.0);
                     if (RollUnit() >= hitChance && (!snap->unluckyEvade || RollUnit() >= hitChance)) {
                         hit->totalDamage = 0.0f;
@@ -1221,8 +1285,14 @@ namespace SkyrimPoE::Runtime
                         effectiveSnap.armour += injection;
                     }
                 }
+                Core::PhysicalHitContext context{0.0, distance};
+                if (g_esPool && effectiveSnap.passiveAilments.guardNodes.physicalEnergyShieldPct > 0) {
+                    const auto pool = g_esPool->Snapshot();
+                    if (pool.max > 0.0)
+                        context.energyShieldPoe = effectiveSnap.poeMaxEnergyShield * std::clamp(pool.current / pool.max, 0.0, 1.0);
+                }
                 double postDefense = Core::ConvertDefensePhysicalHit(
-                    preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config);
+                    preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config, context);
                 // 6단계 지도 취약(Vulnerability) 모드: 플레이어 받는 물리 피해 +%
                 if (effectiveSnap.inActiveMap && effectiveSnap.activeMapMods.playerPhysTakenIncPct > 0.0 && postDefense > 0.0) {
                     postDefense *= (1.0 + effectiveSnap.activeMapMods.playerPhysTakenIncPct / 100.0);
@@ -1249,7 +1319,7 @@ namespace SkyrimPoE::Runtime
                 }
                 const bool notifyMitigation = gen1 && !blocked && !hit->flags.any(RE::HitData::Flag::kBlocked, RE::HitData::Flag::kBlockWithWeapon);
                 const auto mitigation = notifyMitigation || effectiveSnap.passiveAilments.preventedPhysicalLifeRecoupPct > 0.0 ?
-                    Core::EstimatePhysicalMitigationPoe(preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config) :
+                    Core::EstimatePhysicalMitigationPoe(preBlock, effectiveSnap.exileLevel, effectiveSnap, *g_dataPack, *g_config, context) :
                     Core::PhysicalMitigationPoe{};
                 if (notifyMitigation) {
                     BuffRuntime::ReportPhysicalMitigated(mitigation.poeMitigated);
@@ -1282,6 +1352,11 @@ namespace SkyrimPoE::Runtime
                     remainingRaw *= 1.0 - Core::DeflectionReduction(*snap, critical);
                 }
                 if (enemyHit && remainingRaw > 0.0) {
+                    if (snap->passiveAilments.guardNodes.recentElementMaxPct > 0) {
+                        if (monOut.extraFireRatio > 0) NoteElement(Core::DamageType::Fire, generation);
+                        if (monOut.extraColdRatio > 0) NoteElement(Core::DamageType::Cold, generation);
+                        if (monOut.extraLightningRatio > 0) NoteElement(Core::DamageType::Lightning, generation);
+                    }
                     AilmentRuntime::IntimidateWhenHit(aggressor.get(), snap->passiveAilments, generation);
                 }
 
@@ -1309,6 +1384,7 @@ namespace SkyrimPoE::Runtime
                         EnqueueMoltenShellBreakEffects(generation, guard.reflectedFireSkyrim);
                     }
                 }
+                remainingRaw = TotemRuntime::Redirect(player, effectiveSnap, remainingRaw, diffMult, generation);
                 const double damageBeforePools = remainingRaw;
                 if (g_esPool && CanApplyCombatEffects(generation)) {
                     const double bypass = Core::PlayerDamageBypassingEnergyShield(remainingRaw, effectiveSnap);
@@ -1316,7 +1392,7 @@ namespace SkyrimPoE::Runtime
                     remainingRaw = bypass + absorb.remainingRawDamage;
                 }
                 if (blocked) PassiveRuntime::RecordBlock(player, *snap, g_esPool, aggressor.get(), generation);
-                remainingRaw = ApplyMindOverMatterIfActive(remainingRaw, diffMult, effectiveSnap, player, generation);
+                remainingRaw = ApplyMindOverMatterIfActive(remainingRaw, diffMult, effectiveSnap, player, generation, true);
                 remainingRaw = PassiveRuntime::ResolveLifeLoss(effectiveSnap, player, remainingRaw, diffMult, true, generation);
                 remainingRaw = RunicWardRuntime::Protect(effectiveSnap, player, remainingRaw, diffMult, generation);
                 TryTriggerBastionOnProjectedLowLife(generation, player, remainingRaw, diffMult);
@@ -1428,7 +1504,9 @@ namespace SkyrimPoE::Runtime
             if (!caster || SkillExecution::IsAllyOfPlayer(player, caster.get()) || !SkillExecution::IsAllyOfPlayer(player, target)) return 1.0;
             const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             if (target == player && stats && stats->passiveAilments.immuneToCurses > 0.0) return 0.0;
-            return AilmentRuntime::OnConsecratedGround(target) ? 0.5 : 1.0;
+            const double ground = AilmentRuntime::OnConsecratedGround(target) ? 0.5 : 1.0;
+            const auto reduction = target == player && stats ? stats->passiveAilments.guardNodes.curseReductionPct : 0.0;
+            return ground * std::max(0.0, 1.0 - reduction / 100.0);
         }
 
         // 방어도, 저항, 공격 피해
@@ -1493,7 +1571,7 @@ namespace SkyrimPoE::Runtime
                             fresh.hasSkyrimResist = true;
                             fresh.skyrimResistMult = resMult;
                             g_effectCache[self] = fresh;
-                        } else if (target && !target->IsPlayerRef() && g_killTracker &&
+                        } else if (target && !target->IsPlayerRef() && !TotemRuntime::IsTotem(target) && g_killTracker &&
                             self->effect->baseEffect && self->effect->baseEffect->IsDetrimental()) {
                             // Q-4: 바닐라 주문·마법부여 첫 피해 적용(35086)보다 앞선 SetEffectiveness에서 사전 적대 선기록
                             if (const auto caster = self->GetCasterActor(); caster && caster->IsPlayerRef()) {
@@ -1576,6 +1654,13 @@ namespace SkyrimPoE::Runtime
             const auto* baseEffect = self->effect ? self->effect->baseEffect : nullptr;
             const bool recoversOnExpiry = baseEffect &&
                 baseEffect->data.flags.all(RE::EffectSetting::EffectSettingData::Flag::kRecover);
+            if (TotemRuntime::IsTotem(actor)) {
+                const auto attacker = self->GetCasterActor();
+                if (!recoversOnExpiry && baseEffect && baseEffect->IsDetrimental() &&
+                    (!attacker || !SkillExecution::IsAllyOfPlayer(player, attacker.get())))
+                    TotemRuntime::Hit(actor, -static_cast<double>(value), ClassifyMagicDamage(baseEffect).type, generation);
+                return 0.0f;
+            }
 
             if (baseEffect && baseEffect->IsDetrimental() && !recoversOnExpiry) {
                 const auto caster = self->GetCasterActor();
@@ -1839,7 +1924,7 @@ namespace SkyrimPoE::Runtime
                             QueueVanillaHitAilments(Core::VanillaHitSource::MagicEffect, actor,
                                 magDmg, nativeIsCrit, snap.get(), hitRes, generation);
                         }
-                        return -static_cast<float>(std::max(0.0, hitRes.remainingHealthDamage));
+                        return -static_cast<float>(std::max(0.0, hitRes.EngineDamage()));
                     }
                 } else if (!recoversOnExpiry && MapDeviceRuntime::IsActiveArena4Boss(actor->GetFormID())) {
                     // 6단계(검수 C-5): 동료/NPC 마법도 4차 전직 보스 페이즈 하한을 건너뛰지 못하도록 동기 클램프
@@ -1958,7 +2043,7 @@ namespace SkyrimPoE::Runtime
                 const double accuracy = g_dataPack->MonsterAccuracy(snap->exileLevel);
                 const double hitChance = caster && !caster->IsPlayerRef() && snap->evasion > 0.0
                     ? std::max(Core::EvasionHitChance(AilmentRuntime::PlayerEvasion(*snap),
-                        accuracy * (snap->poe2Passives ? AilmentRuntime::EnemyAccuracyFactor(caster->GetFormID()) : 1.0)),
+                        accuracy * AccuracyFactor(*snap, caster.get(), IncomingDistance(player, caster.get()))),
                         1.0 - snap->maximumEvadePct / 100.0) : 1.0;
                 // Skyrim의 주문 발사도 AV 효과의 projectileBase를 사용한다.
                 const auto* projectile = baseEffect->data.projectileBase;
@@ -2111,6 +2196,8 @@ namespace SkyrimPoE::Runtime
             // C-22, N-3: 유효 원소 마법 타격(최대 체력의 5% 이상) 시 적->플레이어 상태이상(점화·냉각/빙결·감전) 적용
             // (정화의 참은 실제 동결/냉각이 발생할 유효 냉기 타격에서만 발동하여 충전 낭비 방지)
             if (isHit && !blocked && !mapping.useAverageElemental && finalRaw > 0.0) {
+                if (snap->passiveAilments.guardNodes.recentElementMaxPct > 0)
+                    NoteElement(mapping.type, generation);
                 const auto* pav = player->AsActorValueOwner();
                 const double pMaxHp = snap->poe2Passives ? player->GetActorValueMax(RE::ActorValue::kHealth) :
                     (pav ? pav->GetPermanentActorValue(RE::ActorValue::kHealth) : 100.0);
@@ -2139,6 +2226,7 @@ namespace SkyrimPoE::Runtime
                     EnqueueMoltenShellBreakEffects(generation, guard.reflectedFireSkyrim);
                 }
             }
+            if (isHit) finalRaw = TotemRuntime::Redirect(player, effectiveSnap, finalRaw, diffMult, generation);
             const double damageBeforePools = finalRaw;
             if (g_esPool && CanApplyCombatEffects(generation)) {
                 const auto ailment = !isHit && baseEffect->data.resistVariable == RE::ActorValue::kPoisonResist
@@ -2149,7 +2237,7 @@ namespace SkyrimPoE::Runtime
                 finalRaw = bypass + absorb.remainingRawDamage;
             }
             if (recordPartialBlock) PassiveRuntime::RecordBlock(player, *snap, g_esPool, caster.get(), generation);
-            finalRaw = ApplyMindOverMatterIfActive(finalRaw, diffMult, effectiveSnap, player, generation);
+            finalRaw = ApplyMindOverMatterIfActive(finalRaw, diffMult, effectiveSnap, player, generation, isHit);
             finalRaw = PassiveRuntime::ResolveLifeLoss(effectiveSnap, player, finalRaw, diffMult, isHit, generation);
             finalRaw = RunicWardRuntime::Protect(effectiveSnap, player, finalRaw, diffMult, generation);
             TryTriggerBastionOnProjectedLowLife(generation, player, finalRaw, diffMult);
@@ -2406,13 +2494,17 @@ namespace SkyrimPoE::Runtime
         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         if (snap) System()->SetPassives(snap->passiveAilments);
         const double freeRoll = snap && snap->passiveAilments.charmFreeUseChancePct > 0.0 ? RollUnit() * 100.0 : 100.0;
-        if (!System()->TryTrigger(trigger, freeRoll)) {
+        const double anotherRoll = snap && snap->passiveAilments.choiceRules &&
+            snap->passiveAilments.equipment.anotherCharmChancePct > 0.0 ? RollUnit() * 100.0 : 100.0;
+        bool usedAnother = false;
+        if (!System()->TryTrigger(trigger, freeRoll, anotherRoll, &usedAnother)) {
             return false;
         }
-        if (snap && !snap->bloodMagic && snap->passiveAilments.charmManaRecoveryPct > 0.0) {
-            PassiveRuntime::QueueInstantRecovery(0.0, snap->poeMaxMana * snap->passiveAilments.charmManaRecoveryPct / 100.0, generation);
-        }
         const auto bonuses = PublishState();
+        if (snap && !snap->bloodMagic && snap->passiveAilments.charmManaRecoveryPct > 0.0) {
+            const double uses = usedAnother ? 2.0 : 1.0;
+            PassiveRuntime::QueueInstantRecovery(0.0, uses * snap->poeMaxMana * snap->passiveAilments.charmManaRecoveryPct / 100.0, generation);
+        }
         for (const auto& id : bonuses.activeGen1CharmIds) {
             if (std::ranges::find(before.activeGen1CharmIds, id) != before.activeGen1CharmIds.end()) {
                 continue;
@@ -2492,7 +2584,9 @@ namespace SkyrimPoE::Runtime
         const bool staggered = actorState && actorState->IsStaggered();
         const bool started = staggered && !g_playerWasStaggered && !baseline;
         g_playerWasStaggered = staggered;
-        const double avoidance = passives && started ? snapshot->StaggerAvoidance() : 0.0;
+        const bool channelling = passives && started && snapshot->passiveAilments.choiceRules &&
+            snapshot->passiveAilments.guardNodes.channelStunAvoidPct > 0.0 && CycloneRuntime::IsActive();
+        const double avoidance = passives && started ? snapshot->StaggerAvoidance(channelling) : 0.0;
         const bool avoided = avoidance > 0.0 && RollUnit() < avoidance;
         if (started && !avoided) {
             if (passives) PassiveRuntime::Record(Core::PassiveCondition::Stunned);
@@ -2654,10 +2748,14 @@ namespace SkyrimPoE::Runtime
             g_eoRemainingSec = 0.0;
             g_eoTriggered.store(false, std::memory_order_release);
             g_pendingMomDrain.store(0.0, std::memory_order_release);
+            UpdateElements(0.0, false);
         });
 
         PassiveRuntime::InstallAttackListener();
         g_installed = true;
+        g_totemHitHooksInstalled.store(
+            hitInstalled == Addresses::kAeApplyHitSites.size() && magicVtInstalled == kMagicVtables.size() &&
+            magicCallInstalled == Addresses::kAeMagicDirectCalls.size(), std::memory_order_release);
         g_allHooksInstalled.store(
             hitInstalled == Addresses::kAeApplyHitSites.size() && explInstalled && effInstalled &&
             magicVtInstalled == kMagicVtables.size() && magicCallInstalled == Addresses::kAeMagicDirectCalls.size() &&
@@ -2717,6 +2815,8 @@ namespace SkyrimPoE::Runtime
         return g_allHooksInstalled.load(std::memory_order_acquire);
     }
 
+    bool CombatHooks::AreTotemHitHooksInstalled() noexcept { return g_totemHitHooksInstalled.load(std::memory_order_acquire); }
+
     bool CombatHooks::ArePhysicalHitHooksInstalled() noexcept { return g_physicalHitHooksInstalled.load(); }
 
     void CombatHooks::ModifyPlayerRateValues(RE::ActorValueOwner& values, float speedDelta, float magickaRateDelta)
@@ -2757,6 +2857,7 @@ namespace SkyrimPoE::Runtime
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->Is3DLoaded() || player->IsDead()) {
             if (player && player->IsDead()) {
+                UpdateElements(0.0, false);
                 PassiveRuntime::ClearCombatResources(g_statEngine);
                 AilmentRuntime::RefreshChoiceEffects(nullptr);
             }
@@ -2772,6 +2873,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
 
+        UpdateElements(deltaSec, snap->passiveAilments.guardNodes.recentElementMaxPct > 0);
         if (g_esPool) {
             if (snap->version != g_lastSyncedSnapVersion) {
                 g_esPool->Configure(snap->esRechargeDelayMult, snap->esRechargeRateMult, !snap->esCannotRecharge);
@@ -2872,8 +2974,18 @@ namespace SkyrimPoE::Runtime
                 moving = state->IsSprinting() || state->IsRunning() || state->IsWalking();
             }
         }
-        const auto applyLifeRegeneration = [&]() {
-            if (!snap->poe2Passives || !std::isfinite(deltaSec) || deltaSec <= 0.0 || snap->lifeRegenPerSec <= 0.0) return;
+        const auto applyRegeneration = [&]() {
+            if (!snap->poe2Passives || !std::isfinite(deltaSec) || deltaSec <= 0.0) return;
+            if (snap->passiveAilments.choiceRules && !snap->bloodMagic && snap->poeMaxMana > 0.0 &&
+                snap->passiveAilments.equipment.manaFromLifePct > 0.0 && snap->manaRegenPerSec > 0.0) {
+                const double maximum = player->GetActorValueMax(RE::ActorValue::kMagicka);
+                const double missing = maximum - avOwner->GetActorValue(RE::ActorValue::kMagicka);
+                const double amount = std::min(missing, snap->manaRegenPerSec * deltaSec * maximum / snap->poeMaxMana);
+                if (amount > 0.0 && std::isfinite(amount)) {
+                    avOwner->RestoreActorValue(RE::ActorValue::kMagicka, static_cast<float>(amount));
+                }
+            }
+            if (snap->lifeRegenPerSec <= 0.0) return;
             const double maxEs = g_esPool && snap->excessLifeRegenToEs ? g_esPool->Snapshot().max : 0.0;
             const auto recovery = Core::ConvertLifeRegeneration(snap->lifeRegenPerSec * deltaSec,
                 avOwner->GetActorValue(RE::ActorValue::kHealth), player->GetActorValueMax(RE::ActorValue::kHealth), maxEs, *snap);
@@ -2916,7 +3028,7 @@ namespace SkyrimPoE::Runtime
             (std::abs(currentPermMagicka - g_lastObservedPermMagicka) > 0.25);
 
         if (!snapChanged && !permChanged) {
-            applyLifeRegeneration();
+            applyRegeneration();
             syncPlayerRates();
             return;
         }
@@ -2977,7 +3089,7 @@ namespace SkyrimPoE::Runtime
         g_lastSyncedSnapVersion = snap->version;
         g_lastObservedPermHealth = static_cast<double>(avOwner->GetPermanentActorValue(RE::ActorValue::kHealth));
         g_lastObservedPermMagicka = static_cast<double>(avOwner->GetPermanentActorValue(RE::ActorValue::kMagicka));
-        applyLifeRegeneration();
+        applyRegeneration();
         syncPlayerRates();
     }
 

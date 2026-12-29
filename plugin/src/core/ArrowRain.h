@@ -34,6 +34,7 @@ namespace SkyrimPoE::Core
         bool consumedFrenzy = false;
         double projectileSpeedMultiplier = 1.0;
         double radiusMultiplier = 1.0;
+        bool doubleFrenzyBenefit = false;
     };
 
     struct ArrowRainImpact
@@ -100,7 +101,8 @@ namespace SkyrimPoE::Core
             input.radiusMultiplier <= 0.0) return std::nullopt;
 
         // Rain of Arrows consumes one charge for 150% more arrows. Its base count already exceeds the normal shot cap.
-        constexpr double frenzyMultiplier = 2.5;
+        // Double the bonus (+150% -> +300%), not the whole volley.
+        const double frenzyMultiplier = input.doubleFrenzyBenefit ? 4.0 : 2.5;
         const double arrows = (static_cast<double>(input.baseArrows) + input.additionalArrows) *
             (1.0 + input.increasedArrowCountPct / 100.0) * (input.consumedFrenzy ? frenzyMultiplier : 1.0);
         if (!std::isfinite(arrows) || arrows < 1.0 || arrows > std::numeric_limits<std::uint32_t>::max()) {

@@ -201,7 +201,11 @@ namespace SkyrimPoE::Core
         double addedDamageMult = 1.0;   // 더 굴려 나온 치명타에 곱한다
     };
     [[nodiscard]] NativeCritical NativeWeaponCritical(const StatSnapshot& stats, const WeaponLocalStats& weapon,
-        const PassiveWeaponStats* nodes, double chanceIncPct = 0.0) noexcept;
+        const PassiveWeaponStats* nodes, double chanceIncPct = 0.0, double linkedCritIncPct = 0.0,
+        bool twoHandMelee = false) noexcept;
+
+    void ApplyLinkedAttackBonuses(NativeAttackAugmentStats& aug, const SkillSlot& slot,
+        const DataPack& pack, const StatSnapshot& snap, bool melee, bool offHand = false) noexcept;
 
     // 화면 표시용: base의 유형 비율대로 평균한 패시브의 피해 증가 배율.
     [[nodiscard]] double NativeIncreaseMult(const DamagePacket& base, const StatSnapshot* stats, const NativeHitKind& kind) noexcept;

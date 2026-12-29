@@ -226,10 +226,12 @@ def test_ascendancy_list_scales_with_the_panel_and_refuses_blank_choices():
       // Every label fits on one line of the list.
       assert(await list.evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight));
       assert.deepEqual(await list.locator(".select-list-row").allInnerTexts(), await asc.locator("option").allInnerTexts());
-      assert.match(await row("Amazon").innerText(), /준비 중$/);
+      assert.match(await row("Amazon").innerText(), /노드 9개 중 1개 작동$/);
+      assert.doesNotMatch(await row("Amazon").getAttribute("class"), /is-disabled/);
+      assert.match(await row("Spirit Walker").innerText(), /준비 중$/);
       assert.match(await row("Ritualist").innerText(), /노드 8개 중 1개만 일부 작동$/);
-      assert.match(await row("Amazon").getAttribute("class"), /is-disabled/);
-      await row("Amazon").click();
+      assert.match(await row("Spirit Walker").getAttribute("class"), /is-disabled/);
+      await row("Spirit Walker").click();
       assert.equal(await value(), "");
       assert.equal(await list.count(), 1);
       await page.keyboard.press("Escape");
@@ -247,7 +249,7 @@ def test_ascendancy_list_scales_with_the_panel_and_refuses_blank_choices():
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       const byKey = await value();
-      assert.notEqual(byKey, "");
+      assert.equal(byKey, "asc.Amazon");
       assert.equal(await asc.locator("option:checked").evaluate(o => o.disabled), false);
       assert.equal(await list.count(), 0);
       // The prompt cannot blank the box while the ascendancy stays chosen.
@@ -306,23 +308,20 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
     };
     const rows = page.locator("#sk2-grant-list .sk2-grant-row");
     const side = page.locator(".sk2-grant-detail");
-    const fits = async selector => {
-      const found = page.locator(selector);
-      assert.equal(await found.count(), 1, selector);
-      assert.ok(await found.evaluate(e => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), "horizontal overflow: " + selector);
+    const verifyLayout = async (selectors = [".sk2-grant-detail", ".mode-grant .sk2-side-head"]) => {
+      for (const selector of selectors)
+        assert.ok(await page.locator(selector).evaluate(e => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth),
+          "horizontal overflow: " + selector);
     };
-    const verifyLayout = async () => {
-      await fits(".sk2-grant-detail");
-      await fits(".mode-grant .sk2-side-head");
-    };
-    // A short panel lists the granted skills on the right, behind a button (decision 557).
     const openGrant = async (name = "") => {
-      const button = page.locator("#sk2-grants-open");
-      if (await button.isVisible()) {
-        await button.click();
-        await fits("#sk2-side .sk2-grant-list");
-      } else await fits("#sk2-grant-list");
-      await page.locator(".sk2-grant-row:visible").filter({ hasText: name }).click();
+      const open = page.locator("#sk2-grants-open");
+      const short = await open.isVisible();
+      if (short) await open.click();
+      const list = short ? ".mode-grants .sk2-grant-list" : "#sk2-grant-list";
+      await verifyLayout([list]);
+      const visible = page.locator(list + " .sk2-grant-row");
+      assert.equal(await visible.count(), await rows.count());
+      await visible.filter({ hasText: name }).click();
     };
     await clickClass("(Shadow)");
     await page.locator("#tree-asc-select").selectOption("asc.Infiltrator");
@@ -353,6 +352,7 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
         await openGrant("이자로의 프로토타입");
         assert.match(await side.innerText(), /#42117/);
         await page.setViewportSize({ width: 900, height: 600 });
+        await openGrant("이자로의 프로토타입");
         await verifyLayout();
         await page.setViewportSize({ width: 1280, height: 720 });
       }
@@ -431,7 +431,8 @@ def test_granted_skills_follow_live_sources_and_only_ready_persistent_skills_can
       const status = enabled ? "켜짐" : "꺼짐";
       assert.equal(await toggle.getAttribute("aria-label"), "투기장의 피 " + command);
       assert.equal(await toggle.innerText(), command);
-      assert.match(await rows.innerText(), new RegExp(status));
+      assert.match(await rows.textContent(), new RegExp(status));
+      assert.match(await side.innerText(), new RegExp(status));
       await toggle.press("Enter");
       assert.ok(await toggle.isDisabled());
       assert.match(await side.innerText(), new RegExp(status));
@@ -1199,9 +1200,9 @@ def test_canvas_choices_and_modal_commands():
     // The same parser report drives both the keystone badge and per-line notices.
     await update(start(635));
     const stones = tree.nodes.filter(n => n.k === 2);
-    assert.equal(stones.filter(n => n.displayDeferred).length, 23);
+    assert.equal(stones.filter(n => n.displayDeferred).length, 22); // 선대의 유대 활성, 바알의 계약 보류
     const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-    for (const [id, inactive] of [[14793,true],[55048,false],[16498,false],[59451,false],[14793,true],
+    for (const [id, inactive] of [[14793,true],[45202,false],[33369,true],[55048,false],[16498,false],[59451,false],[14793,true],
         ...[19802,2511,27999,45777,11410,61487,28371,60560,29527,52630,61800,21380,28441,58183,43720,5284,22532,53823,52684,42714,45013,27290,59263,12276,52800,45193,31172,5766,4627,41753,21070,22864,58939,64321].map(id => [id, false])]) {
       await locate(id);
       await page.mouse.move(center.x - 2, center.y);
@@ -1214,6 +1215,59 @@ def test_canvas_choices_and_modal_commands():
         assert.deepEqual(await tooltip.locator(".tt-stat").allInnerTexts(), node(id).statsKo);
       }
     }
+    // Traveller's Wisdom makes the same new alternatives available to search, the
+    // chooser, saved selections, and both refund paths. Exercise an actual Ranger route.
+    const noWisdom = { ...start(46454), availableNormalPoints: 10 };
+    const withWisdom = { ...allocate(46454), availableNormalPoints: 10 };
+    const attribute = 1140, shortPath = [13828,attribute];
+    const normalIds = [26297,14927,57022], travellerIds = [65537,65538,65539];
+    const before = async () => {
+      await update(noWisdom);
+      await locate(attribute); await click();
+      assert.deepEqual(await modal.locator("input").evaluateAll(list=>list.map(i=>Number(i.value))), normalIds);
+      await cancel.click();
+    };
+    await before();
+    const input = page.locator("#tree-search-input");
+    await input.fill("소모 효율 5% 증가");
+    const matchCount = async () => parseInt(await page.locator("#tree-search-count").innerText(),10);
+    const ordinaryCount = await matchCount();
+    await update(withWisdom);
+    assert.equal(await matchCount(), ordinaryCount + tree.nodes.filter(n=>n.k===7).length);
+    await update(noWisdom);
+    assert.equal(await matchCount(), ordinaryCount);
+    await update(withWisdom);
+    await take();
+    for (const optionId of travellerIds) {
+      await locate(attribute); await click();
+      assert.deepEqual(await modal.locator("input").evaluateAll(list=>list.map(i=>Number(i.value))), normalIds.concat(travellerIds));
+      assert.match(await modal.innerText(), /방어도·회피·에너지 보호막 각 5% 증가/);
+      assert.ok(await modal.locator("fieldset").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+      await modal.locator('input[value="'+optionId+'"]').check();
+      await apply.click();
+      const commands = await take();
+      assert.equal(commands.length,1);
+      assert.deepEqual(commands[0].nodes,shortPath);
+      assert.deepEqual(commands[0].attributeChoices,[{nodeId:attribute,optionId}]);
+      const chosen=rules.planAllocation(withWisdom,shortPath,new Map([[attribute,optionId]]));
+      const saved={...withWisdom,...chosen};
+      assert.equal(rules.resolveNode(node(attribute),saved).id,optionId);
+      assert.equal(rules.planRefund(saved,46454,settings),null);
+      assert.equal(rules.planRefundAll(saved,true,settings),null);
+      await update(saved);
+      await locate(46454); await click(0,0,"right");
+      assert.deepEqual(await take(),[]);
+      assert.match(await page.evaluate(()=>notices.at(-1)),/#1140/);
+      await locate(attribute); await click();
+      assert.equal(await modal.locator("input:checked").inputValue(),String(optionId));
+      await modal.locator('input[value="26297"]').check();
+      await apply.click();
+      assert.deepEqual((await take()).map(c=>[c.op,c.nodeId,c.optionId]),[["treeSetAttribute",attribute,26297]]);
+      const reset = {...saved,...rules.planAttributeChange(saved,attribute,26297,settings)};
+      assert.ok(rules.planRefund(reset,46454,settings) && rules.planRefundAll(reset,true,settings));
+      await update(withWisdom);
+    }
+    await before();
     // An ascendancy without a single working notable cannot be picked, but a save that has it keeps it.
     const shadow = tree.classes.find(c => c.contentId === "cls.Shadow");
     const blank = { ...base, classId: shadow.id, classContentId: shadow.contentId, ascendancyId: "" };

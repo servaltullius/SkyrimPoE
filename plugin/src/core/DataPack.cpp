@@ -333,8 +333,13 @@ namespace SkyrimPoE::Core
                     throw std::runtime_error("Invalid naturalMaxLevel: " + id);
                 }
                 def.naturalMaxLevel = static_cast<std::uint8_t>(natMax);
-                if (const auto tags = gem.find("tags"); tags != gem.end() && tags->is_array())
-                    def.repeatable = std::ranges::find(*tags, "repeatable") != tags->end();
+                if (const auto tags = gem.find("tags"); tags != gem.end() && tags->is_array()) {
+                    const auto has = [&](const char* name) { return std::ranges::find(*tags, name) != tags->end(); };
+                    def.repeatable = has("repeatable");
+                    def.coldTag = has("cold");
+                    def.chaosTag = has("chaos");
+                    def.persistentBuff = has("persistent") && has("buff");
+                }
 
                 const auto type = gem.at("gemType").get<std::string>();
                 if (def.isSupport) def.kind = GemKind::Support;
@@ -650,14 +655,15 @@ namespace SkyrimPoE::Core
     }
 
     std::uint8_t SkillEffectDefinition::CalculationLevel(
-        std::uint8_t natural, const std::array<int, 3>& bonuses) const
+        std::uint8_t natural, const SkillLevelBonuses& bonuses) const
     {
         // 선택 하나의 보너스는 혼합 요구치에도 한 번뿐이다. 보조와 요구치 없는 부여 효과는 제외한다.
         if (isSupport || natural == 0 || natural > kMaxGemLevel) return natural;
         int bonus = 0;
         for (std::size_t i = 0; i < requiredAttributes.size(); ++i) {
-            if (requiredAttributes[i]) bonus = std::max(bonus, bonuses[i]);
+            if (requiredAttributes[i]) bonus = std::max(bonus, bonuses.attributes[i]);
         }
+        bonus += (coldTag ? bonuses.cold : 0) + (chaosTag ? bonuses.chaos : 0);
         if (bonus == 0 || !levels.contains(natural)) return natural;
         const int target = natural + std::min(bonus, 40 - natural);
         auto result = natural;

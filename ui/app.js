@@ -601,6 +601,15 @@
     }
   }
 
+  function gloryBalance(s) {
+    return `${s.glory ?? 0}/${s.gloryCapacity ?? s.gloryCost ?? 0}`;
+  }
+
+  function bannerPosition(b) {
+    if (b.inside) return "범위 안";
+    return b.lingerSeconds > 0 ? `범위 밖 · 효과 ${b.lingerSeconds}초 남음` : "범위 밖";
+  }
+
   function fillBuffRuntime(node, b) {
     if (b.pending) {
       runtimeLine(node, PENDING_TEXT, "runtime-pending");
@@ -632,28 +641,31 @@
         }
         break;
       }
-      case "banner":
+      case "banner": {
+        const cost = Number(b.gloryCost) || 0;
+        if (cost > 0) {
+          runtimeLine(node, `영광 ${gloryBalance(b)} · 설치에 ${cost}`);
+          runtimeTrack(node, Number(b.glory) || 0, Number(b.gloryCapacity ?? cost), "runtime-fill-ward");
+        }
         if (b.seconds > 0) {
-          runtimeLine(node, `깃발이 서 있습니다. ${b.seconds}초 남음${b.inside ? "" : " · 지금은 범위 밖"}`);
-        } else {
-          runtimeLine(node, `영광 ${b.glory ?? 0} / ${b.gloryCost ?? 0}`);
-          runtimeTrack(node, Number(b.glory) || 0, Number(b.gloryCost) || 0, "runtime-fill-ward");
-          if (!b.active) {
-            runtimeLine(node, "꺼져 있습니다. 켠 뒤 영광을 모두 채우면 포효 키(파워)로 깃발을 세웁니다.", "runtime-empty");
-          } else if (b.glory >= b.gloryCost) {
-            runtimeLine(node, "포효 키(파워)로 깃발을 세울 수 있습니다.");
-          } else {
-            runtimeLine(node, "공격을 맞혀 영광을 모두 채우면 깃발을 세울 수 있습니다.", "runtime-empty");
-          }
+          runtimeLine(node, `깃발 ${b.seconds}초 남음 · ${bannerPosition(b)}`);
+        }
+        if (!b.active) {
+          runtimeLine(node, "꺼져 있습니다. 깃발을 켠 뒤 영광을 모으세요.", "runtime-empty");
+        } else if (cost > 0 && b.glory >= cost) {
+          runtimeLine(node, b.seconds > 0 ? "포효 키(파워)로 깃발을 다시 세울 수 있습니다." : "포효 키(파워)로 깃발을 세울 수 있습니다.");
+        } else if (cost > 0) {
+          runtimeLine(node, `깃발을 세우려면 영광이 ${cost - (b.glory ?? 0)} 더 필요합니다.`, "runtime-empty");
         }
         break;
+      }
       case "mark":
         if (b.count > 0) runtimeLine(node, `징표가 걸린 적 ${b.count}명 · ${b.seconds}초 남음`);
         else runtimeLine(node, "징표가 걸린 적이 없습니다. 적을 겨누고 포효 키(파워)로 겁니다.", "runtime-empty");
         break;
       case "offering":
         if (b.seconds > 0) runtimeLine(node, `공물 버프 ${b.seconds}초 남음`);
-        else runtimeLine(node, "공물이 없습니다. 해골 소환수를 겨누고 포효 키(파워)로 씁니다.", "runtime-empty");
+        else runtimeLine(node, "공물이 없습니다. 내가 소환하거나 되살린 대상을 겨누고 포효 키(파워)로 씁니다.", "runtime-empty");
         break;
       case "timeOfNeed":
         if (b.active) {
@@ -1629,7 +1641,10 @@
       sk2RuntimeFigures(slot, add);
       if (slot.triggerCount !== undefined) add("발동", `${slot.triggerCount}번`, MAIN);
       add("정신력", c.spiritCost ?? 0, MAIN);
-      if (c.gloryCost > 0 && !slot.buff) add("필요 영광", c.gloryCost);
+      if (c.gloryCost > 0 && !slot.buff) {
+        add("영광", gloryBalance(c));
+        add("필요 영광", c.gloryCost);
+      }
       return list;
     }
     const power = gem.kind === "power";
@@ -1646,7 +1661,10 @@
     if (!power) {
       if ((c.projectileCount ?? 1) > 1) add("투사체", `${c.projectileCount}발`, MAIN);
       if (c.areaMult !== undefined) add("반경", `×${c.areaMult}`, MAIN);
-      if (c.gloryCost > 0) add("영광", `${c.glory ?? 0} / ${c.gloryCost}`);
+      if (c.gloryCost > 0) {
+        add("영광", gloryBalance(c));
+        add("필요 영광", c.gloryCost);
+      }
       if (c.pierceCount > 0) add("관통", `${c.pierceCount}회`);
       if (c.forkEnabled) add("갈래", "적중 후 두 발");
       chain(c);
@@ -1672,7 +1690,7 @@
       add("상태", "–", LIVE("상태"));
       return;
     }
-    const spent = b.active || b.kind === "mark" || b.kind === "offering";
+    const spent = b.active || b.kind === "mark" || b.kind === "offering" || (b.kind === "banner" && b.seconds > 0);
     if (!spent) return;
     switch (b.kind) {
       case "ironWard":
@@ -1684,8 +1702,14 @@
         add("폭발", `${b.bursts ?? 0}번`, { main: true });
         break;
       case "banner":
-        if (b.seconds > 0) add("깃발", `${b.seconds}초${b.inside ? "" : " · 범위 밖"}`, LIVE("깃발"));
-        else add("영광", `${b.glory ?? 0} / ${b.gloryCost ?? 0}`, LIVE("영광"));
+        if (b.gloryCost > 0) {
+          add("영광", gloryBalance(b), LIVE("영광"));
+          add("설치 비용", b.gloryCost, LIVE("설치에"));
+        }
+        if (b.seconds > 0) {
+          add("깃발", `${b.seconds}초`, LIVE("깃발"));
+          add("적용 범위", bannerPosition(b), LIVE("상태"));
+        }
         break;
       case "timeOfNeed":
         add("다음 회복", `${b.nextRecoverySec ?? 0}초`, LIVE("다음 회복"));
@@ -1729,15 +1753,24 @@
   function renderSk2Spirit(data) {
     sk2SpiritBar.textContent = "";
     const stats = data.stats || {};
-    const max = Math.max(1, Number(stats.spiritMax ?? 100));
+    const max = Math.max(0, Number(stats.spiritMax ?? 100));
     const reserved = Number(stats.spiritReserved ?? 0);
     const left = Math.max(0, max - reserved);
     const names = [];
+    const width = cost => `${Math.max(0, Math.min(100, cost / Math.max(1, max) * 100))}%`;
+    const totems = Math.min(reserved, Number(stats.totemReservedSpirit ?? 0));
+    sk2SpiritBar.classList.toggle("with-totem", totems > 0);
+    if (totems > 0) {
+      const seg = el("div", "sk2-spirit-seg tone-native");
+      seg.style.width = width(totems);
+      sk2SpiritBar.appendChild(seg);
+      names.push(`토템 ${totems}`);
+    }
     for (const slot of data.slots || []) {
       if (!slot.occupied || !slotReservable(slot) || !slot.auraActive) continue;
       const cost = slotSpiritCost(slot);
       const seg = el("div", `sk2-spirit-seg tone-${gemTone(slot.gem.kind)}`);
-      seg.style.width = `${Math.min(100, (cost / max) * 100)}%`;
+      seg.style.width = width(cost);
       sk2SpiritBar.appendChild(seg);
       names.push(`${slot.gem.name} ${cost}`);
     }
@@ -1751,7 +1784,7 @@
       const { requested, reserved: after, blocked: why } = sk2Hover;
       const fits = !why && requested <= max;
       const seg = el("div", `sk2-spirit-seg sk2-spirit-preview${fits ? "" : " is-over"}`);
-      seg.style.width = `${Math.min(left, fits ? after - reserved : sk2Hover.cost) / max * 100}%`;
+      seg.style.width = width(Math.min(left, fits ? after - reserved : sk2Hover.cost));
       sk2SpiritBar.appendChild(seg);
       text = why || (fits ? `켜면 ${after} 예약 · ${max - after} 남음` : `켜려면 ${requested - max} 부족`);
       tone = fits ? "is-preview" : "is-over";
@@ -1762,6 +1795,8 @@
     sk2SpiritText.textContent = text;
     sk2SpiritText.className = `sk2-spirit-text ${tone}`;
     sk2SpiritText.title = names.length ? `예약: ${names.join(" · ")}` : "켜 둔 버프·메타 젬이 없습니다.";
+    sk2SpiritBar.title = sk2SpiritText.title;
+    sk2SpiritBar.setAttribute("aria-label", `정신력 ${text}. ${sk2SpiritText.title}`);
   }
 
   function sk2RequirementUnmet(slot, data) {
@@ -2805,6 +2840,68 @@
     return skill.enabled ? "켜짐" : "꺼짐";
   }
 
+  // Index zero follows the current equipment. The remaining indices mirror Core::TotemKind + 1.
+  const totemLabels = ["자동", "포격 쇠뇌", "공성 쇠뇌", "박격포", "충격파 토템", "선대 전사", "어둠의 우상", "주문 토템"];
+  let totemButton = null;
+
+  function renderTotemButton(data) {
+    const value = data.totem?.selection;
+    if (!Number.isInteger(value) || !totemLabels[value] || data.uiBuildMismatch) {
+      totemButton?.remove();
+      totemButton = null;
+      if (sk2Mode === "totem") sk2Mode = "pick";
+      return;
+    }
+    if (!totemButton) {
+      totemButton = el("button", "sk2-more", "토템");
+      totemButton.appendChild(el("span", "sk2-totem-suffix", " 설치"));
+      totemButton.type = "button";
+      totemButton.dataset.focus = "open:totem";
+      totemButton.setAttribute("aria-controls", "sk2-side");
+      sk2SpiritText.parentElement.appendChild(totemButton);
+    }
+    totemButton.title = `토템 설치 · ${totemLabels[value]}`;
+    totemButton.setAttribute("aria-label", totemButton.title);
+    totemButton.setAttribute("aria-pressed", String(sk2Mode === "totem"));
+    totemButton.onclick = () => openSk2Mode(sk2Mode === "totem" ? "pick" : "totem", data);
+  }
+
+  function renderTotemList(data) {
+    sk2BackHead("토템 설치", data);
+    const scroll = el("div", "sk2-side-scroll sk2-totem-detail");
+    const { selection, bond, range = 8, duration = 8, manual, embankments } = data.totem;
+    let sentAt = null;
+    const choices = el("div", "sk2-totem-choices");
+    choices.setAttribute("role", "group");
+    choices.setAttribute("aria-label", "다음에 설치할 토템");
+    totemLabels.forEach((name, value) => {
+      const row = el("button", "sk2-totem-row", name);
+      row.type = "button";
+      row.dataset.focus = `totem:${value}`;
+      row.setAttribute("aria-pressed", String(value === selection));
+      row.onclick = () => {
+        if (!row.isConnected || activeTab !== "skills" || lastPanelData !== data ||
+            sk2Mode !== "totem" || value === selection || (sentAt !== null && Date.now() - sentAt < 1000)) return;
+        sentAt = Date.now();
+        sendCommand({ op: "selectTotem", reqId: window.poeNextReqId(), selection: value, expected: selection });
+      };
+      choices.appendChild(row);
+    });
+    const attacks = ["쇠뇌를 들면 공성 쇠뇌, 그 외에는 포격 쇠뇌", "원거리 사격", "원거리 사격", "착탄 지점에 범위 피해",
+      "발밑에 범위 피해", "가까운 적을 타격", "지속 피해", "손에 든 단발 공격 주문을 연결해야 합니다."];
+    const auras = ["설치한 쇠뇌를 따름", "공격·시전 속도 증가", "이동 불가인 적에게 주는 피해 증폭", "추가 화염 피해",
+      "효과 범위 증가", "영광 획득 증가", "지속 피해 증가", "치명타 확률 증가"];
+    scroll.append(choices, el("div", "sk2-grant-summary", `다음 설치 · ${totemLabels[selection]}`));
+    const hint = text => scroll.appendChild(el("p", "sk2-grant-description", text));
+    hint(`마법 목록에서 ‘토템 설치’를 골라 ${Number(range.toFixed(2))}m 안의 빈 땅을 겨누세요.\n${Number(duration.toFixed(2))}초 유지 · 즐겨찾기 가능`);
+    const extra = selection === 5 ? " + 인내 충전 3개" : selection === 7 ? " + 충전 3개 (권능부터 쓰고 인내로 보충)" : "";
+    hint(bond ? "설치 마나·충전 면제 · 한 기당 정신력 75 예약. 사라지면 돌려줍니다. 공격에는 자체 마나를 씁니다."
+      : `설치 비용 · 매지카 10${extra}`);
+    if (manual) hint("직접 활이나 쇠뇌를 쏠 때만 준비된 토템이 한 발씩 따라 쏩니다.");
+    hint(attacks[selection] + (embankments ? `\n오라 · ${auras[selection]} (같은 종류는 한 번만 적용)` : ""));
+    sk2SideEl.appendChild(scroll);
+  }
+
   function renderSk2Grants(data) {
     const grants = Array.isArray(data.grantedSkills) ? data.grantedSkills : [];
     const selected = sk2Mode === "grant" && grants.find((entry) => entry.id === sk2GrantId);
@@ -3173,6 +3270,7 @@
     sk2Hover = null;
     sk2Peek = "";
     renderSk2Spirit(data);
+    renderTotemButton(data);
     const grant = renderSk2Grants(data);
     sk2Rows.textContent = "";
     for (const s of slots) sk2Rows.appendChild(sk2Row(s, data));
@@ -3181,6 +3279,7 @@
       sk2SideEl.textContent = "";
       sk2SideEl.className = `sk2-side mode-${sk2Mode}`;
       if (sk2Mode === "starter") renderStarter(data);
+      else if (sk2Mode === "totem") renderTotemList(data);
       else if (grant) renderSk2GrantDetail(data, grant);
       else if (sk2Mode === "grants") renderSk2GrantList(data);
       else if (sk2Mode === "bag") renderSk2Bag(data);
@@ -3496,6 +3595,7 @@
         }
         if (upd.meta && slot.meta) slot.meta = upd.meta;
         if (upd.buff && slot.buff) slot.buff = upd.buff;
+        if (upd.glory && slot.computed?.gloryCost > 0) Object.assign(slot.computed, upd.glory);
         // 세대 0은 칸 카드, 세대 1은 가운데의 자세한 상태를 제자리에서 채운다.
         const root = skillsGen1 ? sk2Board : slotsList;
         const node = root.querySelector(`[data-runtime-slot="${upd.slotIndex}"]`);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/InputAssignment.h"
+#include "core/WeaponPassives.h"
 #include "core/StatEngine.h"
 #include "core/AilmentSystem.h"
 #include "core/PassiveStatParser.h"
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <memory>
 #include <string_view>
 
 namespace RE
@@ -43,6 +45,7 @@ namespace SkyrimPoE::Runtime
 
         // 플레이어 그래프에 들어가는 이벤트(어느 스레드든). 원래 함수가 받아들였을 때만 부른다.
         void OnPlayerGraphEvent(std::string_view eventName);
+        [[nodiscard]] double MeleeCritInc(const RE::HitData& hit, const Core::StatSnapshot& stats);
 
         // 이 적중이 스킬 칸에 연결한 원본 공격인지(결정 410). 연결한 공격만 패시브의 피해 증가를 받는다.
         struct AttackLink
@@ -54,6 +57,8 @@ namespace SkyrimPoE::Runtime
             Core::DamageTypeValues penetrationPct{};
             Core::SupportDamage supportDamage;
             float splashRadius{};
+            double splashDamageMult = 1.0;
+            std::shared_ptr<Core::StrikeSplash> splash{};
             Core::SkillAilmentModifiers splashModifiers{};
             double physicalDamageMult = 1.0;  // 보조 젬의 물리 피해 증폭. 무기 옵션의 원소 몫에는 붙지 않는다
         };
@@ -83,7 +88,7 @@ namespace SkyrimPoE::Runtime
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
             std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage,
             double openingExtra = 0.0, double openingLife = 0.0,
-            const Core::DamagePacket* hitTypes = nullptr);  // 여진도 최초 타격과 같은 유형으로 나눠 준다
+            const Core::DamagePacket* hitTypes = nullptr, const Core::MeleeDistanceDamage& distance = {});  // 여진도 최초 타격과 같은 유형으로 나눠 준다
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,

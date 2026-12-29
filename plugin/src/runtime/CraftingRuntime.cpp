@@ -510,6 +510,14 @@ namespace SkyrimPoE::Runtime
                 ChangeGen1IdentificationCost(player, form, static_cast<std::int32_t>(debited)) == debited;
         }
 
+        void PublishGen1CharmSlots()
+        {
+            // Already inside the inventory transaction. PublishState persists once and updates
+            // the layer used by empty-slot bonuses, including while the gear panel pauses ticks.
+            if (g_treeData && g_treeData->UsesChoiceRules()) (void)Gen1CharmRuntime::PublishState();
+            else SaveLoad::PersistCharmSlotsFromSystem();
+        }
+
         RE::TESObjectMISC* LookupGen1CharmMisc(std::string_view charmId)
         {
             const auto localId = Core::Gen1CharmLocalFormId(charmId);
@@ -2664,7 +2672,7 @@ namespace SkyrimPoE::Runtime
                 result.message = "호신부를 장착하지 못했습니다.";
                 return;
             }
-            SaveLoad::PersistCharmSlotsFromSystem();
+            PublishGen1CharmSlots();
             result.ok = true;
             result.resultBaseFormId = form->GetFormID();
             result.message = charm->nameKo.value_or(charm->nameEn) + "을(를) 장착했습니다.";
@@ -2698,7 +2706,7 @@ namespace SkyrimPoE::Runtime
                 result.message = "호신부 회수를 완료하지 못했습니다.";
                 return;
             }
-            SaveLoad::PersistCharmSlotsFromSystem();
+            PublishGen1CharmSlots();
             result.ok = true;
             result.message = "호신부를 가방으로 회수했습니다.";
         });
@@ -2728,7 +2736,7 @@ namespace SkyrimPoE::Runtime
                             slot.charmId, slot.slotIndex);
                     }
                 }
-                SaveLoad::PersistCharmSlotsFromSystem();
+                PublishGen1CharmSlots();
             });
         }
     }

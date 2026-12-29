@@ -2,6 +2,7 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/CombatHooks.h"
@@ -50,12 +51,11 @@ namespace SkyrimPoE::Runtime
         std::uint32_t AdditionalPoisonStacks(const Core::StatSnapshot* snapshot) noexcept
         {
             if (!snapshot || !snapshot->poe2Passives || !snapshot->passiveAilments.choiceRules) return 0;
-            const double value = snapshot->passiveAilments.additionalPoisonStacks;
-            if (!(value > 0.0)) return 0;
-            return static_cast<std::uint32_t>(std::min(value, static_cast<double>(std::numeric_limits<std::uint32_t>::max())));
+            const auto& p = snapshot->passiveAilments;
+            return p.storm.ExtraPoisons(p.additionalPoisonStacks);
         }
 
-        struct PlayerActiveAilments
+        struct PlayerActiveAilments : Core::PlayerColdState
         {
             double igniteRemainingSec = 0.0;
             double igniteDpsSkyrim = 0.0;
@@ -63,9 +63,6 @@ namespace SkyrimPoE::Runtime
             double bleedDpsSkyrim = 0.0;
             double shockRemainingSec = 0.0;
             double shockMult = 1.0;
-            double freezeRemainingSec = 0.0;
-            double chillRemainingSec = 0.0;
-            double chillEffectMultiplier = 1.0;
             Core::BlindEffect sharedBlind;
         };
 
@@ -90,6 +87,7 @@ namespace SkyrimPoE::Runtime
             RE::FormID place;
             std::uint64_t generation, run;
             Core::JaggedGroundTime time{};
+            float magnitude = 1.0f;
         };
         std::vector<Ground> g_ground;
         constexpr double kConsecratedGroundDurationSec = 4.0;
@@ -129,7 +127,15 @@ namespace SkyrimPoE::Runtime
         std::vector<ElementalGround> g_elementalGround;
         std::uint64_t g_nextElementalGroundId = 0;
         double g_elementalGroundAccumSec = 0.0;
-        std::unordered_set<RE::FormID> g_slowed;
+        std::unordered_map<RE::FormID, float> g_slowed;
+        // The final tick may remove the wound before the synchronous death callback.
+        thread_local RE::FormID t_bleedingActor{};
+        struct BleedTick
+        {
+            RE::FormID previous = t_bleedingActor;
+            explicit BleedTick(RE::FormID actor) { t_bleedingActor = actor; }
+            ~BleedTick() { t_bleedingActor = previous; }
+        };
         std::uint64_t g_groundEpoch{};
 
         RE::FormID GroundPlace(RE::Actor* actor)
@@ -158,7 +164,6 @@ namespace SkyrimPoE::Runtime
         double g_playerAdvancedThroughSec = 0.0;
         double g_pendingPlayerIgnite = 0.0;
         double g_pendingPlayerBleed = 0.0;
-        double g_pendingPlayerStaminaDrain = 0.0;
 
         bool IsMoving(RE::Actor* actor)
         {
@@ -174,11 +179,9 @@ namespace SkyrimPoE::Runtime
             const double bleedMultiplier = moving ? Core::ActiveRuleValues().bleed.movingOrAggravatedMultiplier : 1.0;
             g_pendingPlayerIgnite += ailments.igniteDpsSkyrim * std::min(elapsed, ailments.igniteRemainingSec);
             g_pendingPlayerBleed += ailments.bleedDpsSkyrim * bleedMultiplier * std::min(elapsed, ailments.bleedRemainingSec);
-            g_pendingPlayerStaminaDrain += 6.0 * ailments.chillEffectMultiplier * std::min(elapsed, ailments.chillRemainingSec);
+            ailments.AdvanceCold(elapsed);
             ailments.igniteRemainingSec = std::max(0.0, ailments.igniteRemainingSec - elapsed);
             ailments.bleedRemainingSec = std::max(0.0, ailments.bleedRemainingSec - elapsed);
-            ailments.freezeRemainingSec = std::max(0.0, ailments.freezeRemainingSec - elapsed);
-            ailments.chillRemainingSec = std::max(0.0, ailments.chillRemainingSec - elapsed);
             ailments.shockRemainingSec = std::max(0.0, ailments.shockRemainingSec - elapsed);
         }
 
@@ -283,9 +286,10 @@ namespace SkyrimPoE::Runtime
                         desired = std::min(desired, -baseline * (pinned ? 1.0f : 0.30f));
                     }
                 }
-                if (g_slowed.contains(fid)) {
+                if (const auto slow = g_slowed.find(fid); slow != g_slowed.end()) {
                     const auto it = g_appliedSpeedDelta.find(fid);
-                    desired = Core::GroundSpeedDelta(desired, currentSpeed, it == g_appliedSpeedDelta.end() ? 0 : it->second);
+                    const float ours = it == g_appliedSpeedDelta.end() ? 0 : it->second;
+                    desired = std::min(desired, Core::GroundSpeedDelta(0, currentSpeed, ours) * slow->second);
                 }
             }
             ApplyTrackedSpeedDelta(actor, desired);
@@ -315,16 +319,20 @@ namespace SkyrimPoE::Runtime
                 });
                 zones = g_ground;
             }
-            std::unordered_set<RE::FormID> inside;
+            std::unordered_map<RE::FormID, float> inside;
+            std::unordered_set<RE::FormID> refresh;
             for (const auto& z : zones)
                 for (const auto& enemy : SkillExecution::CollectHostileTargets(player, z.center, z.radius))
-                    if (enemy && GroundPlace(enemy.get()) == place && !enemy->IsDead() && enemy->Is3DLoaded())
-                        inside.insert(enemy->GetFormID());
-            auto refresh = inside;
+                    if (enemy && GroundPlace(enemy.get()) == place && !enemy->IsDead() && enemy->Is3DLoaded() &&
+                        !TotemRuntime::IsTotem(enemy.get())) {
+                        const auto id = enemy->GetFormID();
+                        inside[id] = std::max(inside[id], z.magnitude);
+                        refresh.insert(id);
+                    }
             {
                 std::scoped_lock lock(g_mutex);
                 if (epoch != g_groundEpoch || gen != CombatHooks::CombatGeneration()) return;
-                refresh.insert(g_slowed.begin(), g_slowed.end());
+                for (const auto& entry : g_slowed) refresh.insert(entry.first);
                 g_slowed.swap(inside);
             }
             for (const auto id : refresh) {
@@ -432,7 +440,7 @@ namespace SkyrimPoE::Runtime
             std::unordered_map<RE::FormID, Standing> inside;
             for (const auto& zone : zones) {
                 for (const auto& enemy : SkillExecution::CollectHostileTargets(player, zone.center, zone.radius)) {
-                    if (!ValidGroundActor(enemy.get()) || GroundPlace(enemy.get()) != place) continue;
+                    if (!ValidGroundActor(enemy.get()) || GroundPlace(enemy.get()) != place || TotemRuntime::IsTotem(enemy.get())) continue;
                     auto& standing = inside[enemy->GetFormID()];
                     standing.actor = enemy;
                     if (!zone.Ignites()) standing.chilled = true;
@@ -482,7 +490,7 @@ namespace SkyrimPoE::Runtime
             if (zones.empty()) return;
 
             const auto apply = [&](RE::Actor* actor) {
-                if (!ValidGroundActor(actor) || GroundPlace(actor) != place ||
+                if (!ValidGroundActor(actor) || TotemRuntime::IsTotem(actor) || GroundPlace(actor) != place ||
                     !SkillExecution::IsAllyOfPlayer(player, actor)) return;
                 const auto position = actor->GetPosition();
                 double duration = 0.0;
@@ -531,8 +539,14 @@ namespace SkyrimPoE::Runtime
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto place = GroundPlace(target);
         if (!place || place != GroundPlace(player) || !std::isfinite(radius) || radius <= 0 ||
-            SkillExecution::IsAllyOfPlayer(player, target)) return;
-        const Ground zone{target->GetPosition(), radius, place, generation, MapDeviceRuntime::GetActiveRunId()};
+            TotemRuntime::IsTotem(target) || SkillExecution::IsAllyOfPlayer(player, target)) return;
+        Ground zone{target->GetPosition(), radius, place, generation, MapDeviceRuntime::GetActiveRunId()};
+        const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (snapshot && snapshot->passiveAilments.choiceRules) {
+            const auto& s = snapshot->passiveAilments.storm;
+            zone.time.remaining *= 1.0 + s.jaggedDuration / 100.0;
+            zone.magnitude = static_cast<float>(1.0 + s.jaggedMagnitude / 100.0);
+        }
         std::scoped_lock lock(g_mutex);
         if (generation == CombatHooks::CombatGeneration()) g_ground.push_back(zone);
     }
@@ -596,19 +610,18 @@ namespace SkyrimPoE::Runtime
         if (gamePaused || !std::isfinite(deltaSec) || deltaSec <= 0.0 || !g_dataPack || !g_config || !g_statEngine) {
             return;
         }
+        const auto currentStats = g_statEngine->GetSnapshot();
+        RefreshChoiceEffects(currentStats.get());
         TickGround(deltaSec);
         TickElementalGround(deltaSec);
         double step;
         double now;
-        const auto currentStats = g_statEngine->GetSnapshot();
         TickConsecratedGround(deltaSec, currentStats.get());
         {
             std::scoped_lock lk(g_mutex);
             g_unravelling.Advance(currentStats && currentStats->passiveAilments.choiceRules &&
                 currentStats->passiveAilments.unravelling, deltaSec, PickChaosAilment);
-            if (currentStats && currentStats->passiveAilments.choiceRules && currentStats->passiveAilments.shareBlindOnHit)
-                g_playerAilments.sharedBlind.Advance(deltaSec);
-            else g_playerAilments.sharedBlind = {};
+            g_playerAilments.sharedBlind.Advance(deltaSec);
             g_ailmentTimeSec += deltaSec;
             g_tickAccumSec += deltaSec;
             if (g_tickAccumSec < kDoTTickIntervalSec) {
@@ -637,10 +650,20 @@ namespace SkyrimPoE::Runtime
                 g_playerAilments.bleedDpsSkyrim = 0.0;
                 g_pendingPlayerBleed = 0.0;
             }
+            if (playerStats && playerStats->passiveAilments.choiceRules) {
+                const auto& s = playerStats->passiveAilments.storm;
+                if (s.Immune(Core::AilmentKind::Ignite))
+                    g_playerAilments.igniteRemainingSec = g_playerAilments.igniteDpsSkyrim = g_pendingPlayerIgnite = 0;
+                if (s.Immune(Core::AilmentKind::Shock)) {
+                    g_playerAilments.shockRemainingSec = 0;
+                    g_playerAilments.shockMult = 1.0;
+                }
+                if (s.Immune(Core::AilmentKind::Chill)) g_playerAilments.ClearChill();
+            }
             AdvancePlayerAilments(playerMoving);
             playerIgniteSkyrim = std::exchange(g_pendingPlayerIgnite, 0.0);
             playerBleedSkyrim = std::exchange(g_pendingPlayerBleed, 0.0);
-            playerStaminaDrain = std::exchange(g_pendingPlayerStaminaDrain, 0.0);
+            playerStaminaDrain = std::exchange(g_playerAilments.pendingStaminaDrain, 0.0);
         }
         if ((playerIgniteSkyrim > 0.0 || playerBleedSkyrim > 0.0 || playerStaminaDrain > 0.0) && !player->IsInKillMove()) {
             if (auto* pav = player->AsActorValueOwner()) {
@@ -746,6 +769,7 @@ namespace SkyrimPoE::Runtime
             if (dot.physPoeDamage > 0.0 && !actor->IsDead()) {
                 const double skDmg = Core::ConvertOffenseHit(dot.physPoeDamage, exileLevel, *g_dataPack, *g_config);
                 const bool bypassesEs = snap && snap->poe2Passives && Core::ActiveRuleValues().energyShield.bleedBypasses;
+                const BleedTick bleeding(fid);
                 dealDot(skDmg, Core::DamageType::Physical, bypassesEs, dot.holyBleed / dot.physPoeDamage);
             }
             if (dot.chaosPoeDamage > 0.0 && !actor->IsDead()) {
@@ -885,7 +909,10 @@ namespace SkyrimPoE::Runtime
         Core::FilterDamagePacket(out.hit, noElemental, noChaos);
         Core::FilterDamagePacket(targetHit.basis, noElemental, noChaos);
         out.beforeTarget = out.hit;
-        if (kind.area) out.aftershockOpeningExtra = targetHit.AftershockOpeningExtra();
+        if (kind.area) {
+            out.aftershockOpeningExtra = targetHit.AftershockOpeningExtra();
+            out.aftershockDistance = Core::MeleeDistanceDamage::From(targetHit);
+        }
         Core::PassiveFlags life;
         if (target && targetHit.openingLife > 0.0) {
             if (!preHitLife) {
@@ -902,6 +929,41 @@ namespace SkyrimPoE::Runtime
     {
         Core::DamagePacket ignored;
         return ResolveTargetAilmentHit(target, packet, {}, ignored);
+    }
+
+    void AilmentRuntime::ApplyTotemBuildup(RE::Actor* target, Core::DamageType type, double dealtSkyrim,
+        const Core::TotemShot& shot, const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        if (!target || !stats.poe2Passives || !stats.passiveAilments.choiceRules || !g_dataPack ||
+            !std::isfinite(dealtSkyrim) || dealtSkyrim <= 0 || shot.damageOverTime || type >= Core::DamageType::Count ||
+            target->IsDeleted() || target->IsDead() || TotemRuntime::IsTotem(target) ||
+            SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), target)) return;
+
+        const auto id = target->GetFormID();
+        const auto map = MapDeviceRuntime::GetMapKillContext(id, 0);
+        const auto level = map.rewardMonsterLevel ? map.rewardMonsterLevel : stats.exileLevel;
+        const double hit = Core::MapSystem::EstimateVanillaHitPoe(dealtSkyrim, stats.exileLevel, *g_dataPack);
+        auto in = Core::TotemBuildupInput(type, hit, shot, &stats.passiveAilments.storm);
+        in.targetPoiseThresholdPoe = Core::MapSystem::PoiseThreshold(level);
+        in.isMapBoss = map.isBoss;
+        in.isBossOrDragon = SkillExecution::IsBossOrDragon(target);
+        if (const auto profile = MonsterRuntime::GetProfileCopy(id)) in.targetRarity = profile->rarity;
+        const bool moving = IsMoving(target);
+        Core::AilmentApplyResult result;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (generation != CombatHooks::CombatGeneration() || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+            result = g_ailments.ApplyHitAilmentsAt(id, in, g_ailmentTimeSec, moving);
+        }
+        // No player hit, rage, mark, recovery, meta or kill events for a turret.
+        if (result.appliedHeavyStun) HitReaction::OnHeavyStun(target);
+        if (result.appliedFreeze) {
+            SyncActorSpeedFromAilment(target);
+            if (!result.appliedHeavyStun && target->Is3DLoaded() && !target->IsDead()) {
+                target->SetGraphVariableFloat("staggerMagnitude", 0.5f);
+                (void)target->NotifyAnimationGraph("staggerStart");
+            }
+        }
     }
 
     Core::AilmentApplyResult AilmentRuntime::ApplyPlayerHitAilments(
@@ -932,10 +994,13 @@ namespace SkyrimPoE::Runtime
     {
         Core::AilmentApplyResult res{};
         if (MapDeviceRuntime::IsUninstallCleanupActive() ||
-            !target || target->IsDeleted() || target->IsPlayerRef() || !g_dataPack || !g_statEngine) {
+            !target || target->IsDeleted() || target->IsPlayerRef() || !g_dataPack || !g_statEngine ||
+            TotemRuntime::IsTotem(target) || TotemRuntime::IsDealingDamage()) {
             return res;
         }
-        const auto snap = launchStats ? std::move(launchStats) : g_statEngine->GetSnapshot();
+        const auto liveStats = g_statEngine->GetSnapshot();
+        const auto snap = launchStats ? std::move(launchStats) : liveStats;
+        Core::StormPassives launchStorm{};
         const std::uint32_t exileLevel = snap ? snap->exileLevel : 1u;
         const auto targetId = target->GetFormID();
         const auto mapActor = MapDeviceRuntime::GetMapKillContext(targetId, 0);
@@ -946,7 +1011,9 @@ namespace SkyrimPoE::Runtime
         std::uniform_real_distribution<double> u01(0.0, 1.0);
         Core::HitAilmentInput in{};
         in.skill = skillAilments;
-        in.additionalPoisonStacks = AdditionalPoisonStacks(snap.get());
+        // Damage and duration belong to the shot. The stack limit belongs to the
+        // current character, even when a rain arrow was released before a refund.
+        in.additionalPoisonStacks = AdditionalPoisonStacks(liveStats.get());
         in.ailmentChanceIncPct = projectileAilmentChanceIncPct;
         in.physHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average();
         in.fireHitPoe = poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Fire)].Average();
@@ -1046,6 +1113,27 @@ namespace SkyrimPoE::Runtime
             in.ailmentChanceIncPct += p.incAilmentChancePct;
             in.ailmentMagnitudeIncPct = p.incAilmentMagnitudePct;
             in.modifiers = p.ailments;
+            if (snap->poe2Passives && p.choiceRules) {
+                in.storm = &p.storm;
+                if (snap != liveStats) {
+                    // A projectile may outlive a refund. Keep its source stats, but
+                    // never restore the owner's old layer limit when it lands.
+                    launchStorm = p.storm;
+                    const auto* active = liveStats && liveStats->passiveAilments.choiceRules ?
+                        &liveStats->passiveAilments.storm : nullptr;
+                    launchStorm.chill = active ? active->chill : 0;
+                    launchStorm.shock = active ? active->shock : 0;
+                    in.storm = &launchStorm;
+                }
+                const auto& s = p.storm;
+                if (isAttack && !skillAilments.nonWeaponNonMelee) {
+                    const bool oneHand = skillAilments.hand == Core::AttackHand::Off ? s.offOneHanded :
+                        skillAilments.hand == Core::AttackHand::Both ? s.mainOneHanded && s.offOneHanded : s.mainOneHanded;
+                    if (oneHand) in.ailmentChanceIncPct += s.oneHandChance;
+                }
+                if (s.beastDuration && target->HasKeywordString("ActorTypeAnimal"))
+                    for (auto& mod : in.modifiers) mod.durationIncPct += s.beastDuration;
+            }
             if (isCrit) {
                 using enum Core::AilmentKind;
                 for (const auto kind : { Ignite, Bleed, Poison })
@@ -1085,7 +1173,7 @@ namespace SkyrimPoE::Runtime
         if (snap && snap->passiveAilments.blindImmuneAtFullLife && snap->passiveAilments.shareBlindOnHit) {
             if (auto* owner = RE::PlayerCharacter::GetSingleton()) {
                 const double maximum = owner->GetActorValueMax(RE::ActorValue::kHealth);
-                const double current = owner->GetActorValue(RE::ActorValue::kHealth);
+                const double current = owner->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
                 in.playerOnFullLife = maximum > 0.0 && Core::GetPlayerLifeConditions(current, maximum, maximum, *snap).fullLife;
             }
         }
@@ -1117,6 +1205,9 @@ namespace SkyrimPoE::Runtime
                 }
             }
             in.targetIsEnemy = enemy;
+            in.jaggedGround = g_slowed.contains(targetId);
+            if (in.jaggedGround && in.storm && in.storm->jaggedBleedChance > 0)
+                in.jaggedBleedRoll = u01(AilmentRng());
             res = g_ailments.ApplyHitAilmentsAt(targetId, in, g_ailmentTimeSec, moving);
             if (res.sharedBlind.seconds > 0.0) g_playerAilments.sharedBlind = res.sharedBlind;
             if (canBreakArmour) {
@@ -1149,6 +1240,10 @@ namespace SkyrimPoE::Runtime
         if (snap && snap->gemGeneration == 1 && enemy &&
             poeDamage.TotalAverage() > 0) {
             using enum Core::PassiveCondition;
+            if (in.storm && !skillAilments.IsGround() && isAttack && skillAilments.projectile)
+                PassiveRuntime::Record(ProjectileAttackHit, generation);
+            if (in.storm && (res.appliedIgnite || res.appliedFreeze))
+                PassiveRuntime::RecordStormAilments(targetId, res.appliedIgnite, res.appliedFreeze, generation);
             if (res.appliedChill) PassiveRuntime::Record(ChillEnemy, generation);
             if (res.appliedShock) PassiveRuntime::Record(ShockEnemy, generation);
             if (res.appliedIgnite) PassiveRuntime::Record(IgniteEnemy, generation);
@@ -1174,6 +1269,22 @@ namespace SkyrimPoE::Runtime
                     (skillAilments.rageAxeHit ? p.ragePerMeleeAxeHit : 0.0) +
                     (res.appliedIgnite ? p.rageOnIgnite : 0.0);
                 PassiveRuntime::RecordRageHit(*snap, gain, false, generation);
+            }
+        }
+        if (enemy && res.appliedShock && in.storm && in.storm->spreadShock > 0 &&
+            u01(AilmentRng()) * 100.0 < in.storm->spreadShock) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            constexpr float radius = static_cast<float>(15.0 * Core::kPoe2ToSkyrimDistanceScale);
+            if (player) {
+                const auto place = GroundPlace(target);
+                for (const auto& other : SkillExecution::CollectHostileTargets(player, target->GetPosition(), radius)) {
+                    if (!other || !place || other->GetFormID() == targetId || GroundPlace(other.get()) != place ||
+                        other->IsDead() || !other->Is3DLoaded() || TotemRuntime::IsTotem(other.get())) continue;
+                    const bool otherMoving = IsMoving(other.get());
+                    std::scoped_lock lock(g_mutex);
+                    if (generation != CombatHooks::CombatGeneration()) break;
+                    g_ailments.ApplySpreadShockAt(other->GetFormID(), res.shock, g_ailmentTimeSec, otherMoving);
+                }
             }
         }
         if (!target->IsDead() && (res.appliedChill || res.appliedFreeze || res.appliedPin || res.appliedMovementSlow || maimedByArmourBreak)) {
@@ -1240,8 +1351,10 @@ namespace SkyrimPoE::Runtime
         const auto& rules = Core::ActiveRuleValues();
         static const Core::PassiveStatTotals noPassives;
         const auto& passives = snap ? snap->passiveAilments : noPassives;
+        if (passives.choiceRules && passives.storm.Immune(kind)) return out;
         double specificDurationReduction = 0.0;
         switch (kind) {
+        case Core::AilmentKind::Chill: specificDurationReduction = passives.storm.incomingChillDurationRedPct; break;
         case Core::AilmentKind::Ignite: specificDurationReduction = passives.incomingIgniteDurationRedPct; break;
         case Core::AilmentKind::Bleed: specificDurationReduction = passives.incomingBleedDurationRedPct; break;
         case Core::AilmentKind::Freeze: specificDurationReduction = passives.incomingFreezeDurationRedPct; break;
@@ -1350,13 +1463,13 @@ namespace SkyrimPoE::Runtime
                     break;
                 }
                 case Core::AilmentKind::Chill:
-                    g_playerAilments.chillRemainingSec = rules.chill.playerDurationSeconds * durationMultiplier;
-                    g_playerAilments.chillEffectMultiplier = chillEffect;
+                case Core::AilmentKind::Freeze: {
+                    const double seconds = kind == Core::AilmentKind::Freeze ?
+                        rules.freeze.playerDurationSeconds : rules.chill.playerDurationSeconds;
+                    g_playerAilments.ApplyCold(kind, seconds * durationMultiplier, chillEffect,
+                        passives.choiceRules && passives.storm.Immune(Core::AilmentKind::Chill));
                     break;
-                case Core::AilmentKind::Freeze:
-                    g_playerAilments.freezeRemainingSec = g_playerAilments.chillRemainingSec = rules.freeze.playerDurationSeconds * durationMultiplier;
-                    g_playerAilments.chillEffectMultiplier = chillEffect;
-                    break;
+                }
                 default:
                     break;
             }
@@ -1468,6 +1581,11 @@ namespace SkyrimPoE::Runtime
         return g_ailments.ChillSlowRatio(actorId);
     }
 
+    bool AilmentRuntime::IsApplyingBleed(RE::FormID actor) noexcept
+    {
+        return actor && t_bleedingActor == actor;
+    }
+
     std::optional<Core::ActorAilmentState> AilmentRuntime::GetStateCopy(RE::FormID actorId)
     {
         std::scoped_lock lk(g_mutex);
@@ -1504,18 +1622,20 @@ namespace SkyrimPoE::Runtime
             (prevState->igniteRemaining > 0.0 || prevState->shockRemaining > 0.0)) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (player) {
+                const auto generation = CombatHooks::CombatGeneration();
                 const auto nearby = SkillExecution::CollectHostileTargets(player, victim->GetPosition(), kBerekProlifRadius);
                 for (const auto& other : nearby) {
-                    if (!other || other->GetFormID() == fid) continue;
+                    if (!other || other->GetFormID() == fid || TotemRuntime::IsTotem(other.get())) continue;
                     const bool moving = IsMoving(other.get());
-                    std::scoped_lock lk(g_mutex);
-                    g_ailments.ProliferateIgniteAndShock(
-                        other->GetFormID(),
-                        prevState->igniteDps,
-                        prevState->igniteRemaining,
-                        prevState->shockRatio,
-                        prevState->shockRemaining,
-                        false, g_ailmentTimeSec, moving, prevState->igniteDealsChaos);
+                    const auto id = other->GetFormID();
+                    {
+                        std::scoped_lock lk(g_mutex);
+                        g_ailments.ProliferateIgniteAndShock(id, prevState->igniteDps, prevState->igniteRemaining,
+                            prevState->strongestShock, prevState->shockRemaining, false, g_ailmentTimeSec, moving,
+                            prevState->igniteDealsChaos, prevState->layeredShock, prevState->shockEpoch);
+                    }
+                    if (prevState->igniteDps > 0 && prevState->igniteRemaining > 0)
+                        PassiveRuntime::RecordStormAilments(id, true, false, generation);
                 }
             }
         }
@@ -1535,8 +1655,9 @@ namespace SkyrimPoE::Runtime
             return 0;
         }
         std::size_t applied = 0;
+        const auto generation = CombatHooks::CombatGeneration();
         for (const auto& other : SkillExecution::CollectHostileTargets(player, origin, radius)) {
-            if (!other || other->GetFormID() == excludeId || other->IsDead()) {
+            if (!other || other->GetFormID() == excludeId || other->IsDead() || TotemRuntime::IsTotem(other.get())) {
                 continue;
             }
             const bool moving = IsMoving(other.get());
@@ -1545,6 +1666,7 @@ namespace SkyrimPoE::Runtime
                 g_ailments.ProliferateIgniteAndShock(other->GetFormID(), poeIgniteDps, durationSec, 0.0, 0.0, false,
                     g_ailmentTimeSec, moving, false);
             }
+            PassiveRuntime::RecordStormAilments(other->GetFormID(), true, false, generation);
             MetaRuntime::ReportAilments(other.get(), true, poeIgniteDps * durationSec, false, false);  // 결정 397: 메타 에너지도 낸다
             ++applied;
         }
@@ -1556,18 +1678,23 @@ namespace SkyrimPoE::Runtime
     {
         if (!target || target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive()) return false;
         const bool moving = IsMoving(target);
+        if (TotemRuntime::IsTotem(target)) return false;
         const auto& passive = snapshot.passiveAilments;
         const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         physicalAndChaosPoe *= VanillaHitDamageScale(snapshot.exileLevel);  // 화살 피해는 원본 적중의 단위로 온다.
+        auto mods = passive.ailments[static_cast<std::size_t>(Core::AilmentKind::Poison)];
+        if (passive.choiceRules && passive.storm.beastDuration && target->HasKeywordString("ActorTypeAnimal"))
+            mods.durationIncPct += passive.storm.beastDuration;
+        const auto id = target->GetFormID();
         std::scoped_lock lock(g_mutex);
-        return g_ailments.ApplyPoisonWithoutHitAt(target->GetFormID(), physicalAndChaosPoe, durationSec,
-            passive.ailments[static_cast<std::size_t>(Core::AilmentKind::Poison)], passive.incAilmentMagnitudePct,
-            g_ailmentTimeSec, moving, AdditionalPoisonStacks(current.get()));
+        return g_ailments.ApplyPoisonWithoutHitAt(id, physicalAndChaosPoe, durationSec, mods, passive.incAilmentMagnitudePct,
+            g_ailmentTimeSec, moving, AdditionalPoisonStacks(current.get()), passive.choiceRules ? &passive.storm : nullptr,
+            g_slowed.contains(id));
     }
 
     bool AilmentRuntime::ApplySpreadShock(RE::Actor* target, const Core::AilmentInstance& shock)
     {
-        if (!target || target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive()) return false;
+        if (!target || target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive() || TotemRuntime::IsTotem(target)) return false;
         const bool moving = IsMoving(target);
         std::scoped_lock lock(g_mutex);
         return g_ailments.ApplySpreadShockAt(target->GetFormID(), shock, g_ailmentTimeSec, moving);
@@ -1589,7 +1716,7 @@ namespace SkyrimPoE::Runtime
         const auto current = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         const auto additionalPoisonStacks = AdditionalPoisonStacks(current.get());
         auto nearby = SkillExecution::CollectHostileTargets(player, origin, radius);
-        std::erase_if(nearby, [&](const auto& target) { return target->GetFormID() == victimId; });
+        std::erase_if(nearby, [&](const auto& target) { return target->GetFormID() == victimId || TotemRuntime::IsTotem(target.get()); });
         std::ranges::sort(nearby, {}, [&](const auto& target) { return target->GetPosition().GetSquaredDistance(origin); });
         std::vector<Core::AilmentSystem::PoisonSpreadTarget> targets;
         targets.reserve(nearby.size());
@@ -1614,6 +1741,7 @@ namespace SkyrimPoE::Runtime
         RevertTrackedSpeedByFormId(actorId);
         std::scoped_lock lk(g_mutex);
         g_ailments.RemoveActor(actorId);
+        g_slowed.erase(actorId);
         g_deadGraceElapsed.erase(actorId);
     }
 
@@ -1637,9 +1765,13 @@ namespace SkyrimPoE::Runtime
         const bool keep = kind == Core::AilmentKind::Freeze && (SkillExecution::IsBossOrDragon(target) ||
             (profile && profile->rarity >= Core::MonsterRarity::Rare));
         const bool moving = IsMoving(target);
+        const auto stats = kind == Core::AilmentKind::Shock && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const double chance = stats && stats->passiveAilments.choiceRules ? stats->passiveAilments.storm.reapplyShock : 0.0;
         {
             std::scoped_lock lk(g_mutex);
-            if (!g_ailments.ConsumeAilment(id, kind, g_ailmentTimeSec, moving, keep)) return false;
+            const bool repeat = chance > 0 && g_ailments.HasElementalAilment(id, kind, g_ailmentTimeSec) &&
+                std::uniform_real_distribution<double>(0.0, 100.0)(AilmentRng()) < chance;
+            if (!g_ailments.ConsumeAilment(id, kind, g_ailmentTimeSec, moving, keep, repeat)) return false;
         }
         SyncActorSpeedFromAilment(target);
         return true;
@@ -1667,6 +1799,20 @@ namespace SkyrimPoE::Runtime
         g_ailmentRollForTest.store({ targetId, kind }, std::memory_order_relaxed);
     }
 
+    bool AilmentRuntime::OnJaggedGround(RE::FormID actorId) noexcept
+    {
+        std::scoped_lock lock(g_mutex);
+        return g_slowed.contains(actorId);
+    }
+
+    void AilmentRuntime::ClearPlayerDamagingAilments(bool igniteOnly) noexcept
+    {
+        std::scoped_lock lock(g_mutex);
+        g_playerAilments.igniteRemainingSec = g_playerAilments.igniteDpsSkyrim = g_pendingPlayerIgnite = 0;
+        if (!igniteOnly)
+            g_playerAilments.bleedRemainingSec = g_playerAilments.bleedDpsSkyrim = g_pendingPlayerBleed = 0;
+    }
+
     void AilmentRuntime::ClearPlayerAilments() noexcept
     {
         std::scoped_lock lk(g_mutex);
@@ -1674,7 +1820,7 @@ namespace SkyrimPoE::Runtime
         g_playerAdvancedThroughSec = g_ailmentTimeSec;
         g_pendingPlayerIgnite = 0.0;
         g_pendingPlayerBleed = 0.0;
-        g_pendingPlayerStaminaDrain = 0.0;
+        g_playerAilments.pendingStaminaDrain = 0.0;
     }
 
     bool AilmentRuntime::ClearPlayerElementalAilments() noexcept
@@ -1688,7 +1834,7 @@ namespace SkyrimPoE::Runtime
         g_playerAilments.shockMult = 1.0;
         g_playerAilments.freezeRemainingSec = g_playerAilments.chillRemainingSec = 0.0;
         g_pendingPlayerIgnite = 0.0;
-        g_pendingPlayerStaminaDrain = 0.0;
+        g_playerAilments.pendingStaminaDrain = 0.0;
         return any;
     }
 
@@ -1730,10 +1876,23 @@ namespace SkyrimPoE::Runtime
 
     void AilmentRuntime::RefreshChoiceEffects(const Core::StatSnapshot* stats)
     {
-        std::scoped_lock lock(g_mutex);
-        const auto* p = stats && stats->passiveAilments.choiceRules ? &stats->passiveAilments : nullptr;
-        if (!p || !p->unravelling) g_unravelling = {};
-        if (!p || !p->shareBlindOnHit) g_playerAilments.sharedBlind = {};
+        std::vector<RE::FormID> refresh;
+        {
+            std::scoped_lock lock(g_mutex);
+            const auto* p = stats && stats->passiveAilments.choiceRules ? &stats->passiveAilments : nullptr;
+            if (!p || !p->unravelling) g_unravelling = {};
+            if (!p || !p->shareBlindOnHit) g_playerAilments.sharedBlind = {};
+            if (p && p->storm.Immune(Core::AilmentKind::Chill)) g_playerAilments.ClearChill();
+            if (g_ailments.RefreshStormLayers(p ? &p->storm : nullptr) && stats)
+                refresh = g_ailments.ActiveActorIds();
+        }
+        // A refund can happen in a paused menu. Update the original speed delta
+        // now, outside the ailment lock, preserving stronger freeze, pin or ground.
+        for (const auto id : refresh) {
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+            if (actor && !actor->IsDead() && actor->Is3DLoaded() && !actor->IsDisabled() && !actor->IsDeleted())
+                SyncActorSpeedFromAilment(actor);
+        }
     }
 
     void AilmentRuntime::ResetOnRevert()
@@ -1752,7 +1911,7 @@ namespace SkyrimPoE::Runtime
         g_playerAdvancedThroughSec = g_ailmentTimeSec;
         g_pendingPlayerIgnite = 0.0;
         g_pendingPlayerBleed = 0.0;
-        g_pendingPlayerStaminaDrain = 0.0;
+        g_playerAilments.pendingStaminaDrain = 0.0;
         g_ailments.ClearAll();
         g_tickAccumSec = 0.0;
         g_ailmentTimeSec = 0.0;

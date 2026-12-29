@@ -15,6 +15,7 @@
 namespace SkyrimPoE::Core
 {
     struct TriggeredSpellCast;
+    struct TotemShot;
 }
 
 namespace SkyrimPoE::Runtime
@@ -37,6 +38,8 @@ namespace SkyrimPoE::Runtime
 
         // 주 갱신 스레드 틱: 0.25s 주기 DoT 적용 및 SpeedMult 동기화/원복
         static void Tick(double deltaSec, bool gamePaused);
+        static void ApplyTotemBuildup(RE::Actor* target, Core::DamageType type, double dealtSkyrim,
+            const Core::TotemShot& shot, const Core::StatSnapshot& stats, std::uint64_t generation);
         static void CreateJaggedGround(RE::Actor* target, float radius, std::uint64_t generation);
         static void CreateConsecratedGround(RE::Actor* target, std::uint64_t generation);
         [[nodiscard]] static bool OnConsecratedGround(RE::Actor* actor);
@@ -164,6 +167,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::optional<Core::AilmentKind> ConsumableAilment(RE::FormID actorId) noexcept;
         // 소모했으면 참. 희귀·고유 적과 보스의 동결은 소모해도 풀리지 않아 여러 번 소모할 수 있다.
         [[nodiscard]] static bool ConsumeAilment(RE::Actor* target, Core::AilmentKind kind);
+        [[nodiscard]] static bool IsApplyingBleed(RE::FormID actor) noexcept;
         [[nodiscard]] static std::optional<Core::ActorAilmentState> GetStateCopy(RE::FormID actorId);
 
         // DeathListener 호출: SpeedMult 원복 + Berek's Respite 점화·감전 전파 (victim null이어도 actorId 즉시 정리)
@@ -181,6 +185,8 @@ namespace SkyrimPoE::Runtime
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;
+        static void ClearPlayerDamagingAilments(bool igniteOnly) noexcept;
+        [[nodiscard]] static bool OnJaggedGround(RE::FormID actorId) noexcept;
         // 긴요한 시기: 점화·감전·냉각과 해당 대기 효과를 해제한다. 출혈은 유지한다.
         static bool ClearPlayerElementalAilments() noexcept;  // 지운 것이 있으면 참
         static void RevertAllTrackedSpeedsNow();
@@ -203,6 +209,7 @@ namespace SkyrimPoE::Runtime
         Core::DamagePacket beforeTarget;  // 대상 조건을 더하기 전 적중 피해. 여진이 같은 유형으로 나뉜다
         double aftershockOpeningExtra = 0.0;
         double openingLife = 0.0;
+        Core::MeleeDistanceDamage aftershockDistance{};
     };
     [[nodiscard]] NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
         const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false,

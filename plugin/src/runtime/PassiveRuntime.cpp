@@ -16,6 +16,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/TotemRuntime.h"
 
 #include <random>
 
@@ -64,6 +65,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         // Only the main update and AutoTest access the scan cache.
         Core::PassiveObservations nearby;
         NearbySample lastScan;
+        unsigned rareWithinPresence{};
+        bool observedAllies{};
         double untilScan = 0.0;
 
         // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다.
@@ -100,6 +103,15 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 (a->GetWorldspace() && a->GetWorldspace() == b->GetWorldspace()));
         }
 
+        bool OwnMinion(RE::PlayerCharacter* player, RE::Actor* actor, bool choiceRules)
+        {
+            if (!choiceRules) return actor->IsSummonedByPlayer();
+            // Reanimated bodies can be commanded without the summoned-creature process flag.
+            const auto* state = actor->AsActorState();
+            return Core::IsOwnedMinion(actor->IsSummoned(), state && state->IsReanimated(),
+                actor->GetCommandingActor().get() == player);
+        }
+
         bool RareOrUnique(RE::Actor* actor)
         {
             const auto profile = MonsterRuntime::GetProfileCopy(actor->GetFormID());
@@ -129,7 +141,10 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 const double distance = actor->GetPosition().GetDistance(player->GetPosition());
                 if (distance > std::max(presence, surrounded)) continue;
                 if (SkillExecution::IsAllyOfPlayer(player, actor)) {
-                    counts.ObserveAlly(distance, actor->IsPlayerTeammate(), actor->IsSummonedByPlayer());
+                    if (TotemRuntime::IsTotem(actor)) continue;
+                    const bool minion = OwnMinion(player, actor, p.choiceRules);
+                    counts.ObserveAlly(distance, actor->IsPlayerTeammate(), minion);
+                    if (p.allies.attackPerMinionPct && minion && distance <= presence) ++obs.allies.nearbyMinions;
                 } else if (actor->IsHostileToActor(player)) {
                     if (countBlind && distance <= presence && AilmentRuntime::Debuffs(actor->GetFormID()).blind.seconds > 0.0)
                         ++obs.blindedEnemies;
@@ -138,13 +153,14 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                         if (!enemiesInWitherPresence.contains(actor->GetFormID())) AilmentRuntime::WitherOnEntry(actor, p);
                     }
                     // One and two eligible enemies have different effects for Lead the Crusade.
-                    const bool needRare = !counts.rareEnemy || (p.choiceRules && counts.rareEnemies < 2);
+                    const bool needRare = p.allies.gloryPerRare || !counts.rareEnemy || (p.choiceRules && counts.rareEnemies < 2);
                     counts.ObserveEnemy(distance, needRare && distance <= presence && RareOrUnique(actor));
                 }
             }
             lastScan = { counts.hostiles, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - scanStart).count() };
             enemiesInWitherPresence.swap(inside);
             counts.Apply(obs);
+            rareWithinPresence = counts.rareEnemies;
         }
     }
 
@@ -173,22 +189,58 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     }
 
     void GainGlory(const Core::StatSnapshot& stats, double amount, std::uint64_t generation,
-        std::uint64_t gemInstanceId, std::uint32_t enemy, Core::GlorySource source)
+        std::uint64_t gemInstanceId, std::uint32_t enemy, Core::GlorySource source, const Core::StatSnapshot* atEvent)
     {
         std::scoped_lock lock(historyMutex);
-        if (generation == CombatHooks::CombatGeneration()) (void)glory.Gain(stats, gemInstanceId, amount, enemy, source);
+        if (generation == CombatHooks::CombatGeneration()) (void)glory.Gain(stats, gemInstanceId, amount, enemy, source, atEvent);
     }
 
     bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation)
     {
         std::scoped_lock lock(historyMutex);
-        return generation == CombatHooks::CombatGeneration() && glory.TrySpend(stats, gemInstanceId);
+        return generation == CombatHooks::CombatGeneration() &&
+            glory.TrySpend(stats, gemInstanceId, stats.passiveAilments.allies.keepGloryPct > 0.0 ? RollPercent() : 100.0);
     }
 
-    void SetBannerPlanted(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, bool planted)
+    TotemResources ReadTotemResources(std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return {};
+        const auto counts = charges.Counts();
+        return { counts[Core::Index(Core::ChargeKind::Endurance)], counts[Core::Index(Core::ChargeKind::Power)], rage.Current() };
+    }
+
+    bool SpendTotemCharges(const Core::StatSnapshot& stats, unsigned endurance, unsigned power, std::uint64_t generation)
+    {
+        if (!stats.passiveAilments.choiceRules || MapDeviceRuntime::IsUninstallCleanupActive()) return false;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return false;
+        using enum Core::ChargeKind;
+        const auto available = charges.Counts();
+        if (available[Core::Index(Endurance)] < endurance || available[Core::Index(Power)] < power) return false;
+        for (const auto kind : { Endurance, Power }) {
+            const auto requested = kind == Endurance ? endurance : power;
+            for (unsigned i = 0; i < requested; ++i) {
+                (void)charges.Consume(kind, stats.chargeRules, RollPercent);
+                history.Record(kind == Endurance ? PC::ConsumedEndurance : PC::ConsumedPower);
+            }
+        }
+        QueueConsumptionRecovery(stats, { endurance, 0, power });
+        return true;
+    }
+
+    void GainRage(const Core::StatSnapshot& stats, double amount, std::uint64_t generation)
+    {
+        if (!stats.passiveAilments.choiceRules || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) rage.GainFromEvent(amount, stats.rageParameters);
+    }
+
+    void SetBannerPlanted(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, bool planted, double expiredCost)
     {
         std::scoped_lock lock(historyMutex);
         glory.SetActive(stats, gemInstanceId, planted, true);
+        if (!planted && expiredCost > 0.0) glory.RefundBanner(stats, gemInstanceId, expiredCost);
     }
 
     void GainCharge(const Core::StatSnapshot& stats, Core::ChargeKind kind, unsigned amount, std::uint64_t generation)
@@ -211,12 +263,12 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         }
     }
 
-    void RecordSpell(std::string spell, std::uint64_t generation)
+    void RecordSpell(std::string spell, std::uint64_t generation, bool nonInstant)
     {
         if (SaveLoad::WorldGemGeneration() != 1 || spell.empty()) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
-        history.RecordSpell(std::move(spell));
+        history.RecordSpell(std::move(spell), nonInstant);
     }
 
     void Record(PC event, std::uint64_t generation)
@@ -225,6 +277,12 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         history.Record(event);
+    }
+
+    void RecordStormAilments(std::uint32_t actor, bool ignite, bool freeze, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) history.RecordStormAilments(actor, ignite, freeze);
     }
 
     void RecordPin(std::uint32_t actor, std::uint64_t generation)
@@ -569,6 +627,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         }
         if (!needsTraits) return obs;
         obs.Set(PC::TargetRare, RareOrUnique(actor));
+        obs.Set(PC::TargetUnique, SkillExecution::IsBossOrDragon(actor) &&
+            !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), actor));
         obs.Set(PC::TargetUndead, actor->HasKeywordString("ActorTypeUndead"));
         obs.Set(PC::TargetDemon, actor->HasKeywordString("ActorTypeDaedra"));
         obs.Set(PC::TargetHumanoid, actor->HasKeywordString("ActorTypeNPC"));
@@ -580,7 +640,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     {
         const auto& p = snapshot.passiveAilments;
         if (!p.choiceRules || p.allyPresenceArmour <= 0 || !player || player->IsDead() || !target ||
-            target == player || !SkillExecution::IsAllyOfPlayer(player, target) ||
+            target == player || TotemRuntime::IsTotem(target) || !SkillExecution::IsAllyOfPlayer(player, target) ||
             !SamePlace(player, target) || target->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p))
             return 0.0;
         return p.allyPresenceArmour;
@@ -589,12 +649,22 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot, bool attack)
     {
         const auto& p = snapshot.passiveAilments;
-        if (!snapshot.poe2Passives || !actor || actor == player ||
-            !(actor->IsPlayerTeammate() || actor->IsSummonedByPlayer()) || !SamePlace(player, actor) ||
-            target == player || SkillExecution::IsAllyOfPlayer(player, target)) return 1.0;
+        if (!snapshot.poe2Passives || !player || !actor || actor == player || !target || target == player ||
+            !SamePlace(player, actor) || !SkillExecution::IsAllyOfPlayer(player, actor) ||
+            SkillExecution::IsAllyOfPlayer(player, target) || TotemRuntime::IsTotem(actor)) return 1.0;
+        const bool minion = OwnMinion(player, actor, p.choiceRules);
+        const bool follower = !minion && actor->IsPlayerTeammate();
+        if (!minion && !follower) return 1.0;
         const double banner = attack ? SkillBuffRuntime::AllyBannerFactor(actor, snapshot) : 1.0;
-        if (!p.allyPresenceDamageIncPct || actor->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p)) return banner;
-        return banner * std::max(0.0, 1.0 + p.allyPresenceDamageIncPct / 100.0);
+        const bool nearbyActor = p.allyPresenceDamageIncPct &&
+            actor->GetPosition().GetDistance(player->GetPosition()) <= PresenceRadius(p);
+        bool immobilised = false;
+        if (follower && p.allies.companionDamageVsImmobilisedPct) {
+            const auto state = AilmentRuntime::GetStateCopy(target->GetFormID());
+            immobilised = state && std::ranges::any_of(state->poise, [](const auto& poise) { return poise.activeRemaining > 0.0; });
+        }
+        const double increased = Core::AllyDamageIncrease(p, minion, follower, nearbyActor, immobilised);
+        return banner * std::max(0.0, 1.0 + increased / 100.0);
     }
 
     void Tick(RE::PlayerCharacter* player, const Core::StatSnapshot& snapshot, Core::StatEngine& engine,
@@ -606,6 +676,31 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         Core::PerCharge<std::uint8_t> chargeCounts;
         bool hasRecovery;
         Core::RecoveryAmounts instant{};
+        const auto& p = snapshot.passiveAilments;
+        if (resetNearby.exchange(false)) {
+            untilScan = 0;
+            nearby = {};
+            enemiesInWitherPresence.clear();
+            lastScan = {};
+            rareWithinPresence = 0;
+        }
+        const bool countBlind = p.stolenSight || (p.conditional && p.conditional->groups.contains({PC::BlindedNearby}));
+        if (p.allies.attackPerMinionPct || p.allies.gloryPerRare || countBlind || p.witherPresenceSeconds > 0 || (p.conditional && std::ranges::any_of(p.conditional->groups, [](const auto& entry) {
+            return entry.first.kind >= PC::Companion && entry.first.kind <= PC::Surrounded;
+        }))) {
+            untilScan -= dt;
+            if (untilScan <= 0) {
+                nearby = {};
+                rareWithinPresence = 0;
+                ObserveNearby(player, p, nearby, countBlind);
+                untilScan = kNearbyInterval;
+            }
+        } else {
+            nearby = {};
+            rareWithinPresence = 0;
+            enemiesInWitherPresence.clear();
+            untilScan = 0;
+        }
         {
             std::scoped_lock lock(historyMutex);
             const auto consumed = charges.Advance(dt, snapshot.chargeRules, RollPercent);
@@ -616,20 +711,22 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             rageCount = rage.Advance(dt, snapshot.rageParameters);
             rageChanged = std::exchange(publishedRage, rageCount) != rageCount;
             if (!snapshot.passiveAilments.HasAbundance()) overflow = {};
-            glory.Advance(snapshot, dt);
+            glory.Advance(snapshot, dt, rareWithinPresence);
+            glory.Observe(obs.allies);
             hasRecovery = recovery.Active() || overflow.Active();
             instant = std::exchange(pendingInstantRecovery, {});
         }
         if (rageChanged) engine.SetRage(rageCount);
         engine.SetCharges(chargeCounts);
-        const auto& p = snapshot.passiveAilments;
-        if (resetNearby.exchange(false)) {
-            untilScan = 0;
-            nearby = {};
-            enemiesInWitherPresence.clear();
-            lastScan = {};
+        const bool watchAllies = p.choiceRules && p.allies.UsesObservations();
+        if (watchAllies) {
+            obs.allies.nearbyMinions = nearby.allies.nearbyMinions;
+            obs.allies.hitRecently = p.allies.minionDamageOnRecentHitPct && obs.Matches({ PC::Hit, Core::kRecentlySeconds });
+            SkillBuffRuntime::ObserveAllyBuffs(obs.allies);
         }
-        const bool observesConditions = p.conditional || p.stolenSight || p.witherPresenceSeconds > 0.0 ||
+        // Publish a final empty observation on refund, even when no other condition requires polling.
+        const bool clearAllies = std::exchange(observedAllies, watchAllies) && !watchAllies;
+        const bool observesConditions = watchAllies || clearAllies || p.conditional || p.stolenSight || p.witherPresenceSeconds > 0.0 ||
             p.arcaneSurgeOnCritChancePct > 0.0 || p.onslaughtOnAxeKillChancePct > 0.0 ||
             snapshot.arcaneSurgeActive || snapshot.onslaughtActive;
         if (!observesConditions && !hasRecovery && instant[0] == 0.0 && instant[1] == 0.0) { untilScan = 0; enemiesInWitherPresence.clear(); return; }
@@ -722,22 +819,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             !EquipmentSync::IsTwoHandedWeapon(leftWeapon) && !EquipmentSync::IsTwoHandedWeapon(rightWeapon));
         obs.Set(PC::Shield, armour && armour->IsShield());
         obs.Set(PC::Channel, CycloneRuntime::IsActive());
-        const bool countBlind = p.stolenSight || (p.conditional && p.conditional->groups.contains({PC::BlindedNearby}));
-        if (countBlind || p.witherPresenceSeconds > 0 || (p.conditional && std::ranges::any_of(p.conditional->groups, [](const auto& entry) {
-            return entry.first.kind >= PC::Companion && entry.first.kind <= PC::Surrounded;
-        }))) {
-            untilScan -= dt;
-            if (untilScan <= 0) {
-                nearby = {};
-                ObserveNearby(player, p, nearby, countBlind);
-                untilScan = kNearbyInterval;
-            }
-            obs.flags |= nearby.flags;
-            obs.blindedEnemies = nearby.blindedEnemies;
-        } else {
-            enemiesInWitherPresence.clear();
-            untilScan = 0;
-        }
+        obs.flags |= nearby.flags;
+        obs.blindedEnemies = nearby.blindedEnemies;
         engine.SetPassiveConditions(obs);
     }
 }

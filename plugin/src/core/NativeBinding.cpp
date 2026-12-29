@@ -1,4 +1,5 @@
 #include "core/NativeBinding.h"
+#include "core/EquipmentPassives.h"
 
 #include "core/Gen1SpellDelivery.h"
 #include "core/DamageConversion.h"
@@ -210,6 +211,32 @@ namespace SkyrimPoE::Core
         return out;
     }
 
+    static void IncludeLinkedColours(SupportDamage& damage, const SkillSlot& slot,
+        const DataPack& pack, const StatSnapshot& snap) noexcept
+    {
+        const auto& p = snap.passiveAilments;
+        if (!p.choiceRules || !snap.poe2Passives) return;
+        const auto& colours = p.equipment;
+        if (!(colours.damagePerRedPct || colours.speedPerGreenPct || colours.critPerBluePct)) return;
+        const auto counts = CountSupportColours(slot, pack);
+        damage.linkedDamageIncPct = counts.red * colours.damagePerRedPct;
+        damage.linkedSpeedIncPct = counts.green * colours.speedPerGreenPct;
+        damage.linkedCritIncPct = counts.blue * colours.critPerBluePct;
+    }
+
+    void ApplyLinkedAttackBonuses(NativeAttackAugmentStats& aug, const SkillSlot& slot,
+        const DataPack& pack, const StatSnapshot& snap, bool melee, bool offHand) noexcept
+    {
+        IncludeLinkedColours(aug.supportDamage, slot, pack, snap);
+        // NativeAttackFactor already applies ordinary increases. Add the local
+        // speed to that same sum instead of multiplying the two increases.
+        if (const double extra = aug.supportDamage.linkedSpeedIncPct; extra != 0.0) {
+            const auto& bonuses = snap.NativeHits(offHand);
+            const auto sum = bonuses.attackSpeedIncPct + (melee ? bonuses.meleeSpeedIncPct : 0.0);
+            aug.attackSpeedMult *= std::max(0.1, 1.0 + (sum + extra) / 100.0) / bonuses.AttackSpeedFactor(melee);
+        }
+    }
+
     std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId)
     {
         if (pluginName.empty() || localFormId == 0) {
@@ -372,9 +399,7 @@ namespace SkyrimPoE::Core
                 out.supportRows.push_back(std::move(row));
                 continue;
             }
-            if (enforceRequirements && snap &&
-                (snap->exileLevel < supLv->levelRequirement || snap->str < supLv->reqStr ||
-                 snap->dex < supLv->reqDex || snap->intel < supLv->reqInt)) {
+            if (enforceRequirements && snap && !MeetsGemRequirements(*supLv, *snap)) {
                 row.reason = "요구치 미달";
                 out.supportRows.push_back(std::move(row));
                 continue;
@@ -500,13 +525,16 @@ namespace SkyrimPoE::Core
 
         out.maxSeals = static_cast<std::uint8_t>(std::clamp(maxSeals, 0, 6));
         const double effectiveCastSec = std::max(0.15, desc.baseChargeTime > 0.0 ? desc.baseChargeTime : 0.65);
-        out.castSpeedIncPct = castSpeedIncPct;
+        if (snap && generation == 1) IncludeLinkedColours(out.hitKind.supportDamage, slot, pack, *snap);
+        out.castSpeedIncPct = castSpeedIncPct + out.hitKind.supportDamage.linkedSpeedIncPct;
         out.castSpeedMoreMult = castSpeedMore;
         out.castSpeedMult = NativeCastSpeedMult(out, nullptr, DamageType::Count);
         const double scaledCastSec = effectiveCastSec / out.castSpeedMult;
         out.sealGainIntervalSec = (sealIntervalPct > 0.0)
             ? std::max(0.20, scaledCastSec * (sealIntervalPct / 100.0))
             : std::max(0.50, scaledCastSec * 2.0);
+        if (snap && generation == 1 && snap->passiveAilments.choiceRules)
+            out.sealGainIntervalSec = snap->passiveAilments.weaponNodes.SealInterval(out.sealGainIntervalSec);
         out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));
         out.repeatDamageMult = std::clamp(repeatDmgMult, 0.10, 5.0);
         out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
@@ -539,7 +567,11 @@ namespace SkyrimPoE::Core
         NativeSpellCritical out{ aug.cannotCrit ? 0.0 : aug.critChancePct, aug.critDamageBonusPct };
         if (stats && stats->poe2Passives) {
             const auto& bonuses = stats->nativeHits;
-            out.chancePct = std::clamp(out.chancePct * (1.0 + bonuses.spellCritChanceIncPct / 100.0) * bonuses.spellCritChanceMoreMult, 0.0, 100.0);
+            // aug.critChancePct already contains the support multiplier on the 5% base.
+            if (stats->passiveAilments.choiceRules && !aug.cannotCrit)
+                out.chancePct *= stats->passiveAilments.weaponNodes.SpellBaseCrit(5.0) / 5.0;
+            out.chancePct = std::clamp(out.chancePct * (1.0 + (bonuses.spellCritChanceIncPct +
+                aug.hitKind.supportDamage.linkedCritIncPct) / 100.0) * bonuses.spellCritChanceMoreMult, 0.0, 100.0);
             out.bonusPct = std::max(0.0, (out.bonusPct + bonuses.spellCritBonusPct) * bonuses.spellCritBonusFactor);
         }
         return out;
@@ -559,17 +591,19 @@ namespace SkyrimPoE::Core
         // as the existing bow correction and never apply a second base critical.
         const auto& p = stats.passiveAilments;
         const double inc = bow ? p.weapons[static_cast<std::size_t>(PassiveWeapon::Bow)].critBonusIncPct : 0.0;
-        return TargetCriticalBonus::From(p, ActiveRuleValues().critical.playerBonusPercent + weaponBonusPct, inc);
+        return TargetCriticalBonus::From(p, ActiveRuleValues().critical.playerBonusPercent + weaponBonusPct +
+            (!bow && stats.twoHandMelee ? p.equipment.twoHandCritBonusPct : 0.0), inc);
     }
 
     NativeCritical NativeWeaponCritical(const StatSnapshot& stats, const WeaponLocalStats& weapon,
-        const PassiveWeaponStats* nodes, double chanceIncPct) noexcept
+        const PassiveWeaponStats* nodes, double chanceIncPct, double linkedCritIncPct, bool twoHandMelee) noexcept
     {
         if (stats.resoluteTechnique) return {};
         const double engineBonus = ActiveRuleValues().critical.playerBonusPercent;
-        const double bonus = std::max(0.0, (engineBonus + weapon.critDamageBonusPct) *
+        const double bonus = std::max(0.0, (engineBonus + weapon.critDamageBonusPct +
+            (twoHandMelee ? stats.passiveAilments.equipment.twoHandCritBonusPct : 0.0)) *
             (1.0 + (nodes ? nodes->critBonusIncPct : 0.0) / 100.0));
-        const double increased = chanceIncPct + (nodes ? nodes->critChanceIncPct : 0.0);
+        const double increased = chanceIncPct + linkedCritIncPct + (nodes ? nodes->critChanceIncPct : 0.0);
         return { std::max(0.0, weapon.hit.critChancePct + stats.bowWeaponBaseCritChancePct * increased / 100.0),
             (100.0 + bonus) / (100.0 + engineBonus), 1.0 + bonus / 100.0 };
     }

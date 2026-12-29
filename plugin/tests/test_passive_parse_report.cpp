@@ -22,16 +22,17 @@ namespace
     using Json = nlohmann::json;
 
     Json ParseDisplay(const std::vector<std::string>& lines, bool keystone, const PassiveTreeData& tree,
-        bool phylactery = false, bool deferred = false)
+        bool phylactery = false, bool deferred = false, std::uint32_t nodeId = 0)
     {
         auto result = Json::array();
-        const bool withheld = (tree.UsesChoiceRules() && deferred) || (tree.Generation() == 1 && keystone &&
-            !PassiveStatParser::SupportsPoe2Keystone(lines, tree.UsesChoiceRules()));
+        const bool withheld = (tree.UsesChoiceRules() &&
+            (deferred || !PassiveStatParser::ValidChoiceBundle(nodeId, lines, keystone))) || (tree.Generation() == 1 && keystone &&
+            !PassiveStatParser::SupportsPoe2Keystone(lines, tree.UsesChoiceRules(), nodeId));
         for (const auto& line : lines) {
             PassiveStatTotals stats;
             stats.choiceRules = tree.UsesChoiceRules();
             bool full = tree.Generation() == 1
-                ? PassiveStatParser::ParsePoe2Line(line, stats, keystone)
+                ? PassiveStatParser::ParsePoe2Line(line, stats, keystone, nodeId)
                 : PassiveStatParser::ParseLine(line, stats);
             auto mapped = PassiveStatParser::Describe(stats);
             if (phylactery) {
@@ -95,26 +96,26 @@ namespace
             auto result = Json::object();
             const bool keystone = node.kind == PassiveNodeKind::Keystone;
             const bool phylactery = PassiveTree::IsPhylactery(tree.Generation(), id);
-            result["node"] = ParseDisplay(node.stats, keystone, tree, phylactery, node.deferred);
+            result["node"] = ParseDisplay(node.stats, keystone, tree, phylactery, node.deferred, id);
             for (const auto& option : node.attrOptions) {
-                result["attributeOptions"][std::to_string(option.id)] = ParseDisplay(option.stats, false, tree, false, node.deferred);
+                result["attributeOptions"][std::to_string(option.id)] = ParseDisplay(option.stats, false, tree, false, node.deferred, id);
             }
             for (const auto& effect : node.choiceEffects) {
-                result["choiceEffects"][std::to_string(effect.effectId)] = ParseDisplay(effect.stats, false, tree, false, effect.deferred);
+                result["choiceEffects"][std::to_string(effect.effectId)] = ParseDisplay(effect.stats, false, tree, false, effect.deferred, id);
             }
             for (const auto& [key, variant] : node.variants) {
-                result["variants"][key] = ParseDisplay(variant.stats, keystone, tree, phylactery, node.deferred);
+                result["variants"][key] = ParseDisplay(variant.stats, keystone, tree, phylactery, node.deferred, id);
             }
             if (mixed && tree.Generation() == 1) {
                 std::set<std::string> unsupported, implemented, unavailableReplacements, loneDrawbacks;
                 const auto collectReplacement = [&](std::span<const std::string> lines) {
-                    const auto replacement = PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(lines);
+                    const auto replacement = PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(lines, tree.UsesChoiceRules(), id);
                     if (!replacement.empty()) unavailableReplacements.emplace(replacement);
                 };
                 // 결정 553: 보류된 표시와 키스톤은 따로 판정한다.
                 const auto collectLone = [&](std::span<const std::string> lines, bool deferred) {
                     if (!keystone && !(tree.UsesChoiceRules() && deferred) &&
-                        PassiveStatParser::LeavesOnlyPoe2Drawbacks(lines, tree.UsesChoiceRules())) {
+                        PassiveStatParser::LeavesOnlyPoe2Drawbacks(lines, tree.UsesChoiceRules(), id)) {
                         std::ranges::copy_if(lines, std::inserter(loneDrawbacks, loneDrawbacks.end()),
                             PassiveStatParser::IsPoe2Drawback);
                     }

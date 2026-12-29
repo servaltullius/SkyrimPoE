@@ -74,6 +74,7 @@ namespace SkyrimPoE::Runtime
         // 치명 피해를 주는 자동 시험의 사전 조건. 부분 설치 상태에서는 false.
         [[nodiscard]] static bool AreAllHooksInstalled() noexcept;
         [[nodiscard]] static bool ArePhysicalHitHooksInstalled() noexcept;
+        [[nodiscard]] static bool AreTotemHitHooksInstalled() noexcept;
 
         // 면역이나 신성화 지대로 줄인 저주의 수(게임 시험용).
         [[nodiscard]] static std::uint64_t CursesReduced() noexcept;

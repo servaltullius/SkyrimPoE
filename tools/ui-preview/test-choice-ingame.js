@@ -152,10 +152,9 @@
     await change("treeRefundNode", () => clickNode(id, true),
       () => !has(id) && tree().choiceSelections[id] === undefined);
   }
-  // 낮은 창에서는 전직 스킬 목록을 단추로 오른쪽에 연다(결정 557). 화면에 보이는 행만 돌려준다.
   function grantRow(name) {
     const open = document.getElementById("sk2-grants-open");
-    if (open?.getClientRects().length) open.click();
+    if (open.getClientRects().length) check(!capture(() => open.click()).length, "목록 열기가 명령을 보냄");
     return [...document.querySelectorAll(".sk2-grant-row")].find(button =>
       button.getClientRects().length && button.querySelector(".sk2-grant-name").textContent === name);
   }
@@ -178,7 +177,8 @@
         detail.innerText.includes("#" + effect) && !detail.querySelector(".sk2-grant-reason,button"),
         "스킬 상세 불일치");
     } else {
-      check(!skill && !row && !document.querySelector(".sk2-grant-detail"), "회수한 스킬이 남음");
+      check(!skill && !row && !document.querySelector(".sk2-grant-detail") &&
+        !document.querySelector('[data-focus="grant:' + id + '"]'), "회수한 스킬이 남음");
     }
     await tab("tree");
   }

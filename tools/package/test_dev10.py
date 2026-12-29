@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 import sys
@@ -30,6 +31,28 @@ def fixture(tmp_path):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_bytes(stamp.pack_bytes(name, pack))
     return tmp_path
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_private_trial_and_compilers_share_one_build_root(tmp_path, custom):
+    # Re-import as the actual child processes do. Check the original defaults without writing there.
+    env = os.environ.copy()
+    env.pop("POE_PLUGIN_BUILD_ROOT", None)
+    if custom:
+        env["POE_PLUGIN_BUILD_ROOT"] = str(tmp_path / "별도 빌드")
+    subprocess.run([sys.executable, "-B", "-c", """
+import os
+from pathlib import Path
+import dev10
+import compile_gems_game10, compile_items_game10
+root = Path(os.environ.get("POE_PLUGIN_BUILD_ROOT", "G:/skyrim-build/SkyrimPoE"))
+assert dev10.BASE == root / "package"
+assert dev10.BUILD == root / "build"
+assert dev10.ids.TRIAL == dev10.client_trial.OUTPUT == dev10.BUILD / "client-trial.json"
+assert dev10.ids.REPORT == dev10.BUILD / "trial-ids.json"
+assert compile_gems_game10.OUTPUT == dev10.BUILD / "trial-gems.json"
+assert compile_items_game10.OUTPUT == dev10.BUILD / "trial-items.json"
+"""], cwd=Path(__file__).resolve().parent, env=env, check=True)
 
 
 def test_dev_only_can_neither_release_nor_clean_target(tmp_path):
@@ -85,9 +108,9 @@ def test_dev_esp_uses_exact_names_and_models():
     for name, editor in (("전쟁 깃발", b"WarBanner"), ("저격수의 징표", b"SnipersMark"), ("영혼 공물", b"SoulOffering"),
                          ("파편 탄환", b"FragmentationRounds")):
         assert expanded.count(b"SPOE_Gem_" + editor) == expanded.count(("스킬 젬: " + name).encode()) == 1
-    # Eight gems and one global follow the 336 shipped records.
-    assert int.from_bytes(expanded[34:38], "little") == 345
-    assert int.from_bytes(expanded[38:42], "little") == 0x951
+    # Eight gems, one global, one power, one actor and one new group.
+    assert int.from_bytes(expanded[34:38], "little") == 348
+    assert int.from_bytes(expanded[38:42], "little") == 0x953
     # The three blue gems copy a sapphire.
     assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 3
     with pytest.raises(ValueError):
@@ -98,6 +121,70 @@ def test_dev_esp_uses_exact_names_and_models():
         dev10.rewrite_esp(expected, report)
     with pytest.raises(ValueError):
         dev10.rewrite_esp(base[:-1], report)
+
+
+def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, monkeypatch):
+    # Exercise the same path as a private package, using only the checked-in ESP and gem identities.
+    monkeypatch.setattr(dev10, "BASE", dev10.ledger.DEFAULT_ESP.parent)
+    gems = {row["contentId"]: {"contentId": row["contentId"], "nameKo": row["nameKo"], "source": {}}
+            for row in dev10.ledger.read_json(dev10.ledger.DEFAULT_GEM_BUNDLE)}
+    for key in ("sup.ColdPenetration", "sup.FirePenetration1", "sup.LightningPenetration"):
+        gems[key].update(nameKo="원소 관통", source={"variantId": "ElementalPenetrationSupport"}, effects=[{"color": 3}])
+    for key, (_, _, name, shape, effects, color) in dev10.ids.DEVELOPMENT_GEMS.items():
+        gems[key] = dict(contentId=key, nameKo=name, shape=shape, ready=True,
+                         source={"grantedEffectId": effects[0]}, effects=[{"color": color}] * len(effects))
+    report = dev10.ids.gem_forms(gems, dev10.ledger.read_json(dev10.ledger.DEFAULT_LEDGER),
+                                 dev10.ledger.read_json(dev10.ledger.DEFAULT_RECORDS))
+    package = tmp_path / "package"
+    package.mkdir()
+    digest = dev10.compile_esp(tmp_path, package, report, dev10.sound_records())
+    raw = (package / dev10.ESP).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == digest
+    forms = dev10.ledger.read_esp(package / dev10.ESP)
+    assert [(r.local_id, r.signature, r.editor_id, r.full_name) for r in forms.records if 0x951 <= r.local_id < 0xA00] == [
+        (0x951, "SPEL", "SPOE_TotemPlacement", "토템 설치"), (0x952, "NPC_", "SPOE_TotemTurret", "토템 포대")]
+    for path in (dev10.ledger.DEFAULT_ESP, dev10.ledger.DEFAULT_GEN0_ESP):
+        assert not any(r.local_id in (0x951, 0x952) for r in dev10.ledger.read_esp(path).records)
+    for path in (dev10.ledger.DEFAULT_LEDGER, dev10.ledger.DEFAULT_GEN0_LEDGER):
+        assert not any(int(row["formId"], 16) in (0x951, 0x952) for row in dev10.ledger.read_json(path)["entries"])
+
+    def fields(editor, signature, local):
+        pos = raw.index(editor + b"\0") - 30
+        tag, size, flags, fid, _, version, _ = struct.unpack_from("<4sIIIIHH", raw, pos)
+        assert (tag, flags, fid, version) == (signature, 0, 0x01000000 | local, 44)
+        parsed = list(dev10.ledger.subrecords(raw[pos + 24:pos + 24 + size]))
+        assert len(parsed) == len(dict(parsed))
+        return dict(parsed)
+
+    power = fields(b"SPOE_TotemPlacement", b"SPEL", 0x951)
+    template = fields(b"SPOE_ProxyPower_1", b"SPEL", 0x80B)
+    assert power == {**template, b"EDID": b"SPOE_TotemPlacement\0", b"FULL": "토템 설치\0".encode()}
+    assert struct.unpack("<9I", power[b"SPIT"]) == (0, 1, 3, 0, 1, 0, 0, 0, 0)
+    assert struct.unpack("<I", power[b"EFID"]) == (0x01000801,)
+    actor = fields(b"SPOE_TotemTurret", b"NPC_", 0x952)
+    assert set(actor) == set(b"EDID OBND ACBS SNAM RNAM WNAM AIDT CNAM FULL DATA DNAM NAM5 NAM6 NAM7 NAM8".split())
+    assert actor[b"SNAM"] == struct.pack("<Ib3x", 0xDB1, 0)
+    assert struct.unpack("<I", actor[b"RNAM"]) == (0x131F3,)
+    assert struct.unpack("<I", actor[b"WNAM"]) == (0x81C79,)
+    assert struct.unpack("<Ihh6Hhh", actor[b"ACBS"]) == (0x10040, 0, 0, 1, 0, 0, 0, 35, 0, 30000, 0)
+    assert len(actor[b"DNAM"]) == 52 and struct.unpack_from("<H", actor[b"DNAM"], 36) == (30150,)
+    assert actor[b"AIDT"] == bytes([0, 4, 50]) + bytes(17)  # no aggression, assistance or aggro radius
+    assert struct.unpack("<I", actor[b"CNAM"]) == (0x90359,)
+
+
+def test_totem_rejects_a_different_power_effect_or_master():
+    raw = dev10.ledger.DEFAULT_ESP.read_bytes()
+    with pytest.raises(ValueError, match="LesserPower"):
+        dev10.add_development_forms(raw.replace(b"EFID\x04\0\x01\x08\0\x01", b"EFID\x04\0\x00\x08\0\x01"))
+    # An ordinary spell or voice power must never become an installation trigger.
+    spit = b"SPIT" + struct.pack("<H9I", 36, 0, 1, 3, 0, 1, 0, 0, 0, 0)
+    for kind in (0, 2, 11):
+        with pytest.raises(ValueError, match="LesserPower"):
+            dev10.add_development_forms(raw.replace(spit, b"SPIT" + struct.pack("<H9I", 36, 0, 1, kind, 0, 1, 0, 0, 0, 0)))
+    with pytest.raises(ValueError, match="masters"):
+        dev10.add_development_forms(raw.replace(b"Skyrim.esm\0", b"OtherX.esm\0"))
+    with pytest.raises(ValueError, match="record group"):
+        dev10.add_development_forms(raw.replace(struct.pack("<I", 0x0100080C), struct.pack("<I", 0x01000951)))
 
 
 @pytest.mark.parametrize("key, form, name", dev10.DEV_FORMS)
@@ -137,8 +224,8 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
     rows = dev10.sound_records(sound_source)
     built = dev10.add_sounds(base, rows)
-    # One group and two records follow the 345 earlier ones.
-    assert int.from_bytes(built[34:38], "little") == 348
+    # One group and two records follow the 348 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 351
     assert int.from_bytes(built[38:42], "little") == 0xA02
     path = tmp_path / dev10.ESP
     path.write_bytes(built)
@@ -241,6 +328,47 @@ for (const [classContentId, path] of [
   assert.deepEqual(rules.computeShortestPath(state, path.at(-1)), path);
   assert.equal(rules.planAllocation(state, path), null);
   assert.ok(rules.planAllocation({...state,availableNormalPoints:3}, path));
+}
+const roots = [
+  ['asc.Tactician', [12054,37523,24696,4086]],
+  ['asc.Tactician', [46522,44746]],
+  ['asc.Stormweaver', [13673,61985]],
+  ['asc.Chronomancer', [54194,10987]],
+  ['asc.Amazon', [6109,63254]],
+  ['asc.Witchhunter', [20830,37078]],
+  ['asc.Oracle', [15275,52374]],
+];
+for (const [ascendancyId, path] of roots) {
+  const {classId} = rules.ascById.get(ascendancyId);
+  const classContentId = rules.classById.get(classId).contentId;
+  const state = {loaded:true, generation:1, classSelected:true, classId, classContentId, ascendancyId,
+    allocatedNodes:[], attributeSelections:{}, masterySelections:{}, choiceSelections:{},
+    availableAscendancyPoints:path.length, availableNormalPoints:0};
+  assert.ok(rules.ascendancySupport(ascendancyId).full > 0, ascendancyId);
+  assert.deepEqual(rules.computeShortestPath(state, path.at(-1)), path);
+  assert.equal(rules.planAllocation({...state, availableAscendancyPoints:path.length - 1}, path), null);
+  const plan = rules.planAllocation(state, path);
+  assert.deepEqual(plan.allocatedNodes, path.slice().sort((a,b) => a-b));
+  assert.equal(rules.nodeSupport(rules.nodeById.get(path.at(-1)), {...state,...plan}), 'full');
+}
+for (const id of [33369,1718,39411,62609,23557,51820,5580]) {
+  assert.equal(rules.nodeSupport(rules.nodeById.get(id), {allocatedNodes:[id]}), 'none');
+}
+for (const id of [3723,27049]) {
+  assert.equal(rules.nodeSupport(rules.nodeById.get(id), {allocatedNodes:[id]}), 'partial');
+}
+for (const asc of ['asc.Assassin','asc.SpiritWalker','asc.MartialArtist']) {
+  const support = rules.ascendancySupport(asc);
+  assert.ok(support.total > 0 && support.none === support.total, asc);
+}
+const attr = tree.nodes.find(node => node.k === 7 && node.attrOptions?.length);
+assert.deepEqual(rules.attributeOptions(attr, {allocatedNodes:[]}), attr.attrOptions);
+const extra = rules.attributeOptions(attr, {allocatedNodes:[46454]}).slice(attr.attrOptions.length);
+assert.deepEqual(extra.map(option => option.id), [65537,65538,65539]);
+for (const option of extra) {
+  const selected = {allocatedNodes:[46454,attr.id],attributeSelections:{[attr.id]:option.id}};
+  assert.deepEqual(rules.resolveNode(attr, selected).stats, option.stats);
+  assert.notDeepEqual(rules.resolveNode(attr, {...selected,allocatedNodes:[attr.id]}).stats, option.stats);
 }
 """)
 

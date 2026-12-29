@@ -2,12 +2,12 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 
 from compile_tree_poe2 import BASELINE_PATH, ROOT, make_id_baseline
+from client_version import TRIAL_BUILD
 from extract import write_atomic
 
-BUILD = Path("G:/skyrim-build/SkyrimPoE/build")
+BUILD = TRIAL_BUILD
 TRIAL = BUILD / "client-trial.json"
 REPORT = BUILD / "trial-ids.json"
 

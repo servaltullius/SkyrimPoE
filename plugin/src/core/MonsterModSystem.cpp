@@ -74,17 +74,25 @@ namespace SkyrimPoE::Core
         const MonsterHitResistance& resistance) noexcept
     {
         if (resistance.poe2 && resistance.witheringDisintegration && resistance.isDamageOverTime) return 0.0;
-        const double playerMore = resistance.poe2 ? (resistance.painAttunementActive ? 1.2 : 1.0) *
+        // A tower can exploit a debuff on the victim. It does not receive the
+        // owner's personal aura modifiers a second time on delivery.
+        const double ownerFactor = resistance.fromTotem ? 1.0 :
+            (1.0 + (resistance.isDamageOverTime ? resistance.dotIncPct : 0.0) / 100.0) *
+            (1.0 + resistance.immobilisedMorePct / 100.0);
+        const double playerMore = resistance.poe2 ? ownerFactor * (resistance.painAttunementActive ? 1.2 : 1.0) *
             (resistance.crusadeDamage ? 1.15 : 1.0) *
             (1.0 + std::clamp(resistance.leylineMorePct, 0.0, 49.0) / 100.0) : 1.0;
         double mult = 1.0;
         if (profile.rarity == MonsterRarity::Magic) mult *= 0.75;
         else if (profile.rarity == MonsterRarity::Rare) mult *= 0.55;
 
-        if (resistance.poe2 && (dominantType < DamageType::Count || resistance.intimidateTakenPct > 0.0 || resistance.holyflameTakenPct > 0.0 ||
+        if (resistance.poe2 && (dominantType < DamageType::Count || resistance.markedTakenIncPct > 0.0 ||
+                resistance.jaggedTakenIncPct > 0.0 || resistance.intimidateTakenPct > 0.0 || resistance.holyflameTakenPct > 0.0 ||
                 (resistance.isDamageOverTime && resistance.witheredDotTakenPct > 0.0))) {
             // PoB Modules/CalcPerform.lua puts the break effect in the damage-taken INC bucket.
-            double takenInc = resistance.intimidateTakenPct + resistance.holyflameTakenPct;
+            double takenInc = resistance.intimidateTakenPct + resistance.holyflameTakenPct +
+                resistance.jaggedTakenIncPct + resistance.markedTakenIncPct;
+            if (dominantType == DamageType::Cold) takenInc += resistance.coldTakenIncPct;
             if (resistance.isDamageOverTime) takenInc += resistance.witheredDotTakenPct;
             else if (dominantType < DamageType::Count)
                 takenInc += resistance.armourBreakHitDamageTakenPct[static_cast<std::size_t>(dominantType)];

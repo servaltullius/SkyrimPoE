@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/PowerSkills.h"
 #include "core/StatEngine.h"
+
+#include <deque>
 
 #include <algorithm>
 #include <array>
@@ -23,47 +26,66 @@ namespace SkyrimPoE::Core
     class PeriodicGlory
     {
     public:
-        void Advance(const StatSnapshot& stats, double dt)
+        [[nodiscard]] static double Capacity(const StatSnapshot& stats, double cost) noexcept
+        {
+            const auto& p = stats.passiveAilments;
+            return p.choiceRules && p.allies.doubleGloryCapacity > 0.0 ? 2.0 * cost : cost;
+        }
+
+        void Advance(const StatSnapshot& stats, double dt, unsigned rareNearby = 0)
         {
             Refresh(stats);
             if (!(dt > 0.0) || !std::isfinite(dt)) return;
-            const double amount = stats.passiveAilments.periodicGlory;
+            rageRemaining_ = std::max(0.0, rageRemaining_ - dt);
+            for (auto& use : uses_) use.remaining -= dt;
+            while (!uses_.empty() && uses_.front().remaining <= 0.0) uses_.pop_front();
+
+            const auto& a = stats.passiveAilments.allies;
             for (auto& entry : entries_) {
                 if (!entry.id) continue;
                 std::erase_if(entry.enemyCooldowns, [dt](const auto& enemy) { return enemy.second <= dt; });
                 for (auto& [enemy, remaining] : entry.enemyCooldowns) remaining -= dt;
-                if (!(amount > 0.0) || !std::isfinite(amount)) {
-                    entry.periodicElapsed = 0.0;
-                    Decay(entry, dt);
-                    continue;
-                }
 
-                const double untilTick = kPeriodicSeconds - entry.periodicElapsed;
-                if (dt < untilTick) {
-                    entry.periodicElapsed += dt;
+                // Keep the three clocks independent. For a batched update the largest gap between
+                // credits is 2 s, below the decay grace. Only the two outer intervals can decay.
+                double first = dt, sinceLast = dt, total = 0.0;
+                const auto tick = [&](double& elapsed, double period, double amount) {
+                    if (!(amount > 0.0) || !std::isfinite(amount)) { elapsed = 0.0; return; }
+                    const double until = period - elapsed;
+                    if (dt < until) { elapsed += dt; return; }
+                    elapsed = std::fmod(dt - until, period);
+                    first = std::min(first, until);
+                    sinceLast = std::min(sinceLast, elapsed);
+                    total += amount * (1.0 + std::floor((dt - until) / period));
+                };
+                tick(entry.periodicElapsed, kPeriodicSeconds, stats.passiveAilments.periodicGlory);
+                tick(entry.nearbyElapsed, kPeriodicSeconds, rareNearby * a.gloryPerRare);
+                tick(entry.bannerElapsed, 1.0, entry.banner ? a.bannerGloryPerSecond : 0.0);
+                if (!(total > 0.0) || IsGainBlocked(entry)) {
                     Decay(entry, dt);
                     continue;
                 }
-                const double afterFirstTick = dt - untilTick;
-                entry.periodicElapsed = std::fmod(afterFirstTick, kPeriodicSeconds);
-                if (IsGainBlocked(entry)) {
-                    Decay(entry, dt);
-                    continue;
-                }
-
-                // Decay before the first tick. Subsequent ticks are closer together
-                // than the decay grace, even when several ticks are batched.
-                Decay(entry, untilTick);
-                Credit(entry, (1.0 + std::floor(afterFirstTick / kPeriodicSeconds)) * amount);
-                Decay(entry, entry.periodicElapsed);
+                Decay(entry, first);
+                Credit(entry, total * GenerationMultiplier(stats, entry.banner));
+                Decay(entry, sinceLast);
             }
+        }
+
+        void Observe(AllyObservations& obs) const noexcept
+        {
+            obs.usedGloryWithin20s = rageRemaining_ > 0.0;
+            obs.gloryUses = static_cast<unsigned>(uses_.size());
+            obs.gloryConsumed = 0.0;
+            for (const auto& use : uses_) obs.gloryConsumed += use.spent;
         }
 
         // A zero skill ID broadcasts a gear event to all eligible skills. A zero
         // enemy ID represents a non-targeted event and has no per-enemy cooldown.
         [[nodiscard]] std::size_t Gain(const StatSnapshot& stats, std::uint64_t gemInstanceId,
-            double amount, std::uint32_t enemyId = 0, GlorySource source = GlorySource::Skill)
+            double amount, std::uint32_t enemyId = 0, GlorySource source = GlorySource::Skill,
+            const StatSnapshot* atEvent = nullptr)
         {
+            // A delayed hit carries its launch modifiers, never an old inventory, cap or passive timer.
             Refresh(stats);
             if (!(amount > 0.0) || !std::isfinite(amount)) return 0;
             std::size_t recipients = 0;
@@ -71,20 +93,35 @@ namespace SkyrimPoE::Core
             for (auto& entry : entries_) {
                 if (!entry.id || (gemInstanceId && entry.id != gemInstanceId) || IsGainBlocked(entry)) continue;
                 if (enemyId && !entry.enemyCooldowns.try_emplace(action, kEnemyCooldownSeconds).second) continue;
-                Credit(entry, amount);
+                Credit(entry, amount * GenerationMultiplier(atEvent ? *atEvent : stats, entry.banner));
                 ++recipients;
             }
             return recipients;
         }
 
-        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId)
+        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0)
         {
             Refresh(stats);
             if (!gemInstanceId) return false;
             const auto entry = std::ranges::find(entries_, gemInstanceId, &Entry::id);
             if (entry == entries_.end() || entry->current < entry->cost) return false;
-            entry->current -= entry->cost;
+            const auto& a = stats.passiveAilments.allies;
+            const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 : entry->cost;
+            entry->current -= spent;
+            if (a.rageAfterGlory > 0.0) rageRemaining_ = 20.0;
+            if (a.penetrationPerUsePct > 0.0 || a.attackPerGloryPct > 0.0)
+                uses_.push_back({ 6.0, spent });
             return true;
+        }
+
+        // Expiry is a return of the original requirement, not a generation event.
+        void RefundBanner(const StatSnapshot& stats, std::uint64_t id, double originalCost)
+        {
+            Refresh(stats);
+            const double amount = originalCost * stats.passiveAilments.allies.bannerRefundPct / 100.0;
+            if (!id || !(amount > 0.0) || !std::isfinite(amount)) return;
+            const auto entry = std::ranges::find(entries_, id, &Entry::id);
+            if (entry != entries_.end() && entry->banner) Credit(*entry, amount);
         }
 
         // The caller reports whether any effects from this gem instance are
@@ -118,7 +155,9 @@ namespace SkyrimPoE::Core
         {
             std::uint64_t id{};
             std::string skill;
-            double cost{}, current{}, periodicElapsed{}, sinceGain{};
+            double cost{}, capacity{}, current{}, periodicElapsed{}, sinceGain{};
+            double nearbyElapsed{}, bannerElapsed{};
+            bool banner{};
             std::unordered_map<std::uint64_t, double> enemyCooldowns;  // source and enemy → seconds left
         };
 
@@ -134,6 +173,9 @@ namespace SkyrimPoE::Core
                 *this = {};
                 return;
             }
+            const auto& a = stats.passiveAilments.allies;
+            if (!a.rageAfterGlory) rageRemaining_ = 0.0;
+            if (!a.penetrationPerUsePct && !a.attackPerGloryPct) uses_.clear();
             std::array<Entry, kSkillSlotCount> next{};
             std::size_t count = 0;
             for (const auto& skill : stats.slotStats) {
@@ -149,9 +191,18 @@ namespace SkyrimPoE::Core
                     entry.skill = skill.gemId;
                 }
                 entry.cost = skill.gloryCost;
-                entry.current = std::min(entry.current, entry.cost);
+                entry.banner = skill.gemId == kWarBannerGemId;
+                entry.capacity = Capacity(stats, entry.cost);
+                entry.current = std::min(entry.current, entry.capacity);
             }
             entries_ = std::move(next);
+        }
+
+        static double GenerationMultiplier(const StatSnapshot& stats, bool banner) noexcept
+        {
+            const auto& a = stats.passiveAilments.allies;
+            return std::max(0.0, 1.0 + (a.gloryIncPct + stats.totemBonuses.gloryIncPct +
+                (banner ? a.bannerGloryIncPct : 0.0)) / 100.0);
         }
 
         [[nodiscard]] bool IsGainBlocked(const Entry& entry) const
@@ -165,7 +216,7 @@ namespace SkyrimPoE::Core
         static void Credit(Entry& entry, double amount) noexcept
         {
             // A valid generation event keeps a full balance from decaying.
-            entry.current = std::min(entry.cost, entry.current + amount);
+            entry.current = std::min(entry.capacity, entry.current + amount);
             entry.sinceGain = 0.0;
         }
 
@@ -176,6 +227,9 @@ namespace SkyrimPoE::Core
             entry.sinceGain = std::min(kDecayGraceSeconds, entry.sinceGain + elapsed);
         }
 
+        struct Use { double remaining, spent; };
+        std::deque<Use> uses_;
+        double rageRemaining_{};
         std::array<Entry, kSkillSlotCount> entries_{};
         std::unordered_map<std::uint64_t, ActiveSkill> activeSkills_;
     };

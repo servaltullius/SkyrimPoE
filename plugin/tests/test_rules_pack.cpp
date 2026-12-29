@@ -2644,6 +2644,7 @@ int CheckClientTrial(const std::filesystem::path& source)
 
 // The offline builder separately checks the generation GLOB in the binary ESP.
 void CheckDev10Starter(const DataPack& pack, const SaveGeneration& dev);
+void CheckPersistentReservation(const DataPack& pack, const std::string& buff);
 
 int CheckDevPackage(const std::filesystem::path& root)
 {
@@ -2680,6 +2681,7 @@ int CheckDevPackage(const std::filesystem::path& root)
     const ScopedRulesOverride overrideRules(json::parse(ReadContentFile(root / files[3].path)));
     CheckDev10Starter(core, { check.identity->game, check.identity->contentGeneration,
         check.identity->gameVersion, check.identity->buildId, "0.1.0" });
+    CheckPersistentReservation(core, "gem.WarBanner");
     CheckDevRain(core);
     CheckDevSiphon(core);
     CheckDevSnap(core);

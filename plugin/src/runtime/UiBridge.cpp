@@ -42,6 +42,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiHost.h"
 #include "runtime/SkyUiTooltip.h"
@@ -717,20 +718,31 @@ namespace SkyrimPoE::Runtime
             return j;
         }
 
+        void WriteGlory(json& out, const Core::ComputedSkillStats& skill, const Core::StatSnapshot& stats)
+        {
+            out["gloryCost"] = skill.gloryCost;
+            out["gloryCapacity"] = Core::PeriodicGlory::Capacity(stats, skill.gloryCost);
+            out["glory"] = std::floor(PassiveRuntime::GloryForSkill(skill.gemInstanceId));
+        }
+
         // 깃발·징표·공물 칸의 상태. 남은 시간은 매 프레임 바뀌므로 1초로 묶어 바뀔 때만 보낸다.
         json BuildSkillBuffJson(Core::PowerKind kind, const Core::SkillSlot& slot, const Core::ComputedSkillStats* computed,
-            const SkillBuffRuntime::View& view)
+            const SkillBuffRuntime::View& view, const Core::StatSnapshot* snapshot)
         {
             const auto gem = slot.gem.instanceId;
             json j{ { "active", true } };
             switch (kind) {
             case Core::PowerKind::Banner:
                 j["kind"] = "banner";
-                j["active"] = computed && computed->auraActive;
+                if (!snapshot || !computed || computed->gemInstanceId != gem || computed->gemId != slot.gem.gemId) {
+                    j["pending"] = true;
+                    break;
+                }
+                j["active"] = computed->auraActive;
                 j["seconds"] = view.bannerGem == gem ? std::ceil(view.bannerSeconds) : 0.0;
-                j["inside"] = view.insideBanner;
-                j["glory"] = std::floor(PassiveRuntime::GloryForSkill(gem));
-                j["gloryCost"] = computed ? computed->gloryCost : 0.0;
+                j["inside"] = view.bannerGem == gem && view.insideBanner;
+                j["lingerSeconds"] = view.bannerGem == gem ? std::ceil(view.bannerLingerSeconds) : 0.0;
+                WriteGlory(j, *computed, *snapshot);
                 break;
             case Core::PowerKind::Mark: {
                 double seconds = 0.0;
@@ -753,8 +765,9 @@ namespace SkyrimPoE::Runtime
         // 칸 하나에 메타·버프 실행 상태를 붙인다(패널 칸 JSON과 실시간 갱신이 같은 모양을 쓴다). 붙였으면 true.
         bool AttachSlotRuntime(json& out, const Core::SkillSlot& slot, std::uint32_t gemGeneration,
             const MetaRuntime::SlotView& metaView, const BuffRuntime::SlotView& buffView,
-            const Core::ComputedSkillStats* computed, const SkillBuffRuntime::View& skillBuffs)
+            const Core::StatSnapshot* snapshot, std::size_t slotIndex, const SkillBuffRuntime::View& skillBuffs)
         {
+            const auto* computed = snapshot ? &snapshot->slotStats[slotIndex] : nullptr;
             if (gemGeneration < 1 || !slot.occupied || !g_dataPack) {
                 return false;
             }
@@ -769,7 +782,7 @@ namespace SkyrimPoE::Runtime
             }
             const auto power = Core::PowerKindOf(slot.gem.gemId);
             if (power == Core::PowerKind::Banner || power == Core::PowerKind::Mark || power == Core::PowerKind::Offering) {
-                out["buff"] = BuildSkillBuffJson(power, slot, computed, skillBuffs);
+                out["buff"] = BuildSkillBuffJson(power, slot, computed, skillBuffs, snapshot);
                 return true;
             }
             return false;
@@ -857,7 +870,13 @@ namespace SkyrimPoE::Runtime
                 json entry{ { "slotIndex", i } };
                 const auto& slot = state.slots[i];
                 bool include = AttachSlotRuntime(entry, slot, gemGeneration, metaViews[i], buffViews[i],
-                    snap ? &snap->slotStats[i] : nullptr, skillBuffs);
+                    snap.get(), i, skillBuffs);
+                if (snap && slot.occupied && snap->slotStats[i].gloryCost > 0.0 &&
+                    snap->slotStats[i].gemInstanceId == slot.gem.instanceId &&
+                    Core::PowerKindOf(slot.gem.gemId) != Core::PowerKind::Banner) {
+                    WriteGlory(entry["glory"], snap->slotStats[i], *snap);
+                    include = true;
+                }
                 if (gemGeneration == 1 && slot.occupied && g_dataPack &&
                     Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::BowRelease, slot.gem.gemId)) {
                     const auto gem = Core::ResolveBowGemStats(*g_dataPack, slot.gem.gemId, slot.gem.level,
@@ -1952,12 +1971,19 @@ namespace SkyrimPoE::Runtime
                 st["resoluteTechnique"] = snap->resoluteTechnique;
                 st["unwaveringStance"] = snap->unwaveringStance;
                 st["spiritReserved"] = snap->reservedSpirit;
+                if (snap->totemReservedSpirit) st["totemReservedSpirit"] = snap->totemReservedSpirit;
                 st["spiritMax"] = snap->maxSpirit;
                 st["guardShield"] = guardSnap.active ? std::round(guardSnap.currentShieldSkyrim) : 0.0;
                 st["guardMax"] = guardSnap.active ? std::round(guardSnap.maxShieldSkyrim) : 0.0;
                 st["hhStacks"] = hhStacks;
                 root["stats"] = std::move(st);
                 if (g_treeData && g_treeData->UsesChoiceRules()) {
+                    if (TotemRuntime::Available(*snap)) {
+                        const auto& p = snap->passiveAilments.totems;
+                        root["totem"] = { { "selection", TotemRuntime::Selection() },
+                            { "bond", p.Bond() }, { "manual", p.manual }, { "embankments", p.embankments },
+                            { "range", p.PlacementRange() }, { "duration", p.Duration() } };
+                    }
                     auto& grants = root["grantedSkills"] = json::array();
                     for (const auto& skill : snap->grantedSkills) {
                         auto costs = json::array();
@@ -2061,13 +2087,12 @@ namespace SkyrimPoE::Runtime
                         sj["powerSlot"] = def != nullptr && ProxySpellRuntime::UsesPowerProxy(*def, worldGeneration);
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
                         (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i],
-                            snap ? &snap->slotStats[i] : nullptr, skillBuffs);
+                            snap.get(), i, skillBuffs);
                         if (snap && snap->slotStats[i].gemId == s.gem.gemId) {
                             const auto& computed = snap->slotStats[i];
                             sj["computed"] = SerializeComputedStats(computed, *snap);
                             if (computed.gloryCost > 0.0 && s.gem.instanceId == computed.gemInstanceId) {
-                                sj["computed"]["gloryCost"] = computed.gloryCost;
-                                sj["computed"]["glory"] = PassiveRuntime::GloryForSkill(computed.gemInstanceId);
+                                WriteGlory(sj["computed"], computed, *snap);
                             }
                         }
                     }
@@ -3205,6 +3230,28 @@ namespace SkyrimPoE::Runtime
                         *testResult = { false, "안전 제거 정리 완료 상태입니다." };
                     }
                     PushToastToJs(false, "안전 제거 정리 완료 상태입니다. 저장 후 게임을 종료하세요.");
+                    PushPanelStateToJs();
+                    return;
+                }
+
+                if (op == "selectTotem") {
+                    constexpr auto last = static_cast<std::int64_t>(Core::TotemKind::Count);
+                    std::int64_t selection{}, expected{};
+                    bool ok = false;
+                    if (reqId && buildCheck.match && g_treeData && g_treeData->UsesChoiceRules() &&
+                        g_activeTab.load(std::memory_order_acquire) == kTabSkills &&
+                        g_statEngine && g_dataPack && g_config &&
+                        ReadBoundedInt(cmd, "selection", 0, last, selection) &&
+                        ReadBoundedInt(cmd, "expected", 0, last, expected)) {
+                        (void)g_statEngine->RebuildIfDirty(*g_dataPack, *g_config);
+                        const auto snap = g_statEngine->GetSnapshot();
+                        ok = snap && TotemRuntime::Available(*snap) &&
+                            TotemRuntime::Selection() == expected && TotemRuntime::SetSelection(static_cast<std::uint8_t>(selection));
+                    }
+                    const std::string message = ok ? "다음 설치부터 선택한 토템을 사용합니다."
+                                                   : "토템 선택이 바뀌었습니다. 현재 설정을 확인해 주세요.";
+                    if (testResult) *testResult = { ok, message };
+                    PushToastToJs(ok, message);
                     PushPanelStateToJs();
                     return;
                 }

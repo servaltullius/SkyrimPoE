@@ -118,13 +118,8 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
     Core::BowArrowFlight CaptureFirst(std::uint64_t shotId, const Core::BowShotSnapshot& shot,
         const RE::Projectile::LaunchData& data, RE::Projectile& projectile)
     {
-        Core::BowArrowFlight flight;
         const auto& rt = projectile.GetProjectileRuntimeData();
-        flight.power = rt.power;
-        flight.remainingPierce = shot.supports.pierceCount;
-        flight.pierceChancePct = shot.supports.pierceChancePct;
-        flight.remainingChain = shot.gemStats && shot.gemStats->arrowCannotChain ? 0 : shot.supports.chainCount;
-        flight.canFork = shot.supports.forkEnabled;
+        auto flight = Core::InitialBowFlight(shot, rt.power);
         // Actor::GetActorCause()만으로는 이 발사에 쓰인 공격 원인을 보장할 수 없다.
         // 엔진이 원본 플레이어 화살에 넣은 원인을 보유해 자식에게 같은 참조를 복원한다.
         if ((flight.remainingPierce || flight.pierceChancePct > 0 || flight.canFork || flight.remainingChain) && rt.actorCause) {

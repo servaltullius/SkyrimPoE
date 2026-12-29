@@ -461,7 +461,10 @@ namespace SkyrimPoE::Core
             total.max += source.max;
             for (std::size_t to = 0; to < converted.size(); ++to) {
                 const double skillGain = isAttack ? extraDamage.attackGain[to] : extraDamage.spellGain[to];
-                const double linkedGain = to == static_cast<std::size_t>(DamageType::Physical) ? support.gainAsPhysicalPct : 0.0;
+                const double linkedGain = to == static_cast<std::size_t>(DamageType::Physical) ? support.gainAsPhysicalPct :
+                    to == static_cast<std::size_t>(DamageType::Fire) ? support.frenzyFirePct :
+                    to == static_cast<std::size_t>(DamageType::Cold) ? support.frenzyColdPct :
+                    to == static_cast<std::size_t>(DamageType::Lightning) ? support.frenzyLightningPct : 0.0;
                 const double gain = std::max(0.0, extraDamage.gain[from][to] + skillGain + linkedGain) / 100.0;
                 damage.byType[to].min += source.min * gain;
                 damage.byType[to].max += source.max * gain;
@@ -536,7 +539,7 @@ namespace SkyrimPoE::Core
     DamageTypeValues NativeHitBonuses::IncreasedPct(const NativeHitKind& kind) const noexcept
     {
         auto out = kind.attack ? attackIncPct : spellIncPct;
-        const double common = (kind.attack && kind.melee ? meleeIncPct : 0.0) + (kind.projectile ? projectileIncPct : 0.0) +
+        const double common = kind.totemDamageIncPct + kind.supportDamage.linkedDamageIncPct + (kind.attack && kind.melee ? meleeIncPct : 0.0) + (kind.projectile ? projectileIncPct : 0.0) +
             (kind.area ? (kind.attack ? attackAreaIncPct : spellAreaIncPct) : 0.0) + (kind.channelling ? channellingIncPct : 0.0) +
             (!kind.attack && kind.triggered ? triggeredSpellIncPct : 0.0);
         for (auto& value : out) value += common;
@@ -710,12 +713,16 @@ namespace SkyrimPoE::Core
         };
 
         PhysicalHitScale ScalePhysicalHit(double damage, std::uint32_t level, const StatSnapshot& snapshot,
-            const DataPack& pack, const Config& config) noexcept
+            const DataPack& pack, const Config& config, PhysicalHitContext context) noexcept
         {
             const double dref = SafePositive(config.defenseDref, 10.7);
             const double poePerSkyrim = pack.Constants().monsterDamageMult * pack.MonsterDamage(level) / dref;
             const double poeHit = damage * poePerSkyrim;
-            const double pass = ArmourPassRatio(snapshot.armour, poeHit, snapshot.physDamageReduction,
+            const double rating = snapshot.armour +
+                (snapshot.passiveAilments.equipment.armourUsesEvasion ? snapshot.evasion : 0.0);
+            const double armour = snapshot.passiveAilments.guardNodes.PhysicalArmour(
+                rating, context.energyShieldPoe, context.distanceMetres);
+            const double pass = ArmourPassRatio(armour, poeHit, snapshot.physDamageReduction,
                 snapshot.passiveAilments.maximumPhysicalReductionPct);
             return { poePerSkyrim, poeHit, pass };
         }
@@ -726,12 +733,12 @@ namespace SkyrimPoE::Core
         std::uint32_t exileLevel,
         const StatSnapshot& snapshot,
         const DataPack& pack,
-        const Config& config) noexcept
+        const Config& config, PhysicalHitContext context) noexcept
     {
         if (!std::isfinite(skyrimPreArmorD) || skyrimPreArmorD <= 0.0) {
             return {};
         }
-        const auto hit = ScalePhysicalHit(skyrimPreArmorD, ClampLevel(exileLevel), snapshot, pack, config);
+        const auto hit = ScalePhysicalHit(skyrimPreArmorD, ClampLevel(exileLevel), snapshot, pack, config, context);
         if (!std::isfinite(hit.poeHit) || hit.poeHit <= 0.0) {
             return {};
         }
@@ -743,13 +750,13 @@ namespace SkyrimPoE::Core
         std::uint32_t exileLevel,
         const StatSnapshot& snapshot,
         const DataPack& pack,
-        const Config& config) noexcept
+        const Config& config, PhysicalHitContext context) noexcept
     {
         if (!std::isfinite(skyrimPreArmorD) || skyrimPreArmorD <= 0.0) {
             return 0.0;
         }
         const auto lv = ClampLevel(exileLevel);
-        const auto hit = ScalePhysicalHit(skyrimPreArmorD, lv, snapshot, pack, config);
+        const auto hit = ScalePhysicalHit(skyrimPreArmorD, lv, snapshot, pack, config, context);
 
         const double meL = SafePositive(ExpectedPhysicalPass(lv, pack, config), 1.0);
         const double me1 = SafePositive(ExpectedPhysicalPass(1, pack, config), 1.0);
@@ -814,10 +821,12 @@ namespace SkyrimPoE::Core
             0.0, resistance.capPercent);
         double pass = std::max(0.0, 1.0 - std::min(cap, resist) / 100.0);
         const double armourFraction = snapshot.armourAppliesPct[static_cast<std::size_t>(damageType)] / 100.0;
-        if (isHit && armourFraction > 0.0) {
+        const double elementalArmour = snapshot.armour * armourFraction +
+            (damageType != DamageType::Chaos ? snapshot.evasion * snapshot.passiveAilments.guardNodes.elementalEvasionPct / 100.0 : 0.0);
+        if (isHit && elementalArmour > 0.0) {
             const double hitPoe = skyrimPreResistD * pass * pack.Constants().monsterDamageMult *
                 pack.MonsterDamage(lv) / SafePositive(config.defenseDref, 10.7);
-            pass *= ArmourPassRatio(snapshot.armour * armourFraction, hitPoe, 0.0);
+            pass *= ArmourPassRatio(elementalArmour, hitPoe, 0.0);
         }
         // PoE 3.30 인내 충전: 원소 피해 감소(저항 상한과 별도로 곱연산, 카오스 제외)
         if (damageType != DamageType::Chaos && snapshot.elementalDamageReduction > 0.0) {

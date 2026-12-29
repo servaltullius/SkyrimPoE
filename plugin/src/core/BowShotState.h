@@ -25,7 +25,7 @@ namespace SkyrimPoE::Core
     {
         std::uint64_t generation{}, run{};
         double bowRainIncreasedPct{};
-        bool paid{}, frenzy{};
+        bool paid{}, frenzy{}, doubledFrenzy{};
         unsigned loadedBolts{}, extraRain{}, reloadMs{};
         double movementReductionPct{}, releasedAt{};
         std::uint64_t hailShot{};
@@ -52,6 +52,13 @@ namespace SkyrimPoE::Core
         std::shared_ptr<RainRelease> rain;
         // 엔진 화살은 맞은 자리와 상대만 알려 주고, 피해는 우리가 따로 준다.
         [[nodiscard]] bool MarksOnly() const noexcept { return rain || fragments != 0; }
+
+        // The physical bolt and all of its fragments inherit this one launch roll.
+        template <class Roll>
+        void RollPassiveFork(double chancePct, Roll&& roll)
+        {
+            if (!rain && !supports.forkEnabled && chancePct > 0.0) supports.forkEnabled = roll() < chancePct;
+        }
     };
 
     // 엔진은 자기 치명타를 이미 계산한다. 연결한 공격의 PoE 치명타는 발사 때의 능력치로 따로 판정한다.
@@ -127,6 +134,17 @@ namespace SkyrimPoE::Core
             travel.Advance(std::hypot(at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]), engineDistance);
         }
     };
+
+    [[nodiscard]] inline BowArrowFlight InitialBowFlight(const BowShotSnapshot& shot, float power)
+    {
+        BowArrowFlight flight;
+        flight.power = power;
+        flight.remainingPierce = shot.supports.pierceCount;
+        flight.pierceChancePct = shot.supports.pierceChancePct;
+        flight.remainingChain = shot.gemStats && shot.gemStats->arrowCannotChain ? 0 : shot.supports.chainCount;
+        flight.canFork = shot.supports.forkEnabled;
+        return flight;
+    }
 
     struct BowArrowHit
     {

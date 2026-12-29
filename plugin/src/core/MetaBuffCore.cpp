@@ -57,7 +57,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<MetaGemValues> ReadMetaGemValues(
-        const DataPack& pack, const std::string& gemId, std::uint8_t level, const std::array<int, 3>& bonuses,
+        const DataPack& pack, const std::string& gemId, std::uint8_t level, const SkillLevelBonuses& bonuses,
         std::uint8_t quality)
     {
         const bool isCritical = gemId == "gem.CastOnCriticalStrike";
@@ -118,7 +118,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<IronWardValues> ReadIronWardValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto* gem = pack.FindGem("gem.IronWard", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
@@ -154,7 +154,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<ArcticArmourValues> ReadArcticArmourValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto* gem = pack.FindGem("gem.ArcticArmour", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
@@ -188,7 +188,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<TimeOfNeedValues> ReadTimeOfNeedValues(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto* gem = pack.FindGem("gem.TimeOfNeed", 1, quality);
         if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;

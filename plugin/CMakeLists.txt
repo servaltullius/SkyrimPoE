@@ -118,6 +118,13 @@ add_library(skyrimpoe_core STATIC
     src/core/PowerSkills.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
+    src/core/Totems.cpp
+    src/core/TotemSave.cpp
+    src/core/StormPassives.cpp
+    src/core/WeaponPassives.cpp
+    src/core/EquipmentPassives.cpp
+    src/core/AllyPassives.cpp
+    src/core/GuardPassives.cpp
     src/core/ItemData.cpp
     src/core/ItemDisplayName.cpp
     src/core/Gen1ItemPack.cpp
@@ -189,6 +196,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/CraftingRuntime.cpp
         src/runtime/WorldDropTracker.cpp
         src/runtime/SaveLoad.cpp
+        src/runtime/TotemRuntime.cpp
+        src/runtime/TotemWorld.cpp
         src/runtime/MigrationRuntime.cpp
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
@@ -250,6 +259,14 @@ target_link_options(${PROJECT_NAME} PRIVATE /MAP)
 enable_testing()
 add_executable(skyrimpoe_tests
     tests/test_main.cpp
+    tests/test_totems.cpp
+    tests/test_totem_save.cpp
+    tests/test_storm_passives.cpp
+    tests/test_weapon_passives.cpp
+    tests/test_equipment_passives.cpp
+    tests/test_ally_passives.cpp
+    tests/test_guard_passives.cpp
+    tests/test_node_bundle.cpp
     tests/test_datapack.cpp
     tests/test_content_check.cpp
     tests/test_rules_pack.cpp

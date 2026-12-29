@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import preview_gems_poe2 as review
-from client_version import CLIENT_VERSION
+from client_version import CLIENT_VERSION, TRIAL_BUILD
 import equipment_skills_game10
 import hail_game10
 import quality_game10
@@ -18,7 +18,7 @@ import snap_game10
 from cyclone_game10 import build_cyclone_trial
 
 
-OUTPUT = Path("G:/skyrim-build/SkyrimPoE/build/trial-gems.json")
+OUTPUT = TRIAL_BUILD / "trial-gems.json"
 TRIAL_VERSION = "1.0-preview"
 # Same skill, stat set, stat ID and unit on each side. Read already-resolved
 # client damage for the main spell only; secondary sets need inheritance rules.

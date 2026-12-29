@@ -60,7 +60,8 @@ namespace SkyrimPoE::Core
         bool EquipCharm(std::size_t slotIndex, std::string_view charmId);
         bool UnequipCharm(std::size_t slotIndex);
 
-        bool TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct = 100.0);
+        bool TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct = 100.0, double anotherRollPct = 100.0,
+            bool* usedAnother = nullptr);
         void OnKillRecharge(MonsterRarity rarity, bool isBoss, bool isDragon);
         // 버프가 하나라도 만료되면 true를 반환한다.
         bool Tick(double deltaSec, bool gamePaused);
@@ -88,6 +89,7 @@ namespace SkyrimPoE::Core
         double effectIncPct_ = 0.0;
         double effectPerEmptySlotIncPct_ = 0.0;
         double freeUseChancePct_ = 0.0;
+        double anotherCharmChancePct_ = 0.0;
         int extraSlots_ = 0;
         std::map<std::string, double, std::less<>> activeTimers_;
         GateStats gateStats_{};

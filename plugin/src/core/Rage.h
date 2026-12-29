@@ -30,6 +30,17 @@ namespace SkyrimPoE::Core
             decayProgress_ = 0.0;
         }
 
+        [[nodiscard]] std::uint16_t Current() const noexcept { return static_cast<std::uint16_t>(rage_); }
+
+        // Placement and kills are not hits. Never roll the hit-only fill chance or start its half-second cooldown.
+        void GainFromEvent(double amount, const RageParameters& rules) noexcept
+        {
+            if (amount > 0.0 && std::isfinite(amount) && rules.maximum > 0) {
+                rage_ = std::min<double>(rules.maximum, rage_ + amount);
+                DelayLoss(rules);
+            }
+        }
+
         void GainFromHit(double amount, bool fill, const RageParameters& rules) noexcept
         {
             if (amount <= 0 || rules.maximum == 0 || untilNextHit_ > 0) return;

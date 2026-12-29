@@ -11,6 +11,24 @@ namespace SkyrimPoE::Core
 {
     namespace
     {
+        // TREE v3 already stores nonzero uint32 option ids. Keep native ids intact and use a
+        // separate range above the 16-bit graph ids for the three Traveller's Wisdom options.
+        constexpr std::uint32_t kTraveller = 46454;
+        const PassiveAttributeOption kTravellerOptions[] {
+            {{ "Damage", {"5% increased Damage"} }, 65537},
+            {{ "Defences", {"5% increased Armour, Evasion and Energy Shield"} }, 65538},
+            {{ "Cost Efficiency", {"5% increased Cost Efficiency"} }, 65539},
+        };
+
+        const PassiveAttributeOption* AttributeOption(const PassiveNodeDef& node, std::uint32_t id, bool traveller)
+        {
+            if (const auto* option = node.FindAttributeOption(id)) return option;
+            if (traveller && node.kind == PassiveNodeKind::Attribute) {
+                for (const auto& option : kTravellerOptions) if (option.id == id) return &option;
+            }
+            return nullptr;
+        }
+
         [[nodiscard]] bool IsAllocatable(const PassiveNodeDef& node) noexcept
         {
             return node.kind != PassiveNodeKind::ClassStart && node.kind != PassiveNodeKind::AscendancyStart &&
@@ -671,7 +689,7 @@ namespace SkyrimPoE::Core
             return { selected->name, selected->stats, node.ascendancyId };
         }
         if (const auto choice = state.attributeSelections.find(node.id); choice != state.attributeSelections.end()) {
-            if (const auto* option = node.FindAttributeOption(choice->second)) {
+            if (const auto* option = AttributeOption(node, choice->second, state.generation == 1 && state.IsAllocated(kTraveller))) {
                 return { option->name, option->stats, node.ascendancyId };
             }
         }
@@ -709,6 +727,15 @@ namespace SkyrimPoE::Core
     {
         std::vector<std::uint32_t> dependents;
         if (data.Generation() != state.generation) {
+            return dependents;
+        }
+        if (nodeId == kTraveller && data.UsesChoiceRules() && state.IsAllocated(kTraveller)) {
+            for (auto id : state.allocatedNodes) {
+                const auto attr = state.attributeSelections.find(id);
+                const auto* node = data.FindNode(id);
+                if (node && attr != state.attributeSelections.end() && !node->FindAttributeOption(attr->second) &&
+                    AttributeOption(*node, attr->second, true)) dependents.push_back(id);
+            }
             return dependents;
         }
         // A class start is a graph root, not an explicit unlock. Only show nodes that
@@ -856,7 +883,7 @@ namespace SkyrimPoE::Core
 
             if (node->kind == PassiveNodeKind::Attribute) {
                 const auto choice = attributeChoices.find(nid);
-                if (choice == attributeChoices.end() || !node->FindAttributeOption(choice->second)) {
+                if (choice == attributeChoices.end() || !AttributeOption(*node, choice->second, data.UsesChoiceRules() && alloc.contains(kTraveller))) {
                     return { false, "할당할 노드의 능력치를 선택해야 합니다.", 0 };
                 }
                 working.attributeSelections[nid] = choice->second;
@@ -909,7 +936,7 @@ namespace SkyrimPoE::Core
         const auto* node = data.FindNode(nodeId);
         const auto current = state.attributeSelections.find(nodeId);
         if (!state.classSelected || state.generation != data.Generation() || !node ||
-            node->kind != PassiveNodeKind::Attribute || !node->FindAttributeOption(optionId) ||
+            node->kind != PassiveNodeKind::Attribute || !AttributeOption(*node, optionId, data.UsesChoiceRules() && state.IsAllocated(kTraveller)) ||
             !state.IsAllocated(nodeId) || current == state.attributeSelections.end()) {
             return { false, "할당한 능력치 노드의 선택지만 변경할 수 있습니다." };
         }
@@ -1146,6 +1173,9 @@ namespace SkyrimPoE::Core
         }
 
         // 검수 M3, m5: 전직만 회수 시 연결성·부여 포인트 검증을 먼저 수행한 뒤 후회의 오브 잔량 확인
+        if (data.UsesChoiceRules() && state.IsAllocated(kTraveller) && !RefundDependents(data, state, kTraveller).empty()) {
+            return { false, "여행자의 지혜로 바꾼 능력치 노드를 먼저 힘·민첩·지능으로 되돌리거나 전체 회수해 주세요.", 0, 0 };
+        }
         PassiveTreeState working = state;
         std::unordered_set<std::uint32_t> remaining;
         for (const auto nid : working.allocatedNodes) {
@@ -1240,7 +1270,7 @@ namespace SkyrimPoE::Core
                 if (!node || !IsAllocatable(*node)) return false;
                 if (node->kind == PassiveNodeKind::Attribute) {
                     const auto attr = state.attributeSelections.find(id);
-                    if (attr == state.attributeSelections.end() || !node->FindAttributeOption(attr->second)) return false;
+                    if (attr == state.attributeSelections.end() || !AttributeOption(*node, attr->second, alloc.contains(kTraveller))) return false;
                     ++attributeCount;
                 }
                 if (node->isMultipleChoiceOption && (!node->choiceParentId || !hubs.insert(node->choiceParentId).second)) {

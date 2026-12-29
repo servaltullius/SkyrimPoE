@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/DataPack.h"
+
 #include "core/SkillBuffs.h"
 
 #include <array>
@@ -60,11 +62,11 @@ namespace SkyrimPoE::Core
 
     // 보유 레벨(1~20)과 품질의 값. 젬이나 필수 스탯이 없으면 비어 있다. 지속 시간·범위 증가는 넣지 않은 값이다.
     [[nodiscard]] std::optional<BannerSkill> ReadBannerSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
+        const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<MarkSkill> ReadMarkSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
+        const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<OfferingSkill> ReadOfferingSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses = {}, std::uint8_t quality = 0);
+        const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
 
     // 고유 적은 우두머리와 용이다.
     // 저격수의 징표를 발동시키면 얻는 격분 충전: 일반·마법 1, 희귀 2, 고유 3.

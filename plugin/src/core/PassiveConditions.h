@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AllyPassives.h"
 #include "core/Charges.h"
 #include "core/Types.h"
 
@@ -20,12 +21,12 @@ namespace SkyrimPoE::Core
     {
         Kill, Hit, IncomingHit, Crit, NonCrit, MeleeHit, StunEnemy, Stunned, Trigger,
         IgniteEnemy, ShockEnemy, ChillEnemy, Attacked, Cast, ShieldBlock, RechargeStart, PinEnemy, Block,
-        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, KilledBleeding, TwoHandStun, InflictedDamaging, ConsumedInfusion, EventCount,
+        ConsumedEndurance, ConsumedFrenzy, ConsumedPower, GainedPower, Deflect, CollectedRemnant, KilledBleeding, TwoHandStun, InflictedDamaging, ConsumedInfusion, ProjectileAttackHit, EventCount,
         FullLife, LowLife, FullMana, LowMana, FullEs, HasEs, Bleeding, Shocked, Ignited,
         Chilled, Frozen, Sprinting, Shield, Channel, LowEs, DamagingAilment, Herald, ArcaneSurge, Onslaught, DualWield, Companion, Ally, RareNearby, SingleRareNearby, Surrounded, Leeching, LeechingLife,
-        TargetLow, TargetFull, TargetRare, TargetChilled, TargetShocked, TargetBleeding,
+        TargetLow, TargetFull, TargetRare, TargetUnique, TargetChilled, TargetShocked, TargetIgnited, TargetFrozen, TargetBleeding,
         TargetPoisoned, TargetDistance, TargetHeavyStunned, TargetBlinded, TargetDazed, TargetHindered, TargetMaimed, TargetPinned, TargetIncision, TargetImmobilised, TargetUndead, TargetDemon, TargetHumanoid, TargetBeast,
-        TargetFullyBroken, TargetOpeningBlow, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, RecentPinnedEnemies, BlindedNearby, RecentKills, PerRage, Count
+        TargetFullyBroken, TargetOpeningBlow, PerStrength, PerDexterity, PerIntelligence, PerLowestAttribute, PerMaxMana, PerMaxLife, PerCurrentLife, DifferentSpells, DifferentNonInstantSpells, RecentIgnitedEnemies, RecentFrozenEnemies, RecentBlocks, RecentStuns, RecentIncomingHits, RecentEnduranceConsumed, RecentPinnedEnemies, BlindedNearby, RecentKills, PerRage, Count
     };
 
     enum class DistanceFilter : std::uint8_t { None, Within, Further };
@@ -48,7 +49,9 @@ namespace SkyrimPoE::Core
         PassiveFlags flags;
         double targetDistanceMetres = std::numeric_limits<double>::quiet_NaN();
         double currentLife = 0;
+        AllyObservations allies{};
         unsigned differentSpells = 0;
+        unsigned nonInstantSpells = 0, ignitedEnemies = 0, frozenEnemies = 0;
         unsigned recentStuns = 0, recentHits = 0;
         unsigned recentBlocks = 0;
         unsigned recentEnduranceConsumed = 0;
@@ -76,6 +79,9 @@ namespace SkyrimPoE::Core
             if (predicate.kind == PassiveCondition::BlindedNearby) return blindedEnemies;
             if (predicate.kind == PassiveCondition::RecentKills) return std::min<double>(recentKills, predicate.threshold);
             if (predicate.kind == PassiveCondition::DifferentSpells) return differentSpells;
+            if (predicate.kind == PassiveCondition::DifferentNonInstantSpells) return nonInstantSpells;
+            if (predicate.kind == PassiveCondition::RecentIgnitedEnemies) return std::min(10u, ignitedEnemies);
+            if (predicate.kind == PassiveCondition::RecentFrozenEnemies) return std::min(5u, frozenEnemies);
             return predicate.kind < PassiveCondition::TargetLow && Matches(predicate) ? 1.0 : 0.0;
         }
         void Set(PassiveCondition kind, bool active) { flags.set(static_cast<std::size_t>(kind), active); }
@@ -136,9 +142,15 @@ namespace SkyrimPoE::Core
             Record(PassiveCondition::PinEnemy);
             pinTimes_[actor] = now_;
         }
-        void RecordSpell(std::string id)
+        void RecordStormAilments(std::uint32_t actor, bool ignite, bool freeze)
+        {
+            if (ignite) igniteTimes_[actor] = now_;
+            if (freeze) freezeTimes_[actor] = now_;
+        }
+        void RecordSpell(std::string id, bool nonInstant = false)
         {
             Record(PassiveCondition::Cast);
+            if (nonInstant) nonInstantTimes_[id] = now_;
             castTimes_[std::move(id)] = now_;
         }
         void RecordIncomingHit(bool grantsPainAttunement)
@@ -180,6 +192,13 @@ namespace SkyrimPoE::Core
             std::erase_if(castTimes_, [&](const auto& cast) { return now_ - cast.second >= kDifferentSpellWindow; });
             std::erase_if(pinTimes_, [&](const auto& pin) { return now_ - pin.second >= kPinnedEnemyWindow; });
             while (!killTimes_.empty() && now_ - killTimes_.front() >= kRecentlySeconds) killTimes_.pop_front();
+            const auto expired = [this](const auto& entry) { return now_ - entry.second >= 8.0; };
+            std::erase_if(igniteTimes_, expired);
+            std::erase_if(freezeTimes_, expired);
+            std::erase_if(nonInstantTimes_, expired);
+            observations_.nonInstantSpells = static_cast<unsigned>(nonInstantTimes_.size());
+            observations_.ignitedEnemies = static_cast<unsigned>(igniteTimes_.size());
+            observations_.frozenEnemies = static_cast<unsigned>(freezeTimes_.size());
             observations_.pinnedEnemies = static_cast<unsigned>(pinTimes_.size());
             observations_.recentKills = static_cast<unsigned>(killTimes_.size());
             while (!blockTimes_.empty() && now_ - blockTimes_.front() >= kBlockCountWindow) blockTimes_.pop_front();
@@ -201,7 +220,8 @@ namespace SkyrimPoE::Core
         bool proxyPowerConsumed_ = false;
         PassiveObservations observations_;
         std::map<std::string, double> castTimes_;
-        std::map<std::uint32_t, double> pinTimes_;
+        std::map<std::string, double> nonInstantTimes_;
+        std::map<std::uint32_t, double> pinTimes_, igniteTimes_, freezeTimes_;
         std::deque<double> killTimes_;
         std::deque<double> blockTimes_, stunTimes_, hitTimes_, enduranceTimes_;
     };

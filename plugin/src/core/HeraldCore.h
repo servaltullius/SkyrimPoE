@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/DataPack.h"
+
 #include "core/Types.h"
 #include <array>
 #include <cstddef>
@@ -41,7 +43,7 @@ namespace SkyrimPoE::Core
         bool ashDeadly = false;
         bool thunderDeadly = false;
         std::optional<int> plagueLevel;
-        std::array<int, 3> requiredAttributeSkillLevels{};
+        SkillLevelBonuses requiredAttributeSkillLevels{};
         std::optional<std::size_t> ashSlot, iceSlot, thunderSlot;
         std::uint8_t iceQuality{}, ashQuality{}, thunderQuality{}, plagueQuality{};
     };

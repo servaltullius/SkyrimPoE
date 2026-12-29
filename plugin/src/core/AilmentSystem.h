@@ -1,7 +1,6 @@
 #pragma once
 
-#include <optional>
-
+#include "core/StormPassives.h"
 #include "core/Types.h"
 #include "core/PassiveStatParser.h"
 #include "core/WeaponClass.h"
@@ -10,8 +9,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +22,33 @@ namespace SkyrimPoE::Core
 {
     struct TargetAilmentHitDamage;
     struct TargetCriticalBonus;
+    struct TotemShot;
+    // A cold hit can freeze and chill at the same time. Only chill drains stamina.
+    struct PlayerColdState
+    {
+        double freezeRemainingSec{}, chillRemainingSec{}, chillEffectMultiplier = 1.0, pendingStaminaDrain{};
+        void ClearChill() noexcept
+        {
+            chillRemainingSec = pendingStaminaDrain = 0.0;
+            chillEffectMultiplier = 1.0;
+        }
+        void ApplyCold(AilmentKind kind, double duration, double effect, bool chillImmune) noexcept
+        {
+            if (kind == AilmentKind::Freeze) freezeRemainingSec = duration;
+            if (chillImmune) ClearChill();
+            else {
+                chillRemainingSec = duration;
+                chillEffectMultiplier = effect;
+            }
+        }
+        void AdvanceCold(double seconds) noexcept
+        {
+            pendingStaminaDrain += 6.0 * chillEffectMultiplier * std::min(seconds, chillRemainingSec);
+            freezeRemainingSec = std::max(0.0, freezeRemainingSec - seconds);
+            chillRemainingSec = std::max(0.0, chillRemainingSec - seconds);
+        }
+    };
+
     struct AilmentInstance
     {
         double magnitude = 0.0;  // DPS for damaging ailments, effect ratio otherwise
@@ -31,6 +59,9 @@ namespace SkyrimPoE::Core
         // 중독 한 건의 전파가 같은 액터로 되돌아오지 않도록 복제본끼리 공유한다.
         std::shared_ptr<std::unordered_set<std::uint32_t>> poisonSpreadTargets;
         bool holyflame{};
+        bool secondLayer{};
+        double slowFactor = 1.0;
+        std::uint64_t shockEpoch{};
     };
 
     class Flammability
@@ -131,7 +162,6 @@ namespace SkyrimPoE::Core
         double chillRatio = 0.0;
         double chillRemaining = 0.0;
 
-
         double shockRatio = 0.0;
         double shockRemaining = 0.0;
 
@@ -142,6 +172,18 @@ namespace SkyrimPoE::Core
         std::size_t activePoisonCount = 0;
         Flammability flammability;
         std::array<PoiseBuildup, static_cast<std::size_t>(PoiseKind::Count)> poise{};
+        double strongestShock = 0.0;  // Never spread a sum of two shocks as one.
+        bool layeredShock = false;
+        std::uint64_t shockEpoch{};
+        bool frozenByTotem = false;
+        [[nodiscard]] bool Immobilised() const noexcept
+        {
+            return std::ranges::any_of(poise, [](const auto& p) { return p.activeRemaining > 0; });
+        }
+        [[nodiscard]] bool FrozenByPlayer() const noexcept
+        {
+            return !frozenByTotem && poise[static_cast<std::size_t>(PoiseKind::Freeze)].activeRemaining > 0;
+        }
     };
 
     void SetTargetAilmentConditions(PassiveObservations& observations, const ActorAilmentState* state) noexcept;
@@ -366,7 +408,14 @@ namespace SkyrimPoE::Core
         double blindRoll{}, dazeRoll{}, maimRoll{}, hinderRoll{}, incisionRoll{}, tenIncisionRoll{};
         double heavyStunHitPoe = 0.0;
         double pinHitPoe = 0.0;
+        const StormPassives* storm{};  // Borrowed during synchronous application.
+        bool jaggedGround{};
+        double jaggedBleedRoll = 1.0;
+        bool totemBuildup{};
     };
+
+    [[nodiscard]] HitAilmentInput TotemBuildupInput(DamageType type, double dealtPoe, const TotemShot& shot,
+        const StormPassives* storm) noexcept;
 
     void ApplyTargetAilmentChance(HitAilmentInput& hit, const ConditionalPassives& passives,
         PassiveObservations target, const ActorAilmentState* state) noexcept;
@@ -416,7 +465,8 @@ namespace SkyrimPoE::Core
         // 독 폭발은 적중 피해·기절·적중 시 발동 없이 같은 중독 인스턴스만 더한다.
         bool ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
             const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
-            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt);
+            std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt,
+            const StormPassives* storm = nullptr, bool jaggedGround = false);
         bool ApplySpreadShockAt(std::uint32_t actorId, const AilmentInstance& shock, double now, bool moving);
         // 걸려 있는 중독을 강한 것부터 돌려준다.
         [[nodiscard]] std::vector<AilmentInstance> CapturePoisonsForSpread(std::uint32_t actorId, double now, bool moving);
@@ -442,7 +492,8 @@ namespace SkyrimPoE::Core
             double igniteRemaining,
             double shockRatio,
             double shockRemaining,
-            bool targetElementalImmune, double now = 0.0, bool isMoving = false, bool chaosIgnite = false);
+            bool targetElementalImmune, double now = 0.0, bool isMoving = false, bool chaosIgnite = false,
+            bool layeredShock = false, std::uint64_t shockEpoch = 0);
 
         // 단일 액터 시간 진행 및 DoT 피해 산출(만료 시 자동 정리)
         AilmentTickDamage TickActor(std::uint32_t actorId, double deltaSec, bool isMoving);
@@ -456,10 +507,12 @@ namespace SkyrimPoE::Core
         // 스킬이 소모할 수 있는 원소 상태 이상. 여럿이면 동결·감전·점화 순으로 하나만 고른다.
         [[nodiscard]] std::optional<AilmentKind> ConsumableAilment(std::uint32_t actorId, double now) const noexcept;
         // 그 상태 이상이 now에도 걸려 있으면 소모하고 참을 돌려준다. keep이면 소모한 것으로 치되 상태는 남긴다.
-        [[nodiscard]] bool ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep);
+        [[nodiscard]] bool ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep, bool reapplyShock = false);
         void RemoveActor(std::uint32_t actorId);
         void ApplyMaim(std::uint32_t actorId, double nowSeconds, bool moving);
         void ClearAll();
+        // Returns true if the runtime needs to synchronise movement speed immediately.
+        bool RefreshStormLayers(const StormPassives* current) noexcept;
 
         [[nodiscard]] double ShockDamageMultiplier(std::uint32_t actorId) const noexcept;
         [[nodiscard]] double ChillSlowRatio(std::uint32_t actorId) const noexcept;
@@ -487,9 +540,16 @@ namespace SkyrimPoE::Core
             void AdvanceTo(double now, bool isMoving,
                 std::optional<std::uint32_t> nextAdditionalPoisonStacks = std::nullopt);
             void RefreshActive();
+            [[nodiscard]] bool IsSlowed() const noexcept;
             [[nodiscard]] bool IsEmpty() const noexcept;
         };
 
+        bool InflictPoison(TrackedActor& state, double base, double duration, PassiveAilmentStats mods,
+            double magnitude, double now, const StormPassives* storm, bool slowed);
+        void NotePoison(double now);
+        bool chillLayers_{}, shockLayers_{};
+        std::uint64_t shockEpoch_{};
+        std::deque<double> recentPoisons_;
         std::unordered_map<std::uint32_t, TrackedActor> states_;
     };
 }

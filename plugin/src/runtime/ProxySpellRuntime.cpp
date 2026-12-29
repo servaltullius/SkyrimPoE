@@ -1,8 +1,11 @@
 #include "PCH.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/TotemRuntime.h"
+#include "runtime/TotemWorld.h"
 #include "runtime/Addresses.h"
 #include "runtime/PassiveRuntime.h"
 #include "core/PowerSkills.h"
+#include "core/WeaponPassives.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
@@ -48,6 +51,7 @@ namespace SkyrimPoE::Runtime
             bool dualCast = false;
             std::uint64_t timestampMs = 0;
             std::uint64_t generation = 0;
+            bool placement = false;
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -196,6 +200,19 @@ namespace SkyrimPoE::Runtime
 
                 std::uint8_t slotIdx = 0;
                 bool isPower = false;
+                if (spell && spell == TotemWorld::Power()) {
+                    auto* ui = RE::UI::GetSingleton();
+                    if (ui && ui->GameIsPaused()) return origOk;
+                    const bool ready = TotemRuntime::CanPlace();
+                    std::scoped_lock lk(g_authMutex);
+                    if (!ready || !g_queue || generation != g_queue->CurrentGeneration()) {
+                        g_pendingAuthByCaster.erase(caster);
+                        if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
+                        return false;
+                    }
+                    g_pendingAuthByCaster[caster] = PendingCastAuth{0, Core::PowerKind::None, false, NowMs(), generation, true};
+                    return true;
+                }
                 if (!MatchProxyForm(spell, slotIdx, isPower)) {
                     return NativeSpellRuntime::OnNativeCheckCast(caster, spell, dualCast, reason);
                 }
@@ -332,13 +349,15 @@ namespace SkyrimPoE::Runtime
                 }
 
                 std::uint8_t slotIdx = 0;
-                bool isPower = false;
-                if (!MatchProxyForm(spell, slotIdx, isPower)) {
+                const bool placement = spell && spell == TotemWorld::Power();
+                bool isPower = placement;
+                if (!placement && !MatchProxyForm(spell, slotIdx, isPower)) {
                     auto* player = RE::PlayerCharacter::GetSingleton();
                     if (player && spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell &&
                         (caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand) ||
                          caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand)))
-                        PassiveRuntime::RecordSpell(std::to_string(spell->GetFormID()), generation);
+                        PassiveRuntime::RecordSpell(std::to_string(spell->GetFormID()), generation,
+                            spell->GetChargeTime() > 0.0f && !NativeSpellRuntime::IsInNativeAugmentLaunch());
                     NativeSpellRuntime::OnNativeSpellCast(caster, spell, wasDualCasting);
                     return;
                 }
@@ -358,8 +377,8 @@ namespace SkyrimPoE::Runtime
                     const auto it = g_pendingAuthByCaster.find(caster);
                     if (it != g_pendingAuthByCaster.end() && it->second.generation == generation) {
                         const auto now = NowMs();
-                        if (it->second.slotIdx == slotIdx &&
-                            (it->second.power != Core::PowerKind::None) == isPower &&
+                        if (it->second.placement == placement && it->second.slotIdx == slotIdx &&
+                            (placement || (it->second.power != Core::PowerKind::None) == isPower) &&
                             now <= it->second.timestampMs + kMaxChargeHoldMs) {
                             authorized = true;
                             power = it->second.power;
@@ -397,8 +416,10 @@ namespace SkyrimPoE::Runtime
                     hasAim = true;
                 }
 
-                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast]() {
-                    if (power == Core::PowerKind::IronWard) {
+                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement]() {
+                    if (placement) {
+                        if (hasAim) TotemRuntime::BeginPlacement(capturedOrigin, capturedDir);
+                    } else if (power == Core::PowerKind::IronWard) {
                         (void)BuffRuntime::ReleaseIronWard(slotIdx);
                     } else if (power == Core::PowerKind::Guard) {
                         (void)ProxySpellRuntime::ExecuteGuardPowerSlot(slotIdx);
@@ -689,7 +710,11 @@ namespace SkyrimPoE::Runtime
             return false;
         }
 
-        PassiveRuntime::RecordSpell(castOpt->gemId);
+        const auto* usedSpell = g_dataPack->FindGem(castOpt->gemId, snap->gemGeneration);
+        const auto castGeneration = CombatHooks::CombatGeneration();
+        const bool deferRecord = Core::DeferProxySpellRecord(snap->passiveAilments.choiceRules,
+            usedSpell ? usedSpell->castTime : 0.0);
+        if (!deferRecord) PassiveRuntime::RecordSpell(castOpt->gemId, castGeneration);
         if (const double power = PassiveRuntime::ConsumePowerForSpell(*snap, PassiveRuntime::SpellSource::Proxy); power != 1.0)
             Core::ScaleGen1Cast(castOpt->gen1, power, 1.0);
         // C-24: 이중 시전(양손 합동 시전) 시 엔진 매지카 이중 소모에 대응해 피해 1.5배·범위 1.15배 반영
@@ -718,6 +743,7 @@ namespace SkyrimPoE::Runtime
         }
 
         if (ProjectileRuntime::LaunchSpellDelivery(*castOpt, origin, dir)) {
+            if (deferRecord) PassiveRuntime::RecordSpell(castOpt->gemId, castGeneration, true);
             g_handCastCount.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
@@ -1005,6 +1031,7 @@ namespace SkyrimPoE::Runtime
 
     void ProxySpellRuntime::RemoveAllProxySpells(RE::PlayerCharacter* player)
     {
+        TotemRuntime::RemoveAll(player);
         if (!player) {
             return;
         }

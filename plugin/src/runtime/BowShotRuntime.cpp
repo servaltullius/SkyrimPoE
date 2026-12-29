@@ -1,5 +1,7 @@
 #include "PCH.h"
 #include "runtime/BowShotRuntime.h"
+#include "core/WeaponPassives.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
@@ -43,9 +45,12 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
             std::uint64_t bound{};
             std::uint32_t actor{}, weapon{}, boltAmmo{};
             bool volleyQueued{};
+            Core::DirectShotToken direct;
             std::optional<std::uint64_t> epoch;
         };
         thread_local Shot g_shot;
+        thread_local bool g_inLaunch{};
+        std::atomic<std::uint64_t> g_directSequence{};
         struct ActorContact
         {
             std::uint64_t epoch{};
@@ -191,6 +196,9 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                 shot.weapon = Id(weapon);
                 if (player && weapon && HooksInstalled()) {
                     auto* loaded = ammo ? ammo : actor->GetCurrentAmmo();
+                    shot.direct.eligible = !g_shot.epoch && !g_inLaunch &&
+                        (weapon->IsBow() || (weapon->IsCrossbow() && loaded && loaded->IsBolt() &&
+                            actor->GetEquippedObject(false) == weapon));
                     if (weapon->IsBow()) {
                         shot.bound = BowCombatRuntime::Begin(shot.weapon, Id(loaded), *shot.epoch);
                     } else if (weapon->IsCrossbow() && actor->GetEquippedObject(false) == weapon && loaded && loaded->IsBolt()) {
@@ -221,6 +229,11 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
             const auto session = g_session.load();
             const auto previous = g_launch.load();
             const auto epoch = g_shot.epoch.value_or(BowCombatRuntime::Epoch());
+            struct LaunchScope
+            {
+                bool nested = std::exchange(g_inLaunch, true);
+                ~LaunchScope() { g_inLaunch = nested; }
+            } scope;
             auto* result = previous(out, data);
             if (!result || !*result) return result;
             try {
@@ -242,6 +255,15 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                         !MapDeviceRuntime::IsUninstallCleanupActive() && SaveLoad::WorldGemGeneration() == 1 &&
                         epoch == BowCombatRuntime::Epoch()) {
                         if (const auto snap = shot ? shot->stats : BowCombatRuntime::Snapshot(); snap && snap->poe2Passives) {
+                            // The native arrow also leaves the bow if a link falls back to an
+                            // ordinary shot. Neither payment nor the optional probe owns the signal.
+                            if (snap->passiveAilments.choiceRules && g_shot.direct.Claim(e.arrow,
+                                    e.actor == g_shot.actor && e.weapon == g_shot.weapon &&
+                                    (!g_shot.boltAmmo || g_shot.boltAmmo == Id(data.ammoSource)), !scope.nested)) {
+                                const auto xy = std::cos(data.angleX);
+                                TotemRuntime::OnDirectShot(++g_directSequence, data.origin,
+                                    {xy * std::sin(data.angleZ), xy * std::cos(data.angleZ), -std::sin(data.angleX)});
+                            }
                             const auto& passives = snap->passiveAilments;
                             const double speedInc = passives.projectileSpeedIncPct +
                                 (data.weaponSource->IsCrossbow() ? passives.boltSpeedIncPct : 0.0);

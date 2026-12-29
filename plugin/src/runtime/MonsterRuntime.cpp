@@ -2,11 +2,13 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillBuffRuntime.h"
 #include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
 #include "core/Impale.h"
@@ -209,7 +211,7 @@ namespace SkyrimPoE::Runtime
             if (!player || !actor || actor == player) return false;
             if (actor->IsDead() || !actor->Is3DLoaded() || actor->IsDeleted() || actor->IsDisabled()) return false;
             if (actor->IsEssential() || actor->IsProtected() || actor->IsGhost() || actor->IsChild()) return false;
-            if (SkillExecution::IsAllyOfPlayer(player, actor)) return false;
+            if (TotemRuntime::IsTotem(actor) || SkillExecution::IsAllyOfPlayer(player, actor)) return false;
             if (actor->IsSummoned() || actor->IsCommandedActor()) return false;
             if (const auto* st = actor->AsActorState(); st && st->IsReanimated()) return false;
             if (!actor->IsHostileToActor(player)) return false;
@@ -479,6 +481,7 @@ namespace SkyrimPoE::Runtime
         const Core::DamageTypeValues* skillPenetrationPct, bool extractsImpale, double shockMultiplier,
         std::optional<double> holyflameDotFraction)
     {
+        if (targetActor && TotemRuntime::IsTotem(targetActor)) return {};
         double adjustedDmg = std::max(0.0, std::isfinite(rawSkyrimDamage) ? rawSkyrimDamage : 0.0);
         const auto current = g_statEngine && (!hitSnapshot || hitSnapshot->passiveAilments.choiceRules)
             ? g_statEngine->GetSnapshot() : nullptr;
@@ -490,17 +493,32 @@ namespace SkyrimPoE::Runtime
             // This entry point is for damage owned by the player. Refresh live effects
             // even for projectiles with a launch snapshot and ailments created before allocation.
             const auto& active = current ? current->passiveAilments : snap->passiveAilments;
-            resistance.witheringDisintegration = active.HasWitheringDisintegration();
-            resistance.crusadeDamage = active.crusadeDamage;
-            resistance.leylineMorePct = RunicWardRuntime::DamageMorePct(generation.value_or(CombatHooks::CombatGeneration()));
-            if (isDamageOverTime && resistance.witheringDisintegration) return {};
-            resistance.painAttunementActive = active.HasPainAttunementOnHit() &&
-                PassiveRuntime::PainAttunementActive(generation.value_or(CombatHooks::CombatGeneration()));
+            resistance.fromTotem = TotemRuntime::IsDealingDamage();
+            if (active.guardNodes.markedTakenPct && SkillBuffRuntime::IsMarked(actorId))
+                resistance.markedTakenIncPct = active.guardNodes.markedTakenPct;
+            if (!resistance.fromTotem) {
+                resistance.witheringDisintegration = active.HasWitheringDisintegration();
+                resistance.crusadeDamage = active.crusadeDamage;
+                resistance.leylineMorePct = RunicWardRuntime::DamageMorePct(generation.value_or(CombatHooks::CombatGeneration()));
+                if (isDamageOverTime && resistance.witheringDisintegration) return {};
+                resistance.painAttunementActive = active.HasPainAttunementOnHit() &&
+                    PassiveRuntime::PainAttunementActive(generation.value_or(CombatHooks::CombatGeneration()));
+                const auto& auras = current ? current->totemBonuses : snap->totemBonuses;
+                if (targetActor && (auras.immobilisedMorePct || auras.dotIncPct) &&
+                    !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), targetActor)) {
+                    resistance.dotIncPct = auras.dotIncPct;
+                    if (auras.immobilisedMorePct) {
+                        const auto state = AilmentRuntime::GetStateCopy(actorId);
+                        if (state && state->Immobilised())
+                            resistance.immobilisedMorePct = auras.immobilisedMorePct;
+                    }
+                }
+            }
         }
         resistance.shockTakenIncPct = (shockMultiplier - 1.0) * 100.0;
         std::optional<Core::DamagePacket> impaleHit;
         auto& impales = Core::ActiveEnemyImpales();
-        if (extractsImpale && resistance.poe2 && adjustedDmg > 0.0 && isAttack && !isDamageOverTime && targetActor &&
+        if (extractsImpale && resistance.poe2 && !resistance.fromTotem && adjustedDmg > 0.0 && isAttack && !isDamageOverTime && targetActor &&
             impales.Active() && !targetActor->IsDead() && !targetActor->IsDeleted() && !MapDeviceRuntime::IsUninstallCleanupActive() &&
             !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), targetActor)) {
             const double impale = impales.Extract(actorId, generation.value_or(CombatHooks::CombatGeneration()));
@@ -538,6 +556,12 @@ namespace SkyrimPoE::Runtime
         }
         if (resistance.poe2) {
             const auto& p = snap->passiveAilments;
+            if (p.choiceRules && p.storm.jaggedTaken && AilmentRuntime::OnJaggedGround(actorId))
+                resistance.jaggedTakenIncPct = p.storm.jaggedTaken;
+            if (p.choiceRules && p.storm.frozenColdTaken) {
+                const auto state = AilmentRuntime::GetStateCopy(actorId);
+                if (state && state->FrozenByPlayer()) resistance.coldTakenIncPct = p.storm.frozenColdTaken;
+            }
             if (p.coldResistReductionWhileFrozenPct > 0.0 && AilmentRuntime::IsFrozen(actorId))
                 resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Cold)] = p.coldResistReductionWhileFrozenPct;
             if (p.fireResistReductionWhileIgnitedPct > 0.0 && AilmentRuntime::IsIgnited(actorId))
@@ -548,7 +572,7 @@ namespace SkyrimPoE::Runtime
             resistance.armourBreakHitDamageTakenPct = Core::ActiveEnemyArmourBreaks().HitDamageTakenPercent(
                 actorId, generation.value_or(CombatHooks::CombatGeneration()));
             resistance.penetrationPct = snap->penetrationPct;
-            if (isAttack) {
+            if (isAttack && !resistance.fromTotem) {
                 for (const auto type : { Core::DamageType::Fire, Core::DamageType::Cold, Core::DamageType::Lightning }) {
                     resistance.penetrationPct[static_cast<std::size_t>(type)] += snap->attackElementalPenetrationPct;
                 }
@@ -608,13 +632,30 @@ namespace SkyrimPoE::Runtime
             }
         }
 
+        // Test the same pre-hit life thresholds as Opening Blow. Only the original
+        // hit reaches ES and on-hit consumers. The engine applies difficulty once.
+        if (resistance.poe2 && snap->passiveAilments.choiceRules && snap->passiveAilments.guardNodes.decimate &&
+            !resistance.fromTotem && !isDamageOverTime && res.remainingHealthDamage > 0 && targetActor &&
+            targetActor->GetFormID() == actorId && !targetActor->IsDead() && !targetActor->IsDeleted() &&
+            !targetActor->IsGhost() && !targetActor->IsInKillMove() && !targetActor->IsEssential() && !targetActor->IsProtected() &&
+            (!generation || *generation == CombatHooks::CombatGeneration()) &&
+            !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), targetActor) &&
+            std::isfinite(engineDiffMult) && engineDiffMult > 1e-4) {
+            const auto* base = targetActor->GetActorBase();
+            if (base && !base->IsInvulnerable() && Core::IsOpening(PassiveRuntime::TargetLife(targetActor, true))) {
+                const double life = targetActor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+                thread_local std::mt19937_64 rng(static_cast<std::uint64_t>(
+                    std::chrono::steady_clock::now().time_since_epoch().count()) ^ 0x17646ULL);
+                res.decimation = snap->passiveAilments.guardNodes.CullAmount(life, true,
+                    std::uniform_real_distribution<double>(0.0, 1.0)(rng)) / engineDiffMult;
+            }
+        }
+
         // 6단계(배치2 검수 Critical #1): 호출부가 전달한 실제 엔진 난이도 배율(직접 피해·CombatHooks 모두 fDiffMultHPByPC, 결정 53)과
         // 직접 RE::Actor* 포인터를 사용해 이중 역보정 및 워커 스레드 LookupByID 전역 폼 락을 제거한다.
         if (res.remainingHealthDamage > 0.0 && targetActor && MapDeviceRuntime::IsActiveArena4Boss(actorId)) {
-            const double before = res.remainingHealthDamage;
-            res.remainingHealthDamage = MapDeviceRuntime::FilterArena4BossIncomingDamage(
-                targetActor, res.remainingHealthDamage, engineDiffMult, generation);
-            res.physicalHealthDamage *= res.remainingHealthDamage / before;
+            res.ClampHealthDamage(MapDeviceRuntime::FilterArena4BossIncomingDamage(
+                targetActor, res.EngineDamage(), engineDiffMult, generation));
         }
         return res;
     }
@@ -624,7 +665,7 @@ namespace SkyrimPoE::Runtime
         const auto& p = snapshot.passiveAilments;
         if (!snapshot.poe2Passives || p.spellImpaleChancePct <= 0.0 || physicalDamage <= 0.0 || !target ||
             target->IsDead() || MapDeviceRuntime::IsUninstallCleanupActive() ||
-            SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), target)) return;
+            TotemRuntime::IsTotem(target) || SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), target)) return;
         thread_local std::mt19937 rng(std::random_device{}());
         const double roll = std::uniform_real_distribution<double>(0.0, 100.0)(rng);
         Core::ActiveEnemyImpales().ApplySpellHit(target->GetFormID(), generation, physicalDamage,
@@ -731,7 +772,7 @@ namespace SkyrimPoE::Runtime
         std::uint16_t modMask,
         double customMaxEs)
     {
-        if (!actor) return;
+        if (!actor || TotemRuntime::IsTotem(actor)) return;
         Core::MonsterProfile prof{};
         prof.rarity = rarity;
         prof.modMask = modMask;

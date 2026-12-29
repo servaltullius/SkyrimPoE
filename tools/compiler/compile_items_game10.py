@@ -11,7 +11,7 @@ from pathlib import Path
 from struct import Struct
 
 import compile_items_poe2 as items
-from client_version import CLIENT_VERSION
+from client_version import CLIENT_VERSION, TRIAL_BUILD
 from extract import json_bytes, write_atomic
 from implicit_game10 import TRIAL_FIXED_EFFECTS, migrate_implicit, pending_implicit_evidence
 from preview_items_poe2 import (
@@ -20,7 +20,7 @@ from preview_items_poe2 import (
 )
 
 
-OUTPUT = Path("G:/skyrim-build/SkyrimPoE/build/trial-items.json")
+OUTPUT = TRIAL_BUILD / "trial-items.json"
 SHIELD_CLASSES = {"TowerShield", "Targe", "CrestShield"}
 STATS = tuple(f"Stat{n}" for n in range(1, 9))
 DAMAGE_TYPES = ("Cold", "Fire", "Lightning", "Physical")

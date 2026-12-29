@@ -32,6 +32,22 @@ namespace SkyrimPoE::Core
         bool hadAnyImpact = false;  // ES가 100% 흡수해도 true -> KillTracker 기여 보장
         double physicalHealthDamage = 0.0;  // Physical part left after type modifiers and ES.
         double physicalAbsorbedByEs = 0.0;
+        // #17646 is life loss after defences, expressed in pre-difficulty units.
+        // Only the engine delivery uses the sum. Leech, impale and ailments use the hit.
+        double decimation{};
+        [[nodiscard]] double EngineDamage() const noexcept { return remainingHealthDamage + decimation; }
+        [[nodiscard]] double HitLoss(double observed, double difficulty) const noexcept
+        {
+            return decimation > 0 ? std::min(observed, remainingHealthDamage * difficulty) : observed;
+        }
+        void ClampHealthDamage(double allowed) noexcept
+        {
+            if (remainingHealthDamage <= 0.0) return;
+            decimation = std::clamp(allowed - remainingHealthDamage, 0.0, decimation);
+            const double hit = std::clamp(allowed, 0.0, remainingHealthDamage);
+            physicalHealthDamage *= hit / remainingHealthDamage;
+            remainingHealthDamage = hit;
+        }
         [[nodiscard]] double PhysicalDealt() const noexcept { return physicalHealthDamage + physicalAbsorbedByEs; }
     };
 
@@ -70,6 +86,12 @@ namespace SkyrimPoE::Core
         std::array<double, static_cast<std::size_t>(DamageType::Count)> penetrationPct{};
         const DamagePacket* hitTypes = nullptr;
         std::array<double, static_cast<std::size_t>(DamageType::Count)> resistanceReductionPct{};
+        double coldTakenIncPct{};
+        double jaggedTakenIncPct{};
+        double markedTakenIncPct{};
+        double immobilisedMorePct{};
+        double dotIncPct{};
+        bool fromTotem{};
     };
 
     // 5단계(결정 164): 매직·레어 몬스터 승격, 12종 속성, 적 ES 흡수/재충전, 헤드헌터 훔치기 순수 엔진

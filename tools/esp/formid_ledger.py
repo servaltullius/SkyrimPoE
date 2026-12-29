@@ -76,6 +76,7 @@ EXPECTED_UNCUT_CONTENT_ID_SET = frozenset(EXPECTED_UNCUT_CONTENT_IDS)
 RECORD_TYPE_SIGNATURES = {
     "MagicEffect": "MGEF",
     "Spell": "SPEL",
+    "Npc": "NPC_",
     "MiscItem": "MISC",
     "Explosion": "EXPL",
     "SoundDescriptor": "SNDR",

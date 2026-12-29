@@ -59,6 +59,8 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/HitReaction.h"
+#include "runtime/TotemWorld.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
 #include "runtime/UncutFormTables.generated.h"
@@ -284,6 +286,12 @@ namespace
             for (const auto& gem : Core::GemForms::kDevelopmentForms)
                 check(RE::TESObjectMISC::FORMTYPE, gem.contentId, gem.localFormId);
             check(RE::TESGlobal::FORMTYPE, "SPOE_RainMotion", kRainMotion);
+            namespace Turrets = Runtime::TotemWorld;
+            Turrets::BindForms(data);
+            check(RE::SpellItem::FORMTYPE, Turrets::kPowerEditor, Turrets::kPower);
+            if (!Turrets::Power()) observations.back().typeMatches = false;
+            check(RE::TESNPC::FORMTYPE, Turrets::kBaseEditor, Turrets::kBase);
+            if (!Turrets::Base()) observations.back().typeMatches = false;
             for (std::size_t cue = 0; cue < Core::kSoundCueCount; ++cue)
                 check(RE::BGSSoundDescriptorForm::FORMTYPE, Core::kSoundCueRules[cue].id, kSoundCueBase + static_cast<RE::FormID>(cue));
         }
@@ -556,6 +564,7 @@ namespace
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
                 Runtime::CycloneRuntime::Tick(dt, paused);
             } else {
+                if (!paused) Runtime::TotemWorld::Tick(dt);
                 Runtime::SandDiskRuntime::Reset();
                 Runtime::BladePillarRuntime::Reset();
                 Runtime::SkillBuffRuntime::Reset();
@@ -567,6 +576,9 @@ namespace
             }
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
+            // Previously reserved damage and bow costs have priority over a new placement.
+            if (!Runtime::MapDeviceRuntime::IsUninstallCleanupArmed())
+                Runtime::TotemRuntime::Tick(RE::PlayerCharacter::GetSingleton(), g_statEngine, dt, paused);
             Runtime::SoundEffects::Update(dt, paused);
             Runtime::ModelEffects::Update();
             Runtime::GridProvider::Tick();

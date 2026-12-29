@@ -95,6 +95,10 @@ DEV_TEMPLATES = {ids.RAIN: ("gem.StormcallerArrow", "개발판 498"), ids.HAIL: 
                  ids.OFFERING: ("gem.ChargeRegulation", "개발판 549"), ids.FRAGMENTS: ("gem.StormcallerArrow", "개발판 549")}
 DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
 MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
+TOTEM_POWER = {"formId": "0x000951", "editorId": "SPOE_TotemPlacement"}
+TOTEM_ACTOR = {"formId": "0x000952", "editorId": "SPOE_TotemTurret"}
+TOTEM_NAME = "토템 설치"
+TURRET_NAME = "토템 포대"
 BASE_RECORD_COUNT = 336
 
 SOUND_SOURCE = stamp.ROOT / "data/sound"
@@ -164,7 +168,49 @@ def add_development_forms(raw):
     records = [(form, name, DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS] + [(MOTION_GATE, None, None)]
     for i, (form, name, template) in enumerate(sorted(records, key=lambda row: row[0]["formId"])):
         raw = append_form(raw, form, name, BASE_RECORD_COUNT + i, template)
-    return raw
+    raw = append_form(raw, TOTEM_POWER, TOTEM_NAME, BASE_RECORD_COUNT + len(records), None)
+    return append_turret(raw, BASE_RECORD_COUNT + len(records) + 1)
+
+
+def append_turret(raw, expected_count):
+    """A new non-templated NPC. Only the race, skin, class and bounds refer to the vanilla spider."""
+    count, next_id = struct.unpack_from("<II", raw, 34)
+    local = int(TOTEM_ACTOR["formId"], 16)
+    header_end = 24 + struct.unpack_from("<I", raw, 4)[0]
+    masters = [value for key, value in ledger.subrecords(raw[24:header_end]) if key == b"MAST"]
+    if (next_id != local or count != expected_count or local > 0xFFF or masters != [b"Skyrim.esm\0"]
+            or b"NPC_" in raw):
+        raise ValueError("Review development turret allocation or masters")
+    # Skyrim.esm 10EC87 (EncDwarvenSpider03) also has enemy factions, a death item,
+    # a template, a perk and combat spells. Never inherit or copy those records.
+    # No protected/essential/respawn/template flags. The damage hook owns actual life.
+    acbs = struct.pack("<Ihh6Hhh", 0x10040, 0, 0, 1, 0, 0, 0, 35, 0, 30000, 0)
+    # Unaggressive, foolhardy, helps nobody. No packages, combat style, loot or script.
+    ai = bytes([0, 4, 50]) + bytes(17)
+    skills = bytes([15] * 18) + bytes(18) + struct.pack("<4HfB3x", 30150, 5, 50, 0, 0.0, 1)
+    fields = [
+        (b"EDID", TOTEM_ACTOR["editorId"].encode() + b"\0"),
+        (b"OBND", struct.pack("<6h", -44, -44, 0, 44, 44, 59)),
+        (b"ACBS", acbs),
+        (b"SNAM", struct.pack("<Ib3x", 0xDB1, 0)),  # PlayerFaction
+        (b"RNAM", struct.pack("<I", 0x131F3)),  # DwarvenSpiderRace
+        (b"WNAM", struct.pack("<I", 0x81C79)),
+        (b"AIDT", ai),
+        (b"CNAM", struct.pack("<I", 0x90359)),  # EncClassDwarvenSpider
+        (b"FULL", TURRET_NAME.encode() + b"\0"),
+        (b"DATA", b""),
+        (b"DNAM", skills),
+        (b"NAM5", struct.pack("<H", 255)),
+        (b"NAM6", struct.pack("<f", 1.0)),
+        (b"NAM7", struct.pack("<f", 50.0)),
+        (b"NAM8", struct.pack("<I", 1)),
+    ]
+    body = b"".join(struct.pack("<4sH", key, len(value)) + value for key, value in fields)
+    npc = struct.pack("<4sIIIIHH", b"NPC_", len(body), 0, 0x01000000 | local, 0, 44, 0) + body
+    group = struct.pack("<4sI4sIII", b"GRUP", 24 + len(npc), b"NPC_", 0, 0, 0) + npc
+    output = bytearray(raw)
+    struct.pack_into("<II", output, 34, count + 2, local + 1)
+    return bytes(output) + group
 
 
 def template_entry(key):
@@ -180,8 +226,11 @@ def development_entry(template, form, **fields):
 def append_form(raw, form, name, expected_count, template_key):
     """Append one development record to the private copy. Preserve all old records."""
     gate = form == MOTION_GATE
-    signature = b"GLOB" if gate else b"MISC"
-    if gate:
+    power = form == TOTEM_POWER
+    signature = b"GLOB" if gate else b"SPEL" if power else b"MISC"
+    if power:
+        template, editor = 0x0100080B, b"SPOE_ProxyPower_1"
+    elif gate:
         template, editor = 0x010008E2, b"SPOE_ContentGeneration"
     else:
         source = template_entry(template_key)
@@ -221,6 +270,12 @@ def append_form(raw, form, name, expected_count, template_key):
                 raise ValueError("Unexpected template")
             if gate and fields[1:] != [(b"FNAM", b"s"), (b"FLTV", struct.pack("<f", 1.0))]:
                 raise ValueError("Unexpected global format")
+            if power and fields[1:] != [
+                    (b"OBND", bytes(12)), (b"FULL", "PoE 파워 칸 1".encode() + b"\0"),
+                    (b"ETYP", struct.pack("<I", 0x025BEE)), (b"DESC", b"\0"),
+                    (b"SPIT", struct.pack("<9I", 0, 1, 3, 0, 1, 0, 0, 0, 0)),
+                    (b"EFID", struct.pack("<I", 0x01000801)), (b"EFIT", bytes(12))]:
+                raise ValueError("Unexpected LesserPower template or effect")
             body = bytearray()
             for key, value in fields:
                 if key == b"EDID":
@@ -228,7 +283,7 @@ def append_form(raw, form, name, expected_count, template_key):
                 elif gate and key == b"FLTV":
                     value = bytes(4)
                 elif key == b"FULL":
-                    value = ("스킬 젬: " + name).encode() + bytes(1)
+                    value = (name if power else "스킬 젬: " + name).encode() + bytes(1)
                 body += struct.pack("<4sH", key, len(value)) + value
             header = bytearray(raw[offset:offset+24])
             struct.pack_into("<I", header, 4, len(body))
@@ -271,6 +326,14 @@ def compile_esp(work, package, report, sounds):
     records.append({"record_type": "GlobalShort", "editorid": MOTION_GATE["editorId"],
                     "ops": [{"field_path": "Data", "value": "0"}]})
     template = template_entry(DEV_TEMPLATES[ids.RAIN][0])
+    for form, signature, category in ((TOTEM_POWER, "SPEL", "proxy"), (TOTEM_ACTOR, "NPC_", "effect")):
+        dev_ledger["entries"].append(development_entry(template, form, type=signature, category=category,
+                                                      contentId=None, decidedIn="개발판 택티션 토템"))
+    records.append({"record_type": "Spell", "editorid": TOTEM_POWER["editorId"],
+                    "ops": [dict(op, value=TOTEM_NAME) if op["field_path"] == "Name" else op
+                            for op in by_editor["SPOE_ProxyPower_1"]["ops"]]})
+    records.append({"record_type": "Npc", "editorid": TOTEM_ACTOR["editorId"],
+                    "ops": [{"field_path": "Name", "value": TURRET_NAME}]})
     for row in sounds:
         dev_ledger["entries"].append(development_entry(template, row["form"], type="SNDR", category="effect", contentId=None, decidedIn="개발판 517"))
         records.append({"record_type": "SoundDescriptor", "editorid": row["form"]["editorId"], "ops": []})
@@ -288,6 +351,8 @@ def compile_esp(work, package, report, sounds):
     flags, masters, rows = inventory(package / ESP)
     extra = {(0x01000000 | int(form["formId"], 16), "MISC", form["editorId"], 0) for _, form, _ in DEV_FORMS}
     extra.add((0x0100094A, "GLOB", MOTION_GATE["editorId"], 0))
+    extra.add((0x01000951, "SPEL", TOTEM_POWER["editorId"], 0))
+    extra.add((0x01000952, "NPC_", TOTEM_ACTOR["editorId"], 0))
     extra |= {(0x01000000 | int(row["form"]["formId"], 16), "SNDR", row["form"]["editorId"], 0) for row in sounds}
     if any(rows.count(e) != 1 for e in extra) or (flags, masters, [r for r in rows if r not in extra]) != inventory(BASE / ESP):
         raise ValueError("ESP identity or masters changed")

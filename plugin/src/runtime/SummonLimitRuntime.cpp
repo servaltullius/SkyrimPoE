@@ -15,13 +15,17 @@ namespace SkyrimPoE::Runtime::SummonLimitRuntime
         Core::StatEngine* g_engine = nullptr;
         std::atomic<Handler> g_original{ nullptr };
 
+        bool IsMinionEffect(const RE::EffectSetting* base)
+        {
+            using Archetype = RE::EffectArchetypes::ArchetypeID;
+            return base && (base->HasArchetype(Archetype::kSummonCreature) || base->HasArchetype(Archetype::kReanimate));
+        }
+
         // 지속 시간이 있는 소환이 일시적 소환이다. 시체를 영구히 부리는 주문처럼 끝나지 않는 것은 아니다.
         bool SummonsTemporarily(const RE::MagicItem* spell)
         {
-            using Archetype = RE::EffectArchetypes::ArchetypeID;
             return spell && std::ranges::any_of(spell->effects, [](const RE::Effect* effect) {
-                return effect && effect->baseEffect && effect->effectItem.duration > 0 &&
-                    (effect->baseEffect->HasArchetype(Archetype::kSummonCreature) || effect->baseEffect->HasArchetype(Archetype::kReanimate));
+                return effect && effect->effectItem.duration > 0 && IsMinionEffect(effect->baseEffect);
             });
         }
 
@@ -33,8 +37,11 @@ namespace SkyrimPoE::Runtime::SummonLimitRuntime
             const double bonus = stats ? stats->passiveAilments.temporaryMinionLimit : 0.0;
             const auto* process = owner->GetActorRuntimeData().currentProcess;
             if (!(bonus > 0.0) || !process || !process->middleHigh) return;
-            const auto temporary = std::ranges::count_if(process->middleHigh->commandedActors, [](const RE::CommandedActorData& minion) {
-                return minion.activeEffect && minion.activeEffect->duration > 0.0f;
+            const bool choiceRules = stats->passiveAilments.choiceRules;
+            const auto temporary = std::ranges::count_if(process->middleHigh->commandedActors, [choiceRules](const RE::CommandedActorData& minion) {
+                const auto* effect = minion.activeEffect;
+                // Do not turn temporary domination into an extra permanent summon slot.
+                return effect && effect->duration > 0.0f && (!choiceRules || IsMinionEffect(effect->GetBaseObject()));
             });
             *value += static_cast<float>(Core::SummonLimitBonus(bonus, SummonsTemporarily(spell), static_cast<unsigned>(temporary)));
         }

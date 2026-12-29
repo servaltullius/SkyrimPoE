@@ -13,6 +13,7 @@ namespace SkyrimPoE::Runtime::MeleeReachRuntime
 {
     void Install(Core::StatEngine* engine);
     // 주 갱신 스레드에서 게임이 멈추지 않은 동안 부른다.
+    [[nodiscard]] bool HasActiveCollision();
     void Tick();
     void Reset();
 

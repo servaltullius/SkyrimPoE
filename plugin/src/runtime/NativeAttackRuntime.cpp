@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "core/RulesPack.h"
+#include "core/EquipmentPassives.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/BowCombatRuntime.h"
@@ -18,6 +19,7 @@
 #include "core/GearCombat.h"
 #include "core/MapSystem.h"
 #include "runtime/MapDeviceRuntime.h"
+#include "runtime/MeleeReachRuntime.h"
 #include "core/SaveRecordFormat.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -97,7 +99,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             std::uint64_t attackId = 0;
             bool unaffordable = false;  // 강공격 비용을 낼 수 없어 이 공격은 원래 공격
             bool ancestral = false;     // 조상 강화가 붙은 강공격(전쟁의 주먹)
+            bool directional{};
             unsigned reckoning{};
+            std::shared_ptr<Core::StrikeSplash> splash{};
             bool holyChecked{}, holyBoosted{};
             double strikeUntil{};
             RE::FormID strikeWeapon{};
@@ -120,6 +124,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             double openingLife = 0.0;
             std::optional<Core::DamageTypeValues> penetration;
             std::optional<Core::DamagePacket> types;
+            Core::MeleeDistanceDamage distance{};
         };
         struct Splash
         {
@@ -132,6 +137,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             std::uint64_t generation, run;
         };
         std::vector<Splash> g_splashes;
+        Core::SlamSequence g_slams;
         Core::Reckoning g_reckoning;
         Core::HolyflameCooldown g_holy;
         Core::IncomingSpellHits g_incoming;
@@ -153,6 +159,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             RE::FormID targetId = 0;
             float radius = 0.0f;
             unsigned count = 0;
+            bool directional = false;
             Core::TargetCriticalBonus critical;
             std::optional<Core::DamageTypeValues> penetration;
         };
@@ -287,10 +294,12 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
     {
         std::scoped_lock lock(g_mutex);
         g_reckoning = {};
+        g_slams = {};
         g_incoming = {};
         g_holy = {};
         for (auto& hands : g_hands) {
             hands[0].reckoning = 0;
+            hands[0].splash.reset();
             hands[0].strikeWeapon = 0;
         }
         g_splashes.clear();
@@ -303,6 +312,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         if (NowSec() <= strike.strikeUntil)
             g_reckoning.ConvertToPower(strike.reckoning, strike.strikeGeneration, CombatHooks::CombatGeneration());
         strike.strikeWeapon = 0;
+        strike.splash.reset();
     }
 
     void OnPlayerGraphEvent(std::string_view eventName)
@@ -356,6 +366,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
         }
 
+        const auto snap = power && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         std::scoped_lock lock(g_mutex);
         auto& hand = g_hands[leftHand ? 1 : 0][power ? 1 : 0];
         if (eventName.find("DualWield") != std::string_view::npos) {
@@ -363,7 +374,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         }
         hand.powerUntil = power && Core::IsMeleeWeapon(weapon.kind) ? now + kAttackLatchLifetimeSec : -1.0;
         hand.aftershockRolled = false;
+        hand.directional = false;
         if (normal) {
+            hand.splash.reset();
             hand.strikeGeneration = CombatHooks::CombatGeneration();
             hand.strikeUntil = now + kAttackLatchLifetimeSec;
             hand.strikeWeapon = weaponForm;
@@ -375,10 +388,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             hand.attackId = hand.latch.Begin(input, *resolved, weapon, now);
             hand.unaffordable = unaffordable;
             // 전쟁의 주먹: 주기가 찬 뒤 처음 쓰는 강공격에 붙는다(빗나가도 쓴 것). 비용을 못 낸 공격은 쓰지 않는다.
-            hand.ancestral = !unaffordable && boostIntervalSec > 0.0 &&
+            const auto fromTree = snap && snap->passiveAilments.choiceRules ?
+                g_slams.Use(snap->passiveAilments.weaponNodes, CombatHooks::CombatGeneration(),
+                    power && !unaffordable && Core::IsMeleeWeapon(weapon.kind)) : Core::SlamSequence::Result{};
+            const bool fromSupport = !unaffordable && boostIntervalSec > 0.0 &&
                 (!g_lastBoostAt || now - *g_lastBoostAt >= boostIntervalSec);
+            hand.ancestral = fromSupport || fromTree.ancestral;
+            hand.directional = fromTree.aftershocks;
             if (hand.ancestral) {
-                g_lastBoostAt = now;
+                if (fromSupport) g_lastBoostAt = now;
                 ++g_diag.boostedSlams;
                 ++g_counts.ancestral;
             }
@@ -391,6 +409,29 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         if (power) {
             g_pending = pending;  // 취소한 앞 강공격의 비용 감시가 이 강공격에 남지 않게 빈 값으로도 덮는다
         }
+    }
+
+    double MeleeCritInc(const RE::HitData& hit, const Core::StatSnapshot& stats)
+    {
+        const auto bonus = stats.passiveAilments.equipment.critPerBluePct;
+        if (!bonus || !Gen1Active() || !hit.weapon || hit.flags.any(RE::HitData::Flag::kBash)) return 0.0;
+        const bool power = hit.flags.any(RE::HitData::Flag::kPowerAttack);
+        const auto state = SaveLoad::GetStateCopy();
+        const auto input = power ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        // Match the latched attack, including the cost fallback and mid-swing slot changes.
+        {
+            std::scoped_lock lock(g_mutex);
+            auto& hand = g_hands[hit.flags.any(RE::HitData::Flag::kLeftHand) ? 1 : 0][power ? 1 : 0];
+            if (const auto link = hand.latch.Get(hand.attackId, NowSec()); link && link->input == input) {
+                if (power && hand.unaffordable) return 0.0;
+                const auto& slot = state.slots[link->slotIndex];
+                if (!slot.occupied || slot.gem.instanceId != link->instanceId || !Core::IsNativeAttackId(slot.gem.gemId)) return 0.0;
+                return Core::CountSupportColours(slot, *g_pack).blue * bonus;
+            }
+        }
+        const auto resolved = ResolveAttack(state, input, EquipmentSync::ClassifyWeapon(hit.weapon));
+        if (!resolved) return 0;
+        return Core::CountSupportColours(state.slots[*resolved->slotIndex], *g_pack).blue * bonus;
     }
 
     double PlayerWeaponHitMultiplier(RE::Actor* target, const RE::HitData& hit, bool critical, Core::SkillAilmentModifiers* modifiers, AttackLink* link,
@@ -416,11 +457,16 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         std::uint64_t instanceId = 0;
         bool ancestral = false;
         bool rollAftershock = false;
+        bool directional = false;
         unsigned stacks = 0;
-        const auto strikeStats = modifiers && input == Core::SkillInputSlot::NormalAttack && g_statEngine ?
+        std::shared_ptr<Core::StrikeSplash> firstSplash;
+        const auto strikeStats = input == Core::SkillInputSlot::NormalAttack && g_statEngine ?
             g_statEngine->GetSnapshot() : nullptr;
         auto* wielder = RE::PlayerCharacter::GetSingleton();
-        const bool holy = strikeStats && strikeStats->passiveAilments.choiceRules &&
+        const bool direct = link && strikeStats && strikeStats->passiveAilments.choiceRules &&
+            hit.totalDamage > 0 && !hit.flags.any(RE::HitData::Flag::kTimedBash, RE::HitData::Flag::kExplosion,
+                RE::HitData::Flag::kPredictDamage) && SkillExecution::CanDamageTarget(wielder, target, true);
+        const bool holy = modifiers && strikeStats && strikeStats->passiveAilments.choiceRules &&
             strikeStats->weaponLocal[leftHand ? 1 : 0].holyflame && hit.totalDamage > 0 && wielder &&
             wielder->GetEquippedObject(leftHand) == hit.weapon && !target->IsDead() &&
             !hit.flags.any(RE::HitData::Flag::kTimedBash, RE::HitData::Flag::kExplosion) &&
@@ -431,7 +477,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             const double now = NowSec();
             if (input == Core::SkillInputSlot::NormalAttack && hand.strikeGeneration == epoch &&
                 now <= hand.strikeUntil && hand.strikeWeapon == hit.weapon->GetFormID()) {
-                stacks = std::exchange(hand.reckoning, 0u);
+                // The same direct hit may be reported before or after the first
+                // target is queued. Keep collecting exclusions on the same swing.
+                if (direct && (hand.splash || hand.reckoning || strikeStats->passiveAilments.weaponNodes.strikeSplash > 0)) {
+                    if (!hand.splash) hand.splash = std::make_shared<Core::StrikeSplash>(epoch);
+                    if (hand.splash->Observe(target->GetFormID(), epoch)) {
+                        firstSplash = hand.splash;
+                        stacks = std::exchange(hand.reckoning, 0u);
+                    }
+                }
                 if (holy) {
                     if (!std::exchange(hand.holyChecked, true))
                         hand.holyBoosted = g_holy.TryBoost(now, epoch);
@@ -449,6 +503,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 instanceId = latched->instanceId;
                 if (input == Core::SkillInputSlot::PowerAttack) {
                     ancestral = hand.ancestral;
+                    directional = hand.directional;
                 }
             }
         }
@@ -462,7 +517,18 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         const auto* slot = slotIndex ? &state.slots[*slotIndex] : nullptr;
         // 공격 도중 칸을 바꿔도 패시브 여진은 첫 강공격 적중에서 굴린다.
         const bool useSupports = slot && slot->occupied && slot->gem.instanceId == instanceId && Core::IsNativeAttackId(slot->gem.gemId);
-        const auto aug = useSupports ? AugmentFor(state, *slotIndex) : Core::NativeAttackAugmentStats{};
+        auto aug = useSupports ? AugmentFor(state, *slotIndex) : Core::NativeAttackAugmentStats{};
+        const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (useSupports && snapshot) {
+            Core::ApplyLinkedAttackBonuses(aug, *slot, *g_pack, *snapshot, true, leftHand);
+            if (ancestral) {
+                aug.ancestralBoostDamageMult = 1.3;
+                aug.ancestralBoostAreaIncPct = 25.0;
+                aug.supportDamage.linkedDamageIncPct += snapshot->passiveAilments.weaponNodes.ancestralDamagePct;
+            }
+        } else {
+            ancestral = directional = false;
+        }
         if (modifiers) {
             if (modifiers->holyflameStrike) AilmentRuntime::CreateConsecratedGround(target, epoch);
             modifiers->poisonChancePct = aug.poisonChancePct;
@@ -473,25 +539,25 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             *link = { useSupports, input == Core::SkillInputSlot::PowerAttack, aug.dealNoElemental, aug.dealNoChaos, aug.penetrationPct, aug.supportDamage };
             link->physicalDamageMult = aug.physicalDamageMult;
         }
-        if (stacks && !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), target)) {
-            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-            if (snap && snap->passiveAilments.choiceRules) {
-                const auto radius = Core::PobCalcRadius(15, snap->AttackAreaMultiplier(0) * (1.0 + 0.2 * stacks));
-                if (link) {
-                    link->splashRadius = static_cast<float>(radius) * kPoeUnitToSkyrim;
-                    if (modifiers) link->splashModifiers = *modifiers;
-                }
-            }
+        const auto splash = snapshot && snapshot->passiveAilments.choiceRules ?
+            snapshot->passiveAilments.weaponNodes.StrikeSplashMultiplier(
+                input == Core::SkillInputSlot::NormalAttack && useSupports, stacks) : 0.0;
+        if (link && firstSplash && splash > 0.0) {
+            link->splash = std::move(firstSplash);
+            const auto radius = Core::PobCalcRadius(15, snapshot->AttackAreaMultiplier(0) * (1.0 + 0.2 * stacks));
+            link->splashRadius = static_cast<float>(radius) * kPoeUnitToSkyrim;
+            link->splashDamageMult = splash;
+            if (modifiers) link->splashModifiers = *modifiers;
         }
         if (rollAftershock) {
-            const auto snapshot = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const auto slamArea = useSupports && snapshot ? snapshot->passiveAilments.weaponNodes.SlamArea(ancestral) : 0.0;
             const double ancestralArea = ancestral ? aug.ancestralBoostAreaIncPct : 0.0;
             const double swordArea = snapshot && (weapon.kind == Core::SkyrimWeaponKind::OneHandSword ||
                 weapon.kind == Core::SkyrimWeaponKind::TwoHandSword) ? snapshot->passiveAilments.swordAreaIncPct : 0.0;
             // The linked power attack is the native Slam (321). It has no engine AoE radius.
             // Use the existing 1.4m baseline (394), without aftershock-only modifiers.
             if (useSupports && snapshot && snapshot->passiveAilments.choiceRules) {
-                const double radius = Core::PobCalcRadius(kAftershockRadiusPoe, snapshot->AttackAreaMultiplier(swordArea)) *
+                const double radius = Core::PobCalcRadius(kAftershockRadiusPoe, snapshot->AttackAreaMultiplier(swordArea + slamArea)) *
                     kPoeUnitToSkyrim * (1.0 + ancestralArea / 100.0);
                 BladePillarRuntime::OnSlam(target, radius);
                 const double chance = snapshot->passiveAilments.slamJaggedGroundChancePct;
@@ -518,11 +584,11 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 const bool extraAftershock = extraChance > 0.0 && (forced || RollPercent(extraChance));
                 count = static_cast<unsigned>(supportAftershock) + static_cast<unsigned>(extraAftershock);
             }
-            if (count > 0) {
-                const double area = snapshot ? snapshot->AttackAreaMultiplier(snapshot->passiveAilments.aftershockAreaIncPct + swordArea) : 1.0;
+            if (count > 0 || directional) {
+                const double area = snapshot ? snapshot->AttackAreaMultiplier(snapshot->passiveAilments.aftershockAreaIncPct + swordArea + slamArea) : 1.0;
                 const double radius = kAftershockRadiusPoe * (1.0 + ancestralArea / 100.0) * std::sqrt(area);
                 // 여진은 원래 공격의 치명타를 공유하되, 대상 조건은 폭발 때 각 적에게서 읽는다.
-                t_aftershock = { target->GetFormID(), static_cast<float>(radius) * kPoeUnitToSkyrim, count,
+                t_aftershock = { target->GetFormID(), static_cast<float>(radius) * kPoeUnitToSkyrim, count, directional,
                     critical && useSupports && snapshot ? Core::EngineWeaponTargetCritical(*snapshot, false,
                         snapshot->weaponLocal[leftHand ? 1 : 0].critDamageBonusPct) : Core::TargetCriticalBonus{},
                     UsesUnifiedPenetration() ? std::optional{ aug.penetrationPct } : std::nullopt };
@@ -542,11 +608,17 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
     void QueueSplash(RE::Actor* primary, const AttackLink& link, const Core::DamagePacket& attackDamage, bool critical,
         bool mace, bool offHand, std::shared_ptr<const Core::StatSnapshot> stats, std::uint64_t generation)
     {
-        if (!stats || !primary || link.splashRadius <= 0 || attackDamage.TotalAverage() <= 0) return;
+        if (!stats || !primary || !link.splash || link.splashRadius <= 0 || attackDamage.TotalAverage() <= 0) return;
         Splash hit{primary->GetPosition(), PlaceOf(primary), primary->GetFormID(), link, attackDamage,
             critical, mace, offHand, std::move(stats), generation, MapDeviceRuntime::GetActiveRunId()};
+        if (link.splashDamageMult != 1.0) {
+            Core::DamageTypeValues factors;
+            factors.fill(link.splashDamageMult);
+            Core::ScaleDamagePacket(hit.damage, factors);
+        }
         std::scoped_lock lock(g_mutex);
-        if (generation == CombatHooks::CombatGeneration()) g_splashes.push_back(std::move(hit));
+        if (generation == CombatHooks::CombatGeneration() && link.splash->Queue(hit.primary, generation))
+            g_splashes.push_back(std::move(hit));
     }
 
     static void ApplySplash(const Splash& s)
@@ -559,7 +631,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         const auto bonus = s.critical ? Core::EngineWeaponTargetCritical(snap, false,
             snap.weaponLocal[s.offHand ? 1 : 0].critDamageBonusPct) : Core::TargetCriticalBonus{};
         for (const auto& enemy : SkillExecution::CollectHostileTargets(player, s.center, s.link.splashRadius)) {
-            if (!enemy || enemy->GetFormID() == s.primary || PlaceOf(enemy.get()) != s.place) continue;
+            if (!enemy || PlaceOf(enemy.get()) != s.place || !s.link.splash->TakeSecondary(enemy->GetFormID())) continue;
             if (s.generation != CombatHooks::CombatGeneration()) return;
             const auto life = PassiveRuntime::TargetLife(enemy.get(), true);
             auto base = s.damage;
@@ -626,7 +698,22 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 return true;
             });
         }
-        for (const auto& splash : splashes) ApplySplash(splash);
+        // Query Precision outside g_mutex. Its active capsule can hit another
+        // primary on the next frame (including an extended MeleeReach contact).
+        const bool colliding = !splashes.empty() && MeleeReachRuntime::HasActiveCollision();
+        for (auto& splash : splashes) {
+            {
+                std::scoped_lock lock(g_mutex);
+                if (splash.generation != CombatHooks::CombatGeneration()) continue;
+                const auto& hand = g_hands[splash.offHand ? 1 : 0][0];
+                const bool active = colliding && hand.splash == splash.link.splash && now <= hand.strikeUntil;
+                if (!splash.link.splash->Finish(active)) {
+                    if (active) g_splashes.push_back(std::move(splash));
+                    continue;
+                }
+            }
+            ApplySplash(splash);
+        }
         if (!bolts.empty()) {
             const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             for (const auto& bolt : bolts) {
@@ -654,7 +741,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 CameraShake::Play(Core::ShakeKind::Aftershock, a.origin);
                 const auto hits = SkillExecution::ExecuteAoESpell(a.origin, a.radius, a.damage, 0, type, a.critical,
                     a.openingExtra, a.openingLife, a.penetration ? &*a.penetration : nullptr, a.penetration ? snap.get() : nullptr, {},
-                    a.types ? &*a.types : nullptr);
+                    a.types ? &*a.types : nullptr, a.distance.Active() ? &a.distance : nullptr);
                 std::scoped_lock lock(g_mutex);
                 ++g_diag.aftershocks;
                 ++g_counts.aftershock;
@@ -714,6 +801,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         g_hands = {};
         g_holy = {};
         g_reckoning = {};
+        g_slams = {};
         g_incoming = {};
         g_pending.reset();
         g_aftershocks.clear();
@@ -985,7 +1073,8 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
 
     void NoteWeaponHit(RE::Actor* target, double engineDamage, double lifeBefore, double healthDamage,
         std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements, std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit,
-        bool connected, double aftershockDamage, double openingExtra, double openingLife, const Core::DamagePacket* hitTypes)
+        bool connected, double aftershockDamage, double openingExtra, double openingLife, const Core::DamagePacket* hitTypes,
+        const Core::MeleeDistanceDamage& distance)
     {
         if (!Gen1Active() || !target) {
             return;
@@ -1020,11 +1109,25 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
                 hits.push_back({ now, elementWeapon, healthDamage, false, false, skillElements });
             }
             if (const auto shock = std::exchange(t_aftershock, {}); shock.targetId == target->GetFormID() &&
-                (aftershockDamage > 0.0 || openingExtra > 0.0)) {
-                for (unsigned n = 0; n < shock.count; ++n)
-                    g_aftershocks.push_back({ now + kAftershockDelaySec, position, static_cast<float>(aftershockDamage),
+                (aftershockDamage > 0.0 || openingExtra > 0.0 || distance.Active())) {
+                const auto queueAt = [&](const RE::NiPoint3& center) {
+                    g_aftershocks.push_back({ now + kAftershockDelaySec, center, static_cast<float>(aftershockDamage),
                         shock.radius, place, shock.critical, openingExtra, openingLife, shock.penetration,
-                        hitTypes ? std::optional{ *hitTypes } : std::nullopt });
+                        hitTypes ? std::optional{ *hitTypes } : std::nullopt, distance });
+                };
+                for (unsigned n = 0; n < shock.count; ++n) queueAt(position);
+                if (shock.directional) {
+                    if (const auto* player = RE::PlayerCharacter::GetSingleton()) {
+                        const auto yaw = player->GetAngleZ();
+                        // The three centres are fixed 2.8 metres away. Area changes only the hit radius.
+                        constexpr float spacing = 28.0f * kPoeUnitToSkyrim;
+                        const RE::NiPoint3 ahead{std::sin(yaw) * spacing, std::cos(yaw) * spacing, 0.0f};
+                        const RE::NiPoint3 side{ahead.y, -ahead.x, 0.0f};
+                        queueAt(position + ahead);
+                        queueAt(position + side);
+                        queueAt(position - side);
+                    }
+                }
             }
             thunderWaiting = g_thunder.RemainingHits() > 0;
         }

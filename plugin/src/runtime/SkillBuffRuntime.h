@@ -22,6 +22,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
     void Initialize(Core::StatEngine* engine, const Core::DataPack* pack);
     void Reset();
     void Tick(double dt);
+    void ObserveAllyBuffs(Core::AllyObservations& obs);
 
     void OnHit(const PassiveRuntime::HitReport& hit);
     void OnIncomingHit(const Core::StatSnapshot& stats, RE::FormID attacker, std::uint64_t generation);
@@ -30,6 +31,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
     void OnWarcry(std::uint64_t generation);
 
     // 이 적의 징표가 치명타 피해 보너스에 더하는 값. 징표가 없으면 0.
+    [[nodiscard]] bool IsMarked(RE::FormID actor);
     [[nodiscard]] double MarkCritBonusPct(RE::FormID actor);
     // 깃발의 범위 안에 있는 동료의 공격 피해 배율. 깃발이 없거나 밖이면 1.
     [[nodiscard]] double AllyBannerFactor(RE::Actor* ally, const Core::StatSnapshot& stats);
@@ -47,6 +49,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         double bannerSeconds = 0.0;
         double bannerRadius = 0.0;
         bool insideBanner = false;
+        double bannerLingerSeconds = 0.0;
         std::uint64_t offeringGem = 0;
         double offeringSeconds = 0.0;
         RE::FormID offeringMinion = 0;

@@ -7,6 +7,8 @@
 #include "core/PassiveConditions.h"
 #include "core/StatEngine.h"
 #include "runtime/CameraShake.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModelEffects.h"
@@ -48,6 +50,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             double radius = 0.0;
             double remaining = 0.0;
             float yaw = 0.0f;
+            double cost = 0.0;
+            double linger = 0.0;
             double elapsed = 0.0;
 
             [[nodiscard]] bool Covers(const RE::Actor* actor) const
@@ -85,6 +89,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             Offering offering;
             bool hidden = false;
             double untilDetection = 0.0;
+            double recentMark = 0.0;
             bool insideBanner = false;
             std::vector<SpentMark> spentMarks;  // 다음 갱신에 그린다
         };
@@ -199,12 +204,20 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             if (!PassiveRuntime::SpendGlory(stats, gem->instance, generation)) return "SkyrimPoE: 깃발의 영광이 부족합니다.";
             const auto at = BannerSpot(player);
             const double radius = skill->radiusPoe * Core::kPoe2ToSkyrimDistanceScale * stats.slotStats[slot].areaMult;
+            const auto& a = stats.passiveAilments.allies;
+            std::uint64_t replaced{};
             {
                 std::scoped_lock lock(g_mutex);
-                g_state.banner = { gem->instance, skill->buff, at, Place(player), radius, skill->durationSec * stats.grantedDurationMultiplier,
-                    -player->GetAngleZ() };
+                replaced = g_state.banner.gem;
+                g_state.banner = { gem->instance, skill->buff, at, Place(player), radius,
+                    skill->durationSec * (stats.grantedDurationMultiplier + a.bannerDurationIncPct / 100.0),
+                    -player->GetAngleZ(), stats.slotStats[slot].gloryCost };
             }
+            if (replaced && replaced != gem->instance) PassiveRuntime::SetBannerPlanted(stats, replaced, false);
             PassiveRuntime::SetBannerPlanted(stats, gem->instance, true);
+            PassiveRuntime::QueueInstantRecovery(stats.poeMaxLife * a.bannerLifePct / 100.0,
+                stats.bloodMagic ? 0.0 : stats.poeMaxMana * a.bannerManaPct / 100.0, generation);
+            if (a.bannerCleanse) AilmentRuntime::ClearPlayerDamagingAilments(false);
             ModelEffects::Play(ModelEffects::kBannerPlant, at, static_cast<float>(radius) / ModelEffects::kModelRadius, Core::kBannerPlantSec);
             SoundEffects::Play(SoundEffects::SoundCue::BannerPlant, at);
             return {};
@@ -234,7 +247,10 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             const auto limit = 1u + static_cast<unsigned>(std::clamp(stats.passiveAilments.additionalMarks, 0.0, 10.0));
             {
                 std::scoped_lock lock(g_mutex);
-                g_state.marks.Apply(target->GetFormID(), skill->durationSec * stats.grantedDurationMultiplier, skill->critBonusPct, limit);
+                const auto& a = stats.passiveAilments.allies;
+                g_state.marks.Apply(target->GetFormID(), skill->durationSec *
+                    (stats.grantedDurationMultiplier + a.markDurationIncPct / 100.0), skill->critBonusPct, limit);
+                if (a.markMovementPct) g_state.recentMark = Core::kRecentlySeconds;
             }
             SoundEffects::Play(SoundEffects::SoundCue::MarkCast, ProjectileGeometry::ActorAimCenter(target.get()));
             return {};
@@ -256,14 +272,15 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             const auto skill = gem ? Core::ReadOfferingSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality) : std::nullopt;
             if (!skill) return "SkyrimPoE: 공물의 값을 읽지 못했습니다.";
             const auto minion = ProjectileRuntime::FindAimed(ProjectileRuntime::AimedAt::OwnMinion, aimOrigin, aimDir);
-            if (!minion) return "SkyrimPoE: 공물로 바칠 소환수가 조준선에 없습니다.";
+            if (!minion || TotemRuntime::IsTotem(minion.get())) return "SkyrimPoE: 공물로 바칠 소환수가 조준선에 없습니다.";
             const auto at = minion->GetPosition();
             const float size = minion->GetScale();
             Offering before;
             {
                 std::scoped_lock lock(g_mutex);
                 before = std::exchange(g_state.offering, { gem->instance, skill->spellDamageIncPct,
-                    skill->durationSec * stats.grantedDurationMultiplier, minion->GetHandle(), at, size });
+                    skill->durationSec * (stats.grantedDurationMultiplier + stats.passiveAilments.allies.offeringDurationIncPct / 100.0),
+                    minion->GetHandle(), at, size });
             }
             if (before.remaining > 0.0) ShatterOffering(before);
             ModelEffects::Play(ModelEffects::kOfferingRaise, at, size, Core::kOfferingRaiseSec);
@@ -326,6 +343,13 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         if (g_engine) g_engine->SetSkillBuffs({});
     }
 
+    void ObserveAllyBuffs(Core::AllyObservations& obs)
+    {
+        std::scoped_lock lock(g_mutex);
+        obs.hidden = g_state.hidden;
+        obs.usedMarkRecently = g_state.recentMark > 0.0;
+    }
+
     void Tick(double dt)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -348,7 +372,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             for (const auto& mark : g_state.marks.All()) marked.push_back(mark.actor);
             minionHandle = g_state.offering.remaining > 0.0 ? g_state.offering.minion : RE::ActorHandle{};
             pinnedAt = g_state.offering.at;
-            const bool wanted = stats->passiveAilments.tailwindOnStealth > 0.0;
+            const bool wanted = stats->passiveAilments.tailwindOnStealth > 0.0 ||
+                stats->passiveAilments.allies.UsesStealth();
             g_state.untilDetection -= dt;
             scan = wanted && g_state.untilDetection <= 0.0;
             if (scan) g_state.untilDetection = kDetectionInterval;
@@ -370,6 +395,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         Core::SkillBuffs buffs;
         bool enteredStealth = false;
         std::uint64_t endedBanner = 0;
+        double expiredCost = 0.0;
+        const auto& a = stats->passiveAilments.allies;
         bool bannerLanded = false;
         std::optional<Offering> broken;
         {
@@ -377,12 +404,14 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             auto& s = g_state;
             for (const auto id : marked) s.marks.Remove(id);
             s.marks.Advance(dt);
+            s.recentMark = a.markMovementPct ? std::max(0.0, s.recentMark - dt) : 0.0;
             if (s.banner.remaining > 0.0) {
                 bannerLanded = s.banner.elapsed < Core::kBannerLandSec && s.banner.elapsed + dt >= Core::kBannerLandSec;
                 s.banner.elapsed += dt;
                 s.banner.remaining -= dt;
                 if (s.banner.remaining <= 0.0 || s.banner.place != Place(player)) {
                     endedBanner = s.banner.gem;
+                    if (s.banner.remaining <= 0.0 && s.banner.place == Place(player)) expiredCost = s.banner.cost;
                     s.banner = {};
                 }
             }
@@ -398,7 +427,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             if (enteredStealth) s.tailwind.Gain(stats->passiveAilments.tailwindOnStealth);
             s.insideBanner = s.banner.Covers(player);
             buffs.tailwind = s.tailwind.Stacks();
-            if (s.insideBanner) buffs.banner = s.banner.buff;
+            s.banner.linger = Core::BannerLingerRemaining(s.banner.linger, a.bannerLingerSeconds, s.insideBanner, dt);
+            if (s.insideBanner || s.banner.linger > 0.0) buffs.banner = s.banner.buff;
             if (s.offering.remaining > 0.0) buffs.offeringSpellDamageIncPct = s.offering.spellDamageIncPct;
             buffs.marks = !s.marks.All().empty();
             shown = s;
@@ -406,13 +436,15 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         }
         g_engine->SetSkillBuffs(buffs);
         if (endedBanner) {
-            PassiveRuntime::SetBannerPlanted(*stats, endedBanner, false);
+            PassiveRuntime::SetBannerPlanted(*stats, endedBanner, false, expiredCost);
             ModelEffects::Drop(ModelEffects::Owner::Banner, 0);
             ModelEffects::Drop(ModelEffects::Owner::Banner, 1);
         }
         if (bannerLanded) CameraShake::Play(Core::ShakeKind::BannerPlant, shown.banner.at);
         if (broken) ShatterOffering(*broken);
-        if (enteredStealth) {
+        if (enteredStealth && a.stealthRechargeSeconds > 0.0)
+            Core::GetPlayerEnergyShield().ReduceRechargeDelay(a.stealthRechargeSeconds);
+        if (enteredStealth && stats->passiveAilments.tailwindOnStealth > 0.0) {
             ModelEffects::PlayOnPlayer(ModelEffects::kTailwind, 0.0f, player->GetScale(), Core::kTailwindSec);
             SoundEffects::Play(SoundEffects::SoundCue::Tailwind, player->GetPosition());
         }
@@ -446,7 +478,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         }
         if (banner.gem) {
             const double amount = banner.perPower * Core::MonsterPower(rarity, unique) * (unique ? banner.uniqueMult : 1.0);
-            PassiveRuntime::GainGlory(*hit.stats, amount, hit.generation, banner.gem, id);
+            if (const auto current = g_engine ? g_engine->GetSnapshot() : nullptr)
+                PassiveRuntime::GainGlory(*current, amount, hit.generation, banner.gem, id,
+                    Core::GlorySource::Skill, hit.stats);
         }
     }
 
@@ -457,7 +491,11 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             std::scoped_lock lock(g_mutex);
             g_state.tailwind.Lose();
         }
-        PassiveRuntime::GainGlory(stats, stats.passiveAilments.gloryWhenHit, generation, 0, attacker, Core::GlorySource::Struck);
+        if (stats.passiveAilments.gloryWhenHit > 0.0 && g_engine) {
+            if (const auto current = g_engine->GetSnapshot())
+                PassiveRuntime::GainGlory(*current, stats.passiveAilments.gloryWhenHit, generation, 0, attacker,
+                    Core::GlorySource::Struck, &stats);
+        }
     }
 
     void OnKill(std::uint64_t generation)
@@ -470,8 +508,17 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
 
     void OnWarcry(std::uint64_t generation)
     {
-        if (const auto stats = g_engine ? g_engine->GetSnapshot() : nullptr; stats && stats->passiveAilments.gloryOnWarcry > 0.0)
+        const auto stats = g_engine ? g_engine->GetSnapshot() : nullptr;
+        if (!stats || generation != CombatHooks::CombatGeneration()) return;
+        if (stats->passiveAilments.allies.warcryCleanse) AilmentRuntime::ClearPlayerDamagingAilments(true);
+        if (stats->passiveAilments.gloryOnWarcry > 0.0)
             PassiveRuntime::GainGlory(*stats, stats->passiveAilments.gloryOnWarcry, generation);
+    }
+
+    bool IsMarked(RE::FormID actor)
+    {
+        std::scoped_lock lock(g_mutex);
+        return std::ranges::any_of(g_state.marks.All(), [actor](const auto& mark) { return mark.actor == actor; });
     }
 
     double MarkCritBonusPct(RE::FormID actor)
@@ -483,7 +530,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
     double AllyBannerFactor(RE::Actor* ally, const Core::StatSnapshot& stats)
     {
         std::scoped_lock lock(g_mutex);
-        return ally && g_state.banner.Covers(ally) ? Core::BannerDamageFactor(g_state.banner.buff, stats.passiveAilments) : 1.0;
+        return ally && !stats.passiveAilments.equipment.noAllyAuras && g_state.banner.Covers(ally) ?
+            Core::BannerDamageFactor(g_state.banner.buff, stats.passiveAilments) : 1.0;
     }
 
     std::string WhyNotReady(Core::PowerKind kind, std::uint8_t slot, const Core::StatSnapshot& stats)
@@ -514,6 +562,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         std::scoped_lock lock(g_mutex);
         const auto minion = g_state.offering.minion.get();
         return { g_state.tailwind.Stacks(), g_state.banner.gem, g_state.banner.remaining, g_state.banner.radius, g_state.insideBanner,
+            g_state.insideBanner ? 0.0 : g_state.banner.linger,
             g_state.offering.gem, g_state.offering.remaining, minion ? minion->GetFormID() : 0, g_state.marks.All() };
     }
 }

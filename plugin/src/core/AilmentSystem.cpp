@@ -1,5 +1,6 @@
 #include "core/AilmentSystem.h"
 #include "core/RulesPack.h"
+#include "core/Totems.h"
 #include "core/StatEngine.h"
 
 #include <algorithm>
@@ -67,6 +68,32 @@ namespace SkyrimPoE::Core
         AilmentInstance Strongest(const std::vector<AilmentInstance>& instances) noexcept
         {
             return instances.empty() ? AilmentInstance{} : *std::ranges::max_element(instances, Weaker);
+        }
+
+        // Preserve weaker layers: they may become winners before they expire.
+        // A layer from another ruleset cannot borrow this passive's extra slot.
+        AilmentInstance StrongestLayers(const std::vector<AilmentInstance>& instances, bool chill,
+            double* winningLayer = nullptr) noexcept
+        {
+            const AilmentInstance* first = nullptr;
+            const AilmentInstance* second = nullptr;
+            const AilmentInstance* single = nullptr;
+            for (const auto& layer : instances) {
+                if (!layer.secondLayer) {
+                    if (!single || Weaker(*single, layer)) single = &layer;
+                } else if (!first || Weaker(*first, layer)) {
+                    second = first;
+                    first = &layer;
+                } else if (!second || Weaker(*second, layer)) second = &layer;
+            }
+            if (winningLayer) *winningLayer = single ? single->magnitude : 0.0;
+            if (!first) return single ? *single : AilmentInstance{};
+            auto result = *first;
+            result.magnitude += second ? second->magnitude : 0.0;
+            if (chill) result.magnitude = std::min(0.70, result.magnitude) * first->slowFactor;
+            if (single && Weaker(result, *single)) return *single;
+            if (winningLayer) *winningLayer = first->magnitude;
+            return result;
         }
 
         double DamageDuring(std::vector<AilmentInstance>& instances, double deltaSec,
@@ -245,6 +272,8 @@ namespace SkyrimPoE::Core
     void SetTargetAilmentConditions(PassiveObservations& observations, const ActorAilmentState* state) noexcept
     {
         using enum PassiveCondition;
+        observations.Set(TargetIgnited, state && state->igniteRemaining > 0);
+        observations.Set(TargetFrozen, state && state->poise[Index(PoiseKind::Freeze)].activeRemaining > 0);
         observations.Set(TargetChilled, state && state->chillRemaining > 0);
         observations.Set(TargetShocked, state && state->shockRemaining > 0);
         observations.Set(TargetBleeding, state && state->bleedRemaining > 0);
@@ -256,8 +285,7 @@ namespace SkyrimPoE::Core
         observations.Set(TargetHindered, state && state->debuffs.hinderSeconds > 0);
         observations.Set(TargetDazed, state && state->debuffs.dazeSeconds > 0);
         observations.Set(TargetIncision, state && state->debuffs.incision > 0);
-        observations.Set(TargetImmobilised, state && std::ranges::any_of(state->poise,
-            [](const auto& poise) { return poise.activeRemaining > 0; }));
+        observations.Set(TargetImmobilised, state && state->Immobilised());
     }
 
     void ApplyTargetAilmentChance(HitAilmentInput& hit, const ConditionalPassives& passives,
@@ -312,7 +340,8 @@ namespace SkyrimPoE::Core
                     (modifiers.isMelee ? bonus.incMeleeDamagePct : 0) + (modifiers.isProjectile ? bonus.projectileDamageIncPct : 0);
                 moreDamage *= bonus.heavyStunDamageMore;
                 if (modifiers.isMace) moreDamage *= bonus.heavyStunMaceDamageMore;
-                bonusPct += bonus.hitDamageIncPct + increase + (modifiers.isProjectile ? bonus.projectileHitDamageIncPct : 0.0);
+                bonusPct += bonus.hitDamageIncPct + increase + (modifiers.isProjectile ? bonus.projectileHitDamageIncPct : 0.0) +
+                    (modifiers.isMelee ? bonus.weaponNodes.meleeHitIncPct : 0.0);
                 ailmentIncrease += increase;
             }
         }
@@ -389,6 +418,24 @@ namespace SkyrimPoE::Core
         return ApplyHitAilmentsAt(targetActorId, in, lastTick + Positive(elapsedSinceTick), false);
     }
 
+    HitAilmentInput TotemBuildupInput(DamageType type, double dealtPoe, const TotemShot& shot,
+        const StormPassives* storm) noexcept
+    {
+        HitAilmentInput in{};
+        in.totemBuildup = true;
+        in.targetAilmentThresholdPoe = 0.0;  // No player on-hit ailment rolls.
+        if (shot.damageOverTime || type >= DamageType::Count || !Positive(dealtPoe)) return in;
+        in.storm = storm;  // ApplyHitAilmentsAt owns the single #44746 multiplier.
+        in.heavyStunHitPoe = dealtPoe;
+        in.stunBuildupIncPct = shot.stunIncPct + shot.immobilisationIncPct;
+        if (type == DamageType::Cold) {
+            // The supplied damage has already passed through the monster's resistance.
+            in.coldHitPoe = dealtPoe;
+            in.freezeBuildupIncPct = shot.immobilisationIncPct;
+        }
+        return in;
+    }
+
     AilmentApplyResult AilmentSystem::ApplyHitAilmentsAt(std::uint32_t targetActorId, const HitAilmentInput& in,
         double now, bool isMoving)
     {
@@ -405,6 +452,11 @@ namespace SkyrimPoE::Core
         const double coldHit = ground ? 0.0 : Positive(in.coldHitPoe);
         const double lightningHit = ground ? 0.0 : Positive(in.lightningHitPoe);
         const double poisonBase = physHit + chaosHit;
+        const double allHit = ground ? 0.0 : poisonBase + coldHit + lightningHit + Positive(in.fireHitPoe);
+        static constexpr StormPassives none{};
+        const auto& storm = in.storm ? *in.storm : none;
+        if (!in.totemBuildup) RefreshStormLayers(in.storm);
+        const double buildup = storm.moreBuildup ? 1.4 : 1.0;
         const double dotScale = Positive(in.skill.damageOverTimeScale);
         const double ailmentThreshold = Positive(in.targetAilmentThresholdPoe);
         const bool unique = in.isBossOrDragon || in.isMapBoss;
@@ -412,21 +464,40 @@ namespace SkyrimPoE::Core
             rules.poise.ThresholdMultiplier(in.targetRarity, unique, in.isMapBoss);
         auto& st = states_[targetActorId];
         st.AdvanceTo(now, isMoving, in.additionalPoisonStacks);
-        const auto add = [&st, &in, &rules, &res, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
+        const bool wasSlowed = in.jaggedGround || (storm.poisonDurationVsSlowed && st.IsSlowed());
+        if (!ground && in.attackHit && storm.oldBleeds) {
+            for (auto& bleed : st.instances[Index(AilmentKind::Bleed)]) {
+                if (bleed.originalDuration - bleed.remaining > 4.0) bleed.aggravated = true;
+            }
+        }
+        const auto add = [this, &st, &in, &rules, &res, &storm, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
             const auto& mods = in.modifiers[Index(kind)];
             const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
             // 스킬의 감전 효과·지속 증가(shock_effect_+%, shock_duration_+%)는 다른 증가와 더한다.
             const double skillEffectInc = kind == AilmentKind::Shock ? in.skill.shockEffectIncPct : 0.0;
             const double skillDurationInc = kind == AilmentKind::Shock ? in.skill.shockDurationIncPct : 0.0;
-            magnitude *= std::max(0.0, 1.0 + (in.ailmentMagnitudeIncPct + mods.magnitudeIncPct + skillEffectInc) / 100.0) * speed;
+            const double igniteBonus = kind == AilmentKind::Ignite && !st.instances[Index(AilmentKind::Poison)].empty()
+                ? storm.igniteAgainstPoisoned : 0.0;
+            magnitude *= std::max(0.0, 1.0 + (in.ailmentMagnitudeIncPct + mods.magnitudeIncPct + skillEffectInc + igniteBonus) / 100.0) * speed;
             duration *= std::max(0.0, 1.0 + (mods.durationIncPct + skillDurationInc) / 100.0) / speed;
+            const bool layeredChill = kind == AilmentKind::Chill && storm.HeavySnows();
+            const bool layeredShock = kind == AilmentKind::Shock && storm.StrikeTwice();
+            double slowFactor = 1.0;
             if (kind == AilmentKind::Chill) {
-                const double chillPercent = std::min(magnitude * 100.0, rules.chill.maxPercent);
-                if (chillPercent < rules.chill.minPercent) return false;
-                magnitude = chillPercent / 100.0 * rules.chill.SlowEffectMultiplier(in.targetRarity, unique);
+                const double raw = magnitude * 100.0 * (layeredChill ? 0.75 : 1.0);
+                if (raw < rules.chill.minPercent) return false;
+                magnitude = std::min(raw, layeredChill ? 35.0 : rules.chill.maxPercent) / 100.0;
+                const double factor = rules.chill.SlowEffectMultiplier(in.targetRarity, unique);
+                if (layeredChill) slowFactor = factor;  // apply once, after summation
+                else magnitude *= factor;
             }
+            if (layeredShock) magnitude *= 0.75;
             if (magnitude <= 0.0 || duration <= 0.0) return false;
             AilmentInstance instance{ magnitude, duration, aggravated, kind == AilmentKind::Ignite && in.igniteDealsChaos };
+            instance.originalDuration = duration;
+            instance.secondLayer = layeredChill || layeredShock;
+            if (layeredShock) instance.shockEpoch = shockEpoch_;
+            instance.slowFactor = slowFactor;
             instance.holyflame = kind == AilmentKind::Ignite && in.skill.holyflameStrike;
             const bool applied = AddInstance(st.instances[Index(kind)], instance);
             if (applied && kind == AilmentKind::Shock) res.shock = instance;
@@ -452,9 +523,10 @@ namespace SkyrimPoE::Core
                 }
             }
 
-            if (coldHit > 0.0 && !in.skill.neverFreezeOrChill) {
+            const double chillBase = storm.allChill ? allHit : coldHit;
+            if (chillBase > 0.0 && !in.skill.neverFreezeOrChill) {
                 const double chillMore = std::max(0.0, 1.0 + in.skill.chillEffectMorePct / 100.0);
-                res.appliedChill = add(AilmentKind::Chill, RawChillPercent(coldHit, ailmentThreshold) / 100.0 * chillMore,
+                res.appliedChill = add(AilmentKind::Chill, RawChillPercent(chillBase, ailmentThreshold) / 100.0 * chillMore,
                     rules.chill.enemyDurationSeconds);
             }
 
@@ -462,7 +534,7 @@ namespace SkyrimPoE::Core
                 res.appliedChill |= add(AilmentKind::Chill, rules.chill.minPercent / 100.0, in.skill.chilledGroundSeconds);
             }
 
-            const double shockBase = lightningHit + (in.starforgeShock ? physHit : 0.0) +
+            const double shockBase = storm.allShock ? allHit : lightningHit + (in.starforgeShock ? physHit : 0.0) +
                 (in.chaosContributesToShock ? chaosHit : 0.0);
             const double shockDamage = shockBase * std::max(0.0, 1.0 + in.skill.shockDamageMorePct / 100.0);
             const double shockChance = ThresholdAilmentChance(shockDamage, ailmentThreshold,
@@ -478,24 +550,25 @@ namespace SkyrimPoE::Core
                 // Chaos builds Freeze after its own resistance. It contributes neither Chill nor cold damage.
                 const double freezeBase = coldHit * Positive(in.coldDamageAfterResistanceMultiplier) +
                     (in.chaosContributesToFreeze ? chaosHit * Positive(in.chaosDamageAfterResistanceMultiplier) : 0.0);
-                const double freezeHit = freezeBase *
+                const double freezeHit = freezeBase * buildup *
                     std::max(0.0, 1.0 + in.freezeBuildupIncPct / 100.0) *
                     std::max(0.0, 1.0 + in.skill.freezeBuildupMorePct / 100.0);
                 const double duration = rules.freeze.enemyDurationSeconds *
                     std::max(0.0, 1.0 + in.modifiers[Index(AilmentKind::Freeze)].durationIncPct / 100.0);
                 res.appliedFreeze = AddPoiseBuildup(st.poise[Index(PoiseKind::Freeze)], freezeHit,
                     poiseThreshold, rules.freeze.damageScale, duration, 0.0, 0.0, rules.poise);
+                if (res.appliedFreeze) st.frozenByTotem = in.totemBuildup;
             }
-            res.appliedElectrocute = AddPoiseBuildup(st.poise[Index(PoiseKind::Electrocute)], Positive(in.electrocuteHitPoe),
+            res.appliedElectrocute = AddPoiseBuildup(st.poise[Index(PoiseKind::Electrocute)], Positive(in.electrocuteHitPoe) * buildup,
                 poiseThreshold, rules.electrocute.damageScale, rules.electrocute.enemyDurationMilliseconds / 1000.0,
                 rules.electrocute.repeatThresholdModifierPercent, rules.electrocute.repeatModifierDurationSeconds, rules.poise);
         }
-        res.appliedHeavyStun = !in.skill.cannotStun && AddPoiseBuildup(st.poise[Index(PoiseKind::HeavyStun)], Positive(in.heavyStunHitPoe) *
+        res.appliedHeavyStun = !in.skill.cannotStun && AddPoiseBuildup(st.poise[Index(PoiseKind::HeavyStun)], Positive(in.heavyStunHitPoe) * buildup *
             std::max(0.0, 1.0 + in.stunBuildupIncPct / 100.0) * std::max(0.0, 1.0 + in.skill.stunBuildupMorePct / 100.0) *
             (st.debuffs.dazeSeconds > 0 ? 1.0 + st.debuffs.extraStunRatio : 1.0),
             poiseThreshold, rules.heavyStun.damageScale, rules.heavyStun.enemyDurationMilliseconds / 1000.0,
             rules.heavyStun.repeatThresholdModifierPercent, rules.heavyStun.repeatModifierDurationSeconds, rules.poise);
-        res.appliedPin = AddPoiseBuildup(st.poise[Index(PoiseKind::Pin)], Positive(in.pinHitPoe),
+        res.appliedPin = AddPoiseBuildup(st.poise[Index(PoiseKind::Pin)], Positive(in.pinHitPoe) * buildup,
             poiseThreshold, rules.pin.damageScale, rules.pin.enemyDurationSeconds * std::max(0.0, 1.0 + in.pinDurationIncPct / 100.0),
             rules.pin.repeatThresholdModifierPercent, rules.pin.repeatModifierDurationSeconds, rules.poise);
 
@@ -505,7 +578,8 @@ namespace SkyrimPoE::Core
             const double dps = physHit * (rules.bleed.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond) *
                 in.bleedMagnitudeMult * dotScale;
             const double baseDuration = in.bleedBaseDuration > 0.0 ? in.bleedBaseDuration : rules.bleed.durationSeconds;
-            res.appliedBleed = add(AilmentKind::Bleed, dps, baseDuration, in.aggravatesBleed);
+            res.appliedBleed = add(AilmentKind::Bleed, dps, baseDuration, in.aggravatesBleed ||
+                (in.jaggedGround && RollsHit(storm.jaggedBleedChance, in.jaggedBleedRoll)));
         }
 
         if (res.appliedBleed) st.debuffs.incision = 0;
@@ -546,9 +620,9 @@ namespace SkyrimPoE::Core
         const double poisonChance = Positive(in.poisonChancePct + in.skill.poisonChancePct) *
             std::max(0.0, 1.0 + chanceInc(AilmentKind::Poison) / 100.0);
         if (!in.skill.cannotPoison && poisonBase > 0.0 && RollsHit(poisonChance, in.poisonRoll01)) {
-            res.appliedPoison = AddPoison(st.instances[Index(AilmentKind::Poison)],
+            res.appliedPoison = InflictPoison(st,
                 poisonBase * dotScale * std::max(0.0, 1.0 + in.skill.poisonEffectMorePct / 100.0), rules.poison.durationSeconds,
-                in.modifiers[Index(AilmentKind::Poison)], in.ailmentMagnitudeIncPct);
+                in.modifiers[Index(AilmentKind::Poison)], in.ailmentMagnitudeIncPct, now, in.storm, wasSlowed);
         }
 
         st.RefreshActive();
@@ -558,15 +632,45 @@ namespace SkyrimPoE::Core
         return res;
     }
 
+    void AilmentSystem::NotePoison(double now)
+    {
+        // #38628 reaches its cap at ten. Older entries can never matter again.
+        if (recentPoisons_.size() >= 10) recentPoisons_.pop_front();
+        recentPoisons_.push_back(now);
+    }
+
+    bool AilmentSystem::TrackedActor::IsSlowed() const noexcept
+    {
+        return !instances[Index(AilmentKind::Chill)].empty() || debuffs.maimSeconds > 0 ||
+            debuffs.hinderSeconds > 0 || poise[Index(PoiseKind::Freeze)].activeRemaining > 0 ||
+            poise[Index(PoiseKind::Pin)].activeRemaining > 0;
+    }
+
+    bool AilmentSystem::InflictPoison(TrackedActor& state, double base, double duration, PassiveAilmentStats mods,
+        double magnitude, double now, const StormPassives* storm, bool slowed)
+    {
+        auto& poisons = state.instances[Index(AilmentKind::Poison)];
+        if (storm) {
+            if (storm->DoublePoison()) duration *= 0.5;
+            if (poisons.empty()) magnitude += storm->firstPoisonMagnitude;
+            if (slowed) mods.durationIncPct += storm->poisonDurationVsSlowed;
+            while (!recentPoisons_.empty() && now - recentPoisons_.front() >= kRecentlySeconds) recentPoisons_.pop_front();
+            mods.durationIncPct += std::min(100.0, storm->poisonDurationPerRecent * recentPoisons_.size());
+        }
+        const bool applied = AddPoison(poisons, base, duration, mods, magnitude);
+        if (applied) NotePoison(now);
+        return applied;
+    }
+
     bool AilmentSystem::ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
         const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
-        std::optional<std::uint32_t> additionalPoisonStacks)
+        std::optional<std::uint32_t> additionalPoisonStacks, const StormPassives* storm, bool jaggedGround)
     {
         if (!actorId || !(physicalAndChaosPoe > 0.0) || !(baseDuration > 0.0)) return false;
         auto& state = states_[actorId];
         state.AdvanceTo(now, isMoving, additionalPoisonStacks);
-        const bool applied = AddPoison(state.instances[Index(AilmentKind::Poison)], physicalAndChaosPoe, baseDuration,
-            modifiers, magnitudeIncPct);
+        const bool applied = InflictPoison(state, physicalAndChaosPoe, baseDuration,
+            modifiers, magnitudeIncPct, now, storm, jaggedGround || state.IsSlowed());
         state.RefreshActive();
         if (state.IsEmpty()) states_.erase(actorId);
         return applied;
@@ -622,6 +726,7 @@ namespace SkyrimPoE::Core
         poison.remaining = source.originalDuration;
         const bool applied = AddInstance(state.instances[Index(AilmentKind::Poison)], std::move(poison));
         if (applied) {
+            NotePoison(now);
             source.poisonSpreadTargets->insert(actorId);
             if (RollsHit(hinderChancePct, hinderRoll01)) {
                 auto& hinder = state.debuffs.hinderSeconds;
@@ -637,7 +742,9 @@ namespace SkyrimPoE::Core
         if (!actorId || !Positive(shock.magnitude) || !Positive(shock.remaining)) return false;
         auto& state = states_[actorId];
         state.AdvanceTo(now, moving);
-        const bool applied = AddInstance(state.instances[Index(AilmentKind::Shock)], shock);
+        auto spread = shock;
+        spread.secondLayer &= shockLayers_ && shock.shockEpoch == shockEpoch_;
+        const bool applied = AddInstance(state.instances[Index(AilmentKind::Shock)], spread);
         state.RefreshActive();
         return applied;
     }
@@ -651,14 +758,15 @@ namespace SkyrimPoE::Core
         bool targetElementalImmune,
         double now,
         bool isMoving,
-        bool chaosIgnite)
+        bool chaosIgnite, bool layeredShock, std::uint64_t shockEpoch)
     {
         if (targetActorId == 0 || targetElementalImmune) {
             return;
         }
         const double safeIgDps = Positive(igniteDps);
         const double safeIgRem = Positive(igniteRemaining);
-        const double safeShRatio = std::min(Positive(shockRatio), ActiveRuleValues().shock.effectPercent / 100.0);
+        const double safeShRatio = layeredShock ? Positive(shockRatio) :
+            std::min(Positive(shockRatio), ActiveRuleValues().shock.effectPercent / 100.0);
         const double safeShRem = Positive(shockRemaining);
         if (!(safeIgDps > 0.0 && safeIgRem > 0.0) && !(safeShRatio > 0.0 && safeShRem > 0.0)) {
             return;
@@ -670,7 +778,10 @@ namespace SkyrimPoE::Core
             AddInstance(st.instances[Index(AilmentKind::Ignite)], { safeIgDps, safeIgRem, false, chaosIgnite });
         }
         if (safeShRatio > 0.0 && safeShRem > 0.0) {
-            AddInstance(st.instances[Index(AilmentKind::Shock)], { safeShRatio, safeShRem });
+            AilmentInstance shock{ safeShRatio, safeShRem };
+            shock.shockEpoch = shockEpoch;
+            shock.secondLayer = layeredShock && shockLayers_ && shockEpoch == shockEpoch_;
+            AddInstance(st.instances[Index(AilmentKind::Shock)], shock);
         }
         st.RefreshActive();
     }
@@ -735,11 +846,14 @@ namespace SkyrimPoE::Core
         debuffs.holyflameIgnite = std::any_of(ignites.begin(), ignites.end(),
             [](const auto& i) { return i.holyflame && i.remaining > 0; });
 
-        const auto chill = Strongest(instances[Index(AilmentKind::Chill)]);
+        const auto chill = StrongestLayers(instances[Index(AilmentKind::Chill)], true);
         chillRatio = chill.magnitude;
         chillRemaining = chill.remaining;
 
-        const auto shock = Strongest(instances[Index(AilmentKind::Shock)]);
+        const auto& shocks = instances[Index(AilmentKind::Shock)];
+        const auto shock = StrongestLayers(shocks, false, &strongestShock);
+        layeredShock = shock.secondLayer;
+        shockEpoch = shock.shockEpoch;
         shockRatio = shock.magnitude;
         shockRemaining = shock.remaining;
 
@@ -831,7 +945,7 @@ namespace SkyrimPoE::Core
         return std::nullopt;
     }
 
-    bool AilmentSystem::ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep)
+    bool AilmentSystem::ConsumeAilment(std::uint32_t actorId, AilmentKind kind, double now, bool isMoving, bool keep, bool reapplyShock)
     {
         const auto it = states_.find(actorId);
         if (it == states_.end()) return false;
@@ -839,7 +953,13 @@ namespace SkyrimPoE::Core
         st.AdvanceTo(now, isMoving);
         st.RefreshActive();
         if (!HasElementalAilment(actorId, kind, now)) return false;
-        if (!keep) ClearAilment(actorId, kind);
+        if (!keep && kind == AilmentKind::Shock && reapplyShock) {
+            auto& group = st.instances[Index(kind)];
+            auto strongest = Strongest(group);
+            if (strongest.originalDuration > 0.0) strongest.remaining = strongest.originalDuration;
+            group.assign(1, strongest);
+            st.RefreshActive();
+        } else if (!keep) ClearAilment(actorId, kind);
         return true;
     }
 
@@ -858,9 +978,44 @@ namespace SkyrimPoE::Core
         states_.erase(actorId);
     }
 
+    bool AilmentSystem::RefreshStormLayers(const StormPassives* current) noexcept
+    {
+        const bool chill = current && current->HeavySnows();
+        const bool shock = current && current->StrikeTwice();
+        const bool dropChill = chillLayers_ && !chill;
+        const bool dropShock = shockLayers_ && !shock;
+        chillLayers_ = chill;
+        shockLayers_ = shock;
+        if (!dropChill && !dropShock) return false;
+        // Invalidate even copies awaiting delayed spread. Reallocating the node
+        // only permits newly inflicted layers to combine with one another.
+        if (dropShock) ++shockEpoch_;
+        bool speedChanged = false;
+        for (auto& [id, state] : states_) {
+            const double oldSlow = state.chillRatio;
+            if (dropChill) {
+                for (auto& layer : state.instances[Index(AilmentKind::Chill)]) {
+                    if (!layer.secondLayer) continue;
+                    layer.magnitude *= layer.slowFactor;
+                    layer.slowFactor = 1.0;
+                    layer.secondLayer = false;
+                }
+            }
+            if (dropShock) {
+                for (auto& layer : state.instances[Index(AilmentKind::Shock)]) layer.secondLayer = false;
+            }
+            state.RefreshActive();
+            speedChanged |= oldSlow != state.chillRatio;
+        }
+        return speedChanged;
+    }
+
     void AilmentSystem::ClearAll()
     {
+        chillLayers_ = shockLayers_ = false;
+        ++shockEpoch_;
         states_.clear();
+        recentPoisons_.clear();
     }
 
     double AilmentSystem::ShockDamageMultiplier(std::uint32_t actorId) const noexcept
@@ -930,6 +1085,7 @@ namespace SkyrimPoE::Core
         // 기준 시각을 먼저 맞추지 않으면 다음 진행이 0초부터 지금까지를 한꺼번에 지나간 것으로 본다.
         st.AdvanceTo(now, false);
         st.poise[Index(PoiseKind::Freeze)].activeRemaining = std::max(0.0, durationSec);
+        st.frozenByTotem = false;
     }
 
     bool AilmentSystem::IsFrozen(std::uint32_t actorId) const noexcept

@@ -9,6 +9,7 @@
   const KIND_CLASS_START = 5;
   const KIND_ASCEND_START = 6;
   const KIND_ATTRIBUTE = 7;
+  const wisdom = 46454;
 
   // PassiveTree.cpp의 규칙을 트리 화면과 미리보기 브리지가 공유한다.
   function createTreeRules(tree) {
@@ -18,6 +19,21 @@
     const classByContentId = new Map((tree.classes || []).map((cls) => [cls.contentId, cls]));
     const hasChoices = tree.nodes.some((node) => node.choiceEffects?.length);
     const strictPath = hasChoices || (generation === 1 && tree.meta?.gameVersion?.startsWith("1.0"));
+    const wisdomOptions = [
+      { id: 65537, name: "Damage", nameKo: "피해", stats: ["5% increased Damage"], statsKo: ["피해 5% 증가"] },
+      { id: 65538, name: "Defences", nameKo: "방어", stats: ["5% increased Armour, Evasion and Energy Shield"], statsKo: ["방어도·회피·에너지 보호막 각 5% 증가"] },
+      { id: 65539, name: "Cost Efficiency", nameKo: "소모 효율", stats: ["5% increased Cost Efficiency"], statsKo: ["소모 효율 5% 증가"] },
+    ];
+    function travellerOptions(state, allocated) {
+      return generation === 1 && strictPath &&
+        (allocated ? allocated.has(wisdom) : state.allocatedNodes?.includes(wisdom)) ? wisdomOptions : [];
+    }
+    function attributeOptions(node, state, allocated) {
+      const original = node.attrOptions || [];
+      if (node.k !== KIND_ATTRIBUTE) return original;
+      const extra = travellerOptions(state, allocated);
+      return extra.length ? [...original, ...extra] : original;
+    }
     const ascById = new Map();
     for (const cls of classById.values()) {
       for (const asc of cls.ascendancies || []) {
@@ -69,7 +85,7 @@
       // 선택 설명에는 부모의 공통 문구도 이미 포함된다.
       if (effect) return effectView(node, effect);
       const optionId = state.attributeSelections?.[node.id];
-      const option = node.attrOptions?.find((item) => item.id === optionId);
+      const option = attributeOptions(node, state).find((item) => item.id === optionId);
       if (option) return { ...option, asc: node.asc || "" };
       const variant = variantFor(node, state);
       return variant ? { ...variant, asc: variant.asc || node.asc || "" } : node;
@@ -353,7 +369,7 @@
         if (!canAllocateStep(node, next, allocated)) return null;
         if (node.k === KIND_ATTRIBUTE) {
           const optionId = attributeChoices.get(id);
-          if (!node.attrOptions.some((option) => option.id === optionId)) return null;
+          if (!attributeOptions(node, state, allocated).some((option) => option.id === optionId)) return null;
           attributes[id] = optionId;
           attributeCount++;
         }
@@ -391,7 +407,7 @@
       const node = nodeById.get(nodeId);
       if (!canUseTree(state) || node?.k !== KIND_ATTRIBUTE || !state.allocatedNodes.includes(nodeId) ||
           state.attributeSelections?.[nodeId] === undefined ||
-          !node.attrOptions.some((option) => option.id === optionId)) return null;
+          !attributeOptions(node, state).some((option) => option.id === optionId)) return null;
       const cost = attributeChangeCost(state, nodeId, optionId, freeRefund || earlyRefund);
       if (regretOrbCount < cost) return null;
       return { attributeSelections: { ...state.attributeSelections, [nodeId]: optionId }, cost };
@@ -418,7 +434,11 @@
       return 1 + pruneMasteries(state, remaining, { ...state.masterySelections });
     }
     function refundDependents(state, nodeId) {
-      if ((state.generation ?? 0) !== generation) return [];
+      if ((state?.generation ?? 0) !== generation || !state?.allocatedNodes) return [];
+      if (nodeId === wisdom && generation === 1 && strictPath && state.allocatedNodes.includes(wisdom)) {
+        return state.allocatedNodes.filter((id) =>
+          wisdomOptions.some((option) => option.id === state.attributeSelections?.[id]));
+      }
       if (strictPath && selectedEffect(nodeById.get(nodeId), state)?.grantStartClass) {
         const remaining = new Set(state.allocatedNodes);
         remaining.delete(nodeId);
@@ -477,6 +497,7 @@
         return { allocatedNodes: [], attributeSelections: {}, masterySelections: {}, ...choiceChanges({}),
           ascendancyId: "", cost };
       }
+      if (generation === 1 && strictPath && state.allocatedNodes.includes(wisdom) && refundDependents(state, wisdom).length) return null;
       const remaining = state.allocatedNodes.filter((id) => !ascendancyOf(nodeById.get(id), state));
       const selections = Object.fromEntries(remaining.filter((id) => state.choiceSelections?.[id] !== undefined)
         .map((id) => [id, state.choiceSelections[id]]));
@@ -493,7 +514,7 @@
 
     return {
       generation, nodeById, classById, classByContentId, ascById, canUseTree, resolveNode, ascendancyOf, isAllocatable,
-      nodeSupport, ascendancySupport,
+      nodeSupport, ascendancySupport, attributeOptions, travellerOptions,
       selectedEffect, effectView, isVisible, isConnected, grantedStart, requirementsMet,
       isJewelSocket, isAllocatedJewelSocket, isPhylactery, jewelEffectMultiplier,
       isMasteryUnlocked, isHubUnlocked, computeShortestPath, refundDependents,
@@ -1842,7 +1863,9 @@
     const request = { path, changingNode, attributes, parents, effects, current, expectedRegretCost: 0,
       snapshot: pathSnapshot() };
     attributeRequest = request;
-    attributeTitle.textContent = changingNode ? "능력치 변경" : parents.length ? "경로에 할당할 효과 선택" : "경로에 할당할 능력치 선택";
+    const traveller = rules.travellerOptions(treeState, allocatedSet).length > 0;
+    attributeTitle.textContent = changingNode ? (traveller ? "능력치 또는 효과 변경" : "능력치 변경")
+      : parents.length || traveller ? "경로에 할당할 효과 선택" : "경로에 할당할 능력치 선택";
     attributeModal.classList.toggle("tree-choice-path", parents.length > 0);
     attributeHelp.classList.toggle("hidden", !parents.length);
     attributeHelp.textContent = "각 노드에서 하나씩 선택하세요. 할당 후 전직 효과를 바꾸려면 노드를 회수해야 합니다.";
@@ -1872,7 +1895,7 @@
       title.textContent = nodes.length === 1 && !isEffect ? localizedName(node)
         : `${index + 1}. ${localizedName(node)} (#${node.id})`;
       group.appendChild(title);
-      for (const option of isEffect ? node.choiceEffects : node.attrOptions) {
+      for (const option of isEffect ? node.choiceEffects : rules.attributeOptions(node, treeState)) {
         const label = document.createElement("label");
         const input = document.createElement("input");
         input.type = "radio";
@@ -1935,11 +1958,15 @@
     searchFocusIdx = -1;
     if (searchQuery.length > 0) {
       const nodeId = /^#\d+$/.test(searchQuery) ? Number(searchQuery.slice(1)) : null;
+      // Match every available alternative, as for the three ordinary attribute options.
+      const extraMatch = nodeId === null && rules.travellerOptions(treeState, allocatedSet)
+        .some(option => searchTerms(option).includes(searchQuery));
       for (const n of TREE.nodes) {
         if (hiddenNodes.has(n.id)) continue;
         const view = n.variants ? rules.resolveNode(n, treeState) : n;
         const text = view === n ? searchText.get(n.id) : searchTerms(view);
-        if ((nodeId === null ? text.includes(searchQuery) : n.id === nodeId) || n.choiceEffects?.some(matchesEffect)) {
+        if ((extraMatch && n.k === KIND_ATTRIBUTE) ||
+            (nodeId === null ? text.includes(searchQuery) : n.id === nodeId) || n.choiceEffects?.some(matchesEffect)) {
           searchMatches.push(n);
           searchMatchSet.add(n.id);
         }
@@ -1995,12 +2022,13 @@
   }
   function refundBlockMessage(nodeId) {
     const blockedBy = treeState?.refundNodeCosts?.[nodeId]?.blockedBy ??
-      (nodeById.get(nodeId)?.choiceEffects?.length ? rules.refundDependents(treeState, nodeId) : []);
+      (nodeId === wisdom || nodeById.get(nodeId)?.choiceEffects?.length ? rules.refundDependents(treeState, nodeId) : []);
     if (!blockedBy?.length) return "";
     const names = blockedBy.map((id) => {
       const node = nodeById.get(id);
       return node ? `${localizedName(rules.resolveNode(node, treeState))} (#${id})` : `#${id}`;
     });
+    if (nodeId === wisdom) return `먼저 힘·민첩·지능으로 되돌리거나 회수할 노드 · ${names.join(", ")}`;
     return `먼저 회수할 노드 · ${names.join(", ")}`;
   }
   function requestRefund(command, cost, label) {
@@ -2250,6 +2278,11 @@
   btnCenter.onclick = () => centerOnClassStart();
   btnChangeClass.onclick = () => openClassModal();
   btnRefundAsc.onclick = () => {
+    const blocked = refundBlockMessage(wisdom);
+    if (blocked && treeState.allocatedNodes?.includes(wisdom)) {
+      window.poeShowToast?.(false, blocked);
+      return;
+    }
     requestRefund({ op: "treeRefundAll", ascendancyOnly: true },
       validRefundCost(treeState.refundAscCost), "전직 전체 회수");
   };
@@ -2589,6 +2622,7 @@
         const wasSelected = treeState.classSelected;
         const prevClassId = treeState.classId;
         const prevAscendancyId = treeState.ascendancyId;
+        const hadWisdom = allocatedSet.has(wisdom);
         treeState = data.tree;
         if (attributeRequest && attributeRequest.snapshot !== pathSnapshot()) {
           closeAttributeModal();
@@ -2631,7 +2665,8 @@
           dragging = false;
           canvas.classList.remove("dragging");
         }
-        if (searchQuery && (visibilityChanged || prevClassId !== treeState.classId || prevAscendancyId !== treeState.ascendancyId ||
+        if (searchQuery && (visibilityChanged || hadWisdom !== allocatedSet.has(wisdom) ||
+            prevClassId !== treeState.classId || prevAscendancyId !== treeState.ascendancyId ||
             wasSelected !== treeState.classSelected)) runSearch(searchQuery);
         hasReceivedStateSinceOpen = true;
 

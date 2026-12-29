@@ -4,6 +4,8 @@
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
+#include "runtime/FormIds.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
@@ -21,6 +23,11 @@
 #include "core/MapSystem.h"
 #include "core/Config.h"
 #include "core/RulesPack.h"
+
+#include <cmath>
+#include <mutex>
+#include <random>
+#include <unordered_map>
 
 namespace SkyrimPoE::Runtime
 {
@@ -55,6 +62,112 @@ namespace SkyrimPoE::Runtime
             return SkillExecution::HasLocationBossRefType(actor);
         }
 
+        // Death-start can precede the reward claim by several seconds. Store the pre-cleanup
+        // bleed and the impact location, never an actor pointer or a timer that survives load.
+        struct DirectKill
+        {
+            std::uint64_t generation{}, run{};
+            std::uint32_t life{};
+            RE::FormID place{};
+            RE::NiPoint3 origin{};
+            double explosionDamage{};
+            bool bleeding{}, fromExplosion{}, byTotem{};
+        };
+
+        std::mutex g_directKillMutex;
+        std::unordered_map<RE::FormID, DirectKill> g_directKills;
+
+        RE::FormID PlaceOf(const RE::Actor* actor)
+        {
+            const auto* world = actor ? actor->GetWorldspace() : nullptr;
+            const auto* cell = actor ? actor->GetParentCell() : nullptr;
+            return world ? world->GetFormID() : cell ? cell->GetFormID() : 0;
+        }
+
+        bool WasBleeding(RE::FormID id)
+        {
+            const auto state = AilmentRuntime::GetStateCopy(id);
+            return (state && state->bleedRemaining > 0.0) || AilmentRuntime::IsApplyingBleed(id);
+        }
+
+        DirectKill CaptureDirectKill(RE::Actor* actor, std::uint64_t generation, std::uint32_t life,
+            bool bleeding, bool fromExplosion)
+        {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (!stats || !stats->passiveAilments.choiceRules) return {};
+            const auto& g = stats->passiveAilments.guardNodes;
+            DirectKill hit;
+            hit.bleeding = bleeding && g.bleedingKillLifePct > 0.0 && g.bleedingKillRage > 0.0;
+            if (g.explosionChancePct > 0.0 && g.explosionLifePct > 0.0 && !fromExplosion) {
+                const bool special = actor->HasKeywordString("ActorTypeUndead") || actor->HasKeywordString("ActorTypeDaedra");
+                thread_local std::mt19937 rng(std::random_device{}());
+                if (std::uniform_real_distribution<double>(0.0, 100.0)(rng) < g.ExplosionChance(special)) {
+                    const double maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+                    if (std::isfinite(maximum) && maximum > 0.0) hit.explosionDamage = maximum * g.explosionLifePct / 100.0;
+                }
+            }
+            if (!hit.bleeding && !hit.explosionDamage) return {};
+            hit.generation = generation;
+            hit.run = MapDeviceRuntime::GetActiveRunId();
+            hit.life = life;
+            hit.origin = actor->GetPosition();
+            hit.place = PlaceOf(actor);
+            return hit;
+        }
+
+        DirectKill TakeDirectKill(RE::FormID id)
+        {
+            std::scoped_lock lock(g_directKillMutex);
+            auto entry = g_directKills.extract(id);
+            return entry.empty() ? DirectKill{} : entry.mapped();
+        }
+
+        void ApplyDirectKill(const DirectKill& hit, RE::FormID victimId, const Core::StatSnapshot& stats)
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!hit.place || hit.generation != CombatHooks::CombatGeneration() || !player || player->IsDead() ||
+                !stats.passiveAilments.choiceRules || PlaceOf(player) != hit.place ||
+                hit.run != MapDeviceRuntime::GetActiveRunId()) return;
+            const auto claimed = g_killTracker->GetActorRecordSnapshot(victimId);
+            if (!claimed.rewardClaimed || claimed.lifeGeneration != hit.life) return;
+            const auto& g = stats.passiveAilments.guardNodes;
+            if (hit.bleeding && g.bleedingKillLifePct > 0.0 && g.bleedingKillRage > 0.0) {
+                PassiveRuntime::QueueInstantRecovery(stats.poeMaxLife * g.bleedingKillLifePct / 100.0, 0.0, hit.generation);
+                PassiveRuntime::GainRage(stats, g.bleedingKillRage, hit.generation);
+            }
+            if (!(hit.explosionDamage > 0.0) || !(g.explosionChancePct > 0.0) || !(g.explosionLifePct > 0.0)) return;
+            constexpr float radius = static_cast<float>(40 * Core::kPoe2ToSkyrimDistanceScale);
+            SkillExecution::SpawnHarmlessVfx(hit.origin, FormIds::kVfxSlamBurst, {}, radius / 140.0f);
+            for (const auto& other : SkillExecution::CollectHostileTargets(player, hit.origin, radius)) {
+                if (!other || other->GetFormID() == victimId || PlaceOf(other.get()) != hit.place ||
+                    TotemRuntime::IsTotem(other.get())) continue;
+                if (hit.generation != CombatHooks::CombatGeneration() || MapDeviceRuntime::IsUninstallCleanupActive() ||
+                    hit.run != MapDeviceRuntime::GetActiveRunId()) break;
+                // A death can arrive inside DoDamage or after its return. Never hold the lock
+                // across the engine call. A real pending kill (e.g. a bleed) replaces the marker.
+                const auto id = other->GetFormID();
+                {
+                    DirectKill marker;
+                    marker.generation = hit.generation;
+                    marker.fromExplosion = true;
+                    std::scoped_lock lock(g_directKillMutex);
+                    auto [entry, inserted] = g_directKills.try_emplace(id, marker);
+                    if (!inserted) {
+                        if (entry->second.generation == hit.generation) continue;
+                        entry->second = marker;
+                    }
+                }
+                const bool dealt = SkillExecution::DealDirectSkillDamage(
+                    other.get(), hit.explosionDamage, Core::DamageType::Physical, false);
+                if (!dealt || !other->IsDead()) {
+                    std::scoped_lock lock(g_directKillMutex);
+                    if (const auto it = g_directKills.find(id); it != g_directKills.end() &&
+                        it->second.fromExplosion && it->second.generation == hit.generation)
+                        g_directKills.erase(it);
+                }
+            }
+        }
+
         class DeathEventSink final : public RE::BSTEventSink<RE::TESDeathEvent>
         {
         public:
@@ -76,11 +189,16 @@ namespace SkyrimPoE::Runtime
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 auto* actor = event->actorDying->As<RE::Actor>();
-                if (!actor || actor->IsPlayerRef()) {
+                if (!actor || actor->IsPlayerRef() || TotemRuntime::IsTotem(actor)) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
 
                 const auto actorId = actor->GetFormID();
+                auto* killer = event->actorKiller ? event->actorKiller->As<RE::Actor>() : nullptr;
+                // A grace shot can outlive its turret. In that case DoDamage has a null
+                // source, and the damage scope is the only evidence remaining at death start.
+                const bool byTotem = TotemRuntime::IsDealingDamage() || (killer && TotemRuntime::IsTotem(killer));
+                const bool killedByPlayer = !byTotem && killer && killer->IsPlayerRef();
                 if (!event->dead) {
                     // 결정 179 개정: 지도·결투장 보스의 처치 판정은 치명타(사망 시작) 시점 기준이다.
                     {
@@ -94,17 +212,32 @@ namespace SkyrimPoE::Runtime
                     const bool isSummoned = actor->IsSummoned();
                     const bool isReanimated = actorState ? actorState->IsReanimated() : false;
                     const bool isCommanded = actor->IsCommandedActor();
+                    const bool firstDeath = !g_killTracker->GetActorRecordSnapshot(actorId).deathStarted;
                     g_killTracker->OnDeathStart(actorId, isSummoned, isReanimated, isCommanded);
                     // 세대 1 전령은 죽는 동작을 기다리지 않고 결정타 순간에 발동한다. 자격은 처치 보상과 같은 기록(첫 적중 때 적대, 소환·되살림
                     // 제외)과 회차 상태로 본다.
                     // 결정타를 플레이어가 넣었을 때만(동료·환경이 마무리한 처치는 아님, 결정 323).
-                    const bool killedByPlayer = event->actorKiller && event->actorKiller->IsPlayerRef();
-                    auto effects = NativeAttackRuntime::PrepareKillEffects(actor, killedByPlayer);
-                    const auto record = killedByPlayer ? g_killTracker->GetActorRecordSnapshot(actorId) : Core::ActorKillRecordSnapshot{};
-                    if (killedByPlayer && record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed) {
+                    auto effects = NativeAttackRuntime::PrepareKillEffects(actor, firstDeath && killedByPlayer);
+                    const auto record = g_killTracker->GetActorRecordSnapshot(actorId);
+                    if (firstDeath && byTotem && !record.rewardClaimed) {
+                        DirectKill marker;
+                        marker.generation = generation;
+                        marker.life = record.lifeGeneration;
+                        marker.byTotem = true;
+                        std::scoped_lock lock(g_directKillMutex);
+                        g_directKills.insert_or_assign(actorId, marker);
+                    }
+                    if (firstDeath && killedByPlayer && record.wasHostileOnFirstHit && !record.deathExcluded && !record.rewardClaimed) {
                         PassiveRuntime::Record(Core::PassiveCondition::Kill, generation);
-                        if (const auto state = AilmentRuntime::GetStateCopy(actorId); state && state->bleedRemaining > 0.0)
-                            PassiveRuntime::Record(Core::PassiveCondition::KilledBleeding, generation);
+                        const bool bleeding = WasBleeding(actorId);
+                        if (bleeding) PassiveRuntime::Record(Core::PassiveCondition::KilledBleeding, generation);
+                        const auto marker = TakeDirectKill(actorId);
+                        const auto hit = CaptureDirectKill(actor, generation, record.lifeGeneration, bleeding,
+                            marker.fromExplosion && marker.generation == generation);
+                        if (hit.place) {
+                            std::scoped_lock lock(g_directKillMutex);
+                            g_directKills.insert_or_assign(actorId, hit);
+                        }
                         SkillBuffRuntime::OnKill(generation);
                         RunicWardRuntime::OnEnemy(actor, true, generation);
                         const auto runId = MapDeviceRuntime::GetActiveRunId();
@@ -119,6 +252,7 @@ namespace SkyrimPoE::Runtime
                     return RE::BSEventNotifyControl::kContinue;
                 }
 
+                auto directKill = TakeDirectKill(actorId);
                 // 결정 114, 137(가): 사망 확정(dead=true) 시 보상 1회 지급.
                 if (!g_config || !g_queue) {
                     return RE::BSEventNotifyControl::kContinue;
@@ -147,8 +281,13 @@ namespace SkyrimPoE::Runtime
                 const auto stateCopy = SaveLoad::GetStateCopy();
                 // 지도 보스는 보상 자격 판정의 입력을 진단 로그로 남긴다. 청구 표시가 바뀌기 전에 기록을 떠 둔다.
                 const bool logMapBossEligibility = mapKill.runId != 0 && mapKill.isBoss;
-                const auto recordBeforeClaim = logMapBossEligibility
-                    ? g_killTracker->GetActorRecordSnapshot(actorId) : Core::ActorKillRecordSnapshot{};
+                const auto recordBeforeClaim = g_killTracker->GetActorRecordSnapshot(actorId);
+                const bool fromExplosion = directKill.fromExplosion && directKill.generation == generation;
+                if (directKill.life != recordBeforeClaim.lifeGeneration || directKill.generation != generation)
+                    directKill = {};
+                // Confirmation can arrive after the damage scope has ended and the actor
+                // has retired. Preserve attribution across that gap, independent of XP/loot.
+                directKill.byTotem |= byTotem;
                 const auto reward = g_killTracker->OnDeathConfirm(
                     actorId,
                     enemyLvl,
@@ -207,10 +346,14 @@ namespace SkyrimPoE::Runtime
                     });
                     return RE::BSEventNotifyControl::kContinue;
                 }
+                // In a direct death with no start notification there was no earlier roll.
+                if (!recordBeforeClaim.deathStarted && killedByPlayer && !directKill.byTotem)
+                    directKill = CaptureDirectKill(actor, generation, recordBeforeClaim.lifeGeneration,
+                        WasBleeding(actorId), fromExplosion);
                 const bool hasXp = (reward.exileXpGained > 0 || reward.gemXpGained > 0);
 
                 // 상태 갱신·드랍 판정·참 충전·전령 폭발·헤드헌터·스탯 재빌드·HUD 알림은 주 갱신 스레드 예약 큐로 넘긴다(결정 119).
-                g_queue->EnqueueForGeneration(generation, [actorId, reward, hasXp, isBoss, isDragon, isMilestoneBoss, corpseHandle, mapKill, victimInMap]() {
+                g_queue->EnqueueForGeneration(generation, [actorId, reward, hasXp, isBoss, isDragon, isMilestoneBoss, corpseHandle, mapKill, victimInMap, directKill]() {
                     if (!g_config || MapDeviceRuntime::IsUninstallCleanupActive()) {
                         return;
                     }
@@ -246,7 +389,9 @@ namespace SkyrimPoE::Runtime
                     }
                     // 5단계(결정 163, 164): 전령 폭발과 참 충전
                     if (allowKillEffects) {
-                        if (snap && snap->poe2Passives) {
+                        if (!directKill.byTotem && snap && snap->poe2Passives) {
+                            if (directKill.place && directKill.run == mapKill.runId)
+                                ApplyDirectKill(directKill, actorId, *snap);
                             const auto& passives = snap->passiveAilments;
                             auto* player = RE::PlayerCharacter::GetSingleton();
                             auto* values = player && !player->IsDead() ? player->AsActorValueOwner() : nullptr;
@@ -452,6 +597,9 @@ namespace SkyrimPoE::Runtime
                 if (ModState::AllowsGameplay() && event && event->object) {
                     const auto generation = g_queue ? g_queue->CurrentGeneration(Core::CommandQueue::Kind::Tracking) : 0;
                     const auto id = event->object->GetFormID();
+                    if (auto* reset = event->object->As<RE::Actor>(); reset && TotemRuntime::IsTotem(reset))
+                        return RE::BSEventNotifyControl::kContinue;
+                    TakeDirectKill(id);
                     MapDeviceRuntime::ClearMapBossDeathStart(id);
                     if (g_killTracker) {
                         g_killTracker->OnActorReset(id);
@@ -480,6 +628,7 @@ namespace SkyrimPoE::Runtime
             return;
         }
         for (const auto id : actorIds) {
+            TakeDirectKill(id);
             g_killTracker->OnActorReset(id);
         }
     }
@@ -512,6 +661,8 @@ namespace SkyrimPoE::Runtime
         SaveLoad::AddRevertCallback([]() {
             if (g_killTracker) {
                 g_killTracker->ClearOnRevert();
+                std::scoped_lock lock(g_directKillMutex);
+                g_directKills.clear();
             }
         });
 

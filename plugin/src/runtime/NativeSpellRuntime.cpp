@@ -7,11 +7,13 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/TotemWorld.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <random>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -83,7 +85,7 @@ namespace SkyrimPoE::Runtime
 
         bool IsOwnProxySpell(const RE::SpellItem* spell) noexcept
         {
-            if (!spell) return true;
+            if (!spell || spell == TotemWorld::Power()) return true;
             const auto* file = spell->GetFile(0);
             if (!file) return false;
             if (std::string_view(file->fileName) != FormIds::kPluginName) {
@@ -564,8 +566,24 @@ namespace SkyrimPoE::Runtime
         }
 
         const auto gen = g_queue->CurrentGeneration();
-        const auto entry = *bound;
-        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats, power, shotPower, carriedPower, powerCast]() {
+        auto entry = *bound;
+        const auto& nodes = stats ? stats->passiveAilments.weaponNodes : Core::WeaponPassives{};
+        const auto roll = [] {
+            thread_local std::mt19937 rng{std::random_device{}()};
+            return std::uniform_real_distribution<double>(0.0, 100.0)(rng);
+        };
+        // The descriptor's fire-and-forget spells are both Cascadable and Repeatable.
+        const bool handCast = entry.desc.isRepeatable &&
+            (caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand) ||
+             caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand));
+        const auto extra = nodes.RollRepeats(handCast, handCast, roll);
+        if (entry.desc.isProjectile && !entry.aug.forkEnabled && nodes.forkChancePct > 0)
+            entry.aug.forkEnabled = roll() < nodes.forkChancePct;
+        if (entry.desc.isProjectile && nodes.forkChancePct > 0)
+            (void)ProjectileRuntime::FindRecentEngineSpellShot(entry.spell, 1.0f, 1.0f,
+                ProjectileRuntime::kJustLaunchedShotSec,
+                ProjectileRuntime::NativeFork{caster->GetCastingSource(), entry.aug.forkEnabled});
+        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats, extra, power, shotPower, carriedPower, powerCast]() {
             if (MapDeviceRuntime::IsUninstallCleanupActive()) return;
             auto* pl = RE::PlayerCharacter::GetSingleton();
             if (!pl || pl->IsDead() || !entry.spell) return;
@@ -616,7 +634,8 @@ namespace SkyrimPoE::Runtime
             }
 
             // 2) 주문 메아리(Spell Echo) + 촉발(Unleash) 지연 반복 예약
-            const auto steps = Core::PlanGen1Repeats(entry.aug.echoCascades, sealRepeats);
+            const auto steps = Core::PlanGen1Repeats(static_cast<std::uint8_t>(entry.aug.echoCascades + extra.echo),
+                sealRepeats + extra.repeat);
             if (!steps.empty()) {
                 std::scoped_lock lk(g_nativeMutex);
                 for (const auto& step : steps) {
@@ -630,7 +649,7 @@ namespace SkyrimPoE::Runtime
                         step.delaySec,
                         basePower,
                         step.kind == Core::Gen1RepeatKind::Echo,
-                        step.kind == Core::Gen1RepeatKind::Seal,
+                        step.kind == Core::Gen1RepeatKind::Seal && !(extra.repeat && &step == &steps.back()),
                         origin,
                         dir,
                         shotPower ? power : 1.0

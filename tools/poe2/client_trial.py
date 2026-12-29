@@ -9,11 +9,11 @@ from tempfile import TemporaryDirectory
 
 import assemble_core
 import combat_answers
-from client_version import CLIENT_VERSION
+from client_version import CLIENT_VERSION, TRIAL_BUILD
 from extract import json_bytes, write_atomic
 
 ROOT = assemble_core.ROOT
-BUILD = Path("G:/skyrim-build/SkyrimPoE/build")
+BUILD = TRIAL_BUILD
 OUTPUT = BUILD / "client-trial.json"
 TREE = ROOT / "data/poe2/raw/tree-1.0-preview-pob-0.25.0/source.json"
 VERSION = "1.0-preview"

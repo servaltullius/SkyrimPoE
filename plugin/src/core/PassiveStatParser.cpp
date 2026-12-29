@@ -1,5 +1,6 @@
 #include "core/PassiveStatParser.h"
 #include "core/PassiveTree.h"
+#include "core/PassiveBatch.h"
 
 #include <algorithm>
 #include <cctype>
@@ -298,10 +299,11 @@ namespace SkyrimPoE::Core
         if (rest == "to cold resistance") { out.coldResist += val; return true; }
         if (rest == "to lightning resistance") { out.lightningResist += val; return true; }
         if (rest == "to chaos resistance") { out.chaosResist += val; return true; }
-        if (rest == "to fire and cold resistances") { out.fireResist += val; out.coldResist += val; return true; }
-        if (rest == "to fire and lightning resistances") { out.fireResist += val; out.lightningResist += val; return true; }
+        if (rest == "to fire and cold resistances") { out.equipment.sharedFireResist += val; out.fireResist += val; out.coldResist += val; return true; }
+        if (rest == "to fire and lightning resistances") { out.equipment.sharedFireResist += val; out.fireResist += val; out.lightningResist += val; return true; }
         if (rest == "to cold and lightning resistances") { out.coldResist += val; out.lightningResist += val; return true; }
         if (rest == "to all elemental resistances") {
+            out.equipment.sharedFireResist += val;
             out.fireResist += val; out.coldResist += val; out.lightningResist += val; return true;
         }
         if (rest == "to maximum fire resistance") { out.maxFireResistBonus += val; return true; }
@@ -309,6 +311,7 @@ namespace SkyrimPoE::Core
         if (rest == "to maximum lightning resistance") { out.maxLightningResistBonus += val; return true; }
         if (rest == "to maximum chaos resistance") { out.maxChaosResistBonus += val; return true; }
         if (rest == "to maximum all elemental resistances" || rest == "to all maximum elemental resistances") {
+            out.equipment.sharedMaxFireResist += val;
             out.maxFireResistBonus += val; out.maxColdResistBonus += val; out.maxLightningResistBonus += val; return true;
         }
 
@@ -1138,6 +1141,7 @@ namespace SkyrimPoE::Core
                     return true;
                 }
                 if (tail == "to all maximum resistances") {
+                    out.equipment.sharedMaxFireResist += value;
                     out.maxFireResistBonus += value;
                     out.maxColdResistBonus += value;
                     out.maxLightningResistBonus += value;
@@ -1594,6 +1598,9 @@ namespace SkyrimPoE::Core
             {PC::PerMaxLife, &PassiveStatTotals::flatSpirit},
             {PC::PerCurrentLife, &PassiveStatTotals::globalCritBonusIncPct},
             {PC::DifferentSpells, &PassiveStatTotals::incCastSpeedPct},
+            {PC::DifferentNonInstantSpells, &PassiveStatTotals::incAttackDamagePct},
+            {PC::RecentIgnitedEnemies, &PassiveStatTotals::attackAreaIncPct},
+            {PC::RecentFrozenEnemies, &PassiveStatTotals::skillDurationIncPct},
             {PC::RecentBlocks, &PassiveStatTotals::incMovementSpeedPct},
             {PC::RecentEnduranceConsumed, &PassiveStatTotals::incFireDamagePct},
             {PC::RecentPinnedEnemies, &PassiveStatTotals::globalCritBonusIncPct},
@@ -1628,12 +1635,20 @@ namespace SkyrimPoE::Core
         return matched;
     }
 
-    bool PassiveStatParser::ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone)
+    bool PassiveStatParser::ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone, std::uint32_t node)
     {
-        if (ParsePoe2Effect(statLine, out, keystone)) return true;
-        if (keystone) return false;
         const auto normalized = ToLowerAscii(Trim(statLine));
         std::string_view line = normalized;
+        if (out.choiceRules && (!node || InFirstPassiveBatch(node))) {
+            if (ParseTotemPassive(line, out, keystone) ||
+                ParseStormPassive(line, out, keystone) ||
+                ParseWeaponPassive(line, out, keystone) ||
+                ParseEquipmentPassive(line, out, keystone) ||
+                ParseAllyPassive(line, out, keystone) ||
+                ParseGuardPassive(line, out, keystone)) return true;
+        }
+        if (ParsePoe2Effect(statLine, out, keystone)) return true;
+        if (keystone) return false;
         if (line.starts_with("every ")) {
             constexpr std::string_view separator = "rage also grants ";
             line.remove_prefix(std::string_view("every ").size());
@@ -1873,20 +1888,20 @@ namespace SkyrimPoE::Core
             stat == "magnitude of poison you inflict" || stat == "freeze duration on enemies";
     }
 
-    bool PassiveStatParser::LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules)
+    bool PassiveStatParser::LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules, std::uint32_t node)
     {
         std::size_t drawbacks = 0;
         for (const auto& line : lines) {
             PassiveStatTotals probe;
             probe.choiceRules = choiceRules;
-            if (!ParsePoe2Line(line, probe)) continue;
+            if (!ParsePoe2Line(line, probe, false, node)) continue;
             if (!IsPoe2Drawback(line)) return false;
             ++drawbacks;
         }
         return drawbacks > 0 && drawbacks < lines.size();
     }
 
-    std::string_view PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines)
+    std::string_view PassiveStatParser::UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines, bool choiceRules, std::uint32_t node)
     {
         if (lines.size() < 2) return {};
         bool disablesNativeRegen = false;
@@ -1896,7 +1911,8 @@ namespace SkyrimPoE::Core
             if (normalized == "no inherent mana regeneration") disablesNativeRegen = true;
             if (normalized.starts_with("regenerate mana equal to ")) {
                 PassiveStatTotals probe;
-                if (!ParsePoe2Line(line, probe)) replacement = line;
+                probe.choiceRules = choiceRules;
+                if (!ParsePoe2Line(line, probe, false, node)) replacement = line;
             }
         }
         return disablesNativeRegen ? replacement : std::string_view{};
@@ -2393,6 +2409,12 @@ namespace SkyrimPoE::Core
 
     void PassiveStatTotals::Merge(const PassiveStatTotals& source)
     {
+        totems.Merge(source.totems);
+        storm.Merge(source.storm);
+        weaponNodes.Merge(source.weaponNodes);
+        equipment.Merge(source.equipment);
+        allies.Merge(source.allies);
+        guardNodes.Merge(source.guardNodes);
         static const PassiveStatTotals defaults;
         if (source.conditional) {
             if (!conditional) {
@@ -2480,6 +2502,12 @@ namespace SkyrimPoE::Core
     {
         const PassiveStatTotals defaults;
         std::map<std::string, double> result;
+        totals.totems.Describe(result);
+        totals.storm.Describe(result);
+        totals.weaponNodes.Describe(result);
+        totals.equipment.Describe(result);
+        totals.allies.Describe(result);
+        totals.guardNodes.Describe(result);
         constexpr std::string_view attributes[]{ "strength", "dexterity", "intelligence" };
         for (std::size_t i = 0; i < totals.requiredAttributeSkillLevels.size(); ++i) {
             if (const auto bonus = totals.requiredAttributeSkillLevels[i]; bonus != 0)
@@ -2549,6 +2577,9 @@ namespace SkyrimPoE::Core
                 const auto suffix = std::ranges::find(kConditionalSuffixes, condition, &ConditionalSuffix::predicate);
                 std::string name;
                 if (condition.kind == PC::RecentPinnedEnemies) name = "per enemy pinned in the past 8 seconds, up to 50%";
+                else if (condition.kind == PC::DifferentNonInstantSpells) name = "per different non-instant spell in the past 8 seconds";
+                else if (condition.kind == PC::RecentIgnitedEnemies) name = "per enemy ignited in the past 8 seconds, up to 40%";
+                else if (condition.kind == PC::RecentFrozenEnemies) name = "per enemy frozen in the past 8 seconds, up to 40%";
                 else if (condition.kind == PC::RecentKills) name = std::format("per kill recently, up to {} stacks", condition.threshold);
                 else if (suffix != std::end(kConditionalSuffixes)) {
                     name = Trim(suffix->suffix);
@@ -2560,6 +2591,9 @@ namespace SkyrimPoE::Core
                     case PC::PerMaxLife: name = std::format("per {} maximum life", condition.threshold); break;
                     case PC::PerCurrentLife: name = std::format("per {} current life", condition.threshold); break;
                     case PC::PerMaxMana: name = std::format("per {} maximum mana", condition.threshold); break;
+                    case PC::TargetUnique: name = "against unique enemies"; break;
+                    case PC::TargetIgnited: name = "against ignited enemies"; break;
+                    case PC::TargetFrozen: name = "against frozen enemies"; break;
                     case PC::TargetDistance: name = std::format("{} {} metres",
                         condition.distance == DistanceFilter::Within ? "within" : "further than", condition.threshold); break;
                     case PC::RecentIncomingHits: name = std::format("per recent hit, up to {} stacks", condition.threshold); break;
@@ -2578,12 +2612,67 @@ namespace SkyrimPoE::Core
         return result;
     }
 
-    bool PassiveStatParser::SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules)
+    bool PassiveStatParser::ValidChoiceBundle(std::uint32_t node, std::span<const std::string> lines, bool keystone)
     {
+        if (node == 33369) return false;  // Vaal Pact stays off even if the general leech parser grows.
+        if (node && !InFirstPassiveBatch(node)) return true;
+        if (!ValidTotemNode(lines, keystone) || !ValidStormNode(lines, keystone, node)) return false;
+        // The whole exchange is the node. Leaving a supported line after a data update
+        // must never turn a missing cost into a free bonus (or the reverse).
+        const auto matches = [&](std::initializer_list<std::string_view> expected) {
+            if (keystone || lines.size() != expected.size()) return false;
+            PassiveStatTotals probe;
+            probe.choiceRules = true;
+            for (const auto key : expected) {
+                if (!std::ranges::any_of(lines, [&](const auto& line) { return ToLowerAscii(Trim(line)) == key; }) ||
+                    !ParsePoe2Line(key, probe, false, node)) return false;
+            }
+            return true;
+        };
+        switch (node) {
+        case 8143: return matches({
+            "+1 to spirit for every 8 item energy shield on equipped body armour",
+            "+1 to spirit for every 20 evasion rating on equipped body armour",
+            "cannot gain spirit from equipment" });
+        case 12964: return matches({
+            "aura skills have 14% increased magnitudes",
+            "your aura buffs do not affect allies" });
+        case 30904: return matches({
+            "hit damage is taken from mana before life if your current mana is higher than your current life",
+            "15% less maximum life",
+            "15% less maximum mana" });
+        case 32637: return matches({
+            "defend with 200% of armour",
+            "enemies have an accuracy penalty against you based on distance",
+            "maximum chance to evade is 50%",
+            "maximum physical damage reduction is 50%" });
+        case 33570: return matches({
+            "10% of damage taken bypasses energy shield",
+            "no inherent mana regeneration",
+            "regenerate mana equal to 6% of maximum life per second" });
+        case 37078: return matches({
+            "10% chance for enemies you kill to explode, dealing 100% of their maximum life as physical damage",
+            "chance is doubled against undead and demons" });
+        case 63254: return matches({
+            "evasion rating from equipped helmet, gloves and boots is doubled",
+            "evasion rating from equipped body armour is halved" });
+        case 63830: return matches({
+            "enemies you mark have 10% reduced accuracy rating",
+            "enemies you mark take 10% increased damage" });
+        case 65173: return matches({
+            "physical damage reduction from armour is based on your combined armour and evasion rating",
+            "25% less evasion rating" });
+        default: return true;
+        }
+    }
+
+    bool PassiveStatParser::SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules, std::uint32_t node)
+    {
+        if (choiceRules && !ValidChoiceBundle(node, lines, true)) return false;
         PassiveStatTotals probe;
         probe.choiceRules = choiceRules;
         for (const auto& line : lines)
-            if (!ParsePoe2Line(line, probe, true)) return false;
+            if (!ParsePoe2Line(line, probe, true, node)) return false;
         // Never combine an orphaned benefit on one keystone with a drawback from another.
         return probe.painAttunementOnHit == probe.painAttunementCritPenalty &&
             probe.witheredAffectsChaosHits == probe.cannotDealDamageOverTime;
@@ -2600,24 +2689,24 @@ namespace SkyrimPoE::Core
 
         totals.poe2 = data.Generation() == 1;
         totals.choiceRules = data.UsesChoiceRules();
-        const auto withheld = [&](std::span<const std::string> lines, bool keystone) {
-            if (!UnimplementedPoe2ManaRegenReplacement(lines).empty()) return true;
-            if (keystone) return !SupportsPoe2Keystone(lines, totals.choiceRules);
-            if (LeavesOnlyPoe2Drawbacks(lines, totals.choiceRules)) return true;
+        const auto withheld = [&](std::span<const std::string> lines, bool keystone, std::uint32_t id) {
+            if (!UnimplementedPoe2ManaRegenReplacement(lines, totals.choiceRules, id).empty()) return true;
+            if (keystone) return !SupportsPoe2Keystone(lines, totals.choiceRules, id);
+            if (LeavesOnlyPoe2Drawbacks(lines, totals.choiceRules, id)) return true;
             return std::ranges::any_of(lines, [&](const auto& line) {
                 if (!IsPoe2Drawback(line)) return false;
                 PassiveStatTotals probe;
                 probe.choiceRules = totals.choiceRules;
-                return !ParsePoe2Line(line, probe);
+                return !ParsePoe2Line(line, probe, false, id);
             });
         };
-        auto processStats = [&](std::span<const std::string> lines, bool keystone = false) {
-            if (totals.poe2 && withheld(lines, keystone)) {
+        auto processStats = [&](std::span<const std::string> lines, bool keystone = false, std::uint32_t id = 0) {
+            if (totals.poe2 && ((totals.choiceRules && !ValidChoiceBundle(id, lines, keystone)) || withheld(lines, keystone, id))) {
                 totals.unparsedStatLines += lines.size();
                 return;
             }
             for (const auto& line : lines) {
-                if (totals.poe2 ? ParsePoe2Line(line, totals, keystone) : ParseLine(line, totals)) {
+                if (totals.poe2 ? ParsePoe2Line(line, totals, keystone, id) : ParseLine(line, totals)) {
                     ++totals.parsedStatLines;
                 } else {
                     ++totals.unparsedStatLines;
@@ -2637,7 +2726,7 @@ namespace SkyrimPoE::Core
                         continue;
                     }
                 }
-                processStats(PassiveTree::ResolveNode(*node, state).stats, node->kind == PassiveNodeKind::Keystone);
+                processStats(PassiveTree::ResolveNode(*node, state).stats, node->kind == PassiveNodeKind::Keystone, nid);
             } else {
                 processStats(node->stats);
             }

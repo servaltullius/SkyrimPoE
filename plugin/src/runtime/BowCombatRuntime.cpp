@@ -211,6 +211,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         shot.level = bow ? bow->CalculationLevel(slot.gem.level, stats->requiredAttributeSkillLevels) : slot.gem.level;
         shot.stats = stats;
         shot.supports = Core::ComputeNativeAttackAugment(slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats.get() : nullptr);
+        Core::ApplyLinkedAttackBonuses(shot.supports, slot, *g_pack, *stats, false);
         shot.projectileAilmentChanceIncPct = stats->bowProjectileAilmentChanceIncPct;
         shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level,
             stats->requiredAttributeSkillLevels, stats->SkillQuality(slot.gem.quality));
@@ -250,6 +251,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             return nativeShot();
         }
         const auto& passives = stats->passiveAilments;
+        // A single fork roll belongs to the attack, not to each collision or retried arrow.
+        shot.RollPassiveFork(passives.weaponNodes.forkChancePct, [] {
+            thread_local std::mt19937 rng{std::random_device{}()};
+            return std::uniform_real_distribution<double>(0.0, 100.0)(rng);
+        });
         shot.supports.pierceCount = static_cast<std::uint8_t>(std::clamp(
             shot.supports.pierceCount + (bolt ? 0 : passives.bowExtraPierce), 0, Core::kMaxPierceCount));
         if (!bolt && passives.bowExtraArrowChancePct > 0.0) {
@@ -533,6 +539,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                 rain.generation != CombatHooks::CombatGeneration() || MapDeviceRuntime::IsDeathEscapeInFlight() ||
                 (rain.run && !MapDeviceRuntime::IsRunRewardable(rain.run))) continue;
             rain.frenzy = !rain.hailShot && PassiveRuntime::ConsumeRainFrenzy(*shot->stats, rain.generation);
+            const auto chance = shot->stats->passiveAilments.weaponNodes.frenzyDoubleChancePct;
+            if (rain.frenzy && chance > 0.0) {
+                thread_local std::mt19937 rng{std::random_device{}()};
+                rain.doubledFrenzy = std::uniform_real_distribution<double>(0.0, 100.0)(rng) < chance;
+            }
             rain.paid = true;
             // The shots that will come down leave the weapon upwards, next to the real arrow that marks the spot.
             const float yaw = player->GetAngleZ();

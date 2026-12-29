@@ -11,11 +11,12 @@
 #include "core/Types.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace SkyrimPoE::Core { struct BowArrowHit; struct BowShardGroup; }
+namespace SkyrimPoE::Core { enum class TotemKind : std::uint8_t; struct BowArrowHit; struct BowShardGroup; }
 
 namespace SkyrimPoE::Runtime
 {
@@ -52,6 +53,16 @@ namespace SkyrimPoE::Runtime
         // 주 갱신에서 실제 냉기 투사체를 쏜다. 맞은 액터를 발사자로 써서 자신과 곧바로 충돌하지 않게 한다.
         static bool LaunchBowIceShard(const Core::BowArrowHit& parent, const std::shared_ptr<Core::BowShardGroup>& group, RE::Actor* hitActor,
             const RE::NiPoint3& origin, const RE::NiPoint3& direction, double speedMult, double skyrimDamage);
+        [[nodiscard]] static bool FindTotemGround(const RE::NiPoint3& origin, const RE::NiPoint3& direction,
+            float range, RE::NiPoint3& result);
+        [[nodiscard]] static bool CheckTotemGround(RE::PlayerCharacter* player, const RE::NiPoint3& point, RE::FormID replacing);
+        [[nodiscard]] static RE::NiPoint3 TotemAimPoint(RE::Actor* target);
+        [[nodiscard]] static RE::NiPointer<RE::Actor> TraceTotemShot(const RE::NiPoint3& from,
+            const RE::NiPoint3& unitDir, float range, RE::NiPoint3& end);
+        [[nodiscard]] static bool HasTotemSight(const RE::NiPoint3& from, const RE::NiPoint3& to,
+            RE::Actor* allowed, RE::NiPoint3& contact);
+        static void DrawTotemShot(const RE::NiPoint3& from, const RE::NiPoint3& to, Core::TotemKind kind);
+
         static void DrawArcBolt(const RE::NiPoint3& from, const RE::NiPoint3& to);
         // 하늘에서 at 아래의 바닥으로 내리꽂히는 번개와 천둥. 착탄 연출은 radius(스카이림 단위)에 맞춘다. 주 갱신 스레드에서만 부른다.
         static void DrawSkyBolt(const RE::NiPoint3& at, float radius);
@@ -102,8 +113,14 @@ namespace SkyrimPoE::Runtime
             float power = 1.0f;
             bool found = false;
         };
+        struct NativeFork
+        {
+            RE::MagicSystem::CastingSource source;
+            bool enabled;
+        };
         [[nodiscard]] static RecentEngineShot FindRecentEngineSpellShot(
-            const RE::SpellItem* spell, float fallback, float scale = 1.0f, float maxAgeSec = kFreshEngineShotSec);
+            const RE::SpellItem* spell, float fallback, float scale = 1.0f, float maxAgeSec = kFreshEngineShotSec,
+            std::optional<NativeFork> forkAtCast = std::nullopt);
 
         // 주 갱신 스레드 전용: 플레이어 시선/손 기준 발사 원점·방향 산출 헬퍼
         static void ComputePlayerAim(

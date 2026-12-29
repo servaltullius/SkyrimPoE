@@ -27,7 +27,7 @@ namespace SkyrimPoE::Core
         };
 
         std::optional<Rows> FindRows(const DataPack& pack, std::string_view id, std::uint8_t level,
-            const std::array<int, 3>& bonuses, std::uint8_t quality)
+            const SkillLevelBonuses& bonuses, std::uint8_t quality)
         {
             const auto* gem = pack.FindGem(std::string(id), 1, quality);
             if (!gem || level < 1 || level > kMaxGemLevel) return std::nullopt;
@@ -53,7 +53,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<BannerSkill> ReadBannerSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto rows = FindRows(pack, kWarBannerGemId, level, bonuses, quality);
         const auto* planted = rows ? rows->gem->FindAdditionalEffect("WarBannerPlayer") : nullptr;
@@ -74,7 +74,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<MarkSkill> ReadMarkSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto rows = FindRows(pack, kSnipersMarkGemId, level, bonuses, quality);
         if (!rows) return std::nullopt;
@@ -84,7 +84,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<OfferingSkill> ReadOfferingSkill(const DataPack& pack, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         const auto rows = FindRows(pack, kSoulOfferingGemId, level, bonuses, quality);
         if (!rows) return std::nullopt;

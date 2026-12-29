@@ -2,6 +2,8 @@
 
 #include "core/DamageConversion.h"
 
+#include <algorithm>
+#include <cmath>
 #include <mutex>
 
 namespace SkyrimPoE::Core
@@ -25,6 +27,15 @@ namespace SkyrimPoE::Core
         void ResetFull(double newMax);
         void Clear();
         void Recover(double amount);
+
+        void ReduceRechargeDelay(double seconds) noexcept
+        {
+            if (!(seconds > 0.0) || !std::isfinite(seconds)) return;
+            std::scoped_lock lock(mutex_);
+            // No credit for the next hit. Tick still owns all recovery and the recharge-start event.
+            if (state_.current < state_.max && state_.timeSinceLastHit < state_.rechargeDelay)
+                state_.timeSinceLastHit = std::min(state_.rechargeDelay, state_.timeSinceLastHit + seconds);
+        }
 
         // ES에 들어간 피해만 재충전 지연을 새로 시작한다.
         [[nodiscard]] EnergyShieldAbsorbResult AbsorbDamage(

@@ -4,6 +4,7 @@
 #include "core/StatEngine.h"
 #include "runtime/CallHook.h"
 #include "runtime/CycloneRuntime.h"
+#include "runtime/EquipmentSync.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
@@ -87,11 +88,30 @@ namespace SkyrimPoE::Runtime::MeleeReachRuntime
             return process && process->high ? process->high->attackData.get() : nullptr;
         }
 
-        // 지금 휘두르는 손의 무기가 늘리는 거리 배율. 늘리지 않으면 1.
-        double ReachFactor(const Core::StatSnapshot& stats, const RE::BGSAttackData* attack)
+        struct ReachBonus
+        {
+            double multiplier = 1.0, units = 0.0;
+            bool Active() const noexcept { return multiplier > 1.0 || units > 0.0; }
+            double Factor(double base) const noexcept
+            {
+                return base > 0.0 ? multiplier * (1.0 + units / base) : 1.0;
+            }
+        };
+
+        // 지금 휘두르는 손의 고정 거리와 무기 배율을 두 충돌 판정에 똑같이 적용한다.
+        ReachBonus GetReachBonus(const Core::StatSnapshot& stats, const RE::BGSAttackData* attack)
         {
             const auto hand = static_cast<std::size_t>(attack && attack->IsLeftAttack() ? Core::AttackHand::Off : Core::AttackHand::Main);
-            return 1.0 + std::max(0.0, stats.weaponLocal[hand].meleeStrikeRangeIncPct) / 100.0;
+            ReachBonus bonus{ 1.0 + std::max(0.0, stats.weaponLocal[hand].meleeStrikeRangeIncPct) / 100.0 };
+            const auto& nodes = stats.passiveAilments.weaponNodes;
+            if (!stats.passiveAilments.choiceRules || nodes.AddedRange(true, true) <= 0.0) return bonus;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player) return bonus;
+            const auto kind = EquipmentSync::ClassifyHeldWeapon(player, hand != 0).kind;
+            if (!Core::IsMeleeWeapon(kind)) return bonus;
+            const bool sword = kind == Core::SkyrimWeaponKind::OneHandSword || kind == Core::SkyrimWeaponKind::TwoHandSword;
+            bonus.units = nodes.AddedRange(sword, Core::IsTwoHanded(kind)) * 10.0 * Core::kPoe2ToSkyrimDistanceScale;
+            return bonus;
         }
 
         template <std::size_t Site>
@@ -101,7 +121,7 @@ namespace SkyrimPoE::Runtime::MeleeReachRuntime
             const float reach = original ? original(actor) : 0.0f;
             if (!actor || !actor->IsPlayerRef() || !g_engine || MapDeviceRuntime::IsUninstallCleanupActive()) return reach;
             const auto stats = g_engine->GetSnapshot();
-            return stats ? reach * static_cast<float>(ReachFactor(*stats, CurrentAttack(actor))) : reach;
+            return stats ? reach * static_cast<float>(GetReachBonus(*stats, CurrentAttack(actor)).Factor(reach)) : reach;
         }
 
         Precision::PreHitReturn BeforePrecisionHit(const Precision::HitData& hit)
@@ -188,16 +208,24 @@ namespace SkyrimPoE::Runtime::MeleeReachRuntime
         return g_counts;
     }
 
+    bool HasActiveCollision()
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        return g_precision && player &&
+            g_precision->GetAttackCollisionCapsuleLength(player->GetHandle(), Precision::Collision::Current) > 0.0f;
+    }
+
     void Tick()
     {
         if (!g_precision || !g_engine) return;
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto stats = g_engine->GetSnapshot();
         const auto* attack = player && stats ? CurrentAttack(player) : nullptr;
-        const double factor = attack ? ReachFactor(*stats, attack) : 1.0;
-        const float length = factor > 1.0 && !CycloneRuntime::IsActive() ?
+        const auto bonus = attack ? GetReachBonus(*stats, attack) : ReachBonus{};
+        const float length = bonus.Active() && !CycloneRuntime::IsActive() ?
             g_precision->GetAttackCollisionCapsuleLength(player->GetHandle(), Precision::Collision::Current) : 0.0f;
-        auto* weapon = length > 0.0f ? WeaponNode(player, attack->IsLeftAttack()) : nullptr;
+        const double factor = bonus.Factor(length);
+        auto* weapon = factor > 1.0 ? WeaponNode(player, attack->IsLeftAttack()) : nullptr;
         const auto tip = weapon ? std::optional{ WeaponTip(weapon, length, factor) } : std::nullopt;
         const double thickness = weapon ? CapsuleRadius(weapon) : 0.0;
 

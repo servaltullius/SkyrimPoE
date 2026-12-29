@@ -99,8 +99,15 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             const bool area = shot.rain || shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
                               shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt ||
                               shot.gemStats->effect == Core::BowGemEffect::FreezeShatter;
+            auto support = shot.supports.supportDamage;
+            if (shot.rain && shot.rain->paid && shot.rain->frenzy) {
+                const auto& p = snapshot.passiveAilments.weaponNodes;
+                support.frenzyFirePct = p.frenzyFirePct;
+                support.frenzyColdPct = p.frenzyColdPct;
+                support.frenzyLightningPct = p.frenzyLightningPct;
+            }
             return ResolveNativeHit(target, base, snapshot, { .attack = true, .projectile = true, .area = area,
-                .supportDamage = shot.supports.supportDamage }, false, false,
+                .supportDamage = support }, false, false,
                 shot.supports.dealNoElemental, shot.supports.dealNoChaos, critical);
         }
 
@@ -371,7 +378,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 .consumedFrenzy = shot.rain->frenzy,
                 .projectileSpeedMultiplier = std::max(0.1, 1.0 +
                     (snapshot.passiveAilments.projectileSpeedIncPct + stats.arrowSpeedIncPct) / 100.0),
-                .radiusMultiplier = shot.supports.areaMult * std::sqrt(snapshot.AttackAreaMultiplier()) });
+                .radiusMultiplier = shot.supports.areaMult * std::sqrt(snapshot.AttackAreaMultiplier()),
+                .doubleFrenzyBenefit = shot.rain->doubledFrenzy });
             if (!plan) break;
             auto rain = std::make_shared<PendingRain>();
             rain->plan = *plan;

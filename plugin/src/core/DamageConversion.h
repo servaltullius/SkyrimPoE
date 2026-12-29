@@ -209,19 +209,25 @@ namespace SkyrimPoE::Core
     };
 
     // 기대 방어 되돌림과 피격 고정 보정 전, 방어도와 물리 피해 경감이 막은 양.
+    struct PhysicalHitContext
+    {
+        double energyShieldPoe{};
+        double distanceMetres{};
+    };
+
     [[nodiscard]] PhysicalMitigationPoe EstimatePhysicalMitigationPoe(
         double skyrimPreArmorD,
         std::uint32_t exileLevel,
         const StatSnapshot& snapshot,
         const DataPack& pack,
-        const Config& config) noexcept;
+        const Config& config, PhysicalHitContext hit = {}) noexcept;
 
     [[nodiscard]] double ConvertDefensePhysicalHit(
         double skyrimPreArmorD,
         std::uint32_t exileLevel,
         const StatSnapshot& snapshot,
         const DataPack& pack,
-        const Config& config) noexcept;
+        const Config& config, PhysicalHitContext hit = {}) noexcept;
 
     [[nodiscard]] double ConvertDefenseResistDamage(
         double skyrimPreResistD,

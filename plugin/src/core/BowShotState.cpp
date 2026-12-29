@@ -49,7 +49,8 @@ namespace SkyrimPoE::Core
     {
         if (!shot.gemStats || !shot.stats || shot.stats->resoluteTechnique) return {};
         const double chance = std::clamp((shot.stats->bowBaseCritChancePct +
-            shot.stats->bowWeaponBaseCritChancePct * distanceScale) * shot.supports.critChanceMult, 0.0, 100.0);
+            shot.stats->bowWeaponBaseCritChancePct * (distanceScale + shot.supports.supportDamage.linkedCritIncPct / 100.0)) *
+            shot.supports.critChanceMult, 0.0, 100.0);
         if (!(rollPct >= 0.0 && rollPct < chance)) return {};
         const double bonus = std::max(0.0, shot.stats->bowCritBonusPct * shot.supports.critBonusMult);
         auto target = shot.stats->bowTargetCritical;

@@ -24,7 +24,7 @@ from extract import RAW_ROOT, extract, json_bytes, write_atomic
 from stat_text import game_display_text
 from extract_tree_game10 import DEFAULT_EXTRA
 from tree_game10 import FIXED_CHAOS, GameTables, ids
-from tree_text10 import choice_text, descriptions, keystone_text, parent_text
+from tree_text10 import choice_text, descriptions, gameplay_text, keystone_text, parent_text
 from tree_update10 import update_tree
 from stat_render import StatDescriptions
 
@@ -598,7 +598,9 @@ def attach_display_support(tree, parsed, mixed):
                 if status == "partial":
                     annotation["reason"] = "회오리바람은 이동 감속이 없어 품질로 달라지지 않습니다. 다른 스킬 젬에는 적용됩니다."
                 elif status != "full":
-                    if withheld and line["line"] in lone_drawbacks:
+                    if key == 33369:
+                        annotation["reason"] = "물약·치유와 흡수의 회복 제한을 함께 검토할 때까지 이 노드를 적용하지 않습니다."
+                    elif withheld and line["line"] in lone_drawbacks:
                         annotation["reason"] = "장점을 아직 지원하지 않아 대가도 적용하지 않습니다."
                     elif withheld and blockers - lone_drawbacks:
                         annotation["reason"] = "필요한 소모나 제한이 미지원이라 효과 전체를 보류합니다."
@@ -613,6 +615,7 @@ def attach_display_support(tree, parsed, mixed):
                     # 0.5-specific reasons can be inaccurate for 1.0. Leave a bare "미적용"
                     # label where the parser reports the outcome but no cause is known.
                 support.append(annotation)
+            gameplay_text(entry, support)
             if any(item["status"] != "full" for item in support):
                 entry["statSupport"] = support
                 if all(item["status"] == "unsupported" for item in support) and not node.get("jewelSocket"):

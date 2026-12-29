@@ -1,5 +1,11 @@
 #pragma once
 
+#include "core/Totems.h"
+#include "core/StormPassives.h"
+#include "core/WeaponPassives.h"
+#include "core/EquipmentPassives.h"
+#include "core/AllyPassives.h"
+#include "core/GuardPassives.h"
 #include "core/Charges.h"
 #include "core/PassiveTreeData.h"
 #include "core/ProjectileTravel.h"
@@ -168,6 +174,12 @@ namespace SkyrimPoE::Core
         bool ironWill = false;
 
         // Generation 1 uses its own wording and mechanics.
+        TotemPassives totems{};
+        StormPassives storm{};
+        WeaponPassives weaponNodes{};
+        EquipmentPassives equipment{};
+        AllyPassives allies{};
+        GuardPassives guardNodes{};
         bool poe2 = false;
         bool choiceRules = false;  // PoE2 1.0 and its preview, not the 0.5 generation-1 pack.
         std::array<int, 3> requiredAttributeSkillLevels{};  // Strength, Dexterity, Intelligence
@@ -633,12 +645,14 @@ namespace SkyrimPoE::Core
         // 영문 PoB 3.30 단일 스탯 줄을 해석해 out에 누적한다. 매핑 성공 시 true 반환.
         static bool ParseLine(std::string_view statLine, PassiveStatTotals& out);
         static bool ParsePoe2Effect(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
-        static bool ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone = false);
-        [[nodiscard]] static bool SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules);
+        static bool ParsePoe2Line(std::string_view statLine, PassiveStatTotals& out, bool keystone = false, std::uint32_t node = 0);
+        // 1.0 nodes with inseparable costs share one gate between aggregation and tree support.
+        [[nodiscard]] static bool ValidChoiceBundle(std::uint32_t node, std::span<const std::string> lines, bool keystone);
+        [[nodiscard]] static bool SupportsPoe2Keystone(std::span<const std::string> lines, bool choiceRules, std::uint32_t node = 0);
         [[nodiscard]] static bool IsPoe2Drawback(std::string_view statLine);
         // 결정 553: 장점은 미지원이고 해석되는 줄이 모두 대가인 노드인지 본다.
-        [[nodiscard]] static bool LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules);
-        [[nodiscard]] static std::string_view UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines);
+        [[nodiscard]] static bool LeavesOnlyPoe2Drawbacks(std::span<const std::string> lines, bool choiceRules, std::uint32_t node = 0);
+        [[nodiscard]] static std::string_view UnimplementedPoe2ManaRegenReplacement(std::span<const std::string> lines, bool choiceRules = false, std::uint32_t node = 0);
         [[nodiscard]] static std::map<std::string, double> Describe(const PassiveStatTotals& totals);
 
         // 현재 할당된 패시브 노드 + 마스터리 선택 전체의 스탯을 집계한다.

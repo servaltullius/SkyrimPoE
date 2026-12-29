@@ -32,6 +32,7 @@ namespace SkyrimPoE::Core
         bool ignoreSlows = false;
         double itemRarityPct = 0.0;
         std::vector<std::string> activeGen1CharmIds;
+        std::size_t emptyGen1CharmSlots = 0;
     };
 
     // 5단계(결정 162): 벨트 참(Charms, 1~3칸) 자동 발동·처치 충전·지속시간 관리 순수 엔진

@@ -94,6 +94,7 @@ namespace SkyrimPoE::Core
         effectIncPct_ = p.charmEffectIncPct;
         effectPerEmptySlotIncPct_ = p.charmEffectPerEmptySlotIncPct;
         freeUseChancePct_ = p.charmFreeUseChancePct;
+        anotherCharmChancePct_ = p.choiceRules ? p.equipment.anotherCharmChancePct : 0.0;
         extraSlots_ = p.additionalCharmSlots;
     }
 
@@ -105,6 +106,7 @@ namespace SkyrimPoE::Core
         activeTimers_.clear();
         chargeGainFactor_ = chargeCostFactor_ = durationFactor_ = effectExpiryRate_ = 1.0;
         chargeRegenPerSec_ = effectIncPct_ = effectPerEmptySlotIncPct_ = freeUseChancePct_ = 0.0;
+        anotherCharmChancePct_ = 0.0;
         extraSlots_ = 0;
     }
 
@@ -164,8 +166,10 @@ namespace SkyrimPoE::Core
         return true;
     }
 
-    bool Gen1CharmSystem::TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct)
+    bool Gen1CharmSystem::TryTrigger(Gen1CharmTrigger trigger, double freeUseRollPct, double anotherRollPct,
+        bool* usedAnother)
     {
+        if (usedAnother) *usedAnother = false;
         std::scoped_lock lock(mutex_);
         if (EffectiveSlots() == 0) {
             return false;
@@ -184,6 +188,18 @@ namespace SkyrimPoE::Core
             if (slot.charges < cost) continue;
             activeTimers_.emplace(slot.charmId, EffectDuration(*definition));
             if (freeUseRollPct >= freeUseChancePct_) slot.charges -= cost;
+            // One additional distinct charm, in slot order, with no charge or trigger requirement.
+            if (anotherRollPct >= 0.0 && anotherRollPct < anotherCharmChancePct_) {
+                for (std::size_t j = 0; j < EffectiveSlots(); ++j) {
+                    const auto& other = slots_[j];
+                    if (other.charmId.empty() || activeTimers_.contains(other.charmId)) continue;
+                    if (const auto* extra = FindCharm(other.charmId)) {
+                        activeTimers_.emplace(other.charmId, EffectDuration(*extra));
+                        if (usedAnother) *usedAnother = true;
+                        break;
+                    }
+                }
+            }
             return true;
         }
         return false;
@@ -266,6 +282,9 @@ namespace SkyrimPoE::Core
             return bonuses;
         }
 
+        for (std::size_t i = 0; i < EffectiveSlots(); ++i) {
+            if (slots_[i].charmId.empty()) ++bonuses.emptyGen1CharmSlots;
+        }
         const double effectMultiplier = EffectMultiplier();
         for (const auto& [charmId, remainingSec] : activeTimers_) {
             const auto* definition = FindCharm(charmId);

@@ -7,7 +7,7 @@
 namespace SkyrimPoE::Core
 {
     std::optional<BowGemStats> ResolveBowGemStats(const DataPack& pack, const std::string& gemId, std::uint8_t level,
-        const std::array<int, 3>& bonuses, std::uint8_t quality)
+        const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
         if (pack.Generation() != 1 || level == 0 || level > kMaxGemLevel) return std::nullopt;
         const auto* def = pack.FindGem(gemId, 1, quality);

@@ -94,6 +94,8 @@ namespace SkyrimPoE::Core
     struct Layer2Input
     {
         PassiveObservations passiveConditions;
+        TotemPresence totems{};
+        unsigned recentElementHits{};
         bool moving = false;
         bool lowLife = false;
         bool fullLife = false;
@@ -127,7 +129,7 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] PoeSkillCosts ComputePoe2SkillCosts(double baseManaCost, double flatManaCostDelta,
         const PassiveStatTotals& passives, bool isAttack, bool isSpell, bool bloodMagic,
-        bool phylacteryWithoutEnergyShield = false) noexcept;
+        bool phylacteryWithoutEnergyShield = false, bool isMark = false, bool isChannelling = false) noexcept;
 
     // PoB Modules/Common.lua:648-654 round(val) / round(val, dec)
     [[nodiscard]] double PobRound(double value) noexcept;
@@ -144,8 +146,11 @@ namespace SkyrimPoE::Core
     {
         double gainAsPhysicalPct = 0.0;
         double elementalMult = 1.0;
+        double linkedDamageIncPct{}, linkedSpeedIncPct{}, linkedCritIncPct{};
+        double frenzyFirePct{}, frenzyColdPct{}, frenzyLightningPct{};
         void Include(const GemLevelData& level) noexcept;
-        [[nodiscard]] bool Active() const noexcept { return gainAsPhysicalPct != 0.0 || elementalMult != 1.0; }
+        [[nodiscard]] bool Active() const noexcept { return gainAsPhysicalPct != 0.0 || elementalMult != 1.0 || linkedDamageIncPct != 0.0 ||
+            linkedSpeedIncPct != 0.0 || linkedCritIncPct != 0.0 || frenzyFirePct != 0.0 || frenzyColdPct != 0.0 || frenzyLightningPct != 0.0; }
         [[nodiscard]] double Factor(DamageType type) const noexcept
         {
             return type == DamageType::Fire || type == DamageType::Cold || type == DamageType::Lightning
@@ -543,6 +548,7 @@ namespace SkyrimPoE::Core
         bool offHand = false;  // 쌍수의 왼손 적중
         unsigned piercedEnemies = 0;
         SupportDamage supportDamage;
+        double totemDamageIncPct{};
     };
 
     // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
@@ -579,7 +585,7 @@ namespace SkyrimPoE::Core
     struct StatSnapshot
     {
         std::uint64_t version = 0;
-        std::array<int, 3> requiredAttributeSkillLevels{};
+        SkillLevelBonuses requiredAttributeSkillLevels{};
         int allSkillQuality = 0;
         // 젬 자체의 품질에 패시브의 "모든 스킬의 품질"을 더한 값. 스킬 효과와 설명은 이 값을 쓴다.
         [[nodiscard]] std::uint8_t SkillQuality(std::uint8_t gemQuality) const noexcept
@@ -618,9 +624,12 @@ namespace SkyrimPoE::Core
         double physicalThorns = 0.0;
         double openingThornsExtra = 0.0;
         double stunThreshold = 0.0;
-        [[nodiscard]] double StaggerAvoidance() const noexcept
+        [[nodiscard]] double StaggerAvoidance(bool channelling = false) const noexcept
         {
-            return poeMaxLife > 0.0 && stunThreshold > poeMaxLife ? 1.0 - poeMaxLife / stunThreshold : 0.0;
+            const double threshold = poeMaxLife > 0.0 && stunThreshold > poeMaxLife ? 1.0 - poeMaxLife / stunThreshold : 0.0;
+            if (!channelling || !passiveAilments.choiceRules) return threshold;
+            const double avoid = std::clamp(passiveAilments.guardNodes.channelStunAvoidPct / 100.0, 0.0, 1.0);
+            return threshold + (1.0 - threshold) * avoid;
         }
         double poeMaxLife = 0.0;
         double poeMaxMana = 0.0;
@@ -716,6 +725,8 @@ namespace SkyrimPoE::Core
         PerCharge<std::uint8_t> charges{};
 
         // 5단계(결정 161~164): 정신력·오라·전령·고유 특수 효과·참 면역
+        TotemOwnerBonuses totemBonuses{};
+        std::uint32_t totemReservedSpirit{};
         std::uint32_t baseMaxSpirit = 0;  // 기본 이정표 진행분, INI와 장비 제외
         std::uint32_t maxSpirit = 0;
         std::uint32_t reservedSpirit = 0;
@@ -728,6 +739,7 @@ namespace SkyrimPoE::Core
         bool poe2HeraldThunderActive = false;
         bool poe2HeraldPlagueActive = false;
         bool gen1CharmActive = false;
+        bool highestGemAttribute = false;
         bool arcaneSurgeActive = false;
         bool onslaughtActive = false;
         bool heraldOfIceActive = false;
@@ -840,6 +852,7 @@ namespace SkyrimPoE::Core
         void SetLayer2(const Layer2Input& input);
         void UpdateLayer2(const std::function<void(Layer2Input&)>& mutator);
         void SetPassiveConditions(const PassiveObservations& observations);
+        void SetTotemState(const TotemPresence& presence);
         void SetCharges(const PerCharge<std::uint8_t>& counts);
         void SetRage(std::uint16_t count);
         void SetSkillBuffs(const SkillBuffs& buffs);

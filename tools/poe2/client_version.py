@@ -1,7 +1,11 @@
 """The PoE2 client release that the 1.0 development data follows."""
 
+import os
 from pathlib import Path
 
+
+# Match plugin/build.bat: the selected root contains both build/ and package/.
+TRIAL_BUILD = Path(os.environ.get("POE_PLUGIN_BUILD_ROOT") or "G:/skyrim-build/SkyrimPoE") / "build"
 
 CLIENT_VERSION = "1.0.1"
 CLIENT_TAG = f"poe2_production/tags/{CLIENT_VERSION}"

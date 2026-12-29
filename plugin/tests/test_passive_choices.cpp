@@ -14,6 +14,7 @@
 #include "core/HeraldCore.h"
 #include "core/MetaBuffCore.h"
 #include "core/PassiveTree.h"
+#include "core/PassiveBatch.h"
 #include "core/SaveRecordFormat.h"
 #include "runtime/ChoiceTrialChecks.h"
 
@@ -944,8 +945,203 @@ namespace
         return result;
     }
 
-    // Probe one ordinary three-point route per starter. These are test cases,
-    // not implicit class selections or route recommendations in the panel.
+    // Run the native allocation and save paths too. This intentionally permits
+    // old characters from locked ascendancies and travelling through inert nodes.
+    void CheckFirstPassivePath(const PassiveTreeData& data, const PassiveNodeDef& node)
+    {
+        if (node.id == 34566) {
+            POE_CHECK(node.isMultipleChoice && data.FindHubOptions(node.id));
+            return;
+        }
+        Config config;
+        config.freePassiveRefund = true;
+        PassiveTreeState state;
+        const auto& asc = node.ascendancyId.empty() ? node.unlockAscendancy : node.ascendancyId;
+        if (asc.empty()) {
+            POE_CHECK(Tree::SelectClass(data, state, "cls.Witch").ok);
+        } else {
+            state = Start(data, asc);
+        }
+        POE_CHECK(!node.variants.contains(state.classContentId) && !node.variants.contains(state.ascendancyId));
+        const auto follow = [&](std::uint32_t id) {
+            const auto path = Tree::ComputeShortestPath(data, state, id);
+            if (path.empty() || path.back() != id || !Tree::AllocatePath(data, state, path, 100, config,
+                    0, Pick(data, path, true), Pick(data, path, false)).ok)
+                throw std::runtime_error("first passive batch: allocation failed at " + std::to_string(id));
+        };
+        for (auto gate : node.unlock) if (!state.IsAllocated(gate)) follow(gate);
+        follow(node.id);
+        RoundTrip(data, state);
+        const auto on = PassiveStatParser::AggregateTree(data, state);
+        POE_CHECK(Tree::RefundNode(data, state, node.id, 100, config).ok);
+        POE_CHECK(!state.IsAllocated(node.id));
+        RoundTrip(data, state);
+        const auto off = PassiveStatParser::AggregateTree(data, state);
+        if (on.parsedStatLines != off.parsedStatLines + node.stats.size() ||
+            on.unparsedStatLines != off.unparsedStatLines)
+            throw std::runtime_error("first passive batch: allocation delta for " + std::to_string(node.id));
+    }
+
+    // Exercise the developer pack, not a second list of English stat strings.
+    // Single-node states check old saves as well as nodes behind an unfinished branch.
+    void CheckFirstPassiveBatch(const PassiveTreeData& data)
+    {
+        const auto total = [&](std::initializer_list<std::uint32_t> ids) {
+            PassiveTreeState state;
+            state.generation = data.Generation();
+            state.classSelected = true;
+            state.allocatedNodes = ids;
+            return PassiveStatParser::AggregateTree(data, state);
+        };
+        std::set<std::uint32_t> tested;
+        const auto check = [&](std::uint32_t id, bool totem) {
+            const auto* node = data.FindNode(id);
+            POE_CHECK(node && !node->deferred && !node->stats.empty());
+            POE_CHECK(tested.insert(id).second);
+            CheckFirstPassivePath(data, *node);
+            const auto stats = total({ id });
+            // 34566 is a pre-existing, free routing hub. 46454 changes the choices
+            // on attribute nodes instead of granting three bonuses immediately.
+            const bool structural = id == 34566 || id == 46454;
+            if (stats.unparsedStatLines || stats.parsedStatLines != node->stats.size() ||
+                PassiveStatParser::Describe(stats).empty() != structural ||
+                stats.totems.enabled != totem) {
+                throw std::runtime_error("first passive batch: stat mismatch for " + std::to_string(id));
+            }
+        };
+        for (auto id : kFirstPassiveNodes) check(id, false);
+        for (auto id : kFirstTotemNodes) check(id, true);
+        POE_CHECK(tested.size() == 311);
+        for (auto id : { 2857u, 5332u, 15986u, 17330u, 29074u, 37523u, 38329u, 39640u, 45202u, 52374u, 61985u, 63759u }) {
+            const auto& node = *data.FindNode(id);
+            const bool keystone = node.kind == PassiveNodeKind::Keystone;
+            for (std::size_t i = 0; i < node.stats.size(); ++i) {
+                auto lines = node.stats;
+                lines[i].append(" while on full Life");
+                POE_CHECK(!PassiveStatParser::ValidChoiceBundle(id, lines, keystone));
+                lines.erase(lines.begin() + i);
+                POE_CHECK(!PassiveStatParser::ValidChoiceBundle(id, lines, keystone));
+            }
+        }
+        const auto bond = total({ 45202 }).totems;
+        POE_CHECK(bond.Bond() && bond.Limit(TotemKind::Artillery) == 2);
+        POE_CHECK(total({ 12054, 37523, 45202 }).totems.Limit(TotemKind::Artillery) == 4);
+
+        // The same parser handles partly implemented nodes. Do not unlock their
+        // missing lines or replace their original, independently usable stats.
+        for (auto id : { 1718u, 39411u, 62609u, 23557u, 51820u, 5580u, 33369u }) {
+            POE_CHECK(data.FindNode(id));
+            const auto held = total({ id });
+            POE_CHECK(!held.totems.enabled && held.parsedStatLines == 0);
+            POE_CHECK(PassiveStatParser::Describe(held).empty());
+        }
+        for (auto id : { 3723u, 27049u }) {
+            const auto* n = data.FindNode(id);
+            POE_CHECK(n && n->stats.size() == 2);
+            const auto original = total({ id });
+            PassiveStatTotals expected;
+            expected.poe2 = expected.choiceRules = true;
+            POE_CHECK(PassiveStatParser::ParsePoe2Line(n->stats.front(), expected, false, id));
+            POE_CHECK(original.parsedStatLines == 1 && original.unparsedStatLines == 1);
+            POE_CHECK(id == 3723 ? original.incAttackDamagePct == 8 : original.flatMana == 30);
+            POE_CHECK(!original.totems.enabled &&
+                PassiveStatParser::Describe(original) == PassiveStatParser::Describe(expected));
+        }
+        for (auto id : { 37u, 49874u }) {
+            const auto* n = data.FindNode(id);
+            POE_CHECK(n && n->stats.size() == 3);
+            const auto original = total({ id });
+            PassiveStatTotals expected;
+            expected.poe2 = expected.choiceRules = true;
+            if (id == 37) expected.incStrPct = 15;
+            else expected.flatLife = 200;
+            POE_CHECK(original.parsedStatLines == 1 && original.unparsedStatLines == 2);
+            POE_CHECK(PassiveStatParser::Describe(original) == PassiveStatParser::Describe(expected));
+        }
+        // Vaal Pact must not change either leech or unrelated recovery from old allocations.
+        PassiveTreeState old;
+        old.generation = data.Generation();
+        old.classSelected = true;
+        old.allocatedNodes = { 2119, 4665, 33369 };
+        const auto before = total({ 2119, 4665 });
+        POE_CHECK(before.parsedStatLines == 2);
+        POE_CHECK(PassiveStatParser::Describe(PassiveStatParser::AggregateTree(data, old)) ==
+            PassiveStatParser::Describe(before));
+        POE_CHECK(std::ranges::find(old.allocatedNodes, 33369u) != old.allocatedNodes.end());
+    }
+
+    void CheckFirstAscendancyPaths(const PassiveTreeData& data)
+    {
+        Config config;
+        config.freePassiveRefund = true;
+        const auto follow = [&](PassiveTreeState& state, std::initializer_list<std::uint32_t> expected) {
+            const auto path = Tree::ComputeShortestPath(data, state, *std::prev(expected.end()));
+            POE_CHECK(std::ranges::equal(path, expected));
+            POE_CHECK(Tree::AllocatePath(data, state, path, 100, config, 0,
+                Pick(data, path, true), Pick(data, path, false)).ok);
+            RoundTrip(data, state, 100);
+            return PassiveStatParser::AggregateTree(data, state);
+        };
+        auto tactician = Start(data, "asc.Tactician");
+        const auto two = follow(tactician, { 12054, 37523 });
+        POE_CHECK(two.totems.enabled && two.totems.manual && two.totems.damagePct == 20);
+        POE_CHECK(two.totems.Limit(TotemKind::Artillery) == 2 && !two.totems.embankments);
+        POE_CHECK_NEAR(two.totems.Interval(TotemKind::Artillery), 1.0 / 1.3, 1e-9);
+        const auto four = follow(tactician, { 24696, 4086 });
+        POE_CHECK(four.totems.damagePct == 40 && four.totems.embankments);
+        const auto six = follow(tactician, { 46522, 44746 });
+        POE_CHECK(six.totems.damagePct == four.totems.damagePct && six.totems.embankments);
+        POE_CHECK(six.parsedStatLines == four.parsedStatLines + 2 && six.storm.moreBuildup && !four.storm.moreBuildup);
+        for (auto id : { 44746u, 46522u, 4086u, 24696u, 37523u }) {
+            POE_CHECK(Tree::RefundNode(data, tactician, id, 100, config).ok);
+        }
+        const auto one = PassiveStatParser::AggregateTree(data, tactician).totems;
+        POE_CHECK(one.enabled && !one.manual && !one.embankments && one.damagePct == 20);
+        POE_CHECK(one.Limit(TotemKind::Artillery) == 1 && one.Duration() == 8);
+        POE_CHECK(Tree::RefundNode(data, tactician, 12054, 100, config).ok);
+        RoundTrip(data, tactician, 100);
+        POE_CHECK(!PassiveStatParser::AggregateTree(data, tactician).totems.enabled);
+
+        const auto entry = [&](std::string_view asc, std::uint32_t small, std::uint32_t notable) {
+            auto state = Start(data, asc);
+            const auto original = follow(state, { small });
+            const auto applied = follow(state, { notable });
+            POE_CHECK(applied.parsedStatLines > original.parsedStatLines);
+            if (notable == 61985) POE_CHECK(applied.storm.HeavySnows() && !original.storm.HeavySnows());
+            POE_CHECK(PassiveStatParser::Describe(applied) != PassiveStatParser::Describe(original));
+            POE_CHECK(Tree::RefundNode(data, state, notable, 100, config).ok);
+            RoundTrip(data, state, 100);
+            POE_CHECK(PassiveStatParser::Describe(PassiveStatParser::AggregateTree(data, state)) ==
+                PassiveStatParser::Describe(original));
+        };
+        entry("asc.Stormweaver", 13673, 61985);
+        entry("asc.Chronomancer", 54194, 10987);
+        entry("asc.Amazon", 6109, 63254);
+        entry("asc.Witchhunter", 20830, 37078);
+        entry("asc.Oracle", 15275, 52374);
+
+        // Both routes through Path Seeker must preserve all three ids beyond 16 bits.
+        for (const auto option : { 12795u, 57253u }) {
+            auto ranger = Start(data, "asc.Pathfinder");
+            const std::vector<std::uint32_t> path{ 12183, 16433, 36676, 46454 };
+            POE_CHECK(Tree::ComputeShortestPath(data, ranger, 46454) == path);
+            POE_CHECK(Tree::AllocatePath(data, ranger, path, 100, config, 0, {}, {{16433, option}}).ok);
+            POE_CHECK(Tree::AllocatePath(data, ranger, {13828, 1140}, 100, config, 0, {{1140, 65537}}).ok);
+            for (const auto value : { 65537u, 65538u, 65539u }) {
+                if (value != 65537) POE_CHECK(Tree::ChangeAttribute(data, ranger, 1140, value, 100, config).ok);
+                const auto before = ranger;
+                POE_CHECK(!Tree::RefundNode(data, ranger, 46454, 100, config).ok);
+                POE_CHECK(!Tree::RefundAll(data, ranger, true, 100, config).ok);
+                POE_CHECK(before == ranger && ranger.attributeSelections.at(1140) == value);
+                RoundTrip(data, ranger);
+            }
+            POE_CHECK(Tree::ChangeAttribute(data, ranger, 1140, 26297, 100, config).ok);
+            POE_CHECK(Tree::RefundAll(data, ranger, true, 100, config).ok);
+            POE_CHECK(ranger.attributeSelections.at(1140) == 26297);
+            RoundTrip(data, ranger);
+        }
+    }
+
     std::size_t CheckCombatPaths(const PassiveTreeData& data)
     {
         std::size_t checked = 0;
@@ -1020,6 +1216,8 @@ namespace
         return checked;
     }
 
+    // Probe one ordinary three-point route per starter. These are test cases,
+    // not implicit class selections or route recommendations in the panel.
     void CheckStarterPaths(const PassiveTreeData& data)
     {
         const auto check = [&](std::string_view cls, const std::vector<std::uint32_t>& path,
@@ -1057,6 +1255,8 @@ int CheckChoiceTreeData(const json& root, const DataPack& gems)
     const auto data = Load(root.at("tree"));
     const auto answers = CheckChoiceAnswers(root.at("tree"), data);
     CheckStarterPaths(data);
+    CheckFirstPassiveBatch(data);
+    CheckFirstAscendancyPaths(data);
     const auto combatPaths = CheckCombatPaths(data);
     std::vector<std::uint32_t> parents, effects, branches, hints, stones;
     for (const auto& [id, n] : data.AllNodes()) {
@@ -1373,7 +1573,8 @@ int CheckChoiceTreeData(const json& root, const DataPack& gems)
     std::cout << "choices " << matches << "/705, warlords " << available << "/36, subsets " << subsets
               << "/12288, hints " << hints.size() << ", starts " << dependent << ", old hub " << hub->size()
               << ", keystone paths " << paths << ", grants " << grants << ", skills " << granted.size()
-              << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths " << combatPaths << '\n';
+              << ", executable " << ready << " + Into the Breach, starter paths 3, combat paths " << combatPaths
+              << ", first passives 311, allocation and refund paths 310, featured ascendancies 7" << '\n';
     return 0;
 }
 

@@ -1,5 +1,8 @@
 #include "PCH.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/TotemRuntime.h"
+#include "core/TotemSave.h"
+#include "core/TreeVersion.h"
 #include "core/InputAssignment.h"
 #include "runtime/GridProvider.h"
 #include "runtime/SkyUiTooltip.h"
@@ -413,6 +416,7 @@ namespace SkyrimPoE::Runtime
 
         void ResetMemoryState(bool afterCleanup = false)
         {
+            TotemRuntime::Reset();
             g_pendingGen1Equipment.reset();
             g_preservedGen1Equipment = {};
             if (g_queue) {
@@ -639,6 +643,35 @@ namespace SkyrimPoE::Runtime
                 std::move(savedWorldDrops), std::move(savedMapState), std::move(savedSpeedMods), std::move(gen1Equipment) };
         }
 
+        // Both a normal save and the rollback snapshot made immediately before a load need TTMS.
+        // GENR stays last: never seal an incomplete snapshot if the extra record or byte budget failed.
+        bool WriteWorldSnapshot(const Snapshot& snapshot, const Core::SaveGeneration& generation,
+            const RecordSink& sink, const Report& warning, const Report& omission)
+        {
+            if (!Core::UsesTreeChoices(generation.contentGeneration, generation.gameVersion))
+                return WriteSnapshot(snapshot, generation, sink, warning, omission);
+            const auto world = TotemRuntime::Save();
+            if (!world.state.count && world.pending.empty() && !world.selection && world.state.recentSeconds == 0)
+                return WriteSnapshot(snapshot, generation, sink, warning, omission);
+            auto record = Core::WriteTotemRecord(world);
+            if (!record) {
+                if (warning) warning("SaveLoad: rejected invalid TTMS before writing the snapshot.");
+                return false;
+            }
+            std::size_t budget = Core::kMaxCosaveBytes;
+            return WriteSnapshot(snapshot, generation, [&](Core::RawSaveRecord&& part) {
+                const auto size = Core::kSaveRecordHeaderBytes + part.bytes.size();
+                if (size > budget) return false;
+                budget -= size;
+                if (part.type == kRecordGeneration &&
+                    (Core::kSaveRecordHeaderBytes + record->bytes.size() > budget || !sink(std::move(*record)))) {
+                    if (warning) warning("SaveLoad: failed to write TTMS before GENR.");
+                    return false;
+                }
+                return sink(std::move(part));
+            }, warning, omission);
+        }
+
         // SKSE 코세이브 콜백: 저장(메모리 스냅샷만 기록, 예약 큐는 저장하지 않음).
         void OnSave(SKSE::SerializationInterface* intfc)
         {
@@ -687,7 +720,7 @@ namespace SkyrimPoE::Runtime
                         // Raw replay retains the old FormID indexes if the load order changed (contract 4.6).
                         complete = Core::ReplaySaveRecords(g_cosave.RecordsForSave(), emit);
                     } else {
-                        complete = WriteSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration),
+                        complete = WriteWorldSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration),
                             *g_worldGeneration, emit,
                             [&](std::string_view warning) {
                                 ++diagnostics.failedRecords;
@@ -898,6 +931,14 @@ namespace SkyrimPoE::Runtime
         {
             const auto contentGeneration = pack.contentGeneration;
             const auto playerRates = ReadPlayerRates(g_cosave.current).value();
+            const bool totemWorld = Core::UsesTreeChoices(contentGeneration, pack.gameVersion);
+            Core::TotemWorldSave loadedTotems;
+            if (!Core::ReadTotemRecord(g_cosave.current, totemWorld,
+                [serialization](std::uint32_t raw, std::uint32_t& resolved) {
+                    return serialization->ResolveFormID(raw, resolved);
+                }, loadedTotems)) {
+                return "토템 코세이브의 판·참조·기록이 유효하지 않아 원본을 보존합니다.";
+            }
             PersistentState loadedState;
             bool hasCore = false;
             std::uint32_t loadedCoreVersion = 0;
@@ -1241,7 +1282,7 @@ namespace SkyrimPoE::Runtime
                     } else {
                         SKSE::log::error("SaveLoad: STRT 레코드(v{})를 읽지 못했습니다.", version);
                     }
-                } else if (type != kRecordGeneration && type != kRecordGrantedSkills) {
+                } else if (type != kRecordGeneration && type != kRecordGrantedSkills && type != Core::kRecordTotems) {
                     SKSE::log::warn("SaveLoad: ignoring unknown record type 0x{:08X}.", type);
                 }
             }
@@ -1420,6 +1461,7 @@ namespace SkyrimPoE::Runtime
                 std::scoped_lock lock(g_speedModMutex);
                 g_pendingSpeedModReverts = std::move(loadedSpeedMods);
             }
+            if (totemWorld) TotemRuntime::StageLoad(std::move(loadedTotems));
             UpdateStatLayerFromState();
 
             SKSE::log::info(
@@ -1860,7 +1902,7 @@ namespace SkyrimPoE::Runtime
         Core::SaveRecordBatch snapshot;
         try {
             if (saveNormalState) {
-                snapshot.complete = WriteSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration), *g_worldGeneration,
+                snapshot.complete = WriteWorldSnapshot(CaptureSaveSnapshot(g_worldGeneration->contentGeneration), *g_worldGeneration,
                     [&](Core::RawSaveRecord&& record) {
                         snapshot.records.push_back(std::move(record));
                         return true;

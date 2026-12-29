@@ -15,6 +15,17 @@
 
 namespace SkyrimPoE::Core
 {
+    struct SkillLevelBonuses
+    {
+        std::array<int, 3> attributes{};
+        int cold{}, chaos{};
+
+        constexpr bool operator==(const SkillLevelBonuses&) const = default;
+        constexpr SkillLevelBonuses() = default;
+        constexpr SkillLevelBonuses(const std::array<int, 3>& values) : attributes(values) {}
+        constexpr SkillLevelBonuses(int str, int dex, int intel) : attributes{ str, dex, intel } {}
+    };
+
     struct PoEConstants
     {
         double monsterDamageMult = 1.5;
@@ -157,6 +168,7 @@ namespace SkyrimPoE::Core
         std::string helpText;    // 세대 1 화면 설명 틀(GemHelp가 레벨 수치를 채움)
         std::string effectText;  // 보조 젬 소켓 옆에 붙는 짧은 효과 틀(결정 557)
         std::string qualityHelpText;  // 품질이 붙은 젬에만 덧붙이는 설명 틀(GemHelp가 품질 수치를 채움)
+        bool coldTag{}, chaosTag{}, persistentBuff{};
         std::uint8_t color = 0;  // 1=Str, 2=Dex, 3=Int
         bool isSupport = false;
         GemKind kind = GemKind::Unknown;
@@ -186,7 +198,7 @@ namespace SkyrimPoE::Core
         // 요구치는 보유 레벨에서만 검사한다. 효과·비용·점유는 공통으로 존재하는 계산 행을 쓴다.
         std::array<bool, 3> requiredAttributes{};  // 힘, 민첩, 지능
         [[nodiscard]] std::uint8_t CalculationLevel(
-            std::uint8_t natural, const std::array<int, 3>& bonuses) const;
+            std::uint8_t natural, const SkillLevelBonuses& bonuses) const;
         [[nodiscard]] const GemLevelData* GetCalculationRow(std::uint8_t level) const;
         // 그 품질이 주는 정수 값(설명문용). 품질로 오르지 않는 스탯은 0이다.
         [[nodiscard]] double QualityStat(const std::string& key, std::uint8_t quality) const;

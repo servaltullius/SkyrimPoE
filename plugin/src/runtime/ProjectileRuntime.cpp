@@ -1,8 +1,10 @@
 #include "PCH.h"
+#include "core/TotemCommands.h"
 #include "runtime/BladePillarRuntime.h"
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/TotemRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/AilmentRuntime.h"
@@ -226,6 +228,9 @@ namespace SkyrimPoE::Runtime
         // pierces with the same bounded, versioned handle used for duplicate impact suppression.
         std::unordered_map<std::uint32_t, ProjectileRuntime::NativeImpact> g_nativeImpactedHandles;
         std::deque<std::uint32_t> g_nativeImpactedOrder;
+        // Store the launch-time fork roll for engine-owned missiles. A bounded
+        // list avoids retaining handles for shots that leave the world.
+        Core::NativeSpellForks g_nativeForks;
 
         bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal, ProjectileRuntime::NativeImpact impact = {})
         {
@@ -773,13 +778,14 @@ namespace SkyrimPoE::Runtime
 
         struct AimRayHit
         {
+            float normalZ{};
             bool hit = false;
             RE::NiPoint3 position{};
             RE::NiPointer<RE::Actor> hitActor;
         };
 
         // 엔진 Havok 광선 검사(bhkWorld::PickObject, kProjectile): 플레이어 자신·아군·시체·투명 층을 건너뛰고 첫 충돌 지점을 찾는다.
-        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies, bool skipActors = false)
+        AimRayHit CastWorldAimRay(RE::PlayerCharacter* player, RE::NiPoint3 from, const RE::NiPoint3& to, bool skipAllies, bool skipActors = false, RE::FormID ignored = 0)
         {
             AimRayHit out;
             auto* cell = player ? player->GetParentCell() : nullptr;
@@ -819,9 +825,10 @@ namespace SkyrimPoE::Runtime
                 const float hitAt = hitFraction * remLen;
                 auto* hitActor = ref ? ref->As<RE::Actor>() : nullptr;
                 const bool passable = ref == player || IsAimRayIgnorableLayer(layer) ||
-                    (hitActor && (skipActors || hitActor->IsDead())) ||
+                    (hitActor && (skipActors || hitActor->IsDead() || (ignored && hitActor->GetFormID() == ignored))) ||
                     (skipAllies && hitActor && SkillExecution::IsAllyOfPlayer(player, hitActor));
                 if (!passable) {
+                    out.normalZ = pick.rayOutput.normal.quad.m128_f32[2];
                     out.hit = true;
                     out.position = from + dir * hitAt;
                     out.hitActor = RE::NiPointer<RE::Actor>{ hitActor };
@@ -2236,13 +2243,17 @@ namespace SkyrimPoE::Runtime
                         auto* player = RE::PlayerCharacter::GetSingleton();
                         if (player && rt.spell && rt.shooter.get().get() == player) {
                             if (const auto bound = NativeSpellRuntime::FindBoundSpell(rt.spell);
-                                bound && bound->aug.valid && bound->spell &&
-                                (bound->aug.pierceCount > 0 || bound->aug.pierceChancePct > 0.0 ||
-                                 bound->aug.forkEnabled || bound->aug.chainCount > 0)) {
-                                bool claimed = false;
+                                bound && bound->aug.valid && bound->spell) {
+                                bool passiveFork = false, claimed = false;
                                 {
+                                    // A competing impact must not take the stored roll
+                                    // separately from the one callback that owns this hit.
                                     std::scoped_lock lk(g_shotMutex);
-                                    claimed = MarkNativeHandleImpactedLocked(handleVal);
+                                    if (generation != g_queue->CurrentGeneration()) return result;
+                                    passiveFork = g_nativeForks.Take(handleVal);
+                                    if (passiveFork || bound->aug.pierceCount > 0 || bound->aug.pierceChancePct > 0.0 ||
+                                        bound->aug.forkEnabled || bound->aug.chainCount > 0)
+                                        claimed = MarkNativeHandleImpactedLocked(handleVal);
                                 }
                                 if (claimed) {
                                     TrackedNativeShot fresh{};
@@ -2250,7 +2261,7 @@ namespace SkyrimPoE::Runtime
                                     fresh.handle = self;
                                     fresh.remainingPierce = bound->aug.pierceCount;
                                     fresh.pierceChancePct = bound->aug.pierceChancePct;
-                                    fresh.canFork = bound->aug.forkEnabled;
+                                    fresh.canFork = passiveFork || bound->aug.forkEnabled;
                                     fresh.remainingChain = bound->aug.chainCount;
                                     fresh.generation = 0;
                                     // 엔진이 쏜 0번 발: 잡은 때의 칸 배율과 그 발의 power(이중 시전 등)를 재발사가 이어받는다.
@@ -2318,6 +2329,106 @@ namespace SkyrimPoE::Runtime
             static float turn = 0.0f;
             turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
             return { std::sin(turn), std::cos(turn), 0.0f };
+        }
+    }
+
+
+    bool ProjectileRuntime::FindTotemGround(const RE::NiPoint3& origin, const RE::NiPoint3& direction,
+                         float range, RE::NiPoint3& result)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !(range > 0.0f) || !std::isfinite(range)) return false;
+        const auto length = direction.Length();
+        if (!(length > 0.0001f) || !std::isfinite(length)) return false;
+        // Aim can originate at a third-person camera. Limit the final distance
+        // from the player and also test the player's own unobstructed line.
+        const auto distance = range + origin.GetDistance(player->GetPosition());
+        const auto ray = CastWorldAimRay(player, origin, origin + direction * (distance / length), true);
+        if (!ray.hit || ray.hitActor || !(ray.normalZ >= 0.7071f) ||
+            !(ray.position.GetDistance(player->GetPosition()) <= range)) return false;
+        result = ray.position + RE::NiPoint3{0, 0, 2};
+        return true;  // Check the footprint after the ledger has identified any replacement.
+    }
+
+    bool ProjectileRuntime::CheckTotemGround(RE::PlayerCharacter* player, const RE::NiPoint3& point, RE::FormID replacing)
+    {
+        if (!player) return false;
+        const auto up = RE::NiPoint3{0, 0, 1};
+        const auto start = player->GetPosition() + up * 54.0f;
+        const auto eye = point + up * 36.0f;
+        auto* lists = RE::ProcessLists::GetSingleton();
+        if (!lists || player->GetPosition().GetDistance(point) < Core::kTotemRadius + 24.0f) return false;
+        for (const auto& handle : lists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || actor->GetFormID() == replacing || actor->IsDisabled() || actor->IsDead()) continue;
+            if (ProjectileGeometry::DistanceToBody(eye, actor.get()) < Core::kTotemRadius) return false;
+        }
+        const auto sight = CastWorldAimRay(player, start, eye, false, false, replacing);
+        if (sight.hit && sight.position.GetDistance(eye) > 2.0f) return false;
+        const auto floor = CastWorldAimRay(player, eye, point - up * 10.0f, false, false, replacing);
+        if (!floor.hit || floor.hitActor || !(floor.normalZ >= 0.7071f) ||
+            !(floor.position.GetDistance(point) <= 6.0f)) return false;
+        const auto overhead = CastWorldAimRay(player, point + up * 4.0f, point + up * 76.0f, false, false, replacing);
+        if (overhead.hit) return false;
+        for (unsigned i = 0; i < 8; ++i) {
+            const auto angle = static_cast<float>(i) * 0.7853981634f;
+            const auto edge = eye + RE::NiPoint3{std::cos(angle), std::sin(angle), 0} * Core::kTotemRadius;
+            if (CastWorldAimRay(player, eye, edge, false, false, replacing).hit) return false;
+            const auto foot = CastWorldAimRay(player, edge, edge - up * 56.0f, false, false, replacing);
+            if (!foot.hit || foot.hitActor || !(foot.normalZ >= 0.7071f) || std::abs(foot.position.z - point.z) > 18.0f)
+                return false;
+        }
+        return true;
+    }
+
+    RE::NiPoint3 ProjectileRuntime::TotemAimPoint(RE::Actor* target)
+    {
+        return ProjectileGeometry::ActorAimCenter(target);
+    }
+
+    RE::NiPointer<RE::Actor> ProjectileRuntime::TraceTotemShot(const RE::NiPoint3& from, const RE::NiPoint3& unitDir,
+                                           float range, RE::NiPoint3& end)
+    {
+        end = from + unitDir * range;
+        auto ray = CastWorldAimRay(RE::PlayerCharacter::GetSingleton(), from, end, true);
+        if (ray.hit) end = ray.position;
+        return ray.hitActor;
+    }
+
+    bool ProjectileRuntime::HasTotemSight(const RE::NiPoint3& from, const RE::NiPoint3& to,
+                       RE::Actor* allowed, RE::NiPoint3& contact)
+    {
+        const auto ray = CastWorldAimRay(RE::PlayerCharacter::GetSingleton(), from, to, true);
+        contact = ray.hit ? ray.position : to;
+        return !ray.hit || (allowed && ray.hitActor.get() == allowed) ||
+            (!ray.hitActor && contact.GetDistance(to) <= 1.0f);
+    }
+
+    void ProjectileRuntime::DrawTotemShot(const RE::NiPoint3& from, const RE::NiPoint3& to, Core::TotemKind kind)
+    {
+        using K = Core::TotemKind;
+        using namespace ModelEffects;
+        switch (kind) {
+        case K::Mortar:
+            Play(kFireSmoke, to, 0.65f, 0.8f);
+            Play(kFireEmbers, to, 0.50f, 0.65f);
+            break;
+        case K::Shockwave:
+            Play(kSlamAfter, to, 0.75f, 0.90f);
+            break;
+        case K::Warrior:
+            Play(kSlamAfter, to, 0.36f, 0.55f);
+            break;
+        case K::Effigy:
+            Play(kPoisonBurst, to, 0.65f, 0.75f);
+            break;
+        case K::Spell:
+            DrawArcBolt(from, to);
+            break;
+        default:
+            Play(kLodgedDart, to, kind == K::Siege ? 1.25f : 0.8f, 0.70f, to - from);
+            Play(kBoltImpact, to, 0.25f, 0.28f);
+            break;
         }
     }
 
@@ -2838,6 +2949,12 @@ namespace SkyrimPoE::Runtime
                 return false;  // 주입을 쓰기 전에 막는다
             }
             // 메아리와 봉인 반복은 저마다 주입을 따로 소모하므로, 예약에는 소모하기 전의 cast를 쓴다.
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            const auto& nodes = stats ? stats->passiveAilments.weaponNodes : Core::WeaponPassives{};
+            const auto rollNode = [] { return std::uniform_real_distribution<double>(0.0, 100.0)(ProjRng()); };
+            if (deliveryKind == Core::Gen1DeliveryKind::Projectile && !cast.forkEnabled &&
+                nodes.forkChancePct > 0 && cast.gen1.repeatKind == Core::Gen1RepeatKind::None)
+                cast.forkEnabled = rollNode() < nodes.forkChancePct;
             const auto live = SpendInfusionForCast(cast);
             RE::NiPoint3 center{};
             RE::NiPointer<RE::Actor> aimedNovaActor;
@@ -2896,6 +3013,9 @@ namespace SkyrimPoE::Runtime
                 return true;
             }
 
+            const auto* gem = cast.isHandCast && g_dataPack ? g_dataPack->FindGem(cast.gemId, 1) : nullptr;
+            const auto extra = nodes.RollRepeats(gem && gem->skillTypes.contains("Cascadable"),
+                gem && gem->repeatable, rollNode);
             std::scoped_lock lk(g_shotMutex);
             std::uint32_t sealRepeats = 0;
             if (cast.isHandCast && cast.gen1.isSealedSkill) {
@@ -2903,7 +3023,9 @@ namespace SkyrimPoE::Runtime
                     sealRepeats = Core::Gen1SealRepeatCount(it->second.BreakAll(), cast.gen1.repeatsPerBrokenSeal);
                 }
             }
-            for (const auto& step : Core::PlanGen1Repeats(cast.gen1.echoCascades, sealRepeats)) {
+            const auto steps = Core::PlanGen1Repeats(static_cast<std::uint8_t>(cast.gen1.echoCascades + extra.echo),
+                sealRepeats + extra.repeat);
+            for (const auto& step : steps) {
                 if (g_pendingRepeats.size() >= kMaxPendingRepeats) {
                     break;
                 }
@@ -2917,7 +3039,8 @@ namespace SkyrimPoE::Runtime
                     pending.origin = aimOrigin;
                     pending.dir = aimDir;
                     pending.center = center;
-                } else {
+                } else if (!(extra.repeat && &step == &steps.back())) {
+                    // A passive extra repeat spends no seal and carries no Unleash damage penalty.
                     Core::ApplyGen1RepeatDamage(pending.cast.gen1);
                 }
                 g_pendingRepeats.push_back(std::move(pending));
@@ -2948,10 +3071,17 @@ namespace SkyrimPoE::Runtime
         const auto* lists = RE::ProcessLists::GetSingleton();
         if (!player || !lists) return {};
         const bool enemy = kind == AimedAt::Enemy;
+        const auto stats = !enemy && g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (!enemy && !stats) return {};
         const auto eligible = [&](RE::Actor* actor) {
             if (enemy) return SkillExecution::CanDamageTarget(player, actor, false);
-            return actor != player && !actor->IsDead() && actor->Is3DLoaded() && !actor->IsDisabled() && !actor->IsDeleted() &&
-                (actor->IsSummonedByPlayer() || (actor->IsCommandedActor() && actor->GetCommandingActor().get() == player));
+            if (!actor || actor == player || TotemRuntime::IsTotem(actor) || actor->IsDead() ||
+                !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) return false;
+            if (!stats->passiveAilments.choiceRules)
+                return actor->IsSummonedByPlayer() || (actor->IsCommandedActor() && actor->GetCommandingActor().get() == player);
+            const auto* state = actor->AsActorState();
+            return Core::IsOwnedMinion(actor->IsSummoned(), state && state->IsReanimated(),
+                actor->GetCommandingActor().get() == player);
         };
         const auto ndir = NormalizeVec(aimDir);
         const auto direct = CastWorldAimRay(player, aimOrigin - ndir * 24.0f, aimOrigin + ndir * kReach, enemy);
@@ -3440,7 +3570,8 @@ namespace SkyrimPoE::Runtime
             std::vector<std::uint64_t> live;
             for (const auto& stats : snap->slotStats) {
                 if (stats.isSealedSkill && stats.gemInstanceId != 0) {
-                    g_seals[stats.gemInstanceId].Advance(deltaSec, stats.sealGainIntervalSec, stats.maxSeals);
+                    g_seals[stats.gemInstanceId].Advance(deltaSec,
+                        snap->passiveAilments.weaponNodes.SealInterval(stats.sealGainIntervalSec), stats.maxSeals);
                     live.push_back(stats.gemInstanceId);
                 }
             }
@@ -3651,7 +3782,7 @@ namespace SkyrimPoE::Runtime
     }
 
     ProjectileRuntime::RecentEngineShot ProjectileRuntime::FindRecentEngineSpellShot(
-        const RE::SpellItem* spell, float fallback, float scale, float maxAgeSec)
+        const RE::SpellItem* spell, float fallback, float scale, float maxAgeSec, std::optional<NativeFork> forkAtCast)
     {
         auto* mgr = RE::Projectile::Manager::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -3690,6 +3821,19 @@ namespace SkyrimPoE::Runtime
             // 앞선 시전에서 아직 날아가는 발은 이번 시전의 발이 아니다.
             if (rt.spell != spell || rt.shooter.get().get() != player || !(rt.livingTime <= maxAgeSec)) {
                 continue;
+            }
+            if (forkAtCast) {
+                // Fire launches before SpellCast. Only the originating hand's
+                // unadvanced missile is eligible, never a previous frame's shot.
+                // Claim under the impact lock, then keep looking on a duplicate.
+                const auto key = h.native_handle();
+                std::scoped_lock lk(g_shotMutex);
+                if (g_nativeImpactedHandles.contains(key) || g_nativeHandleToShotId.contains(key) ||
+                    g_handleToShotId.contains(key) || !g_nativeForks.Claim(key, rt.livingTime,
+                        rt.castingSource == forkAtCast->source, forkAtCast->enabled)) continue;
+                best = SanePower(rt.power);
+                newest = proj;
+                break;
             }
             if (rt.livingTime < bestAge) {
                 bestAge = rt.livingTime;
@@ -3749,6 +3893,7 @@ namespace SkyrimPoE::Runtime
         g_shots.clear();
         g_nativeHandleToShotId.clear();
         g_nativeShots.clear();
+        g_nativeForks.Clear();
         g_nativeImpactedHandles.clear();
         g_nativeImpactedOrder.clear();
         g_pendingRepeats.clear();
