@@ -308,7 +308,7 @@ namespace SkyrimPoE::Runtime
                         MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
                         return false;
                     }
-                    if (!costs.CanPayMagicka(av->GetActorValue(RE::ActorValue::kMagicka))) {
+                    if (!costs.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kMagicka;
                         MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 매지카가 부족합니다.");
                         return false;
@@ -695,7 +695,7 @@ namespace SkyrimPoE::Runtime
 
         auto* av = player->AsActorValueOwner();
         if (!av) return false;
-        const double curMag = static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka));
+        const double curMag = CombatHooks::SpendableMagicka(*av);
         const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
         const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
@@ -770,7 +770,7 @@ namespace SkyrimPoE::Runtime
 
         auto* av = player->AsActorValueOwner();
         if (!av) return false;
-        const double curMag = static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka));
+        const double curMag = CombatHooks::SpendableMagicka(*av);
         const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
         const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
@@ -823,7 +823,7 @@ namespace SkyrimPoE::Runtime
                 av->GetPermanentActorValue(RE::ActorValue::kHealth));
             if (!cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player)))
                 return refuse("SkyrimPoE: 생명력이 부족합니다.");
-            if (!cost.CanPayMagicka(av->GetActorValue(RE::ActorValue::kMagicka))) return refuse("SkyrimPoE: 매지카가 부족합니다.");
+            if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) return refuse("SkyrimPoE: 매지카가 부족합니다.");
         }
         if (const auto why = SkillBuffRuntime::Use(kind, slotIndex, *snap, aimOrigin, aimDir); !why.empty()) return refuse(why);
         if (cost.health > 0.0) {
@@ -937,7 +937,7 @@ namespace SkyrimPoE::Runtime
                                 if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
                                     MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
                                     keepCasting = false;
-                                } else if (!costs.CanPayMagicka(av->GetActorValue(RE::ActorValue::kMagicka))) {
+                                } else if (!costs.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
                                     MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 매지카가 부족합니다.");
                                     keepCasting = false;
                                 }

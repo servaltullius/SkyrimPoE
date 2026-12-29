@@ -238,7 +238,7 @@ namespace SkyrimPoE::Runtime::RunicWardRuntime
     }
 
     double Protect(const Core::StatSnapshot& stats, RE::PlayerCharacter* player, double raw,
-        double difficulty, std::uint64_t generation)
+        double difficulty, std::uint64_t generation, double deathLine)
     {
         if (!(stats.maxRunicWard > 0) || !player || !stats.passiveAilments.choiceRules || !(stats.poeMaxLife > 0) ||
             !(difficulty > 0) || !(raw > 0) || !std::isfinite(raw * difficulty)) return raw;
@@ -246,13 +246,13 @@ namespace SkyrimPoE::Runtime::RunicWardRuntime
         if (!av || generation != CombatHooks::CombatGeneration()) return raw;
         const double life = av->GetActorValue(RE::ActorValue::kHealth);
         const double maximum = player->GetActorValueMax(RE::ActorValue::kHealth);
-        if (life <= 0 || maximum <= 0 || raw * difficulty < life) return raw;
+        if (life <= 0 || maximum <= 0 || raw * difficulty < life - deathLine) return raw;
         const double ratio = stats.poeMaxLife / maximum;
         std::scoped_lock lock(g_mutex);
         auto& s = g_state;
         if (!s.source.nodeId || s.scene.generation != generation || !(s.ward.Amount() > 0)) return raw;
         s.ward.SetMaximum(stats.maxRunicWard);
-        const double damage = s.ward.Protect(life * ratio, raw * difficulty * ratio);
+        const double damage = s.ward.Protect(life * ratio, raw * difficulty * ratio, deathLine * ratio);
         if (s.standing && s.ward.Amount() <= 0) s.Disperse();
         return damage / (difficulty * ratio);
     }

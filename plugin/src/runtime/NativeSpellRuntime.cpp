@@ -2,6 +2,7 @@
 #include "runtime/NativeSpellRuntime.h"
 
 #include "core/Gen1SpellDelivery.h"
+#include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/PassiveRuntime.h"
@@ -434,7 +435,7 @@ namespace SkyrimPoE::Runtime
                     slot, desc, *g_dataPack, snap.get(), g_config->enforceGemRequirements, gemGen);
                 // Q3=A: 원본 주문의 시전 방식을 유지한다. 빠른 시전은 공유 주문 폼의 chargeTime을 바꾸지 않고(같은 주문을 쓰는
                 // NPC까지 빨라짐, 2026-11-30 검수), 플레이어 시전자가 충전 중일 때만 ScaleChargeDelta로 충전 시간 증분을 키운다.
-                BoundNativeSpellEntry entry{ i, spell, std::move(desc), std::move(aug) };
+                BoundNativeSpellEntry entry{ i, spell, std::move(desc), std::move(aug), slot.gem.instanceId };
                 nextBySpell[spell] = entry;
                 nextBySlot[i] = std::move(entry);
             }
@@ -454,6 +455,14 @@ namespace SkyrimPoE::Runtime
         }
 
         std::scoped_lock lk(g_nativeMutex);
+        // 봉인은 젬별이다(결정 287). 멈춘 화면에서 주문을 바꾸거나 촉발을 뺐다 끼우면 진행 틱이 지울 틈이 없어 여기서 지운다.
+        for (std::uint8_t i = 0; i < Core::kSkillSlotCount; ++i) {
+            const auto& before = g_boundBySlot[i];
+            const auto& after = nextBySlot[i];
+            if (!before || !after || before->spell != after->spell || before->gemInstanceId != after->gemInstanceId ||
+                !after->aug.valid || !after->aug.isSealedSkill)
+                g_nativeSeals.erase(i);
+        }
         g_boundBySpell = std::move(nextBySpell);
         g_derivedToOriginal = std::move(nextDerived);
         g_boundBySlot = std::move(nextBySlot);
@@ -510,7 +519,7 @@ namespace SkyrimPoE::Runtime
         }
         const double baseCost = static_cast<double>(spell->CalculateMagickaCost(player)) * ReadDualCastMult(dualCast);
         const double totalCost = baseCost * bound->aug.manaCostMult;
-        if (static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka)) + 0.01 < totalCost) {
+        if (CombatHooks::SpendableMagicka(*av) + 0.01 < totalCost) {
             if (reason) {
                 *reason = RE::MagicSystem::CannotCastReason::kMagicka;
             }

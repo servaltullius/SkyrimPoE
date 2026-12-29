@@ -6,6 +6,7 @@
 #include "core/GemForms.h"
 #include "core/GemTransaction.h"
 #include "core/Types.h"
+#include "runtime/UniqueIdUtil.h"
 
 #include <cstdint>
 #include <optional>
@@ -122,6 +123,11 @@ namespace SkyrimPoE::Runtime
         {
             return GemInventory::TakeGemFromPlayerInventory(
                 player_, key, fallbackGemId, defaultSockets, nextInstanceId);
+        }
+
+        bool CanReturnGems(std::size_t count) const override
+        {
+            return UniqueIdUtil::CountFreeInventoryUniqueIds(player_) >= count;
         }
 
         std::optional<Core::InventoryItemKey> ReturnGem(Core::GemInstance gem) override

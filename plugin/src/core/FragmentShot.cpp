@@ -15,7 +15,9 @@ namespace SkyrimPoE::Core
         if (same == pending_.end()) same = pending_.insert(same, { .hit = hit, .target = target, .since = now });
         same->aimed |= aimed;
         same->damage += damage;
-        same->hitDamage += damage * BowAfterChainDamageMult(hit);
+        const double hitDamage = damage * BowAfterChainDamageMult(hit);
+        same->hitDamage += hitDamage;
+        if (same->hitDamage > 0.0) same->piercedEnemies += (hit.flight.piercedEnemies - same->piercedEnemies) * hitDamage / same->hitDamage;
         ++same->count;
     }
 

@@ -133,6 +133,9 @@ namespace SkyrimPoE::Runtime
         };
         [[nodiscard]] TriggerCounts GetTriggerCounts();
 
+        // 스킬 칸이 바뀐 직후. 끈 전령이나 구성이 바뀐 전령이 남긴 번개 대기를 버린다. 멈춘 화면에서 껐다 켜도 남지 않는다.
+        void SyncHeralds();
+
         // 되돌리기·로드: 확정분·비용 대기·무기별 비용 기록을 비운다.
         void Reset();
 

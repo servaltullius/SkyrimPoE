@@ -96,7 +96,8 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
         g_trackedCheckers.push_back(std::move(checker));
     }
 
-    std::uint16_t AllocateInventoryUniqueId(RE::TESObjectREFR* owner)
+    // 인벤토리용 범위에서 이미 쓰는 번호. 실물과 각 장부를 합친다.
+    static std::unordered_set<std::uint16_t> UsedInventoryUniqueIds(RE::TESObjectREFR* owner)
     {
         std::unordered_set<std::uint16_t> used;
         if (owner) {
@@ -127,7 +128,18 @@ namespace SkyrimPoE::Runtime::UniqueIdUtil
                 cb(used);
             }
         }
+        std::erase_if(used, [](std::uint16_t uid) { return uid < kInventoryUidMin || uid > kInventoryUidMax; });
+        return used;
+    }
 
+    std::size_t CountFreeInventoryUniqueIds(RE::TESObjectREFR* owner)
+    {
+        return kInventoryUidMax - kInventoryUidMin + 1u - UsedInventoryUniqueIds(owner).size();
+    }
+
+    std::uint16_t AllocateInventoryUniqueId(RE::TESObjectREFR* owner)
+    {
+        const auto used = UsedInventoryUniqueIds(owner);
         for (std::uint32_t candidate = kInventoryUidMin; candidate <= kInventoryUidMax; ++candidate) {
             const auto uid = static_cast<std::uint16_t>(candidate);
             if (!used.contains(uid)) {

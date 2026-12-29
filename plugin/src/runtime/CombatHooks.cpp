@@ -90,6 +90,7 @@ namespace SkyrimPoE::Runtime
             bool spellEvaded = false;
             bool spellBlocked = false;
             bool spellDeflected = false;
+            double hitPass = 1.0;  // 첫 타격이 막기·회피·편향을 지난 비율. 같은 효과의 꼬리 피해도 이만큼만 들어온다(결정 82·87)
 
             [[nodiscard]] bool Matches(const RE::ActiveEffect* ae) const noexcept
             {
@@ -831,13 +832,16 @@ namespace SkyrimPoE::Runtime
             // (A) 플레이어가 적을 공격하는 경로
             if (aggressor && aggressor.get() == player && !target->IsPlayerRef()) {
                 const bool applyHere = siteIdx < 7 || bow.has_value();
-                const auto queueImpact = [&] {
-                    const auto ref = RE::TESObjectREFR::LookupByHandle(sourceHandle);
-                    const auto* arrow = ref ? ref->As<RE::ArrowProjectile>() : nullptr;
+                const auto arrowRef = bow ? RE::TESObjectREFR::LookupByHandle(sourceHandle) : nullptr;
+                const auto* bowArrow = arrowRef ? arrowRef->As<RE::ArrowProjectile>() : nullptr;
+                // 아래의 거리별 명중률·치명타·피해가 이번 구간까지 날아온 거리를 읽는다.
+                if (bow) {
                     const auto& contact = hit->hitPosition;
                     bow->flight.FinishSegment({contact.x, contact.y, contact.z},
-                        arrow ? arrow->GetProjectileRuntimeData().distanceMoved : -1.0);
-                    const auto velocity = arrow ? arrow->GetProjectileRuntimeData().linearVelocity : RE::NiPoint3{};
+                        bowArrow ? bowArrow->GetProjectileRuntimeData().distanceMoved : -1.0);
+                }
+                const auto queueImpact = [&] {
+                    const auto velocity = bowArrow ? bowArrow->GetProjectileRuntimeData().linearVelocity : RE::NiPoint3{};
                     const auto& d = hit->hitDirection;
                     const auto dir = Core::BowImpactDirection({velocity.x, velocity.y, velocity.z}, {d.x, d.y, d.z},
                         bow->flight.source.direction);
@@ -993,7 +997,7 @@ namespace SkyrimPoE::Runtime
                         auto native = ResolveNativeHit(target, base, *snap,
                             { .attack = true, .melee = !projectileWeapon, .projectile = projectileWeapon, .area = link.slam,
                               .offHand = hit->flags.any(RE::HitData::Flag::kLeftHand),
-                              .piercedEnemies = bow ? bow->flight.piercedEnemies : 0u, .supportDamage = link.supportDamage },
+                              .piercedEnemies = bow ? static_cast<double>(bow->flight.piercedEnemies) : 0.0, .supportDamage = link.supportDamage },
                             false, maceWeapon, link.noElemental, link.noChaos,
                             bow ? bow->criticalHit.targetBonus : bowCritical ?
                                 Core::EngineWeaponTargetCritical(*snap, false, weaponCritBonusPct) : Core::TargetCriticalBonus{});
@@ -1394,7 +1398,7 @@ namespace SkyrimPoE::Runtime
                 if (blocked) PassiveRuntime::RecordBlock(player, *snap, g_esPool, aggressor.get(), generation);
                 remainingRaw = ApplyMindOverMatterIfActive(remainingRaw, diffMult, effectiveSnap, player, generation, true);
                 remainingRaw = PassiveRuntime::ResolveLifeLoss(effectiveSnap, player, remainingRaw, diffMult, true, generation);
-                remainingRaw = RunicWardRuntime::Protect(effectiveSnap, player, remainingRaw, diffMult, generation);
+                remainingRaw = RunicWardRuntime::Protect(effectiveSnap, player, remainingRaw, diffMult, generation, MapDeviceRuntime::DeathHealthLine(generation));
                 TryTriggerBastionOnProjectedLowLife(generation, player, remainingRaw, diffMult);
 
                 // 6단계(검수 C-2): 지도·결투장 내부 치명타 가로채기(난이도 배율 diffMult 반영, 발동 시 피해 0.0f 클램프)
@@ -2090,6 +2094,8 @@ namespace SkyrimPoE::Runtime
                                 (RollUnit() < deflectChance || (snap->luckyDeflect && RollUnit() < deflectChance));
                             entry.spellDeflected = eligible && preResistD > 0.0 && caster && !caster->IsPlayerRef()
                                 ? PassiveRuntime::ResolveDeflection(*snap, natural, generation) : natural;
+                            entry.hitPass = entry.spellEvaded ? 0.0 :
+                                (entry.spellBlocked ? Core::BlockedHitDamageFraction(*snap) : 1.0) - (entry.spellDeflected ? deflectReduction : 0.0);
                             firstRoll = true;
                         }
                         evaded = entry.spellEvaded;
@@ -2111,6 +2117,14 @@ namespace SkyrimPoE::Runtime
                     if (deflected) {
                         deflectPass -= deflectReduction;
                     }
+                }
+            } else {
+                // 첫 호출이 즉발 타격이었던 효과의 꼬리다. 처음부터 지속 피해였던 효과에는 판정 기록이 없다.
+                std::scoped_lock lock(g_effectCacheMutex);
+                if (const auto it = g_effectCache.find(self);
+                    it != g_effectCache.end() && it->second.Matches(self) && it->second.hasHitRoll) {
+                    deflectPass = it->second.hitPass;
+                    if (deflectPass == 0.0) return 0.0f;
                 }
             }
 
@@ -2239,7 +2253,7 @@ namespace SkyrimPoE::Runtime
             if (recordPartialBlock) PassiveRuntime::RecordBlock(player, *snap, g_esPool, caster.get(), generation);
             finalRaw = ApplyMindOverMatterIfActive(finalRaw, diffMult, effectiveSnap, player, generation, isHit);
             finalRaw = PassiveRuntime::ResolveLifeLoss(effectiveSnap, player, finalRaw, diffMult, isHit, generation);
-            finalRaw = RunicWardRuntime::Protect(effectiveSnap, player, finalRaw, diffMult, generation);
+            finalRaw = RunicWardRuntime::Protect(effectiveSnap, player, finalRaw, diffMult, generation, MapDeviceRuntime::DeathHealthLine(generation));
             TryTriggerBastionOnProjectedLowLife(generation, player, finalRaw, diffMult);
 
             // 6단계(검수 C-2): 지도·결투장 내부 치명 마법 피해 가로채기(diffMult 반영, 발동 시 0.0f 클램프)
@@ -2833,6 +2847,21 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    double CombatHooks::SpendableMagicka(const RE::ActorValueOwner& values)
+    {
+        const double reserved = g_pendingMomDrain.load(std::memory_order_acquire);
+        return std::max(0.0, values.GetActorValue(RE::ActorValue::kMagicka) - reserved);
+    }
+
+    void CombatHooks::SettleAbsorbedMagicka(RE::ActorValueOwner& values)
+    {
+        const double reserved = g_pendingMomDrain.exchange(0.0, std::memory_order_acq_rel);
+        const double drain = std::min(reserved, static_cast<double>(values.GetActorValue(RE::ActorValue::kMagicka)));
+        if (drain > 0.0) {
+            values.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka, -static_cast<float>(drain));
+        }
+    }
+
     void CombatHooks::TickPlayerPools(double deltaSec, bool gamePaused)
     {
         if (MapDeviceRuntime::IsUninstallCleanupActive()) {
@@ -2936,14 +2965,7 @@ namespace SkyrimPoE::Runtime
         };
 
         // 3단계 Mind Over Matter: 피해 훅에서 누적한 매지카 흡수분을 주 갱신 스레드에서 안전하게 일괄 차감(결정 119)
-        const double pendingMom = g_pendingMomDrain.exchange(0.0, std::memory_order_acq_rel);
-        if (std::isfinite(pendingMom) && pendingMom > 0.0) {
-            const float curMag = avOwner->GetActorValue(RE::ActorValue::kMagicka);
-            const float drain = static_cast<float>(std::min(pendingMom, std::max(0.0, static_cast<double>(curMag))));
-            if (drain > 0.0f) {
-                avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka, -drain);
-            }
-        }
+        SettleAbsorbedMagicka(*avOwner);
 
         const double currentPermHealth = static_cast<double>(avOwner->GetPermanentActorValue(RE::ActorValue::kHealth));
         const double currentPermMagicka = static_cast<double>(avOwner->GetPermanentActorValue(RE::ActorValue::kMagicka));

@@ -129,7 +129,7 @@ POE_TEST("Blade pillars require a complete source and verified cooldown, limit, 
     POE_CHECK_NEAR(rules->zapMultiplier, 0.12, 1e-9);
     POE_CHECK(rules->eruptionRadius == 100 && rules->zapRadius == 350);
     snapshot.attackOnlyAreaIncPct = 300;
-    snapshot.grantedDurationMultiplier = 1.25;
+    snapshot.skillDurationMultiplier = 1.25;
     const auto scaled = BladePillarRules::FromSnapshot(snapshot);
     POE_CHECK(scaled && scaled->zapRadius == 700 && scaled->durationMs == 10000 && scaled->chargeMs == 5000);
     auto& plan = snapshot.grantedSkills.front();
@@ -144,6 +144,22 @@ POE_TEST("Blade pillars require a complete source and verified cooldown, limit, 
     plan = PillarPlan();
     plan.sources[0].effectId = 49529;
     POE_CHECK(!BladePillarRules::FromSnapshot(snapshot));
+}
+
+POE_TEST("Skill duration reaches skills that grant nothing from the tree")
+{
+    Layer1Input input;
+    input.gemGeneration = 1;
+    input.passives.poe2 = input.passives.choiceRules = true;
+    input.passives.skillDurationIncPct = 40;
+    StatEngine engine;
+    engine.SetLayer1(input);
+    DataPack pack;
+    POE_CHECK(pack.LoadFromFile(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/core.json"));
+    POE_CHECK(engine.RebuildIfDirty(pack, {}));
+    const auto snap = engine.GetSnapshot();
+    POE_CHECK(snap->grantedSkills.empty());
+    POE_CHECK_NEAR(snap->skillDurationMultiplier, 1.4, 1e-9);
 }
 
 POE_TEST("Blade pillars use Slam area in square metres and recover uses without banking excess")

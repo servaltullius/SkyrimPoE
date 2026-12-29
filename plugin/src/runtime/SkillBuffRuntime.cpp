@@ -210,7 +210,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 std::scoped_lock lock(g_mutex);
                 replaced = g_state.banner.gem;
                 g_state.banner = { gem->instance, skill->buff, at, Place(player), radius,
-                    skill->durationSec * (stats.grantedDurationMultiplier + a.bannerDurationIncPct / 100.0),
+                    skill->durationSec * (stats.skillDurationMultiplier + a.bannerDurationIncPct / 100.0),
                     -player->GetAngleZ(), stats.slotStats[slot].gloryCost };
             }
             if (replaced && replaced != gem->instance) PassiveRuntime::SetBannerPlanted(stats, replaced, false);
@@ -249,7 +249,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 std::scoped_lock lock(g_mutex);
                 const auto& a = stats.passiveAilments.allies;
                 g_state.marks.Apply(target->GetFormID(), skill->durationSec *
-                    (stats.grantedDurationMultiplier + a.markDurationIncPct / 100.0), skill->critBonusPct, limit);
+                    (stats.skillDurationMultiplier + a.markDurationIncPct / 100.0), skill->critBonusPct, limit);
                 if (a.markMovementPct) g_state.recentMark = Core::kRecentlySeconds;
             }
             SoundEffects::Play(SoundEffects::SoundCue::MarkCast, ProjectileGeometry::ActorAimCenter(target.get()));
@@ -279,7 +279,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             {
                 std::scoped_lock lock(g_mutex);
                 before = std::exchange(g_state.offering, { gem->instance, skill->spellDamageIncPct,
-                    skill->durationSec * (stats.grantedDurationMultiplier + stats.passiveAilments.allies.offeringDurationIncPct / 100.0),
+                    skill->durationSec * (stats.skillDurationMultiplier + stats.passiveAilments.allies.offeringDurationIncPct / 100.0),
                     minion->GetHandle(), at, size });
             }
             if (before.remaining > 0.0) ShatterOffering(before);

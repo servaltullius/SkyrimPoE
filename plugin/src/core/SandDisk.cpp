@@ -49,7 +49,7 @@ namespace SkyrimPoE::Core
         if (!plan) return {};
         // Increased and reduced area share a sum. The disk modifier never affects other attacks.
         const double area = stats.AttackAreaMultiplier(stats.passiveAilments.sandDiskAreaIncPct);
-        return FromPlan(*plan, area, stats.grantedDurationMultiplier);
+        return FromPlan(*plan, area, stats.skillDurationMultiplier);
     }
 
     double SandDisk::RadiusSkyrim(double ageMs) const noexcept

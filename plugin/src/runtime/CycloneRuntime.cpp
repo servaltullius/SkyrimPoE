@@ -693,7 +693,7 @@ namespace SkyrimPoE::Runtime
 
                 // M7 치명타 시 시전(CoC): 실제 체력 감소 > 0이고 치명타였으면(치명타 처치 포함, 결정 129) 즉시 발동 판정
                 if (isCrit && dealtDamage && g_skillSystem && g_queue && playerAv) {
-                    const double curMagicka = static_cast<double>(playerAv->GetActorValue(RE::ActorValue::kMagicka));
+                    const double curMagicka = CombatHooks::SpendableMagicka(*playerAv);
                     const double curHealth = playerAv->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(snap, player);
                     const double maxHealth = std::max(1.0, static_cast<double>(playerAv->GetPermanentActorValue(RE::ActorValue::kHealth)));
                     auto cast = g_skillSystem->TryTriggerOnCrit(
@@ -813,7 +813,7 @@ namespace SkyrimPoE::Runtime
             const bool gemReqOk = !(g_config && g_config->enforceGemRequirements) ||
                 snap->slotStats[*cycSlot].requirementMet;
             const bool allowed = gemReqOk && IsPlayerAllowedForCyclone(player);
-            const double magicka = values->GetActorValue(RE::ActorValue::kMagicka);
+            const double magicka = CombatHooks::SpendableMagicka(*values);
             const double health = values->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
             RE::FormID rightId = 0;
             const auto costs = ComputeCycleResourceCost(player, *snap, *cycSlot, RightWeaponSpeed(player, rightId));
@@ -1318,7 +1318,7 @@ namespace SkyrimPoE::Runtime
         in.playerAllowed = allowed && avOwner;
         in.weaponSpeed = weaponSpeed;
         in.poeAttackSpeedMult = snap->slotStats[*cycSlot].attackSpeedMult;
-        in.currentMagicka = avOwner ? avOwner->GetActorValue(RE::ActorValue::kMagicka) : 0.0;
+        in.currentMagicka = avOwner ? CombatHooks::SpendableMagicka(*avOwner) : 0.0;
         in.cycleMagickaCost = costs.magicka;
         in.currentHealth = avOwner ? avOwner->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player) : 0.0;
         in.cycleHealthCost = costs.health;

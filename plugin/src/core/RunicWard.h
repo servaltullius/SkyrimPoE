@@ -53,7 +53,8 @@ namespace SkyrimPoE::Core
         void SetMaximum(double maximum) noexcept;
         [[nodiscard]] double Amount() const noexcept { return amount_; }
         [[nodiscard]] double Maximum() const noexcept { return maximum_; }
-        [[nodiscard]] double Protect(double life, double damage) noexcept;
+        // 남을 생명이 deathLine 이하가 되는 피해만 막고, 다 막으면 그 선 위에 PoE 생명 1을 남긴다.
+        [[nodiscard]] double Protect(double life, double damage, double deathLine = 0.0) noexcept;
         void Recover(double amount) noexcept;
         // Returns true when an active Leyline is exhausted.
         [[nodiscard]] bool Advance(double seconds, double drainPerSecond = 0.0) noexcept;

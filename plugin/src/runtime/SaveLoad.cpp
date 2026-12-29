@@ -2480,6 +2480,7 @@ namespace SkyrimPoE::Runtime
     {
         if (ModState::AllowsGameplay()) {
             UpdateStatLayerFromState();
+            NativeAttackRuntime::SyncHeralds();
         }
     }
 

@@ -205,6 +205,8 @@ namespace SkyrimPoE::Core
             }
         }
         out.areaMult = std::sqrt(std::max(0.0, (1.0 + areaIncPct / 100.0) * areaMore));
+        out.areaIncPct = areaIncPct;
+        out.areaMoreMult = areaMore;
         const auto wholePierces = static_cast<std::int32_t>(std::floor(piercePct / 100.0));
         out.pierceCount = static_cast<std::uint8_t>(std::clamp(flatPierce + wholePierces, 0, kMaxPierceCount));
         out.pierceChancePct = std::clamp(piercePct - wholePierces * 100.0, 0.0, 100.0);

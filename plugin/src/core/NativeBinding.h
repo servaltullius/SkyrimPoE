@@ -4,7 +4,9 @@
 #include "core/StatEngine.h"
 #include "core/Types.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -103,7 +105,9 @@ namespace SkyrimPoE::Core
         double hitDamageMult = 1.0;
         double critChanceMult = 1.0;
         double critBonusMult = 1.0;
-        double areaMult = 1.0;       // 범위 반경 배율
+        double areaMult = 1.0;       // 보조만 반영한 범위 반경 배율. 화면의 보조 수치에 쓴다
+        double areaIncPct = 0.0;     // 패시브·장비의 증가와 더할 보조의 증가
+        double areaMoreMult = 1.0;
         double areaDamageMult = 1.0;
         bool elementalPenetration = false;
         DamageTypeValues penetrationPct{};
@@ -116,6 +120,12 @@ namespace SkyrimPoE::Core
         double forkedDamageMult = 1.0;
         std::uint8_t chainCount = 0;
         std::vector<NativeSupportEvalRow> supportRows;
+
+        // 활 스킬이 따로 일으키는 범위 효과의 반경 배율. 증가끼리는 먼저 더하고 보조의 증폭을 곱한다.
+        [[nodiscard]] double AttackRadiusMultiplier(const StatSnapshot& stats) const noexcept
+        {
+            return std::sqrt(stats.AttackAreaMultiplier(areaIncPct) * std::max(0.0, areaMoreMult));
+        }
     };
 
     struct NativeSpellAugmentStats

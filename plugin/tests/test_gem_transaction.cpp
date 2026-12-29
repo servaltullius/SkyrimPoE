@@ -28,6 +28,9 @@ namespace
         std::unordered_map<std::uint16_t, GemInstance> trackedByUid;
         std::uint16_t nextUid = 0x7001;
         bool failNextReturn = false;
+        std::size_t freeNumbers = 1000;
+
+        bool CanReturnGems(std::size_t count) const override { return freeNumbers >= count; }
 
         std::optional<GemInstance> TakeGem(
             const InventoryItemKey& key,
@@ -68,6 +71,35 @@ namespace
             return InventoryItemKey{ 0x14, uid };
         }
     };
+}
+
+POE_TEST("GemTransaction: replacing a gem takes nothing out when the bag has no number left for the old one")
+{
+    const DataPack pack = LoadStage2Pack();
+    std::array<SkillSlot, kSkillSlotCount> slots{};
+    std::uint64_t nextId = 1;
+    MockGemInventory inv;
+    inv.plainCounts["Cyclone"] = inv.plainCounts["IceNova"] = 1;
+    inv.freeNumbers = 0;
+    // 빈 칸에는 돌려줄 젬이 없으니 번호가 없어도 낀다.
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "Cyclone", 3, pack, inv).ok);
+    const auto refused = GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "IceNova", 3, pack, inv);
+    POE_CHECK(!refused.ok && slots[0].gem.gemId == "Cyclone");
+    POE_CHECK(inv.plainCounts["IceNova"] == 1 && inv.trackedByUid.empty());
+    inv.freeNumbers = 1;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 0, {}, "IceNova", 3, pack, inv).ok);
+    POE_CHECK(slots[0].gem.gemId == "IceNova" && inv.trackedByUid.size() == 1);
+
+    // 원본 공격 칸은 꽂은 보조의 수만큼 번호가 있어야 한다.
+    slots[1] = { .slotIndex = 1, .occupied = true, .gem = { .instanceId = 90, .gemId = "spell:Skyrim.esm|00012FCD",
+        .socketedGems = { { .instanceId = 91, .gemId = "SupportMeleePhysicalDamage" }, { .instanceId = 92, .gemId = "SupportConcentratedEffect" } } } };
+    inv.plainCounts["Cyclone"] = 1;
+    inv.freeNumbers = 1;
+    POE_CHECK(!GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "Cyclone", 3, pack, inv).ok);
+    POE_CHECK(slots[1].gem.socketedGems.size() == 2 && inv.plainCounts["Cyclone"] == 1 && inv.trackedByUid.size() == 1);
+    inv.freeNumbers = 2;
+    POE_CHECK(GemTransaction::EquipSkillGem(slots, nextId, 1, {}, "Cyclone", 3, pack, inv).ok);
+    POE_CHECK(slots[1].gem.gemId == "Cyclone" && inv.trackedByUid.size() == 3);
 }
 
 POE_TEST("GemTransaction: duplicate request on last gem, rollback on failure, and data-gem round-trip preservation")

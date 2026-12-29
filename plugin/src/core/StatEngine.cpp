@@ -1659,7 +1659,8 @@ namespace SkyrimPoE::Core
             out.arcRemainingChainMorePct = lv->GetStat("arc_damage_+%_final_for_each_remaining_chain", 0.0);
 
             if (l1.gemGeneration != 0) {
-                if (def->id == "gem.HeraldOfAsh" && def->skillTypes.contains("Attack")) {
+                if ((def->id == "gem.HeraldOfIce" || def->id == "gem.HeraldOfThunder" || def->id == "gem.HeraldOfAsh") &&
+                    def->skillTypes.contains("Attack")) {
                     incAreaPct += p.heraldAreaIncPct;
                     if (!isAttack) incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
                 }
@@ -2898,6 +2899,8 @@ namespace SkyrimPoE::Core
                 snap.globalAreaIncPct = p.incAreaOfEffectPct + gear.incAreaOfEffectPct;
                 snap.attackOnlyAreaIncPct = p.attackAreaIncPct + gear.incAttackAreaOfEffectPct;
             }
+            // 징표·깃발·공물도 쓰므로 부여 스킬이 없어도 구한다.
+            snap.skillDurationMultiplier = std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0);
             if (!snap.grantedSkills.empty()) {
                 const auto stats = MainHandWeaponPassives(l1, p);
                 const double crit = chanceInc - weaponPassives.critChanceIncPct + stats.critChanceIncPct;
@@ -2908,7 +2911,6 @@ namespace SkyrimPoE::Core
                 snap.grantedTargetCritical = TargetCriticalBonus::From(p, baseBonus, bonus, lifeFactor);
                 snap.grantedAttackCritMultiplier = p.elementalOverload ? 1.0 :
                     1.0 + std::max(0.0, baseBonus) * std::max(0.0, 1.0 + bonus / 100.0) * lifeFactor / 100.0;
-                snap.grantedDurationMultiplier = std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0);
                 // 공격의 원천만 보관한다. 기절을 일으킨 이전 스킬의 피해와 보조를 다시 쓰지 않는다.
                 const auto weapon = [weaponStats](double v) { return weaponStats ? v : 0.0; };
                 auto& raw = snap.grantedAttackBase.byType;

@@ -19,6 +19,7 @@ namespace SkyrimPoE::Runtime
         RE::SpellItem* spell = nullptr;
         Core::NativeSpellDescriptor desc{};
         Core::NativeSpellAugmentStats aug{};
+        std::uint64_t gemInstanceId = 0;
     };
 
     // 방향 C(결정 296): 스카이림 원본 주문(바닐라·외부 모드)을 9칸 스킬 슬롯에 바인딩해

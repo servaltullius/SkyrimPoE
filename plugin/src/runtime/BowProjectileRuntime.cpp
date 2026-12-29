@@ -122,7 +122,7 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         auto flight = Core::InitialBowFlight(shot, rt.power);
         // Actor::GetActorCause()만으로는 이 발사에 쓰인 공격 원인을 보장할 수 없다.
         // 엔진이 원본 플레이어 화살에 넣은 원인을 보유해 자식에게 같은 참조를 복원한다.
-        if ((flight.remainingPierce || flight.pierceChancePct > 0 || flight.canFork || flight.remainingChain) && rt.actorCause) {
+        if ((flight.remainingPierce || flight.pierceChancePct > 0 || flight.pierceEachHitPct > 0 || flight.canFork || flight.remainingChain) && rt.actorCause) {
             const auto epoch = BowCombatRuntime::Epoch();
             const auto owner = BowCombatRuntime::Find(shotId);
             const auto cause = rt.actorCause;
@@ -200,12 +200,9 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!hit.shot || !hitActor || !player || player->IsDead() || !SamePlace(hit.flight.source, player) ||
             !SamePlace(hit.flight.source, hitActor) || SkillExecution::IsAllyOfPlayer(player, hitActor)) return;
-        double pierceRoll = 0.0;
-        if (hit.flight.remainingPierce == 0 && hit.flight.pierceChancePct > 0.0) {
-            static thread_local std::mt19937 random(std::random_device{}());
-            pierceRoll = std::uniform_real_distribution<double>(0.0, 100.0)(random);
-        }
-        const auto flight = Core::NextBowFlight(hit.flight, hitActor->GetFormID(), pierceRoll);
+        static thread_local std::mt19937 random(std::random_device{}());
+        std::uniform_real_distribution<double> unit(0.0, 1.0);
+        const auto flight = Core::NextBowFlight(hit.flight, hitActor->GetFormID(), unit(random) * 100.0);
         if (!flight) return;
         if (VecLen(impactDirection) == 0.0f) return;
         const auto travel = NormalizeVec(impactDirection);
@@ -218,8 +215,8 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         if (flight->kind == Core::BowFlightKind::Pierce) {
             launchChild(travel);
         } else if (flight->kind == Core::BowFlightKind::Fork) {
-            launchChild(RotateYaw(travel, -kForkAngleRad));
-            launchChild(RotateYaw(travel, kForkAngleRad));
+            const auto count = Core::RollForkedProjectileCount(hit.shot->extraForkChancePct, [&] { return unit(random); });
+            for (std::size_t i = 0; i < count; ++i) launchChild(RotateYaw(travel, kForkYaws[i]));
         } else if (flight->kind == Core::BowFlightKind::Chain) {
             RE::NiPointer<RE::Actor> nearest;
             float bestDistance = kChainSearchRadius;

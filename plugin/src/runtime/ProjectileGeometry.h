@@ -3,6 +3,7 @@
 #include "core/ReachGeometry.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -12,6 +13,8 @@ namespace SkyrimPoE::Runtime::ProjectileGeometry
     inline constexpr float kChainSearchRadius = 700.0f;
     inline constexpr float kSpreadStepRad = 0.11f;
     inline constexpr float kForkAngleRad = static_cast<float>(std::numbers::pi / 3.0);
+    // 갈래 발의 방향. 셋째는 추가 투사체 확률이 성공할 때만 쓴다.
+    inline constexpr std::array kForkYaws{ -kForkAngleRad, kForkAngleRad, 0.0f };
     inline constexpr float kNativeRelaunchMargin = 14.0f;
 
     inline float VecLen(const RE::NiPoint3& v) noexcept

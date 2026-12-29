@@ -79,8 +79,9 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             };
             if (child.flight.kind == Core::BowFlightKind::Fork) {
                 const auto direction = ToNi(parent.direction);
-                launch(ProjectileGeometry::RotateYaw(direction, -ProjectileGeometry::kForkAngleRad));
-                launch(ProjectileGeometry::RotateYaw(direction, ProjectileGeometry::kForkAngleRad));
+                const auto count = Core::RollForkedProjectileCount(parent.shot->extraForkChancePct,
+                    [] { return std::uniform_real_distribution<double>(0.0, 1.0)(Random()); });
+                for (std::size_t i = 0; i < count; ++i) launch(ProjectileGeometry::RotateYaw(direction, ProjectileGeometry::kForkYaws[i]));
                 return;
             }
             const auto from = ToNi(contact.at);
@@ -103,7 +104,7 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
         {
             const auto burst = Core::FreezeShatterHit(merged.hit);
             const auto& shot = *burst.shot;
-            const float radius = static_cast<float>(shot.gemStats->radiusSkyrim * shot.supports.areaMult);
+            const float radius = static_cast<float>(shot.gemStats->radiusSkyrim * shot.supports.AttackRadiusMultiplier(*shot.stats));
             const auto center = ProjectileGeometry::ActorAimCenter(frozen);
             ModelEffects::Play(ModelEffects::kFragmentShatter, center, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, center);
@@ -129,7 +130,7 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             const auto critical = Core::BowCriticalAt(shot, travel);
             const bool frozen = AilmentRuntime::IsFrozen(merged.target);
             if (!BowGemRuntime::SecondaryHit(shot, target.get(), merged.damage * critical.damageMult, critical, pack, *shot.stats,
-                    travel, merged.hitDamage / merged.damage, nullptr, merged.aimed)) return;
+                    travel, merged.hitDamage / merged.damage, nullptr, merged.aimed, merged.piercedEnemies)) return;
             {
                 std::scoped_lock lock(g_mutex);
                 ++g_counts.hits;

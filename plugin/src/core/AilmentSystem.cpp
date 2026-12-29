@@ -470,7 +470,7 @@ namespace SkyrimPoE::Core
                 if (bleed.originalDuration - bleed.remaining > 4.0) bleed.aggravated = true;
             }
         }
-        const auto add = [this, &st, &in, &rules, &res, &storm, unique](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
+        const auto add = [this, &st, &in, &rules, &res, &storm, unique, dotScale](AilmentKind kind, double magnitude, double duration, bool aggravated = false) {
             const auto& mods = in.modifiers[Index(kind)];
             const double speed = std::max(0.01, 1.0 + mods.damageFasterPct / 100.0);
             // 스킬의 감전 효과·지속 증가(shock_effect_+%, shock_duration_+%)는 다른 증가와 더한다.
@@ -501,6 +501,8 @@ namespace SkyrimPoE::Core
             instance.holyflame = kind == AilmentKind::Ignite && in.skill.holyflameStrike;
             const bool applied = AddInstance(st.instances[Index(kind)], instance);
             if (applied && kind == AilmentKind::Shock) res.shock = instance;
+            // 점화 에너지는 실제로 걸린 점화의 총피해를 쓴다. 원본 타격을 환산한 배율(dotScale)만 뺀다.
+            if (applied && kind == AilmentKind::Ignite && dotScale > 0.0) res.igniteTotalPoe = magnitude * duration / dotScale;
             return applied;
         };
         const auto chanceInc = [&in](AilmentKind kind) {
@@ -517,9 +519,6 @@ namespace SkyrimPoE::Core
                     const double dps = fireHit * (rules.ignite.damagePercentPerMinute * kPercentPerMinuteToRatioPerSecond);
                     const double duration = rules.ignite.durationSeconds * (in.skill.blackfireBolt ? 1.2 : 1.0);
                     res.appliedIgnite = add(AilmentKind::Ignite, dps * dotScale, duration);
-                    if (res.appliedIgnite) {
-                        res.igniteTotalPoe = dps * duration;
-                    }
                 }
             }
 

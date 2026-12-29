@@ -610,19 +610,19 @@ POE_TEST("P4b4 Herald events match PoB, Ash includes the exact threshold, Thunde
         // 호출 순서 계약: 처치한 적중은 OnWeaponHit을 먼저 처리하고 OnKill을 부른다. 새 대기는 다음 적중부터 쓴다.
         ThunderState ordered;
         POE_CHECK(!ordered.OnWeaponHit(KillSource::WeaponHit));
-        ordered.OnKill(level1);
+        ordered.OnKill(level1, 1);
         POE_CHECK(ordered.RemainingHits() == 2);
     }
     ThunderState thunder;
-    thunder.OnKill(level1);
-    thunder.OnKill(ashOnly);
+    thunder.OnKill(level1, 1);
+    thunder.OnKill(ashOnly, 1);
     POE_CHECK(thunder.RemainingHits() == 2 && !thunder.OnWeaponHit(KillSource::HeraldEffect));
     POE_CHECK(thunder.RemainingHits() == 2);
     const auto first = thunder.OnWeaponHit(KillSource::WeaponHit);
     POE_CHECK(first && thunder.RemainingHits() == 1);
     POE_CHECK_NEAR(first->damageMultiplier, 1.3, 1e-9);
     const auto level20 = EvaluateHeraldKill(kill, { .thunderLevel = 20 }, pack);
-    thunder.OnKill(level20);
+    thunder.OnKill(level20, 1);
     POE_CHECK(thunder.RemainingHits() == 3);
     for (int remaining = 2; remaining >= 0; --remaining) {
         const auto hit = thunder.OnWeaponHit(KillSource::WeaponHit);
@@ -631,9 +631,33 @@ POE_TEST("P4b4 Herald events match PoB, Ash includes the exact threshold, Thunde
         POE_CHECK(hit->radius == 10 && hit->damageMultiplier == 1);
     }
     POE_CHECK(!thunder.OnWeaponHit(KillSource::WeaponHit));
-    thunder.OnKill(level20);
+    thunder.OnKill(level20, 1);
     thunder.Reset();
     POE_CHECK(thunder.RemainingHits() == 0 && !thunder.OnWeaponHit(KillSource::WeaponHit));
+}
+
+POE_TEST("Waiting lightning belongs to the Herald of Thunder that made it")
+{
+    const auto kill = EvaluateHeraldKill({ .source = KillSource::WeaponHit, .victimShocked = true }, { .thunderLevel = 1 }, Pack());
+    POE_CHECK(kill.thunder);
+    GemInstance herald{ .instanceId = 5, .gemId = "gem.HeraldOfThunder", .level = 1 };
+    const auto plain = HeraldSource(herald);
+    herald.socketedGems.push_back({ .instanceId = 6, .gemId = "sup.MagnifiedArea1", .level = 1 });
+    const auto supported = HeraldSource(herald);
+    herald.instanceId = 7;
+    const auto other = HeraldSource(herald);
+    POE_CHECK(plain != 0 && supported != 0 && other != 0);
+    POE_CHECK(plain != supported && plain != other && supported != other);
+    ThunderState thunder;
+    thunder.OnKill(kill, plain);
+    const int waiting = thunder.RemainingHits();
+    thunder.KeepOnly(plain);
+    POE_CHECK(waiting > 0 && thunder.RemainingHits() == waiting);
+    for (const auto now : { supported, other, std::uint64_t{ 0 } }) {
+        thunder.OnKill(kill, plain);
+        thunder.KeepOnly(now);
+        POE_CHECK(thunder.RemainingHits() == 0 && !thunder.OnWeaponHit(KillSource::WeaponHit));
+    }
 }
 
 POE_TEST("P4b4 ready: Cyclone takes area damage increases and reserves nothing")

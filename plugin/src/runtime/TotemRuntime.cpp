@@ -295,7 +295,7 @@ namespace SkyrimPoE::Runtime::TotemRuntime
             const auto charges = PassiveRuntime::ReadTotemResources(generation);
             req.endurance = charges.endurance;
             req.power = charges.power;
-            req.mana = player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+            req.mana = CombatHooks::SpendableMagicka(*player->AsActorValueOwner());
             req.ownerMaxLife = player->GetActorValueMax(RE::ActorValue::kHealth);
             req.distanceMetres = player->GetPosition().GetDistance(World(req.position)) / kUnitsPerMetre;
             req.freeSpirit = Budget(stats);

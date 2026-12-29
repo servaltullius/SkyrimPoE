@@ -212,6 +212,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         shot.stats = stats;
         shot.supports = Core::ComputeNativeAttackAugment(slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats.get() : nullptr);
         Core::ApplyLinkedAttackBonuses(shot.supports, slot, *g_pack, *stats, false);
+        const auto& passives = stats->passiveAilments;
+        shot.AddPassiveProjectiles(passives, bolt, bow && bow->skillTypes.contains("Lightning"), [] {
+            thread_local std::mt19937 rng{std::random_device{}()};
+            return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
+        });
         shot.projectileAilmentChanceIncPct = stats->bowProjectileAilmentChanceIncPct;
         shot.gemStats = Core::ResolveBowGemStats(*g_pack, slot.gem.gemId, slot.gem.level,
             stats->requiredAttributeSkillLevels, stats->SkillQuality(slot.gem.quality));
@@ -250,21 +255,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         } else if (!Core::IsNativeAttackId(slot.gem.gemId)) {
             return nativeShot();
         }
-        const auto& passives = stats->passiveAilments;
         // A single fork roll belongs to the attack, not to each collision or retried arrow.
         shot.RollPassiveFork(passives.weaponNodes.forkChancePct, [] {
             thread_local std::mt19937 rng{std::random_device{}()};
             return std::uniform_real_distribution<double>(0.0, 100.0)(rng);
         });
-        shot.supports.pierceCount = static_cast<std::uint8_t>(std::clamp(
-            shot.supports.pierceCount + (bolt ? 0 : passives.bowExtraPierce), 0, Core::kMaxPierceCount));
-        if (!bolt && passives.bowExtraArrowChancePct > 0.0) {
-            static thread_local std::mt19937 rng{std::random_device{}()};
-            const double rolled = std::floor((passives.bowExtraArrowChancePct +
-                std::uniform_real_distribution<double>(0.0, 100.0)(rng)) / 100.0);
-            shot.supports.additionalProjectiles = static_cast<std::uint8_t>(std::min(
-                shot.supports.additionalProjectiles + rolled, static_cast<double>(Core::kMaxAdditionalProjectiles)));
-        }
         if (!bolt && bow && local.attackRepeatChancePct > 0.0) {
             thread_local std::mt19937 rng{std::random_device{}()};
             shot.repeats = Core::RepeatsBowAttack(shot, bow->repeatable, local.attackRepeatChancePct,
@@ -480,7 +475,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         std::vector<ArrowImpact> impacts;
         std::vector<std::shared_ptr<const Core::BowShotSnapshot>> rains;
         Core::SkillResourceCost debit;
-        const double current = std::max(0.0f, values->GetActorValue(RE::ActorValue::kMagicka));
+        const double current = CombatHooks::SpendableMagicka(*values);
         const auto stats = Snapshot();
         const auto health = values->GetActorValue(RE::ActorValue::kHealth) +
             (stats ? PassiveRuntime::OverflowLife(*stats, player) : 0.0);

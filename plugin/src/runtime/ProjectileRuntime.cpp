@@ -1627,14 +1627,13 @@ namespace SkyrimPoE::Runtime
                 relaunch(nextOrigin, travelDir, hitActor, shot.remainingChain, shot.canFork, nextGeneration,
                     shot.allyPassHops, false, std::move(nextHitList), state, false);
             } else if (shot.canFork) {
-                constexpr std::array yawOffsets { -kForkAngleRad, kForkAngleRad, 0.0f };
                 auto next = redirected;
                 next.forked = true;
                 shot.cast.gen1.piercedEnemies = 0;
                 const auto forkCount = Core::RollForkedProjectileCount(cast.additionalForkProjectileChancePct, roll);
                 CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Forks, forkCount);
                 for (std::uint8_t i = 0; i < forkCount; ++i) {
-                    const auto forkDir = RotateYaw(travelDir, yawOffsets[i]);
+                    const auto forkDir = RotateYaw(travelDir, kForkYaws[i]);
                     const auto nextOrigin = trajectoryPoint + forkDir * clearance;
                     relaunch(nextOrigin, forkDir, hitActor, shot.remainingChain, false, nextGeneration,
                         shot.allyPassHops, false, nextHitList, next, false);
@@ -1817,10 +1816,9 @@ namespace SkyrimPoE::Runtime
                     false,
                     std::move(nextHitList));
             } else if (shot.canFork) {
-                constexpr std::array yawOffsets { -kForkAngleRad, kForkAngleRad, 0.0f };
                 const auto forkCount = Core::RollForkedProjectileCount(shot.cast.additionalForkProjectileChancePct, roll);
                 for (std::uint8_t i = 0; i < forkCount; ++i) {
-                    const auto forkDir = RotateYaw(travelDir, yawOffsets[i]);
+                    const auto forkDir = RotateYaw(travelDir, kForkYaws[i]);
                     auto nextOrigin = location + forkDir * clearance;
                     nextOrigin.z += kRelaunchLift;
                     LaunchSingleMissile(

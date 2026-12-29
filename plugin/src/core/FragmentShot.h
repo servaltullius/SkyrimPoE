@@ -95,6 +95,7 @@ namespace SkyrimPoE::Core
         bool aimed = false;
         double damage = 0.0;     // 치명타를 곱하기 전
         double hitDamage = 0.0;  // 연쇄 뒤의 증감까지 곱한 값. 상태 이상은 damage로 센다.
+        double piercedEnemies = 0.0;  // 파편들이 관통한 적의 수를 hitDamage로 가중한 평균
         unsigned count = 0;
         double since = 0.0;
     };

@@ -51,6 +51,32 @@ POE_TEST("Runic Ward protects fatal damage only and leaves one PoE life, includi
     POE_CHECK(ward.Protect(20, 100) == 99 && ward.Amount() == 0);
 }
 
+POE_TEST("Runic Ward keeps the character above the health at which a map counts as failed")
+{
+    constexpr double line = 1.0, health = 40.0;  // 게임 생명
+    for (const double ratio : { 0.5, 1.0, 2.0, 2.175 }) {
+        const auto take = [&](double ward, double damage) {
+            RunicWard pool;
+            pool.SetMaximum(1000);
+            pool.Recover(ward);
+            const double left = health - pool.Protect(health * ratio, damage * ratio, line * ratio) / ratio;
+            return std::pair{ left, pool.Amount() };
+        };
+        // 수호가 충분하면 사망선 위로 PoE 생명 1이 남는다.
+        for (const double damage : { health - line, health, health * 3 }) {
+            const auto [left, ward] = take(500, damage);
+            POE_CHECK(left > line);
+            POE_CHECK_NEAR(left, line + 1 / ratio, 1e-9);
+            POE_CHECK_NEAR(ward, 500 - (damage - health + left) * ratio, 1e-9);
+        }
+        // 모자라면 죽는다. 사망선 위에 남는 피해에는 수호를 쓰지 않는다.
+        const auto [dead, spent] = take(1, health * 3);
+        POE_CHECK(dead <= line && spent == 0);
+        const auto [alive, kept] = take(500, health - line - 0.01);
+        POE_CHECK(alive > line && kept == 500);
+    }
+}
+
 POE_TEST("Leylines drain instead of regenerating. Remnants overflow, equipment changes never refill")
 {
     RunicWard ward;

@@ -239,7 +239,7 @@ namespace SkyrimPoE::Core
         {
             return openingBlowDamageIncPct != 0.0 || openingLife != 0.0 || criticalIncrease != 0.0;
         }
-        unsigned piercedEnemies = 0;
+        double piercedEnemies = 0.0;  // 이 적중 전에 관통한 적의 수. 합쳐진 적중은 피해로 가중한 평균
         std::shared_ptr<const ConditionalPassives> conditional;
         bool isAttack = false;
         bool isProjectile = false;
@@ -546,7 +546,7 @@ namespace SkyrimPoE::Core
         bool channelling = false;
         bool triggered = false;
         bool offHand = false;  // 쌍수의 왼손 적중
-        unsigned piercedEnemies = 0;
+        double piercedEnemies = 0.0;
         SupportDamage supportDamage;
         double totemDamageIncPct{};
     };
@@ -608,7 +608,7 @@ namespace SkyrimPoE::Core
         {
             return std::max(0.0, 1.0 + globalAreaIncPct / 100.0);
         }
-        double grantedDurationMultiplier = 1.0;
+        double skillDurationMultiplier = 1.0;
         std::uint32_t gemGeneration = 0;
         std::uint32_t exileLevel = 1;
         std::uint32_t str = 20;

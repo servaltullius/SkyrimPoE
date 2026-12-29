@@ -330,6 +330,13 @@ namespace SkyrimPoE::Core
             return { false, "보조 젬은 스킬 젬 소켓에만 장착할 수 있습니다.", std::nullopt };
         }
 
+        const auto& previous = slots[slotIndex];
+        const std::size_t returning = !previous.occupied ? 0 :
+            IsNativeBindingId(previous.gem.gemId) ? previous.gem.socketedGems.size() : 1;
+        if (returning != 0 && !inventory.CanReturnGems(returning)) {
+            return { false, "가방이 가득 차 기존 젬을 돌려놓을 수 없습니다. 장비나 젬을 정리한 뒤 다시 장착하세요.", std::nullopt };
+        }
+
         // 1. 인벤토리에서 새 젬 1개 회수 시도(실패하면 기존 칸을 전혀 건드리지 않음)
         const std::uint8_t sockets = SupportsSubSockets(def->kind, generation)
             ? static_cast<std::uint8_t>(std::min<std::uint32_t>(defaultSockets, kMaxGemSockets))

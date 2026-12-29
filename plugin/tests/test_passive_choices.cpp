@@ -618,6 +618,10 @@ POE_TEST("1.0 two-handed melee area follows active equipment and scales area bef
     input.slots[0] = { .slotIndex = 0, .occupied = true,
         .gem = { .instanceId = 1, .gemId = "gem.IceNova", .level = 1, .socketCount = 2,
             .socketedGems = { { .instanceId = 2, .gemId = "sup.MagnifiedArea1", .level = 1 } } } };
+    for (std::uint8_t i = 1; const auto* herald : { "gem.HeraldOfIce", "gem.HeraldOfThunder" }) {
+        input.slots[i] = { .slotIndex = i, .occupied = true, .gem = { .instanceId = 10u + i, .gemId = herald, .level = 1 } };
+        ++i;
+    }
     constexpr auto slot = static_cast<std::size_t>(EquipSlot::MainHand);
     auto& main = input.equippedGear[slot];
     StatEngine engine;
@@ -643,8 +647,7 @@ POE_TEST("1.0 two-handed melee area follows active equipment and scales area bef
         POE_CHECK_NEAR(snap->GlobalAreaMultiplier(), 1.10 + bonus / 100, 1e-9);
         POE_CHECK_NEAR(snap->AttackAreaMultiplier(), 1.30 + bonus / 100, 1e-9);
         POE_CHECK_NEAR(snap->AttackAreaMultiplier(snap->passiveAilments.aftershockAreaIncPct), 1.60 + bonus / 100, 1e-9);
-        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Ice), PassiveRadius(40, 55 + bonus, 1), 1e-9);
-        POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Thunder), PassiveRadius(40, 55 + bonus, 1), 1e-9);
+        for (const int herald : { 1, 2 }) POE_CHECK_NEAR(snap->slotStats[herald].areaOfEffectMod, 1.55 + bonus / 100, 1e-9);
         POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Ash), PassiveRadius(40, 35 + bonus, 1), 1e-9);
         POE_CHECK_NEAR(HeraldRadius(snap.get(), 40, HeraldEffect::Plague), PassiveRadius(40, 25, 1), 1e-9);
         return snap;
@@ -693,7 +696,7 @@ POE_TEST("1.0 two-handed melee area follows active equipment and scales area bef
     POE_CHECK_NEAR(legacy->passiveAilments.incAreaOfEffectPct, 10, 1e-9);
     POE_CHECK_NEAR(legacy->GlobalAreaMultiplier(), 1, 1e-9);
     POE_CHECK_NEAR(legacy->AttackAreaMultiplier(30), 1.3, 1e-9);
-    POE_CHECK_NEAR(HeraldRadius(legacy.get(), 40, HeraldEffect::Ice), PassiveRadius(40, 25, 1), 1e-9);
+    POE_CHECK_NEAR(HeraldRadius(legacy.get(), 40, HeraldEffect::Ash), PassiveRadius(40, 25, 1), 1e-9);
     POE_CHECK_NEAR(first->globalAreaIncPct, 16, 1e-9);
     POE_CHECK(p.incAreaOfEffectPct == 10);
 }

@@ -102,17 +102,20 @@ namespace SkyrimPoE::Core
             frenzyCooldown_ = std::max(0.0, frenzyCooldown_ - seconds);
             for (std::size_t i = 0; i < stacks_.size(); ++i) {
                 auto& stack = stacks_[i];
-                stack.remaining -= seconds;
-                stack.count = stack.remaining > 0.0 ? std::min(stack.count, rules.maximum[i]) : std::uint8_t{};
-                if (rules.regulationSeconds <= 0.0) {
+                stack.count = std::min(stack.count, rules.maximum[i]);
+                if (rules.regulationSeconds > 0.0) {
+                    stack.regulationElapsed += seconds;
+                    // 한 갱신 안에서 충전이 만료되기 전에 돌아온 소모만 센다.
+                    while (stack.count > 0 && stack.regulationElapsed >= rules.regulationSeconds &&
+                        seconds - (stack.regulationElapsed - rules.regulationSeconds) < stack.remaining) {
+                        stack.regulationElapsed -= rules.regulationSeconds;
+                        consumed[i] += Consume(static_cast<ChargeKind>(i), rules, roll);
+                    }
+                } else {
                     stack.regulationElapsed = 0.0;
-                    continue;
                 }
-                stack.regulationElapsed += seconds;
-                while (stack.count > 0 && stack.regulationElapsed >= rules.regulationSeconds) {
-                    stack.regulationElapsed -= rules.regulationSeconds;
-                    consumed[i] += Consume(static_cast<ChargeKind>(i), rules, roll);
-                }
+                stack.remaining -= seconds;
+                if (stack.remaining <= 0.0) stack.count = 0;
             }
             return consumed;
         }

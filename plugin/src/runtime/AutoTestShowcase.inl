@@ -78,6 +78,10 @@
             std::optional<Clock::time_point> panelScriptAt;  // 연 패널이 그려진 뒤 panelScript를 돌릴 때
             std::string panelScript;
             std::uint64_t heraldsBefore = 0;
+            std::vector<RE::NiPoint3> crowdAt;  // 적을 세운 자리
+            std::uint64_t triggers = 0;         // 장면을 시작할 때까지의 발동 수
+            Clock::time_point nextBeat{};       // 되풀이하는 동작의 다음 때
+            unsigned beats = 0;
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -276,7 +280,7 @@
             std::vector<RE::NiPointer<RE::Actor>> outsiders;
             for (const auto& handle : lists->highActorHandles) {
                 const auto actor = handle.get();
-                if (!actor || actor.get() == player || actor->IsDisabled() || std::ranges::contains(g_melee.targets, handle) ||
+                if (!actor || actor.get() == player || actor->IsDisabled() || std::ranges::contains(g_melee.targets, handle) || TotemRuntime::IsTotem(actor.get()) ||
                     std::ranges::contains(minions, actor) || (g_showcase.summoned && actor->GetActorBase() && actor->GetActorBase()->GetFormID() == g_showcase.summoned) ||
                     actor->GetPosition().GetDistance(player->GetPosition()) > kRadius) continue;
                 outsiders.push_back(actor);

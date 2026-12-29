@@ -84,6 +84,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         Core::BowEnchantmentHits g_bowEnchantmentHits;  // 같은 잠금. 근접의 순서 기반 기록과 분리한다.
         std::unordered_map<RE::FormID, LastPlayerDamage> g_lastDamage;  // g_mutex로 지킨다
         Core::ThunderState g_thunder;                                   // g_mutex로 지킨다
+        std::uint64_t g_thunderCheckedVersion = 0;                      // 주 갱신만 쓴다
         thread_local bool t_heraldEffect = false;
         struct HeraldEffectScope
         {
@@ -149,8 +150,8 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             double damage = 0.0;
             double radiusPoe = 0.0;
             bool connected = false;
-            std::optional<Core::DamageTypeValues> penetration;
-            Core::SupportDamage support;
+            std::shared_ptr<const Core::StatSnapshot> stats;
+            std::size_t slot = 0;
         };
         std::vector<ThunderBolt> g_bolts;  // g_mutex로 지킨다
         // 배율 계산과 적중 기록은 같은 적중 안에서 같은 스레드로 이어진다. 배율 쪽이 굴린 여진 반경을 기록 쪽이 피해와 함께 예약한다.
@@ -269,8 +270,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         }
 
         bool HeraldBurst(const RE::NiPoint3& origin, double radiusPoe, double damage, RE::FormID vfx, Core::DamageType type,
-            const Core::StatSnapshot* stats, bool connected, const std::optional<Core::DamageTypeValues>& penetration,
-            const Core::SupportDamage& support);
+            const Core::StatSnapshot& stats, const Core::ComputedSkillStats& slot, bool connected);
+        std::uint64_t ThunderSource(const PersistentState& state, const Core::StatSnapshot* snap);
+        void KeepReservedThunder();
     }
 
     void Initialize(const Core::DataPack* pack, Core::StatEngine* statEngine, const Core::Config* config)
@@ -714,17 +716,15 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
             ApplySplash(splash);
         }
-        if (!bolts.empty()) {
-            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-            for (const auto& bolt : bolts) {
-                if (const auto victim = bolt.target.get()) {
-                    const auto at = victim->GetPosition();
-                    if (HeraldBurst(at, bolt.radiusPoe, bolt.damage, 0, Core::DamageType::Lightning, snap.get(),
-                            bolt.connected, bolt.penetration, bolt.support))
-                        ProjectileRuntime::DrawSkyBolt(at, static_cast<float>(bolt.radiusPoe) * kPoeUnitToSkyrim);
-                }
+        for (const auto& bolt : bolts) {
+            if (const auto victim = bolt.target.get()) {
+                const auto at = victim->GetPosition();
+                if (HeraldBurst(at, bolt.radiusPoe, bolt.damage, 0, Core::DamageType::Lightning, *bolt.stats,
+                        bolt.stats->slotStats[bolt.slot], bolt.connected))
+                    ProjectileRuntime::DrawSkyBolt(at, static_cast<float>(bolt.radiusPoe) * kPoeUnitToSkyrim);
             }
         }
+        KeepReservedThunder();
         if (!due.empty()) {
             // '화염 피해만 준다' 패시브면 원래 타격도 화염으로 바뀌므로 여진도 화염으로 준다.
             const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
@@ -892,14 +892,6 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             return std::max(0.0, 1.0 + increased / 100.0) * critFactor;
         }
 
-        std::optional<Core::DamageTypeValues> HeraldPenetration(const Core::StatSnapshot* snap, std::optional<std::size_t> index)
-        {
-            if (!snap || !index || !g_pack) return std::nullopt;
-            // Attack classification belongs to the ruleset, independent of socket occupancy.
-            if (!UsesUnifiedPenetration()) return std::nullopt;
-            return snap->slotStats[*index].penetrationPct;
-        }
-
         void DrawAshBurst(const RE::NiPoint3& origin, float radius)
         {
             SkillExecution::SpawnAreaVfx(origin, FormIds::kVfxFireBurst, radius);
@@ -970,53 +962,103 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             std::erase_if(g_lastDamage, [&](const auto& kv) { return now - kv.second.at > kKillSourceWindowSec; });
         }
 
-        // 전령 효과 범위 피해(주 갱신 스레드). 이 처치는 역병의 전령만 부를 수 있다.
+        // 얼음·천둥의 전령의 폭발(주 갱신 스레드). 공격 적중이라 상태 이상과 칸의 보조를 재의 전령처럼 받는다. 이 처치는 역병의 전령만 부를 수 있다.
         bool HeraldBurst(const RE::NiPoint3& origin, double radiusPoe, double damage, RE::FormID vfx,
-            Core::DamageType type, const Core::StatSnapshot* stats, bool connected,
-            const std::optional<Core::DamageTypeValues>& penetration, const Core::SupportDamage& support)
+            Core::DamageType type, const Core::StatSnapshot& stats, const Core::ComputedSkillStats& slot, bool connected)
         {
+            if (slot.dealNoElemental) return false;
             bool critical = false;
-            double openingDelta = 0.0;
+            double openingExtra = 0.0;
             double rolledCrit = 1.0;
-            const double base = damage;
-            const double factor = HeraldDamageFactor(stats, type, connected, &critical, &openingDelta, nullptr, &rolledCrit);
-            const double openingExtra = damage * openingDelta;
-            damage *= factor;
-            if (!(damage > 0.0 || openingExtra > 0.0 || (base > 0.0 && support.gainAsPhysicalPct > 0.0))) return false;
+            const double factor = HeraldDamageFactor(&stats, type, connected, &critical, &openingExtra, &slot, &rolledCrit);
+            const double base = damage * slot.supportAreaDamageMult;
+            const auto& support = slot.supportDamage;
+            if (!(base > 0.0) || !(factor > 0.0 || openingExtra > 0.0 || support.gainAsPhysicalPct > 0.0)) return false;
 
             HeraldEffectScope scope;
-            SkillExecution::SpawnAreaVfx(origin, vfx, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim);
-            const auto targetBonus = critical && stats ? Core::TargetCriticalBonus::From(stats->passiveAilments,
-                Core::ActiveRuleValues().critical.playerBonusPercent, 0.0) : Core::TargetCriticalBonus{};
-            if (support.Active() && stats) {
-                const auto generation = CombatHooks::CombatGeneration();
-                bool hit = false;
-                for (const auto& actor : SkillExecution::CollectHostileTargets(RE::PlayerCharacter::GetSingleton(),
-                         origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim)) {
-                    if (!actor || actor->IsDead()) continue;
-                    const auto life = PassiveRuntime::TargetLife(actor.get(), true);
-                    const bool opening = Core::IsOpening(life);
-                    const auto packet = Core::HeraldAttackDamage(type, base * TargetCriticalFactor(actor.get(), targetBonus, &life),
-                        factor + (opening ? openingDelta : 0.0), rolledCrit, *stats, support, connected, opening);
-                    if (!SkillExecution::DealDirectSkillDamage(actor.get(), packet.TotalAverage(), type, false, false, false,
-                            Core::PhysicalDamageFraction(packet), &packet, penetration ? &*penetration : nullptr, stats)) continue;
-                    if (opening && connected) PassiveRuntime::QueueInstantRecovery(stats->passiveAilments.OpeningLifeGain(), 0.0, generation);
-                    hit = true;
-                    SkillBuffRuntime::OnHit({ .target = actor.get(), .critical = critical, .stats = stats, .generation = generation });
-                }
-                if (hit) PassiveRuntime::RecordHit({ .critical = critical, .stats = stats, .generation = generation });
-                return true;
+            const float radius = static_cast<float>(radiusPoe) * kPoeUnitToSkyrim;
+            SkillExecution::SpawnAreaVfx(origin, vfx, radius);
+            const auto bonus = critical ? Core::TargetCriticalBonus::From(stats.passiveAilments,
+                Core::ActiveRuleValues().critical.playerBonusPercent, 0.0, slot.critDamageBonusMoreMult) : Core::TargetCriticalBonus{};
+            // Attack classification belongs to the ruleset, independent of socket occupancy.
+            const auto* penetration = UsesUnifiedPenetration() ? &slot.penetrationPct : nullptr;
+            const auto* attack = penetration || support.Active() ? &stats : nullptr;
+            const double poePerPoint = Core::MapSystem::EstimateVanillaHitPoe(1.0, stats.exileLevel, *g_pack);
+            const auto generation = CombatHooks::CombatGeneration();
+            bool hit = false;
+            for (const auto& actor : SkillExecution::CollectHostileTargets(RE::PlayerCharacter::GetSingleton(), origin, radius)) {
+                if (!actor || actor->IsDead()) continue;
+                const auto life = PassiveRuntime::TargetLife(actor.get(), true);
+                const bool opening = Core::IsOpening(life);
+                const double targetBase = base * TargetCriticalFactor(actor.get(), bonus, &life);
+                auto packet = Core::HeraldAttackDamage(type, targetBase, factor + (opening ? openingExtra : 0.0), rolledCrit, stats, support, connected, opening);
+                double dealt = 0.0;
+                if (!SkillExecution::DealDirectSkillDamage(actor.get(), packet.TotalAverage(), type, false, false, false,
+                        Core::PhysicalDamageFraction(packet), &packet, penetration, attack, true, &dealt)) continue;
+                hit = true;
+                SkillBuffRuntime::OnHit({ .target = actor.get(), .critical = critical, .stats = &stats, .generation = generation });
+                // 첫 타격의 증가는 적중 피해에만 붙는다.
+                if (opening) packet = Core::HeraldAttackDamage(type, targetBase, factor, rolledCrit, stats, support, connected, false);
+                for (auto& range : packet.byType) { range.min *= poePerPoint; range.max *= poePerPoint; }
+                Core::SkillAilmentModifiers mods;
+                mods.nonWeaponNonMelee = true;
+                mods.neverFreeze = type == Core::DamageType::Cold;
+                mods.neverShock = type == Core::DamageType::Lightning;
+                mods.heavyStunCharges = slot.supportHeavyStunCharges;
+                mods.poisonChancePct = slot.supportPoisonChancePct;
+                mods.cannotPoison = slot.dealNoChaos;
+                mods.damageOverTimeScale = AilmentRuntime::VanillaHitDamageScale(stats.exileLevel);
+                mods.damageDealtPoe = dealt * poePerPoint;
+                (void)AilmentRuntime::ApplyPlayerHitAilments(actor.get(), packet, critical, AilmentRuntime::HitKind::Attack,
+                    0.0, stats.starforgeShock, 0, 0, 0, false, 0.0, mods, penetration, true, life, generation);
+                if (opening && connected) PassiveRuntime::QueueInstantRecovery(stats.passiveAilments.OpeningLifeGain(), 0.0, generation);
             }
-            SkillExecution::AreaHitCallback onHit;
-            if (critical && stats) onHit = [stats](RE::Actor* struck, Core::PassiveFlags) {
-                SkillBuffRuntime::OnHit({ .target = struck, .critical = true, .stats = stats });
-            };
-            if (SkillExecution::ExecuteAoESpell(origin, static_cast<float>(radiusPoe) * kPoeUnitToSkyrim, damage, 0, type,
-                targetBonus, openingExtra, connected && stats ? stats->passiveAilments.OpeningLifeGain() : 0.0,
-                penetration ? &*penetration : nullptr, penetration ? stats : nullptr, onHit) > 0)
-                PassiveRuntime::RecordHit({ .critical = critical, .stats = stats });
+            if (hit) PassiveRuntime::RecordHit({ .critical = critical, .stats = &stats, .generation = generation });
             return true;
         }
+
+        // 지금 예약되어 켜진 천둥의 전령의 구성. 없으면 0이다. snap이 없으면 예약은 보지 않는다.
+        std::uint64_t ThunderSource(const PersistentState& state, const Core::StatSnapshot* snap)
+        {
+            std::uint64_t source = 0;
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                const auto& slot = state.slots[i];
+                if (slot.occupied && slot.gem.gemId == "gem.HeraldOfThunder" && ((state.activeAuraMask >> i) & 1u) != 0 &&
+                    (!snap || snap->slotStats[i].auraActive))
+                    source = Core::HeraldSource(slot.gem);
+            }
+            return source;
+        }
+
+        void KeepThunder(const PersistentState& state, const Core::StatSnapshot* snap)
+        {
+            const auto source = ThunderSource(state, snap);
+            std::scoped_lock lock(g_mutex);
+            g_thunder.KeepOnly(source);
+            g_diag.thunderPending = g_thunder.RemainingHits();
+        }
+
+        // 정신력이 모자라 예약이 풀리면 계산이 새로 나온다. 그때만 본다.
+        void KeepReservedThunder()
+        {
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (!snap || snap->version == g_thunderCheckedVersion) return;
+            g_thunderCheckedVersion = snap->version;
+            {
+                std::scoped_lock lock(g_mutex);
+                if (g_thunder.RemainingHits() <= 0) return;
+            }
+            KeepThunder(SaveLoad::GetStateCopy(), snap.get());
+        }
+    }
+
+    void SyncHeralds()
+    {
+        {
+            std::scoped_lock lock(g_mutex);
+            if (g_thunder.RemainingHits() <= 0) return;
+        }
+        KeepThunder(SaveLoad::GetStateCopy(), nullptr);
     }
 
     void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
@@ -1142,16 +1184,18 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         // 천둥: 감전 처치 뒤의 무기 적중마다 대기 하나를 써서 그 대상에 번개(처치한 적중은 처치 판정보다 먼저 와 새 대기를 쓰지 않음).
         // 그사이 전령을 껐으면 남은 대기를 버린다.
         const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-        const auto active = ActiveHeraldsFor(SaveLoad::GetStateCopy(), snap.get(), EquipmentSync::ClassifyHeldWeapon(player, false));
+        const auto state = SaveLoad::GetStateCopy();
+        const auto active = ActiveHeraldsFor(state, snap.get(), EquipmentSync::ClassifyHeldWeapon(player, false));
         std::scoped_lock lock(g_mutex);
         if (!active.thunderLevel) {
             g_thunder.Reset();
-        } else if (const auto bolt = g_thunder.OnWeaponHit(Core::KillSource::WeaponHit)) {
-            ++g_diag.thunderBolts;
-            g_bolts.push_back({ target->GetHandle(), engineDamage * bolt->attackDamageMultiplier * bolt->damageMultiplier,
-                Core::HeraldRadius(snap.get(), bolt->radius, Core::HeraldEffect::Thunder), connected,
-                HeraldPenetration(snap.get(), active.thunderSlot),
-                snap && active.thunderSlot ? snap->slotStats[*active.thunderSlot].supportDamage : Core::SupportDamage{} });
+        } else {
+            g_thunder.KeepOnly(ThunderSource(state, snap.get()));
+            if (const auto bolt = g_thunder.OnWeaponHit(Core::KillSource::WeaponHit)) {
+                ++g_diag.thunderBolts;
+                g_bolts.push_back({ target->GetHandle(), engineDamage * bolt->attackDamageMultiplier * bolt->damageMultiplier,
+                    Core::PobCalcRadius(bolt->radius, snap->slotStats[*active.thunderSlot].areaOfEffectMod), connected, snap, *active.thunderSlot });
+            }
         }
         g_diag.thunderPending = g_thunder.RemainingHits();
     }
@@ -1255,10 +1299,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             const auto result = Core::EvaluateHeraldKill(event, active, *g_pack);
             if (result.ice) {
                 const double damage = killingBlow.engineDamage * result.ice->attackDamageMultiplier * result.ice->damageMultiplier;
-                const auto radius = Core::HeraldRadius(snap.get(), result.ice->radius, Core::HeraldEffect::Ice);
-                if (HeraldBurst(origin, radius, damage, FormIds::kVfxIceNova, Core::DamageType::Cold, snap.get(), killingBlow.connected,
-                        HeraldPenetration(snap.get(), active.iceSlot),
-                        snap && active.iceSlot ? snap->slotStats[*active.iceSlot].supportDamage : Core::SupportDamage{})) {
+                const auto& slot = snap->slotStats[*active.iceSlot];
+                const auto radius = Core::PobCalcRadius(result.ice->radius, slot.areaOfEffectMod);
+                if (HeraldBurst(origin, radius, damage, FormIds::kVfxIceNova, Core::DamageType::Cold, *snap, slot, killingBlow.connected)) {
                     ProjectileRuntime::DrawLinger(Core::LingerKind::HeraldIce, origin, static_cast<float>(radius) * kPoeUnitToSkyrim);
                     std::scoped_lock lock(g_mutex);
                     ++g_diag.iceBursts;
@@ -1299,7 +1342,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             }
             if (result.thunder) {
                 std::scoped_lock lock(g_mutex);
-                g_thunder.OnKill(result);
+                g_thunder.OnKill(result, ThunderSource(state, snap.get()));
                 ++g_counts.thunder;
                 g_diag.thunderPending = g_thunder.RemainingHits();
             }

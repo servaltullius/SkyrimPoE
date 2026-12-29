@@ -131,6 +131,27 @@ POE_TEST("Fragments of one shot merge into a single hit per enemy inside the win
     POE_CHECK(merge.TakeDue(5.0).empty());
 }
 
+POE_TEST("Merged fragments report the enemies they pierced, weighted by the damage each one brings")
+{
+    auto shot = std::make_shared<BowShotSnapshot>(*FragmentationShot());
+    shot->supports.afterChainDamageMult = 1.5;
+    auto fresh = Shoot(2);
+    fresh.shot = shot;
+    auto pierced = fresh;
+    pierced.flight.piercedEnemies = 2;
+    FragmentMerge merge;
+    merge.Add(HitOf(fresh), 7, false, 0.0);
+    merge.Add(HitOf(pierced), 7, false, 0.0);
+    merge.Add(HitOf(pierced), 8, false, 0.0);
+    pierced.flight.kind = BowFlightKind::Chain;
+    merge.Add(HitOf(fresh), 9, false, 0.0);
+    merge.Add(HitOf(pierced), 9, false, 0.0);
+    const auto due = merge.TakeDue(1.0);
+    POE_CHECK(due.size() == 3);
+    for (const auto& hit : due)
+        POE_CHECK_NEAR(hit.piercedEnemies, hit.target == 7 ? 1.0 : hit.target == 8 ? 2.0 : 2.0 * 1.5 / 2.5, 1e-9);
+}
+
 POE_TEST("Merged damage keeps the after-chain bonus out of the ailment basis")
 {
     auto shot = std::make_shared<BowShotSnapshot>(*FragmentationShot());

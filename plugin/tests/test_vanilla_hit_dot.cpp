@@ -87,6 +87,31 @@ POE_TEST("Decision 553: the scale changes neither chances, buildup nor meta ener
     }
 }
 
+POE_TEST("Ignite energy counts the damage the ignite will really deal")
+{
+    const auto pack = LoadCore(1);
+    const Config config;
+    for (const double magnitude : { 0.0, 60.0 }) {
+        for (const double faster : { 0.0, 50.0 }) {
+            for (const bool blackfire : { false, true }) {
+                auto in = VanillaHit(30, pack, config);
+                in.bleedChancePct = in.poisonChancePct = 0.0;
+                auto& mods = in.modifiers[static_cast<std::size_t>(AilmentKind::Ignite)];
+                mods.magnitudeIncPct = magnitude;
+                mods.damageFasterPct = faster;
+                in.skill.blackfireBolt = blackfire;
+                AilmentSystem ailments;
+                const auto applied = ailments.ApplyHitAilments(kTarget, in);
+                POE_CHECK(applied.appliedIgnite);
+                const auto dot = ailments.TickActor(kTarget, 60.0, false);
+                const double dealt = dot.firePoeDamage + dot.chaosPoeDamage;
+                POE_CHECK(dealt > 0.0);
+                POE_CHECK_NEAR(applied.igniteTotalPoe * in.skill.damageOverTimeScale, dealt, 1e-6);
+            }
+        }
+    }
+}
+
 POE_TEST("Decision 553: a vanilla hit replaces a full set of ignites and bleeds only when a skill of the same damage would")
 {
     const auto pack = LoadCore(1);

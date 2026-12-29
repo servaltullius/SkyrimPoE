@@ -516,6 +516,54 @@ POE_TEST("P4b5 pierce fork chain consume independent budgets and retain original
     POE_CHECK(primary.alreadyHit.empty() && primary.remainingPierce == 1);
 }
 
+POE_TEST("Passive projectile bonuses reach a linked bow shot and roll per hit, not once per arrow")
+{
+    PassiveStatTotals p;
+    p.projectilePierceChancePct = 40.0;
+    p.additionalProjectiles = 1.0;
+    p.additionalProjectileChancePct = 50.0;
+    p.bowExtraArrowChancePct = 100.0;
+    p.bowExtraPierce = 1;
+    p.additionalForkProjectileChancePct = 30.0;
+    p.additionalChainChancePct = 100.0;
+    const auto shotWith = [&](bool bolt, bool lightning, double roll) {
+        BowShotSnapshot shot;
+        shot.supports.additionalProjectiles = 2;
+        shot.AddPassiveProjectiles(p, bolt, lightning, [roll] { return roll; });
+        return shot;
+    };
+    const auto bow = shotWith(false, false, 0.49);
+    POE_CHECK(bow.supports.additionalProjectiles == 4 && shotWith(false, false, 0.5).supports.additionalProjectiles == 5);
+    POE_CHECK(bow.supports.pierceCount == 1 && bow.supports.chainCount == 0);
+    POE_CHECK(bow.pierceEachHitPct == 40.0 && bow.extraForkChancePct == 30.0);
+    const auto bolt = shotWith(true, true, 0.49);
+    POE_CHECK(bolt.supports.additionalProjectiles == 3 && bolt.supports.pierceCount == 0 && bolt.supports.chainCount == 1);
+
+    // 패시브의 확률은 맞을 때마다 다시 굴린다. 보조의 확률(50%)은 한 번 쓰면 사라진다.
+    BowArrowFlight flight{ .pierceChancePct = 50.0, .pierceEachHitPct = 40.0 };
+    POE_CHECK(!NextBowFlight(flight, 1, 70.0));  // 1 - 0.5 * 0.6 = 70%
+    auto next = NextBowFlight(flight, 1, 69.99);
+    for (std::uint32_t enemy = 2; enemy < 6; ++enemy) {
+        POE_CHECK(next && next->kind == BowFlightKind::Pierce && next->piercedEnemies == enemy - 1);
+        POE_CHECK(!NextBowFlight(*next, enemy, 40.0));
+        next = NextBowFlight(*next, enemy, 39.99);
+    }
+}
+
+POE_TEST("Support and passive area for bow effects add up before the root")
+{
+    StatSnapshot stats;
+    stats.gemGeneration = 1;
+    stats.poe2Passives = stats.passiveAilments.choiceRules = true;
+    stats.globalAreaIncPct = 30.0;
+    stats.attackOnlyAreaIncPct = 20.0;
+    NativeAttackAugmentStats supports;
+    POE_CHECK_NEAR(supports.AttackRadiusMultiplier(stats), std::sqrt(1.5), 1e-9);
+    supports.areaIncPct = 50.0;
+    supports.areaMoreMult = 0.8;
+    POE_CHECK_NEAR(supports.AttackRadiusMultiplier(stats), std::sqrt(2.0 * 0.8), 1e-9);
+}
+
 POE_TEST("P4b5 a relaunch can pass an already hit body once without consuming another projectile support")
 {
     for (const auto kind : {BowFlightKind::Primary, BowFlightKind::Volley, BowFlightKind::Pierce, BowFlightKind::Fork, BowFlightKind::Chain}) {

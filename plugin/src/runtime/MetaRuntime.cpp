@@ -6,6 +6,7 @@
 #include "core/GemTransaction.h"
 #include "core/MapSystem.h"
 #include "core/MetaBuffCore.h"
+#include "runtime/CombatHooks.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/NativeSpellRuntime.h"
@@ -310,8 +311,7 @@ namespace SkyrimPoE::Runtime
             if (plans.empty()) {
                 return;
             }
-            const auto resolved = Core::ResolveMetaMagickaCosts(
-                static_cast<double>(av->GetActorValue(RE::ActorValue::kMagicka)), costs);
+            const auto resolved = Core::ResolveMetaMagickaCosts(CombatHooks::SpendableMagicka(*av), costs);
 
             RE::NiPoint3 origin{};
             RE::NiPoint3 aimDir{};

@@ -92,7 +92,7 @@ namespace SkyrimPoE::Core
         out.gen1.infusion.reset();
         out.poeBaseHitDamage = source.hitDamage;
         out.targetAilmentHitDamage = source.targetAilmentHitDamage;
-        out.targetAilmentHitDamage.piercedEnemies = source.isProjectile ? cast.gen1.piercedEnemies : 0;
+        out.targetAilmentHitDamage.piercedEnemies = source.isProjectile ? cast.gen1.piercedEnemies : 0.0;
         out.effectiveCritChancePct = source.effectiveCritChancePct;
         return out;
     }

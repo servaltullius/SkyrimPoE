@@ -55,6 +55,8 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/TotemRuntime.h"
+#include "runtime/TotemWorld.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/TrueHudBridge.h"
 #include "runtime/UiBridge.h"
@@ -89,6 +91,7 @@
 #include "core/PassiveTree.h"
 #include "core/SkillSystem.h"
 #include "core/TimedRecovery.h"
+#include "core/TotemSave.h"
 #include "core/UiBuildCheck.h"
 #include "core/WorldStampLink.h"
 

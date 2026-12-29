@@ -213,6 +213,8 @@ namespace SkyrimPoE::Runtime
             double effectiveDamage,
             std::uint64_t generation,
             RE::FormID attackerId);
+        // 지금 이 게임 생명 이하로 떨어지면 사망으로 처리한다. 지도 밖이거나 사망 가로채기가 꺼져 있으면 0이다.
+        [[nodiscard]] static double DeathHealthLine(std::uint64_t generation) noexcept;
         [[nodiscard]] static bool WouldInterceptLethalHit(
             bool enabled, double curHp, double effectiveDamage, std::uint64_t generation);
         [[nodiscard]] static MapDeathEscapeRequestObservation GetLastDeathEscapeRequest();

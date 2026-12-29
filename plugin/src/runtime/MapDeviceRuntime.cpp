@@ -2347,6 +2347,8 @@ namespace SkyrimPoE::Runtime
             AilmentRuntime::ClearPlayerAilments();
             if (Core::ActiveContentGeneration() != 0) PassiveRuntime::ClearCombatResources(g_statEngine);
             if (auto* av = player->AsActorValueOwner()) {
+                // 막은 타격이 예약한 매지카를 먼저 빼야 다음 갱신이 채운 몫을 다시 깎지 않는다.
+                CombatHooks::SettleAbsorbedMagicka(*av);
                 for (const auto avKind : { RE::ActorValue::kHealth, RE::ActorValue::kMagicka, RE::ActorValue::kStamina }) {
                     const float maxVal = std::max(10.0f, av->GetPermanentActorValue(avKind));
                     const float curVal = av->GetActorValue(avKind);
@@ -3754,18 +3756,28 @@ namespace SkyrimPoE::Runtime
     {
         enum class DeathHitDecision { Ignore, ClampInFlight, RequestEscape };
 
+        constexpr double kEscapeHealthFloor = 1.0;
+
+        bool DeathInterceptEnabled() noexcept
+        {
+            return g_config && std::atomic_ref<const bool>(g_config->mapDeathInterceptEnabled).load(std::memory_order_relaxed);
+        }
+
+        bool InterceptsDeath(bool enabled, std::uint64_t generation) noexcept
+        {
+            return enabled && g_queue && g_config && !MapDeviceRuntime::IsUninstallCleanupActive() &&
+                generation == g_queue->CurrentGeneration() && g_playerInActiveMapCell.load(std::memory_order_acquire);
+        }
+
         DeathHitDecision GetDeathHitDecision(
             bool enabled, double curHp, double effectiveDamage, std::uint64_t generation) noexcept
         {
-            if (!enabled || !g_queue || !g_config ||
-                MapDeviceRuntime::IsUninstallCleanupActive() || generation != g_queue->CurrentGeneration() ||
-                !g_playerInActiveMapCell.load(std::memory_order_acquire)) {
+            if (!InterceptsDeath(enabled, generation)) {
                 return DeathHitDecision::Ignore;
             }
             if (g_deathEscapeRunId.load(std::memory_order_acquire) != 0) {
                 return DeathHitDecision::ClampInFlight;
             }
-            constexpr double kEscapeHealthFloor = 1.0;
             return std::isfinite(curHp) && std::isfinite(effectiveDamage) && effectiveDamage > 0.0 &&
                 (curHp - effectiveDamage) <= kEscapeHealthFloor ? DeathHitDecision::RequestEscape : DeathHitDecision::Ignore;
         }
@@ -3775,6 +3787,11 @@ namespace SkyrimPoE::Runtime
             return !MapDeviceRuntime::IsUninstallCleanupActive() && generation == g_queue->CurrentGeneration() &&
                 g_activeMap.active && g_playerInActiveMapCell.load(std::memory_order_relaxed);
         }
+    }
+
+    double MapDeviceRuntime::DeathHealthLine(std::uint64_t generation) noexcept
+    {
+        return InterceptsDeath(DeathInterceptEnabled(), generation) ? kEscapeHealthFloor : 0.0;
     }
 
     bool MapDeviceRuntime::WouldInterceptLethalHit(
@@ -3794,9 +3811,7 @@ namespace SkyrimPoE::Runtime
         if (!g_config) {
             return false;
         }
-        const bool enabled = std::atomic_ref<const bool>(
-            g_config->mapDeathInterceptEnabled).load(std::memory_order_relaxed);
-        const auto decision = GetDeathHitDecision(enabled, curHp, effectiveDamage, generation);
+        const auto decision = GetDeathHitDecision(DeathInterceptEnabled(), curHp, effectiveDamage, generation);
         if (decision != DeathHitDecision::RequestEscape) {
             return decision == DeathHitDecision::ClampInFlight;
         }

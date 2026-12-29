@@ -79,6 +79,25 @@ POE_TEST("Charges last fifteen seconds, refresh as a stack and stop at their max
     POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 0, 3 }));
 }
 
+POE_TEST("Charge Regulation ends the same way whether time passes in one update or in many")
+{
+    ChargeParameters rules;
+    rules.regulationSeconds = 10.0;
+    for (const double seconds : { 9.9, 10.0, 14.9, 15.0, 16.0, 25.0, 45.0 }) {
+        const auto run = [&](int steps) {
+            ChargePool pool;
+            (void)pool.Gain(ChargeKind::Power, 2, rules, kNever);
+            unsigned consumed = 0;
+            for (int i = 0; i < steps; ++i) consumed += pool.Advance(seconds / steps, rules, kNever)[kPower];
+            return std::pair{ consumed, pool.Counts()[kPower] };
+        };
+        const auto expected = std::pair{ seconds >= 10.0 ? 1u : 0u, static_cast<std::uint8_t>(seconds >= 15.0 ? 0 : seconds >= 10.0 ? 1 : 2) };
+        POE_CHECK(run(1) == expected);
+        POE_CHECK(run(4) == expected);
+        POE_CHECK(run(64) == expected);
+    }
+}
+
 POE_TEST("Charges follow the tree: duration, extra charges, filling, keeping and Resonance")
 {
     const auto stats = ChargeEngine({ "20% increased Frenzy Charge Duration", "15% increased Endurance, Frenzy and Power Charge Duration",

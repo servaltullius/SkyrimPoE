@@ -5,6 +5,7 @@
 #include "core/Types.h"
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace SkyrimPoE::Core
@@ -17,8 +18,12 @@ namespace SkyrimPoE::Core
     [[nodiscard]] DamagePacket HeraldAttackDamage(DamageType element, double base, double elementalFactor,
         double critFactor, const StatSnapshot& stats, const SupportDamage& support, bool connected, bool opening) noexcept;
 
-    enum class HeraldEffect { Ice, Thunder, Ash, Plague, AshAttack };
+    // 공격 폭발(얼음·천둥·1.0의 재)의 반경은 칸이 계산한다(ComputedSkillStats::areaOfEffectMod). 여기는 칸의 계산을 쓰지 않는 나머지다.
+    enum class HeraldEffect { Ash, Plague };
     [[nodiscard]] double HeraldRadius(const StatSnapshot* stats, double radius, HeraldEffect effect) noexcept;
+
+    // 켜 둔 전령의 구성을 가리키는 값. 젬이나 꽂은 보조가 바뀌면 달라지고 0이 되지 않는다.
+    [[nodiscard]] std::uint64_t HeraldSource(const GemInstance& gem) noexcept;
 
     enum class KillSource { WeaponHit, Spell, HeraldEffect, DamageOverTime, Other, SecondaryAttack };
 
@@ -100,12 +105,15 @@ namespace SkyrimPoE::Core
     class ThunderState
     {
     public:
-        void OnKill(const HeraldKillResult& result) noexcept;
+        void OnKill(const HeraldKillResult& result, std::uint64_t source) noexcept;
+        // 지금 켜져 있는 전령(없으면 0)이 채운 대기가 아니면 버린다.
+        void KeepOnly(std::uint64_t source) noexcept;
         [[nodiscard]] std::optional<HeraldHit> OnWeaponHit(KillSource source) noexcept;
         void Reset() noexcept;
         [[nodiscard]] int RemainingHits() const noexcept { return pending_.maxHits; }
 
     private:
         ThunderSetup pending_;
+        std::uint64_t source_ = 0;
     };
 }

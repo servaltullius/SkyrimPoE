@@ -533,14 +533,14 @@ POE_TEST("Gems2 non-weapon player kills spread Plague without modifying the Thun
     POE_CHECK(weaponKill.ice && weaponKill.ash && weaponKill.thunder && weaponKill.plague);
 
     ThunderState thunder;
-    thunder.OnKill(weaponKill);
+    thunder.OnKill(weaponKill, 1);
     const auto pending = thunder.RemainingHits();
     for (const auto source : { KillSource::Spell, KillSource::DamageOverTime, KillSource::HeraldEffect, KillSource::Other }) {
         event.source = source;
         event.playerFinalBlow = source == KillSource::Other;
         const auto result = EvaluateHeraldKill(event, all, pack);
         POE_CHECK(result.plague && !result.ice && !result.ash && !result.thunder);
-        thunder.OnKill(result);
+        thunder.OnKill(result, 1);
         POE_CHECK(thunder.RemainingHits() == pending);
     }
     event.playerFinalBlow = false;

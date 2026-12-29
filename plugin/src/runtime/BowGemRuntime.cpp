@@ -93,7 +93,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
 
         // 활 젬은 늘 스킬 칸에 연결돼 있어 2차 효과도 패시브의 증가를 받는다(결정 410). target이 없으면 대상 조건은 뺀다.
         NativeHitDamage NativeDamage(const Core::BowShotSnapshot& shot, RE::Actor* target, const Core::DamagePacket& base,
-            const Core::StatSnapshot& snapshot, const Core::TargetCriticalBonus& critical = {})
+            const Core::StatSnapshot& snapshot, const Core::TargetCriticalBonus& critical = {}, double piercedEnemies = 0.0)
         {
             if (!snapshot.poe2Passives) return { base, base, base.TotalAverage() };
             const bool area = shot.rain || shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
@@ -107,7 +107,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 support.frenzyLightningPct = p.frenzyLightningPct;
             }
             return ResolveNativeHit(target, base, snapshot, { .attack = true, .projectile = true, .area = area,
-                .supportDamage = support }, false, false,
+                .piercedEnemies = piercedEnemies, .supportDamage = support }, false, false,
                 shot.supports.dealNoElemental, shot.supports.dealNoChaos, critical);
         }
 
@@ -140,7 +140,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto& shot = *hit.shot;
             const auto& stats = *shot.gemStats;
-            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
+            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.AttackRadiusMultiplier(snapshot));
             std::unordered_set<RE::FormID> visited;
             if (direct) visited.insert(direct->GetFormID());
             auto roots = NearestUnvisited(player, point, radius, visited);
@@ -280,7 +280,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             const auto& stats = *shot.gemStats;
             const auto& bolt = *stats.stormcallerBolt;
             const auto origin = pending.Position();
-            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
+            const double radiusMult = shot.supports.AttackRadiusMultiplier(*shot.stats);
+            const float radius = static_cast<float>(stats.radiusSkyrim * radiusMult);
             ProjectileRuntime::DrawSkyBolt(origin, radius);
             ProjectileRuntime::DrawLinger(Core::LingerKind::Storm, origin, radius);
 
@@ -303,7 +304,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 }
             }
             if (shocked.empty()) return;
-            const float spreadRadius = static_cast<float>(bolt.shockRadiusSkyrim * shot.supports.areaMult);
+            const float spreadRadius = static_cast<float>(bolt.shockRadiusSkyrim * radiusMult);
             for (const auto& target : NearestUnvisited(player, origin, spreadRadius, shocked)) {
                 if (AilmentRuntime::ApplySpreadShock(target.get(), strongest) && testing) ++g_counts.stormcallerShocksSpread;
             }
@@ -312,14 +313,14 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
 
     bool SecondaryHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::BowCriticalHit& roll,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, double hitDamageMult,
-        Core::AilmentInstance* shock, bool aimed)
+        Core::AilmentInstance* shock, bool aimed, double piercedEnemies)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!SkillExecution::CanDamageTarget(player, target, aimed)) return false;
         const bool critical = roll.critical;
         const auto generation = CombatHooks::CombatGeneration();
         const auto native = NativeDamage(shot, target, Core::BowSecondaryHitPacket(*shot.gemStats, skyrimDamage, shot.supports, shot.weaponHit),
-            snapshot, roll.targetBonus);
+            snapshot, roll.targetBonus, piercedEnemies);
         const auto& damage = native.hit;
         const auto strongest = std::ranges::max_element(damage.byType, {}, &Core::DamageRange::Average);
         const auto dominant = static_cast<Core::DamageType>(strongest - damage.byType.begin());
@@ -345,7 +346,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         PassiveRuntime::RecordAttackRecovery(snapshot, modifiers.hand, physicalDealt * poePerPoint * modifiers.damageOverTimeScale);
         const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
             0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
-            generation, shot.rain ? shot.stats : nullptr);
+            generation, shot.stats);
         if (shock && ailments.appliedShock) *shock = ailments.shock;
         if (critical) MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
         return true;
@@ -371,14 +372,14 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             if (!shot.rain || !RainActive(*shot.rain) || !std::isfinite(point.z)) break;
             const auto plan = stats.IsHail() ? Core::MakeHailPlan({point.x, point.y}, shot.rain->loadedBolts,
                 shot.supports.additionalProjectiles + shot.rain->extraRain,
-                shot.supports.areaMult * std::sqrt(snapshot.AttackAreaMultiplier())) : Core::MakeArrowRainPlan({
+                shot.supports.AttackRadiusMultiplier(snapshot)) : Core::MakeArrowRainPlan({
                 .center = {point.x, point.y}, .baseArrows = stats.count,
                 .additionalArrows = shot.supports.additionalProjectiles,
                 .increasedArrowCountPct = shot.rain->bowRainIncreasedPct,
                 .consumedFrenzy = shot.rain->frenzy,
                 .projectileSpeedMultiplier = std::max(0.1, 1.0 +
                     (snapshot.passiveAilments.projectileSpeedIncPct + stats.arrowSpeedIncPct) / 100.0),
-                .radiusMultiplier = shot.supports.areaMult * std::sqrt(snapshot.AttackAreaMultiplier()),
+                .radiusMultiplier = shot.supports.AttackRadiusMultiplier(snapshot),
                 .doubleFrenzyBenefit = shot.rain->doubledFrenzy });
             if (!plan) break;
             auto rain = std::make_shared<PendingRain>();
@@ -434,7 +435,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         }
         case Core::BowGemEffect::PoisonBurst: {
             if (!directTarget || shot.supports.dealNoChaos) break;
-            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.areaMult);
+            const float radius = static_cast<float>(stats.radiusSkyrim * shot.supports.AttackRadiusMultiplier(snapshot));
             ProjectileRuntime::DrawPoisonBurst(point, radius);
             const double poe = Core::MapSystem::EstimateVanillaHitPoe(scaledSkyrimDamage * shot.supports.areaDamageMult,
                 snapshot.exileLevel, pack);

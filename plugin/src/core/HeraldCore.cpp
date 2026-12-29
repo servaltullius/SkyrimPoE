@@ -69,10 +69,19 @@ namespace SkyrimPoE::Core
     {
         if (!stats) return radius;
         double inc = stats->passiveAilments.heraldAreaIncPct;
-        // Ice and Thunder have both Area and Attack. Plague is a spread distance, not an Area skill.
-        if (effect != HeraldEffect::Plague) inc += stats->globalAreaIncPct;
-        if (effect == HeraldEffect::Ice || effect == HeraldEffect::Thunder || effect == HeraldEffect::AshAttack) inc += stats->attackOnlyAreaIncPct;
+        // Plague is a spread distance, not an Area skill.
+        if (effect == HeraldEffect::Ash) inc += stats->globalAreaIncPct;
         return inc == 0.0 ? radius : PassiveRadius(radius, inc, 1.0);
+    }
+
+    std::uint64_t HeraldSource(const GemInstance& gem) noexcept
+    {
+        const auto mix = [](std::uint64_t seed, std::uint64_t value) {
+            return (seed ^ value) * 0x100000001B3ull;
+        };
+        auto source = mix(0xCBF29CE484222325ull, gem.instanceId);
+        for (const auto& support : gem.socketedGems) source = mix(source, support.instanceId);
+        return source ? source : 1;
     }
 
     HeraldKillResult EvaluateHeraldKill(const KillEvent& event, const ActiveHeralds& active, const DataPack& pack)
@@ -152,11 +161,17 @@ namespace SkyrimPoE::Core
         return out;
     }
 
-    void ThunderState::OnKill(const HeraldKillResult& result) noexcept
+    void ThunderState::OnKill(const HeraldKillResult& result, std::uint64_t source) noexcept
     {
         if (result.thunder) {
             pending_ = *result.thunder;
+            source_ = source;
         }
+    }
+
+    void ThunderState::KeepOnly(std::uint64_t source) noexcept
+    {
+        if (source_ != source) Reset();
     }
 
     std::optional<HeraldHit> ThunderState::OnWeaponHit(KillSource source) noexcept
@@ -171,5 +186,6 @@ namespace SkyrimPoE::Core
     void ThunderState::Reset() noexcept
     {
         pending_ = {};
+        source_ = 0;
     }
 }

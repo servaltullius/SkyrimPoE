@@ -11,10 +11,10 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
     void ApplyShardHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double scaledSkyrimDamage, const Core::BowCriticalHit& critical,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double distance);
     // 활 공격이 일으킨 간접 적중 한 번. 상태 이상·충전·치명타 보고까지 처리하고, 피해를 주었으면 참이다.
-    // aimed는 곧장 겨눈 상대다. 적대하지 않아도 맞는다(결정 109).
+    // aimed는 곧장 겨눈 상대다. 적대하지 않아도 맞는다(결정 109). piercedEnemies는 이 적중 전에 관통한 적의 수다.
     bool SecondaryHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::BowCriticalHit& roll,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, double hitDamageMult = 1.0,
-        Core::AilmentInstance* shock = nullptr, bool aimed = false);
+        Core::AilmentInstance* shock = nullptr, bool aimed = false, double piercedEnemies = 0.0);
     void TickStormcallerBolts(RE::PlayerCharacter* player, double deltaSec, const Core::DataPack& pack);
     void ResetStormcallerBolts();
 

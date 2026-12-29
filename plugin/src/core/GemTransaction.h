@@ -39,6 +39,9 @@ namespace SkyrimPoE::Core
             std::uint8_t defaultSockets,
             std::uint64_t& nextInstanceId) = 0;
 
+        // 젬 count개를 돌려줄 번호가 남아 있는지. 새 젬을 꺼낸 뒤에 모자란 것을 알면 그 젬을 되돌릴 곳도 없다.
+        [[nodiscard]] virtual bool CanReturnGems(std::size_t /*count*/) const { return true; }
+
         // 데이터 젬(레벨·보조·담긴 주문 보존)을 ExtraUniqueID와 함께 인벤토리로 반환한다.
         virtual std::optional<InventoryItemKey> ReturnGem(GemInstance gem) = 0;
     };

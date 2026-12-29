@@ -3,6 +3,7 @@
 #include "core/BowGemStats.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
+#include "core/ProjectileStats.h"
 #include "core/ProjectileTravel.h"
 #include "core/SkillSystem.h"
 
@@ -48,6 +49,8 @@ namespace SkyrimPoE::Core
         bool nativeShot = false;  // 스킬 칸에 연결하지 않은 원본 화살·볼트. 쏜 무기의 옵션만 따라간다
         bool repeats = false;  // 이중날개 활: 이 발사를 한 번 더 되풀이한다
         double aimedRoll = -1;  // 조준 사격 석궁: 치명타 난수를 남겨 두고 맞은 거리에서 확률을 정한다
+        double pierceEachHitPct = 0.0;   // 패시브 관통. 맞을 때마다 굴린다(보조의 확률은 supports에 있고 한 번만 굴린다)
+        double extraForkChancePct = 0.0;
         unsigned fragments = 0;  // 이 볼트가 흩어지는 파편 수. 엔진이 쏜 볼트까지 센다
         std::shared_ptr<RainRelease> rain;
         // 엔진 화살은 맞은 자리와 상대만 알려 주고, 피해는 우리가 따로 준다.
@@ -58,6 +61,21 @@ namespace SkyrimPoE::Core
         void RollPassiveFork(double chancePct, Roll&& roll)
         {
             if (!rain && !supports.forkEnabled && chancePct > 0.0) supports.forkEnabled = roll() < chancePct;
+        }
+
+        // 스킬 칸에 연결한 발사가 받는 투사체 패시브. 발사마다 한 번 부른다. roll은 [0, 1).
+        template <class Roll>
+        void AddPassiveProjectiles(const PassiveStatTotals& p, bool bolt, bool lightningSkill, Roll&& roll)
+        {
+            const double extraPct = 100.0 * std::clamp(p.additionalProjectiles, 0.0, 15.0) +
+                p.additionalProjectileChancePct + (bolt ? 0.0 : p.bowExtraArrowChancePct);
+            if (extraPct > 0.0) supports.additionalProjectiles = static_cast<std::uint8_t>(std::min<double>(
+                supports.additionalProjectiles + std::floor(extraPct / 100.0 + roll()), kMaxAdditionalProjectiles));
+            supports.pierceCount = static_cast<std::uint8_t>(std::clamp(
+                supports.pierceCount + (bolt ? 0 : p.bowExtraPierce), 0, kMaxPierceCount));
+            pierceEachHitPct = std::clamp(p.projectilePierceChancePct, 0.0, 100.0);
+            extraForkChancePct = p.additionalForkProjectileChancePct;
+            if (lightningSkill) supports.chainCount = RollCastChainCount(supports.chainCount, p.additionalChainChancePct, roll);
         }
     };
 
@@ -119,6 +137,7 @@ namespace SkyrimPoE::Core
         std::uint8_t remainingPierce = 0;
         std::uint8_t remainingChain = 0;
         double pierceChancePct = 0.0;
+        double pierceEachHitPct = 0.0;
         bool canFork = false;
         bool forked = false;
         unsigned piercedEnemies = 0;
@@ -141,6 +160,7 @@ namespace SkyrimPoE::Core
         flight.power = power;
         flight.remainingPierce = shot.supports.pierceCount;
         flight.pierceChancePct = shot.supports.pierceChancePct;
+        flight.pierceEachHitPct = shot.pierceEachHitPct;
         flight.remainingChain = shot.gemStats && shot.gemStats->arrowCannotChain ? 0 : shot.supports.chainCount;
         flight.canFork = shot.supports.forkEnabled;
         return flight;

@@ -110,7 +110,8 @@ namespace SkyrimPoE::Core
             child.kind = BowFlightKind::Pierce;
             ++child.piercedEnemies;
         } else {
-            const bool pierce = child.pierceChancePct > 0.0 && pierceRollPct < child.pierceChancePct;
+            // 둘 가운데 하나라도 성공하면 관통한다. 난수 하나로 두 확률을 함께 판정한다.
+            const bool pierce = pierceRollPct < 100.0 - (100.0 - child.pierceChancePct) * (100.0 - child.pierceEachHitPct) / 100.0;
             child.pierceChancePct = 0.0;
             if (pierce) {
                 child.kind = BowFlightKind::Pierce;
@@ -220,7 +221,7 @@ namespace SkyrimPoE::Core
             if (arrow.shotId != shotId) continue;
             arrow.flight.remainingPierce = native->supports.pierceCount;
             arrow.flight.remainingChain = 0;
-            arrow.flight.pierceChancePct = 0.0;
+            arrow.flight.pierceChancePct = arrow.flight.pierceEachHitPct = 0.0;
             arrow.flight.canFork = false;
         }
         shot.snapshot = std::make_shared<const BowShotSnapshot>(std::move(*native));
