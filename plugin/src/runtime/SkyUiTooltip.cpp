@@ -124,7 +124,7 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
                     Core::GemForms::ClassifyUse(1, tile.tile.contentId).reason) : std::string_view{};
                 lines = GemContent(item, row.kind, def ? def->kind : Core::GemKind::Unknown, description, reason);
             } else {
-                lines = Core::BuildItemTooltipContent(item, owned && !worn && selected.at("quest") == false);
+                lines = Core::BuildItemTooltipContent(item, !worn && selected.at("quest") == false);
             }
             if (item.unknownInstance) return lines;
             if (gem || item.uncutLevel || item.equipment || item.untrackedEquipment || item.unidentifiedJewel)

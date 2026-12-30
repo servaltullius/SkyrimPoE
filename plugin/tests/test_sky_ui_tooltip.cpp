@@ -449,6 +449,33 @@ POE_TEST("Unavailable gems still prove their ledger form while retired gems show
     }
 }
 
+POE_TEST("Tooltips of plain gear name the requirements that a currency would add")
+{
+    ItemTooltip item;
+    item.name = "데이드릭 갑옷";
+    item.equipment = nlohmann::json{{"rarity", "normal"}, {"name", "심연의 흉갑"},
+                                    {"implicit", nlohmann::json::array()}, {"affixes", nlohmann::json::array()},
+                                    {"local", nlohmann::json::object()},
+                                    {"craftRequirements", {{"str", 121}, {"dex", 0}, {"int", 60}}}};
+    const auto last = BuildItemTooltipContent(item).back();
+    POE_CHECK(last.text == "화폐를 쓰면 힘 121 · 지능 60 필요" && last.rgba == 0 && last.kind == TooltipLineKind::Requirement);
+    item.requirementsMet = false;
+    // 착용 중이라 "제작 가능"을 쓰지 않는 물건에도 요구치는 알린다.
+    for (const bool allowCrafting : { true, false }) {
+        const auto lines = BuildItemTooltipContent(item, allowCrafting);
+        const auto& need = lines[lines.size() - 2];
+        POE_CHECK(need.text == "화폐를 쓰면 힘 121 · 지능 60 필요 (모자람)" && need.rgba == 0xff5555ff);
+        POE_CHECK(lines.back().text == "채울 때까지 수치와 옵션이 꺼집니다" && lines.back().rgba == 0xff5555ff);
+        POE_CHECK(std::ranges::contains(lines, allowCrafting ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음", &TooltipLineContent::text));
+    }
+    // 남의 물건과 요구치가 없는 장비에는 적지 않는다.
+    item.owned = false;
+    POE_CHECK(BuildItemTooltipContent(item).back().text == "PoE 옵션 없음");
+    item.owned = true;
+    (*item.equipment)["craftRequirements"] = {{"str", 0}, {"dex", 0}, {"int", 0}};
+    POE_CHECK(BuildItemTooltipContent(item).back().text == "PoE 옵션 없음 · 화폐로 제작 가능");
+}
+
 POE_TEST("Grid adapter keeps ABI text, colors, indentation, separators and footer boundaries")
 {
     ItemTooltip item;

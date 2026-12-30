@@ -10,7 +10,8 @@ namespace SkyrimPoE::Core
         std::optional<nlohmann::json> equipment;
         std::optional<nlohmann::json> bestTempered;  // 한 줄로 묶인 개체들의 담금질이 다를 때 가장 높은 것. equipment는 가장 낮은 것이다
         bool tracked{};
-        bool requirementsMet{true};
+        bool owned{true};  // 플레이어의 물건. 상인과 상자의 물건에는 화폐 이야기를 하지 않는다
+        bool requirementsMet{true};  // 기록 없는 장비는 화폐를 쓰면 생길 요구치로 판정한다
         std::optional<Gen1CurrencyAction> currency;
         struct Token { TokenSlotGroup slot; std::uint8_t tier; ItemRarity rarity; };
         std::optional<Token> token;

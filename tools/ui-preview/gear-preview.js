@@ -17,6 +17,7 @@
     const jewelMode = options.get("jewels") === "1";
     // &full=1: 칸 10개가 다 차고 가방이 두 쪽을 넘고 옵션이 가장 길고 상위·완벽 오브까지 있는, 자리를 가장 많이 쓰는 화면.
     const fullMode = options.get("full") === "1";
+    const attributes = fullMode ? { str: 158, dex: 124, intel: 120 } : { str: 58, dex: 24, intel: 20 };
     // &charms=all: 가방에 호신부 12종이 다 있다. &lines=10: 주무기에 신성한 오브로 바뀌는 줄이 가장 많다.
     const allCharms = options.get("charms") === "all";
     const tenLines = options.get("lines") === "10";
@@ -55,11 +56,11 @@
       requirements: req(18, 41, 0, 0),
       local: local({ weaponPhysMin: 18, weaponPhysMax: 34, weaponCritChance: 6.25, weaponAttackRate: 1.52, critDamageBonusPct: 7, weaponDamageMult: 1.45 }),
     };
-    // 미추적 갑옷(레벨 곡선 기본 수치, 요구치 0).
+    // 미추적 갑옷(레벨 곡선 기본 수치, 요구치 0). 민첩이 모자라서 오브를 쓰면 수치가 빠진다.
     const curveBody = {
       baseId: "base.Leather_Vest", name: "가죽 조끼", rarity: "normal", itemLevel: 34,
       implicit: [], affixes: [], requirements: req(0, 0, 0, 0),
-      local: local({ evasion: 96 }), armourScale: { material: 1.01, qualityPct: 0 },
+      local: local({ evasion: 96 }), armourScale: { material: 1.01, qualityPct: 0 }, craftRequirements: { str: 0, dex: 54, int: 0 },
     };
     // 요구치를 못 채운 감정 방패(힘 요구치가 높다).
     const heavyShield = {
@@ -100,7 +101,7 @@
       // 기록 없는 가방 장비(처음 화폐를 쓰면 기록이 생김).
       bag.push({ baseFormId: 0x13790, uniqueId: 0, displayName: "철 전투 도끼", art: "battleaxe", equipped: false, tracked: false, count: 2,
         item: { ...rareMace, name: "좁은 철퇴", baseId: "base.Slim_Mace", rarity: "normal", affixes: [], implicit: [],
-          requirements: req(0, 0, 0, 0), local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55, weaponDamageMult: 1 }) } });
+          requirements: req(0, 0, 0, 0), craftRequirements: { str: 25, dex: 0, int: 0 }, local: local({ weaponPhysMin: 11, weaponPhysMax: 17, weaponCritChance: 5, weaponAttackRate: 1.55, weaponDamageMult: 1 }) } });
     }
     const sockets = new Map();
     const unidentified = new Map();
@@ -224,7 +225,10 @@
         }
       }
       affixes.sort((x, y) => (x.type === "prefix" ? 0 : 1) - (y.type === "prefix" ? 0 : 1));
-      return { ...item, rarity: next, affixes, local: localAfter(item, affixes) };
+      // 게임처럼 처음 쓴 오브가 베이스의 요구치를 붙인다.
+      const { craftRequirements, ...rest } = item;
+      return { ...rest, rarity: next, affixes, local: localAfter(item, affixes),
+        requirements: craftRequirements ? { ...item.requirements, level: 28, ...craftRequirements } : item.requirements };
     }
 
     // 옵션 문장의 숫자가 바뀐 만큼 무기 수치도 바꿔, 쓰기 전후의 옵션과 수치가 서로 맞게 보인다.
@@ -405,7 +409,8 @@
         worn(4, "장갑", 32, "가죽 팔보호구", "gloves_light", armour("부드러운 가죽 장갑", "magic", { evasion: 34 })),
         worn(5, "신발", 33, "마법사의 장화", "boots_cloth", armour("짚신", "rare", { energyShield: 21 })),
         worn(6, "목걸이", 34, "금 루비 목걸이", "amulet", { ...goldRing, baseId: "base.Bloodstone_Amulet", name: "혈석 목걸이", rarity: "unique" }));
-      equipped[2].item = { ...curveBody, name: "그림자 가죽 갑옷", rarity: "rare", affixes: magicHelm.affixes, local: local({ armour: 40, evasion: 196, energyShield: 32 }),
+      const { craftRequirements: _, ...fullBody } = curveBody;
+      equipped[2].item = { ...fullBody, name: "그림자 가죽 갑옷", rarity: "rare", affixes: magicHelm.affixes, local: local({ armour: 40, evasion: 196, energyShield: 32 }),
         armourScale: { material: 1.3, qualityPct: 20 } };
       if (tenLines) {
         Object.assign(equipped[2], { uniqueId: 36, tracked: true });
@@ -487,10 +492,10 @@
         slots: Array.from({ length: 9 }, (_, i) => ({ slotIndex: i, occupied: false })),
         inventory: [], nativeSpells: [], uncutGems: [],
         stats: {
-          str: 58, dex: 24, intel: 20, poeMaxLife: 486, poeMaxMana: 92,
+          ...attributes, poeMaxLife: 486, poeMaxMana: 92,
           spiritReserved: 0, spiritMax: 100, esCurrent: 0, esMax: 0, armour: 163, evasion: 96,
           physDR: 3, elemDR: 0, attackBlock: 0, fireResist: 14, coldResist: 0, lightningResist: 0, chaosResist: 0,
-          ...(fullMode ? { str: 158, dex: 124, intel: 120, poeMaxLife: 2486, poeMaxMana: 1092, esCurrent: 1032, esMax: 1210, armour: 12163, evasion: 10096,
+          ...(fullMode ? { poeMaxLife: 2486, poeMaxMana: 1092, esCurrent: 1032, esMax: 1210, armour: 12163, evasion: 10096,
             attackBlock: 48, fireResist: 75, coldResist: 75, lightningResist: 75, chaosResist: -60, stunThreshold: 1486, physicalThorns: 214 } : {}),
         },
         gear: { loaded: false },
@@ -645,7 +650,10 @@
             return { ...done(`${cur.name} 사용: ${entry.item.name}`), createdBaseFormId: created.baseFormId, createdUniqueId: created.uniqueId };
           }
           entry.item = made;
-          if (cmd.preferEquipped) entry.tracked = true;
+          if (cmd.preferEquipped && !entry.tracked) {
+            entry.tracked = true;
+            entry.requirementMet = made.requirements.dex <= attributes.dex && made.requirements.str <= attributes.str && made.requirements.int <= attributes.intel;
+          }
           const otherList = cmd.preferEquipped ? bag : equipped;
           const mirror = entry.uniqueId && otherList.find((b) => b.baseFormId === entry.baseFormId && b.uniqueId === entry.uniqueId);
           if (mirror) mirror.item = entry.item;

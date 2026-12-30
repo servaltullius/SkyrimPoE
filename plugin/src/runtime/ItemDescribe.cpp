@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/ItemDescribe.h"
 #include "core/Gen1DropForms.h"
+#include "core/SaveRecordFormat.h"
 #include "core/UncutGems.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
@@ -21,6 +22,7 @@ namespace SkyrimPoE::Runtime
         const bool lookupInstance = tile.key.uid && (proof == Proof::Grid || proof == Proof::Instance);
         const auto local = FormIds::ResolveLocalFormIdIfOurs(tile.key.base);
         if (buildTooltip) tip.name = name;
+        tip.owned = tile.key.owner == Core::SaveRecord::kPlayerRefFormId;
         const auto currency =
             std::ranges::find(Core::CurrencyForms::kForms, local, &Core::CurrencyForms::CurrencyForm::localFormId);
         if (currency != Core::CurrencyForms::kForms.end()) {
@@ -100,12 +102,14 @@ namespace SkyrimPoE::Runtime
                 tip.equipment = card(entry.temper.low);
                 if (entry.temper.high > entry.temper.low) tip.bestTempered = card(entry.temper.high);
                 if (!tip.equipment) tip.untrackedEquipment = !record;
-                if (record) {
-                    if (!tip.equipment) return false;
-                    const auto& req = tip.equipment->at("requirements");
+                if (tip.equipment) {
+                    const auto& req = tip.equipment->at(record ? "requirements" : "craftRequirements");
                     tip.requirementsMet = stat.exileLevel >= req.value("level", 0u) &&
                                           stat.str >= req.value("str", 0u) && stat.dex >= req.value("dex", 0u) &&
                                           stat.intel >= req.value("int", 0u);
+                }
+                if (record) {
+                    if (!tip.equipment) return false;
                     for (std::size_t i = 0; i < meta.size(); ++i) {
                         if (meta[i].occupied && meta[i].key == key && meta[i].baseFormId == tile.key.base)
                             tip.requirementsMet = !stat.gearSlotReqFailed[i];

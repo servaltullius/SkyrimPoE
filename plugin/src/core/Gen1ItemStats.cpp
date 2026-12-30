@@ -707,6 +707,11 @@ namespace SkyrimPoE::Core
             payload["requirements"] = {
                 { "level", req.level }, { "str", req.strength }, { "dex", req.dexterity }, { "int", req.intelligence }
             };
+            if (!tracked) {
+                // 화폐를 쓰면 이 베이스로 기록이 생기면서 붙을 요구치. 레벨은 늘 채워져 있어 능력치만 알린다.
+                payload["craftRequirements"] = { { "str", stats.requirements.strength },
+                    { "dex", stats.requirements.dexterity }, { "int", stats.requirements.intelligence } };
+            }
             // 로컬 줄을 적용한 장비 자체 수치(미추적은 레벨 곡선 베이스). 장비 동기화가 쓰는 값과 같다.
             const auto& local = stats.local;
             payload["local"] = {

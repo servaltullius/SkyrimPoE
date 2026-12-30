@@ -2,6 +2,7 @@
 
 #include "core/Gen1ItemRoll.h"
 #include "core/Gen1ItemStats.h"
+#include "core/Gen1Currency.h"
 #include "core/ContentFeatures.h"
 #include "core/StatEngine.h"
 
@@ -269,6 +270,53 @@ POE_TEST("Untracked armour follows its material at every level and weapons ignor
     }
     const auto weapon = BuildGen1EquipmentPayload(pack, Gen1EquipmentCategory{ Gen1ItemFamily::OneHandMelee, {} }, 22);
     POE_CHECK(weapon && !weapon->contains("armourScale"));
+}
+
+POE_TEST("The requirements announced for an untracked item are the ones its first currency creates")
+{
+    using enum Gen1ItemFamily;
+    const auto& pack = ItemPack();
+    std::vector<Gen1EquipmentCategory> categories;
+    for (const auto family : { Body, Helmet, Gloves, Boots, Shield }) {
+        for (const auto defence : { Gen1Defence::Heavy, Gen1Defence::Light, Gen1Defence::Clothing }) categories.push_back({ family, defence });
+    }
+    for (const auto family : { OneHandMelee, TwoHandMelee, Bow, Crossbow }) categories.push_back({ family, {} });
+    std::mt19937_64 rng(584);
+    std::size_t compared = 0;
+    for (const auto& category : categories) {
+        for (std::uint32_t level = 1; level <= 100; ++level) {
+            const auto before = BuildGen1EquipmentPayload(pack, category, level);
+            const auto record = MakeGen1UntrackedRecord(pack, category.family, category.defence, level, rng);
+            POE_CHECK(before.has_value() == record.has_value());
+            if (!record) continue;
+            const auto after = BuildGen1EquipmentPayload(pack, *record);
+            POE_CHECK(after && !after->contains("craftRequirements"));
+            auto created = after->at("requirements");
+            // 요구 레벨은 늘 채워져 있어서 알리지 않는다.
+            POE_CHECK(created.at("level").get<std::uint32_t>() <= level);
+            created.erase("level");
+            POE_CHECK(before->at("craftRequirements") == created);
+            ++compared;
+        }
+    }
+    POE_CHECK(compared == 1800);  // 의복 방패만 베이스가 없다
+    // 첫 화폐가 "요구치 감소" 옵션을 붙이면 실제 요구치는 안내보다 낮다. 높아지는 일은 없다.
+    const auto* transmute = pack.FindCurrency("currency.Transmutation");
+    POE_CHECK(transmute);
+    bool same = false, lower = false;
+    for (int i = 0; i < 2000; ++i) {
+        auto record = MakeGen1UntrackedRecord(pack, Body, Gen1Defence::Heavy, 90, rng);
+        POE_CHECK(record && ApplyGen1Currency(pack, *transmute, *record, rng) == Gen1CurrencyResult::Applied);
+        const auto after = BuildGen1EquipmentPayload(pack, *record);
+        const auto strength = after->at("requirements").at("str").get<std::uint32_t>();
+        POE_CHECK(strength <= 121);
+        const bool reduced = after->at("affixes")[0].at("affixId").get<std::string>().contains("ReducedLocalAttributeRequirements");
+        POE_CHECK(reduced == (strength < 121));
+        (reduced ? lower : same) = true;
+    }
+    POE_CHECK(same && lower);
+    POE_CHECK(BuildGen1EquipmentPayload(pack, Gen1EquipmentCategory{ Body, Gen1Defence::Heavy }, 90)->at("craftRequirements") ==
+        (Json{ { "str", 121 }, { "dex", 0 }, { "int", 0 } }));
 }
 
 POE_TEST("P5 missing saved base uses current curve values with no tracked requirements")

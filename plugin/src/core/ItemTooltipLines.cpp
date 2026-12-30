@@ -123,6 +123,18 @@ namespace SkyrimPoE::Core
             else if (high > 0) text += std::format(" · 담금질 품질 +{:g}%", high);
             return text;
         }
+
+        // 기록 없는 장비에 화폐를 쓰면 생길 능력치 요구치. 없으면 빈 문자열이다.
+        std::string CraftNeedText(const nlohmann::json& card)
+        {
+            std::string text;
+            const auto needs = card.find("craftRequirements");
+            if (needs == card.end()) return text;
+            for (auto [key, label] : {std::pair{"str", "힘"}, {"dex", "민첩"}, {"int", "지능"}}) {
+                if (const auto need = needs->value(key, 0u); need > 0) text += std::format("{}{} {}", text.empty() ? "" : " · ", label, need);
+            }
+            return text;
+        }
     }
 
     TooltipContent BuildItemTooltipContent(const ItemTooltip& item, bool allowCrafting)
@@ -172,12 +184,19 @@ namespace SkyrimPoE::Core
                 }
             }
             if (!item.tracked) {
-                lines.push_back(Line(allowCrafting ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음"));
+                lines.push_back(Line(allowCrafting && item.owned ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음"));
                 const auto& local = card.at("local");
                 for (const auto& text : DefenceTexts(card, best)) lines.push_back(Line(text));
                 if (armour) lines.push_back(Line(ArmourScaleText(card, best)));
                 if (local.value("weaponPhysMax", 0.0) > 0) lines.push_back(Line(std::format("물리 피해 {:g}–{:g}",
                     local.value("weaponPhysMin", 0.0), local.value("weaponPhysMax", 0.0))));
+                if (const auto needs = item.owned ? CraftNeedText(card) : std::string{}; !needs.empty()) {
+                    // "요구치 감소" 옵션이 붙으면 실제 요구치가 더 낮아 바로 채워질 수 있다.
+                    const std::uint32_t color = item.requirementsMet ? 0 : 0xff5555ff;
+                    lines.push_back(Line(std::format("화폐를 쓰면 {} 필요{}", needs, item.requirementsMet ? "" : " (모자람)"),
+                        color, 0, Requirement));
+                    if (!item.requirementsMet) lines.push_back(Line("채울 때까지 수치와 옵션이 꺼집니다", color, 0, Requirement));
+                }
             }
         } else if (!item.name.empty()) {
             lines.push_back(Line(item.name, 0, 0, Title));

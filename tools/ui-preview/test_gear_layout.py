@@ -282,6 +282,56 @@ def test_armour_shows_the_material_and_temper_behind_its_defence(preview_page):
     assert "재질과 레벨 34에 맞춘 기본 수치" in js("q('.g2-item').textContent")
 
 
+def test_the_first_orb_warns_about_the_requirements_it_adds(preview_page):
+    need = "q('#g2-craft-need')"
+    lines = "all('.g2-hero .g2-reqs').map(n=>n.textContent)"
+    js, wait = open_gear(preview_page, "&craft=1")
+    js("slot('body').click();0")
+    assert js(lines) == ["오브를 쓰면 기본 요구치민첩54 (지금 24)"]
+    assert js("all('.g2-hero .is-unmet').length") == 1
+    assert js(f"{need}.textContent") == "민첩이 모자랍니다. 쓰면 요구치를 채울 때까지 수치와 옵션이 모두 꺼집니다."
+    # 알린 요구치가 오브를 쓴 뒤에 그대로 생기고, 그때부터는 장비 쪽의 안내가 대신한다.
+    js("orb('진화의 오브').click()")
+    wait("!q('#g2-craft-use').disabled")
+    danger = "getComputedStyle(q('#g2-craft-use')).color===getComputedStyle(q('#g2-craft-need')).color"
+    assert js(danger)
+    js("q('#g2-craft-use').click()")
+    wait("all('#g2-result-lines p:not(.is-none)').length>0")
+    assert not js(danger)
+    assert js(lines) == ["요구치레벨28민첩54 (지금 24)"]
+    assert "PoE 수치가 적용되지 않고 있습니다" in js("q('.g2-hero').textContent")
+    assert js(f"{need}.classList.contains('hidden')")
+    # 능력치가 충분하면 요구치만 조용히 적고, 이미 PoE 장비면 적지 않는다.
+    js("tile('좁은 철퇴').click();0")
+    assert js(lines) == ["오브를 쓰면 기본 요구치힘25"]
+    assert js("all('.g2-hero .is-unmet').length") == 0 and js(f"{need}.classList.contains('hidden')")
+    js("tile('녹슨 대형 투구').click();0")
+    assert js(lines) == ["요구치레벨11힘21"] and js(f"{need}.classList.contains('hidden')")
+    # 오브 제작이 닫혀 있으면 오브 이야기를 하지 않는다.
+    js, _ = open_gear(preview_page, "")
+    js("slot('body').click();0")
+    assert js(lines) == []
+
+
+@pytest.mark.parametrize(("size", "scale"), SIZES)
+def test_the_requirement_warning_fits_and_does_not_move_the_buttons(preview_page, size, scale):
+    js, wait = open_gear(preview_page, "&craft=1", size, scale)
+    place = "all('.g2-use-act button').map(n=>{const r=n.getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round)})"
+    js("tile('좁은 철퇴').click();0")
+    before = js(place)
+    # 미리보기가 0.25초마다 자료를 다시 보내므로, 보낼 때마다 요구치를 바꾼다.
+    js("""{const push=poeUpdatePanel;window.poeUpdatePanel=s=>{const next=JSON.parse(s);
+next.gen1Gear.bagItems.find(e=>e.item.name==='좁은 철퇴').item.craftRequirements={str:163,dex:0,int:163};push(JSON.stringify(next));};
+poeUpdatePanel(JSON.stringify(model));}0""")
+    assert js("q('#g2-craft-need').textContent").startswith("힘·지능이 모자랍니다.")
+    assert faults(js, scale, "craft") == []
+    js("orb('진화의 오브').click()")
+    wait("!q('#g2-craft-use').disabled")
+    assert js(place) == before
+    assert faults(js, scale, "craft") == []
+    assert js("(n=>n.getBoundingClientRect().bottom<=n.closest('.g2-craft').getBoundingClientRect().bottom+1)(q('#g2-craft-need'))")
+
+
 def test_pressing_the_selected_slot_again_keeps_the_orb_and_the_result(preview_page):
     js, wait = open_gear(preview_page, "&craft=1")
     js("orb('카오스 오브').click()")

@@ -623,6 +623,7 @@
   const g2Tiers = document.getElementById("g2-tiers");
   const g2CraftResult = document.getElementById("g2-craft-result");
   const g2CraftMessage = document.getElementById("g2-craft-message");
+  const g2CraftNeed = document.getElementById("g2-craft-need");
   const g2CraftUse = document.getElementById("g2-craft-use");
   const g2CraftCancel = document.getElementById("g2-craft-cancel");
   const g2ResultLines = document.getElementById("g2-result-lines");
@@ -845,6 +846,22 @@
       ["지능", Number(req.int) || 0, Number(stats.intel) || 0],
     ];
     return parts.filter(([, need]) => need > 0).map(([label, need, have]) => ({ label, need, have, met: have >= need }));
+  }
+
+  // 옵션 없는 장비에 처음 오브를 쓰면 생길 능력치 요구치. "요구치 감소" 옵션이 붙으면 실제는 더 낮다. 이미 PoE 장비면 비어 있다.
+  function craftNeeds(entry) {
+    return requirementParts(entry && entry.item && entry.item.craftRequirements);
+  }
+
+  function requirementLine(label, parts) {
+    const line = el("p", "g2-reqs", label);
+    for (const p of parts) {
+      const req = el("span", p.met ? "" : "is-unmet", p.label);
+      req.appendChild(el("b", "", fmt(p.need)));
+      if (!p.met) req.append(` (지금 ${fmt(p.have)})`);
+      line.appendChild(req);
+    }
+    return line;
   }
 
   function isTracked(entry, kind) {
@@ -1319,16 +1336,9 @@
     body.appendChild(el("p", "g2-hero-sub", [tracked ? RARITY_LABEL[item.rarity] || "일반" : "옵션 없음", `아이템 레벨 ${fmt(item.itemLevel)}`,
       entry.displayName === item.name ? "" : entry.displayName].filter(Boolean).join(" · ")));
     const parts = requirementParts(item.requirements);
-    if (parts.length > 0) {
-      const reqs = el("p", "g2-reqs", "요구치");
-      for (const p of parts) {
-        const req = el("span", p.met ? "" : "is-unmet", p.label);
-        req.appendChild(el("b", "", fmt(p.need)));
-        if (!p.met) req.append(` (지금 ${fmt(p.have)})`);
-        reqs.appendChild(req);
-      }
-      body.appendChild(reqs);
-    }
+    if (parts.length > 0) body.appendChild(requirementLine("요구치", parts));
+    const needs = g.crafting ? craftNeeds(entry) : [];
+    if (needs.length > 0) body.appendChild(requirementLine("오브를 쓰면 기본 요구치", needs));
     if (resolved.kind === "equipped" && entry.requirementMet === false) {
       body.appendChild(el("p", "g2-warn", "요구치가 모자라 이 장비의 PoE 수치가 적용되지 않고 있습니다."));
     } else if (resolved.kind === "bag" && bagUnmet(entry)) {
@@ -1895,6 +1905,11 @@
     else if (refused) message = st.message || "쓸 수 없습니다.";
     else message = currencyText(kind, cur) || st.message || "쓸 수 있습니다.";
     if (g2CraftMessage.textContent !== message) g2CraftMessage.textContent = message;
+    const lacking = kind === "item" && target ? craftNeeds(resolved.entry).filter((p) => !p.met).map((p) => p.label) : [];
+    const need = lacking.length > 0 ? `${lacking.join("·")}이 모자랍니다. 쓰면 요구치를 채울 때까지 수치와 옵션이 모두 꺼집니다.` : "";
+    if (g2CraftNeed.textContent !== need) g2CraftNeed.textContent = need;
+    g2CraftNeed.classList.toggle("hidden", !need);
+    g2Craft.classList.toggle("is-warned", Boolean(need));
 
     const name = kind === "gem" ? gem && (gem.name || gem.gemId) : target && resolved.entry.item.name;
     // 낮은 창에서는 긴 장비 이름이 잘리므로 착용 칸 이름을 쓴다.

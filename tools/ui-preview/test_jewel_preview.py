@@ -14,6 +14,7 @@ def test_identify_replace_recover_and_incompatible_jewel(preview_page):
     wait("window.testPanel?.gen1Gear?.bagItems.some(b=>b.isJewel)")
     before_count = js("testPanel.gen1Gear.wisdomCount")
     shot("jewel-identify.png")
+    wait("[...document.querySelectorAll('#g2-tokens .g2-token')].some(r=>r.textContent.includes('미감정 사파이어'))")
     js(
         "[...document.querySelectorAll('#g2-tokens .g2-token')].find(r=>r.textContent.includes('미감정 사파이어')).querySelector('button').click()"
     )
