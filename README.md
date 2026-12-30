@@ -1,8 +1,8 @@
-# Skyrim PoE (가칭)
+# Dragonborn in Exile
 
-스카이림 SE/AE에서 Path of Exile의 빌드·파밍·엔드게임을 구현하려는 SKSE 모드입니다. 기준 게임은 Path of Exile 2입니다(2026-11-24에 PoE1에서 바꿈). 내부 이름은 `SkyrimPoE`이고 공개 제목은 아직 정하지 않았습니다.
+스카이림 SE/AE에서 Path of Exile의 빌드·파밍·엔드게임을 구현하려는 SKSE 모드입니다. 기준 게임은 Path of Exile 2입니다(2026-11-24에 PoE1에서 바꿈). 공개 제목은 "Dragonborn in Exile"이고 내부 이름은 `SkyrimPoE`입니다.
 
-A work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot and endgame to Skyrim SE/AE, now based on Path of Exile 2. There is no public release yet, and the documents are written in Korean.
+Dragonborn in Exile is a work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot and endgame to Skyrim SE/AE, now based on Path of Exile 2. There is no public release yet, and the documents are written in Korean.
 
 ## 지금 단계
 
@@ -16,7 +16,7 @@ A work-in-progress SKSE mod that aims to bring Path of Exile style builds, loot 
 
 ### 게임 안 설정
 
-[SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)를 설치하면 게임 안에서 설정할 수 있습니다. 그 메뉴(처음 키 F1)의 **Skyrim PoE**에서 패널을 여는 키, 게임 중 표시가 나오는 때와 크기, 화면 배율을 바꿉니다. 치명타 시 시전이 일반 적에게서 얻는 에너지의 배율(1~20, 처음 값 10)도 여기서 바꿉니다. 메뉴 글꼴에 한글이 없으면 영어로 나옵니다. 한글로 보려면 `SKSEMenuFramework.ini`에서 `EnableKorean = true`로 바꾸세요.
+[SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)를 설치하면 게임 안에서 설정할 수 있습니다. 그 메뉴(처음 키 F1)의 **Dragonborn in Exile**에서 패널을 여는 키, 게임 중 표시가 나오는 때와 크기, 화면 배율을 바꿉니다. 치명타 시 시전이 일반 적에게서 얻는 에너지의 배율(1~20, 처음 값 10)도 여기서 바꿉니다. 메뉴 글꼴에 한글이 없으면 영어로 나옵니다. 한글로 보려면 `SKSEMenuFramework.ini`에서 `EnableKorean = true`로 바꾸세요.
 
 표시의 자리는 패널 오른쪽 위 **화면 배치**에서 끌어서 옮깁니다. 바꾼 값은 `SKSE/Plugins/SkyrimPoE_User.json`에 저장되고 모든 세이브에 함께 쓰입니다. 이 파일을 지우면 `SkyrimPoE.ini`의 값으로 돌아갑니다. 프레임워크를 설치하지 않으면 단축키와 배율은 `SkyrimPoE.ini`에서 바꿉니다. 치명타 시 시전의 배율은 그 파일의 `[Meta] CritEnergyNormalMult`입니다. 프레임워크를 쓰다가 뺐다면 `SkyrimPoE_User.json`에 남은 값이 INI보다 먼저 쓰이므로 이 파일을 지우세요.
 
@@ -79,6 +79,7 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 | `docs/통합-설계서.md` | 지금의 설계. 무엇을 어떻게 만드는지 |
 | `docs/설계-현황.md` | 결정 기록, 검증된 사실과 조사 근거, 미결정 사항 |
 | `docs/7단계-*.md` | PoE2 전환 계획과 단계별 설계·계약 |
+| `docs/넥서스-공개-문구.md` | 넥서스 모드 페이지의 제목, 비제휴 문구, AI 표시, 출처 크레딧 |
 | `docs/carbon-원본/` | 이전 도구(Gemini Carbon)가 쓴 설계서 원문. 참고용이며 알려진 오류를 그대로 담고 있음 |
 | `docs/검토/` | 설계서에 대한 교차 검토 기록 |
 | `plugin/` | 본 모드의 SKSE 플러그인(C++), 단위 시험, 빌드 스크립트 |
@@ -112,7 +113,8 @@ Grid는 **제공자를 하나만** 받습니다. 먼저 등록된 제공자가 �
 
 ## 알림
 
-- 이 프로젝트는 팬이 만드는 비공식 모드입니다. Grinding Gear Games와 제휴하거나 승인을 받은 것이 아닙니다. Path of Exile은 Grinding Gear Games의 상표입니다.
+- 이 프로젝트는 팬이 만드는 비공식 모드입니다. Grinding Gear Games와 제휴하거나 승인을 받은 것이 아닙니다. Path of Exile은 Grinding Gear Games의 상표입니다. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 - 게임 팩에 든 Path of Exile의 스탯 문장과 이름은 Path of Building Community(영어)와 카카오게임즈판 Path of Exile 2 클라이언트(한국어)에서 가져왔으며(PoE1 회귀용 세대 0 트리의 한국어는 카카오판 공식 문구와 이 프로젝트의 직접 번역), 그 권리는 Grinding Gear Games에 있습니다. 자세한 출처는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. 모드가 동작하는 데 쓰는 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다.
 - The Elder Scrolls V: Skyrim은 Bethesda Softworks의 상표입니다. 이 모드는 ZeniMax Media Inc.나 그 계열사가 만든 것이 아닙니다. THIS MATERIAL IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.
 - 이 프로젝트로 수익을 내지 않습니다.
+- 코드, 화면, 문서, 효과음의 대부분은 AI 도구(Claude, GPT, ElevenLabs)로 만들었습니다. 넥서스에 올릴 때의 표시는 [넥서스 공개 문구](docs/넥서스-공개-문구.md)에 있습니다.

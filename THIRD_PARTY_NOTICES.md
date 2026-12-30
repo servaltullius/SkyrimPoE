@@ -32,11 +32,14 @@ vcpkg 패키지 목록은 2026-12-10 세대 1 빌드의 `vcpkg_installed`에서,
 | --- | --- | --- | --- |
 | Path of Exile 2 0.5의 스탯 문장(영어)과 이름 | `data/packs/gen1/` | [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) 0.23.1의 데이터 파일 | Grinding Gear Games |
 | Path of Exile 2의 한국어 스탯 문장·이름·옵션 이름·희귀 이름 단어 | `data/packs/gen1/` | 카카오게임즈판 Path of Exile 2 클라이언트(0.5.5h)의 게임 표 | Grinding Gear Games |
-| 사이클론 스킬 데이터(세대 1이 빌려 씀) | `data/packs/gen1/core.json` | Path of Building Community(PoE1) 2.68.1, Path of Exile 3.30 | Grinding Gear Games |
+| Path of Exile 2 1.0의 이름과 스탯 문장(영어·한국어), 수치 (1.0 개발판) | 배포 패키지의 `packs/`(저장소에 없음) | 트리는 Path of Building Community (PoE2) 0.25.0과 Path of Exile 2 클라이언트 1.0.1의 게임 표. 젬과 아이템은 위의 0.23.1 데이터에 클라이언트 1.0.1의 값을 반영 | Grinding Gear Games |
+| 사이클론 스킬 데이터(세대 1이 빌려 씀) | `data/packs/gen1/core.json`, 1.0 개발판의 `packs/core.json` | [Path of Building Community(PoE1)](https://github.com/PathOfBuildingCommunity/PathOfBuilding) 2.68.1, Path of Exile 3.30. 1.0 개발판은 피해, 공격 속도, 비용을 Path of Exile 2 클라이언트 1.0.1의 값으로 바꿈 | Grinding Gear Games |
 | Path of Exile 3.30의 스탯 문장(영어)과 이름 | `data/packs/gen0/` (PoE1 회귀 패키지용) | Path of Building Community(PoE1) 2.68.1의 데이터 파일 | Grinding Gear Games |
 | 세대 0 패시브 트리의 한국어 문장과 이름 | `data/packs/gen0/tree.json` | 카카오게임즈판 Path of Exile 2 클라이언트의 스탯 설명·이름 중 같은 문장은 그 공식 문구, 나머지는 이 프로젝트가 직접 번역(결정 35·458) | 공식 문구는 Grinding Gear Games |
 
 `data/poe2/rules-provenance.json`에는 규칙 근거로 게임 표 경로·행 ID·문장 해시만 남기고 원문 문장은 넣지 않습니다(결정 459).
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way. 이 모드는 Grinding Gear Games와 제휴하거나 승인을 받은 것이 아닙니다.
 
 게임 팩에는 모드가 동작하는 데 쓰는 스탯 문장과 이름만 넣고, 스킬 설명이나 플레이버 같은 설명 산문은 넣지 않습니다(결정 453). PoB에서 뽑은 원천 팩과 게임에서 뽑은 표 전체는 저장소에 넣지 않습니다(결정 191).
 
