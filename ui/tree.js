@@ -300,6 +300,14 @@
       });
     }
 
+    // 아직 한 점도 찍지 않은 캐릭터가 지금 바로 찍을 수 있는 노드. 한 점이라도 찍었거나 포인트가 없으면 비어 있다.
+    function firstPicks(state) {
+      if (!canUseTree(state) || state.allocatedNodes?.length || !(state.availableNormalPoints > 0)) return [];
+      const none = new Set();
+      return [...activeNormalSeeds(state, none)].filter((id) =>
+        nodeById.has(id) && canAllocateStep(nodeById.get(id), state, none));
+    }
+
     function pointUsage(state, allocated = new Set(state.allocatedNodes), masteries = state.masterySelections || {}) {
       let normal = Object.keys(masteries).length;
       let ascendancy = 0;
@@ -517,7 +525,7 @@
       nodeSupport, ascendancySupport, attributeOptions, travellerOptions,
       selectedEffect, effectView, isVisible, isConnected, grantedStart, requirementsMet,
       isJewelSocket, isAllocatedJewelSocket, isPhylactery, jewelEffectMultiplier,
-      isMasteryUnlocked, isHubUnlocked, computeShortestPath, refundDependents,
+      isMasteryUnlocked, isHubUnlocked, computeShortestPath, firstPicks, refundDependents,
       pointUsage, pointTotals, planAllocation, attributeChangeCost, planAttributeChange, refundNodeCost, planRefund,
       refundAllCost, planRefundAll,
     };
@@ -681,6 +689,9 @@
     [KIND_ATTRIBUTE]: 30,
   };
 
+  // 할당(금색)·경로 미리보기(청록)·검색(초록)과 겹치지 않는 첫 후보 색
+  const FIRST_PICK_COLOR = "#fff3d6";
+
   // ---- 정적 트리 인덱스 구축 ----
   const rules = createTreeRules(TREE);
   const { nodeById, classById, ascById } = rules;
@@ -765,7 +776,28 @@
   // 검수 C1: visualEdges는 compile_tree.py 포맷에 맞춰 TREE.nodes 배열 인덱스로 조회:
   //   직선: [idxA, idxB, isAsc]
   //   원호: [idxA, idxB, isAsc, gx, gy, radius, startAngle, endAngle]
-  const visualEdges = (TREE.visualEdges || []).map((e) => {
+  const packedEdges = TREE.visualEdges || [];
+  // PoE2 팩에는 클래스 시작점에 이어진 간선이 없어(compile_tree_poe2.py의 classStartConnector) startNeighbors로 직선을 더한다.
+  // PoE1 팩에는 이미 있고, 레인저와 헌트리스처럼 시작점을 같이 쓰는 클래스는 한 번만 더한다.
+  const nodeIndex = new Map(TREE.nodes.map((node, index) => [node.id, index]));
+  const edgeKey = (a, b) => `${Math.min(a, b)},${Math.max(a, b)}`;
+  const edgeKeys = new Set(packedEdges.map((e) => edgeKey(e[0], e[1])));
+  const startEdges = [];
+  // 첫 노드가 시작점 아래에 있으면 거기로 가는 선이 클래스 이름을 가로지르므로 이름을 시작점 위에 쓴다.
+  const labelAboveStarts = new Set();
+  for (const cls of classById.values()) {
+    const start = nodeIndex.get(cls.startNodeId);
+    const neighbors = (cls.startNeighbors || []).map((id) => nodeById.get(id)).filter(Boolean);
+    const drop = neighbors.reduce((sum, n) => sum + n.y - TREE.nodes[start].y, 0);
+    if (drop > NODE_RADIUS[KIND_CLASS_START]) labelAboveStarts.add(cls.startNodeId);
+    for (const { id } of neighbors) {
+      const key = edgeKey(start, nodeIndex.get(id));
+      if (edgeKeys.has(key)) continue;
+      edgeKeys.add(key);
+      startEdges.push([start, nodeIndex.get(id), 0]);
+    }
+  }
+  const visualEdges = [...packedEdges, ...startEdges].map((e) => {
     const a = TREE.nodes[e[0]];
     const b = TREE.nodes[e[1]];
     if (!a || !b) return null;
@@ -866,6 +898,10 @@
     ascendancyMilestonesBitmask: 0,
   };
   let allocatedSet = new Set();
+  let firstPickSet = new Set();
+  // 마지막 프레임에 그린 이름표. 이름표가 다른 노드를 덮으므로 마우스 판정도 이 상자를 쓴다.
+  let firstPickLabels = [];
+  let labelClickGuardUntil = 0;
   let openMasteryNodeId = 0;
 
   // ---- 512px 정적 타일 캐시 (LRU) ----
@@ -1152,6 +1188,51 @@
     c.restore();
   }
 
+  // 처음 여는 배율에서는 소형 노드가 지름 8px쯤이라 첫 후보는 화면에서 보이는 크기를 지킨다.
+  function firstPickRadius(n, effZoom) {
+    return Math.max(NODE_RADIUS[n.k] || 27, Math.min(80, 8 / effZoom));
+  }
+
+  // 첫 후보의 이름은 시작점 반대쪽 옆에, 안내는 클래스 이름과 그쪽 첫 후보보다 바깥에 놓는다(사이온은 위아래에 모두 있다).
+  // 같은 노드도 클래스에 따라 효과가 달라 resolveNode의 이름을 쓴다.
+  function layoutFirstPickLabels(start, effZoom) {
+    const size = Math.max(44, 12 / effZoom);
+    const halfHeight = size * 0.62;
+    const gap = Math.max(40, 8 / effZoom) + size * 0.7;
+    const outward = labelAboveStarts.has(start.id) ? -1 : 1;
+    const picks = [...firstPickSet].map((id) => nodeById.get(id));
+    const distance = Math.max(NODE_RADIUS[KIND_CLASS_START] + 14 + size * 1.7,
+      ...picks.map((n) => outward * (n.y - start.y) + firstPickRadius(n, effZoom) + size));
+    const font = `700 ${size}px 'Malgun Gothic', sans-serif`;
+    ctx.font = font;
+    const label = (node, text, y, leftOf) => {
+      const width = ctx.measureText(text).width + size * 0.6;
+      return { node, text, font, width, halfHeight, y, left: leftOf(width) };
+    };
+    return [
+      label(null, "첫 노드를 고르세요", start.y + outward * distance, (width) => start.x - width / 2),
+      ...picks.map((n) => label(n, localizedName(rules.resolveNode(n, treeState)), n.y,
+        (width) => n.x < start.x ? n.x - gap - width : n.x + gap)),
+    ];
+  }
+
+  function drawFirstPickLabels() {
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    for (const { text, font, width, halfHeight, y, left } of firstPickLabels) {
+      ctx.fillStyle = "rgba(13, 11, 18, 0.88)";
+      ctx.fillRect(left, y - halfHeight, width, halfHeight * 2);
+      ctx.font = font;
+      ctx.fillStyle = FIRST_PICK_COLOR;
+      ctx.fillText(text, left + width / 2, y);
+    }
+  }
+
+  function firstPickLabelAt(wx, wy) {
+    return firstPickLabels.find(({ width, halfHeight, y, left }) =>
+      wx >= left && wx <= left + width && Math.abs(wy - y) <= halfHeight);
+  }
+
   // ---- 정적 타일 렌더 (비할당 간선·노드 밑그림) ----
   function renderStaticTile(tx, ty, zBucket) {
     const off = document.createElement("canvas");
@@ -1317,7 +1398,7 @@
     const cMinY = Math.floor((viewMinY - pad) / SPATIAL_CELL);
     const cMaxY = Math.floor((viewMaxY + pad) / SPATIAL_CELL);
 
-    // 2a. 할당 간선(금색) & 호버 경로 간선(청록)
+    // 2a. 할당 간선(금색) & 호버 경로 간선(청록) & 첫 후보로 가는 간선(상아색)
     const seenDynEdges = new Set();
     ctx.lineCap = "round";
     for (let cx = cMinX; cx <= cMaxX; cx++) {
@@ -1333,20 +1414,24 @@
             ctx.lineWidth = Math.max(12, 2.8 / effZoom);
             ctx.strokeStyle = "#f2c35a";
             drawEdgePath(ctx, e);
-          } else if (hoverPathSet.size > 0) {
+          } else if (hoverPathSet.has(e.a.id) || hoverPathSet.has(e.b.id)) {
             const aIn = aAct || hoverPathSet.has(e.a.id) || (e.a.mc && hoverPathSet.has(e.b.id));
             const bIn = bAct || hoverPathSet.has(e.b.id) || (e.b.mc && hoverPathSet.has(e.a.id));
-            if (aIn && bIn && (hoverPathSet.has(e.a.id) || hoverPathSet.has(e.b.id))) {
+            if (aIn && bIn) {
               ctx.lineWidth = Math.max(11, 2.4 / effZoom);
               ctx.strokeStyle = "#5be2ff";
               drawEdgePath(ctx, e);
             }
+          } else if ((aAct && firstPickSet.has(e.b.id)) || (bAct && firstPickSet.has(e.a.id))) {
+            ctx.lineWidth = Math.max(11, 2.4 / effZoom);
+            ctx.strokeStyle = FIRST_PICK_COLOR;
+            drawEdgePath(ctx, e);
           }
         }
       }
     }
 
-    // 2b. 동적 노드 상태 (할당됨 / 마스터리 해금 / 호버 경로 / 검색 일치 / 호버 강조)
+    // 2b. 동적 노드 상태 (할당됨 / 마스터리 해금 / 호버 경로 / 첫 후보 / 검색 일치 / 호버 강조)
     const mSel = treeState.masterySelections || {};
     const jSel = treeState.socketedJewels || {};
     for (let cx = cMinX; cx <= cMaxX; cx++) {
@@ -1395,6 +1480,12 @@
             if (effZoom >= 0.08) {
               drawCategoryGlyph(ctx, n.x, n.y, r, n.cat, support === "none" ? "rgba(168, 242, 255, 0.34)" : "#a8f2ff");
             }
+          } else if (firstPickSet.has(n.id)) {
+            const pickR = firstPickRadius(n, effZoom);
+            const support = nodeSupport.get(n.id);
+            drawSupportedNode(ctx, n, pickR, support, { fill: "#40382a", stroke: FIRST_PICK_COLOR },
+              { fill: "#1c1914", stroke: "#8f8873" }, Math.max(7, 2 / effZoom));
+            drawCategoryGlyph(ctx, n.x, n.y, pickR, n.cat, support === "none" ? "rgba(186, 174, 152, 0.34)" : FIRST_PICK_COLOR);
           } else if (isMasteryOpen) {
             drawNodeShape(ctx, n, r, "#142636", "#56c9ff", 8);
             if (effZoom >= 0.08) {
@@ -1435,10 +1526,11 @@
             const labelSize = wideTree ? Math.max(44, 10 / effZoom) : 44;
             ctx.font = `700 ${labelSize}px 'Malgun Gothic', sans-serif`;
             ctx.textAlign = "center";
-            ctx.textBaseline = "top";
+            const above = labelAboveStarts.has(n.id);
+            ctx.textBaseline = above ? "bottom" : "top";
             ctx.fillStyle = isStart ? "#ffe28c" : "#cbb896";
             const classes = classStartLabels.get(n.id);
-            ctx.fillText(classes ? classes.map(localizedName).join(" / ") : localizedName(n), n.x, n.y + r + 14);
+            ctx.fillText(classes ? classes.map(localizedName).join(" / ") : localizedName(n), n.x, above ? n.y - r - 14 : n.y + r + 14);
           } else if (n.k === KIND_ASCEND_START && effZoom >= 0.08) {
             ctx.font = "700 36px 'Malgun Gothic', sans-serif";
             ctx.textAlign = "center";
@@ -1450,11 +1542,16 @@
       }
     }
 
+    firstPickLabels = firstPickSet.size && effZoom >= 0.06
+      ? layoutFirstPickLabels(nodeById.get(activeCls.startNodeId), effZoom) : [];
+    drawFirstPickLabels();
     ctx.restore();
   }
 
   // ---- 히트 테스트 ----
   function findNodeAtWorld(wx, wy) {
+    const label = firstPickLabelAt(wx, wy);
+    if (label) return label.node;
     const cx = Math.floor(wx / SPATIAL_CELL);
     const cy = Math.floor(wy / SPATIAL_CELL);
     let best = null;
@@ -1464,7 +1561,7 @@
         const bucket = spatialGrid.get(cellKey(cx + dx, cy + dy));
         if (!bucket) continue;
         for (const n of bucket) {
-          if (hiddenNodes.has(n.id)) continue;
+          if (hiddenNodes.has(n.id) || firstPickLabelAt(n.x, n.y)) continue;
           const r = (n.mc ? 40 : (NODE_RADIUS[n.k] || 27)) + Math.max(14, 10 / camZoom);
           const ddx = wx - n.x;
           const ddy = wy - n.y;
@@ -2475,9 +2572,12 @@
     dragging = false;
     canvas.classList.remove("dragging");
     if (!isActive || e.button !== 0 || dragMoved) return;
+    // 이름표를 두 번 누르면 첫 클릭으로 이름표가 사라져 둘째 클릭이 밑에 있던 노드로 간다.
+    if (performance.now() < labelClickGuardUntil) return;
 
     const rect = canvas.getBoundingClientRect();
     const world = screenCssToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    if (firstPickLabelAt(world.x, world.y)) labelClickGuardUntil = performance.now() + 500;
     const hit = findNodeAtWorld(world.x, world.y);
     if (!hit || hit.choiceHintFor) return;
 
@@ -2638,6 +2738,7 @@
           }
         }
         allocatedSet = new Set(treeState.allocatedNodes || []);
+        firstPickSet = new Set(rules.firstPicks(treeState));
         lockedNodes.clear();
         let visibilityChanged = false;
         for (const node of conditionalNodes) {
