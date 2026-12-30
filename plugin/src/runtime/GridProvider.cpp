@@ -56,8 +56,8 @@ namespace SkyrimPoE::Runtime::GridProvider
                 if (!obj || data.first <= 0 || !data.second) continue;
                 int plain = data.first;
                 const auto first = rows.size();
-                auto append = [&](std::uint16_t uid, int count, bool safe) {
-                    InventoryTile row{{}, obj, safe, {}};
+                auto append = [&](std::uint16_t uid, int count, bool safe, TemperRange temper) {
+                    InventoryTile row{{}, obj, safe, {}, temper};
                     row.tile.key = {owner->GetFormID(), obj->GetFormID(), uid};
                     row.tile.count = count;
                     Core::ItemTooltip tip;
@@ -68,6 +68,7 @@ namespace SkyrimPoE::Runtime::GridProvider
                 };
                 int numbered = 0;
                 int unnumberedLists = 0;
+                std::optional<TemperRange> unnumberedTemper;
                 if (data.second->extraLists) {
                     for (auto* xl : *data.second->extraLists) {
                         if (!xl) continue;
@@ -76,9 +77,11 @@ namespace SkyrimPoE::Runtime::GridProvider
                         const auto* id = xl->GetByType<RE::ExtraUniqueID>();
                         if (id && id->uniqueID) {
                             numbered += count;
-                            append(id->uniqueID, count, id->baseID == owner->GetFormID() && count == 1);
+                            const double temper = EquipmentSync::TemperHealth(xl);
+                            append(id->uniqueID, count, id->baseID == owner->GetFormID() && count == 1, {temper, temper});
                         } else {
                             ++unnumberedLists;
+                            TemperRange::Include(unnumberedTemper, EquipmentSync::TemperHealth(xl));
                         }
                     }
                 }
@@ -86,7 +89,8 @@ namespace SkyrimPoE::Runtime::GridProvider
                 // the same ABI key. Keep their role so an ambiguous drop is blocked.
                 if (const int zeroCount = data.first - numbered; zeroCount > 0) {
                     const bool uniquePool = unnumberedLists == 0 || (unnumberedLists == 1 && plain == 0);
-                    append(0, zeroCount, uniquePool);
+                    if (plain > 0) TemperRange::Include(unnumberedTemper, 1.0);
+                    append(0, zeroCount, uniquePool, unnumberedTemper.value_or(TemperRange{}));
                 }
                 for (auto i = first; i < rows.size(); ++i) {
                     auto& row = rows[i];

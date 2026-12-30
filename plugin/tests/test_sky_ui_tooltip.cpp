@@ -167,6 +167,52 @@ POE_TEST("Type-only rows preserve currency help and unresolved owners get no foo
     POE_CHECK(uncut.back().text == "가져온 뒤 스킬 탭에서 자세히");
 }
 
+POE_TEST("Tooltips of plain armour name the material and the temper that scaled its defence")
+{
+    ItemTooltip item;
+    item.name = "데이드릭 갑옷";
+    item.equipment = nlohmann::json{ { "rarity", "normal" }, { "name", "판금" }, { "implicit", nlohmann::json::array() },
+        { "affixes", nlohmann::json::array() }, { "local", { { "armour", 231 } } },
+        { "armourScale", { { "material", 1.3 }, { "qualityPct", 0.0 } } } };
+    const auto has = [&](std::string_view text) {
+        return std::ranges::contains(BuildItemTooltipContent(item), text, &TooltipLineContent::text);
+    };
+    POE_CHECK(has("방어도 231") && has("재질 배율 ×1.30"));
+    (*item.equipment)["armourScale"]["qualityPct"] = 12.0;
+    POE_CHECK(has("재질 배율 ×1.30 · 담금질 품질 +12%"));
+    item.equipment->erase("armourScale");
+    POE_CHECK(!has("재질 배율 ×1.30 · 담금질 품질 +12%"));
+}
+
+POE_TEST("Tooltips of crafted armour keep its defence, and rows of unlike tempers show the range")
+{
+    ItemTooltip item;
+    item.name = "데이드릭 갑옷";
+    item.tracked = true;
+    item.equipment = nlohmann::json{ { "rarity", "magic" }, { "name", "판금" }, { "itemLevel", 90 },
+        { "requirements", nlohmann::json::object() }, { "implicit", nlohmann::json::array() },
+        { "affixes", nlohmann::json::array() },
+        { "local", { { "armour", 889 }, { "evasion", 40 }, { "blockChance", 26 } } },
+        { "armourScale", { { "material", 1.3 }, { "qualityPct", 20.0 } } } };
+    (*item.equipment)["affixes"].push_back({ { "type", "prefix" }, { "textKo", "생명력" } });
+    auto lines = BuildItemTooltipContent(item);
+    POE_CHECK(lines.size() == 6 && lines[3].text == "방어도 889 · 회피 40 · 막기 확률 26" &&
+              lines[4].text == "재질 배율 ×1.30 · 담금질 품질 +20%" && lines[5].text == "접두 · 생명력");
+    item.equipment->erase("armourScale");
+    POE_CHECK(BuildItemTooltipContent(item).size() == 4);
+
+    item.tracked = false;
+    item.equipment = nlohmann::json{ { "rarity", "normal" }, { "name", "판금" }, { "implicit", nlohmann::json::array() },
+        { "affixes", nlohmann::json::array() }, { "local", { { "armour", 741 }, { "blockChance", 26 } } },
+        { "armourScale", { { "material", 1.3 }, { "qualityPct", 0.0 } } } };
+    item.bestTempered = item.equipment;
+    (*item.bestTempered)["local"]["armour"] = 889;
+    (*item.bestTempered)["armourScale"]["qualityPct"] = 20.0;
+    lines = BuildItemTooltipContent(item);
+    POE_CHECK(lines[2].text == "방어도 741–889" && lines[3].text == "막기 확률 26" &&
+              lines[4].text == "재질 배율 ×1.30 · 담금질 품질 +0–20%");
+}
+
 POE_TEST("Jewels with a UID require owner proof even when the equipment ledger could not be read")
 {
     const std::array tagged{Extra{12, 20, 1, false}};

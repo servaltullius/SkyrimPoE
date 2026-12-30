@@ -1,4 +1,5 @@
 #include "core/ItemTooltipLines.h"
+#include <cmath>
 #include <cstring>
 #include <format>
 
@@ -97,6 +98,33 @@ namespace SkyrimPoE::Core
         return {};
     }
 
+    namespace
+    {
+        // 방어 수치들과 막기 확률. 담금질이 다른 개체가 섞였으면 낮은 값과 높은 값을 함께 적는다.
+        std::vector<std::string> DefenceTexts(const nlohmann::json& card, const nlohmann::json& best)
+        {
+            std::vector<std::string> texts;
+            for (auto [key, label] : {std::pair{"armour", "방어도"}, {"evasion", "회피"}, {"energyShield", "에너지 보호막"},
+                    {"blockChance", "막기 확률"}}) {
+                const double low = card.at("local").value(key, 0.0);
+                const double high = best.at("local").value(key, 0.0);
+                if (high > 0) texts.push_back(high > low ? std::format("{} {:g}–{:g}", label, low, high) : std::format("{} {:g}", label, high));
+            }
+            return texts;
+        }
+
+        std::string ArmourScaleText(const nlohmann::json& card, const nlohmann::json& best)
+        {
+            const auto quality = [](const nlohmann::json& of) { return std::round(of.at("armourScale").value("qualityPct", 0.0)); };
+            const double low = quality(card);
+            const double high = quality(best);
+            auto text = std::format("재질 배율 ×{:.2f}", card.at("armourScale").value("material", 1.0));
+            if (high > low) text += std::format(" · 담금질 품질 +{:g}–{:g}%", low, high);
+            else if (high > 0) text += std::format(" · 담금질 품질 +{:g}%", high);
+            return text;
+        }
+    }
+
     TooltipContent BuildItemTooltipContent(const ItemTooltip& item, bool allowCrafting)
     {
         using enum TooltipLineKind;
@@ -112,6 +140,8 @@ namespace SkyrimPoE::Core
         }
         if (item.equipment) {
             const auto& card = *item.equipment;
+            const auto& best = item.bestTempered ? *item.bestTempered : card;
+            const bool armour = card.contains("armourScale") && best.contains("armourScale");
             auto rarity = card.at("rarity").get<std::string>();
             auto name = card.at("name").get<std::string>();
             lines.push_back(Line(std::format("[{}] {} · {}", Rarity(rarity), item.name, name), ItemRarityColor(rarity), 0, Title));
@@ -121,6 +151,13 @@ namespace SkyrimPoE::Core
                 lines.push_back(Line(std::format("요구치 · 레벨 {} · 힘 {} · 민첩 {} · 지능 {}",
                     r.value("level", 0), r.value("str", 0), r.value("dex", 0), r.value("int", 0)),
                     item.requirementsMet ? 0 : 0xff5555ff, 0, Requirement));
+                // 옵션 줄이 많아 Grid의 16줄을 넘지 않게 방어 수치는 한 줄로 잇는다.
+                if (armour) {
+                    std::string defences;
+                    for (const auto& text : DefenceTexts(card, best)) defences += (defences.empty() ? "" : " · ") + text;
+                    lines.push_back(Line(defences));
+                    lines.push_back(Line(ArmourScaleText(card, best)));
+                }
             }
             for (auto field : {"implicit", "affixes"}) {
                 bool first = true;
@@ -137,10 +174,8 @@ namespace SkyrimPoE::Core
             if (!item.tracked) {
                 lines.push_back(Line(allowCrafting ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음"));
                 const auto& local = card.at("local");
-                for (auto [key, label] : {std::pair{"armour", "방어도"}, {"evasion", "회피"}, {"energyShield", "에너지 보호막"},
-                        {"blockChance", "막기 확률"}}) {
-                    if (auto n = local.value(key, 0.0); n > 0) lines.push_back(Line(std::format("{} {:g}", label, n)));
-                }
+                for (const auto& text : DefenceTexts(card, best)) lines.push_back(Line(text));
+                if (armour) lines.push_back(Line(ArmourScaleText(card, best)));
                 if (local.value("weaponPhysMax", 0.0) > 0) lines.push_back(Line(std::format("물리 피해 {:g}–{:g}",
                     local.value("weaponPhysMin", 0.0), local.value("weaponPhysMax", 0.0))));
             }

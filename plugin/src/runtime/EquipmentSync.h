@@ -28,6 +28,7 @@ namespace SkyrimPoE::Runtime
         Core::PoEItemRecord record{};
         std::optional<Core::Gen1ItemRecord> gen1Record;
         std::optional<Core::Gen1EquipmentCategory> gen1Category;
+        Core::Gen1ArmourScale gen1ArmourScale;
     };
 
     struct EquippedStatsSnapshot
@@ -64,6 +65,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool IsTwoHandedWeapon(const RE::TESObjectWEAP* weapon) noexcept;
         [[nodiscard]] static std::optional<Core::Gen1EquipmentCategory> ClassifyGen1Equipment(
             const RE::TESBoundObject* baseObj);
+        // 담금질 정도(ExtraHealth). 담금질하지 않았으면 1.0, 전설 등급은 1.6이다.
+        [[nodiscard]] static double TemperHealth(const RE::ExtraDataList* extra) noexcept;
+        // 이 방어구의 재질 배율과 담금질 품질(결정 584). 방어구가 아니면 수치를 바꾸지 않는 값이다.
+        [[nodiscard]] static Core::Gen1ArmourScale ArmourScale(const RE::TESBoundObject* baseObj, double temperHealth);
         // 장비 탭이 그릴 그림의 종류(결정 571). 분류하지 못한 폼이면 빈 문자열이다.
         [[nodiscard]] static std::string EquipmentArt(RE::FormID baseFormId);
 

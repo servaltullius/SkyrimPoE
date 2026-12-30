@@ -1075,6 +1075,7 @@ namespace SkyrimPoE::Runtime
 
             const std::string name = obj->GetName() ? obj->GetName() : "";
             std::int32_t accountedCount = 0;
+            const auto firstOfForm = static_cast<std::ptrdiff_t>(out.size());
 
             if (entryData && entryData->extraLists) {
                 for (auto* extra : *entryData->extraLists) {
@@ -1103,6 +1104,7 @@ namespace SkyrimPoE::Runtime
                     item.baseFormId = obj->GetFormID();
                     item.uniqueId = uid;
                     item.count = cnt;
+                    item.temperHealth = EquipmentSync::TemperHealth(extra);
                     item.isVirtualEquipped = (isVirtualRing2 || isVirtualBelt);
                     item.equipped = worn || item.isVirtualEquipped;
                     item.displayName = name;
@@ -1121,6 +1123,18 @@ namespace SkyrimPoE::Runtime
             }
 
             const std::int32_t plainRem = totalCount - accountedCount;
+            // 번호 없는 가방 개체는 장비 탭에서 한 줄이 된다. 그 줄에 화폐를 쓸 때 고를 개체의 담금질을 보인다.
+            auto ofForm = std::ranges::subrange(out.begin() + firstOfForm, out.end());
+            const auto unnumbered = [](const PlayerBagItemEntry& entry) { return entry.uniqueId == 0 && !entry.equipped; };
+            if (std::ranges::any_of(ofForm, [&](const auto& entry) { return unnumbered(entry) && entry.temperHealth != 1.0; })) {
+                const auto target = InspectUntrackedItems(player, obj, true);
+                if (target.hasPlainStack || target.bagUntracked) {
+                    const double temperHealth = target.hasPlainStack ? 1.0 : EquipmentSync::TemperHealth(target.bagUntracked);
+                    for (auto& entry : ofForm) {
+                        if (unnumbered(entry)) entry.temperHealth = temperHealth;
+                    }
+                }
+            }
             if (plainRem > 0) {
                 const bool plainBeltEquipped = (slotGroup == Core::TokenSlotGroup::Belt) &&
                     savedState.virtualBeltBaseFormId == obj->GetFormID() &&

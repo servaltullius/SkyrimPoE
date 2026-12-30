@@ -51,6 +51,7 @@ namespace SkyrimPoE::Runtime
         RE::FormID baseFormId = 0;
         std::uint16_t uniqueId = 0;  // 0이면 미추적 일반 스택 아이템
         std::int32_t count = 1;
+        double temperHealth = 1.0;  // 번호 없는 가방 개체는 화폐를 쓸 때 고를 개체의 값
         bool equipped = false;
         bool isVirtualEquipped = false;  // 가상 반지2 또는 가상 벨트 장착 여부
         std::string displayName;

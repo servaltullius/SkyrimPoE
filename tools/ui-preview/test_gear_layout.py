@@ -268,6 +268,20 @@ def test_ten_changed_lines_all_show_the_old_value(preview_page, size, scale):
     assert len(lines) == 10 and all(" → " in line for line in lines), lines
 
 
+def test_armour_shows_the_material_and_temper_behind_its_defence(preview_page):
+    facts = "all('.g2-facts span').map(n=>n.textContent)"
+    js, _ = open_gear(preview_page, "&full=1")
+    js("slot('body').click();0")
+    assert js(facts) == ["재질 배율×1.30", "담금질 품질+20%"]
+    js("slot('main').click();0")
+    assert not any("재질" in fact for fact in js(facts))
+    # 담금질하지 않은 갑옷은 재질만 적고, 옵션이 없으면 수치가 어디서 왔는지 함께 말한다.
+    js, _ = open_gear(preview_page, "&craft=1")
+    js("slot('body').click();0")
+    assert js(facts) == ["재질 배율×1.01"]
+    assert "재질과 레벨 34에 맞춘 기본 수치" in js("q('.g2-item').textContent")
+
+
 def test_pressing_the_selected_slot_again_keeps_the_orb_and_the_result(preview_page):
     js, wait = open_gear(preview_page, "&craft=1")
     js("orb('카오스 오브').click()")

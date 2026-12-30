@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/TooltipProbe.h"
 
+#include "runtime/EquipmentSync.h"
 #include "runtime/GemInventory.h"
 #include "runtime/FormIds.h"
 #include "core/SkyUiTooltip.h"
@@ -128,6 +129,7 @@ namespace SkyrimPoE::Runtime::TooltipProbe
                     json extra{ { "uid", uid ? uid->uniqueID : 0 }, { "baseID", uid ? uid->baseID : 0 },
                         { "count", list->GetCount() }, { "worn", list->HasType(RE::ExtraDataType::kWorn) },
                         { "wornLeft", list->HasType(RE::ExtraDataType::kWornLeft) },
+                        { "temperHealth", EquipmentSync::TemperHealth(list) },
                         { "displayName", display && !display->displayName.empty() } };
                     if (uid) {
                         const Core::InventoryItemKey key{ holder, uid->uniqueID };

@@ -59,7 +59,7 @@
     const curveBody = {
       baseId: "base.Leather_Vest", name: "가죽 조끼", rarity: "normal", itemLevel: 34,
       implicit: [], affixes: [], requirements: req(0, 0, 0, 0),
-      local: local({ evasion: 96 }),
+      local: local({ evasion: 96 }), armourScale: { material: 1.01, qualityPct: 0 },
     };
     // 요구치를 못 채운 감정 방패(힘 요구치가 높다).
     const heavyShield = {
@@ -396,6 +396,7 @@
         local: { ...rareMace.local, localFlatFireMin: 12, localFlatFireMax: 21, localFlatColdMin: 4, localFlatColdMax: 9, localFlatLightningMin: 3, localFlatLightningMax: 57 } };
       equipped[0].requirementMet = false;
       const armour = (name, rarity, values) => ({ ...magicHelm, name, rarity, local: local(values),
+        armourScale: { material: 1.15, qualityPct: 12 },
         affixes: rarity === "normal" ? [] : [...magicHelm.affixes, affix("affix.FireResist2", "suffix", "", "화염 저항 +14%", "global")] });
       const worn = (slotIndex, slotLabel, uniqueId, displayName, art, item) => ({ slotIndex, slotLabel, baseFormId: 0x30000 + slotIndex,
         uniqueId, displayName, art, tracked: true, requirementMet: true, weaponAttackRate: 0, item });
@@ -404,7 +405,8 @@
         worn(4, "장갑", 32, "가죽 팔보호구", "gloves_light", armour("부드러운 가죽 장갑", "magic", { evasion: 34 })),
         worn(5, "신발", 33, "마법사의 장화", "boots_cloth", armour("짚신", "rare", { energyShield: 21 })),
         worn(6, "목걸이", 34, "금 루비 목걸이", "amulet", { ...goldRing, baseId: "base.Bloodstone_Amulet", name: "혈석 목걸이", rarity: "unique" }));
-      equipped[2].item = { ...curveBody, name: "그림자 가죽 갑옷", rarity: "rare", affixes: magicHelm.affixes, local: local({ armour: 40, evasion: 196, energyShield: 32 }) };
+      equipped[2].item = { ...curveBody, name: "그림자 가죽 갑옷", rarity: "rare", affixes: magicHelm.affixes, local: local({ armour: 40, evasion: 196, energyShield: 32 }),
+        armourScale: { material: 1.3, qualityPct: 20 } };
       if (tenLines) {
         Object.assign(equipped[2], { uniqueId: 36, tracked: true });
         const pair = (id, type, scope, ...texts) => texts.map((text) => affix(id, type, "", text, scope));

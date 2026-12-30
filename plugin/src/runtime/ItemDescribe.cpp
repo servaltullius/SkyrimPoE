@@ -92,8 +92,13 @@ namespace SkyrimPoE::Runtime
                 if (record) tile.instance = EquipmentFingerprint(*record);
                 if (!buildTooltip) return true;
                 tip.tracked = record.has_value();
-                tip.equipment = record ? Core::BuildGen1EquipmentPayload(*items, *record)
-                                       : Core::BuildGen1EquipmentPayload(*items, *category, stat.exileLevel);
+                const auto card = [&](double temperHealth) {
+                    const auto scale = EquipmentSync::ArmourScale(obj, temperHealth);
+                    return record ? Core::BuildGen1EquipmentPayload(*items, *record, scale)
+                                  : Core::BuildGen1EquipmentPayload(*items, *category, stat.exileLevel, scale);
+                };
+                tip.equipment = card(entry.temper.low);
+                if (entry.temper.high > entry.temper.low) tip.bestTempered = card(entry.temper.high);
                 if (!tip.equipment) tip.untrackedEquipment = !record;
                 if (record) {
                     if (!tip.equipment) return false;

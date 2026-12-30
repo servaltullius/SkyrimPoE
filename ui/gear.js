@@ -1359,6 +1359,10 @@
       // 고정 속성의 rollable은 '계산에 들어감'과 같다.
       facts.push(["고정 속성", lineText(line) + (line.rollable === false ? " (효과 미적용)" : ""), changed.includes(line)]);
     }
+    // 착용한 갑옷의 재질과 담금질이 위의 방어 수치에 이미 곱해져 있다.
+    const scale = item.armourScale;
+    if (scale) facts.push(["재질 배율", `×${Number(scale.material).toFixed(2)}`]);
+    if (scale && scale.qualityPct > 0) facts.push(["담금질 품질", `+${fmt(scale.qualityPct, 0)}%`]);
     const mult = Number(item.local && item.local.weaponDamageMult) || 0;
     if (mult > 0 && Number(item.local.weaponAttackRate) > 0) facts.push(["기본 공격 피해", `×${fmt(mult, 2)}`]);
     // 합계가 이미 보이는 줄 하나와 같으면 같은 말을 두 번 적지 않는다.
@@ -1379,7 +1383,7 @@
       appendOptions(entry, item, changes || []);
     } else {
       g2Item.appendChild(el("p", "g2-message", `${tracked ? "옵션이 없는 일반 장비입니다."
-        : `옵션이 없는 스카이림 장비라 레벨 ${fmt(item.itemLevel)}에 맞춘 기본 수치만 적용됩니다.`}${g.crafting
+        : `옵션이 없는 스카이림 장비라 ${scale ? "재질과 " : ""}레벨 ${fmt(item.itemLevel)}에 맞춘 기본 수치만 적용됩니다.`}${g.crafting
         ? " 진화의 오브를 쓰면 매직, 연금술의 오브를 쓰면 희귀 장비가 됩니다." : ""}`));
     }
   }

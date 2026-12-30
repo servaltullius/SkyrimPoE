@@ -96,8 +96,20 @@ namespace SkyrimPoE::Runtime::SkyUiTooltip
         const auto row = jewel ? ResolveJewelTooltipRow(count, holder, verified, extras)
                                : ResolveTooltipRow(count, holder, verified, extras, gem || category.has_value());
         const auto meta = EquipmentSync::GetCurrentGearMeta();
+        const auto temper = [&](std::uint16_t uid, Proof proof) {
+            std::optional<TemperRange> found;
+            int listed = 0;
+            for (const auto& extra : selected.at("extras")) {
+                const auto extraUid = extra.at("uid").get<std::uint16_t>();
+                listed += std::max(1, extra.at("count").get<int>());
+                const bool wanted = proof == Proof::Instance ? extraUid == uid : !std::ranges::contains(row.tracked, extraUid);
+                if (wanted) TemperRange::Include(found, extra.at("temperHealth").get<double>());
+            }
+            if (proof != Proof::Instance && count > listed) TemperRange::Include(found, 1.0);
+            return found.value_or(TemperRange{});
+        };
         const auto describe = [&](std::uint16_t uid, Proof proof) {
-            InventoryTile tile{{}, object, proof == Proof::Instance, {}};
+            InventoryTile tile{{}, object, proof == Proof::Instance, {}, temper(uid, proof)};
             tile.tile.key = {holder, base, uid};
             Core::ItemTooltip item;
             if (!DescribeItem(tile, items, gems, *stat, meta, proof, name, true, item)) return Core::TooltipContent{};

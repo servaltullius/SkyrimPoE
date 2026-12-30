@@ -191,6 +191,86 @@ POE_TEST("P5 untracked accessories contribute no PoE base or implicit, while tra
     POE_CHECK(stats && stats->isTracked && stats->global.flatStr == amulet.implicitValues.front());
 }
 
+POE_TEST("Armour material runs from 0.9 to 1.3 between the two reference pieces")
+{
+    // 중갑 몸통: 철 25, 강철 32, 오크 40, 데이드릭 49(게임의 armorRating은 이 값의 100배).
+    const auto heavy = [](double rating) { return Gen1ArmourMaterial(Gen1Defence::Heavy, rating, 2500, 4900); };
+    POE_CHECK_NEAR(heavy(2500), 0.9, 1e-12);
+    POE_CHECK_NEAR(heavy(3200), 0.9 + 0.4 * 7 / 24, 1e-12);
+    POE_CHECK_NEAR(heavy(4000), 1.15, 1e-12);
+    POE_CHECK_NEAR(heavy(4900), 1.3, 1e-12);
+    // 치장용 갑옷과 데이드릭보다 높은 갑옷은 양 끝에서 멈춘다.
+    POE_CHECK_NEAR(heavy(0), 0.9, 1e-12);
+    POE_CHECK_NEAR(heavy(9000), 1.3, 1e-12);
+    POE_CHECK_NEAR(Gen1ArmourMaterial(Gen1Defence::Light, 3200, 2000, 4100), 0.9 + 0.4 * 12 / 21, 1e-12);
+    // 의복은 기준 갑옷과 상관없이 고정이다.
+    constexpr double missing = std::numeric_limits<double>::quiet_NaN();
+    POE_CHECK(Gen1ArmourMaterial(Gen1Defence::Clothing, 0, missing, missing) == 1.1);
+    // 기준을 읽지 못했거나 순서가 뒤집혔으면 수치를 바꾸지 않는다.
+    for (const auto& [lowest, highest] : { std::pair{ missing, 4900.0 }, { 2500.0, missing }, { 4900.0, 2500.0 }, { 2500.0, 2500.0 } }) {
+        POE_CHECK(Gen1ArmourMaterial(Gen1Defence::Heavy, 4000, lowest, highest) == 1.0);
+    }
+}
+
+POE_TEST("Material multiplies the base defences and temper quality multiplies the finished ones")
+{
+    auto source = EmptyPack();
+    auto base = FixedBase("base.PlateFixture", "Shield");
+    base["armour"] = 100;
+    base["evasion"] = 50;
+    base["energyShield"] = 20;
+    base["blockChance"] = 25;
+    source["bases"].push_back(std::move(base));
+    const auto roll = [&](std::string id, std::string_view type, std::string_view text, std::string_view key, double value) {
+        auto affix = FixedAffix(id, type, id);
+        affix["lines"][0] = { { "template", text }, { "ranges", Json::array({ { value, value } }) }, { "text", text },
+            { "scope", "local" }, { "statKey", key } };
+        source["affixes"].push_back(std::move(affix));
+    };
+    roll("affix.FlatFixture", "prefix", "+# to Armour", "local.flatArmour", 50);
+    roll("affix.IncFixture", "suffix", "#% increased Armour", "local.incArmourPct", 40);
+    const auto pack = ParsePack(source);
+    const Gen1EquipmentCategory category{ Gen1ItemFamily::Shield, Gen1Defence::Heavy };
+    Gen1ItemRecord item;
+    item.baseId = "base.PlateFixture";
+    item.rarity = Gen1Rarity::Magic;
+    item.affixes = { { "affix.FlatFixture", Gen1AffixType::Prefix, { 50 } }, { "affix.IncFixture", Gen1AffixType::Suffix, { 40 } } };
+
+    const Gen1ArmourScale daedric{ .material = 1.3, .qualityPct = 20 };
+    const auto stats = ComputeGen1ItemStats(pack, category, 1, &item, daedric);
+    POE_CHECK(stats.has_value());
+    POE_CHECK(stats->local.armour == 302);  // (100 × 1.3 + 50) × 1.4 × 1.2 = 302.4
+    POE_CHECK(stats->local.evasion == 78);  // 50 × 1.3 × 1.2
+    POE_CHECK(stats->local.energyShield == 31);  // 20 × 1.3 × 1.2 = 31.2
+    POE_CHECK(stats->local.blockChance == 25);
+    const auto plain = ComputeGen1ItemStats(pack, category, 1, &item);
+    POE_CHECK(plain && plain->local.armour == 210 && plain->local.evasion == 50 && plain->local.energyShield == 20);
+
+    // 화면이 받는 수치는 착용 계산과 같고, 곱한 몫을 함께 싣는다.
+    const auto card = BuildGen1EquipmentPayload(pack, item, daedric);
+    POE_CHECK(card && PayloadLocalNumbers(card->at("local")) == Numbers(stats->local));
+    POE_CHECK(card->at("armourScale") == (Json{ { "material", 1.3 }, { "qualityPct", 20.0 } }));
+}
+
+POE_TEST("Untracked armour follows its material at every level and weapons ignore it")
+{
+    const auto& pack = ItemPack();
+    const Gen1EquipmentCategory body{ Gen1ItemFamily::Body, Gen1Defence::Heavy };
+    for (const std::uint32_t level : { 1u, 20u, 60u, 100u }) {
+        const auto plain = ComputeGen1ItemStats(pack, body, level);
+        const auto iron = ComputeGen1ItemStats(pack, body, level, nullptr, { .material = 0.9 });
+        const auto daedric = ComputeGen1ItemStats(pack, body, level, nullptr, { .material = 1.3 });
+        const auto legendary = ComputeGen1ItemStats(pack, body, level, nullptr, { .material = 1.3, .qualityPct = 20 });
+        POE_CHECK(plain && iron && daedric && legendary);
+        POE_CHECK(iron->local.armour < plain->local.armour && plain->local.armour < daedric->local.armour);
+        POE_CHECK(daedric->local.armour < legendary->local.armour);
+        const auto card = BuildGen1EquipmentPayload(pack, body, level, { .material = 1.3, .qualityPct = 20 });
+        POE_CHECK(card && card->at("local").at("armour") == legendary->local.armour);
+    }
+    const auto weapon = BuildGen1EquipmentPayload(pack, Gen1EquipmentCategory{ Gen1ItemFamily::OneHandMelee, {} }, 22);
+    POE_CHECK(weapon && !weapon->contains("armourScale"));
+}
+
 POE_TEST("P5 missing saved base uses current curve values with no tracked requirements")
 {
     const auto& pack = ItemPack();

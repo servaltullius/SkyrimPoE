@@ -1308,10 +1308,10 @@ namespace SkyrimPoE::Runtime
                 }
                 std::optional<json> card;
                 if (meta.gen1Record) {
-                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Record);
+                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Record, meta.gen1ArmourScale);
                 }
                 if (!card && meta.gen1Category) {
-                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Category, exileLevel);
+                    card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *meta.gen1Category, exileLevel, meta.gen1ArmourScale);
                 }
                 equipped.push_back({
                     { "slotIndex", i },
@@ -1354,8 +1354,10 @@ namespace SkyrimPoE::Runtime
                 const auto record = entry.uniqueId != 0
                     ? ItemTracker::FindGen1ByKey({ playerId, entry.uniqueId }, entry.baseFormId)
                     : std::nullopt;
+                auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(entry.baseFormId);
+                const auto scale = EquipmentSync::ArmourScale(form, entry.temperHealth);
                 if (record) {
-                    if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record)) {
+                    if (auto card = Core::BuildGen1EquipmentPayload(*g_gen1Items, *record, scale)) {
                         json row{
                             { "baseFormId", entry.baseFormId },
                             { "uniqueId", entry.uniqueId },
@@ -1390,9 +1392,8 @@ namespace SkyrimPoE::Runtime
                         continue;
                     }
                 }
-                auto* form = RE::TESForm::LookupByID<RE::TESBoundObject>(entry.baseFormId);
                 const auto category = form ? EquipmentSync::ClassifyGen1Equipment(form) : std::nullopt;
-                auto card = category ? Core::BuildGen1EquipmentPayload(*g_gen1Items, *category, exileLevel) : std::nullopt;
+                auto card = category ? Core::BuildGen1EquipmentPayload(*g_gen1Items, *category, exileLevel, scale) : std::nullopt;
                 if (!card) {
                     continue;  // 장신구·벨트처럼 곡선 베이스가 없는 것은 감정해야만 PoE 장비가 된다.
                 }

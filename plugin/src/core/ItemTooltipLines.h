@@ -8,6 +8,7 @@ namespace SkyrimPoE::Core
     {
         std::string name;
         std::optional<nlohmann::json> equipment;
+        std::optional<nlohmann::json> bestTempered;  // 한 줄로 묶인 개체들의 담금질이 다를 때 가장 높은 것. equipment는 가장 낮은 것이다
         bool tracked{};
         bool requirementsMet{true};
         std::optional<Gen1CurrencyAction> currency;

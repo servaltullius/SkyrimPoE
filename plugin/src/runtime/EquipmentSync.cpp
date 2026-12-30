@@ -198,6 +198,50 @@ namespace SkyrimPoE::Runtime
         return std::nullopt;
     }
 
+    double EquipmentSync::TemperHealth(const RE::ExtraDataList* extra) noexcept
+    {
+        const auto* health = extra ? extra->GetByType<RE::ExtraHealth>() : nullptr;
+        return health ? health->health : 1.0;
+    }
+
+    Core::Gen1ArmourScale EquipmentSync::ArmourScale(const RE::TESBoundObject* baseObj, double temperHealth)
+    {
+        using enum Core::Gen1ItemFamily;
+        // Skyrim.esm의 철과 데이드릭, 생가죽과 용비늘. 방어도를 바꾸는 모드에서도 자가 따라가도록 값은 그때그때 읽는다.
+        struct Reference
+        {
+            Core::Gen1ItemFamily family;
+            RE::FormID iron, daedric, hide, dragonscale;
+        };
+        static constexpr std::array kReferences{
+            Reference{ Body, 0x00012E49, 0x0001396B, 0x00013911, 0x0001393E },
+            Reference{ Helmet, 0x00012E4D, 0x0001396D, 0x00013913, 0x00013940 },
+            Reference{ Gloves, 0x00012E46, 0x0001396C, 0x00013912, 0x0001393F },
+            Reference{ Boots, 0x00012E4B, 0x0001396A, 0x00013910, 0x0001393D },
+            Reference{ Shield, 0x00012EB6, 0x0001396E, 0x00013914, 0x00013941 },
+        };
+        const auto* armor = baseObj ? baseObj->As<RE::TESObjectARMO>() : nullptr;
+        const auto category = armor ? ClassifyGen1Equipment(armor) : std::nullopt;
+        if (!category || !category->defence) {
+            return {};
+        }
+        const auto reference = std::ranges::find(kReferences, category->family, &Reference::family);
+        if (reference == kReferences.end()) {
+            return {};
+        }
+        // 마법 방어구의 방어도는 엔진이 불러올 때 원본 갑옷의 값으로 채운다(TESObjectARMO::InitItemImpl).
+        const auto rating = [](RE::FormID id) {
+            const auto* form = RE::TESForm::LookupByID<RE::TESObjectARMO>(id);
+            return form ? static_cast<double>(form->armorRating) : std::numeric_limits<double>::quiet_NaN();
+        };
+        const bool heavy = *category->defence == Core::Gen1Defence::Heavy;
+        return {
+            .material = Core::Gen1ArmourMaterial(*category->defence, armor->armorRating,
+                rating(heavy ? reference->iron : reference->hide), rating(heavy ? reference->daedric : reference->dragonscale)),
+            .qualityPct = Core::TemperQualityPct(Core::kArmourTemperQualityPct, temperHealth)
+        };
+    }
+
     std::string EquipmentSync::EquipmentArt(RE::FormID baseFormId)
     {
         const auto* object = RE::TESForm::LookupByID<RE::TESBoundObject>(baseFormId);
@@ -423,14 +467,16 @@ namespace SkyrimPoE::Runtime
                 }
                 if (equipmentStats && m.gen1Category) {
                     const auto* record = m.gen1Record ? &*m.gen1Record : nullptr;
+                    const double temper = TemperHealth(extra);
+                    m.gen1ArmourScale = ArmourScale(obj, temper);
                     // Decide whether to apply requirements from the result; a missing pack base falls back to the curve.
-                    if (const auto stats = Core::ComputeGen1ItemStats(*g_gen1Items, *m.gen1Category, exileLevel, record)) {
+                    if (const auto stats = Core::ComputeGen1ItemStats(*g_gen1Items, *m.gen1Category, exileLevel, record,
+                            m.gen1ArmourScale)) {
                         Core::ApplyGen1EquipmentValues(input, *stats, record);
                         nextEquipment.gen1Passives[idx] = stats->global;
                         nextEquipment.gen1WeaponLocal[idx] = stats->local.weaponLocal;
-                        const auto* temper = isWeapon && extra ? extra->GetByType<RE::ExtraHealth>() : nullptr;
                         nextEquipment.gen1WeaponLocal[idx].temperQualityPct = Core::TemperQualityPct(
-                            stats->local.weaponLocal.maximumQualityBonus, temper ? temper->health : 1.0);
+                            stats->local.weaponLocal.maximumQualityBonus, isWeapon ? temper : 1.0);
                         if (isWeapon && slot == Core::EquipSlot::MainHand) {
                             gen1MainWeaponTag = Core::Gen1MeleeWeaponTag(*g_gen1Items, stats->baseId);
                         } else if (isWeapon && slot == Core::EquipSlot::OffHand) {

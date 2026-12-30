@@ -38,6 +38,22 @@ namespace SkyrimPoE::Core
     [[nodiscard]] Gen1HandLayout GetGen1HandLayout(
         SkyrimWeaponKind right, SkyrimWeaponKind left, bool hasShield) noexcept;
 
+    // 방어구 한 점의 재질과 담금질이 방어 수치에 주는 몫(결정 584). 방어구가 아니면 1과 0이다.
+    struct Gen1ArmourScale
+    {
+        double material = 1.0;    // 베이스의 방어도, 회피, 에너지 실드에 곱한다
+        double qualityPct = 0.0;  // 로컬 옵션까지 더한 수치에 따로 곱한다(PoB의 방어구 품질과 같은 순서)
+
+        bool operator==(const Gen1ArmourScale&) const = default;
+    };
+
+    // 전설 등급으로 담금질한 방어구의 품질.
+    inline constexpr double kArmourTemperQualityPct = 20.0;
+
+    // 같은 부위의 가장 낮은 재질(철, 생가죽)은 0.9배, 가장 높은 재질(데이드릭, 용비늘)은 1.3배다.
+    // 의복은 방어도 등급이 없어 1.1배로 고정한다. 기준 두 값으로 잴 수 없으면 1배다.
+    [[nodiscard]] double Gen1ArmourMaterial(Gen1Defence defence, double rating, double lowest, double highest) noexcept;
+
     struct Gen1EquipmentValues
     {
         double armour = 0;
@@ -65,7 +81,7 @@ namespace SkyrimPoE::Core
     // Uses the tracked item's base and rolls, or the level curve and base implicit minima.
     [[nodiscard]] std::optional<Gen1ItemStats> ComputeGen1ItemStats(
         const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel,
-        const Gen1ItemRecord* tracked = nullptr);
+        const Gen1ItemRecord* tracked = nullptr, const Gen1ArmourScale& scale = {});
 
     void MergeGen1SocketedJewelStats(const Gen1ItemPack& pack, const PassiveTreeData& tree,
         const PassiveTreeState& state, std::span<const Gen1GearRecord::SocketedJewel> jewels,
@@ -81,7 +97,8 @@ namespace SkyrimPoE::Core
         const Gen1ItemRecord* tracked);
 
     [[nodiscard]] std::optional<nlohmann::json> BuildGen1EquipmentPayload(
-        const Gen1ItemPack& pack, const Gen1ItemRecord& item);
+        const Gen1ItemPack& pack, const Gen1ItemRecord& item, const Gen1ArmourScale& scale = {});
     [[nodiscard]] std::optional<nlohmann::json> BuildGen1EquipmentPayload(
-        const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel);
+        const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel,
+        const Gen1ArmourScale& scale = {});
 }

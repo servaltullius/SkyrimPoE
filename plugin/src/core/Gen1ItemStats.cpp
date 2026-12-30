@@ -121,6 +121,17 @@ namespace SkyrimPoE::Core
         return { true, EquipSlot::OffHand };
     }
 
+    double Gen1ArmourMaterial(Gen1Defence defence, double rating, double lowest, double highest) noexcept
+    {
+        if (defence == Gen1Defence::Clothing) {
+            return 1.1;
+        }
+        if (!std::isfinite(rating) || !std::isfinite(lowest) || !std::isfinite(highest) || !(highest > lowest)) {
+            return 1.0;
+        }
+        return 0.9 + 0.4 * std::clamp((rating - lowest) / (highest - lowest), 0.0, 1.0);
+    }
+
     namespace
     {
         using Json = nlohmann::json;
@@ -433,13 +444,15 @@ namespace SkyrimPoE::Core
         }
 
         // curveAverage: 그 아이템 레벨에서 기록 없는 무기가 따르는 베이스의 평균 피해.
-        Gen1EquipmentValues ApplyLocalModifiers(const Gen1EquipmentValues& base, const LocalModifiers& mods, double curveAverage)
+        Gen1EquipmentValues ApplyLocalModifiers(const Gen1EquipmentValues& base, const LocalModifiers& mods, double curveAverage,
+            double armourQualityPct)
         {
             const auto increase = [](double value, double pct) { return value * (1.0 + pct / 100.0); };
             Gen1EquipmentValues local;
-            local.armour = PobRound(increase(base.armour + mods.flatArmour, mods.incArmour));
-            local.evasion = PobRound(increase(base.evasion + mods.flatEvasion, mods.incEvasion));
-            local.energyShield = PobRound(increase(base.energyShield + mods.flatEs, mods.incEs));
+            const auto defence = [&](double value, double pct) { return PobRound(increase(increase(value, pct), armourQualityPct)); };
+            local.armour = defence(base.armour + mods.flatArmour, mods.incArmour);
+            local.evasion = defence(base.evasion + mods.flatEvasion, mods.incEvasion);
+            local.energyShield = defence(base.energyShield + mods.flatEs, mods.incEs);
             local.blockChance = std::floor(increase(base.blockChance, mods.incBlock));
             if (base.weapon.attackRate > 0) {
                 // The client stores unsplit base damage. Floor both channels before adding local affixes.
@@ -474,15 +487,15 @@ namespace SkyrimPoE::Core
         }
 
         Gen1ItemStats EvaluateItem(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::uint32_t level,
-            const Gen1ItemRecord* tracked, Json* payload = nullptr)
+            const Gen1ItemRecord* tracked, const Gen1ArmourScale& scale, Json* payload = nullptr)
         {
             Gen1ItemStats result;
             result.baseId = base.id;
             result.itemLevel = level;
             result.isTracked = tracked != nullptr;
-            result.base.armour = base.armour;
-            result.base.evasion = base.evasion;
-            result.base.energyShield = base.energyShield;
+            result.base.armour = base.armour * scale.material;
+            result.base.evasion = base.evasion * scale.material;
+            result.base.energyShield = base.energyShield * scale.material;
             result.base.blockChance = base.blockChance;
             result.base.weapon = base.weapon;
             result.requirements = base.req;
@@ -569,7 +582,8 @@ namespace SkyrimPoE::Core
             result.requirements.strength = requiredAttribute(base.req.strength);
             result.requirements.dexterity = requiredAttribute(base.req.dexterity);
             result.requirements.intelligence = requiredAttribute(base.req.intelligence);
-            result.local = ApplyLocalModifiers(result.base, modifiers, WeaponAverage(pack.WeaponAt(base.family, level)));
+            result.local = ApplyLocalModifiers(result.base, modifiers, WeaponAverage(pack.WeaponAt(base.family, level)),
+                scale.qualityPct);
             result.local.weaponLocal.reloadMs = base.reloadMs;
             result.global.allyPresenceArmour = std::floor(result.local.armour * modifiers.allyArmourPct / 100.0);
             return result;
@@ -577,7 +591,7 @@ namespace SkyrimPoE::Core
     }
 
     std::optional<Gen1ItemStats> ComputeGen1ItemStats(const Gen1ItemPack& pack, Gen1EquipmentCategory category,
-        std::uint32_t exileLevel, const Gen1ItemRecord* tracked)
+        std::uint32_t exileLevel, const Gen1ItemRecord* tracked, const Gen1ArmourScale& scale)
     {
         if (tracked) {
             if (!ValidateGen1ItemRecord(*tracked)) {
@@ -587,7 +601,7 @@ namespace SkyrimPoE::Core
                 if (!ValidateGen1ItemAgainstPack(pack, *tracked)) {
                     return std::nullopt;
                 }
-                auto stats = EvaluateItem(pack, *base, tracked->itemLevel, tracked);
+                auto stats = EvaluateItem(pack, *base, tracked->itemLevel, tracked, scale);
                 // 다른 장비의 고정 피해는 유배자의 레벨에 맞춰 붙는다. 낮은 레벨의 무기가 그것을 부풀리지 않게 한다.
                 auto& reference = stats.local.weaponLocal.hit.poePerEngine;
                 if (reference > 0.0) reference = std::max(reference, WeaponAverage(pack.WeaponAt(base->family, exileLevel)));
@@ -599,7 +613,7 @@ namespace SkyrimPoE::Core
         if (!base) {
             return std::nullopt;
         }
-        return EvaluateItem(pack, *base, exileLevel, nullptr);
+        return EvaluateItem(pack, *base, exileLevel, nullptr, scale);
     }
 
     void MergeGen1SocketedJewelStats(const Gen1ItemPack& pack, const PassiveTreeData& tree,
@@ -676,7 +690,7 @@ namespace SkyrimPoE::Core
     namespace
     {
         Json BuildPayload(const Gen1ItemPack& pack, const Gen1ItemBase& base, std::uint32_t level,
-            const Gen1ItemRecord* tracked)
+            const Gen1ItemRecord* tracked, const Gen1ArmourScale& scale)
         {
             constexpr std::array<std::string_view, 4> rarities{ "normal", "magic", "rare", "unique" };
             const auto rarity = tracked ? tracked->rarity : Gen1Rarity::Normal;
@@ -688,7 +702,7 @@ namespace SkyrimPoE::Core
                 { "implicit", Json::array() },
                 { "affixes", Json::array() }
             };
-            const auto stats = EvaluateItem(pack, base, level, tracked, &payload);
+            const auto stats = EvaluateItem(pack, base, level, tracked, scale, &payload);
             const auto req = tracked ? stats.requirements : Gen1Requirements{ .level = 0 };
             payload["requirements"] = {
                 { "level", req.level }, { "str", req.strength }, { "dex", req.dexterity }, { "int", req.intelligence }
@@ -713,26 +727,30 @@ namespace SkyrimPoE::Core
                 { "critDamageBonusPct", local.weaponLocal.critDamageBonusPct },
                 { "weaponDamageMult", local.weaponLocal.hit.Damage() }  // 스카이림 무기 피해에 곱하는 배율(결정 554)
             };
+            if (base.armour > 0 || base.evasion > 0 || base.energyShield > 0) {
+                payload["armourScale"] = { { "material", scale.material }, { "qualityPct", scale.qualityPct } };
+            }
             return payload;
         }
     }
 
-    std::optional<Json> BuildGen1EquipmentPayload(const Gen1ItemPack& pack, const Gen1ItemRecord& item)
+    std::optional<Json> BuildGen1EquipmentPayload(const Gen1ItemPack& pack, const Gen1ItemRecord& item,
+        const Gen1ArmourScale& scale)
     {
         if (!ValidateGen1ItemRecord(item) ||
             !ValidateGen1ItemAgainstPack(pack, item)) {
             return std::nullopt;
         }
-        return BuildPayload(pack, *pack.FindBase(item.baseId), item.itemLevel, &item);
+        return BuildPayload(pack, *pack.FindBase(item.baseId), item.itemLevel, &item, scale);
     }
 
     std::optional<Json> BuildGen1EquipmentPayload(
-        const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel)
+        const Gen1ItemPack& pack, Gen1EquipmentCategory category, std::uint32_t exileLevel, const Gen1ArmourScale& scale)
     {
         const auto* base = SelectEquipmentCurveBase(pack, category, exileLevel);
         if (!base) {
             return std::nullopt;
         }
-        return BuildPayload(pack, *base, exileLevel, nullptr);
+        return BuildPayload(pack, *base, exileLevel, nullptr, scale);
     }
 }
