@@ -48,7 +48,7 @@ for(const n of all('.g2-figure,.g2-figure b,.g2-orb,.g2-btn,.g2-tier,.g2-title,.
   if(n.scrollWidth>n.clientWidth+1&&getComputedStyle(n).display!=='inline')bad.push('넘침 '+name(n));
 return bad;})()"""
 
-SIZES = [((2560, 1440), 1), ((1920, 1080), 1), ((1600, 900), 1), ((1280, 720), 1), ((1280, 720), 1.25), ((1280, 720), 1.5)]
+SIZES = [((2560, 1440), 1), ((1920, 1080), 1), ((2560, 1080), 1), ((1600, 900), 1), ((1280, 720), 1), ((1280, 720), 1.25), ((1280, 720), 1.5)]
 
 
 def faults(js, scale=1, query=""):
@@ -268,7 +268,7 @@ draw(only(7));poeOnPanelClose();poeOnPanelOpen(JSON.stringify({tab:'gear'}));dra
     assert js("itemName()") == "전쟁 곡괭이"
 
 
-@pytest.mark.parametrize(("size", "scale", "text"), [(*SIZES[1], "1032 / 1210"), (*SIZES[5], "1210")])
+@pytest.mark.parametrize(("size", "scale", "text"), [(*SIZES[1], "1032 / 1210"), (*SIZES[6], "1210")])
 def test_the_strip_shows_how_much_energy_shield_is_left(preview_page, size, scale, text):
     js, _ = open_gear(preview_page, "&full=1", size, scale)
     assert js("all('#g2-strip > span').find(n=>n.textContent.startsWith('에너지 실드')).querySelector('b').innerText") == text
@@ -309,7 +309,7 @@ def test_charms_and_jewels_use_game_pictures_too(preview_page):
     assert js(f"{shown}.length>0&&{shown}.every(n=>n.querySelector('img').src.endsWith('#shot'))")
 
 
-@pytest.mark.parametrize(("size", "scale"), SIZES[:3])
+@pytest.mark.parametrize(("size", "scale"), SIZES[:4])
 def test_using_an_orb_does_not_move_the_item(preview_page, size, scale):
     js, wait = open_gear(preview_page, "&full=1", size, scale)
     place = "[...all('.g2-hero .g2-pic,.g2-figures,.g2-opt')].map(n=>{const r=n.getBoundingClientRect();return [r.left,r.top,r.width].map(Math.round)})"
@@ -325,7 +325,7 @@ def test_using_an_orb_does_not_move_the_item(preview_page, size, scale):
     assert js("q('#panel-toast').classList.contains('hidden')")
 
 
-@pytest.mark.parametrize(("size", "scale"), SIZES[3:])
+@pytest.mark.parametrize(("size", "scale"), SIZES[4:])
 def test_short_window_shows_what_an_orb_changed_in_the_options(preview_page, size, scale):
     js, wait = open_gear(preview_page, "&full=1", size, scale)
     seen = "(()=>{const b=q('.g2-item').getBoundingClientRect(),r=q('.g2-opt').getBoundingClientRect();return r.top>=b.top&&r.bottom<=b.bottom+1})()"
@@ -339,7 +339,7 @@ def test_short_window_shows_what_an_orb_changed_in_the_options(preview_page, siz
 
 
 def test_redraw_keeps_the_scroll_and_pointing_shows_the_full_name(preview_page):
-    js, wait = open_gear(preview_page, "&full=1", *SIZES[5])
+    js, wait = open_gear(preview_page, "&full=1", *SIZES[6])
     assert js("q('.g2-item').textContent.split('치명타 피해 보너스').length-1") == 1
     js("q('.g2-item').scrollTop=40")
     js("orb('신성한 오브').click()")
