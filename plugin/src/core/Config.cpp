@@ -404,6 +404,10 @@ namespace SkyrimPoE::Core
                     if (ParseDouble(val, d) && d >= 0.0 && d <= 1.0) c.skillFlinchMagnitude = d; else warnInvalid();
                 } else if (key == "HeavyStunStaggerMagnitude") {
                     if (ParseDouble(val, d) && d >= 0.0 && d <= 1.0) c.heavyStunStaggerMagnitude = d; else warnInvalid();
+                } else if (key == "SkillHitImpact") {
+                    if (!ParseBool(val, c.hitImpact)) warnInvalid();
+                } else if (key == "SkillHitJolt") {
+                    if (!ParseBool(val, c.hitJolt)) warnInvalid();
                 } else {
                     warnInvalid();
                 }
@@ -411,6 +415,8 @@ namespace SkyrimPoE::Core
                 double d = 0.0;
                 if (key == "ShakeScale") {
                     if (ParseDouble(val, d) && d >= 0.0 && d <= 2.0) c.cameraShakeScale = d; else warnInvalid();
+                } else if (key == "HoldDuringFlurry") {
+                    if (!ParseBool(val, c.cameraHold)) warnInvalid();
                 } else {
                     warnInvalid();
                 }

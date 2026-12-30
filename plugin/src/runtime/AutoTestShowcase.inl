@@ -107,6 +107,16 @@
                 double seen = 0.0, hit = 0.0, critPct = 0.0, mult = 1.0, perCrit = 0.0;
                 std::vector<double> gains;
             } coc{};
+            // 카메라를 세워 둔 동안 카메라와 캐릭터가 한 갱신에 옮겨 간 가장 먼 거리
+            struct CameraWatch
+            {
+                unsigned ticks = 0;
+                float step = 0.0f, turnedDeg = 0.0f, leap = 0.0f, away = 0.0f, distance = 0.0f, halfHeight = 0.0f;
+                bool settled = false;
+                RE::NiPoint3 at{}, forward{}, player{};
+            } camera{};
+            HitImpact::Stats impacts{};        // 앞 장면까지의 맞은 반응
+            HitReaction::Stats reactions{};
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -281,6 +291,32 @@
                 if (auto actor = minion.commandedActor.get(); actor && !actor->IsDead() && !actor->IsDisabled()) minions.push_back(std::move(actor));
             }
             return minions;
+        }
+
+        void SampleShowcaseCamera(const RE::PlayerCharacter* player)
+        {
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const auto* eye = RE::Main::WorldRootCamera();
+            if (!camera || !camera->cameraRoot || !eye) return;
+            auto& seen = g_showcase.camera;
+            const auto& at = eye->world.translate;  // SmoothCam은 화면을 그리는 카메라의 자리를 따로 쓴다
+            const auto forward = camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
+            const auto here = player->GetPosition();
+            const bool settled = CameraHold::Settled();
+            if (settled && seen.settled) {
+                ++seen.ticks;
+                seen.step = std::max(seen.step, at.GetDistance(seen.at));
+                seen.turnedDeg = std::max(seen.turnedDeg, RE::rad_to_deg(std::acos(std::clamp(forward.Dot(seen.forward), -1.0f, 1.0f))));
+                seen.leap = std::max(seen.leap, here.GetDistance(seen.player));
+                seen.away = std::max(seen.away, at.GetDistance(here));
+                seen.distance = std::max(seen.distance, CameraHold::Distance());
+                const auto& view = eye->GetRuntimeData2().viewFrustum;
+                seen.halfHeight = (view.fTop - view.fBottom) / 2;
+            }
+            seen.settled = settled;
+            seen.at = at;
+            seen.forward = forward;
+            seen.player = here;
         }
 
         void ProtectShowcase(RE::PlayerCharacter* player)
@@ -1484,6 +1520,7 @@
             }
             ProtectShowcase(player);
             SampleShowcaseHead(player, now);
+            SampleShowcaseCamera(player);
             const auto elapsed = std::chrono::duration<double>(now - show.since).count();
             const auto next = [&](ShowcaseState::Step step) {
                 show.step = step;

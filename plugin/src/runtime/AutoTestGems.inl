@@ -322,7 +322,14 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
                 ++hit;
                 lost += gap;
             }
-            LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}.", name, hit, g_melee.targets.size(), lost));
+            const auto impact = HitImpact::GetStatsForTest();
+            const auto reaction = HitReaction::GetStatsForTest();
+            const auto was = std::exchange(g_showcase.impacts, impact);
+            const auto before = std::exchange(g_showcase.reactions, reaction);
+            const auto asked = reaction.flinches + reaction.heavyStuns - before.flinches - before.heavyStuns;
+            LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}. 피 {}, 타격음 {}, 몸 밀림 {}, 엔진이 낸 타격 {}, 움찔 {}(강한 기절 {}, 안 먹힘 {}).",
+                name, hit, g_melee.targets.size(), lost, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts,
+                impact.byEngine - was.byEngine, asked, reaction.heavyStuns - before.heavyStuns, reaction.staggersRejected - before.staggersRejected));
             if (hit == 0) ShowcaseFailed(std::format("{}: 아무도 맞지 않음", name));
         });
     };

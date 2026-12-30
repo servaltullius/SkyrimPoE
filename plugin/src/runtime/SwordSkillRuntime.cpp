@@ -13,6 +13,7 @@
 #include "runtime/RallyRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BodyLook.h"
+#include "runtime/CameraHold.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FieldScene.h"
@@ -118,6 +119,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Point zone{};        // 화면에 그리는 범위의 한가운데와 반경. 실제 범위를 부드럽게 좇는다
             float zoneRadius{};
             unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
+            bool travels{};      // 시작할 때 범위 안에 벨 적이 있었다
             std::unordered_map<ID, unsigned> cuts;  // 적마다 벤 횟수. 덜 벤 적에게 먼저 간다
         };
 
@@ -574,7 +576,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 chain.lastPosition.GetDistance(player->GetPosition()) > 140) return false;
             const auto from = player->GetPosition();
             const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.AreaMod())) * kScale;
+            const bool first = !(chain.zoneRadius > 0);
             ShowZone(chain, from, radius, dt);
+            // 옮겨 갈 적이 없으면 연타가 바로 끝난다. 그때는 카메라를 건드리지 않는다.
+            if (first) chain.travels = !SkillExecution::CollectHostileTargets(player, from, radius).empty();
+            if (chain.travels) CameraHold::Keep(*player, radius, dt);
             if (!seq.Due(dt)) return true;
             auto targets = SkillExecution::CollectHostileTargets(player, from, radius);
             std::erase_if(targets, [&](const auto& t) {

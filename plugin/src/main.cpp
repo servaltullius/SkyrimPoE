@@ -23,6 +23,7 @@
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/CameraShake.h"
+#include "runtime/CameraHold.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/CompanionActors.h"
 #include "runtime/CraftingRuntime.h"
@@ -69,6 +70,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/SkillCues.h"
+#include "runtime/HitImpact.h"
 #include "runtime/HitReaction.h"
 #include "runtime/TotemWorld.h"
 #include "runtime/TotemRuntime.h"
@@ -500,6 +502,7 @@ namespace
         if (generation->contentGeneration == 1) {
             Runtime::BowCombatRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
             Runtime::BowShotRuntime::Install();
+            Runtime::CameraHold::Enable();
         }
         (void)Runtime::ProxySpellRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
@@ -562,6 +565,8 @@ namespace
             Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
             Runtime::SkillMotion::Reset();
+            Runtime::CameraHold::Reset();
+            Runtime::HitImpact::Reset();
             Runtime::BodyLook::Reset();
             Runtime::CompanionActors::Reset();
             Runtime::SkillCues::Reset();
@@ -626,10 +631,13 @@ namespace
                 Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
                 Runtime::SkillMotion::Reset();
+                Runtime::HitImpact::Reset();
                 Runtime::BodyLook::Reset();
                 Runtime::SkillCues::Reset();
             }
             if (!paused) Runtime::SkillMotion::Update(dt);
+            if (!paused) Runtime::CameraHold::Update(dt);
+            if (!paused) Runtime::HitImpact::Update(dt);
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
             // Previously reserved damage and bow costs have priority over a new placement.

@@ -166,6 +166,7 @@ add_library(skyrimpoe_core STATIC
     src/core/MapTravel.cpp
     src/core/EnemyEsHud.cpp
     src/core/HitReaction.cpp
+    src/core/HitImpact.cpp
     src/core/UserSettings.cpp
 )
 option(POE_TOOLTIP_TEST_HOOKS "AutoTest 툴팁 뷰 실패 주입" OFF)
@@ -217,6 +218,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
         src/runtime/HitReaction.cpp
+        src/runtime/HitImpact.cpp
         src/runtime/MapDeviceRuntime.cpp
         src/runtime/MapPackRuntime.cpp
         src/runtime/MonsterRuntime.cpp
@@ -253,6 +255,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/ModelEffects.cpp
         src/runtime/BodyLook.cpp
         src/runtime/CameraShake.cpp
+        src/runtime/CameraHold.cpp
         src/runtime/HeadTracking.cpp
         src/runtime/SoundEffects.cpp
         src/runtime/SkillCues.cpp
@@ -388,7 +391,9 @@ add_executable(skyrimpoe_tests
     tests/test_stage5.cpp
     tests/test_world_stamp_link.cpp
     tests/test_hit_reaction.cpp
+    tests/test_hit_impact.cpp
     tests/test_camera_shake.cpp
+    tests/test_camera_hold.cpp
     tests/test_buff_cyclone_show.cpp
     tests/test_cyclone_spin.cpp
     tests/test_skill_motion.cpp

@@ -42,6 +42,8 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
     // AE 1.6.1170 Character::PerformStagger(액터, 세기 0~1, 때린 쪽). 비틀거리는 동작을 시작하고 staggered 표시를 켠다.
     inline constexpr std::uint64_t kAePerformStaggerId = 37710;
+    // AE 1.6.1170 (맞은 액터, 쓰이지 않는 float, HitData). 피가 튀고 몸과 바닥에 핏자국이 남는다. ApplyHit(38586)이 끝부분에서 부른다.
+    inline constexpr std::uint64_t kAeBloodSprayId = 37690;
     // AE 1.6.1170 (액터, 주문). 최근에 쓴 파워 목록에서 하나를 뺀다. 플레이어가 쓴 하급 파워는 fMagicLesserPowerCooldownTimer(기본 3초) 동안
     // 이 목록에 남고, CheckCast(34145)는 그동안 이유를 알리지 않고 거절한다.
     inline constexpr std::uint64_t kAeRemovePowerCooldownId = 38735;

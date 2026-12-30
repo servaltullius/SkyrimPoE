@@ -415,10 +415,36 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             Note(t("보스와 드래곤에게서 얻는 에너지와 주문의 매지카 비용은 바뀌지 않습니다. 바꾸면 바로 쓰입니다.",
                 "Energy from bosses and dragons and the magicka cost of the spells stay the same. Changes apply at once."));
 
+            Im::SeparatorText(t("맞은 적", "Enemies you hit"));
+            bool impact = settings->hitImpact;
+            if (Im::Checkbox(t("스킬에 맞은 자리에서 피와 타격음 내기", "Blood and impact sounds from skill hits"), &impact)) {
+                Store::Update([&](Core::UserSettings& s) { s.hitImpact = impact; });
+            }
+            bool jolt = settings->hitJolt;
+            if (Im::Checkbox(t("스킬에 맞은 적의 몸이 밀리기", "Enemies jolt when a skill hits"), &jolt)) {
+                Store::Update([&](Core::UserSettings& s) { s.hitJolt = jolt; });
+            }
+            Note(t("피와 소리는 평타와 같은 것을 씁니다. 몸이 밀려도 적의 공격은 끊기지 않습니다.",
+                "Blood and sounds are the same as for normal attacks. The jolt does not interrupt enemy attacks."));
+
+            Im::SeparatorText(t("카메라", "Camera"));
+            bool hold = settings->cameraHold;
+            if (Im::Checkbox(t("내장 적출 동안 카메라를 넓게 세워 두기", "Hold a wide camera during Eviscerate"), &hold)) {
+                Store::Update([&](Core::UserSettings& s) { s.cameraHold = hold; });
+            }
+            Note(t("적에게서 적으로 순간이동하는 동안 카메라가 따라다니지 않고 한 자리에서 싸움터를 비춥니다. 연타가 끝나면 원래 카메라로 돌아옵니다. 1인칭에서는 그동안 3인칭으로 바뀝니다.",
+                "The camera stays in one place and shows the whole fight while you teleport between enemies, then returns when the flurry ends. In first person, the view switches to third person for that time."));
+
             WriteFailureNote(t);
-            Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult);
+            Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult && settings->cameraHold == defaults->cameraHold &&
+                settings->hitImpact == defaults->hitImpact && settings->hitJolt == defaults->hitJolt);
             if (Im::Button(t("전투 설정을 처음대로", "Reset combat settings"))) {
-                Store::Update([&](Core::UserSettings& s) { s.critEnergyNormalMult = defaults->critEnergyNormalMult; });
+                Store::Update([&](Core::UserSettings& s) {
+                    s.critEnergyNormalMult = defaults->critEnergyNormalMult;
+                    s.cameraHold = defaults->cameraHold;
+                    s.hitImpact = defaults->hitImpact;
+                    s.hitJolt = defaults->hitJolt;
+                });
             }
             Im::EndDisabled();
         }

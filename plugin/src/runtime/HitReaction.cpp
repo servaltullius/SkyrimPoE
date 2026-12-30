@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/HitReaction.h"
+#include "runtime/Addresses.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
@@ -26,6 +27,7 @@ namespace SkyrimPoE::Runtime
         struct PendingHit
         {
             RE::ActorHandle target;
+            RE::ActorHandle from;  // 가장 센 타격을 준 토템. 없으면 플레이어다
             // 기록한 큐 세대. 되돌리기·안전 제거로 세대가 바뀌면 그 전의 타격은 버린다.
             std::uint64_t generation = 0;
             double maxHitSkyrim = 0.0;
@@ -57,15 +59,21 @@ namespace SkyrimPoE::Runtime
             return std::chrono::duration<double>(std::chrono::steady_clock::now() - base).count();
         }
 
-        // 경직을 요청한다. NotifyAnimationGraph의 반환값은 이 모드팩에서 실제 경직과 맞지 않았다(2026-11-26: 거절을
-        // 돌려준 실행에서 경직이 보였고, 받아들인 실행에서 보이지 않음. 경직 모드가 이 함수를 가로채는 것으로 보임, 가설).
-        // 그래서 결과로 동작을 가르지 않고 거절 수만 기록한다.
-        void Stagger(RE::Actor* target, double magnitude)
+        // 평타의 경직과 같은 엔진 함수를 부른다. 때린 쪽에서 밀려나는 방향, 액터의 경직 상태, 특전의 경직 배율을 엔진이 맡는다.
+        // 그래프에 staggerStart만 보내던 때에는 방향이 없었고, 비틀거리는 모습이 보일 때도 안 보일 때도 있었다(결정 581).
+        void Stagger(RE::Actor* target, double magnitude, RE::Actor* from)
         {
-            (void)target->SetGraphVariableFloat("staggerMagnitude", static_cast<float>(magnitude));
-            if (!target->NotifyAnimationGraph("staggerStart")) {
-                g_staggersRejected.fetch_add(1, std::memory_order_relaxed);
+            if (REL::Module::get().version() == Addresses::kSupportedAeVersion) {
+                static const REL::Relocation<void(RE::Actor*, float, RE::Actor*)> perform{ REL::ID(Addresses::kAePerformStaggerId) };
+                perform(target, static_cast<float>(magnitude), from);
+            } else {
+                const float heading = target->GetHeadingAngle(from->GetPosition(), false);
+                (void)target->SetGraphVariableFloat("staggerDirection", (heading < 0.0f ? heading + 360.0f : heading) / 360.0f);
+                (void)target->SetGraphVariableFloat("staggerMagnitude", static_cast<float>(magnitude));
+                (void)target->NotifyAnimationGraph("staggerStart");
             }
+            const auto* state = target->AsActorState();
+            if (!state || !state->IsStaggered()) g_staggersRejected.fetch_add(1, std::memory_order_relaxed);
         }
 
         // 그래프 조작(경직)을 해도 되는 대상인지. 적중 이벤트 수신기가 대상을 바꿀 수 있어 조작 직전에 다시 본다.
@@ -126,6 +134,8 @@ namespace SkyrimPoE::Runtime
             if (!player || !target) {
                 return;
             }
+            const auto fromPtr = hit.from.get();
+            auto* from = fromPtr ? fromPtr.get() : player;
             const auto id = target->GetFormID();
             // 결정 238: 엔진은 죽인 타격에도, 대상이 화면 밖이어도 적중 이벤트를 낸다. 타격마다 하나(상한 있음).
             const auto sendEvents = [&] {
@@ -174,7 +184,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             if (hit.heavyStun && g_config->heavyStunStaggerMagnitude > 0.0) {
-                Stagger(target, g_config->heavyStunStaggerMagnitude);
+                Stagger(target, g_config->heavyStunStaggerMagnitude, from);
                 g_heavyStuns.fetch_add(1, std::memory_order_relaxed);
                 std::scoped_lock lk(g_mutex);
                 g_lastFlinch[id] = now;
@@ -194,7 +204,7 @@ namespace SkyrimPoE::Runtime
                     it != g_lastFlinch.end() ? std::optional{ it->second } : std::nullopt, rule);
             }
             if (flinch) {
-                Stagger(target, g_config->skillFlinchMagnitude);
+                Stagger(target, g_config->skillFlinchMagnitude, from);
                 g_flinches.fetch_add(1, std::memory_order_relaxed);
                 std::scoped_lock lk(g_mutex);
                 g_lastFlinch[id] = now;
@@ -226,7 +236,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        void Record(RE::Actor* target, double hitSkyrim, bool skillHit, bool heavyStun) noexcept
+        void Record(RE::Actor* target, double hitSkyrim, bool skillHit, bool heavyStun, RE::Actor* from = nullptr) noexcept
         {
             if (!g_queue || !target || target->IsPlayerRef()) {
                 return;
@@ -234,15 +244,19 @@ namespace SkyrimPoE::Runtime
             try {
                 const auto generation = g_queue->CurrentGeneration();
                 const auto handle = target->GetHandle();  // 엔진 핸들 관리자는 우리 잠금 밖에서 부른다
+                const auto fromHandle = from ? from->GetHandle() : RE::ActorHandle{};
                 const auto id = target->GetFormID();
                 bool schedule = false;
                 {
                     std::scoped_lock lk(g_mutex);
                     auto& entry = g_pending[id];
                     if (entry.generation != generation || entry.target != handle) {
-                        entry = PendingHit{ handle, generation };
+                        entry = PendingHit{ .target = handle, .generation = generation };
                     }
-                    entry.maxHitSkyrim = std::max(entry.maxHitSkyrim, hitSkyrim);
+                    if (hitSkyrim > entry.maxHitSkyrim) {
+                        entry.maxHitSkyrim = hitSkyrim;
+                        entry.from = fromHandle;
+                    }
                     entry.skillHits += skillHit ? 1u : 0u;
                     entry.heavyStun |= heavyStun;
                     if (g_drainQueuedFor != generation + 1) {
@@ -274,10 +288,10 @@ namespace SkyrimPoE::Runtime
         });
     }
 
-    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim) noexcept
+    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from) noexcept
     {
         if (std::isfinite(hitSkyrim) && hitSkyrim > 0.0) {
-            Record(target, hitSkyrim, true, false);
+            Record(target, hitSkyrim, true, false, from);
         }
     }
 

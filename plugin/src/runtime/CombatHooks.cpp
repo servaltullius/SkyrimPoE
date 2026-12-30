@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/GearCombat.h"
+#include "runtime/HitImpact.h"
 #include "runtime/SpiritRuntime.h"
 #include "runtime/RallyRuntime.h"
 #include "runtime/RetinueRuntime.h"
@@ -955,6 +956,7 @@ namespace SkyrimPoE::Runtime
                 }
                 // M8: 모든 타격(사이클론·바닐라 근접·활·작업 큐 지연)에서 피해 전 첫 적대 스냅샷 선기록(결정 134, 140)
                 const bool isRealHit = !hit->flags.any(RE::HitData::Flag::kPredictDamage);
+                if (isRealHit) HitImpact::OnEngineHit(*target);
                 const bool nonAllyContact = isRealHit && !SkillExecution::IsAllyOfPlayer(player, target);
                 if (nonAllyContact) {
                     MonsterRuntime::NoteEngagedEnemy(target->GetFormID(), MonsterRuntime::EngagementSource::PlayerHit);  // 결정 185: 적 ES 표시의 마지막 교전 적

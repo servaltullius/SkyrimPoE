@@ -352,8 +352,28 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
         const auto* state = p ? p->AsActorState() : nullptr;
         return state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone;
     });
+    if (step.firstPerson) {
+        custom([](RE::PlayerCharacter*) { RE::PlayerCamera::GetSingleton()->ForceFirstPerson(); });
+        wait(0.6f);
+    }
+    custom([](RE::PlayerCharacter*) { g_showcase.camera = {}; });
     list.push_back({ .kind = heavy ? K::Hold : K::Tap, .value = heavy ? 0.6f : 0.0f, .right = true });
     wait(step.seconds);
+    if (heavy) custom([=](RE::PlayerCharacter*) {
+        // 연타 동안 캐릭터는 뛰어다니고 카메라는 서 있어야 한다. 끝나면 놓아준다.
+        const auto& seen = g_showcase.camera;
+        LogInfo(std::format("showcase {}: 카메라를 세운 갱신 {}, 카메라가 한 번에 옮겨 간 거리 {:.1f}, 돈 각도 {:.2f}도, 캐릭터가 뛴 거리 {:.0f}, 캐릭터와 가장 멀 때 {:.0f}, 물러난 거리 {:.0f}, 화면 높이의 절반 {:.2f}.",
+            name, seen.ticks, seen.step, seen.turnedDeg, seen.leap, seen.away, seen.distance, seen.halfHeight));
+        if (!fires) {
+            if (seen.ticks) ShowcaseFailed(name + ": 연타가 없는데 카메라를 세움");
+            return;
+        }
+        if (seen.ticks < 20 || seen.leap < 60.0f) ShowcaseFailed(name + ": 카메라를 세우지 않았거나 뛰지 않음");
+        if (seen.step > 20.0f || seen.turnedDeg > 0.5f) ShowcaseFailed(name + ": 연타 동안 카메라가 움직임");
+        auto* camera = RE::PlayerCamera::GetSingleton();
+        if (CameraHold::Active() || camera->IsInFirstPerson() != step.firstPerson) ShowcaseFailed(name + ": 카메라가 돌아오지 않음");
+        if (step.firstPerson) camera->ForceThirdPerson();
+    });
     custom([=](RE::PlayerCharacter*) {
         g_showcase.facing.reset();
         const auto id = SaveLoad::GetStateCopy().slots[step.slot].gem.instanceId;
@@ -384,8 +404,9 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
             });
             // 두 번쯤 맞으면 죽는 적을 흩어 세운다. 옆에서 보아야 적에게서 적으로 옮겨 가는 것이 보인다.
             static constexpr float kPackLife = 14.0f;
-            static constexpr std::array kPack{ std::pair{ 110.0f, 0.0f }, std::pair{ 260.0f, -160.0f }, std::pair{ 290.0f, 130.0f },
-                std::pair{ 400.0f, -30.0f }, std::pair{ 150.0f, 220.0f }, std::pair{ 440.0f, -210.0f }, std::pair{ 470.0f, 170.0f } };
+            // 앞쪽 200 너머에는 말뚝 울타리가 있어 양옆과 뒤에 세운다.
+            static constexpr std::array kPack{ std::pair{ 110.0f, 0.0f }, std::pair{ 160.0f, -200.0f }, std::pair{ 160.0f, 210.0f },
+                std::pair{ 10.0f, -330.0f }, std::pair{ 10.0f, 340.0f }, std::pair{ -200.0f, -190.0f }, std::pair{ -200.0f, 200.0f } };
             faint = step.action == DemoAction::Faint;
             if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
             else if (step.action == DemoAction::Faint) {

@@ -2,6 +2,7 @@
 #include "runtime/SkillMotion.h"
 
 #include "core/CycloneSpin.h"
+#include "runtime/BodyNode.h"
 #include "runtime/CycloneClip.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/HeadTracking.h"
@@ -17,55 +18,17 @@ namespace SkyrimPoE::Runtime::SkillMotion
         constexpr auto kPoseValue = RE::ActorValue::kVariable09;  // 회오리바람과 같은 값(CycloneRuntime의 kOarActorValue)
         constexpr float kStep = 42.0f;                            // 한 번에 오르내릴 수 있는 높이
 
-        // 보이는 몸 전체를 옮기고 돌리는 노드. 동작 클립은 그 아래의 뼈만 쓴다.
-        class Body
+        // 세계의 위쪽을 축으로 돌린다.
+        RE::NiMatrix3 Turned(float angle)
         {
-        public:
-            void Set(Player& player, const Point& offset, float angle)
-            {
-                auto* node = Find(player);
-                if (!node) return;
-                if (node != node_) {
-                    node_ = node;
-                    base_ = node->local.translate;
-                    turn_ = node->local.rotate;
-                }
-                const auto* parent = node->parent;
-                const float scale = parent && parent->world.scale > 0.0f ? parent->world.scale : 1.0f;
-                node->local.translate = base_ + (parent ? parent->world.rotate.Transpose() * offset : offset) / scale;
-                const float c = std::cos(angle), s = std::sin(angle);
-                RE::NiMatrix3 about;
-                about.entry[0][0] = c;
-                about.entry[0][1] = -s;
-                about.entry[1][0] = s;
-                about.entry[1][1] = c;
-                node->local.rotate = about * turn_;
-            }
-
-            // 3D가 새로 만들어졌으면 되돌릴 것이 없다.
-            void Restore(Player* player)
-            {
-                if (node_ && player && Find(*player) == node_) {
-                    node_->local.translate = base_;
-                    node_->local.rotate = turn_;
-                }
-                node_ = nullptr;
-            }
-
-            [[nodiscard]] bool Moved() const { return node_ != nullptr; }
-
-        private:
-            static RE::NiAVObject* Find(Player& player)
-            {
-                static const RE::BSFixedString kBody{ "NPC" };
-                auto* root = player.Get3D(false);
-                return root ? root->GetObjectByName(kBody) : nullptr;
-            }
-
-            RE::NiAVObject* node_ = nullptr;  // 견주는 데만 쓴다. 쓰기 전에 늘 다시 찾는다
-            Point base_;
-            RE::NiMatrix3 turn_;
-        };
+            const float c = std::cos(angle), s = std::sin(angle);
+            RE::NiMatrix3 turn;
+            turn.entry[0][0] = c;
+            turn.entry[0][1] = -s;
+            turn.entry[1][0] = s;
+            turn.entry[1][1] = c;
+            return turn;
+        }
 
         // 문이나 다른 스킬이 플레이어를 옮기면 이어 가지 않는다.
         const void* Space(const Player& player)
@@ -101,7 +64,7 @@ namespace SkyrimPoE::Runtime::SkillMotion
             Point trail;                   // 순간이동한 뒤 몸이 아직 따라오지 못한 거리
             double trailSeconds{}, trailElapsed{};
             double grace{};                // 연타가 엔진의 공격을 끊은 뒤 그 상태가 풀리기를 기다리는 시간
-            Body body;
+            BodyNode body;
         };
         State g_state;
         std::atomic_bool g_reset{ false };
@@ -312,7 +275,7 @@ namespace SkyrimPoE::Runtime::SkillMotion
         }
         // 방위각은 위에서 보아 시계 방향, 행렬의 각도는 반대 방향이다.
         const auto angle = static_cast<float>(turned) - s.facing;
-        if (angle != 0.0f || offset.SqrLength() > 0.0f) s.body.Set(*player, offset, angle);
+        if (angle != 0.0f || offset.SqrLength() > 0.0f) s.body.Set(*player, offset, Turned(angle));
         else if (s.body.Moved()) s.body.Restore(player);
     }
 

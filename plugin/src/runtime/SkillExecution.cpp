@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "core/HitImpact.h"
 #include "core/PopularSupports.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/BodyLook.h"
@@ -10,6 +11,7 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
+#include "runtime/HitImpact.h"
 #include "runtime/HitReaction.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
@@ -483,9 +485,12 @@ namespace SkyrimPoE::Runtime
         }
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
         if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
-            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss);
+            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor);
         }
         if (confirmedLoss > 0.0 && !isDamageOverTime) {
+            const bool contact = sendHitReaction && origin == Origin::SecondaryAttack;
+            HitImpact::Strike(*target, { .lost = hitRes.absorbedByEs + hitLoss,
+                .blood = actualHpLoss > 0.0 && (contact || physicalFraction >= Core::kFleshShare), .weapon = contact, .from = totemActor });
             BodyLook::Hit(target, dominantType);
         }
         return confirmedLoss > 0.0;

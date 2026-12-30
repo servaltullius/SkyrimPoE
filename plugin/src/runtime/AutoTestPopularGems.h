@@ -29,6 +29,7 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         std::array<std::string_view, 3> supports{};
         std::string_view held{};
         Given given{};
+        bool firstPerson{};  // 1인칭에서 시작한다
 
         [[nodiscard]] constexpr bool Start() const noexcept { return action <= Action::Shield; }
         // 적을 다시 세우기만 하는 줄
@@ -147,6 +148,8 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분 셋을 쓰는 연타", 3.4f, {}, {}, Given::Frenzy },
         { Action::Faint },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 적이 죽을 때마다 더 이어지는 연타", 4.6f, {}, {}, Given::Frenzy },
+        { Action::Close },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 1인칭에서 시작한 연타", 3.4f, {}, {}, Given::Frenzy, true },
         { Action::Close },
         { Action::Strike, kBlade, "gem.Engage", "교전 · 흘려보낸 적이 없을 때", 1.8f },
         { Action::Strike, kBlade, "gem.Engage", "교전 · 공격을 흘려보낸 적에게 반격", 2.4f, {}, {}, Given::Parried },
