@@ -20,7 +20,6 @@
 #include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/RulesPack.h"
-#include "core/UntrackedCraftingTarget.h"
 
 #include <algorithm>
 #include <array>
@@ -1446,7 +1445,7 @@ namespace SkyrimPoE::Runtime
 
         std::optional<Gen1CurrencyTarget> PrepareGen1CurrencyTarget(RE::PlayerCharacter* player,
             RE::TESBoundObject* baseObj, Core::Gen1EquipmentCategory category, std::uint16_t uniqueId,
-            bool preferEquipped, bool dryRun, std::string& reason, std::optional<Core::EquipSlot> equippedSlot = std::nullopt)
+            Core::UntrackedCraftingPool pool, bool dryRun, std::string& reason, std::optional<Core::EquipSlot> equippedSlot = std::nullopt)
         {
             const auto baseFormId = baseObj->GetFormID();
             const bool jewel = category.family == Core::Gen1ItemFamily::Jewel;
@@ -1461,8 +1460,8 @@ namespace SkyrimPoE::Runtime
                     return std::nullopt;
                 }
             } else {
-                // 장비 탭의 착용 요청은 EquipmentSync가 UID 0으로 보낸 개체를 찾는다.
-                const auto untracked = InspectUntrackedItems(player, baseObj, preferEquipped);
+                // 장비 탭은 다른 주인의 번호를 단 미추적 개체도 UID 0으로 보여 준다. 그 탭의 요청은 같은 규칙으로 찾는다.
+                const auto untracked = InspectUntrackedItems(player, baseObj, pool != Core::UntrackedCraftingPool::Unnumbered);
                 const auto target = Core::SelectUntrackedCraftingTarget({
                     .any = untracked.untrackedTotal > 0,
                     .plainStack = untracked.hasPlainStack,
@@ -1470,7 +1469,7 @@ namespace SkyrimPoE::Runtime
                     .worn = untracked.wornUntracked != nullptr,
                     .mainHand = untracked.mainHandUntracked != nullptr,
                     .offHand = untracked.offHandUntracked != nullptr,
-                }, preferEquipped, baseObj->Is(RE::FormType::Weapon), equippedSlot);
+                }, pool, baseObj->Is(RE::FormType::Weapon), equippedSlot);
                 switch (target) {
                 case Core::UntrackedCraftingTarget::MissingHand:
                     reason = "고른 손에서 기록 없는 장비를 찾지 못했습니다.";
@@ -1558,7 +1557,8 @@ namespace SkyrimPoE::Runtime
                 !ItemTracker::FindGen1ByKey({player->GetFormID(), key.uid}, key.base)) continue;
 
             std::string reason;
-            auto target = PrepareGen1CurrencyTarget(player, base, *category, key.uid, false, true, reason);
+            auto target = PrepareGen1CurrencyTarget(player, base, *category, key.uid,
+                Core::UntrackedCraftingPool::Unnumbered, true, reason);
             if (!target) continue;
             // The source currencies and RNG are fixed for this scan. Compare the
             // full record and the same options passed to the panel's core preview.
@@ -1583,7 +1583,7 @@ namespace SkyrimPoE::Runtime
         std::string_view currencyId,
         RE::FormID baseFormId,
         std::uint16_t uniqueId,
-        bool preferEquipped,
+        Core::UntrackedCraftingPool pool,
         bool dryRun,
         std::optional<Core::EquipSlot> equippedSlot)
     {
@@ -1645,7 +1645,7 @@ namespace SkyrimPoE::Runtime
             }
 
             auto target = PrepareGen1CurrencyTarget(player, baseObj, *category, uniqueId,
-                preferEquipped, dryRun, res.message, equippedSlot);
+                pool, dryRun, res.message, equippedSlot);
             if (!target) return;
             const auto existingKey = target->key;
             auto* targetExtra = target->extra;

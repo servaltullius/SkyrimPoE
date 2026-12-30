@@ -578,6 +578,65 @@ POE_TEST("Saving a selected class without an ID warns and keeps TREE; loading th
     POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Preserve);
 }
 
+POE_TEST("Items whose owner plugin is gone survive every resave without taking another plugin's number")
+{
+    // 첫 저장에서는 Old.esp가 05번, New.esp가 06번이었다. Old.esp를 빼면 New.esp가 05번으로 당겨져 두 주인의 옛 번호와 새 번호가 겹친다.
+    constexpr std::uint32_t oldOwner = 0x05000800;
+    constexpr std::uint32_t newOwner = 0x06000800;
+    const auto ownerAfterRemoval = [](std::uint32_t raw) {
+        switch (raw >> 24u) {
+        case 0x00: return raw;
+        case 0x06: return 0x05000000u | (raw & 0x00FFFFFFu);
+        default: return 0u;
+        }
+    };
+    const auto ownerInSameOrder = [](std::uint32_t raw) { return raw; };
+
+    for (const bool lostFirst : { true, false }) {
+        auto save = MakeSnapshot(27, kGen1Pack.contentGeneration);
+        auto& items = save.gen1Equipment.items.items;
+        auto lost = items.front();
+        lost.key = { oldOwner, 7 };
+        lost.item.itemLevel = 11;
+        auto moved = items.front();
+        moved.key = { newOwner, 7 };
+        moved.item.itemLevel = 22;
+        items.push_back(lostFirst ? lost : moved);
+        items.push_back(lostFirst ? moved : lost);
+
+        const auto resave = [&](auto&& ownerNow) {
+            for (auto& entry : items) {
+                entry.key = Gen1ItemKeyForResave(entry.key, ownerNow(entry.key.ownerFormId));
+            }
+            auto batch = EncodeToMemory(save, kGen1Pack);
+            POE_CHECK(batch.complete);
+            (void)FindRecord(batch, kRecordItems);
+            (void)FindRecord(batch, kRecordGeneration);
+            POE_CHECK(DecideSave(batch, false, kGen1Pack).disposition == SaveDisposition::Normal);
+            Gen1EquipmentState loaded;
+            POE_CHECK(ReadGen1EquipmentRecords(batch, save.state.tree.generation, loaded));
+            POE_CHECK(loaded == save.gen1Equipment);
+            save.gen1Equipment = loaded;
+        };
+        const auto ownerOf = [&](std::uint32_t itemLevel) {
+            const auto found = std::ranges::find_if(items, [&](const auto& entry) { return entry.item.itemLevel == itemLevel; });
+            POE_CHECK(found != items.end());
+            return found->key.ownerFormId;
+        };
+
+        resave(ownerInSameOrder);
+        resave(ownerAfterRemoval);
+        POE_CHECK(items.size() == 3);
+        POE_CHECK(ownerOf(22) == 0x05000800u);
+        // 05번은 이제 New.esp다. 잃은 장비의 주인을 05번으로 남기면 다음 로드에서 New.esp의 물건으로 읽힌다.
+        POE_CHECK(ownerOf(11) == 0u);
+        resave(ownerInSameOrder);
+        POE_CHECK(items.size() == 3);
+        POE_CHECK(ownerOf(22) == 0x05000800u);
+        POE_CHECK(ownerOf(11) == 0u);
+    }
+}
+
 POE_TEST("A PRAT-only generation-zero save supplies both deltas and is not a first install")
 {
     auto save = MakeSnapshot(27);

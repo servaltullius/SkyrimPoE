@@ -139,7 +139,9 @@ def read_record(chunk: Chunk, *, legacy: bool = False) -> tuple[Record, int]:
         keys = set()
         for _ in range(count):
             owner, uid, world = record.fields("IHB")
-            if not owner or not uid or world > 1 or (owner, uid) in keys:
+            # 주인을 찾지 못한 장비는 주인 0으로 저장되고 그런 장비끼리는 번호가 같을 수 있다(결정 569).
+            lost_owner = tag == ITEM and not owner
+            if not (owner or lost_owner) or not uid or world > 1 or (not lost_owner and (owner, uid) in keys):
                 raise ValueError("Invalid or duplicate inventory key")
             keys.add((owner, uid))
             if tag == ITEM:
@@ -155,7 +157,8 @@ def read_record(chunk: Chunk, *, legacy: bool = False) -> tuple[Record, int]:
     elif tag == GEAR:
         for _ in range(2):
             owner, uid, base = record.fields("IHI")
-            if any((owner, uid, base)) and not all((owner, uid, base)):
+            # 주인이나 기본형을 찾지 못한 칸은 그 값만 0이다(결정 569).
+            if not uid and (owner or base):
                 raise ValueError("Invalid virtual gear slot")
         charms, = record.fields("B")
         slots = set()

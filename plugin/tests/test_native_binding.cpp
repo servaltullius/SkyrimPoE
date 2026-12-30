@@ -540,6 +540,17 @@ POE_TEST("NativeBinding: per-shot damage scale for forked, pierced and seal-repe
     POE_CHECK_NEAR(NativeShotDamageScale(unleash, false, false, true), unleash.repeatDamageMult, 1e-9);
     POE_CHECK_NEAR(unleash.repeatDamageMult, 0.5, 0.005);
 
+    // 봉인 획득 간격은 주문의 기본 시전 시간의 200%다. 시전이 빨라지거나 느려져도 그대로다(원작 문구 "gain a Seal every 200% of cast time").
+    POE_CHECK_NEAR(unleash.sealGainIntervalSec, fireball.baseChargeTime * 2.0, 1e-9);
+    const auto sealAt = [&](std::string support, bool faster) {
+        const auto aug = ComputeNativeSpellAugment(makeSlot({ "sup.Unleash", std::move(support) }), fireball, pack, nullptr, false, 1);
+        POE_CHECK(aug.isSealedSkill);
+        POE_CHECK(faster ? aug.castSpeedMult > unleash.castSpeedMult : aug.castSpeedMult < unleash.castSpeedMult);
+        POE_CHECK_NEAR(aug.sealGainIntervalSec, unleash.sealGainIntervalSec, 1e-9);
+    };
+    sealAt("sup.RapidCasting1", true);
+    sealAt("sup.SpellEcho", false);
+
     // 범위 크기 보조는 원본 주문 칸에서 적용 안 됨으로 알린다(메아리 범위 포함).
     const auto magnified = ComputeNativeSpellAugment(makeSlot({ "sup.MagnifiedArea1" }), fireball, pack, nullptr, false, 1);
     POE_CHECK(NativeAreaSizeSupportIgnored(magnified));

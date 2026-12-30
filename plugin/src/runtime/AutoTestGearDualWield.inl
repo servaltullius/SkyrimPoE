@@ -197,7 +197,7 @@
             // 명령의 무변경과 미리 보기 반환값을 각각 확인한다.
             const bool previewSent = SendDualWieldCurrency(offHand, true);
             const auto preview = CraftingRuntime::ApplyGen1CurrencyToItem(kDualWieldCurrency,
-                offHand.baseFormId, offHand.uniqueId, true, true, offHand.slot);
+                offHand.baseFormId, offHand.uniqueId, Core::UntrackedCraftingPool::Worn, true, offHand.slot);
             if (!CheckGearDualWield(player, previewSent && preview.ok && preview.resultKey == initialHands[1].key && countCurrency() == initialCurrency &&
                     DualWieldEquippedForms(player) == fixtureHands && InspectDualWieldInventory(player, dagger).hands == initialHands &&
                     player.GetItemCount(dagger) == 2 && CountDualWieldRecords(player, daggerId) == scene.originalDaggerRecords,
@@ -322,7 +322,8 @@
                 return;
             }
             // UI 시험 진입점은 토스트 내용을 반환하지 않으므로 동일 인자의 미리 보기에서 사유를 읽는다.
-            const auto rejected = CraftingRuntime::ApplyGen1CurrencyToItem(kDualWieldCurrency, daggerId, 0, true, true, Core::EquipSlot::OffHand);
+            const auto rejected = CraftingRuntime::ApplyGen1CurrencyToItem(kDualWieldCurrency, daggerId, 0,
+                Core::UntrackedCraftingPool::Worn, true, Core::EquipSlot::OffHand);
             const bool sent = SendDualWieldCurrency({ daggerId, 0, Core::EquipSlot::OffHand }, false);
             const auto after = InspectDualWieldInventory(player, dagger);
             CheckGearDualWield(player, sent && !rejected.ok && rejected.message.find("고른 손") != std::string::npos &&

@@ -1,51 +1,67 @@
 #include "PCH.h"
 #include "runtime/HeadTracking.h"
 
+#include "core/HeadTrackingHold.h"
 #include "runtime/TrueDirectionalMovementAPI.h"
 
 namespace SkyrimPoE::Runtime::HeadTracking
 {
     namespace
     {
-        // 추적을 멈춰도 고개는 동작 그래프의 이 비율만큼씩만 자세로 돌아간다. 원래 값(0.015)이면 돌기 시작하고 1~2초 동안 목이 꺾여 있어,
-        // 회전 자세로 넘어가는 시간 안에 풀리게 올린다.
-        constexpr float kReleaseGain = 0.2f;
-        const RE::BSFixedString& ReleaseGainName()
-        {
-            static const RE::BSFixedString name{ "LookAtOffGain" };
-            return name;
-        }
-        std::optional<float> g_ownReleaseGain;
-
         TDM_API::IVTDM1* RequestApi()
         {
             auto* api = static_cast<TDM_API::IVTDM1*>(TDM_API::RequestPluginAPI(TDM_API::InterfaceVersion::V1));
             SKSE::log::info("HeadTracking: True Directional Movement {}.", api ? "found" : "not found");
             return api;
         }
+
+        // 고개가 동작 그래프의 자세로 돌아가는 비율
+        const RE::BSFixedString& ReleaseGainName()
+        {
+            static const RE::BSFixedString name{ "LookAtOffGain" };
+            return name;
+        }
+
+        struct PlayerHead
+        {
+            TDM_API::IVTDM1& api;
+            RE::PlayerCharacter& player;
+
+            bool Request() const
+            {
+                using enum TDM_API::APIResult;
+                const auto result = api.RequestDisableHeadtracking(SKSE::GetPluginHandle());
+                const bool granted = result == OK || result == AlreadyGiven;
+                if (!granted) SKSE::log::info("HeadTracking: request refused ({}).", static_cast<int>(result));
+                return granted;
+            }
+
+            void Release() const { (void)api.ReleaseDisableHeadtracking(SKSE::GetPluginHandle()); }
+
+            // 그 모드의 동작 패치가 없는 설치에서는 멈춘 뒤에도 마지막 프레임의 값이 남아 머리가 계속 돈다.
+            void StopHead() const { player.AsActorState()->actorState2.headTracking = false; }
+
+            std::optional<float> Gain() const
+            {
+                float gain = 0.0f;
+                return player.GetGraphVariableFloat(ReleaseGainName(), gain) ? std::optional(gain) : std::nullopt;
+            }
+
+            void SetGain(float gain) const { player.SetGraphVariableFloat(ReleaseGainName(), gain); }
+        };
     }
 
     void Suppress(RE::PlayerCharacter* player, bool suppress)
     {
         static auto* const api = RequestApi();
-        if (!api) return;
+        static Core::HeadTrackingHold hold;
+        if (!api || !player) return;
 
-        if (!suppress) {
-            (void)api->ReleaseDisableHeadtracking(SKSE::GetPluginHandle());
-            if (const auto gain = std::exchange(g_ownReleaseGain, std::nullopt); gain && player) {
-                player->SetGraphVariableFloat(ReleaseGainName(), *gain);
-            }
-            return;
-        }
-
-        (void)api->RequestDisableHeadtracking(SKSE::GetPluginHandle());
-        if (!player) return;
-        // 그 모드의 동작 패치가 없는 설치에서는 멈춘 뒤에도 마지막 프레임의 값이 남아 머리가 계속 돈다.
-        player->AsActorState()->actorState2.headTracking = false;
-        float gain = 0.0f;
-        if (!g_ownReleaseGain && player->GetGraphVariableFloat(ReleaseGainName(), gain)) {
-            g_ownReleaseGain = gain;
-            player->SetGraphVariableFloat(ReleaseGainName(), std::max(gain, kReleaseGain));
+        const PlayerHead head{ *api, *player };
+        if (suppress) {
+            hold.Hold(head);
+        } else {
+            hold.Release(head);
         }
     }
 }

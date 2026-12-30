@@ -160,9 +160,9 @@ namespace SkyrimPoE::Runtime
         std::size_t g_gearDualWieldChecked = 0;
         int g_gearDualWieldUidWarnings = 0;
         constexpr std::array kGearForeignUidChecks{
-            "ForeignUidNatural", "ForeignUidWeapon", "ForeignUidArmorBag", "ForeignUidProtectedArmor", "ForeignUidRestore"
+            "ForeignUidNatural", "ForeignUidWeapon", "ForeignUidArmorBag", "ForeignUidProtectedArmor", "ForeignUidBagRow", "ForeignUidRestore"
         };
-        constexpr std::array kGearForeignUidStages{ "N", "S1", "S2", "S3", "Restore" };
+        constexpr std::array kGearForeignUidStages{ "N", "S1", "S2", "S3", "S4", "Restore" };
         std::size_t g_gearForeignUidChecked = 0;
         constexpr auto kReportFilename = "SkyrimPoE.autotest.log";
         constexpr auto kPrevReportFilename = "SkyrimPoE.autotest.previous.log";
@@ -14572,7 +14572,7 @@ namespace SkyrimPoE::Runtime
             const auto exercise = [&]() -> bool {
                 if (!rare.ok || UniqueIdUtil::CountRemovablePlainItems(player, ruby) != plainBefore + 1) return false;
                 const auto plainCurrency = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal",
-                    ruby->GetFormID(), 0, false, false);
+                    ruby->GetFormID(), 0);
                 if (plainCurrency.ok || plainCurrency.message.find("먼저 감정") == std::string::npos ||
                     player->GetItemCount(regal) != regalBefore + 2 || CraftingRuntime::SocketPassiveJewel(node, ruby->GetFormID(), 0).ok)
                     return false;
@@ -14587,7 +14587,7 @@ namespace SkyrimPoE::Runtime
                     player->GetItemCount(wisdom) != wisdomBefore ||
                     UniqueIdUtil::CountRemovablePlainItems(player, ruby) != plainBefore) return false;
                 const auto crafted = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal",
-                    magic.resultBaseFormId, magic.resultKey.uniqueId, false, false);
+                    magic.resultBaseFormId, magic.resultKey.uniqueId);
                 RememberTestJewel(crafted);
                 if (!crafted.ok || !crafted.resultGen1Record || player->GetItemCount(regal) != regalBefore + 1) return false;
                 const auto base = rare.resultBaseFormId;
@@ -14616,7 +14616,7 @@ namespace SkyrimPoE::Runtime
                     player->GetItemCount(form) != bagCount - 1) return false;
                 for (const bool preview : { true, false }) {
                     const auto rejected = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Regal", base,
-                        rare.resultKey.uniqueId, false, preview);
+                        rare.resultKey.uniqueId, Core::UntrackedCraftingPool::Unnumbered, preview);
                     if (rejected.ok || rejected.message != kMissingBagJewel || player->GetItemCount(regal) != regalBefore + 1)
                         return false;
                 }
@@ -15874,7 +15874,8 @@ namespace SkyrimPoE::Runtime
                 const auto step = [&](std::string_view label, std::string_view id, bool preview, bool expectOk,
                                       std::function<bool(const std::optional<Core::Gen1ItemRecord>&)> expectRecord) {
                     give(id, 1);
-                    const auto res = CraftingRuntime::ApplyGen1CurrencyToItem(id, base, key.uniqueId, false, preview);
+                    const auto res = CraftingRuntime::ApplyGen1CurrencyToItem(id, base, key.uniqueId,
+                        Core::UntrackedCraftingPool::Unnumbered, preview);
                     const auto spent = 1 - count(id);
                     if (res.ok && !preview && res.resultKey.IsValid() && res.resultKey != key) {
                         key = res.resultKey;
@@ -15923,7 +15924,7 @@ namespace SkyrimPoE::Runtime
                 g_items.tempGearAdded.push_back(chanceForm->GetFormID());
                 give("currency.Chance", 1);
                 const auto res = CraftingRuntime::ApplyGen1CurrencyToItem("currency.Chance", chanceForm->GetFormID(),
-                    engineUid(chanceForm), false, false);
+                    engineUid(chanceForm));
                 const bool ok = !res.ok && count("currency.Chance") == 1 && res.message.find("고유") != std::string::npos;
                 currencyOk = currencyOk && ok;
                 steps.push_back(std::format("기회(일반) {}{} '{}'", res.ok ? "성공" : "거절", ok ? "" : "✗", res.message));

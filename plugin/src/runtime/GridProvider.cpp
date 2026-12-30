@@ -113,7 +113,8 @@ namespace SkyrimPoE::Runtime::GridProvider
                 target.tile.key.owner != player->GetFormID()) return false;
             const auto& key = target.tile.key;
             if (source.tile.role == Role::Currency && target.tile.role == Role::Gear)
-                return CraftingRuntime::ApplyGen1CurrencyToItem(source.tile.contentId, key.base, key.uid, false, true).ok;
+                return CraftingRuntime::ApplyGen1CurrencyToItem(source.tile.contentId, key.base, key.uid,
+                    Core::UntrackedCraftingPool::Unnumbered, true).ok;
             if (source.tile.role == Role::Wisdom && target.tile.role == Role::UnidentifiedJewel)
                 return !key.uid && IdentifyJewelDisabledReason(player, key.base).empty();
             if (source.tile.role == Role::Wisdom && target.tile.role == Role::Token) {
@@ -134,7 +135,7 @@ namespace SkyrimPoE::Runtime::GridProvider
         {
             const auto& key = target.tile.key;
             if (source.tile.role == Role::Currency)
-                return CraftingRuntime::ApplyGen1CurrencyToItem(source.tile.contentId, key.base, key.uid, false, false);
+                return CraftingRuntime::ApplyGen1CurrencyToItem(source.tile.contentId, key.base, key.uid);
             if (target.tile.role == Role::UnidentifiedJewel) return CraftingRuntime::IdentifyJewel(key.base);
             if (target.tile.role == Role::Token) {
                 auto tk = FormIds::DecodeSealedTokenLocalFormId(FormIds::ResolveLocalFormIdIfOurs(key.base));

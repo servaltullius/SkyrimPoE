@@ -3817,7 +3817,9 @@ namespace SkyrimPoE::Runtime
                                     }
                                 }
                                 craftRes = CraftingRuntime::ApplyGen1CurrencyToItem(currencyId,
-                                    baseFormId, static_cast<std::uint16_t>(uidVal), preferEquipped, preview, equippedSlot);
+                                    baseFormId, static_cast<std::uint16_t>(uidVal),
+                                    preferEquipped ? Core::UntrackedCraftingPool::Worn : Core::UntrackedCraftingPool::Bag,
+                                    preview, equippedSlot);
                             }
                         } else {
                             std::int64_t slotVal = -1;

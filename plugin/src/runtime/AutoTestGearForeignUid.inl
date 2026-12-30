@@ -3,12 +3,12 @@
         constexpr std::uint16_t kForeignBagArmorUid = 2;
         constexpr auto kForeignUidEquipTimeout = std::chrono::seconds(5);
 
-        enum class ForeignUidTrial { Natural, Weapon, ArmorBag, ProtectedArmor, Restore };
+        enum class ForeignUidTrial { Natural, Weapon, ArmorBag, ProtectedArmor, BagRow, Restore };
         enum class ForeignUidStep { Start, NpcReady, NpcEquip, PlayerEquip };
 
         constexpr bool IsForeignUidArmorTrial(ForeignUidTrial trial)
         {
-            return trial == ForeignUidTrial::ArmorBag || trial == ForeignUidTrial::ProtectedArmor;
+            return trial == ForeignUidTrial::ArmorBag || trial == ForeignUidTrial::ProtectedArmor || trial == ForeignUidTrial::BagRow;
         }
 
         struct GearForeignUidScene
@@ -24,6 +24,7 @@
             ForeignUidStep step = ForeignUidStep::Start;
             Clock::time_point since{};
             std::uint64_t frame = 0;
+            std::uint64_t reqId = 0;
         } g_gearForeignUidScene;
 
         struct ForeignUidInventory
@@ -70,6 +71,16 @@
             }
             const auto* unique = extra.GetByType<RE::ExtraUniqueID>();
             return unique && unique->baseID == kBuffArcherNpcId && unique->uniqueID == uid;
+        }
+
+        // 엔진은 새 투구에도 플레이어 번호를 붙인다(2026-12-10 실측 uid 24). 보호 대상이 아니면 떼어 번호 없는 개체로 둔다.
+        bool ClearEngineUid(const RE::PlayerCharacter& player, RE::ExtraDataList& extra)
+        {
+            const auto* unique = extra.GetByType<RE::ExtraUniqueID>();
+            if (unique && unique->baseID == player.GetFormID() && !UniqueIdUtil::IsProtectedExtraList(&extra)) {
+                extra.RemoveByType(RE::ExtraDataType::kUniqueID);
+            }
+            return !extra.HasType<RE::ExtraUniqueID>() && !UniqueIdUtil::IsProtectedExtraList(&extra);
         }
 
         json DescribeForeignUidItem(RE::ExtraDataList* extra, bool present, RE::FormID baseFormId)
@@ -130,6 +141,74 @@
             BeginWeaponProbeLoad(WeaponProbeStep::LoadInput);
         }
 
+        std::pair<bool, std::string> SendForeignUidCurrency(json command, bool preview)
+        {
+            // 패널은 이미 처리한 번호 이하의 요청을 답 없이 버린다. 보낼 때마다 새 번호를 쓴다.
+            command.update({ { "op", "gearApplyGen1Currency" }, { "currencyId", kDualWieldCurrency },
+                { "buildId", g_gearForeignUidScene.buildId }, { "uiProtocol", Core::UiBuildCheck::kUiProtocolVersion },
+                { "preview", preview }, { "reqId", ++g_gearForeignUidScene.reqId } });
+            std::pair<bool, std::string> result;
+            UiBridge::ExecuteCommandForTestOnMainThread(command.dump(), result);
+            return result;
+        }
+
+        // 착용 투구에는 번호가 없고 가방 투구에는 다른 주인의 번호가 있다. 가방 줄에서 쓴 화폐는 착용 투구로 가지 않아야 한다.
+        void CheckForeignUidBagRow(RE::PlayerCharacter& player)
+        {
+            auto& scene = g_gearForeignUidScene;
+            const auto formId = scene.helmet->GetFormID();
+            const auto capture = [&] {
+                const auto now = InspectForeignUidInventory(player, scene.helmet);
+                return json{
+                    { "worn", DescribeForeignUidItem(now.worn, now.wornCount > 0, formId) },
+                    { "bag", DescribeForeignUidItem(now.bag, now.total > now.wornCount, formId) },
+                    { "total", now.total }, { "wornCount", now.wornCount }, { "orbs", player.GetItemCount(scene.currency) }
+                };
+            };
+            const auto before = capture();
+            scene.observations += " before=" + before.dump();
+
+            EquipmentSync::RefreshFromPlayerNow();
+            const auto panel = json::parse(UiBridge::BuildPanelJsonForTestOnMainThread());
+            const auto& bagRows = panel.at("gen1Gear").at("bagItems");
+            const auto row = std::ranges::find_if(bagRows, [&](const auto& entry) {
+                return entry.at("baseFormId") == formId && entry.at("uniqueId") == 0 && !entry.at("equipped").template get<bool>();
+            });
+            if (row == bagRows.end()) {
+                FinishForeignUidTrial("패널의 가방에서 기록 없는 시험 투구를 찾지 못했습니다.");
+                return;
+            }
+
+            const json command{ { "baseFormId", formId }, { "uniqueId", 0 }, { "preferEquipped", false } };
+            const auto gateBefore = UiBridge::GetGateStatsForTest().gearGatePasses;
+            const auto [previewOk, previewMessage] = SendForeignUidCurrency(command, true);
+            const auto previewed = capture();
+            const auto [applyOk, applyMessage] = SendForeignUidCurrency(command, false);
+            const auto applied = capture();
+            // 기록이 생긴 투구는 그 줄에서 빠진다. 같은 요청이 한 번 더 와도 착용 투구를 대신 고르지 않아야 한다.
+            player.AddObjectToContainer(scene.currency, nullptr, 1, nullptr);
+            const auto beforeRepeat = capture();
+            const auto [repeatOk, repeatMessage] = SendForeignUidCurrency(command, false);
+            const auto repeated = capture();
+            scene.observations += std::format(" previewOk={} previewMessage={} applyOk={} applyMessage={} applied={} repeatOk={} repeatMessage={} repeated={}",
+                previewOk, json(previewMessage).dump(), applyOk, json(applyMessage).dump(), applied.dump(),
+                repeatOk, json(repeatMessage).dump(), repeated.dump());
+
+            if (UiBridge::GetGateStatsForTest().gearGatePasses != gateBefore + 3) {
+                FinishForeignUidTrial("장비 탭 화폐 명령이 처리되지 않았습니다.");
+            } else if (!previewOk || previewed != before) {
+                FinishForeignUidTrial("미리 보기는 성공하고 아무것도 바꾸지 않아야 합니다.");
+            } else if (!applyOk || applied.at("worn") != before.at("worn") || !applied.at("bag").at("record").get<bool>() ||
+                applied.at("total") != before.at("total") || applied.at("wornCount") != before.at("wornCount") ||
+                applied.at("orbs").get<std::int32_t>() != before.at("orbs").get<std::int32_t>() - 1) {
+                FinishForeignUidTrial("가방 투구에만 기록이 붙고 오브 1개가 줄어야 합니다.");
+            } else if (repeatOk || repeatMessage != "가방에서 기록 없는 대상 장비를 찾지 못했습니다." || repeated != beforeRepeat) {
+                FinishForeignUidTrial("가방에 대상이 없으면 거절하고 착용 투구와 오브를 그대로 두어야 합니다.");
+            } else {
+                FinishForeignUidTrial();
+            }
+        }
+
         void CheckForeignUidCurrency(RE::PlayerCharacter& player, RE::TESBoundObject* object,
             Core::EquipSlot slot, ForeignUidTrial trial)
         {
@@ -158,22 +237,14 @@
             const auto panelUid = row->at("uniqueId").get<std::uint16_t>();
             scene.observations += std::format(" slotIndex={} uid={}", slotIndex, panelUid);
 
-            json command{ { "op", "gearApplyGen1Currency" }, { "currencyId", kDualWieldCurrency },
-                { "baseFormId", row->at("baseFormId") }, { "uniqueId", row->at("uniqueId") }, { "preferEquipped", true },
-                { "slotIndex", row->at("slotIndex") }, { "buildId", scene.buildId }, { "uiProtocol", Core::UiBuildCheck::kUiProtocolVersion } };
-            const auto run = [&](bool preview) {
-                command["preview"] = preview;
-                command["reqId"] = preview ? 1 : 2;
-                std::pair<bool, std::string> result;
-                UiBridge::ExecuteCommandForTestOnMainThread(command.dump(), result);
-                return result;
-            };
+            const json command{ { "baseFormId", row->at("baseFormId") }, { "uniqueId", row->at("uniqueId") },
+                { "preferEquipped", true }, { "slotIndex", row->at("slotIndex") } };
             const auto gateBefore = UiBridge::GetGateStatsForTest().gearGatePasses;
-            const auto [previewOk, previewMessage] = run(true);
+            const auto [previewOk, previewMessage] = SendForeignUidCurrency(command, true);
             const auto orbsAfterPreview = countCurrency();
             scene.observations += std::format(" previewOk={} previewMessage={} orbsAfterPreview={}",
                 previewOk, json(previewMessage).dump(), orbsAfterPreview);
-            const auto [applyOk, applyMessage] = run(false);
+            const auto [applyOk, applyMessage] = SendForeignUidCurrency(command, false);
             const auto after = InspectForeignUidInventory(player, object);
             const auto orbsAfter = countCurrency();
             const auto worn = DescribeForeignUidItem(after.worn, after.wornCount > 0, formId);
@@ -369,19 +440,13 @@
                     !inventory.worn->HasType<RE::ExtraWorn>() ||
                     (!armorTrial && player.GetEquippedObject(false) != scene.dagger)) return;
                 if (trial == ForeignUidTrial::ArmorBag && inventory.bag) {
-                    // 엔진은 가방 투구에도 플레이어 번호를 붙인다(2026-12-10 실측 uid 24). 보호 대상이 아니면 떼어 번호 없는 가방 개체로 둔다.
-                    const auto* bagUid = inventory.bag->GetByType<RE::ExtraUniqueID>();
-                    if (bagUid && bagUid->baseID == player.GetFormID() && !UniqueIdUtil::IsProtectedExtraList(inventory.bag)) {
-                        scene.observations += " bagEngineUid=" + DescribeForeignUidItem(inventory.bag, true, object->GetFormID()).dump();
-                        inventory.bag->RemoveByType(RE::ExtraDataType::kUniqueID);
-                    }
-                    if (inventory.bag->HasType<RE::ExtraUniqueID>() || UniqueIdUtil::IsProtectedExtraList(inventory.bag)) {
-                        scene.observations += " bagBefore=" + DescribeForeignUidItem(inventory.bag, true, object->GetFormID()).dump();
+                    scene.observations += " bagPrepared=" + DescribeForeignUidItem(inventory.bag, true, object->GetFormID()).dump();
+                    if (!ClearEngineUid(player, *inventory.bag)) {
                         FinishForeignUidTrial("가방의 두 번째 투구를 일반 개체로 준비하지 못했습니다.");
                         return;
                     }
                 }
-                if (trial == ForeignUidTrial::ProtectedArmor) {
+                if (trial == ForeignUidTrial::ProtectedArmor || trial == ForeignUidTrial::BagRow) {
                     auto* bag = inventory.bag;
                     if (!bag && inventory.entry) {
                         // 일반 스택으로 남은 투구 한 개를 같은 인벤토리 엔트리의 개별 개체로 표시한다.
@@ -392,7 +457,12 @@
                             bag = single.release();
                         }
                     }
-                    if (!SetSyntheticForeignUid(*inventory.worn, kProtectedArmorUid) ||
+                    if (trial == ForeignUidTrial::BagRow) {
+                        if (!ClearEngineUid(player, *inventory.worn)) {
+                            FinishForeignUidTrial("착용 투구를 번호 없는 개체로 준비하지 못했습니다.");
+                            return;
+                        }
+                    } else if (!SetSyntheticForeignUid(*inventory.worn, kProtectedArmorUid) ||
                         !UniqueIdUtil::IsTrackedExtraList(inventory.worn)) {
                         FinishForeignUidTrial("착용 투구에 보호 대상인 바닥 스탬프 UID를 만들지 못했습니다.");
                         return;
@@ -403,6 +473,10 @@
                     }
                 } else if (trial != ForeignUidTrial::Natural && !SetSyntheticForeignUid(*inventory.worn, kSyntheticUniqueId)) {
                     FinishForeignUidTrial("착용 개체에 다른 주인의 UID를 만들지 못했습니다.");
+                    return;
+                }
+                if (trial == ForeignUidTrial::BagRow) {
+                    CheckForeignUidBagRow(player);
                     return;
                 }
                 CheckForeignUidCurrency(player, object, armorTrial ? Core::EquipSlot::Helmet : Core::EquipSlot::MainHand, trial);

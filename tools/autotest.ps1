@@ -38,6 +38,7 @@ param(
     # gear-dualwield는 쌍수 단검에 패널이 보낸 UID와 UID 0의 손 지정·거절을 시험하고 입력 세이브로 원복한다(-Save 필수, 저장 없음).
     # gear-foreign-uid는 NPC에게서 옮긴 단검과 다른 주인의 UID를 붙인 장비에서 미리 보기·착용 대상 적용·오브 1개 차감을 검증한다.
     # 보호 UID를 단 착용 투구는 미리 보기·사용 모두 거절하고 오브와 두 투구를 보존하는지도 확인한다(-Save p4b_save, 저장 없음).
+    # 가방 줄에서 쓴 화폐가 가방 투구에만 붙고, 가방에 대상이 없으면 착용 투구로 가지 않고 거절되는지도 본다.
     [ValidateSet("", "h27", "es", "react", "save", "cleanup", "gems", "firstinstall", "choices", "newgame", "dev10", "showcase", "preserve", "gen1gate", "spells", "items", "melee", "bow", "map", "passive", "passive2", "passive3", "passive4", "gems2", "grid", "tooltipprobe", "tooltip", "namesprobe-write", "namesprobe-verify", "names", "names-trade", "names-showcase-write", "tooltip-grid", "names-uninstall-write", "names-uninstall-verify", "names-legacy-write", "names-legacy-verify", "gear-dualwield", "gear-foreign-uid")]
     [string]$Only = "",
     [string]$OutSave = "",

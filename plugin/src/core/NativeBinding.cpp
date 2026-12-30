@@ -531,10 +531,10 @@ namespace SkyrimPoE::Core
         out.castSpeedIncPct = castSpeedIncPct + out.hitKind.supportDamage.linkedSpeedIncPct;
         out.castSpeedMoreMult = castSpeedMore;
         out.castSpeedMult = NativeCastSpeedMult(out, nullptr, DamageType::Count);
-        const double scaledCastSec = effectiveCastSec / out.castSpeedMult;
+        // 봉인 간격은 기본 시전 시간의 비율이라 시전 속도와 무관하다. 젬 주문(StatEngine)과 같은 규칙이다.
         out.sealGainIntervalSec = (sealIntervalPct > 0.0)
-            ? std::max(0.20, scaledCastSec * (sealIntervalPct / 100.0))
-            : std::max(0.50, scaledCastSec * 2.0);
+            ? std::max(0.20, effectiveCastSec * (sealIntervalPct / 100.0))
+            : std::max(0.50, effectiveCastSec * 2.0);
         if (snap && generation == 1 && snap->passiveAilments.choiceRules)
             out.sealGainIntervalSec = snap->passiveAilments.weaponNodes.SealInterval(out.sealGainIntervalSec);
         out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));

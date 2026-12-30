@@ -317,9 +317,16 @@ POE_TEST("P5 ITEM v4 rejects repeated owner and UID keys across world and invent
     items.items.back().key = items.items.front().key;
     POE_CHECK(!ValidateGen1ItemsRecord(items));
     RejectWrite(items, WriteGen1ItemsRecord);
+
+    // 주인이 0인 항목은 주인을 잃은 기록이라 번호가 같아도 서로 다른 장비다.
+    items.items.front().key.ownerFormId = 0;
+    items.items.back().key.ownerFormId = 0;
+    POE_CHECK(WriteGen1ItemsRecord(items, bytes));
+    POE_CHECK(ReadGen1ItemsRecord(bytes, decoded));
+    POE_CHECK(decoded == items);
 }
 
-POE_TEST("P5 retained ITEM v4 entries resave both names and remap only the owner")
+POE_TEST("P5 retained ITEM v4 entries resave both names and change only the owner")
 {
     auto item = MakeItem(Gen1ItemClass::Equipment, Gen1Rarity::Rare);
     item.baseId = "base.RetiredBody";
@@ -335,16 +342,14 @@ POE_TEST("P5 retained ITEM v4 entries resave both names and remap only the owner
     POE_CHECK(ReadGen1ItemsRecord(original, retained));
     auto& key = retained.items.front().key;
 
-    key = Gen1ItemKeyForResave(key, 0);
-    std::vector<std::uint8_t> saved;
-    POE_CHECK(WriteGen1ItemsRecord(retained, saved));
-    POE_CHECK(saved == original);
-
-    constexpr std::uint32_t newOwner = 0x05124567;
-    key = Gen1ItemKeyForResave(key, newOwner);
-    POE_CHECK(WriteGen1ItemsRecord(retained, saved));
-    PutU32(original, sizeof(std::uint8_t) + sizeof(std::uint32_t), newOwner);
-    POE_CHECK(saved == original);
+    // 찾은 주인은 지금 로드 순서의 번호로, 찾지 못한 주인은 0으로 적는다. 옛 번호는 다시 저장하면 다른 플러그인을 가리킨다.
+    for (const std::uint32_t newOwner : { 0x05124567u, 0u }) {
+        key = Gen1ItemKeyForResave(key, newOwner);
+        std::vector<std::uint8_t> saved;
+        POE_CHECK(WriteGen1ItemsRecord(retained, saved));
+        PutU32(original, sizeof(std::uint8_t) + sizeof(std::uint32_t), newOwner);
+        POE_CHECK(saved == original);
+    }
 }
 
 POE_TEST("P5 base forms survive load-order changes for full and light plugins")
@@ -396,6 +401,18 @@ POE_TEST("P5 GEAR v4 body preserves virtual keys, charm charges and socketed jew
         POE_CHECK(socket.item.rareName == jewel.rareName);
         return JewelDelivery::Tracked;
     }) == 1);
+    // 플러그인이 빠져 주인이나 기본형을 찾지 못한 칸은 그 값만 0으로 저장된다(결정 569).
+    using Slot = Gen1GearRecord::VirtualSlot;
+    for (const auto& lost : { Slot{ { 0, 9 }, 0 }, Slot{ { 0x14, 9 }, 0 }, Slot{ { 0, 9 }, 0x01ABCDEF } }) {
+        auto partial = gear;
+        partial.ring2 = lost;
+        partial.belt = lost;
+        std::vector<std::uint8_t> saved;
+        Gen1GearRecord loaded;
+        POE_CHECK(WriteGen1GearRecord(partial, saved));
+        POE_CHECK(ReadGen1GearRecord(saved, loaded));
+        POE_CHECK(loaded == partial);
+    }
     auto damaged = bytes;
     damaged.at(20) = 4;
     POE_CHECK(!ReadGen1GearRecord(damaged, decoded));

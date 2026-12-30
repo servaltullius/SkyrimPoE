@@ -66,13 +66,12 @@ namespace SkyrimPoE::Core
         bool operator==(const Gen1InventoryItemKey&) const = default;
     };
 
+    // 적용하지 못한 기록을 다시 저장할 때의 키. 주인을 찾지 못했으면(0) 0으로 적는다.
+    // 옛 로드 순서의 번호를 남기면 지금 순서의 번호로 읽혀 다른 장비의 키와 겹치거나 다른 플러그인의 물건에 붙는다.
     [[nodiscard]] constexpr Gen1InventoryItemKey Gen1ItemKeyForResave(
         Gen1InventoryItemKey source, std::uint32_t mappedOwner) noexcept
     {
-        if (mappedOwner != 0) {
-            source.ownerFormId = mappedOwner;
-        }
-        return source;
+        return { mappedOwner, source.uniqueId };
     }
 
     struct Gen1ItemsRecord

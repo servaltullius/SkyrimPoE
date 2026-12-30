@@ -21,8 +21,8 @@ def item(kind, rarity):
     )
 
 
-def bag_item(uid, kind, rarity):
-    return struct.pack("<IHB", 20, uid, 0) + string("Skyrim.esm") + struct.pack("<I", 0x13986) + item(kind, rarity)
+def bag_item(uid, kind, rarity, owner=20):
+    return struct.pack("<IHB", owner, uid, 0) + string("Skyrim.esm") + struct.pack("<I", 0x13986) + item(kind, rarity)
 
 
 def gem(instance, key, children=()):
@@ -54,6 +54,35 @@ def cosave(chunks):
         PluginBlock(fourcc("OTHR"), 1, b"opaque other plugin"),
         PluginBlock(SPOE_UID, len(chunks), b"", chunks),
     ]).encode()
+
+
+def test_items_with_a_lost_owner_may_share_a_number():
+    def body(first_owner, second_owner):
+        return (
+            bytes([0]) + struct.pack("<I", 2)
+            + bag_item(7, 0, 1, first_owner) + string("") + string("")
+            + bag_item(7, 0, 1, second_owner) + string("") + string("")
+        )
+
+    for owners in ((0, 0), (0, 0x05000800)):
+        assert names.read_record(Chunk(names.ITEM, 4, body(*owners)))[1] == 2
+    with pytest.raises(ValueError, match="duplicate"):
+        names.read_record(Chunk(names.ITEM, 4, body(20, 20)))
+
+
+@pytest.mark.parametrize("slot", [(0, 9, 0), (20, 9, 0), (0, 9, 0x01000812)])
+def test_virtual_gear_slot_may_lose_its_owner_or_base(slot):
+    tail = bytes(1) + struct.pack("<II", 1, 0)
+    for slots in ((slot, (0, 0, 0)), ((0, 0, 0), slot)):
+        body = b"".join(struct.pack("<IHI", *one) for one in slots) + tail
+        assert names.read_record(Chunk(names.GEAR, 4, body))[1] == 0
+
+
+@pytest.mark.parametrize("slot", [(20, 0, 0), (0, 0, 0x01000812)])
+def test_virtual_gear_slot_needs_a_number(slot):
+    body = struct.pack("<IHI", *slot) + bytes(11) + struct.pack("<II", 1, 0)
+    with pytest.raises(ValueError, match="virtual gear slot"):
+        names.read_record(Chunk(names.GEAR, 4, body))
 
 
 def test_old_payload_and_other_plugin_round_trip():

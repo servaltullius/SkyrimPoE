@@ -503,24 +503,14 @@ namespace SkyrimPoE::Runtime
             SKSE::log::warn("SaveLoad: {}", message);
         }
 
-        Core::Gen1GearRecord::VirtualSlot RemappedGen1SlotForSave(
-            Core::Gen1GearRecord::VirtualSlot source, const Core::Gen1GearRecord::VirtualSlot& mapped)
-        {
-            source.key = Core::Gen1ItemKeyForResave(source.key, mapped.key.ownerFormId);
-            if (mapped.baseFormId != 0) {
-                source.baseFormId = mapped.baseFormId;
-            }
-            return source;
-        }
-
         std::vector<Core::InventoryItemKey> ReservedGen1Keys(
             const Core::Gen1ItemsRecord& items, std::span<const RE::FormID> mappedOwners = {})
         {
             std::vector<Core::InventoryItemKey> keys;
             keys.reserve(items.items.size());
             for (std::size_t i = 0; i < items.items.size(); ++i) {
-                const auto mappedOwner = mappedOwners.empty() ? 0 : mappedOwners[i];
-                const auto key = Core::Gen1ItemKeyForResave(items.items[i].key, mappedOwner);
+                const auto& source = items.items[i].key;
+                const auto key = mappedOwners.empty() ? source : Core::Gen1ItemKeyForResave(source, mappedOwners[i]);
                 keys.push_back({ key.ownerFormId, key.uniqueId });
             }
             return keys;
@@ -538,8 +528,9 @@ namespace SkyrimPoE::Runtime
                 auto& key = equipment.items.items[i].key;
                 key = Core::Gen1ItemKeyForResave(key, pending.itemOwners[i]);
             }
-            equipment.gear.ring2 = RemappedGen1SlotForSave(equipment.gear.ring2, pending.ring2);
-            equipment.gear.belt = RemappedGen1SlotForSave(equipment.gear.belt, pending.belt);
+            // 찾지 못한 주인과 기본형은 0이다. 옛 번호를 남기지 않는 까닭은 Gen1ItemKeyForResave와 같다.
+            equipment.gear.ring2 = pending.ring2;
+            equipment.gear.belt = pending.belt;
             return equipment;
         }
 
@@ -868,7 +859,7 @@ namespace SkyrimPoE::Runtime
                 const auto [owner, uniqueId] = mapped.key;
                 if (owner == 0 || uniqueId == 0 || mapped.baseFormId == 0 ||
                     !RE::TESForm::LookupByID<RE::TESBoundObject>(mapped.baseFormId)) {
-                    saved = RemappedGen1SlotForSave(source, mapped);
+                    saved = mapped;
                     SKSE::log::warn("SaveLoad: retained GEAR {} with unresolved key {:08X}:{:04X} or base {:08X}.",
                         name, source.key.ownerFormId, uniqueId, source.baseFormId);
                     return;

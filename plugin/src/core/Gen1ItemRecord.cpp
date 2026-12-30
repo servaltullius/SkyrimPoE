@@ -275,7 +275,9 @@ namespace SkyrimPoE::Core
         keys.reserve(items.items.size());
         return std::ranges::all_of(items.items, [&keys, forWrite](const auto& entry) {
             const auto key = (static_cast<std::uint64_t>(entry.key.ownerFormId) << 16u) | entry.key.uniqueId;
-            return keys.insert(key).second && ValidBaseForm(entry.baseForm) && ValidateItem(entry.item, nullptr, forWrite) &&
+            // 주인을 잃은 기록(0)끼리는 원래 주인이 달라 번호가 같을 수 있다.
+            return (entry.key.ownerFormId == 0 || keys.insert(key).second) &&
+                ValidBaseForm(entry.baseForm) && ValidateItem(entry.item, nullptr, forWrite) &&
                 (forWrite || IsValidGen1SaveName(entry.appliedName));
         });
     }
