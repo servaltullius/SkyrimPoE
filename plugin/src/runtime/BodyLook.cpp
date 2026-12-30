@@ -11,17 +11,9 @@ namespace SkyrimPoE::Runtime::BodyLook
     namespace
     {
         using Key = std::pair<RE::FormID, Look>;
-        using Effect = RE::NiPointer<RE::ShaderReferenceEffect>;
 
         std::mutex g_mutex;
         std::map<Key, float> g_wanted;
-
-        // 게임이 끝날 때 엔진 객체를 뒤늦게 지우지 않도록 해제하지 않는다.
-        std::map<Key, Effect>& Worn()
-        {
-            static auto& worn = *new std::map<Key, Effect>;
-            return worn;
-        }
 
         struct Flash
         {
@@ -72,10 +64,18 @@ namespace SkyrimPoE::Runtime::BodyLook
             }
         }
 
-        // 수명이 다해 사라지는 중인 것은 되살릴 수 없으니 끝난 것으로 본다.
-        bool Over(const Effect& effect)
+        // 이미 입고 있으면 남은 시간만 늘린다. 수명이 다해 사라지는 중인 것은 되살릴 수 없으니 없는 것으로 본다.
+        bool Extend(RE::ProcessLists& lists, RE::ObjectRefHandle who, const RE::TESEffectShader* shader, float seconds)
         {
-            return !effect || effect->finished || effect->GetRefCount() <= 1 || effect->age >= effect->lifetime;
+            bool found = false;
+            lists.ForEachShaderEffect([&](RE::ShaderReferenceEffect* effect) {
+                if (effect->effectData != shader || effect->target != who || effect->finished || effect->age >= effect->lifetime)
+                    return RE::BSContainer::ForEachResult::kContinue;
+                effect->lifetime = std::max(effect->lifetime, effect->age + seconds);
+                found = true;
+                return RE::BSContainer::ForEachResult::kStop;
+            });
+            return found;
         }
     }
 
@@ -105,17 +105,15 @@ namespace SkyrimPoE::Runtime::BodyLook
             std::scoped_lock lock(g_mutex);
             wanted.swap(g_wanted);
         }
-        auto& worn = Worn();
-        std::erase_if(worn, [](const auto& entry) { return Over(entry.second); });
+        auto* lists = wanted.empty() ? nullptr : RE::ProcessLists::GetSingleton();
+        if (!lists) return;
         for (const auto& [key, seconds] : wanted) {
-            if (const auto it = worn.find(key); it != worn.end()) {
-                it->second->lifetime = std::max(it->second->lifetime, it->second->age + seconds);
-                continue;
-            }
             auto* who = RE::TESForm::LookupByID<RE::TESObjectREFR>(key.first);
             auto* shader = Shader(key.second);
             if (!who || !shader || who->IsDeleted() || who->IsDisabled() || !who->Is3DLoaded()) continue;
-            if (auto* effect = who->ApplyEffectShader(shader, seconds)) worn.emplace(key, Effect(effect));
+            // AE 1.6.1170의 ApplyEffectShader(ID 19872)는 마지막에 다른 함수로 건너뛰어 만든 효과를 돌려주지 않는다. 선언과 달리
+            // 반환값이 1 같은 찌꺼기이므로 쓰지 않고, 입힌 것은 엔진의 목록에서 찾는다.
+            if (!Extend(*lists, who->CreateRefHandle(), shader, seconds)) who->ApplyEffectShader(shader, seconds);
         }
     }
 
