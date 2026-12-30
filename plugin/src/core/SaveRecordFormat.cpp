@@ -395,7 +395,8 @@ namespace SkyrimPoE::Core::SaveRecord
             if (execution == GemForms::GemExecution::S13) {
                 return true;
             }
-            if (execution != GemForms::GemExecution::S8) {
+            // Gale Force is an automatic retaliation, never a manually activated power.
+            if (execution != GemForms::GemExecution::S8 || gemId == "gem.WindDancer") {
                 return false;
             }
             if (pack && pack->Generation() == 1) {

@@ -90,7 +90,8 @@ def test_dev_esp_uses_exact_names_and_models():
     gems = {key: {"contentId": key, "nameKo": "원소 관통", "effects": [{"color": 3}],
                   "source": {"variantId": "ElementalPenetrationSupport"}} for key in keys}
     gems[dev10.ids.RAIN] = {"contentId": dev10.ids.RAIN, "nameKo": "화살비", "shape": "S7", "ready": True,
-                           "effects": [{"color": 2}], "source": {"grantedEffectId": "RainOfArrowsPlayer"}}
+                           "effects": [{"color": 2, "grantedEffectId": "RainOfArrowsPlayer"}],
+                           "source": {"grantedEffectId": "RainOfArrowsPlayer"}}
     report = dev10.ids.gem_forms(gems, dev10.ledger.read_json(dev10.ledger.DEFAULT_LEDGER),
                                  dev10.ledger.read_json(dev10.ledger.DEFAULT_RECORDS))
     base = (stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()
@@ -108,11 +109,11 @@ def test_dev_esp_uses_exact_names_and_models():
     for name, editor in (("전쟁 깃발", b"WarBanner"), ("저격수의 징표", b"SnipersMark"), ("영혼 공물", b"SoulOffering"),
                          ("파편 탄환", b"FragmentationRounds")):
         assert expanded.count(b"SPOE_Gem_" + editor) == expanded.count(("스킬 젬: " + name).encode()) == 1
-    # Eight gems, one global, one power, one actor and one new group.
-    assert int.from_bytes(expanded[34:38], "little") == 348
-    assert int.from_bytes(expanded[38:42], "little") == 0x953
-    # The three blue gems copy a sapphire.
-    assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 3
+    # Twenty-five gems, one global, one power, one actor and one new group.
+    assert int.from_bytes(expanded[34:38], "little") == 365
+    assert int.from_bytes(expanded[38:42], "little") == 0x964
+    # The three earlier blue gems and four new sapphire templates.
+    assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 7
     with pytest.raises(ValueError):
         dev10.add_development_forms(expanded)
     assert expected.count("보조 젬: 원소 관통".encode()) == 3
@@ -132,21 +133,27 @@ def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, mon
         gems[key].update(nameKo="원소 관통", source={"variantId": "ElementalPenetrationSupport"}, effects=[{"color": 3}])
     for key, (_, _, name, shape, effects, color) in dev10.ids.DEVELOPMENT_GEMS.items():
         gems[key] = dict(contentId=key, nameKo=name, shape=shape, ready=True,
-                         source={"grantedEffectId": effects[0]}, effects=[{"color": color}] * len(effects))
+                         source={"grantedEffectId": effects[0]}, effects=[{"color": color, "grantedEffectId": e} for e in effects])
     report = dev10.ids.gem_forms(gems, dev10.ledger.read_json(dev10.ledger.DEFAULT_LEDGER),
                                  dev10.ledger.read_json(dev10.ledger.DEFAULT_RECORDS))
     package = tmp_path / "package"
     package.mkdir()
     digest = dev10.compile_esp(tmp_path, package, report, dev10.sound_records())
+    entries = dev10.ledger.read_json(tmp_path / "development-ledger.json")["entries"]
+    batch = {r["contentId"]: r["decidedIn"] for r in entries if 0x953 <= int(r["formId"], 16) <= 0x963}
+    assert len(batch) == 17
+    assert batch == {key: "개발판 젬 17종" for key, form, _ in dev10.DEV_FORMS if 0x953 <= int(form["formId"], 16) <= 0x963}
     raw = (package / dev10.ESP).read_bytes()
     assert hashlib.sha256(raw).hexdigest() == digest
     forms = dev10.ledger.read_esp(package / dev10.ESP)
-    assert [(r.local_id, r.signature, r.editor_id, r.full_name) for r in forms.records if 0x951 <= r.local_id < 0xA00] == [
-        (0x951, "SPEL", "SPOE_TotemPlacement", "토템 설치"), (0x952, "NPC_", "SPOE_TotemTurret", "토템 포대")]
+    assert sorted((r.local_id, r.signature, r.editor_id, r.full_name) for r in forms.records if 0x951 <= r.local_id < 0xA00) == [
+        (0x951, "SPEL", "SPOE_TotemPlacement", "토템 설치"), (0x952, "NPC_", "SPOE_TotemTurret", "토템 포대"),
+        *((int(form["formId"], 16), "MISC", form["editorId"], ("보조 젬: " if key.startswith("sup.") else "스킬 젬: ") + name)
+          for key, form, name in dev10.DEV_FORMS if int(form["formId"], 16) >= 0x953)]
     for path in (dev10.ledger.DEFAULT_ESP, dev10.ledger.DEFAULT_GEN0_ESP):
-        assert not any(r.local_id in (0x951, 0x952) for r in dev10.ledger.read_esp(path).records)
+        assert not any(0x951 <= r.local_id <= 0x963 for r in dev10.ledger.read_esp(path).records)
     for path in (dev10.ledger.DEFAULT_LEDGER, dev10.ledger.DEFAULT_GEN0_LEDGER):
-        assert not any(int(row["formId"], 16) in (0x951, 0x952) for row in dev10.ledger.read_json(path)["entries"])
+        assert not any(0x951 <= int(row["formId"], 16) <= 0x963 for row in dev10.ledger.read_json(path)["entries"])
 
     def fields(editor, signature, local):
         pos = raw.index(editor + b"\0") - 30
@@ -224,8 +231,8 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
     rows = dev10.sound_records(sound_source)
     built = dev10.add_sounds(base, rows)
-    # One group and two records follow the 348 earlier ones.
-    assert int.from_bytes(built[34:38], "little") == 351
+    # One group and two records follow the 365 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 368
     assert int.from_bytes(built[38:42], "little") == 0xA02
     path = tmp_path / dev10.ESP
     path.write_bytes(built)

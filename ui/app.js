@@ -641,6 +641,28 @@
         }
         break;
       }
+      case "windDancer":
+      case "ghostDance": {
+        const wind = b.kind === "windDancer";
+        const unit = wind ? "단계" : "유령 연막";
+        const activity = wind ? `반격 ${b.bursts ?? 0}회` : `연막 소모 ${b.recoveries ?? 0}회`;
+        if (!b.active) {
+          runtimeLine(node, wind ? "켜면 단계가 쌓입니다." : "켜면 유령 연막이 쌓입니다.", "runtime-empty");
+          break;
+        }
+        runtimeLine(node, `${unit} ${b.stages} / ${b.maxStages} · ${activity}`);
+        runtimeTrack(node, b.stages, b.maxStages, "runtime-fill-frost");
+        if (b.stages < b.maxStages) runtimeLine(node, `다음 충전까지 ${b.nextRecoverySec ?? 0}초`);
+        break;
+      }
+      case "sandblast":
+        runtimeLine(node, b.seconds > 0 ? `모래 원반 ${b.seconds}초 남음` : "검을 들고 영광을 모은 뒤 포효 키로 사용합니다.");
+        break;
+      case "infernalCry":
+      case "whispers":
+        runtimeLine(node, `강화 공격 ${b.remaining ?? 0}회 남음`);
+        if (b.count) runtimeLine(node, `${b.kind === "infernalCry" ? "폭발 표식" : "연결된 적"} ${b.count}명` + (b.seconds > 0 ? ` · 최대 ${b.seconds}초` : ""));
+        break;
       case "banner": {
         const cost = Number(b.gloryCost) || 0;
         if (cost > 0) {
@@ -660,8 +682,9 @@
         break;
       }
       case "mark":
+        if (b.coldSeconds > 0) runtimeLine(node, `냉기 추가 피해 +${b.coldGainPct}% · ${b.coldSeconds}초 남음`);
         if (b.count > 0) runtimeLine(node, `징표가 걸린 적 ${b.count}명 · ${b.seconds}초 남음`);
-        else runtimeLine(node, "징표가 걸린 적이 없습니다. 적을 겨누고 포효 키(파워)로 겁니다.", "runtime-empty");
+        else if (!b.coldSeconds) runtimeLine(node, "징표가 걸린 적이 없습니다. 적을 겨누고 포효 키(파워)로 겁니다.", "runtime-empty");
         break;
       case "offering":
         if (b.seconds > 0) runtimeLine(node, `공물 버프 ${b.seconds}초 남음`);
@@ -1429,6 +1452,9 @@
   }
 
   function skillKindLabel(gem) {
+    if (gem.gemId === "gem.InfernalCry" || gem.gemId === "gem.WhispersOfTheDamned") return "함성 · 파워";
+    if (gem.gemId === "gem.Sandblast") return "검 공격 · 파워";
+    if (gem.gemId === "gem.FreezingMark") return "징표 · 파워";
     return firesBolts(gem) ? "석궁 공격" : gemKindLabel(gem.kind);
   }
 
@@ -1454,6 +1480,7 @@
       const fallback = bolts ? "평범한 볼트" : "평범한 화살";
       if (a.hooksMissing) return { text: `${weapon} 기능 연결 실패 · ${fallback}`, warn: true };
       if (a.weaponMismatch) return { text: `${weapon} 필요`, warn: true };
+      if (a.sneakSnipe && !a.resolved) return { text: "은신하고 활을 쏘면 이 칸의 저격 사용", warn: false };
       if (!a.resolved && a.resolvedSlot >= 0) return { text: `${label}는 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
       if (a.notReady) return { text: `미준비 · ${fallback}`, warn: true };
       if (a.requirementUnmet) return { text: `요구치 미달 · ${fallback}`, warn: true };
@@ -1462,6 +1489,8 @@
       if (a.insufficientHealth) return { text: `생명 부족 · ${fallback}`, warn: true };
       if (isHailGem(slot.gem) && a.resolved && a.loadedBolts === 0) return { text: "탄약 비축 중 · 평범한 볼트", warn: true };
     }
+    if (a.resolved && a.sword && a.weaponMismatch) return { text: "한손검 또는 양손검 필요", warn: true };
+    if (a.resolved && a.snipe) return { text: a.sneakSnipe ? "은신 중 저격 적용 · 완전히 당긴 직후 발사" : "저격 적용 · 완전히 당긴 직후 발사", warn: false };
     if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
     if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
     if (a.resolved) return { text: `${label}에 적용 중`, warn: false };
@@ -1589,14 +1618,19 @@
       return list;
     }
 
-    if (slot.nativeAttack) {
+    if (slot.nativeAttack && !slot.nativeAttack.sword) {
       const na = slot.nativeAttack;
       const bow = na.input === "bowRelease";
       add("적중 피해", `×${na.hitDamageMult}`, { main: true, row: "피해" });
       if (bow) {
         if (gem.kind === "attack_bow" && (na.magickaCost > 0 || !na.healthCost))
-          add("발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중", { main: true, row: "매지카" });
-        if (na.healthCost > 0) add("발사당 생명력", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`, { main: true, row: "생명력" });
+          add(na.snipe ? "초당 매지카" : "발사당 매지카", na.resourceKnown ? `${na.magickaCost}${na.insufficientMagicka ? " · 부족" : ""}` : "확인 중", { main: true, row: na.snipe ? "초당 매지카" : "매지카" });
+        if (na.healthCost > 0) add(na.snipe ? "초당 생명력" : "발사당 생명력", `${na.healthCost}${na.insufficientHealth ? " · 부족" : ""}`, { main: true, row: na.snipe ? "초당 생명력" : "생명력" });
+        if (na.snipe && na.perfectSec > 0) {
+          add("정시 발사", `완전히 당긴 후 ${na.perfectSec}초 이내`, MAIN);
+          add("최소 당김", `${na.minDrawSec}초`);
+          if (na.sneakSnipe) add("전환", "은신할 때 저격 사용");
+        }
         if (isHailGem(gem)) {
           const ammo = hailAmmoStatus(na);
           if (ammo !== null) {
@@ -1648,7 +1682,7 @@
       return list;
     }
     const power = gem.kind === "power";
-    if (!power) {
+    if (!power && gem.gemId !== "gem.ElementalWeakness") {
       add("피해", c.avgDamage, { main: true, row: "피해" });
       if (c.areaDamage !== undefined) add("폭발 피해", c.areaDamage, MAIN);
       add("치명타", `${c.critPct}%`, MAIN);
@@ -1669,6 +1703,10 @@
       if (c.forkEnabled) add("갈래", "적중 후 두 발");
       chain(c);
       if (c.spellRepeatCount > 0) add("반복", `+${c.spellRepeatCount}번`);
+    }
+    if (power && c.gloryCost > 0) {
+      add("영광", gloryBalance(c), { main: true, row: "영광" });
+      add("필요 영광", c.gloryCost);
     }
     if (c.cooldownSec > 0) add("재사용 대기", `${c.cooldownSec}초`, power ? MAIN : undefined);
     sk2RuntimeFigures(slot, add);
@@ -1701,6 +1739,23 @@
         add("단계", `${b.stages ?? 0} / ${b.maxStages ?? 0}`, LIVE("단계"));
         add("폭발", `${b.bursts ?? 0}번`, { main: true });
         break;
+      case "windDancer":
+      case "ghostDance": {
+        const wind = b.kind === "windDancer";
+        const label = wind ? "단계" : "유령 연막";
+        add(label, `${b.stages ?? 0} / ${b.maxStages ?? 0}`, LIVE(label));
+        if (b.stages < b.maxStages) add("다음 충전", `${b.nextRecoverySec ?? 0}초`, { main: true });
+        add(wind ? "반격" : "연막 소모", `${(wind ? b.bursts : b.recoveries) ?? 0}번`);
+        break;
+      }
+      case "infernalCry":
+      case "whispers":
+        add("강화 공격", `${b.remaining ?? 0}회`, LIVE("강화"));
+        add(b.kind === "infernalCry" ? "폭발 표식" : "연결된 적", `${b.count ?? 0}명` + (b.seconds > 0 ? ` · 최대 ${b.seconds}초` : ""), { main: true });
+        break;
+      case "sandblast":
+        if (b.seconds > 0) add("모래 원반", `${b.seconds}초`, LIVE("원반"));
+        break;
       case "banner":
         if (b.gloryCost > 0) {
           add("영광", gloryBalance(b), LIVE("영광"));
@@ -1716,6 +1771,7 @@
         add("회복", `${b.recoveries ?? 0}번`, { main: true });
         break;
       case "mark":
+        if (b.coldSeconds > 0) add("추가 냉기 피해", `+${b.coldGainPct}% · ${b.coldSeconds}초`, LIVE("냉기"));
         add("징표", b.count > 0 ? `${b.count}명 · ${b.seconds}초` : "없음", LIVE("징표"));
         break;
       case "offering":
@@ -1850,6 +1906,7 @@
     if (slot.computed?.requirementMet === false) return { text: "요구치 미달", cls: warn };
     const attack = nativeAttackStatus(slot);
     if (attack?.warn) return { text: attack.text, cls: warn };
+    if (attack && slot.nativeAttack.sneakSnipe && !slot.nativeAttack.resolved) return { text: "은신 발사 · 저격", cls: "" };
     if (attack && !slot.nativeAttack.resolved && slot.nativeAttack.resolvedSlot >= 0)
       return { text: `대기 · 칸 ${slot.nativeAttack.resolvedSlot + 1} 적용 중`, cls: "" };
     if (slot.meta && !slot.meta.pending && slot.meta.valuesLoaded && !(gem.socketedGems || []).some(ch => ch.kind === "nativeSpell"))
@@ -2087,6 +2144,7 @@
       return { text: data.enforceGemRequirements === false ? "요구치 미달" : "요구치 미달 · 쓸 수 없음", warn: true };
     const attack = nativeAttackStatus(slot);
     if (attack) return attack;
+    if (slot.powerSlot && !slotReservable(slot)) return { text: gem.gemId === "gem.Sandblast" ? "검을 들고 영광을 모은 뒤 포효 키로 사용" : "파워로 장착한 뒤 포효 키로 사용" };
     if (slot.meta) {
       const m = slot.meta;
       if (m.pending) return { text: PENDING_TEXT };
@@ -2109,6 +2167,7 @@
 
   function sk2AssignText(slot) {
     const na = slot.nativeAttack;
+    if (na.sneakSnipe) return "서 있을 때는 기본 활 스킬, 은신할 때는 이 칸의 저격을 사용합니다.";
     return na.assigned
       ? `이 칸을 ${skillInputLabel(slot.gem, na.input)}에 직접 배정했습니다.`
       : `배정할 수 있는 칸이 ${na.candidates}개입니다. 자동 배정은 ${na.input === "bowRelease" ? "현재 무기에 맞는 칸 중 " : ""}번호가 가장 낮은 칸을 사용합니다.`;
@@ -2178,6 +2237,8 @@
     table.dataset.sk2Table = "";
     fillSk2Table(table, slot, data);
     box.appendChild(table);
+    if (gem.gemId === "gem.FrostBomb")
+      box.appendChild(el("p", "sk2-help", "동시에 한 개만 놓을 수 있습니다. 폭발 전에 다시 쓰면 이전 폭탄이 사라집니다."));
     if (slot.nativeAttack?.input && (slot.nativeAttack.candidates > 1 || slot.nativeAttack.assigned))
       box.appendChild(el("p", "sk2-help", sk2AssignText(slot)));
     if (slot.meta || slot.buff) {
@@ -3588,7 +3649,11 @@
       for (const upd of data.slots) {
         const slot = lastPanelData.slots[upd.slotIndex];
         if (!slot || !slot.occupied || !slot.gem) continue;
+        // The periodic update may have been queued before the gem was replaced.
+        if (upd.gemId !== undefined && upd.gemId !== slot.gem.gemId) continue;
+        if (upd.runtimeKey !== undefined && upd.runtimeKey !== slot.gem.runtimeKey) continue;
         if (skillsGen1 && upd.bow && slot.nativeAttack?.input === "bowRelease" &&
+            (upd.bow.snipe === undefined || (upd.bow.snipe === true) === (slot.gem.gemId === "gem.Snipe")) &&
             (upd.bow.hail === undefined || (upd.bow.hail === true) === isHailGem(slot.gem)) &&
             Object.entries(upd.bow).some(([key, value]) => slot.nativeAttack[key] !== value)) {
           Object.assign(slot.nativeAttack, upd.bow);

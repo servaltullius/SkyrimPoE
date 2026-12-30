@@ -93,6 +93,16 @@ def client_quality(row, stats, values, stat_sets):
     return [[name, value / 1000, row[stat_sets]] for name, value in zip(names, row[values], strict=True)]
 
 
+def runtime_quality(effect_id, stats, count):
+    # The 1.0.1 Snipe row names a fourth set that does not exist. Sets are
+    # zero-based. Both explosions (1, 2) have radii, the arrow (0) has none.
+    if effect_id == "SnipePlayer":
+        if count != 3 or stats != [["active_skill_base_area_of_effect_radius", .2, [1, 2, 3]]]:
+            raise ValueError(f"Review client quality targets: {effect_id}")
+        return [[stats[0][0], stats[0][1], [1, 2]]]
+    return stats
+
+
 def check_quality(gems, rows):
     """Every active gem must have the quality of the pinned client."""
     owners = {CLIENT_EFFECTS.get(effect["grantedEffectId"], effect["grantedEffectId"]): (key, effect)
@@ -106,5 +116,9 @@ def check_quality(gems, rows):
                 raise ValueError(f"The client quality of {key} also adds skill types: {effect_id}")
             expected = (client_quality(row, "Stats", "StatsValuesPermille", "ApplyToStatSets"),
                         client_quality(row, "AltStats", "AltStatValuesPermille", "AltApplyToStatSets"))
+        if effect_id == "SnipePlayer":
+            if effect["source"].get("clientQualityStats") != expected[0]:
+                raise ValueError(f"Client quality provenance differs: {effect_id}")
+            expected = runtime_quality(effect_id, expected[0], len(effect["statSets"])), expected[1]
         if (effect["qualityStats"], effect["altQualityStats"]) != expected:
             raise ValueError(f"The quality of {key} differs from the client: {effect_id}, {expected}")

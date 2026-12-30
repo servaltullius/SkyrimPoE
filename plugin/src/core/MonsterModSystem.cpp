@@ -173,6 +173,9 @@ namespace SkyrimPoE::Core
             if (type == DamageType::Physical) {
                 res.physicalHealthDamage += res.remainingHealthDamage - previous;
                 res.physicalAbsorbedByEs += res.absorbedByEs - previousAbsorbed;
+            } else if (type == DamageType::Chaos) {
+                res.chaosHealthDamage += res.remainingHealthDamage - previous;
+                res.chaosAbsorbedByEs += res.absorbedByEs - previousAbsorbed;
             }
         };
 

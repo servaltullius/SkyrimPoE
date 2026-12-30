@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "core/PopularSupports.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -12,6 +13,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/TotemWorld.h"
+#include "runtime/WarcryRuntime.h"
 
 #include <array>
 #include <unordered_map>
@@ -325,6 +327,34 @@ namespace SkyrimPoE::Runtime
         SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f);
     }
 
+    void SkillExecution::LoseLinkedLife(RE::Actor* target, double lossSkyrim)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead() || !std::isfinite(lossSkyrim) || lossSkyrim <= 0.0 ||
+            !CanDamageTarget(player, target, false) || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+        const auto id = target->GetFormID();
+        const auto* base = target->GetActorBase();
+        const auto* av = target->AsActorValueOwner();
+        const double before = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0;
+        if (!base || base->IsInvulnerable() || !(before > 0.0)) return;
+        const auto generation = CombatHooks::CombatGeneration();
+        const double difficulty = GetDifficultyMultiplier(false);
+        double raw = lossSkyrim / difficulty;
+        if (MapDeviceRuntime::IsActiveArena4Boss(id))
+            raw = MapDeviceRuntime::FilterArena4BossIncomingDamage(target, raw, difficulty, generation);
+        if (!(raw > 0.0) || raw > std::numeric_limits<float>::max() || generation != CombatHooks::CombatGeneration()) return;
+        NativeAttackRuntime::NoteOtherDamage(id, true);
+        if (g_killTracker) g_killTracker->RecordFirstHitHostility(id, IsHostileForFirstHitReward(target, player), true);
+        {
+            const DirectDamageScope scope;
+            const Core::KillTracker::DirectHitScope contribution(g_killTracker, id);
+            (void)target->DoDamage(static_cast<float>(raw), player, false);
+        }
+        const double lost = before - av->GetActorValue(RE::ActorValue::kHealth);
+        if (g_killTracker && lost > 0 && generation == CombatHooks::CombatGeneration())
+            g_killTracker->ConfirmDamageContribution(id, lost);
+    }
+
     bool SkillExecution::DealDirectSkillDamage(
         RE::Actor* target,
         double rawSkyrimDamage,
@@ -421,6 +451,12 @@ namespace SkyrimPoE::Runtime
 
         const double confirmedLoss = std::max(hitRes.absorbedByEs, actualHpLoss);
         const double hitLoss = hitRes.HitLoss(actualHpLoss, engineDiffMult);
+        // 사망 통지가 DoDamage 안에서 먼저 오더라도 그 공격이 실제로 줄인 생명력만 공유한다.
+        if (origin != Origin::Totem && hitRes.ChaosDealt() > 0 && WarcryRuntime::IsLinkActive(generation)) {
+            const double observed = av ? std::clamp(hpBefore - av->GetActorValue(RE::ActorValue::kHealth),
+                0.0, std::max(0.0, hpBefore)) : 0.0;
+            WarcryRuntime::OnChaosDamage(target, hitRes.ChaosLoss(observed, engineDiffMult), generation);
+        }
         if (damageDealtBeforeDifficulty) {
             *damageDealtBeforeDifficulty = hitRes.absorbedByEs + hitLoss / engineDiffMult;
         }
@@ -500,7 +536,7 @@ namespace SkyrimPoE::Runtime
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
             const SkillExecution::AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr,
-            const Core::MeleeDistanceDamage* distance = nullptr)
+            const Core::MeleeDistanceDamage* distance = nullptr, double closeCombatPct = 0.0)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
@@ -528,15 +564,17 @@ namespace SkyrimPoE::Runtime
                 const auto life = checkOpening ? PassiveRuntime::TargetLife(victim.get(), true) : Core::PassiveFlags{};
                 const bool opening = Core::IsOpening(life);
                 double beforeCrit = skyrimDamage + (opening ? openingExtra : 0.0);
+                const double metres = distance || closeCombatPct > 0.0 ?
+                    player->GetPosition().GetDistance(victim->GetPosition()) / (10.0 * Core::kPoe2ToSkyrimDistanceScale) : 0.0;
                 std::optional<Core::DamagePacket> split;
                 if (types) {
                     split = *types;
-                    if (distance && distance->Apply(*split, player->GetPosition().GetDistance(victim->GetPosition()) /
-                            (10.0 * Core::kPoe2ToSkyrimDistanceScale), opening))
+                    if (distance && distance->Apply(*split, metres, opening))
                         beforeCrit = split->TotalAverage();
                     if (!(split->TotalAverage() > 0.0)) split.reset();
                 }
-                const double damage = beforeCrit * TargetCriticalFactor(victim.get(), critical, checkOpening ? &life : nullptr);
+                const double damage = beforeCrit * Core::CloseCombatFactor(closeCombatPct, metres) *
+                    TargetCriticalFactor(victim.get(), critical, checkOpening ? &life : nullptr);
                 if (split) {
                     const double total = split->TotalAverage();
                     for (auto& range : split->byType) { range.min *= damage / total; range.max *= damage / total; }
@@ -559,10 +597,10 @@ namespace SkyrimPoE::Runtime
         RE::FormID vfxExplosionLocalId,
         Core::DamageType dominantType, const Core::TargetCriticalBonus& critical, double openingExtra, double openingLife,
         const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack, const AreaHitCallback& onHit,
-        const Core::DamagePacket* types, const Core::MeleeDistanceDamage* distance)
+        const Core::DamagePacket* types, const Core::MeleeDistanceDamage* distance, double closeCombatPct)
     {
         return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical, openingExtra, openingLife,
-            penetration, attack, onHit, types, distance);
+            penetration, attack, onHit, types, distance, closeCombatPct);
     }
 
     std::size_t AilmentRuntime::ExecuteSpellNova(

@@ -1,6 +1,7 @@
 #include "core/GemTransaction.h"
 #include "core/GemForms.h"
 #include "core/NativeBinding.h"
+#include "core/PopularSupports.h"
 
 #include <algorithm>
 #include <string>
@@ -123,7 +124,7 @@ namespace SkyrimPoE::Core
                 }
                 const auto& child = metaGem.socketedGems[i];
                 if (generation >= 1 && IsNativeSpellId(child.gemId)) {
-                    if (nativeMetaChildTypes) {
+                    if (nativeMetaChildTypes && NativeSpellSupportBlock(supportGemId).empty()) {
                         const auto types = nativeMetaChildTypes(child.gemId);
                         if (types && pack.CanSupportApplyToTypes(supportGemId, *types, spellExtraTypes, generation)) {
                             status.appliedSpellSocketIndices.push_back(i);
@@ -663,7 +664,10 @@ namespace SkyrimPoE::Core
             std::unordered_set<std::string> attackTypes;
             if (const auto attack = ParseAttackBindingId(rootGem.gemId)) {
                 attackTypes = InferNativeAttackSkillTypes(*attack);
+                if (RequiresAttackHit(subDef->id)) attackTypes.insert("Hit");
                 nativeTargetTypes = &attackTypes;
+            } else if (const auto reason = NativeSpellSupportBlock(subDef->id); !reason.empty()) {
+                return { false, std::string(reason) };
             }
             if (!nativeTargetTypes ||
                 !pack.CanSupportApplyToTypes(subDef->id, *nativeTargetTypes, extraTypes.empty() ? nullptr : &extraTypes, generation)) {

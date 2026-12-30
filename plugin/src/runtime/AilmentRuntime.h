@@ -167,6 +167,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::optional<Core::AilmentKind> ConsumableAilment(RE::FormID actorId) noexcept;
         // 소모했으면 참. 희귀·고유 적과 보스의 동결은 소모해도 풀리지 않아 여러 번 소모할 수 있다.
         [[nodiscard]] static bool ConsumeAilment(RE::Actor* target, Core::AilmentKind kind);
+        // 활 적중 훅에서는 상태만 소모하고 엔진 속도 갱신은 주 스레드로 미룬다.
+        [[nodiscard]] static bool ConsumeSnipeFreeze(RE::Actor* target, std::uint64_t generation);
         [[nodiscard]] static bool IsApplyingBleed(RE::FormID actor) noexcept;
         [[nodiscard]] static std::optional<Core::ActorAilmentState> GetStateCopy(RE::FormID actorId);
 

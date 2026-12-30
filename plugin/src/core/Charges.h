@@ -55,9 +55,11 @@ namespace SkyrimPoE::Core
         // roll은 0 이상 100 미만의 난수를 낸다. 실제로 얻은 종류를 돌려준다(공명이 종류를 바꾼다).
         template <class Roll>
         ChargeKind Gain(ChargeKind source, unsigned amount, const ChargeParameters& rules, Roll&& roll,
-            double sourceExtraChancePct = 0.0)
+            double sourceExtraChancePct = 0.0, bool blockFrenzy = false)
         {
             const auto kind = rules.gain[Index(source)];
+            // A multi-strike forbids gaining Frenzy after Resonance changes the destination.
+            if (blockFrenzy && kind == ChargeKind::Frenzy) return ChargeKind::Count;
             const auto maximum = rules.maximum[Index(kind)];
             if (amount == 0 || maximum == 0) return ChargeKind::Count;
             const auto& passives = rules.passives[Index(kind)];
@@ -77,9 +79,10 @@ namespace SkyrimPoE::Core
 
         // 적을 얼리거나 고정한 순간. 간격이 남았으면 얻지 않는다.
         template <class Roll>
-        ChargeKind GainFromCombatFrenzy(const ChargeParameters& rules, Roll&& roll)
+        ChargeKind GainFromCombatFrenzy(const ChargeParameters& rules, Roll&& roll, bool blockFrenzy = false)
         {
             if (rules.combatFrenzySeconds <= 0.0 || frenzyCooldown_ > 0.0) return ChargeKind::Count;
+            if (blockFrenzy && rules.gain[Index(ChargeKind::Frenzy)] == ChargeKind::Frenzy) return ChargeKind::Count;
             frenzyCooldown_ = rules.combatFrenzySeconds;
             return Gain(ChargeKind::Frenzy, 1, rules, roll, rules.combatFrenzyExtraChancePct);
         }
@@ -91,6 +94,15 @@ namespace SkyrimPoE::Core
             if (stack.count == 0) return false;
             if (rules.keepChancePct <= 0.0 || roll() >= rules.keepChancePct) --stack.count;
             return true;
+        }
+
+        // A retained charge still counts once. Re-reading the stack in a while loop could never terminate.
+        template <class Roll>
+        unsigned ConsumeAll(ChargeKind kind, const ChargeParameters& rules, Roll&& roll)
+        {
+            const unsigned initial = stacks_[Index(kind)].count;
+            for (unsigned i = 0; i < initial; ++i) (void)Consume(kind, rules, roll);
+            return initial;
         }
 
         // 시간을 흘리고, 충전 제어가 이번에 소모한 종류별 수를 돌려준다. 주기는 그 종류의 충전을 처음 얻은 때부터 센다.

@@ -23,6 +23,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/WarcryRuntime.h"
 
 #include <random>
 
@@ -587,7 +588,8 @@ namespace SkyrimPoE::Runtime
             std::uint8_t cycloneSlotIdx,
             const PersistentState& state,
             const Core::StatSnapshot& snap,
-            bool leftHand)
+            bool leftHand,
+            const Core::WarcryEmpowerment& empowerment)
         {
             if (!player || !g_dataPack || !g_config || cycloneSlotIdx >= Core::kSkillSlotCount) {
                 return;
@@ -626,6 +628,7 @@ namespace SkyrimPoE::Runtime
                 const double critMultiplier = isCrit ? std::max(1.0, cycStats.critMultiplierPct / 100.0) : 1.0;
                 auto poeHit = cycStats.baseHitDamage;
                 auto targetHit = cycStats.targetAilmentHitDamage;
+                cycStats.warcryGain.Apply(empowerment, poeHit, targetHit, cycStats.dealNoElemental, cycStats.dealNoChaos);
                 if (Core::HasRandomElementExtra(poeHit) || Core::HasRandomElementExtra(targetHit.basis)) {
                     const auto chosen = std::uniform_int_distribution<std::size_t>(0, 2)(t_rng);
                     poeHit = Core::ResolveRandomElementExtra(poeHit, chosen);
@@ -635,6 +638,11 @@ namespace SkyrimPoE::Runtime
                 const auto life = PassiveRuntime::TargetLife(target.get(), targetHit.NeedsOpening(isCrit ? cycStats.targetCritical.openingPct : 0.0));
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage,
                     isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{}, &life);
+                if (cycStats.supportDamage.closeCombatPct > 0.0) {
+                    const double metres = player->GetPosition().GetDistance(target->GetPosition()) /
+                        (10.0 * Core::kPoe2ToSkyrimDistanceScale);
+                    cycStats.supportDamage.ApplyCloseCombat(metres, poeHit, ailmentDamage);
+                }
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
                     poeHit.TotalAverage(), snap.exileLevel, *g_dataPack, *g_config);
@@ -1389,8 +1397,11 @@ namespace SkyrimPoE::Runtime
 
         for (std::uint32_t hit = 0; hit < out.areaHits; ++hit) {
             g_telAreaHitTicks.fetch_add(1, std::memory_order_relaxed);
-            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, false);
-            if (snap->slotStats[*cycSlot].bothWeaponsHit) ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, true);
+            // One paid attack can hit several targets with both hands.
+            const auto empowerment = snap->poe2Passives ? WarcryRuntime::TakeAttack(true, CombatHooks::CombatGeneration()) :
+                Core::WarcryEmpowerment{};
+            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, false, empowerment);
+            if (snap->slotStats[*cycSlot].bothWeaponsHit) ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, true, empowerment);
         }
 
         if (out.stopOar || out.ended) {

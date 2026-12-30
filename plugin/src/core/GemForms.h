@@ -24,6 +24,24 @@ namespace SkyrimPoE::Core::GemForms
         ContentGemKey{ "gem.SnipersMark", 0x00094E, true, GemExecution::S13 },
         ContentGemKey{ "gem.SoulOffering", 0x00094F, true, GemExecution::S13 },
         ContentGemKey{ "gem.FragmentationRounds", 0x000950, true, GemExecution::S7 },
+        // 0x951 and 0x952 belong to the placement power and turret.
+        ContentGemKey{ "gem.FreezingMark", 0x000953, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Snipe", 0x000954, true, GemExecution::S7 },
+        ContentGemKey{ "gem.Engage", 0x000955, true, GemExecution::S4 },
+        ContentGemKey{ "gem.Eviscerate", 0x000956, true, GemExecution::S5 },
+        ContentGemKey{ "gem.Sandblast", 0x000957, true, GemExecution::S13 },
+        ContentGemKey{ "gem.FrostBomb", 0x000958, true, GemExecution::S3 },
+        ContentGemKey{ "gem.ElementalWeakness", 0x000959, true, GemExecution::S3 },
+        ContentGemKey{ "gem.WindDancer", 0x00095A, true, GemExecution::S8 },
+        ContentGemKey{ "gem.GhostDance", 0x00095B, true, GemExecution::S8 },
+        ContentGemKey{ "gem.InfernalCry", 0x00095C, true, GemExecution::S13 },
+        ContentGemKey{ "gem.WhispersOfTheDamned", 0x00095D, true, GemExecution::S13 },
+        ContentGemKey{ "sup.MagnifiedArea2", 0x00095E, true, GemExecution::S11 },
+        ContentGemKey{ "sup.ProlongedDuration2", 0x00095F, true, GemExecution::S11 },
+        ContentGemKey{ "sup.CooldownRecovery2", 0x000960, true, GemExecution::S11 },
+        ContentGemKey{ "sup.RapidAttacks2", 0x000961, true, GemExecution::S11 },
+        ContentGemKey{ "sup.ElementalArmament2", 0x000962, true, GemExecution::S11 },
+        ContentGemKey{ "sup.CloseCombat2", 0x000963, true, GemExecution::S11 },
     };
     inline constexpr auto kDevelopmentForms = [] {
         std::array<GemForm, kDevelopmentKeys.size()> forms{};

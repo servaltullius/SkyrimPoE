@@ -18,6 +18,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SwordSkillRuntime.h"
 
 namespace SkyrimPoE::Runtime::SkillBuffRuntime
 {
@@ -84,7 +85,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             Core::Tailwind tailwind;
             Core::StealthEntry stealth;
-            Core::MarkState marks;
+            Core::BowMarks marks;
             Banner banner;
             Offering offering;
             bool hidden = false;
@@ -210,7 +211,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 std::scoped_lock lock(g_mutex);
                 replaced = g_state.banner.gem;
                 g_state.banner = { gem->instance, skill->buff, at, Place(player), radius,
-                    skill->durationSec * (stats.skillDurationMultiplier + a.bannerDurationIncPct / 100.0),
+                    skill->durationSec * (stats.skillDurationMultiplier + a.bannerDurationIncPct / 100.0) *
+                        stats.slotStats[slot].supportDamage.durationMult,
                     -player->GetAngleZ(), stats.slotStats[slot].gloryCost };
             }
             if (replaced && replaced != gem->instance) PassiveRuntime::SetBannerPlanted(stats, replaced, false);
@@ -240,16 +242,31 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
         {
             const auto gem = GemIn(slot, stats);
-            const auto skill = gem ? Core::ReadMarkSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality) : std::nullopt;
-            if (!skill) return "SkyrimPoE: 징표의 값을 읽지 못했습니다.";
+            if (!gem) return "SkyrimPoE: 징표의 값을 읽지 못했습니다.";
+            const auto& slotStats = stats.slotStats[slot];
+            const auto kind = Core::PowerKindOf(slotStats.gemId);
+            const auto& a = stats.passiveAilments.allies;
+            const auto duration = stats.skillDurationMultiplier * slotStats.supportDamage.durationMult;
+            const auto markDuration = duration + a.markDurationIncPct / 100.0 * slotStats.supportDamage.durationMult;
+            std::optional<Core::FreezingMarkSkill> freezing;
+            Core::MarkSkill skill;
+            if (kind == Core::PowerKind::FreezingMark) {
+                freezing = Core::ReadFreezingMarkSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality);
+                if (!freezing) return "SkyrimPoE: 동결의 징표 값을 읽지 못했습니다.";
+                skill.durationSec = freezing->durationSec;
+                freezing->buffDurationSec *= duration;
+            } else {
+                const auto sniper = Core::ReadMarkSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality);
+                if (!sniper || kind != Core::PowerKind::Mark) return "SkyrimPoE: 징표의 값을 읽지 못했습니다.";
+                skill = *sniper;
+            }
             const auto target = ProjectileRuntime::FindAimed(ProjectileRuntime::AimedAt::Enemy, aimOrigin, aimDir);
             if (!target) return "SkyrimPoE: 징표를 걸 적이 조준선에 없습니다.";
             const auto limit = 1u + static_cast<unsigned>(std::clamp(stats.passiveAilments.additionalMarks, 0.0, 10.0));
             {
                 std::scoped_lock lock(g_mutex);
-                const auto& a = stats.passiveAilments.allies;
-                g_state.marks.Apply(target->GetFormID(), skill->durationSec *
-                    (stats.skillDurationMultiplier + a.markDurationIncPct / 100.0), skill->critBonusPct, limit);
+                if (!g_state.marks.Apply(target->GetFormID(), skill.durationSec * markDuration,
+                        skill.critBonusPct, limit, freezing)) return "SkyrimPoE: 징표를 걸 수 없습니다.";
                 if (a.markMovementPct) g_state.recentMark = Core::kRecentlySeconds;
             }
             SoundEffects::Play(SoundEffects::SoundCue::MarkCast, ProjectileGeometry::ActorAimCenter(target.get()));
@@ -279,7 +296,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             {
                 std::scoped_lock lock(g_mutex);
                 before = std::exchange(g_state.offering, { gem->instance, skill->spellDamageIncPct,
-                    skill->durationSec * (stats.skillDurationMultiplier + stats.passiveAilments.allies.offeringDurationIncPct / 100.0),
+                    skill->durationSec * (stats.skillDurationMultiplier + stats.passiveAilments.allies.offeringDurationIncPct / 100.0) *
+                        stats.slotStats[slot].supportDamage.durationMult,
                     minion->GetHandle(), at, size });
             }
             if (before.remaining > 0.0) ShatterOffering(before);
@@ -357,7 +375,11 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto stats = g_engine ? g_engine->GetSnapshot() : nullptr;
-        if (!stats || stats->gemGeneration != 1 || !player || !player->Is3DLoaded() || player->IsDead() || !std::isfinite(dt) || dt <= 0.0)
+        if (player && player->IsDead()) {
+            Reset();
+            return;
+        }
+        if (!stats || stats->gemGeneration != 1 || !player || !player->Is3DLoaded() || !std::isfinite(dt) || dt <= 0.0)
             return;
         if (Blocked()) {
             Reset();
@@ -434,6 +456,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             if (s.insideBanner || s.banner.linger > 0.0) buffs.banner = s.banner.buff;
             if (s.offering.remaining > 0.0) buffs.offeringSpellDamageIncPct = s.offering.spellDamageIncPct;
             buffs.marks = !s.marks.All().empty();
+            buffs.freezingMarkColdGainPct = s.marks.ColdGainPct();
             shown = s;
             s.spentMarks.clear();
         }
@@ -458,16 +481,37 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         Draw(shown);
     }
 
+    Core::FreezeMarkHit BeforeFreeze(RE::FormID actor)
+    {
+        std::scoped_lock lock(g_mutex);
+        return g_state.marks.BeforeFreeze(actor);
+    }
+
+    void OnFreeze(RE::Actor* target, Core::FreezeMarkHit hit, std::uint64_t generation)
+    {
+        if (!target || !hit.serial) return;
+        const auto id = target->GetFormID();
+        const auto chest = ProjectileGeometry::ActorAimCenter(target);
+        const auto scale = Core::MarkBurstScale(SigilOver(target).at.z - chest.z);
+        {
+            std::scoped_lock lock(g_mutex);
+            if (generation != CombatHooks::CombatGeneration() || !g_state.marks.ConsumeFreeze(id, hit)) return;
+            g_state.spentMarks.push_back({id, chest, scale});
+        }
+        SoundEffects::Play(SoundEffects::SoundCue::MarkActivate, chest);
+    }
+
     void OnHit(const PassiveRuntime::HitReport& hit)
     {
         if (!hit.target || !hit.stats || hit.generation != CombatHooks::CombatGeneration()) return;
+        SwordSkillRuntime::OnHit(hit);
         const auto id = hit.target->GetFormID();
         const auto chest = ProjectileGeometry::ActorAimCenter(hit.target);
         bool activated = false;
         BannerGlory banner;
         {
             std::scoped_lock lock(g_mutex);
-            activated = hit.critical && g_state.marks.Consume(id);
+            activated = hit.critical && g_state.marks.ConsumeCrit(id);
             if (activated) g_state.spentMarks.push_back({ id, chest, Core::MarkBurstScale(SigilOver(hit.target).at.z - chest.z) });
             if (hit.attack) banner = g_bannerGlory;
         }
@@ -554,6 +598,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         if (!g_pack || !player || !player->Is3DLoaded() || Blocked()) return "SkyrimPoE: 지금은 쓸 수 없습니다.";
         switch (kind) {
         case Core::PowerKind::Banner: return PlantBanner(slot, stats, player);
+        case Core::PowerKind::FreezingMark:
         case Core::PowerKind::Mark: return ApplyMark(slot, stats, aimOrigin, aimDir);
         case Core::PowerKind::Offering: return RaiseOffering(slot, stats, aimOrigin, aimDir);
         default: return "SkyrimPoE: 이 젬의 실행기가 연결되지 않았습니다.";
@@ -566,6 +611,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         const auto minion = g_state.offering.minion.get();
         return { g_state.tailwind.Stacks(), g_state.banner.gem, g_state.banner.remaining, g_state.banner.radius, g_state.insideBanner,
             g_state.insideBanner ? 0.0 : g_state.banner.linger,
-            g_state.offering.gem, g_state.offering.remaining, minion ? minion->GetFormID() : 0, g_state.marks.All() };
+            g_state.offering.gem, g_state.offering.remaining, minion ? minion->GetFormID() : 0, g_state.marks.All(),
+            g_state.marks.ColdRemaining(), g_state.marks.ColdGainPct() };
     }
 }

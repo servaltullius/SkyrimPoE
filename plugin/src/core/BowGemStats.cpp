@@ -38,7 +38,28 @@ namespace SkyrimPoE::Core
         stats.manaCost = row->manaCost;
         const auto first = [&](const std::string& key) { return primary->GetEffectiveStat(level, key); };
         const auto second = [&](const std::string& key) { return secondary->GetEffectiveStat(level, key); };
-        if (gemId == "gem.HailstormRounds") {
+        if (gemId == "gem.Snipe") {
+            const auto* icy = def->FindStatSet(3);
+            const auto* normalRow = secondary->GetLevel(level);
+            const auto* icyRow = icy ? icy->GetLevel(level) : nullptr;
+            if (!normalRow || !icyRow || !(normalRow->baseMultiplier.value_or(0) > 0.0) ||
+                !(icyRow->baseMultiplier.value_or(0) > 0.0) || !row->manaCostPerMinute ||
+                !(stats.attackDamageMult > 0) || !(stats.attackSpeedMult > 0) ||
+                first("base_minimum_channel_time_ms") != 300 || first("perfect_strike_timing_window_base_ms") != 300 ||
+                icy->GetEffectiveStat(level, "active_skill_base_physical_damage_%_to_convert_to_cold") != 100) return {};
+            const auto radius = second("active_skill_base_area_of_effect_radius");
+            const auto frozenRadius = icy->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius");
+            if (!(radius > 0) || !(frozenRadius > radius)) return {};
+            stats.effect = BowGemEffect::Snipe;
+            stats.manaPerMinute = row->manaCostPerMinute;
+            stats.manaCost = stats.manaPerMinute / 60.0;
+            stats.primaryAilments.neverFreeze = true;  // SnipePlayer implicit. 두 폭발에는 이 제한이 없다.
+            stats.radiusSkyrim = radius * kPoe2ToSkyrimDistanceScale;
+            stats.snipe = SnipeStats{
+                first("base_minimum_channel_time_ms") / 1000.0, first("perfect_strike_timing_window_base_ms") / 1000.0,
+                {*normalRow->baseMultiplier, stats.radiusSkyrim, 0.0},
+                {*icyRow->baseMultiplier, frozenRadius * kPoe2ToSkyrimDistanceScale, 1.0} };
+        } else if (gemId == "gem.HailstormRounds") {
             const auto cap = first("base_number_of_crossbow_bolts");
             if (cap < 32 || cap > 78 + def->QualityStat("base_number_of_crossbow_bolts", quality) || cap != std::floor(cap) || first("active_skill_reload_speed_+%_final") != 150 ||
                 second("base_number_of_projectiles") != 1 || second("siege_cascade_fall_time_ms") != 300 ||
@@ -131,10 +152,28 @@ namespace SkyrimPoE::Core
         return stats;
     }
 
+    double SnipeChannelSpeedRatio(const NativeAttackAugmentStats& supports, const StatSnapshot& stats) noexcept
+    {
+        const auto& local = supports.supportDamage;
+        const double increased = stats.NativeHits(false).attackSpeedIncPct + local.linkedSpeedIncPct + local.attackSpeedIncPct;
+        return std::max(0.1, 1.0 + (increased + stats.passiveAilments.channellingSpeedIncPct) / 100.0) /
+            std::max(0.1, 1.0 + increased / 100.0);
+    }
+
     SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
-        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept
+        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth, double channelSeconds) noexcept
     {
         const double supportMult = PobFloorSupportManaMultiplier(supports.costMult);
+        if (gem.snipe) {
+            // ManaPerMinute: 분당 단위에서 반올림한 뒤, 실제로 당긴 시간만 한 번 계산한다.
+            auto rate = ComputePoe2SkillCosts(gem.manaPerMinute * supportMult, stats.flatManaCostDelta * 60.0,
+                stats.passiveAilments, true, false, stats.bloodMagic, stats.phylacteryWithoutEnergyShield, false, true);
+            // attack_speed_modifiers_apply_to_over_time_cost. 젬 자체의 기본 속도(-55%)는 제외한다.
+            const auto speed = supports.attackSpeedMult * stats.NativeHits(false).AttackSpeedFactor(false) *
+                SnipeChannelSpeedRatio(supports, stats);
+            const auto time = std::max(gem.snipe->minimumSec, channelSeconds) * speed / 60.0;
+            return ConvertSkillResourceCost({rate.mana * time, rate.life * time}, stats, baseMaxMagicka, maxHealth);
+        }
         const auto poe = ComputePoe2SkillCosts(gem.manaCost * supportMult, stats.flatManaCostDelta,
             stats.passiveAilments, true, false, stats.bloodMagic, stats.phylacteryWithoutEnergyShield);
         return ConvertSkillResourceCost(poe, stats, baseMaxMagicka, maxHealth);
@@ -154,7 +193,7 @@ namespace SkyrimPoE::Core
                 for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning }) set(type, 0.0);
             } else if (elemental > 0.0) {
                 const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ||
-                    stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
+                    stats.effect == BowGemEffect::Snipe || stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
                 set(element, packet.byType[static_cast<std::size_t>(element)].Average() + elemental);
             }
             return packet;

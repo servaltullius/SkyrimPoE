@@ -115,6 +115,23 @@ def preview_jewels():
     return sorted(result, key=lambda base: base["formId"])
 
 
+# Chromium blocks these non-system ports even on loopback (Fetch, port blocking).
+# The OS sometimes assigns one to --port 0. Keep the accepted socket bound.
+_BROWSER_BLOCKED_PORTS = {
+    1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566,
+    *range(6665, 6670), 6697, 10080,
+}
+
+
+def bind_preview(server_type, handler, port):
+    for _ in range(16):
+        server = server_type(("127.0.0.1", port), handler)
+        if port or (server.server_port >= 1024 and server.server_port not in _BROWSER_BLOCKED_PORTS):
+            return server
+        server.server_close()
+    raise OSError("No browser-compatible loopback port was assigned")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
@@ -213,7 +230,7 @@ def main():
     class PreviewServer(ThreadingHTTPServer):
         request_queue_size = socket.SOMAXCONN
 
-    with PreviewServer(("127.0.0.1", args.port), PreviewHandler) as server:
+    with bind_preview(PreviewServer, PreviewHandler, args.port) as server:
         print(f"http://127.0.0.1:{server.server_port}/?game=poe2", flush=True)
         try:
             server.serve_forever()

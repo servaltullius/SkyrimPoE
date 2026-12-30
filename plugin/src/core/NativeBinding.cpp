@@ -1,5 +1,6 @@
 #include "core/NativeBinding.h"
 #include "core/EquipmentPassives.h"
+#include "core/PopularSupports.h"
 
 #include "core/Gen1SpellDelivery.h"
 #include "core/DamageConversion.h"
@@ -94,8 +95,12 @@ namespace SkyrimPoE::Core
             return out;
         }
         const bool bow = bowGem || kind == NativeAttackKind::BowShot;
+        // ParseGen1Gems admits the development catalog as a whole. The 0.5
+        // melee path did not filter by attributes or enlarge aftershocks.
+        const bool devMelee = !bow && pack.FindGem("sup.MagnifiedArea2", generation);
         const auto baseTypes = root ? root->skillTypes : InferNativeAttackSkillTypes(*kind);
         std::unordered_set<std::string> extraTypes;
+        if (kind) extraTypes.insert("Hit");
         std::unordered_set<std::string> seenFamilies;
         double areaIncPct = 0.0;
         double areaMore = 1.0;
@@ -122,11 +127,12 @@ namespace SkyrimPoE::Core
                 continue;
             }
             const auto* level = &levelIt->second;
-            if (bow && requirements && !MeetsGemRequirements(*level, *requirements)) {
+            if ((bow || devMelee) && requirements && !MeetsGemRequirements(*level, *requirements)) {
                 row.reason = "요구치 미달";
                 continue;
             }
-            if (!pack.CanSupportApplyToTypes(def->id, baseTypes, &extraTypes, generation)) {
+            if (!(root ? pack.CanSupportApply(def->id, root->id, &extraTypes, generation) :
+                    pack.CanSupportApplyToTypes(def->id, baseTypes, &extraTypes, generation))) {
                 row.reason = "이 공격과 호환되지 않는 보조 젬";
                 continue;
             }
@@ -141,6 +147,9 @@ namespace SkyrimPoE::Core
                 out.elementalPenetration = true;
                 const auto pen = SummarizeGen1SupportEffect(*level).penetrationPct;
                 for (std::size_t type = 0; type < pen.size(); ++type) out.penetrationPct[type] += pen[type];
+            }
+            if (devMelee && kind == NativeAttackKind::MeleeSlam) {
+                areaIncPct += level->GetStat("base_skill_area_of_effect_+%");
             }
             if (bow) {
                 const auto effect = SummarizeGen1SupportEffect(*level);
@@ -204,6 +213,7 @@ namespace SkyrimPoE::Core
                 }
             }
         }
+        out.attackSpeedMult *= std::max(0.1, 1.0 + out.supportDamage.attackSpeedIncPct / 100.0);
         out.areaMult = std::sqrt(std::max(0.0, (1.0 + areaIncPct / 100.0) * areaMore));
         out.areaIncPct = areaIncPct;
         out.areaMoreMult = areaMore;
@@ -232,10 +242,12 @@ namespace SkyrimPoE::Core
         IncludeLinkedColours(aug.supportDamage, slot, pack, snap);
         // NativeAttackFactor already applies ordinary increases. Add the local
         // speed to that same sum instead of multiplying the two increases.
-        if (const double extra = aug.supportDamage.linkedSpeedIncPct; extra != 0.0) {
+        const double localSpeed = aug.supportDamage.attackSpeedIncPct;
+        if (const double extra = aug.supportDamage.linkedSpeedIncPct + localSpeed; extra != 0.0) {
             const auto& bonuses = snap.NativeHits(offHand);
             const auto sum = bonuses.attackSpeedIncPct + (melee ? bonuses.meleeSpeedIncPct : 0.0);
-            aug.attackSpeedMult *= std::max(0.1, 1.0 + (sum + extra) / 100.0) / bonuses.AttackSpeedFactor(melee);
+            aug.attackSpeedMult *= std::max(0.1, 1.0 + (sum + extra) / 100.0) /
+                (bonuses.AttackSpeedFactor(melee) * std::max(0.1, 1.0 + localSpeed / 100.0));
         }
     }
 
@@ -403,6 +415,11 @@ namespace SkyrimPoE::Core
             }
             if (enforceRequirements && snap && !MeetsGemRequirements(*supLv, *snap)) {
                 row.reason = "요구치 미달";
+                out.supportRows.push_back(std::move(row));
+                continue;
+            }
+            if (const auto reason = NativeSpellSupportBlock(supDef->id); !reason.empty()) {
+                row.reason = reason;
                 out.supportRows.push_back(std::move(row));
                 continue;
             }

@@ -2,6 +2,7 @@
 
 #include "core/InputAssignment.h"
 #include "core/WeaponPassives.h"
+#include "core/Warcries.h"
 #include "core/StatEngine.h"
 #include "core/AilmentSystem.h"
 #include "core/PassiveStatParser.h"
@@ -45,6 +46,7 @@ namespace SkyrimPoE::Runtime
 
         // 플레이어 그래프에 들어가는 이벤트(어느 스레드든). 원래 함수가 받아들였을 때만 부른다.
         void OnPlayerGraphEvent(std::string_view eventName);
+        [[nodiscard]] Core::WarcryEmpowerment MeleeWarcry(const RE::HitData& hit, std::uint64_t generation);
         [[nodiscard]] double MeleeCritInc(const RE::HitData& hit, const Core::StatSnapshot& stats);
 
         // 이 적중이 스킬 칸에 연결한 원본 공격인지(결정 410). 연결한 공격만 패시브의 피해 증가를 받는다.
@@ -60,6 +62,7 @@ namespace SkyrimPoE::Runtime
             double splashDamageMult = 1.0;
             std::shared_ptr<Core::StrikeSplash> splash{};
             Core::SkillAilmentModifiers splashModifiers{};
+            Core::WarcryEmpowerment warcry{};
             double physicalDamageMult = 1.0;  // 보조 젬의 물리 피해 증폭. 무기 옵션의 원소 몫에는 붙지 않는다
         };
         void QueueSplash(RE::Actor* primary, const AttackLink& link, const Core::DamagePacket& attackDamage, bool critical,
@@ -112,6 +115,7 @@ namespace SkyrimPoE::Runtime
             Core::SkillInputSlot input = Core::SkillInputSlot::NormalAttack;
             bool resolved = false;          // 그 입력이 지금 이 칸으로 풀림
             bool assigned = false;          // 사용자가 이 칸을 직접 배정함
+            bool sneakSnipe = false;        // 기본 칸을 바꾸지 않고 은신할 때 이 저격을 쓴다
             bool weaponMismatch = false;    // 이 칸으로 풀리지만 든 무기가 맞지 않아 원래 공격으로 나감
             bool cycloneFirst = false;      // 강공격 칸인데 사이클론 칸이 강공격 누르기를 맡아 대신 나감
             int resolvedSlot = -1;          // 그 입력을 맡은 칸(없으면 -1)

@@ -68,7 +68,7 @@ namespace SkyrimPoE::Runtime
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
             const AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr,
-            const Core::MeleeDistanceDamage* distance = nullptr);  // types: 피해를 나눌 유형별 비율
+            const Core::MeleeDistanceDamage* distance = nullptr, double closeCombatPct = 0.0);  // types: 피해를 나눌 유형별 비율
 
         // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
@@ -83,6 +83,9 @@ namespace SkyrimPoE::Runtime
 
         // 화염·냉기·번개 폭발 연출을 피해 반경(스카이림 단위)에 맞춘 크기로 띄운다. vfx가 0이면 아무것도 하지 않는다.
         static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius);
+
+        // 저주받은 자의 속삭임. 이미 방어·난이도를 통과한 생명력 손실이며 적중이 아니다.
+        static void LoseLinkedLife(RE::Actor* target, double lossSkyrim);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
         enum class Origin { Other, SecondaryAttack, Totem };

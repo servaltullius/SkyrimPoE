@@ -221,6 +221,9 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
     const auto wait = [&](float sec, Act each = {}) { script.Wait(sec, std::move(each)); };
 
+    // 0.5의 젬 목록을 그대로 사용한 비교판에는 새 장면을 추가하지 않는다.
+    const bool hasDevGemBatch = g_dataPack && g_dataPack->FindGem("gem.Snipe", 1);
+
     // 앞에 여럿을 벌려 세운다. 갈래와 연쇄가 옮겨 갈 적이 있어야 보인다.
     static constexpr std::array kCrowd{ std::pair{ 430.0f, 0.0f }, std::pair{ 560.0f, -190.0f }, std::pair{ 560.0f, 190.0f },
         std::pair{ 720.0f, -60.0f }, std::pair{ 760.0f, 300.0f } };
@@ -351,7 +354,25 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             });
         }
         custom([](RE::PlayerCharacter*) { g_showcase.facing.reset(); });
-        struck(name);
+        if (build.gem == "gem.ElementalWeakness") {
+            // 직접 피해가 없다. 다른 장판을 깔기 전 새 적의 저항을 검사한다.
+            custom([](RE::PlayerCharacter*) {
+                const auto weakened = std::ranges::count_if(g_melee.targets, [](const auto& handle) {
+                    const auto target = handle.get();
+                    if (!target) return false;
+                    Core::MonsterHitResistance resistance;
+                    resistance.poe2 = true;
+                    ElementalFieldRuntime::ApplyResistance(target->GetFormID(), resistance, CombatHooks::CombatGeneration(), target.get());
+                    for (auto type : { Core::DamageType::Cold, Core::DamageType::Fire, Core::DamageType::Lightning })
+                        if (!(resistance.resistanceReductionPct[static_cast<std::size_t>(type)] > 0.0)) return false;
+                    return true;
+                });
+                LogInfo(std::format("showcase 원소 약화: 세 원소 저항이 내려간 적 {}명.", weakened));
+                if (weakened == 0) ShowcaseFailed("원소 약화: 저항 감소가 없음");
+            });
+        } else {
+            struck(name);
+        }
     };
 
     const auto arm = [&](RE::FormID weapon, RE::FormID ammoId) {
@@ -375,7 +396,16 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             Bow::Begin(p);
             g_showcase.shotCursor = Bow::Cursor();
         });
-        list.push_back({ .kind = K::Hold, .value = draw, .right = true });
+        if (build.gem == "gem.Snipe") {
+            custom([](RE::PlayerCharacter*) { g_showcase.triggers = ColdBowRuntime::ExplosionsForTest(); });
+            list.push_back({ .kind = K::Hold, .value = draw, .right = true, .until = [seen = false]() mutable {
+                // 테스트와 활 갱신 중 어느 쪽이 먼저여도 완전히 당긴 상태를 한 프레임 관측한다.
+                const bool full = ColdBowRuntime::ReadDraw(RE::PlayerCharacter::GetSingleton()).phase == Core::SnipeDraw::Phase::Full;
+                return std::exchange(seen, full) && full;
+            } });
+        } else {
+            list.push_back({ .kind = K::Hold, .value = draw, .right = true });
+        }
         wait(after);
         custom([name](RE::PlayerCharacter* p) {
             const auto shots = Bow::EventsSince(g_showcase.shotCursor);
@@ -531,6 +561,12 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     crowd(kCrowd, kCrowdLife, kShowcaseRight);
     readyHands();
+    if (hasDevGemBatch) {
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        cast("원소 약화 + 지속시간 연장 II", { "gem.ElementalWeakness", { "sup.ProlongedDuration2" } }, 2.3f);
+        cast("서리 폭탄 + 범위 확대 II", { "gem.FrostBomb", { "sup.MagnifiedArea2" } }, 5.0f);
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+    }
     cast("화염구: 보조 없음", { "gem.Fireball", {} }, 2.4f);
     cast("화염구: 다중 사격 II", { "gem.Fireball", { "sup.Multishot2" } }, 2.4f);
     cast("화염구: 다중 사격 II + 갈래", { "gem.Fireball", { "sup.Multishot2", "sup.Fork" } }, 2.8f);
@@ -654,6 +690,22 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // ---- 활과 석궁 ----
     light(kPowerSlot, { "gem.SnipersMark", {} }, 0);
     arm(kBowWeapon, kBowAmmo);
+    if (hasDevGemBatch) {
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        light(kPowerSlot, { "gem.FreezingMark", { "sup.CooldownRecovery2" } }, 0);
+        script.Title("동결의 징표 + 재사용 대기시간 회복 II");
+        custom(aim);
+        wait(0.3f);
+        shout(kPowerSlot);
+        expect("동결의 징표", 2.0f, [] {
+            const auto first = g_melee.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_melee.targets.front().get();
+            return first && SkillBuffRuntime::BeforeFreeze(first->GetFormID()).serial;
+        });
+        shoot("정시 저격 + 원소 병기 II", { "gem.Snipe", { "sup.ElementalArmament2" } }, 4.0f, 2.6f);
+        expect("저격 정시 폭발", 1.0f, [] { return ColdBowRuntime::ExplosionsForTest() > g_showcase.triggers; });
+        light(kPowerSlot, { "gem.SnipersMark", {} }, 0);
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+    }
     shoot("번개 화살: 보조 없음", { "gem.LightningArrow", {} }, 1.8f, 2.4f);
     shoot("번개 화살: 갈래 + 관통 I", { "gem.LightningArrow", { "sup.Fork", "sup.Pierce1", "sup.LightningPenetration" } }, 1.8f, 2.6f);
     shoot("번개 화살: 다중 사격 II + 연쇄 I", FullGemBuild()[8], 1.8f, 2.8f);
@@ -742,6 +794,88 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         g_showcase.keepWound = false;
         RestorePlayerVitals(p, true, true);
     });
+
+    if (hasDevGemBatch) {
+        // 두 정신력 젬이 같은 피격에 각각 한 번씩 반응하는지 본다.
+        crowd(kRing, kCrowdLife, 0.0f);
+        light(kPowerSlot, { "gem.WindDancer", {} }, kPowerMask);
+        light(kSecondPowerSlot, { "gem.GhostDance", {} }, kBothPowers);
+        script.Title("바람의 무희 + 혼의 춤");
+        expect("바람의 무희와 혼의 춤 단계", 12.0f, [] {
+            const auto views = BuffRuntime::GetBuffViews();
+            return views[kPowerSlot].kind == BuffRuntime::BuffKind::WindDancer && views[kPowerSlot].stages &&
+                views[kSecondPowerSlot].kind == BuffRuntime::BuffKind::GhostDance && views[kSecondPowerSlot].stages;
+        });
+        heal();
+        custom([](RE::PlayerCharacter*) {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (stats) EvasiveBuffRuntime::OnHit(*stats, CombatHooks::CombatGeneration());
+        });
+        expect("강풍 반격과 유령 연막 소모", 2.0f, [] {
+            const auto views = BuffRuntime::GetBuffViews();
+            return views[kPowerSlot].bursts == 1 && views[kSecondPowerSlot].recoveries == 1;
+        });
+        wait(1.0f);
+        struck("바람의 무희 반격");
+        light(kSecondPowerSlot, FullGemBuild()[kSecondPowerSlot], 0);
+
+        // 같은 버튼으로 회전하지 않도록 회오리바람 자리에 검 젬을 한 개씩 둔다.
+        const auto warcryStrike = [&](std::string name, GemBuild cry, GemBuild sword, bool power) {
+            crowd(kRing, kCrowdLife, 0.0f);
+            light(kPowerSlot, cry, 0);
+            fill(kSpinSlot, sword);
+            script.Title(name);
+            if (power) {
+                custom([](RE::PlayerCharacter*) {
+                    const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                    if (stats) PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Frenzy, 2, CombatHooks::CombatGeneration());
+                });
+                expect("내장 적출의 격분 준비", 2.0f, [charges] { return charges(Core::ChargeKind::Frenzy) > 0; });
+            }
+            shout(kPowerSlot);
+            expect(name + " 강화와 표식", 2.0f, [power] {
+                const auto cryView = WarcryRuntime::GetView(!power);
+                return cryView.remaining && cryView.enemies >= (power ? 2u : 1u);
+            });
+            custom([power, aim](RE::PlayerCharacter* p) {
+                aim(p);
+                g_showcase.triggers = WarcryRuntime::GetView(!power).remaining;
+            });
+            list.push_back({ .kind = power ? K::Hold : K::Tap, .value = 0.6f, .right = true });
+            wait(2.4f);
+            custom([power, name](RE::PlayerCharacter*) {
+                g_showcase.facing.reset();
+                const auto id = SaveLoad::GetStateCopy().slots[kSpinSlot].gem.instanceId;
+                const auto after = WarcryRuntime::GetView(!power).remaining;
+                if (!id || SwordSkillRuntime::LastStrikeForTest() != id) ShowcaseFailed(name + " 검 젬이 발동하지 않음");
+                if (g_showcase.triggers != after + 1u) ShowcaseFailed(name + " 함성 강화가 한 번 소모되지 않음");
+            });
+            struck(name);
+        };
+        warcryStrike("지옥불 함성 + 교전 + 빠른 공격 II", { "gem.InfernalCry", {} },
+            { "gem.Engage", { "sup.RapidAttacks2" } }, false);
+        warcryStrike("저주받은 자의 속삭임 + 내장 적출 + 근접 전투 II", { "gem.WhispersOfTheDamned", {} },
+            { "gem.Eviscerate", { "sup.CloseCombat2" } }, true);
+        expect("내장 적출의 격분 소모", 1.0f, [charges] { return charges(Core::ChargeKind::Frenzy) == 0; });
+
+        crowd(kRing, kCrowdLife, 0.0f);
+        light(kPowerSlot, { "gem.Sandblast", {} }, 0);
+        script.Title("모래돌풍: 따라오는 원반");
+        custom([](RE::PlayerCharacter*) {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (stats) PassiveRuntime::GainGlory(*stats, 100.0, CombatHooks::CombatGeneration(),
+                stats->slotStats[kPowerSlot].gemInstanceId);
+        });
+        wait(0.4f);
+        shout(kPowerSlot);
+        expect("모래돌풍 시작", 2.0f, [] {
+            return SwordSkillRuntime::StormSeconds(SaveLoad::GetStateCopy().slots[kPowerSlot].gem.instanceId) > 0;
+        });
+        wait(2.0f);
+        struck("모래돌풍 원반");
+        fill(kSpinSlot, FullGemBuild()[kSpinSlot]);
+        crowd(kRing, kCrowdLife, 0.0f);
+    }
 
     light(kPowerSlot, { std::string_view(Core::kWarBannerGemId), {} }, kPowerMask);
     const auto glory = [&] {

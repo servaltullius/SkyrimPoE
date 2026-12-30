@@ -8,6 +8,8 @@
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/WarcryRuntime.h"
 
 namespace SkyrimPoE::Runtime
 {
@@ -42,6 +44,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t generation;
             std::uint64_t run;
             std::shared_ptr<const Core::StatSnapshot> attack;
+            Core::WarcryEmpowerment bonus;
         };
 
         std::mutex g_mutex;
@@ -68,7 +71,7 @@ namespace SkyrimPoE::Runtime
         void Hit(const PendingDisk& pending, RE::Actor* target)
         {
             const double dealt = DealGrantedAttack(GrantedHit::SandDisk, target, *pending.attack,
-                *g_pack, *g_config, pending.generation, pending.disk.attackMultiplier);
+                *g_pack, *g_config, pending.generation, pending.disk.attackMultiplier, pending.bonus);
             if (dealt > 0.0 && SaveLoad::IsTestSessionOpen()) {
                 std::scoped_lock lock(g_mutex);
                 if (g_probe.target == target->GetFormID()) {
@@ -104,9 +107,14 @@ namespace SkyrimPoE::Runtime
         // TARGETABLE_GROUND + sand_disks_do_not_move. Keep the impact point, never the actor pointer.
         const auto origin = target->GetPosition();
         if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z)) return;
+        if (epoch != g_epoch.load() ||
+            SwordSkillRuntime::AttachDisk(disk->RadiusSkyrim(0) / Core::kPoe2ToSkyrimDistanceScale, generation)) return;
         std::scoped_lock lock(g_mutex);
         if (epoch == g_epoch.load() && generation == CombatHooks::CombatGeneration()) {
-            g_disks.push_back({ *disk, origin, world, generation, run, attack });
+            // One triggered attack covers every pulse and enemy. A disk that only extends
+            // Sandblast was handled above and reuses that cast's empowerment.
+            g_disks.push_back({ *disk, origin, world, generation, run, attack,
+                WarcryRuntime::TakeAttack(false, generation) });
             if (g_probe.target == target->GetFormID()) ++g_probe.created;
         }
     }

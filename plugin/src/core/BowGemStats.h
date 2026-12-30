@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DataPack.h"
+#include "core/ColdBow.h"
 
 #include "core/AilmentSystem.h"
 #include "core/NativeBinding.h"
@@ -11,11 +12,12 @@
 
 namespace SkyrimPoE::Core
 {
-    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt, ArrowRain, Hailstorm, Fragments, FreezeShatter };
+    enum class BowGemEffect { LightningBeams, IceShards, PoisonBurst, StormcallerBolt, ArrowRain, Hailstorm, Fragments, FreezeShatter, Snipe };
 
     [[nodiscard]] constexpr bool BowGemUsesTerrainImpact(BowGemEffect effect) noexcept
     {
-        return effect == BowGemEffect::Hailstorm || effect == BowGemEffect::ArrowRain || effect == BowGemEffect::LightningBeams || effect == BowGemEffect::StormcallerBolt;
+        return effect == BowGemEffect::Hailstorm || effect == BowGemEffect::ArrowRain || effect == BowGemEffect::LightningBeams ||
+            effect == BowGemEffect::StormcallerBolt || effect == BowGemEffect::Snipe;
     }
 
     struct StormcallerBoltStats
@@ -54,6 +56,8 @@ namespace SkyrimPoE::Core
         double poisonDurationSec = 0.0;
         std::optional<StormcallerBoltStats> stormcallerBolt;
         std::optional<FragmentStats> fragments;
+        std::optional<SnipeStats> snipe;
+        std::uint32_t manaPerMinute = 0;
         [[nodiscard]] bool IsHail() const noexcept { return effect == BowGemEffect::Hailstorm; }
         [[nodiscard]] bool IsRain() const noexcept { return effect == BowGemEffect::ArrowRain || IsHail(); }
         [[nodiscard]] bool UsesCrossbow() const noexcept { return IsHail() || fragments; }
@@ -62,8 +66,11 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::optional<BowGemStats> ResolveBowGemStats(
         const DataPack& pack, const std::string& gemId, std::uint8_t level,
         const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
+    // 이미 일반 공격 속도 증가를 받은 활에 집중 유지 속도 증가분만 더한다.
+    [[nodiscard]] double SnipeChannelSpeedRatio(const NativeAttackAugmentStats& supports, const StatSnapshot& stats) noexcept;
     [[nodiscard]] SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
-        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept;
+        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth,
+        double channelSeconds = 1.0) noexcept;
     // 이미 엔진이 계산한 화살 피해의 상태 이상용 분포. 숫자의 단위(Skyrim 또는 PoE)는 그대로 유지한다.
     // weapon: 쏜 무기의 유형별 몫. 무기 옵션의 원소는 그대로 두고 물리 몫만 젬의 원소로 바꾼다.
     [[nodiscard]] DamagePacket BowPrimaryAilmentPacket(const BowGemStats& stats, double damage,

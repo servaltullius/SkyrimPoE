@@ -7,6 +7,7 @@
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
+#include "runtime/ElementalFieldRuntime.h"
 #include "runtime/HitReaction.h"
 #include "runtime/InfusionRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -161,6 +162,7 @@ namespace SkyrimPoE::Runtime
         double g_tickAccumSec = 0.0;
         double g_ailmentTimeSec = 0.0;
         Core::Unravelling g_unravelling;
+        std::vector<RE::FormID> g_snipeThaws;
         double g_playerAdvancedThroughSec = 0.0;
         double g_pendingPlayerIgnite = 0.0;
         double g_pendingPlayerBleed = 0.0;
@@ -707,6 +709,10 @@ namespace SkyrimPoE::Runtime
         {
             std::scoped_lock lk(g_mutex);
             ids = g_ailments.ActiveActorIds();
+            // 동결이 마지막 상태였으면 이미 목록에서 빠졌다. 속도 원복을 위해 한 번은 더 방문한다.
+            for (const auto id : g_snipeThaws)
+                if (std::ranges::find(ids, id) == ids.end()) ids.push_back(id);
+            g_snipeThaws.clear();
         }
         if (auto& impales = Core::ActiveEnemyImpales(); impales.Active()) {
             const auto impaledIds = impales.ActorIds();
@@ -922,6 +928,14 @@ namespace SkyrimPoE::Runtime
             if (Core::IsOpening(*preHitLife)) out.openingLife = targetHit.openingLife;
         }
         (void)ResolveTargetAilmentHit(target, out.hit, targetHit, out.ailments, critical, preHitLife);
+        // A delayed aftershock must evaluate the new victim, so keep beforeTarget unscaled.
+        if (target && kind.attack && kind.supportDamage.closeCombatPct > 0.0) {
+            if (const auto* player = RE::PlayerCharacter::GetSingleton()) {
+                const auto metres = player->GetPosition().GetDistance(target->GetPosition()) /
+                    (10.0 * Core::kPoe2ToSkyrimDistanceScale);
+                kind.supportDamage.ApplyCloseCombat(metres, out.hit, out.ailments);
+            }
+        }
         return out;
     }
 
@@ -1053,6 +1067,7 @@ namespace SkyrimPoE::Runtime
                     freezeDefence.mapChaosPct = mapMods.monsterChaosResPct;
                 }
             }
+            ElementalFieldRuntime::ApplyResistance(targetId, freezeDefence, generation, target);
             auto resistances = profile.value_or(Core::MonsterProfile{});
             resistances.rarity = Core::MonsterRarity::Normal;
             in.coldDamageAfterResistanceMultiplier =
@@ -1179,6 +1194,10 @@ namespace SkyrimPoE::Runtime
         }
         const bool canBreakArmour = snap && snap->poe2Passives && !skillAilments.skipHeavyStun && enemy && !target->IsDead();
         const auto breakLevel = canBreakArmour && mapActor.rewardMonsterLevel == 0 ? target->GetLevel() : mapActor.rewardMonsterLevel;
+        const auto mark = enemy && snap->gemGeneration == 1 && !in.skill.neverFreeze &&
+            (in.coldHitPoe > 0 || (in.chaosContributesToFreeze && in.chaosHitPoe > 0)) ?
+            SkillBuffRuntime::BeforeFreeze(targetId) : Core::FreezeMarkHit{};
+        in.skill.freezeBuildupMorePct = mark.CombinedMore(in.skill.freezeBuildupMorePct);
         bool wasFrozenBefore = false;
         bool maimedByArmourBreak = false;
         {
@@ -1239,6 +1258,8 @@ namespace SkyrimPoE::Runtime
         }
         if (snap && snap->gemGeneration == 1 && enemy &&
             poeDamage.TotalAverage() > 0) {
+            if (res.appliedFreeze && !wasFrozenBefore && mark.serial)
+                SkillBuffRuntime::OnFreeze(target, mark, generation);
             using enum Core::PassiveCondition;
             if (in.storm && !skillAilments.IsGround() && isAttack && skillAilments.projectile)
                 PassiveRuntime::Record(ProjectileAttackHit, generation);
@@ -1757,6 +1778,20 @@ namespace SkyrimPoE::Runtime
         return g_ailments.ConsumableAilment(actorId, g_ailmentTimeSec);
     }
 
+    bool AilmentRuntime::ConsumeSnipeFreeze(RE::Actor* target, std::uint64_t generation)
+    {
+        if (!target || target->IsPlayerRef() || target->IsDead() || target->IsDeleted()) return false;
+        const auto id = target->GetFormID();
+        const auto profile = MonsterRuntime::GetProfileCopy(id);
+        const bool keep = SkillExecution::IsBossOrDragon(target) || (profile && profile->rarity >= Core::MonsterRarity::Rare);
+        const bool moving = IsMoving(target);
+        std::scoped_lock lk(g_mutex);
+        if (generation != CombatHooks::CombatGeneration() || MapDeviceRuntime::IsUninstallCleanupActive() ||
+            !g_ailments.ConsumeAilment(id, Core::AilmentKind::Freeze, g_ailmentTimeSec, moving, keep)) return false;
+        if (!keep) g_snipeThaws.push_back(id);
+        return true;
+    }
+
     bool AilmentRuntime::ConsumeAilment(RE::Actor* target, Core::AilmentKind kind)
     {
         if (!target || target->IsPlayerRef()) return false;
@@ -1858,6 +1893,7 @@ namespace SkyrimPoE::Runtime
         }
         std::scoped_lock lk(g_mutex);
         g_ailments.ClearAll();
+        g_snipeThaws.clear();
         g_deadGraceElapsed.clear();
     }
 
@@ -1913,6 +1949,7 @@ namespace SkyrimPoE::Runtime
         g_pendingPlayerBleed = 0.0;
         g_playerAilments.pendingStaminaDrain = 0.0;
         g_ailments.ClearAll();
+        g_snipeThaws.clear();
         g_tickAccumSec = 0.0;
         g_ailmentTimeSec = 0.0;
         g_unravelling = {};

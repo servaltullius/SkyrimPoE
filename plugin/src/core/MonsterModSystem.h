@@ -35,6 +35,8 @@ namespace SkyrimPoE::Core
         // #17646 is life loss after defences, expressed in pre-difficulty units.
         // Only the engine delivery uses the sum. Leech, impale and ailments use the hit.
         double decimation{};
+        double chaosHealthDamage{};
+        double chaosAbsorbedByEs{};
         [[nodiscard]] double EngineDamage() const noexcept { return remainingHealthDamage + decimation; }
         [[nodiscard]] double HitLoss(double observed, double difficulty) const noexcept
         {
@@ -46,9 +48,20 @@ namespace SkyrimPoE::Core
             decimation = std::clamp(allowed - remainingHealthDamage, 0.0, decimation);
             const double hit = std::clamp(allowed, 0.0, remainingHealthDamage);
             physicalHealthDamage *= hit / remainingHealthDamage;
+            chaosHealthDamage *= hit / remainingHealthDamage;
             remainingHealthDamage = hit;
         }
         [[nodiscard]] double PhysicalDealt() const noexcept { return physicalHealthDamage + physicalAbsorbedByEs; }
+        [[nodiscard]] double ChaosDealt() const noexcept { return chaosHealthDamage + chaosAbsorbedByEs; }
+        // 관측한 생명력 손실에서 처형·과잉 피해를 빼고 카오스 몫만 연결한다. ES 소모 비용이 아닌 흡수 피해를 쓴다.
+        [[nodiscard]] double ChaosLoss(double observedLife, double difficulty) const noexcept
+        {
+            if (!(difficulty > 0.0)) return 0.0;
+            const double hit = remainingHealthDamage > 0.0 ?
+                std::clamp(observedLife, 0.0, remainingHealthDamage * difficulty) : 0.0;
+            return chaosAbsorbedByEs * difficulty +
+                (hit > 0.0 ? hit * (chaosHealthDamage / remainingHealthDamage) : 0.0);
+        }
     };
 
     struct MonsterOutgoingModifier

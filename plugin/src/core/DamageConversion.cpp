@@ -449,7 +449,8 @@ namespace SkyrimPoE::Core
 
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile, SupportDamage support) noexcept
+        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile, SupportDamage support,
+        WarcryGainBasis* warcryGain) noexcept
     {
         ConvertGlobalHitDamage(damage, passives, isFireSpell);
         // Gain uses the converted base ranges simultaneously. An extra result cannot itself feed another gain.
@@ -520,6 +521,12 @@ namespace SkyrimPoE::Core
             increaseMultipliers[type] = std::max(0.0, 1.0 + increasedPct[type] / 100.0);
         }
         ScaleDamagePacket(damage, increaseMultipliers);
+        if (warcryGain) {
+            constexpr auto fire = static_cast<std::size_t>(DamageType::Fire);
+            constexpr auto chaos = static_cast<std::size_t>(DamageType::Chaos);
+            *warcryGain = isAttack ? WarcryGainBasis{ total, more[fire], passives.dealOnlyFire ? 0.0 : more[chaos],
+                increaseMultipliers[fire], increaseMultipliers[chaos] } : WarcryGainBasis{};
+        }
     }
 
     void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept
@@ -564,8 +571,12 @@ namespace SkyrimPoE::Core
     {
         DamageTypeValues more;
         more.fill(1.0);
+        WarcryGainBasis gain;
+        const bool empowered = kind.attack && (kind.warcry.firePct > 0.0 || kind.warcry.chaosPct > 0.0);
         ConvertPassiveHitDamage(damage, stats.passiveAilments, isFireSpell, stats.passiveAilments.extraDamage,
-            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile, kind.supportDamage);
+            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile,
+            kind.supportDamage, empowered ? &gain : nullptr);
+        if (empowered) gain.Apply(kind.warcry, damage, targetHit);
         targetHit.piercedEnemies = kind.piercedEnemies;
         targetHit.isMelee = kind.attack && kind.melee;
         targetHit.isMace = kind.attack && mace;

@@ -6,6 +6,9 @@
 #include "core/ArrowRain.h"
 #include "runtime/FormIds.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/AilmentRuntime.h"
+#include "runtime/ColdBowRuntime.h"
+#include "runtime/WarcryRuntime.h"
 #include "runtime/BowProjectileRuntime.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/CameraShake.h"
@@ -33,6 +36,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         const Core::Config* g_config{};
         std::mutex g_mutex;
         Core::BowShotState g_shots;
+        Core::SnipeDraw g_draw;
         Core::HailReserve g_hail;
         struct RainAction {
             double start{}, duration{}, reduction{};
@@ -113,6 +117,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             g_accepting = false;
             g_flightTimeSec = 0.0;
             g_shots.Reset();
+            g_draw = {};
             g_hail = {};
             g_action = {};
             g_epoch.store(g_shots.Epoch());
@@ -183,6 +188,14 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     std::uint64_t Begin(std::uint32_t weapon, std::uint32_t ammo, std::uint64_t epoch, bool bolt)
     {
         if (!ModState::AllowsGameplay() || !g_pack || !weapon || epoch != Epoch() || !GameplayAvailable() || SaveLoad::WorldGemGeneration() != 1) return 0;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead()) return 0;
+        Core::SnipeRelease release;
+        {
+            std::scoped_lock lock(g_mutex);
+            if (epoch != Epoch() || !g_accepting) return 0;
+            release = g_draw.Release(weapon, epoch, g_flightTimeSec);
+        }
         const auto state = SaveLoad::GetStateCopy();
         const auto stats = g_engine->GetSnapshot();
         if (!stats || stats->gemGeneration != 1) return 0;
@@ -196,8 +209,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             return g_shots.BeginNative(weapon, ammo, stats, g_flightTimeSec);
         };
         Core::BowShotSnapshot shot;
-        shot.input = Core::ResolveInput(state.inputAssignments, state.slots, Core::SkillInputSlot::BowRelease,
-            { bolt ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow }, [&](const auto& slot) { return Readiness(slot, stats.get()); }, *g_pack);
+        shot.input = Core::ResolveBowRelease(state.inputAssignments, state.slots, bolt, player->IsSneaking(),
+            [&](const auto& slot) { return Readiness(slot, stats.get()); }, *g_pack);
         if (!shot.input.slotIndex || shot.input.disabledReason != Core::InputDisabledReason::None) return nativeShot();
         const auto& slot = state.slots[*shot.input.slotIndex];
         if (bolt != g_pack->FiresBolts(slot.gem.gemId)) return nativeShot();
@@ -224,7 +237,17 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         shot.weaponHit = stats->NativeWeaponHit(local, true);
         if (shot.gemStats) {
             auto& gem = *shot.gemStats;
+            if (gem.snipe) {
+                // 확인하지 못한 당김·취소·최소 시전보다 짧은 발사는 엔진 화살로 남긴다.
+                if (release.drawnSec + 1e-9 < gem.snipe->minimumSec || MapDeviceRuntime::IsDeathEscapeInFlight())
+                    return nativeShot();
+                shot.perfectSnipe = release.Perfect(*gem.snipe);
+                shot.snipeGeneration = CombatHooks::CombatGeneration();
+                shot.snipeRun = MapDeviceRuntime::GetActiveRunId();
+                if (shot.snipeRun && !MapDeviceRuntime::IsRunRewardable(shot.snipeRun)) return nativeShot();
+            }
             shot.attackDamageMult = gem.DamageAtEngineSpeed();
+            if (gem.snipe) shot.attackDamageMult *= Core::SnipeChannelSpeedRatio(shot.supports, *stats);
             if (bolt && local.aimedShot) shot.aimedRoll = 0;
             if (bolt) gem.effectAilments.blackfireBolt = local.blackfire;
             if (gem.fragments) {
@@ -279,7 +302,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             return nativeShot();
         }
         if (shot.gemStats)
-            shot.cost = Core::BowSkillResourceCost(*shot.gemStats, shot.supports, *stats, g_baseMaxMagicka, g_maxHealth);
+            shot.cost = Core::BowSkillResourceCost(*shot.gemStats, shot.supports, *stats, g_baseMaxMagicka, g_maxHealth,
+                release.drawnSec);
         auto rain = shot.rain;
         if (rain) rain->releasedAt = g_flightTimeSec;
         const auto id = g_shots.Begin(std::move(shot), g_flightTimeSec);
@@ -317,7 +341,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
     bool Attach(std::uint64_t shot, std::uint32_t handle, Core::BowArrowFlight flight, bool volley)
     {
         std::scoped_lock lock(g_mutex);
-        if (!g_accepting || !GameplayAvailable() || !g_shots.AttachArrow(shot, handle, flight, g_flightTimeSec)) return false;
+        if (!g_accepting || !GameplayAvailable() || !g_shots.AttachArrow(shot, handle, flight, g_flightTimeSec,
+                [] { return WarcryRuntime::TakeAttack(false, CombatHooks::CombatGeneration()); })) return false;
         if (volley) g_volleys.push_back({shot, std::move(flight)});
         return true;
     }
@@ -376,9 +401,18 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         const auto run = MapDeviceRuntime::GetMapActorScaling(target->GetFormID()).runId;
         const auto handle = target->GetHandle();
         if (!handle) return;
+        ArrowImpact impact{hit, handle, point, direction, damage, run};
+        if (hit.canConsumeFreeze && damage > 0 && epoch == Epoch() && !MapDeviceRuntime::IsDeathEscapeInFlight() &&
+            hit.shot->snipeRun == MapDeviceRuntime::GetActiveRunId() &&
+            (!hit.shot->snipeRun || MapDeviceRuntime::IsRunRewardable(hit.shot->snipeRun)) &&
+            (!run || MapDeviceRuntime::IsRunRewardable(run))) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (player && !player->IsDead() && SkillExecution::CanDamageTarget(player, target, false))
+                impact.hit.consumedFreeze = AilmentRuntime::ConsumeSnipeFreeze(target, hit.shot->snipeGeneration);
+        }
         std::scoped_lock lock(g_mutex);
         if (epoch == Epoch() && g_accepting && GameplayAvailable() && g_shots.FindShot(hit.shotId, g_flightTimeSec))
-            g_impacts.push_back({hit, handle, point, direction, damage, run});
+            g_impacts.push_back(std::move(impact));
     }
 
     void Terrain(std::uint32_t handle, const RE::NiPoint3& point, std::uint64_t epoch, double engineDistance)
@@ -404,8 +438,11 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         view.known = true;
         view.cost = Core::BowSkillResourceCost(*gem, supports, *stats, g_baseMaxMagicka, g_maxHealth);
         const auto available = g_shots.AvailableResources();
-        view.insufficientMagicka = !view.cost.CanPayMagicka(available.magicka);
-        view.insufficientHealth = !view.cost.CanPayHealth(available.health);
+        // The tooltip shows the rate. Warn only if even the shortest valid draw is out of reach.
+        const auto minimum = gem->snipe ? Core::BowSkillResourceCost(*gem, supports, *stats, g_baseMaxMagicka,
+            g_maxHealth, gem->snipe->minimumSec) : view.cost;
+        view.insufficientMagicka = !minimum.CanPayMagicka(available.magicka);
+        view.insufficientHealth = !minimum.CanPayHealth(available.health);
         return view;
     }
 
@@ -436,8 +473,9 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         auto* weapon = held ? held->As<RE::TESObjectWEAP>() : nullptr;
         if (!weapon || !(weapon->IsBow() || weapon->IsCrossbow())) return 0;
         const bool bolt = weapon->IsCrossbow();
-        const auto slot = SaveLoad::SelectedRain(bolt);
-        if (!slot || Readiness(*slot, stats) != Core::InputReadiness::Ready) return 0;
+        const auto slot = SaveLoad::SelectedRain(bolt, player->IsSneaking(),
+            [&](const auto& candidate) { return Readiness(candidate, stats); });
+        if (!slot) return 0;
         if (bolt) {
             std::scoped_lock lock(g_mutex);
             if (source.gem != slot->gem.instanceId || source.weapon != weapon->GetFormID() ||
@@ -445,6 +483,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
         }
         const auto gem = Core::ResolveBowGemStats(*g_pack, slot->gem.gemId, slot->gem.level,
             stats->requiredAttributeSkillLevels, stats->SkillQuality(slot->gem.quality));
+        if (!gem || !gem->IsRain() || gem->UsesCrossbow() != bolt) return 0;
         const auto supports = Core::ComputeNativeAttackAugment(*slot, *g_pack, 1, {}, g_config->enforceGemRequirements ? stats : nullptr);
         const auto cost = DescribeCost(gem, supports, stats);
         return cost.known && !cost.insufficientMagicka && !cost.insufficientHealth ? (bolt ? 2.f : 1.f) : 0.f;
@@ -481,6 +520,8 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             (stats ? PassiveRuntime::OverflowLife(*stats, player) : 0.0);
         const auto maxHealth = values->GetPermanentActorValue(RE::ActorValue::kHealth);
         const auto baseMaxMagicka = CombatHooks::GetBaseSkyrimMaxMagicka(player);
+        const auto draw = ColdBowRuntime::ReadDraw(player);
+        bool fullDraw = false;
         auto source = stats ? HailSourceFor(player, *stats) : Core::HailSource{};
         if (!stats && !player->IsDead() && !MapDeviceRuntime::IsDeathEscapeInFlight()) {
             source.generation = CombatHooks::CombatGeneration();
@@ -491,6 +532,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             std::scoped_lock lock(g_mutex);
             if (Epoch() != epoch || !GameplayAvailable()) return;
             g_flightTimeSec += deltaSec;
+            fullDraw = g_draw.Observe(draw.phase, draw.weapon, epoch, g_flightTimeSec);
             g_shots.Expire(g_flightTimeSec);
             g_baseMaxMagicka = baseMaxMagicka;
             g_maxHealth = maxHealth;
@@ -517,6 +559,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             });
             impacts.swap(g_impacts);
         }
+        if (fullDraw && stats) ColdBowRuntime::SignalFullDraw(player, *g_pack, *stats);
         if (debit.magicka > 0.0 || debit.health > 0.0) {
             if (debit.magicka > 0.0) values->DamageActorValue(RE::ActorValue::kMagicka, static_cast<float>(debit.magicka));
             const auto cost = stats ? PassiveRuntime::SpendOverflow(*stats, player, debit.health) : debit.health;

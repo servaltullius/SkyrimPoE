@@ -19,6 +19,8 @@
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/FieldScene.h"
 #include "runtime/SoundEffects.h"
 
 #include <algorithm>
@@ -652,7 +654,7 @@ namespace SkyrimPoE::Runtime
         // directTarget: 조준형 노바에서 크로스헤어가 직접 짚은 살아 있는 비아군 표적. 아직 비적대여도 선제 직격(isDirectHit=true) 허용.
         Gen1AreaOutcome ExecuteGen1Area(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source,
             const RE::NiPoint3& center, float radius, RE::FormID vfxId, double damageMult,
-            RE::NiPointer<RE::Actor> directTarget = {})
+            RE::NiPointer<RE::Actor> directTarget = {}, const FieldScene* fieldScene = nullptr)
         {
             Gen1AreaOutcome out;
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -674,8 +676,15 @@ namespace SkyrimPoE::Runtime
             std::string victims;
             bool directAlreadyTried = false;
             const RE::FormID directId = directTarget ? directTarget->GetFormID() : 0u;
-            for (auto& victim : SkillExecution::CollectHostileTargets(player, center, radius)) {
+            // 지면 주문은 파동과 같은 월드·지도 소유 검사를 거치며 조준 직격 예외를 쓰지 않는다.
+            auto targets = fieldScene ? fieldScene->Collect(center, radius) :
+                SkillExecution::CollectHostileTargets(player, center, radius);
+            for (auto& victim : targets) {
                 if (!victim) continue;
+                if (fieldScene) {
+                    if (*fieldScene != FieldScene::Current()) break;
+                    if (!fieldScene->Eligible(victim.get())) continue;
+                }
                 if (directId != 0 && victim->GetFormID() == directId) {
                     directAlreadyTried = true;
                 }
@@ -687,7 +696,7 @@ namespace SkyrimPoE::Runtime
                     out.landed.push_back(std::move(victim));
                 }
             }
-            if (directTarget && !directAlreadyTried) {
+            if (!fieldScene && directTarget && !directAlreadyTried) {
                 if (std::abs(directTarget->GetPositionZ() - center.z) <= SkillExecution::kVerticalHeightLimit &&
                     ProjectileGeometry::DistanceToBody(center, directTarget.get()) <= radius) {
                     const bool dealt = DealGen1RolledHit(directTarget.get(), rolled, true, cast.gemId).dealt;
@@ -1025,15 +1034,17 @@ namespace SkyrimPoE::Runtime
 
         // S3: 조준점(또는 발동 지점·고정 중심) 기준 범위. 반경은 주 피해원 radiusSkyrim(보조 반영, 메아리 반복은 메아리 반경).
         bool ExecuteGen1Nova(const Core::TriggeredSpellCast& cast, const RE::NiPoint3& center, const RE::NiPoint3& aimDir,
-            RE::NiPointer<RE::Actor> aimedActor = {})
+            RE::NiPointer<RE::Actor> aimedActor = {}, const FieldScene* fieldScene = nullptr)
         {
+            if (fieldScene && *fieldScene != FieldScene::Current()) return false;
             const auto* src = Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary);
             if (!src || !(src->radiusSkyrim > 0.0)) {
                 SKSE::log::warn("ProjectileRuntime: generation-one nova '{}' has no primary radius.", cast.gemId);
                 return false;
             }
             const auto outcome = ExecuteGen1Area(cast, *src, center, static_cast<float>(src->radiusSkyrim),
-                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), 1.0, std::move(aimedActor));
+                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), 1.0, std::move(aimedActor), fieldScene);
+            if (fieldScene && *fieldScene != FieldScene::Current()) return false;
             if (src->globalKnockback) {
                 for (const auto& victim : outcome.landed) {
                     ApplyGen1Knockback(victim.get(), center, *src, aimDir);
@@ -3010,6 +3021,9 @@ namespace SkyrimPoE::Runtime
                 center = *fixedCenter;
             } else if (!cast.isHandCast) {
                 center = aimOrigin;
+            } else if (Core::IsElementalField(live.gemId)) {
+                // 지면 주문은 조준한 적·지형 아래에 설치한다. 비행 중인 서리 구체를 따라가지 않는다.
+                center = OnGround(ResolveAimPoint(player, aimOrigin, aimDir).center);
             } else if (deliveryKind == Core::Gen1DeliveryKind::Nova) {
                 // 손 시전 노바(얼음 폭발): PoE처럼 플레이어 발밑이 아니라 조준점(적·지형)에서 폭발한다.
                 auto resolved = ResolveAimedNovaCenter(player, aimOrigin, aimDir);
@@ -3024,8 +3038,16 @@ namespace SkyrimPoE::Runtime
             bool executed = false;
             switch (deliveryKind) {
             case Core::Gen1DeliveryKind::Nova:
-                executed = blast ? ExecuteGen1Blast(player, live, *blast)
-                                 : ExecuteGen1Nova(live, center, aimDir, std::move(aimedNovaActor));
+                if (Core::IsElementalField(live.gemId)) {
+                    // Capture the cast and ground position. The target can move or die before detonation.
+                    executed = ElementalFieldRuntime::Cast(live, center,
+                        [](const Core::TriggeredSpellCast& snapshot, const RE::NiPoint3& at, const FieldScene& scene) {
+                            return ExecuteGen1Nova(snapshot, at, RE::NiPoint3{}, {}, &scene);
+                        });
+                } else {
+                    executed = blast ? ExecuteGen1Blast(player, live, *blast)
+                                     : ExecuteGen1Nova(live, center, aimDir, std::move(aimedNovaActor));
+                }
                 break;
             case Core::Gen1DeliveryKind::InstantChain:
                 ExecuteArcInstantChain(player, live, aimOrigin, aimDir);
@@ -3040,7 +3062,7 @@ namespace SkyrimPoE::Runtime
             if (!executed) {
                 return false;
             }
-            PlayCastSound(live, deliveryKind, aimOrigin, center);
+            if (!Core::IsElementalField(live.gemId)) PlayCastSound(live, deliveryKind, aimOrigin, center);
             {
                 std::scoped_lock lk(g_shotMutex);
                 if (g_testHitTarget != 0) {

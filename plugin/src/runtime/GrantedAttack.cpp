@@ -14,17 +14,26 @@
 namespace SkyrimPoE::Runtime
 {
     double DealGrantedAttack(GrantedHit kind, RE::Actor* target, const Core::StatSnapshot& snapshot,
-        const Core::DataPack& pack, const Core::Config& config, std::uint64_t generation, double multiplier)
+        const Core::DataPack& pack, const Core::Config& config, std::uint64_t generation, double multiplier,
+        Core::WarcryEmpowerment empowerment)
     {
         if (!target || generation != CombatHooks::CombatGeneration()) return 0;
         static thread_local std::mt19937_64 rng{ std::random_device{}() };
         std::uniform_real_distribution<double> roll(0.0, 1.0);
         auto attack = Core::RollGrantedAttack(multiplier, snapshot, roll(rng), roll(rng));
         if (kind == GrantedHit::BladeZap) Core::BladePillarRules::ConvertZap(attack.base);
+        const auto* gale = kind == GrantedHit::GaleForce && snapshot.windDancer ? &*snapshot.windDancer : nullptr;
+        if (kind == GrantedHit::GaleForce && (!gale || gale->key.slot >= snapshot.slotStats.size() ||
+                snapshot.slotStats[gale->key.slot].gemInstanceId != gale->key.instance)) return 0;
+        const auto* slot = gale ? &snapshot.slotStats[gale->key.slot] : nullptr;
+        const bool noElemental = snapshot.dealNoElemental || (slot && slot->dealNoElemental);
+        const bool noChaos = snapshot.passiveAilments.dealOnlyFire || (slot && slot->dealNoChaos);
+        if (kind != GrantedHit::BladeEruption) empowerment.firePct = 0.0;
         const auto resolved = ResolveNativeHit(target, attack.base, snapshot, {
             .attack = true, .melee = kind == GrantedHit::BladeEruption,
-            .area = kind != GrantedHit::BladeZap, .triggered = true
-        }, false, snapshot.mainHandMace, snapshot.dealNoElemental, false,
+            .area = kind != GrantedHit::BladeZap, .triggered = true,
+            .supportDamage = slot ? slot->supportDamage : Core::SupportDamage{}, .warcry = empowerment
+        }, false, snapshot.mainHandMace, noElemental, noChaos,
             attack.critical ? snapshot.grantedTargetCritical : Core::TargetCriticalBonus{});
         const auto& damage = resolved.hit;
         const auto poe = damage.TotalAverage();

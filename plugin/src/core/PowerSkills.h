@@ -24,6 +24,10 @@ namespace SkyrimPoE::Core
         Banner,    // 영광을 써서 오라를 설치
         Mark,      // 겨눈 적에게 징표
         Offering,  // 겨눈 소환수를 꿰어 버프
+        FreezingMark,
+        Sandblast,
+        InfernalCry,
+        WhispersOfTheDamned,
     };
 
     inline constexpr std::string_view kWarBannerGemId = "gem.WarBanner";
@@ -32,10 +36,36 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] PowerKind PowerKindOf(const SkillEffectDefinition& def, std::uint32_t gemGeneration) noexcept;
     [[nodiscard]] PowerKind PowerKindOf(std::string_view gemId) noexcept;  // 세대 1 젬만
-    // 마나를 내고 재사용 대기가 있는 종류. 철의 수호와 깃발은 저장한 피해와 영광을 쓴다.
+
+    // Hand casts and powers share proxy slots. A cast cannot transfer to a newly socketed gem.
+    struct ApprovedGemCast
+    {
+        std::uint64_t instance{};
+        PowerKind power{};
+
+        [[nodiscard]] bool Matches(std::uint64_t saved, std::string_view savedId,
+            std::uint64_t computed, std::string_view computedId) const noexcept
+        {
+            return instance && instance == saved && instance == computed && !savedId.empty() &&
+                savedId == computedId && PowerKindOf(computedId) == power;
+        }
+    };
+
+    [[nodiscard]] constexpr bool IsMarkPower(PowerKind kind) noexcept
+    {
+        return kind == PowerKind::Mark || kind == PowerKind::FreezingMark;
+    }
+
+    [[nodiscard]] constexpr bool IsWarcryPower(PowerKind kind) noexcept
+    {
+        return kind == PowerKind::InfernalCry || kind == PowerKind::WhispersOfTheDamned;
+    }
+
+    // 철의 수호와 깃발은 각각 저장한 피해와 영광을 쓴다. 모래돌풍에는 영광과 마나가 모두 필요하다.
     [[nodiscard]] constexpr bool PowerCostsMana(PowerKind kind) noexcept
     {
-        return kind == PowerKind::Guard || kind == PowerKind::Mark || kind == PowerKind::Offering;
+        return kind == PowerKind::Guard || IsMarkPower(kind) || kind == PowerKind::Offering ||
+            kind == PowerKind::Sandblast || IsWarcryPower(kind);
     }
 
     struct BannerSkill

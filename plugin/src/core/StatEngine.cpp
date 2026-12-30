@@ -95,6 +95,11 @@ namespace SkyrimPoE::Core
     {
         gainAsPhysicalPct += level.GetStat("non_skill_base_all_damage_%_to_gain_as_physical");
         elementalMult *= std::max(0.0, 1.0 + level.GetStat("support_steel_infusion_elemental_damage_+%_final") / 100.0);
+        elementalMult *= std::max(0.0, 1.0 + level.GetStat("support_attack_skills_elemental_damage_+%_final") / 100.0);
+        attackSpeedIncPct += level.GetStat("attack_speed_+%");
+        cooldownRecoveryIncPct += level.GetStat("support_cooldown_reduction_cooldown_recovery_+%");
+        closeCombatPct += level.GetStat("support_close_combat_attack_damage_+%_final_from_distance");
+        durationMult *= std::max(0.0, 1.0 + level.GetStat("support_more_duration_skill_effect_duration_+%_final") / 100.0);
     }
 
     Gen1SupportEffectSummary SummarizeGen1SupportEffect(const GemLevelData& supportLevel) noexcept
@@ -1282,7 +1287,9 @@ namespace SkyrimPoE::Core
                 lv->GetStat("base_is_projectile", 0.0) > 0.0;
             const double areaDmgFactor = isArea ? moreAreaDmgMult : 1.0;
             const double projDmgFactor = isProj ? moreProjDmgMult : 1.0;
-            const bool isAttack = IsAttackGemKind(def->kind);
+            // 모래돌풍의 입력은 파워지만 비용·원반의 무기 피해는 공격이다.
+            const bool sandblast = l1.gemGeneration == 1 && def->id == "gem.Sandblast";
+            const bool isAttack = IsAttackGemKind(def->kind) || sandblast;
             const bool isSpell = def->kind == GemKind::Spell;
             const bool hasSpellType = def->skillTypes.contains("Spell") || extraSkillTypes.contains("Spell");
             const bool hasChannelType = def->skillTypes.contains("Channel") || extraSkillTypes.contains("Channel");
@@ -1336,7 +1343,7 @@ namespace SkyrimPoE::Core
                 const double seconds = out.CostPerSecond() ? 60.0 : 1.0;
                 const auto costs = ComputePoe2SkillCosts(baseManaCost, snap.flatManaCostDelta * seconds, p,
                     isAttack, spellCost, snap.bloodMagic, snap.phylacteryWithoutEnergyShield,
-                    PowerKindOf(gemInst.gemId) == PowerKind::Mark, isChannelling);
+                    IsMarkPower(PowerKindOf(gemInst.gemId)), isChannelling);
                 out.poeManaCost = costs.mana / seconds;
                 out.poeLifeCost = costs.life / seconds;
             } else {
@@ -1371,6 +1378,7 @@ namespace SkyrimPoE::Core
                 const bool isMelee = def->kind == GemKind::AttackChannel || def->kind == GemKind::AttackMelee ||
                     def->skillTypes.contains("Melee");
                 incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
+                if (sandblast) incAreaPct += p.sandDiskAreaIncPct;
                 if (isMelee && WeaponPassiveKind(l1.mainWeaponTag) == PassiveWeapon::Sword)
                     incAreaPct += p.swordAreaIncPct;
                 // 검수 m1: 4~5단계 무기 로컬 + 글로벌/오라 추가 5속성 공격 피해 통합 + 물리→원소 추가(Hatred/HeraldOfAsh/Headhunter)
@@ -1400,6 +1408,9 @@ namespace SkyrimPoE::Core
                     (l2.moving ? p.movingAttackDamageIncPct : 0.0);
                 const double commonElemAtkInc = commonAtkInc + p.incElementalDamagePct + gear.incElementalDamagePct +
                     p.incElementalAttackDamagePct + gear.incElementalAttackDamagePct;
+                out.swordPhysicalMult = morePhysMult;
+                out.swordHitMult = moreHitDmgMult * areaDmgFactor;
+                out.swordSpeedMult = moreAtkSpeedMult;
                 const double atkCommonMore = areaDmgFactor * projDmgFactor * moreHitDmgMult * moreAllDmgMult *
                     snap.AttackDamageFactor() * loneWeaponHitMult;
 
@@ -1467,7 +1478,7 @@ namespace SkyrimPoE::Core
                 const double incSpeed = std::max(0.1,
                     1.0 + (l1.incAttackSpeedPct + p.incAttackSpeedPct + (isMelee ? p.incMeleeAttackSpeedPct : 0.0) +
                            gear.incAttackSpeedPct + aura.incAttackSpeedPct + clampedFrenzy * kFrenzySpeedAndMore +
-                           channelSpeedInc + elementalSkillSpeed + weaponPassives.speedIncPct +
+                           channelSpeedInc + elementalSkillSpeed + weaponPassives.speedIncPct + out.supportDamage.attackSpeedIncPct +
                            (gear.isDualWielding ? p.dualWieldAttackSpeedIncPct : 0.0)) / 100.0);
                 out.attackSpeedMult = std::max(0.1, skillSpeedBase * localSpdMult * dualWieldMoreSpd * incSpeed *
                     moreAtkSpeedMult * moreSkillSpeed);
@@ -1611,17 +1622,19 @@ namespace SkyrimPoE::Core
                     std::max(0.0, 1.0 + critInc / 100.0) * lifeFactor * critBonusMore;
                 if (usePoe2Damage) {
                     ConvertPassiveHitDamage(out.baseHitDamage, p, isFireSpell, extraDamage, typeIncreasedPct,
-                        typeMoreMultipliers, isAttack, &out.targetAilmentHitDamage, false, out.supportDamage);
+                        typeMoreMultipliers, isAttack, &out.targetAilmentHitDamage, false, out.supportDamage, &out.warcryGain);
                     out.targetAilmentHitDamage.isMace = isAttack && l1.mainWeaponTag.ends_with("Mace");
                     out.targetAilmentHitDamage.isMelee = isAttack && (
-                        def->kind == GemKind::AttackChannel || def->kind == GemKind::AttackMelee);
+                        def->kind == GemKind::AttackChannel || def->kind == GemKind::AttackMelee || sandblast);
                 }
             }
 
             const bool dealNoDamage = l1.gemGeneration != 0 && lv->GetStat(kBaseDealNoDamageStat, 0.0) > 0.0;
-            if (dealNoDamage) {
+            // 모래돌풍의 1번 세트는 원반을 만들기만 한다. 2번은 무기 피해에 자기 배율을 적용한다.
+            if (dealNoDamage && !sandblast) {
                 out.baseHitDamage = {};
                 out.targetAilmentHitDamage = {};
+                out.warcryGain = {};
             }
 
             for (auto* damage : { &out.baseHitDamage, &out.targetAilmentHitDamage.basis }) {
@@ -1668,6 +1681,7 @@ namespace SkyrimPoE::Core
                     out.supportDamage.linkedDamageIncPct = colours.red * equipment.damagePerRedPct;
                     out.supportDamage.linkedCritIncPct = colours.blue * equipment.critPerBluePct;
                 }
+                if (!isAttack && def->id == kWindDancerId) incAreaPct += gear.incAttackAreaOfEffectPct + p.attackAreaIncPct;
                 if (p.choiceRules && PowerKindOf(def->id) == PowerKind::Banner) incAreaPct += p.allies.bannerAreaIncPct;
                 const auto aoePair = ComputeAreaMod(incAreaPct, gen1AreaMorePcts);
                 out.areaOfEffectMod = std::max(0.05, aoePair.pobRounded);
@@ -1784,11 +1798,10 @@ namespace SkyrimPoE::Core
                         src.maxRangePoe = GetMapStat(effStats, "projectile_maximum_range_override", 0.0);
                         src.maxRangeSkyrim = src.maxRangePoe * kPoe2ToSkyrimDistanceScale;
                         // PoB CalcOffence.lua:365-372 calcSkillDuration: 기본 지속 × calcLib.mod(Duration, PrimaryDuration ...)
-                        // (INC 합 × MORE, 하한 0). 지금 지속에 들어오는 수정치는 패시브의 스킬 효과 지속 증가(주 경로의
-                        // Molten Shell 지속과 같은 skillDurationIncPct)뿐이다. 1848-1857행의 서버 틱 올림(표시용 Duration)은 넣지 않는다.
+                        // 주입으로 생기는 지대도 같은 보조를 받는다. 적중 간격과 상태 이상 지속시간은 별개다.
                         src.durationMs = static_cast<std::uint32_t>(std::max<std::int64_t>(
                             0, std::llround(GetMapStat(effStats, "base_skill_effect_duration", 0.0) *
-                                std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0))));
+                                std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0) * out.supportDamage.durationMult)));
                         src.hitFrequencyMs = static_cast<std::uint32_t>(std::max<std::int64_t>(
                             0, std::llround(GetMapStat(effStats, "ball_lightning_base_hit_frequency_ms", 0.0))));
 
@@ -1937,7 +1950,7 @@ namespace SkyrimPoE::Core
             }
             const double baseCd = (def->kind == GemKind::Guard) ? std::max(lv->cooldown, 4.0) : lv->cooldown;
             out.cooldownSec = std::max(baseCd, triggerMinCooldown) /
-                std::max(0.1, 1.0 + p.cooldownRecoveryIncPct / 100.0);
+                std::max(0.1, 1.0 + (p.cooldownRecoveryIncPct + out.supportDamage.cooldownRecoveryIncPct) / 100.0);
             return out;
         }
     }
@@ -2035,6 +2048,14 @@ namespace SkyrimPoE::Core
         std::scoped_lock lock(inputMutex_);
         if (layer2_.nearbyBlades == count) return;
         layer2_.nearbyBlades = count;
+        MarkDirty();
+    }
+
+    void StatEngine::SetWindDancer(const WindDancerBonus& bonus)
+    {
+        std::scoped_lock lock(inputMutex_);
+        if (layer2_.windDancer == bonus) return;
+        layer2_.windDancer = bonus;
         MarkDirty();
     }
 
@@ -2294,6 +2315,11 @@ namespace SkyrimPoE::Core
                 for (auto& source : p.extraDamage.gain)
                     source[static_cast<std::size_t>(DamageType::Chaos)] += snap.flameChaosPct;
             }
+        }
+        if (const auto gain = l2.skillBuffs.freezingMarkColdGainPct;
+            p.poe2 && l1.gemGeneration == 1 && std::isfinite(gain) && gain > 0.0) {
+            for (auto& source : p.extraDamage.gain)
+                source[static_cast<std::size_t>(DamageType::Cold)] += gain;
         }
         // 1.0 KeywordPopups.StolenSight. One buff regardless of the number of blinded enemies.
         const double sight = useGen1Gear && p.choiceRules && p.stolenSight && l2.passiveConditions.blindedEnemies ?
@@ -2726,7 +2752,15 @@ namespace SkyrimPoE::Core
             const auto auraStat = [&](const std::string& stat, double fallback) {
                 return lv.GetStat(stat, fallback) * auraMagnitude;
             };
-            if (a.gemId == "gem.CombatFrenzy") {
+            if (l1.gemGeneration == 1 && (a.gemId == kWindDancerId || a.gemId == kGhostDanceId)) {
+                const auto& gem = l1.slots[a.slotIdx].gem;
+                auto& active = a.gemId == kWindDancerId ? snap.windDancer : snap.ghostDance;
+                active = ReadEvasiveBuff(*a.def, gem, a.slotIdx, a.level, snap.SkillQuality(gem.quality));
+                if (snap.windDancer && a.gemId == kWindDancerId && snap.windDancer->key == l2.windDancer.key) {
+                    snap.windEvasionMultiplier = snap.windDancer->EvasionMultiplier(l2.windDancer.stages);
+                    aura.moreEvasionMult *= snap.windEvasionMultiplier;
+                }
+            } else if (a.gemId == "gem.CombatFrenzy") {
                 snap.chargeRules.combatFrenzySeconds = lv.GetStat("skill_combat_frenzy_x_ms_cooldown") / 1000.0;
                 snap.chargeRules.combatFrenzyExtraChancePct = lv.GetStat("chance_to_gain_1_more_charge_%");
             } else if (a.gemId == "gem.SiphonElements") {
@@ -2905,7 +2939,9 @@ namespace SkyrimPoE::Core
             }
             // 징표·깃발·공물도 쓰므로 부여 스킬이 없어도 구한다.
             snap.skillDurationMultiplier = std::max(0.0, 1.0 + p.skillDurationIncPct / 100.0);
-            if (!snap.grantedSkills.empty()) {
+            // 바람의 무희의 반격도 현재 주 무기를 쓰는 비근접 범위 공격이다.
+            if (!snap.grantedSkills.empty() || snap.windDancer ||
+                std::ranges::any_of(l1.slots, [](const auto& slot) { return slot.occupied && slot.gem.gemId == "gem.InfernalCry"; })) {
                 const auto stats = MainHandWeaponPassives(l1, p);
                 const double crit = chanceInc - weaponPassives.critChanceIncPct + stats.critChanceIncPct;
                 const double bonus = bonusInc - weaponPassives.critBonusIncPct + stats.critBonusIncPct;
@@ -3141,6 +3177,7 @@ namespace SkyrimPoE::Core
         const double defenceAsDeflection = (snap.armour * p.armourAsDeflectionPct +
             snap.evasion * p.evasionAsDeflectionPct) / 100.0;
         const double deflectionInc = p.incDeflectionPct + (l2.moving ? p.movingDeflectionIncPct : 0.0);
+        snap.deflectionPerEvasion = p.evasionAsDeflectionPct / 100.0 * std::max(0.0, 1.0 + deflectionInc / 100.0);
         snap.deflectionRating = std::max(0.0, l1.deflectionRating + p.flatDeflection +
             defenceAsDeflection * std::max(0.0, 1.0 + deflectionInc / 100.0));
         snap.deflectReductionBonusPct = p.deflectReductionBonusPct;

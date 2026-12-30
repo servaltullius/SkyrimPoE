@@ -8,6 +8,8 @@
 #include "core/NativeBinding.h"
 #include "core/TreeVersion.h"
 #include "core/UncutGems.h"
+#include "core/InputAssignment.h"
+#include "core/SaveRecordFormat.h"
 #include "runtime/UncutFormTables.generated.h"
 
 #include <nlohmann/json.hpp>
@@ -1483,4 +1485,129 @@ POE_TEST("1.0 infusion passives: longer duration, kept, duplicated and different
     rules.equilibrium = true;
     POE_CHECK(rules.RemnantFor(Kind::Fire) == Kind::Lightning && rules.RemnantFor(Kind::Lightning) == Kind::Cold);
     POE_CHECK(rules.RemnantFor(Kind::Cold) == Kind::Fire && rules.RemnantFor(Kind::Verisium) == Kind::Verisium);
+}
+
+// Run against the generated client bundle and the final packaged pack, never the 0.5 fixture.
+void CheckDevGemFlow(const DataPack& pack, const SaveGeneration& dev)
+{
+    using namespace SkyrimPoE::Core::SaveRecord;
+    struct Row { const char* id; UncutGemKind kind; std::uint8_t tier; std::uint32_t form; };
+    constexpr Row rows[] = {
+        { "gem.FreezingMark", UncutGemKind::Skill, 7, 0x953 },
+        { "gem.Snipe", UncutGemKind::Skill, 3, 0x954 },
+        { "gem.Engage", UncutGemKind::Skill, 1, 0x955 },
+        { "gem.Eviscerate", UncutGemKind::Skill, 11, 0x956 },
+        { "gem.Sandblast", UncutGemKind::Skill, 13, 0x957 },
+        { "gem.FrostBomb", UncutGemKind::Skill, 1, 0x958 },
+        { "gem.ElementalWeakness", UncutGemKind::Skill, 7, 0x959 },
+        { "gem.WindDancer", UncutGemKind::Spirit, 4, 0x95A },
+        { "gem.GhostDance", UncutGemKind::Spirit, 4, 0x95B },
+        { "gem.InfernalCry", UncutGemKind::Skill, 3, 0x95C },
+        { "gem.WhispersOfTheDamned", UncutGemKind::Skill, 5, 0x95D },
+        { "sup.MagnifiedArea2", UncutGemKind::Support, 3, 0x95E },
+        { "sup.ProlongedDuration2", UncutGemKind::Support, 3, 0x95F },
+        { "sup.CooldownRecovery2", UncutGemKind::Support, 4, 0x960 },
+        { "sup.RapidAttacks2", UncutGemKind::Support, 4, 0x961 },
+        { "sup.ElementalArmament2", UncutGemKind::Support, 2, 0x962 },
+        { "sup.CloseCombat2", UncutGemKind::Support, 5, 0x963 },
+    };
+    FaultInjectableUncutAdapter cut;
+    MockGen1GemInventory inventory;
+    std::unordered_map<std::string, InventoryItemKey> keys;
+    std::uint64_t next = 1;
+    for (const auto& [id, kind, tier, form] : rows) {
+        POE_CHECK(GemForms::ActiveForm(1, id) == form && !GemForms::ActiveForm(0, id));
+        POE_CHECK(GemForms::RecoveryForm(1, id) == form && !GemForms::RecoveryForm(0, id));
+        POE_CHECK(GemForms::FindPhysical(form) && GemForms::FindPhysical(form)->contentId == id);
+        const UncutGemSpec material{ kind, tier };
+        const UncutGemSpec lower{ kind, static_cast<std::uint8_t>(tier - 1) };
+        POE_CHECK(UncutGems::CanEngraveGem(material, id, pack).ok);
+        POE_CHECK(!UncutGems::CanEngraveGem(lower, id, pack).ok);
+        POE_CHECK(std::ranges::count(UncutGems::ListEngravableGems(material, pack), id) == 1);
+        POE_CHECK(std::ranges::count(UncutGems::ListEngravableGems(lower, pack), id) == 0);
+        const auto wrong = kind == UncutGemKind::Skill ? UncutGemKind::Spirit : UncutGemKind::Skill;
+        POE_CHECK(!UncutGems::CanEngraveGem({ wrong, 20 }, id, pack).ok);
+        cut.AddUncutGem(material);
+        const auto tx = UncutGems::Engrave(next, material, id, pack, cut);
+        POE_CHECK(tx.ok && cut.CountUncutGem(material) == 0 && cut.CountGemForm(id) == 1);
+        POE_CHECK(tx.resultingLevel == (kind == UncutGemKind::Support ? 1 : tier));
+        POE_CHECK(tx.createdTracked == (kind != UncutGemKind::Support && tier > 1));
+        if (tx.createdTracked) {
+            POE_CHECK(tx.trackedKey);
+            keys[id] = *tx.trackedKey;
+        }
+    }
+    inventory.trackedByUid = cut.trackedByUid;
+    inventory.plainCounts = cut.plainGemCounts;
+    for (const auto start : { 0u, 9u }) {
+        Snapshot save;
+        auto& state = save.state;
+        state.tree.generation = 1;
+        state.slots = MakeEmptySlots();
+        const auto equip = [&](std::uint8_t slot, const char* id) {
+            const auto peeks = inventory.peekCalls;
+            POE_CHECK(GemTransaction::EquipSkillGem(state.slots, next, slot, keys[id], id, 2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.peekCalls == peeks + (keys[id].IsValid() ? 1 : 0));
+            POE_CHECK(state.slots[slot].gem.gemId == id && state.slots[slot].gem.socketCount == 2);
+        };
+        const auto count = start ? 2u : 9u;
+        for (std::uint8_t i = 0; i < count; ++i) equip(i, rows[start + i].id);
+        if (!start) {
+            // A tracked cry cannot masquerade as another skill and displace the equipped mark.
+            const auto wrongKey = keys.at("gem.InfernalCry");
+            const auto peeks = inventory.peekCalls;
+            const auto takes = inventory.takeCalls;
+            const auto returns = inventory.returnCalls;
+            const auto instance = state.slots[0].gem.instanceId;
+            POE_CHECK(wrongKey.IsValid());
+            POE_CHECK(!GemTransaction::EquipSkillGem(state.slots, next, 0, wrongKey, "gem.Snipe", 2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.peekCalls == peeks + 1 && inventory.takeCalls == takes && inventory.returnCalls == returns);
+            POE_CHECK(state.slots[0].gem.instanceId == instance && inventory.trackedByUid.contains(wrongKey.uniqueId));
+            constexpr std::uint8_t parents[]{ 5, 6, 0, 2, 1, 3 };
+            for (unsigned n = 0; n < std::size(parents); ++n) {
+                const auto* support = rows[11 + n].id;
+                POE_CHECK(GemTransaction::SocketSubGem(state.slots, next, parents[n], -1, {}, support,
+                    2, pack, inventory, 1).ok);
+                POE_CHECK(!inventory.plainCounts.at(support));
+            }
+            // Rank I cannot bypass rank II's family by changing the order of socketing.
+            inventory.plainCounts["sup.MagnifiedArea1"] = 1;
+            POE_CHECK(!GemTransaction::SocketSubGem(state.slots, next, 5, -1, {}, "sup.MagnifiedArea1",
+                2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.plainCounts.at("sup.MagnifiedArea1") == 1);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::NormalAttack, 2, {}, &pack).ok);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::PowerAttack, 3, {}, &pack).ok);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::BowRelease, 1, {}, &pack).ok);
+            state.activeAuraMask = (1u << 7) | (1u << 8);
+        }
+        POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::ShoutKey, 0, {}, &pack).ok);
+        state.nextGemInstanceId = next;
+        SaveRecordBatch batch;
+        batch.complete = WriteSnapshot(save, dev, [&](RawSaveRecord&& r) {
+            batch.records.push_back(std::move(r));
+            return true;
+        });
+        POE_CHECK(batch.complete && DecideSave(batch, false, dev).disposition == SaveDisposition::Normal);
+        const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
+        POE_CHECK(core != batch.records.end());
+        SkyrimPoE::Runtime::PersistentState restored;
+        POE_CHECK(ReadCoreRecord(*core, restored));
+        POE_CHECK(restored.inputAssignments == state.inputAssignments);
+        POE_CHECK(SanitizeInputAssignments(restored, &pack).empty());
+        const auto spirit = std::ranges::find(batch.records, kRecordSpirit, &RawSaveRecord::type);
+        POE_CHECK(spirit != batch.records.end() && spirit->version == kSpiritVersion && spirit->bytes.size() == 3);
+        POE_CHECK((spirit->bytes[0] | static_cast<unsigned>(spirit->bytes[1]) << 8) == state.activeAuraMask);
+        POE_CHECK(restored.nextGemInstanceId == next);
+        for (std::uint8_t i = 0; i < count; ++i) {
+            const auto& was = state.slots[i].gem;
+            const auto& now = restored.slots[i].gem;
+            POE_CHECK(restored.slots[i].occupied && now.gemId == was.gemId && now.instanceId == was.instanceId);
+            POE_CHECK(now.level == was.level && now.socketedGems.size() == was.socketedGems.size());
+            for (std::size_t s = 0; s < was.socketedGems.size(); ++s) {
+                POE_CHECK(now.socketedGems[s].gemId == was.socketedGems[s].gemId);
+                POE_CHECK(now.socketedGems[s].instanceId == was.socketedGems[s].instanceId);
+            }
+            POE_CHECK(GemTransaction::UnequipSkillGem(restored.slots, i, inventory).ok);
+        }
+    }
 }

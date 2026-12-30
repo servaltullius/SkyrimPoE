@@ -8,12 +8,15 @@
 #include "core/WeaponPassives.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/ElementalFieldRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/WarcryRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/UiBridge.h"
 
@@ -52,6 +55,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t timestampMs = 0;
             std::uint64_t generation = 0;
             bool placement = false;
+            std::optional<Core::ApprovedGemCast> gem;
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -150,6 +154,12 @@ namespace SkyrimPoE::Runtime
                     l2.moltenShellBonusArmour = bonusArmour;
                 });
             }
+        }
+
+        // 지면 주문은 패시브 트리와 관계없이 설치 가능 여부를 확인한 다음 DLL에서 정산한다.
+        bool DefersSpellMagicka(const Core::StatSnapshot& stats, std::string_view id) noexcept
+        {
+            return stats.poe2Passives || (stats.gemGeneration == 1 && Core::IsElementalField(id));
         }
 
         double ReadDualCastMagickaMultiplier(bool dualCast)
@@ -284,21 +294,23 @@ namespace SkyrimPoE::Runtime
                     }
                 } else {
                     const double remCd = g_skillSystem->RemainingCooldown(slotStat.gemInstanceId);
-                    if (remCd > 0.0) {
+                    if (remCd > 0.0 && !(Core::IsWarcryPower(power) && WarcryRuntime::CanBypassCooldown(*snap, slotIdx))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx,
                             std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", remCd));
                         return false;
                     }
-                    if (auto why = SkillBuffRuntime::WhyNotReady(power, slotIdx, *snap); !why.empty()) {
+                    auto why = power == Core::PowerKind::Sandblast ? SwordSkillRuntime::WhyNotReady(slotIdx, *snap) :
+                        Core::IsWarcryPower(power) ? WarcryRuntime::WhyNotReady(slotIdx, *snap) :
+                        SkillBuffRuntime::WhyNotReady(power, slotIdx, *snap);
+                    if (!why.empty()) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx, std::move(why));
                         return false;
                     }
                 }
 
-                // Powers and PoE2 passive builds defer the cost to the queued cast.
-                if (av && (isPower ? Core::PowerCostsMana(power) : snap->poe2Passives || snap->bloodMagic)) {
+                if (av && (isPower ? Core::PowerCostsMana(power) : DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
                     const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                     const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                     const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
@@ -321,7 +333,10 @@ namespace SkyrimPoE::Runtime
                     std::scoped_lock lk(g_authMutex);
                     if (g_queue && generation == g_queue->CurrentGeneration() &&
                         !MapDeviceRuntime::IsUninstallCleanupActive()) {
-                        g_pendingAuthByCaster[caster] = PendingCastAuth{ slotIdx, power, dualCast, NowMs(), generation };
+                        PendingCastAuth auth{ slotIdx, power, dualCast, NowMs(), generation };
+                        if (gemGeneration == 1 && !testIronWard)
+                            auth.gem = Core::ApprovedGemCast{ slotStat.gemInstanceId, power };
+                        g_pendingAuthByCaster[caster] = auth;
                     }
                 }
                 return true;
@@ -370,6 +385,7 @@ namespace SkyrimPoE::Runtime
                 // 결정 90 + 검수 M2 + C-24: 동일 캐스터의 CheckCast 통과 승인·이중시전 소비(최대 30초 차징 유지 허용)
                 constexpr std::uint64_t kMaxChargeHoldMs = 30000ULL;
                 bool authorized = false;
+                std::optional<Core::ApprovedGemCast> approved;
                 auto power = Core::PowerKind::None;
                 bool dualCast = false;
                 {
@@ -383,6 +399,7 @@ namespace SkyrimPoE::Runtime
                             authorized = true;
                             power = it->second.power;
                             dualCast = it->second.dualCast;
+                            approved = it->second.gem;
                         }
                         g_pendingAuthByCaster.erase(it);
                     }
@@ -416,7 +433,18 @@ namespace SkyrimPoE::Runtime
                     hasAim = true;
                 }
 
-                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement]() {
+                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement, approved]() {
+                    if (approved) {
+                        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                        if (!snap || snap->gemGeneration != 1 || SaveLoad::WorldGemGeneration() != 1 ||
+                            slotIdx >= snap->slotStats.size() || MapDeviceRuntime::IsDeathEscapeInFlight()) return;
+                        const auto state = SaveLoad::GetStateCopy();
+                        if (slotIdx >= state.slots.size()) return;
+                        const auto& saved = state.slots[slotIdx];
+                        const auto& computed = snap->slotStats[slotIdx];
+                        if (!saved.occupied || !approved->Matches(saved.gem.instanceId, saved.gem.gemId,
+                                computed.gemInstanceId, computed.gemId)) return;
+                    }
                     if (placement) {
                         if (hasAim) TotemRuntime::BeginPlacement(capturedOrigin, capturedDir);
                     } else if (power == Core::PowerKind::IronWard) {
@@ -594,8 +622,7 @@ namespace SkyrimPoE::Runtime
                     sp->fullName = dispName.c_str();
 
                     std::int32_t skyrimCost = 0;
-                    // PoE2 passive builds pay together after rechecking both resources.
-                    if (!snap->poe2Passives && !snap->bloodMagic && sstat.poeManaCost > 0.0) {
+                    if (!DefersSpellMagicka(*snap, def->id) && !snap->bloodMagic && sstat.poeManaCost > 0.0) {
                         const auto ms = Core::ComputeMagickaScaling(
                             baseSkyrimMaxMagicka, snap->poeMaxMana, sstat.poeManaCost, snap->expectedPoeMana);
                         skyrimCost = static_cast<std::int32_t>(std::max<long long>(0LL, std::llround(ms.skyrimSkillCost)));
@@ -667,10 +694,10 @@ namespace SkyrimPoE::Runtime
         if (!snap) return false;
 
         const auto gemGeneration = SaveLoad::WorldGemGeneration();
-        if (snap->gemGeneration != gemGeneration) return false;
+        if (snap->gemGeneration != gemGeneration || slotIndex >= st.slots.size()) return false;
+        const auto& saved = st.slots[slotIndex];
         if (gemGeneration != 0) {
-            if (slotIndex >= st.slots.size()) return false;
-            const auto& id = st.slots[slotIndex].gem.gemId;
+            const auto& id = saved.gem.gemId;
             if (!Core::GemForms::AllowsExecution(gemGeneration, id) || !ProjectileRuntime::HasSpellDelivery(gemGeneration, id)) {
                 return false;
             }
@@ -686,6 +713,11 @@ namespace SkyrimPoE::Runtime
         } else {
             ProjectileRuntime::ComputePlayerAim(player, origin, dir);
         }
+        // TryBuildHandCastSpell은 성공 즉시 재사용 대기를 시작한다. 첫 시전과 연사 모두 여기서 먼저 거절한다.
+        if (gemGeneration == 1 && Core::IsElementalField(saved.gem.gemId) &&
+            (!std::isfinite(origin.x + origin.y + origin.z) || !std::isfinite(dir.x + dir.y + dir.z) ||
+                !ElementalFieldRuntime::CanHandCast(*snap, slotIndex, saved))) return false;
+
         // 돌발은 터뜨릴 대상이 있어야 쓸 수 있다. 마나를 내기 전에 막는다.
         if (slotIndex < snap->slotStats.size() && snap->slotStats[slotIndex].ailmentBlast &&
             !ProjectileRuntime::HasBlastTarget(origin, dir)) {
@@ -700,10 +732,10 @@ namespace SkyrimPoE::Runtime
         const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
 
-        // The legacy tree pays via engine charging. The PoE2 tree pays after validation.
-        const bool payMagicka = chargeMagicka || snap->poe2Passives;
+        const bool deferred = DefersSpellMagicka(*snap, saved.gem.gemId);
+        const bool payMagicka = chargeMagicka || deferred;
         const double checkMag = payMagicka ? curMag : std::numeric_limits<double>::max();
-        const double manaMultiplier = ReadDualCastMagickaMultiplier(snap->poe2Passives && dualCast);
+        const double manaMultiplier = ReadDualCastMagickaMultiplier(deferred && dualCast);
         auto castOpt = g_skillSystem->TryBuildHandCastSpell(
             slotIndex, *snap, st.slots, checkMag, baseMaxMag, *g_dataPack, *g_config, curHp, maxHp, manaMultiplier);
         if (!castOpt.has_value()) {
@@ -815,7 +847,11 @@ namespace SkyrimPoE::Runtime
         };
 
         // 확인한 뒤 실행까지 사이에 자원이 줄었을 수 있어 여기서 다시 본다.
-        if (const double left = g_skillSystem->RemainingCooldown(stats.gemInstanceId); left > 0.0)
+        if (g_config && g_config->enforceGemRequirements && !stats.requirementMet)
+            return refuse("SkyrimPoE: 스킬 젬 요구치를 충족하지 못했습니다.");
+        const double left = g_skillSystem->RemainingCooldown(stats.gemInstanceId);
+        const bool bypass = left > 0.0 && Core::IsWarcryPower(kind) && WarcryRuntime::CanBypassCooldown(*snap, slotIndex);
+        if (left > 0.0 && !bypass)
             return refuse(std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", left));
         Core::SkillResourceCost cost;
         if (Core::PowerCostsMana(kind)) {
@@ -825,7 +861,10 @@ namespace SkyrimPoE::Runtime
                 return refuse("SkyrimPoE: 생명력이 부족합니다.");
             if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) return refuse("SkyrimPoE: 매지카가 부족합니다.");
         }
-        if (const auto why = SkillBuffRuntime::Use(kind, slotIndex, *snap, aimOrigin, aimDir); !why.empty()) return refuse(why);
+        const auto why = kind == Core::PowerKind::Sandblast ? SwordSkillRuntime::Use(slotIndex, *snap, aimOrigin, aimDir) :
+            Core::IsWarcryPower(kind) ? WarcryRuntime::Use(slotIndex, *snap, bypass) :
+            SkillBuffRuntime::Use(kind, slotIndex, *snap, aimOrigin, aimDir);
+        if (!why.empty()) return refuse(why);
         if (cost.health > 0.0) {
             const double owed = PassiveRuntime::SpendOverflow(*snap, player, cost.health);
             if (owed > 0.0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(owed));
@@ -928,7 +967,7 @@ namespace SkyrimPoE::Runtime
                                 keepCasting = false;
                             }
                         }
-                        if (keepCasting && (snap->poe2Passives || snap->bloodMagic)) {
+                        if (keepCasting && (DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
                             if (auto* av = player->AsActorValueOwner()) {
                                 const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                                 const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);

@@ -27,10 +27,12 @@ namespace SkyrimPoE::Runtime
         struct Damage
         {
             Damage() = default;
-            Damage(const Core::MonsterIncomingResult& result, bool dot, std::uint64_t generation) noexcept;
+            Damage(const Core::MonsterIncomingResult& result, bool dot, std::uint64_t generation, bool observeChaos = false) noexcept;
 
             std::uint64_t generation{};
             double physicalFraction{};
+            // Native damage is observed after the engine writes health. Direct skills observe their own loss.
+            double chaosFraction{}, maxHealthLoss{};
             bool damageOverTime{};
             bool playerDamage{};
         };

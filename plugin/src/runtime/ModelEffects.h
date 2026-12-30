@@ -100,7 +100,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.

@@ -3,6 +3,7 @@
 #include "core/CharmSystem.h"
 #include "core/ContentFeatures.h"
 #include "core/DataPack.h"
+#include "core/EvasiveBuffs.h"
 #include "core/GrantedSkills.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
@@ -10,6 +11,7 @@
 #include "core/Rage.h"
 #include "core/SkillBuffs.h"
 #include "core/Types.h"
+#include "core/Warcries.h"
 #include "core/WeaponClass.h"
 
 #include <algorithm>
@@ -118,6 +120,7 @@ namespace SkyrimPoE::Core
         bool inActiveMap = false;
         MapModSummary activeMapMods{};
 
+        WindDancerBonus windDancer{};
         SkillBuffs skillBuffs{};  // 순풍, 전쟁 깃발, 영혼 공물, 저격수의 징표
     };
 
@@ -148,8 +151,12 @@ namespace SkyrimPoE::Core
         double elementalMult = 1.0;
         double linkedDamageIncPct{}, linkedSpeedIncPct{}, linkedCritIncPct{};
         double frenzyFirePct{}, frenzyColdPct{}, frenzyLightningPct{};
+        double attackSpeedIncPct{}, cooldownRecoveryIncPct{}, closeCombatPct{};
+        double durationMult = 1.0;
+        [[nodiscard]] double CloseCombatMultiplier(double metres) const noexcept;
+        void ApplyCloseCombat(double metres, DamagePacket& hit, DamagePacket& ailments) const noexcept;
         void Include(const GemLevelData& level) noexcept;
-        [[nodiscard]] bool Active() const noexcept { return gainAsPhysicalPct != 0.0 || elementalMult != 1.0 || linkedDamageIncPct != 0.0 ||
+        [[nodiscard]] bool Active() const noexcept { return closeCombatPct != 0.0 || gainAsPhysicalPct != 0.0 || elementalMult != 1.0 || linkedDamageIncPct != 0.0 ||
             linkedSpeedIncPct != 0.0 || linkedCritIncPct != 0.0 || frenzyFirePct != 0.0 || frenzyColdPct != 0.0 || frenzyLightningPct != 0.0; }
         [[nodiscard]] double Factor(DamageType type) const noexcept
         {
@@ -387,9 +394,12 @@ namespace SkyrimPoE::Core
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
     struct ComputedSkillStats
     {
+        // 검의 첫 적중은 엔진 무기 피해를 쓴다. 연결한 보조만 그 피해에 한 번 곱한다.
+        double swordPhysicalMult = 1.0, swordHitMult = 1.0, swordSpeedMult = 1.0;
         double supportPoisonChancePct = 0.0;
         HeavyStunCharges supportHeavyStunCharges;
         SupportDamage supportDamage;
+        WarcryGainBasis warcryGain;
         std::uint64_t gemInstanceId = 0;
         double gloryCost = 0.0;
         std::string gemId;
@@ -549,6 +559,7 @@ namespace SkyrimPoE::Core
         double piercedEnemies = 0.0;
         SupportDamage supportDamage;
         double totemDamageIncPct{};
+        WarcryEmpowerment warcry;
     };
 
     // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
@@ -593,6 +604,9 @@ namespace SkyrimPoE::Core
             return static_cast<std::uint8_t>(std::clamp(gemQuality + allSkillQuality, 0, 255));
         }
         std::vector<GrantedSkillPlan> grantedSkills;
+        std::optional<EvasiveBuff> windDancer, ghostDance;
+        double windEvasionMultiplier = 1.0;
+        double deflectionPerEvasion = 0.0;
         DamagePacket grantedAttackBase;
         double grantedAttackCritChancePct = 0;
         double grantedAttackCritMultiplier = 1.0;
@@ -855,6 +869,7 @@ namespace SkyrimPoE::Core
         void SetTotemState(const TotemPresence& presence);
         void SetCharges(const PerCharge<std::uint8_t>& counts);
         void SetRage(std::uint16_t count);
+        void SetWindDancer(const WindDancerBonus& bonus);
         void SetSkillBuffs(const SkillBuffs& buffs);
         void SetPurpleFlames(std::uint8_t count, double extraChaosPct);
         void SetNearbyBlades(unsigned count);

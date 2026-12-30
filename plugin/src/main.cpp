@@ -47,6 +47,9 @@
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
 #include "runtime/SummonLimitRuntime.h"
 #include "runtime/MeleeReachRuntime.h"
 #include "runtime/BloodLossRuntime.h"
@@ -496,6 +499,9 @@ namespace
         Runtime::SandDiskRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::BladePillarRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::SkillBuffRuntime::Initialize(&g_statEngine, &g_dataPack);
+        Runtime::ElementalFieldRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::WarcryRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::SwordSkillRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
         Runtime::MeleeReachRuntime::Install(&g_statEngine);
         Runtime::SummonLimitRuntime::Install(&g_statEngine);
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
@@ -526,6 +532,9 @@ namespace
             Runtime::SandDiskRuntime::Reset();
             Runtime::BladePillarRuntime::Reset();
             Runtime::SkillBuffRuntime::Reset();
+            Runtime::ElementalFieldRuntime::Reset();
+            Runtime::WarcryRuntime::Reset();
+            Runtime::SwordSkillRuntime::Reset();
             Runtime::MeleeReachRuntime::Reset();
             Runtime::BloodLossRuntime::Reset();
             Runtime::RunicWardRuntime::Reset();
@@ -558,7 +567,12 @@ namespace
                 Runtime::BuffRuntime::Tick(dt, paused);
                 if (!paused) Runtime::SandDiskRuntime::Update(dt);
                 if (!paused) Runtime::BladePillarRuntime::Update(dt);
-                if (!paused) Runtime::SkillBuffRuntime::Tick(dt);
+                if (!paused) {
+                    Runtime::SkillBuffRuntime::Tick(dt);
+                    Runtime::ElementalFieldRuntime::Tick(dt);
+                    Runtime::WarcryRuntime::Tick(dt);
+                    Runtime::SwordSkillRuntime::Tick(dt);
+                }
                 if (!paused) Runtime::MeleeReachRuntime::Tick();
                 if (!paused) Runtime::BloodLossRuntime::Update();
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
@@ -568,6 +582,9 @@ namespace
                 Runtime::SandDiskRuntime::Reset();
                 Runtime::BladePillarRuntime::Reset();
                 Runtime::SkillBuffRuntime::Reset();
+                Runtime::ElementalFieldRuntime::Reset();
+                Runtime::WarcryRuntime::Reset();
+                Runtime::SwordSkillRuntime::Reset();
                 Runtime::MeleeReachRuntime::Reset();
                 Runtime::BloodLossRuntime::Reset();
                 Runtime::RunicWardRuntime::Reset();

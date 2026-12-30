@@ -8,6 +8,7 @@
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/ElementalFieldRuntime.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
@@ -566,6 +567,7 @@ namespace SkyrimPoE::Runtime
                 resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Cold)] = p.coldResistReductionWhileFrozenPct;
             if (p.fireResistReductionWhileIgnitedPct > 0.0 && AilmentRuntime::IsIgnited(actorId))
                 resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Fire)] = p.fireResistReductionWhileIgnitedPct;
+            ElementalFieldRuntime::ApplyResistance(actorId, resistance, generation.value_or(CombatHooks::CombatGeneration()), targetActor);
         }
         if (resistance.poe2 && !isDamageOverTime) {
             resistance.hitTypes = hitTypes;

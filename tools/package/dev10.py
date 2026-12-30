@@ -93,6 +93,26 @@ DEV_TEMPLATES = {ids.RAIN: ("gem.StormcallerArrow", "개발판 498"), ids.HAIL: 
                  ids.SIPHON: ("gem.ChargeRegulation", "개발판 504"), ids.SNAP: ("gem.IceNova", "개발판 508"),
                  ids.BANNER: ("gem.IronWard", "개발판 549"), ids.MARK: ("gem.StormcallerArrow", "개발판 549"),
                  ids.OFFERING: ("gem.ChargeRegulation", "개발판 549"), ids.FRAGMENTS: ("gem.StormcallerArrow", "개발판 549")}
+BATCH_DECISION = "개발판 젬 17종"
+DEV_TEMPLATES.update({
+    "gem.FreezingMark": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.Snipe": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.Engage": ("gem.IronWard", BATCH_DECISION),
+    "gem.Eviscerate": ("gem.IronWard", BATCH_DECISION),
+    "gem.Sandblast": ("gem.IronWard", BATCH_DECISION),
+    "gem.FrostBomb": ("gem.ChargeRegulation", BATCH_DECISION),
+    "gem.ElementalWeakness": ("gem.ChargeRegulation", BATCH_DECISION),
+    "gem.WindDancer": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.GhostDance": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.InfernalCry": ("gem.IronWard", BATCH_DECISION),
+    "gem.WhispersOfTheDamned": ("gem.ChargeRegulation", BATCH_DECISION),
+    "sup.MagnifiedArea2": ("sup.MagnifiedArea1", BATCH_DECISION),
+    "sup.ProlongedDuration2": ("sup.HeavySwing", BATCH_DECISION),
+    "sup.CooldownRecovery2": ("sup.Fork", BATCH_DECISION),
+    "sup.RapidAttacks2": ("sup.Fork", BATCH_DECISION),
+    "sup.ElementalArmament2": ("sup.HeavySwing", BATCH_DECISION),
+    "sup.CloseCombat2": ("sup.Fork", BATCH_DECISION),
+})
 DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
 MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
 TOTEM_POWER = {"formId": "0x000951", "editorId": "SPOE_TotemPlacement"}
@@ -165,11 +185,21 @@ def install_sounds(package, rows):
 
 def add_development_forms(raw):
     """Append every development record in FormID order."""
-    records = [(form, name, DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS] + [(MOTION_GATE, None, None)]
-    for i, (form, name, template) in enumerate(sorted(records, key=lambda row: row[0]["formId"])):
-        raw = append_form(raw, form, name, BASE_RECORD_COUNT + i, template)
-    raw = append_form(raw, TOTEM_POWER, TOTEM_NAME, BASE_RECORD_COUNT + len(records), None)
-    return append_turret(raw, BASE_RECORD_COUNT + len(records) + 1)
+    records = [(form, gem_label(key, name), DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS]
+    records.extend([(MOTION_GATE, None, None), (TOTEM_POWER, TOTEM_NAME, None), (TOTEM_ACTOR, None, None)])
+    count = BASE_RECORD_COUNT
+    for form, name, template in sorted(records, key=lambda row: row[0]["formId"]):
+        if form == TOTEM_ACTOR:
+            raw = append_turret(raw, count)
+            count += 2  # NPC_ and its new group
+        else:
+            raw = append_form(raw, form, name, count, template)
+            count += 1
+    return raw
+
+
+def gem_label(key, name):
+    return ("보조 젬: " if key.startswith("sup.") else "스킬 젬: ") + name
 
 
 def append_turret(raw, expected_count):
@@ -283,7 +313,7 @@ def append_form(raw, form, name, expected_count, template_key):
                 elif gate and key == b"FLTV":
                     value = bytes(4)
                 elif key == b"FULL":
-                    value = (name if power else "스킬 젬: " + name).encode() + bytes(1)
+                    value = name.encode() + bytes(1)
                 body += struct.pack("<4sH", key, len(value)) + value
             header = bytearray(raw[offset:offset+24])
             struct.pack_into("<I", header, 4, len(body))
@@ -317,7 +347,7 @@ def compile_esp(work, package, report, sounds):
         template = template_entry(source_key)
         dev_ledger["entries"].append(development_entry(template, form, contentId=key, decidedIn=decided))
         records.append({"record_type": "MiscItem", "editorid": form["editorId"],
-                        "ops": [dict(op, value="스킬 젬: " + name) if op["field_path"] == "Name" else op
+                        "ops": [dict(op, value=gem_label(key, name)) if op["field_path"] == "Name" else op
                                 for op in by_editor[template["editorId"]]["ops"]]})
         bundle.append({"contentId": key, "nameKo": name, "form": dict(form, plan="new"),
                        "ready": True, "shape": ids.DEVELOPMENT_GEMS[key][3]})

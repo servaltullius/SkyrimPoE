@@ -17,7 +17,8 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
     void OnAilments(RE::Actor* target, const Core::StatSnapshot& stats, bool ignited, bool frozen, bool shocked,
         std::uint64_t generation);
     // 스킬이 확정으로 남기는 잔류물(돌발). 원소 착취의 확률과 상관없이 count개를 만든다.
-    void LeaveRemnants(Core::InfusionKind created, std::uint8_t count, const RE::NiPoint3& position, std::uint64_t generation);
+    void LeaveRemnants(Core::InfusionKind created, std::uint8_t count, const RE::NiPoint3& position,
+        std::uint64_t generation, bool infinitePickup = false);
     // 원하는 종류를 하나 소모하고 실제로 낸 종류를 돌려준다. skillKeepPct는 그 스킬만의 소모하지 않을 확률이다.
     [[nodiscard]] std::optional<Core::InfusionKind> Consume(Core::InfusionKind wanted, double skillKeepPct, std::uint64_t generation);
     // 화면 표시용 보유 수

@@ -84,6 +84,40 @@ DEVELOPMENT_GEMS = {
     OFFERING: (OFFERING_FORM, "Soul Offering", "영혼 공물", "S13", ["SoulOfferingPlayer"], 3),
     FRAGMENTS: (FRAGMENTS_FORM, "Fragmentation Rounds", "파편 탄환", "S7",
                 ["FragmentationRoundsAmmoPlayer", "FragmentationRoundsPlayer"], 4),
+    "gem.FreezingMark": ({"formId": "0x000953", "editorId": "SPOE_Gem_FreezingMark"},
+        "Freezing Mark", "동결의 징표", "S13", ["FreezingMarkPlayer"], 4),
+    "gem.Snipe": ({"formId": "0x000954", "editorId": "SPOE_Gem_Snipe"},
+        "Snipe", "저격", "S7", ["SnipePlayer"], 2),
+    "gem.Engage": ({"formId": "0x000955", "editorId": "SPOE_Gem_Engage"},
+        "Engage", "교전", "S4", ["EngagePlayer"], 4),
+    "gem.Eviscerate": ({"formId": "0x000956", "editorId": "SPOE_Gem_Eviscerate"},
+        "Eviscerate", "내장 적출", "S5", ["EvisceratePlayer"], 4),
+    "gem.Sandblast": ({"formId": "0x000957", "editorId": "SPOE_Gem_Sandblast"},
+        "Sandblast", "모래돌풍", "S13", ["SandblastPlayer"], 4),
+    "gem.FrostBomb": ({"formId": "0x000958", "editorId": "SPOE_Gem_FrostBomb"},
+        "Frost Bomb", "서리 폭탄", "S3", ["FrostBombPlayer"], 3),
+    "gem.ElementalWeakness": ({"formId": "0x000959", "editorId": "SPOE_Gem_ElementalWeakness"},
+        "Elemental Weakness", "원소 약화", "S3", ["ElementalWeaknessPlayer"], 3),
+    "gem.WindDancer": ({"formId": "0x00095A", "editorId": "SPOE_Gem_WindDancer"},
+        "Wind Dancer", "바람의 무희", "S8", ["WindDancerPlayer", "TriggeredWindDancerPlayer"], 2),
+    "gem.GhostDance": ({"formId": "0x00095B", "editorId": "SPOE_Gem_GhostDance"},
+        "Ghost Dance", "혼의 춤", "S8", ["GhostDancePlayer"], 4),
+    "gem.InfernalCry": ({"formId": "0x00095C", "editorId": "SPOE_Gem_InfernalCry"},
+        "Infernal Cry", "지옥불 함성", "S13", ["InfernalCryPlayer", "InfernalCryCorpseExplosionPlayer"], 1),
+    "gem.WhispersOfTheDamned": ({"formId": "0x00095D", "editorId": "SPOE_Gem_WhispersOfTheDamned"},
+        "Whispers of the Damned", "저주받은 자의 속삭임", "S13", ["WhispersOfTheDamnedPlayer"], 4),
+    "sup.MagnifiedArea2": ({"formId": "0x00095E", "editorId": "SPOE_Gem_SupMagnifiedArea2"},
+        "Magnified Area II", "범위 확대 II", "S11", ["SupportMagnifiedAreaPlayerTwo"], 3),
+    "sup.ProlongedDuration2": ({"formId": "0x00095F", "editorId": "SPOE_Gem_SupProlongedDuration2"},
+        "Prolonged Duration II", "지속시간 연장 II", "S11", ["ProlongedDurationSupportPlayerTwo"], 1),
+    "sup.CooldownRecovery2": ({"formId": "0x000960", "editorId": "SPOE_Gem_SupCooldownRecovery2"},
+        "Cooldown Recovery II", "재사용 대기시간 회복 II", "S11", ["SupportCooldownRecoveryPlayerTwo"], 2),
+    "sup.RapidAttacks2": ({"formId": "0x000961", "editorId": "SPOE_Gem_SupRapidAttacks2"},
+        "Rapid Attacks II", "빠른 공격 II", "S11", ["SupportRapidAttacksPlayerTwo"], 2),
+    "sup.ElementalArmament2": ({"formId": "0x000962", "editorId": "SPOE_Gem_SupElementalArmament2"},
+        "Elemental Armament II", "원소 병기 II", "S11", ["SupportElementalArmamentPlayerTwo"], 1),
+    "sup.CloseCombat2": ({"formId": "0x000963", "editorId": "SPOE_Gem_SupCloseCombat2"},
+        "Close Combat II", "근접 전투 II", "S11", ["SupportCloseCombatPlayerTwo"], 2),
 }
 
 
@@ -127,15 +161,19 @@ def gem_forms(gems, ledger, records):
         elif gem["nameKo"] not in fields["Name"]:
             raise ValueError(f"Review changed gem name: {key}")
     occupied = {entry["formId"] for entry in ledger["entries"]}
+    editors = set(by_editor)
     for key, (form, name, name_ko, shape, effects, colour) in DEVELOPMENT_GEMS.items():
         if key not in gems:
             continue
         gem = gems[key]
-        if (form["formId"] in occupied or form["editorId"] in by_editor
+        if (form["formId"] in occupied or form["editorId"] in editors
                 or gem.get("contentId") != key or gem.get("nameKo") != name_ko or gem.get("shape") != shape
                 or gem.get("ready") is not True or gem["source"]["grantedEffectId"] != effects[0]
-                or len(gem["effects"]) != len(effects) or gem["effects"][0]["color"] != colour):
+                or [row.get("grantedEffectId") for row in gem["effects"]] != effects
+                or gem["effects"][0]["color"] != colour or (shape == "S11") != key.startswith("sup.")):
             raise ValueError(f"Invalid development {name} identity")
+        occupied.add(form["formId"])
+        editors.add(form["editorId"])
         forms[key] = form.copy()
     if forms.keys() != gems.keys():
         raise ValueError("Missing gem form")
@@ -155,7 +193,7 @@ def audit(raw):
     if set(gems) != old["gem"].keys() | old["sup"].keys() | DEVELOPMENT_GEMS.keys():
         raise ValueError("Gem or support roster changed")
     for key, gem in gems.items():
-        if key != gem["contentId"] or gem["effects"][0]["support"] != (key in old["sup"]):
+        if key != gem["contentId"] or gem["effects"][0]["support"] != key.startswith("sup."):
             raise ValueError(f"Gem identity changed: {key}")
     previous = json.loads((ROOT / "data/packs/gen1/items.json").read_bytes())
     delta = {}

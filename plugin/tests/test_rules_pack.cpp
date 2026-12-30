@@ -2288,6 +2288,81 @@ namespace
         POE_CHECK_NEAR(one.poeManaCost, heavy.poeManaCost, 1e-9);
     }
 
+    void CheckClientGemLoading(const DataPack& pack)
+    {
+        const auto* snipe = pack.FindGem("gem.Snipe", 1, 20);
+        POE_CHECK(snipe && snipe->kind == GemKind::AttackBow && snipe->coldTag && snipe->repeatable);
+        POE_CHECK(snipe->levels.at(1).manaCost == 0 && snipe->levels.at(1).manaCostPerMinute == 526);
+        POE_CHECK(snipe->levels.at(20).manaCostPerMinute == 3557 && snipe->levels.at(40).manaCostPerMinute == 13866);
+        constexpr auto radius = "active_skill_base_area_of_effect_radius";
+        POE_CHECK(!snipe->statSets.at(0).HasEffectiveStat(1, radius));
+        POE_CHECK(snipe->statSets.at(1).GetEffectiveStat(1, radius) == 29);
+        POE_CHECK(snipe->statSets.at(2).GetEffectiveStat(1, radius) == 34);
+        const auto* mark = pack.FindGem("gem.FreezingMark", 1);
+        POE_CHECK(mark && mark->kind == GemKind::Power && mark->levels.at(1).levelRequirement == 23);
+        POE_CHECK(!mark->requiredAttributes[0] && mark->requiredAttributes[1] && mark->requiredAttributes[2]);
+        POE_CHECK(mark->levels.at(1).reqDex == 25 && mark->levels.at(1).reqInt == 25);
+        const auto* whisper = pack.FindGem("gem.WhispersOfTheDamned", 1);
+        POE_CHECK(whisper && whisper->chaosTag && whisper->skillTypes.contains("Warcry"));
+        for (const auto* id : { "gem.Engage", "gem.Eviscerate" }) {
+            const auto* sword = pack.FindGem(id, 1);
+            POE_CHECK(sword && sword->kind == GemKind::AttackMelee);
+            for (const auto& [_, row] : sword->levels)
+                POE_CHECK(row.damageEffectiveness == row.baseMultiplier);
+        }
+        const auto* wind = pack.FindGem("gem.WindDancer", 1, 20);
+        POE_CHECK(wind && wind->persistentBuff && wind->levels.at(1).spiritCost == 30);
+        const auto* gale = wind->FindAdditionalEffect("TriggeredWindDancerPlayer");
+        POE_CHECK(gale && gale->levels.at(20).GetStat(radius) == 20 && gale->levels.at(20).cooldown == .25);
+        const auto* area = pack.FindGem("sup.MagnifiedArea2", 1);
+        POE_CHECK(area && area->isSupport && area->gemFamily == pack.FindGem("sup.MagnifiedArea1", 1)->gemFamily);
+        POE_CHECK_NEAR(area->levels.at(1).costMultiplier, 1.3, 1e-9);
+        for (const auto* id : {
+                 "gem.FreezingMark", "gem.Snipe", "gem.Engage", "gem.Eviscerate", "gem.Sandblast",
+                 "gem.FrostBomb", "gem.ElementalWeakness", "gem.WindDancer", "gem.GhostDance", "gem.InfernalCry",
+                 "gem.WhispersOfTheDamned", "sup.MagnifiedArea2", "sup.ProlongedDuration2", "sup.CooldownRecovery2",
+                 "sup.RapidAttacks2", "sup.ElementalArmament2", "sup.CloseCombat2" }) {
+            const auto* gem = pack.FindGem(id, 1, 20);
+            POE_CHECK(gem && !gem->helpText.empty());
+            const auto text = BuildGemHelpText(*gem, gem->naturalMaxLevel, 20);
+            POE_CHECK(text.find('?') == std::string::npos && text.find('{') == std::string::npos);
+            if (gem->isSupport) {
+                const auto effect = BuildGemEffectText(*gem, 1);
+                POE_CHECK(!effect.empty() && effect.find('?') == std::string::npos);
+            }
+        }
+    }
+
+    void CheckMalformedClientGems(const json& core)
+    {
+        auto changed = core;
+        auto& gems = changed.at("gems");
+        DataPack pack;
+        const auto reject = [&](const char* id, auto change) {
+            auto& gem = gems.at(id);
+            change(gem);
+            std::string reason;
+            POE_CHECK(!pack.LoadFromJsonString(changed.dump(), &reason));
+            POE_CHECK(reason.find(id) != std::string::npos);
+            gem = core.at("gems").at(id);
+        };
+        for (const auto& rate : { json(0), json(-1), json(1.5), json(std::uint64_t{ 1 } << 32) }) {
+            reject("gem.Snipe", [&](json& gem) {
+                gem["effects"][0]["levels"]["40"]["cost"]["ManaPerMinute"] = rate;
+            });
+        }
+        reject("gem.Snipe", [](json& gem) { gem["effects"][0]["levels"]["1"].erase("cost"); });
+        reject("gem.Snipe", [](json& gem) { gem["effects"][0]["levels"]["20"]["cost"]["Mana"] = 1; });
+        reject("gem.Snipe", [](json& gem) { gem["effects"][0]["statSets"][2]["levels"].erase("39"); });
+        reject("gem.Engage", [](json& gem) { gem["effects"][0]["weaponTypes"] = { "Bow" }; });
+        reject("gem.Eviscerate", [](json& gem) { gem["effects"][0]["levels"]["2"]["requirements"]["reqDex"] = -1; });
+        reject("gem.GhostDance", [](json& gem) { gem["effects"][0]["levels"]["1"].erase("spiritReservationFlat"); });
+        reject("gem.WindDancer", [](json& gem) { gem["effects"][1]["levels"]["3"]["cost"]["ManaPerMinute"] = 100; });
+        reject("gem.InfernalCry", [](json& gem) { gem["effects"].erase(1); });
+        reject("sup.RapidAttacks2", [](json& gem) { gem["source"]["gemFamily"] = ""; });
+        reject("sup.CloseCombat2", [](json& gem) { gem["effects"][0]["levels"]["1"]["costMultiplier"] = 1; });
+    }
+
     void CheckDevCyclone(const DataPack& pack)
     {
         const auto* gem = pack.FindGem("gem.Cyclone", 1);
@@ -2548,6 +2623,12 @@ namespace
 }
 
 int CheckChoiceTreeData(const json& root, const DataPack& gems);
+void CheckDevColdBow(const DataPack& pack);
+void CheckDevEvasiveBuffs(const DataPack& pack);
+void CheckDevElementalFields(const DataPack& pack);
+void CheckDevPopularSupports(const DataPack& pack);
+void CheckDevSwordSkills(const DataPack& pack);
+void CheckDevWarcries(const DataPack& pack);
 
 // Test process only. No package, game installation or persistence hooks are involved.
 int CheckClientTrial(const std::filesystem::path& source)
@@ -2578,6 +2659,14 @@ int CheckClientTrial(const std::filesystem::path& source)
     CheckDevChain(core);
     CheckDevBrutality(core);
     CheckDevEquipmentSkills(core);
+    CheckClientGemLoading(core);
+    CheckMalformedClientGems(root.at("core"));
+    CheckDevColdBow(core);
+    CheckDevEvasiveBuffs(core);
+    CheckDevElementalFields(core);
+    CheckDevPopularSupports(core);
+    CheckDevSwordSkills(core);
+    CheckDevWarcries(core);
     CheckDevArmour(items);
     CheckTrialSkills(core, root.at("core").at("meta").at("gemSource").at("cyclone"));
     POE_CHECK(core.ExpectedDefense(80).bestArmour == 1411);
@@ -2644,6 +2733,7 @@ int CheckClientTrial(const std::filesystem::path& source)
 
 // The offline builder separately checks the generation GLOB in the binary ESP.
 void CheckDev10Starter(const DataPack& pack, const SaveGeneration& dev);
+void CheckDevGemFlow(const DataPack& pack, const SaveGeneration& dev);
 void CheckPersistentReservation(const DataPack& pack, const std::string& buff);
 
 int CheckDevPackage(const std::filesystem::path& root)
@@ -2679,9 +2769,12 @@ int CheckDevPackage(const std::filesystem::path& root)
     POE_CHECK(core.Generation() == 1 && items.Generation() == 1);
     POE_CHECK(rules.Values() && rules.Values()->bleed.durationSeconds == 8 && rules.Values()->bleed.playerDurationSeconds == 5);
     const ScopedRulesOverride overrideRules(json::parse(ReadContentFile(root / files[3].path)));
-    CheckDev10Starter(core, { check.identity->game, check.identity->contentGeneration,
-        check.identity->gameVersion, check.identity->buildId, "0.1.0" });
+    const SaveGeneration dev{ check.identity->game, check.identity->contentGeneration,
+        check.identity->gameVersion, check.identity->buildId, "0.1.0" };
+    CheckDev10Starter(core, dev);
+    CheckDevGemFlow(core, dev);
     CheckPersistentReservation(core, "gem.WarBanner");
+    CheckPersistentReservation(core, "gem.GhostDance");
     CheckDevRain(core);
     CheckDevSiphon(core);
     CheckDevSnap(core);
@@ -2690,6 +2783,13 @@ int CheckDevPackage(const std::filesystem::path& root)
     CheckDevChain(core);
     CheckDevBrutality(core);
     CheckDevEquipmentSkills(core);
+    CheckClientGemLoading(core);
+    CheckDevColdBow(core);
+    CheckDevEvasiveBuffs(core);
+    CheckDevElementalFields(core);
+    CheckDevPopularSupports(core);
+    CheckDevSwordSkills(core);
+    CheckDevWarcries(core);
     CheckDevArmour(gen1);
     CheckTrialSkills(core, meta[0].at("gemSource").at("cyclone"));
     std::cout << "Verified development build " << check.identity->buildId << "\n";

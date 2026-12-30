@@ -43,6 +43,10 @@ namespace SkyrimPoE::Core
         if (gemId == kWarBannerGemId) return PowerKind::Banner;
         if (gemId == kSnipersMarkGemId) return PowerKind::Mark;
         if (gemId == kSoulOfferingGemId) return PowerKind::Offering;
+        if (gemId == "gem.FreezingMark") return PowerKind::FreezingMark;
+        if (gemId == "gem.Sandblast") return PowerKind::Sandblast;
+        if (gemId == "gem.InfernalCry") return PowerKind::InfernalCry;
+        if (gemId == "gem.WhispersOfTheDamned") return PowerKind::WhispersOfTheDamned;
         return PowerKind::None;
     }
 

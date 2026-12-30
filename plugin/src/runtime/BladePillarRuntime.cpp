@@ -11,6 +11,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/WarcryRuntime.h"
 
 #include <numbers>
 
@@ -45,6 +46,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t generation, run;
             std::shared_ptr<const Core::StatSnapshot> attack;
             Rules rules;
+            Core::WarcryEmpowerment bonus;
             Core::BladePillarTime time{};
             bool pendingEruption = true;
         };
@@ -109,7 +111,8 @@ namespace SkyrimPoE::Runtime
                 if (!SkillExecution::CanDamageTarget(player, target.get(), false)) continue;
                 if (zap) ProjectileRuntime::DrawArcBolt(Tip(p), ProjectileGeometry::ActorAimCenter(target.get()));
                 const auto dealt = DealGrantedAttack(zap ? GrantedHit::BladeZap : GrantedHit::BladeEruption,
-                    target.get(), *p.attack, *g_pack, *g_config, p.generation, zap ? p.rules.zapMultiplier : p.rules.eruptionMultiplier);
+                    target.get(), *p.attack, *g_pack, *g_config, p.generation,
+                    zap ? p.rules.zapMultiplier : p.rules.eruptionMultiplier, p.bonus);
                 if (dealt > 0 && SaveLoad::IsTestSessionOpen()) {
                     std::scoped_lock lock(g_mutex);
                     if (epoch == g_epoch.load() && g_probe.target == target->GetFormID()) {
@@ -159,6 +162,9 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lock(g_mutex);
         if (g_epoch.load() != epoch || generation != CombatHooks::CombatGeneration()) return;
         const auto count = g_uses.Spend(radius);
+        if (!count) return;
+        // One trigger can create several blades. Only the eruption is a melee hit.
+        const auto bonus = WarcryRuntime::TakeAttack(true, generation);
         for (unsigned i = 0; i < count; ++i) {
             // The first blade erupts on the contact. Space the rest within the slam.
             auto pos = center;
@@ -169,7 +175,7 @@ namespace SkyrimPoE::Runtime
                 pos.y += static_cast<float>(std::sin(angle) * offset);
             }
             TrimBlades(rules->activeLimit - 1);
-            g_pillars.push_back({ pos, world, generation, run, snapshot, *rules });
+            g_pillars.push_back({ pos, world, generation, run, snapshot, *rules, bonus });
             if (g_probe.target) ++g_probe.created;
         }
     }

@@ -38,6 +38,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
             Kind kind{};
             bool twice{};     // 효과를 두 번 준다(잔류물 패시브)
             bool grounded{};  // 바닥 높이를 맞췄다
+            bool infinitePickup{};  // 서리 폭탄이 남긴 잔류물에만 적용
         };
         struct State
         {
@@ -116,7 +117,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         }
 
         // 잔류물 패시브(추가 생성, 두 배, 원소 평형)를 적용해 바닥에 놓는다.
-        void Drop(const Frame& frame, std::span<const Kind> created, const RE::NiPoint3& position)
+        void Drop(const Frame& frame, std::span<const Kind> created, const RE::NiPoint3& position, bool infinitePickup = false)
         {
             const auto& p = frame.stats->passiveAilments;
             std::vector<Remnant> made;
@@ -124,7 +125,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
                 const unsigned count = Roll() < p.remnantExtraChancePct ? 2 : 1;
                 for (unsigned i = 0; i < count; ++i)
                     made.push_back({ .position = position, .kind = frame.stats->infusionRules.RemnantFor(kind),
-                        .twice = Roll() < p.remnantDoubleChancePct });
+                        .twice = Roll() < p.remnantDoubleChancePct, .infinitePickup = infinitePickup });
             }
             if (made.empty()) return;
             std::scoped_lock lock(g_mutex);
@@ -166,11 +167,11 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         Drop(*frame, created, target->GetPosition());
     }
 
-    void LeaveRemnants(Kind created, std::uint8_t count, const RE::NiPoint3& position, std::uint64_t generation)
+    void LeaveRemnants(Kind created, std::uint8_t count, const RE::NiPoint3& position, std::uint64_t generation, bool infinitePickup)
     {
         const auto frame = Current();
         if (!frame || generation != frame->generation || MapDeviceRuntime::IsDeathEscapeInFlight()) return;
-        Drop(*frame, std::vector<Kind>(count, created), position);
+        Drop(*frame, std::vector<Kind>(count, created), position, infinitePickup);
     }
 
     std::optional<Kind> Consume(Kind wanted, double skillKeepPct, std::uint64_t generation)
@@ -240,7 +241,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
                 if (drop.remaining <= 0.0) return true;
                 const double distance = here.GetDistance(drop.position);
                 // 그 종류가 가득 찼으면 줍지 않고 자리가 날 때까지 바닥에 둔다.
-                if (distance <= reach && s.infusions.Collect(drop.kind, s.clock, rules, Roll)) {
+                if ((drop.infinitePickup || distance <= reach) && s.infusions.Collect(drop.kind, s.clock, rules, Roll)) {
                     if (drop.twice) (void)s.infusions.Collect(drop.kind, s.clock, rules, Roll);
                     collected.push_back(drop);
                     return true;

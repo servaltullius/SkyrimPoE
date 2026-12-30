@@ -23,6 +23,7 @@ namespace SkyrimPoE::Core
         BannerBuff banner;
         double offeringSpellDamageIncPct = 0.0;
         bool marks = false;  // 징표가 하나라도 걸려 있다. 값은 적마다 달라 맞는 순간에 그 적의 것을 읽는다
+        double freezingMarkColdGainPct = 0.0;
         bool operator==(const SkillBuffs&) const = default;
     };
 

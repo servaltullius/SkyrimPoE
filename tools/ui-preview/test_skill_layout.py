@@ -291,12 +291,23 @@ def test_switch_previews_and_spends_spirit(preview_page):
 
 def test_runtime_ticks_and_escape_keep_the_place(preview_page):
     js = open_skills(preview_page)
-    js("""row(1);press('담을 주문');
+    # 250ms마다 오는 다음 미리보기 값이 끼어들기 전에 같은 호출에서 갱신과 두 표기를 확인한다.
+    observed = js("""row(1);press('담을 주문');
         window.kept=[q('.sk2-board-title'),pick('화염구'),all('.sk2-name')[1]];pick('화염구').focus();
-        poeUpdateSkillRuntime(JSON.stringify({slots:[{slotIndex:1,meta:{...model.slots[1].meta,energy:99}}]}))""")
-    assert js("kept.every(n=>n.isConnected) && document.activeElement===kept[1]")
-    assert js("figures()['에너지']") == "99 / 100"
-    assert "99 / 100" in js("all('.sk2-row')[1].textContent")
+        window.readEnergy=()=>({kept:kept.every(n=>n.isConnected) && document.activeElement===kept[1],
+            figure:figures()['에너지'], row:all('.sk2-row')[1].textContent});
+        poeUpdateSkillRuntime(JSON.stringify({slots:[{slotIndex:1,meta:{...model.slots[1].meta,energy:99}}]}));
+        readEnergy()""")
+    assert observed["kept"]
+    assert observed["figure"] == "99 / 100"
+    assert "99 / 100" in observed["row"]
+    # 실제 자동 갱신도 초점을 옮기지 않고 두 곳을 같은 값으로 바꿔야 한다.
+    wait = preview_page[3]
+    wait("(window.observedTick=readEnergy()).figure !== '99 / 100'")
+    tick = js("observedTick")
+    assert tick["kept"]
+    assert tick["figure"].endswith(" / 100") and tick["figure"] != "99 / 100"
+    assert tick["figure"] in tick["row"]
     # 새 자료가 오면 화면을 다시 그리지만 고른 칸과 초점은 남는다.
     js("poeCommand(JSON.stringify({op:'refresh'}))")
     assert js("document.activeElement===pick('화염구') && q('.sk2-board-title').textContent.includes('치명타 시 시전')")

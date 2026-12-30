@@ -99,7 +99,8 @@ namespace SkyrimPoE::Core
             return recipients;
         }
 
-        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0)
+        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0,
+            bool beginEffect = false)
         {
             Refresh(stats);
             if (!gemInstanceId) return false;
@@ -108,6 +109,7 @@ namespace SkyrimPoE::Core
             const auto& a = stats.passiveAilments.allies;
             const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 : entry->cost;
             entry->current -= spent;
+            if (beginEffect) activeSkills_.insert_or_assign(gemInstanceId, ActiveSkill{ entry->skill, entry->banner });
             if (a.rageAfterGlory > 0.0) rageRemaining_ = 20.0;
             if (a.penetrationPerUsePct > 0.0 || a.attackPerGloryPct > 0.0)
                 uses_.push_back({ 6.0, spent });
@@ -131,13 +133,17 @@ namespace SkyrimPoE::Core
             Refresh(stats);
             if (!gemInstanceId) return;
             if (!active) {
-                activeSkills_.erase(gemInstanceId);
+                EndEffect(gemInstanceId);
                 return;
             }
             const auto entry = std::ranges::find(entries_, gemInstanceId, &Entry::id);
             if (entry != entries_.end())
                 activeSkills_.insert_or_assign(gemInstanceId, ActiveSkill{ entry->skill, isBanner });
         }
+
+        // The launching snapshot may no longer be equipped. Ending a disk must not
+        // use that snapshot to replace the current inventory or its Glory balances.
+        void EndEffect(std::uint64_t gemInstanceId) { activeSkills_.erase(gemInstanceId); }
 
         [[nodiscard]] double Current(std::uint64_t id) const noexcept
         {

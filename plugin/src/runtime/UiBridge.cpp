@@ -41,6 +41,9 @@
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "core/SwordSkills.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/TrueHudBridge.h"
@@ -704,6 +707,15 @@ namespace SkyrimPoE::Runtime
                 j["maxStages"] = view.maxStages;
                 j["bursts"] = view.bursts;
                 break;
+            case BuffRuntime::BuffKind::WindDancer:
+            case BuffRuntime::BuffKind::GhostDance:
+                j["kind"] = view.kind == BuffRuntime::BuffKind::WindDancer ? "windDancer" : "ghostDance";
+                j["stages"] = view.stages;
+                j["maxStages"] = view.maxStages;
+                j["nextRecoverySec"] = CeilTenth(view.nextRecoverySec);
+                j["bursts"] = view.bursts;
+                j["recoveries"] = view.recoveries;
+                break;
             case BuffRuntime::BuffKind::TimeOfNeed:
                 j["kind"] = "timeOfNeed";
                 // 매 프레임 바뀌는 값이라 0.1초로 묶어 실시간 푸시가 바뀔 때만 나가게 한다.
@@ -744,13 +756,38 @@ namespace SkyrimPoE::Runtime
                 j["lingerSeconds"] = view.bannerGem == gem ? std::ceil(view.bannerLingerSeconds) : 0.0;
                 WriteGlory(j, *computed, *snapshot);
                 break;
-            case Core::PowerKind::Mark: {
+            case Core::PowerKind::Mark:
+            case Core::PowerKind::FreezingMark: {
+                const bool cold = kind == Core::PowerKind::FreezingMark;
+                unsigned count = 0;
                 double seconds = 0.0;
-                for (const auto& mark : view.marks) seconds = std::max(seconds, mark.remaining);
+                for (const auto& mark : view.marks) {
+                    if ((mark.critBonusPct == 0) != cold) continue;
+                    ++count;
+                    seconds = std::max(seconds, mark.remaining);
+                }
                 j["kind"] = "mark";
-                j["active"] = !view.marks.empty();
-                j["count"] = view.marks.size();
+                j["active"] = count > 0 || (cold && view.coldSeconds > 0);
+                j["count"] = count;
                 j["seconds"] = std::ceil(seconds);
+                if (cold) {
+                    j["coldSeconds"] = std::ceil(view.coldSeconds);
+                    j["coldGainPct"] = view.coldGainPct;
+                }
+                break;
+            }
+            case Core::PowerKind::Sandblast:
+                j["kind"] = "sandblast";
+                j["seconds"] = std::ceil(SwordSkillRuntime::StormSeconds(gem));
+                break;
+            case Core::PowerKind::InfernalCry:
+            case Core::PowerKind::WhispersOfTheDamned: {
+                const bool infernal = kind == Core::PowerKind::InfernalCry;
+                const auto cry = WarcryRuntime::GetView(infernal);
+                j["kind"] = infernal ? "infernalCry" : "whispers";
+                j["remaining"] = cry.remaining;
+                j["count"] = cry.enemies;
+                j["seconds"] = std::ceil(cry.seconds);
                 break;
             }
             default:
@@ -781,7 +818,8 @@ namespace SkyrimPoE::Runtime
                 return true;
             }
             const auto power = Core::PowerKindOf(slot.gem.gemId);
-            if (power == Core::PowerKind::Banner || power == Core::PowerKind::Mark || power == Core::PowerKind::Offering) {
+            if (power == Core::PowerKind::Banner || Core::IsMarkPower(power) || power == Core::PowerKind::Offering ||
+                Core::IsWarcryPower(power) || power == Core::PowerKind::Sandblast) {
                 out["buff"] = BuildSkillBuffJson(power, slot, computed, skillBuffs, snapshot);
                 return true;
             }
@@ -846,6 +884,11 @@ namespace SkyrimPoE::Runtime
                 {"magickaCost", display(view.cost.magicka)}, {"healthCost", display(view.cost.health)},
                 {"insufficientMagicka", view.insufficientMagicka}, {"insufficientHealth", view.insufficientHealth} };
             result["hail"] = instance.gemId == "gem.HailstormRounds";
+            result["snipe"] = instance.gemId == "gem.Snipe";
+            if (gem && gem->snipe) {
+                result["minDrawSec"] = display(gem->snipe->minimumSec);
+                result["perfectSec"] = display(gem->snipe->windowSec);
+            }
             if (gem && gem->IsHail()) {
                 const auto ammo = BowCombatRuntime::HailStatus(instance.instanceId);
                 result["hail"] = true;
@@ -889,10 +932,13 @@ namespace SkyrimPoE::Runtime
                         entry["bow"]["weaponMismatch"] = view->weaponMismatch;
                         entry["bow"]["resolved"] = view->resolved;
                         entry["bow"]["resolvedSlot"] = view->resolvedSlot;
+                        entry["bow"]["sneakSnipe"] = view->sneakSnipe;
                     }
                     include = true;
                 }
                 if (include) {
+                    entry["gemId"] = slot.gem.gemId;
+                    entry["runtimeKey"] = std::to_string(slot.gem.instanceId);
                     slots.push_back(std::move(entry));
                 }
             }
@@ -1001,6 +1047,8 @@ namespace SkyrimPoE::Runtime
         {
             json j;
             j["instanceId"] = gem.instanceId;
+            // Preserve the exact 64-bit identity in JS without changing the existing command schema.
+            if (depth == 0) j["runtimeKey"] = std::to_string(gem.instanceId);
             j["gemId"] = gem.gemId;
             j["level"] = gem.level;
             j["xp"] = gem.xp;
@@ -1571,7 +1619,7 @@ namespace SkyrimPoE::Runtime
 
         // 원본 공격과 활 스킬 칸의 수치. 지금 값과 보조를 더 끼웠을 때의 값이 같은 함수를 쓴다(결정 557).
         json NativeAttackStatsJson(RE::PlayerCharacter* player, const Core::SkillSlot& s,
-            const Core::NativeAttackAugmentStats& augment, const std::optional<NativeAttackRuntime::AttackSlotView>& view,
+            Core::NativeAttackAugmentStats augment, const std::optional<NativeAttackRuntime::AttackSlotView>& view,
             const Core::StatSnapshot* snap)
         {
             // 결정 410: 연결한 원본 공격이 받는 패시브·장비의 증가(공격 속도는 피해로 환산, 격노 포함).
@@ -1581,6 +1629,7 @@ namespace SkyrimPoE::Runtime
                     ? Core::NativeIncreaseMult(base, snap, kind) * snap->NativeAttackFactor(kind.melee) : 1.0;
             };
             const bool bowSlot = view && view->input == Core::SkillInputSlot::BowRelease;
+            if (snap && g_dataPack) Core::ApplyLinkedAttackBonuses(augment, s, *g_dataPack, *snap, !bowSlot);
             const auto gem = bowSlot ? Core::ResolveBowGemStats(*g_dataPack, s.gem.gemId, s.gem.level,
                 snap ? snap->requiredAttributeSkillLevels : std::array<int, 3>{},
                 snap ? snap->SkillQuality(s.gem.quality) : s.gem.quality) : std::nullopt;
@@ -1619,11 +1668,12 @@ namespace SkyrimPoE::Runtime
             attack.update(BowCostStatus(gem, augment, snap, view->readiness, s.gem));
             const double bowPassive = passiveMult(gem && gem->IsHail() ? Core::BowSecondaryHitPacket(*gem, 1.0, augment, weaponHit) :
                 gem ? Core::BowPrimaryAilmentPacket(*gem, 1.0, augment, weaponHit) : weaponHit.Split(1.0),
-                { .attack = true, .projectile = true, .area = gem && gem->IsRain() });
+                { .attack = true, .projectile = true, .area = gem && gem->IsRain(), .channelling = gem && gem->snipe.has_value() });
             attack["passiveDamageMult"] = RoundHundredth(bowPassive);
             attack["hitDamageMult"] = RoundHundredth((gem ? gem->DamageAtEngineSpeed() : 1.0) * weaponDamage *
                 Core::BowSupportScale(augment, false, false) * bowPassive *
-                (gem && gem->IsRain() ? augment.areaDamageMult : 1.0));
+                (gem && gem->IsRain() ? augment.areaDamageMult : 1.0) *
+                (snap && gem && gem->snipe ? Core::SnipeChannelSpeedRatio(augment, *snap) : 1.0));
             attack["additionalProjectiles"] = augment.additionalProjectiles;
             attack["pierceCount"] = augment.pierceCount + (gem && gem->fragments ? gem->fragments->pierce : 0u);
             attack["fragments"] = gem && gem->fragments ? gem->count + augment.additionalProjectiles : 0u;
@@ -2063,6 +2113,7 @@ namespace SkyrimPoE::Runtime
                             }
                             attack["resolved"] = view->resolved;
                             attack["assigned"] = view->assigned;
+                            attack["sneakSnipe"] = view->sneakSnipe;
                             attack["weaponMismatch"] = view->weaponMismatch;
                             attack["cycloneFirst"] = view->cycloneFirst;
                             attack["resolvedSlot"] = view->resolvedSlot;
@@ -2086,6 +2137,19 @@ namespace SkyrimPoE::Runtime
                         // P3-7: 대리 파워(포효 키)를 쓰는 칸. 철의 수호는 예약 버프이면서 파워라 켜기와 함께 보인다.
                         sj["powerSlot"] = def != nullptr && ProxySpellRuntime::UsesPowerProxy(*def, worldGeneration);
                         sj["gem"] = SerializeGemInstance(s.gem, snap.get(), 0, static_cast<std::uint8_t>(i));
+                        // Sword gems use their full computed cost and damage. Only their input competes with native attacks.
+                        if (worldGeneration == 1 && (s.gem.gemId == Core::SwordSkills::kEngage ||
+                                s.gem.gemId == Core::SwordSkills::kEviscerate)) {
+                            if (const auto view = NativeAttackRuntime::DescribeAttackSlot(state, i, snap.get())) {
+                                sj["nativeAttack"] = {
+                                    { "sword", true },
+                                    { "input", view->input == Core::SkillInputSlot::PowerAttack ? "powerAttack" : "normalAttack" },
+                                    { "resolved", view->resolved }, { "assigned", view->assigned },
+                                    { "weaponMismatch", view->weaponMismatch }, { "cycloneFirst", view->cycloneFirst },
+                                    { "resolvedSlot", view->resolvedSlot }, { "candidates", view->candidates }
+                                };
+                            }
+                        }
                         (void)AttachSlotRuntime(sj, s, worldGeneration, metaViews[i], buffViews[i],
                             snap.get(), i, skillBuffs);
                         if (snap && snap->slotStats[i].gemId == s.gem.gemId) {

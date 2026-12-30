@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BowGemStats.h"
+#include "core/Warcries.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
 #include "core/ProjectileStats.h"
@@ -53,6 +54,10 @@ namespace SkyrimPoE::Core
         double extraForkChancePct = 0.0;
         unsigned fragments = 0;  // 이 볼트가 흩어지는 파편 수. 엔진이 쏜 볼트까지 센다
         std::shared_ptr<RainRelease> rain;
+        std::optional<WarcryEmpowerment> empowerment;
+        bool perfectSnipe = false;
+        std::uint64_t snipeGeneration{}, snipeRun{};
+        bool repeatedShot = false;
         // 엔진 화살은 맞은 자리와 상대만 알려 주고, 피해는 우리가 따로 준다.
         [[nodiscard]] bool MarksOnly() const noexcept { return rain || fragments != 0; }
 
@@ -177,7 +182,16 @@ namespace SkyrimPoE::Core
         BowCriticalHit criticalHit;
         bool suppressed = false;
         bool retryPastActor = false;
+        bool canConsumeFreeze = false;
+        bool consumedFreeze = false;
     };
+
+    struct SnipeExplosion
+    {
+        double damage{}, radiusSkyrim{}, coldFraction{};
+    };
+    [[nodiscard]] std::optional<SnipeExplosion> PlanSnipeExplosion(const BowArrowHit& hit, double directDamage,
+        double radiusMultiplier) noexcept;
 
     // 스킬 칸을 다시 읽지 않고 발사 시점의 연결과 엔진에서 확인한 결과만 보관한다.
     struct BowShotReport
@@ -220,7 +234,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] std::shared_ptr<const BowShotSnapshot> FindShot(std::uint64_t shotId, double now) const noexcept;
 
         // B가 유효한 화살 핸들을 돌려줘야 차감할 비용이 된다. 같은 발사의 추가 화살은 무료다.
-        bool AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now);
+        bool AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now,
+            WarcryEmpowerment (*takeAttack)() = nullptr);
         [[nodiscard]] bool TracksArrow(std::uint32_t handle, double now) const noexcept;
         [[nodiscard]] bool OwnsChild(std::uint64_t shotId, std::uint32_t handle, double now) const noexcept;
         void CancelUnpaid(std::uint64_t shotId) noexcept;
@@ -254,6 +269,9 @@ namespace SkyrimPoE::Core
             double expiresAt;
             Payment payment = Payment::Reserved;
             bool applied = false;
+            std::vector<std::uint32_t> snipeTargets;
+            // CaptureFirst가 원본 스냅숏의 수명으로 사수 원인을 추적한다.
+            std::shared_ptr<const BowShotSnapshot> launchOwner;
         };
         struct Arrow
         {

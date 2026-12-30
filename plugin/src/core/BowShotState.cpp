@@ -93,6 +93,20 @@ namespace SkyrimPoE::Core
             (stats && stats->poe2Passives ? stats->NativeAttackFactor(false, false, hit.flight.travel.Total() / 100.0) : 1.0);
     }
 
+    std::optional<SnipeExplosion> PlanSnipeExplosion(const BowArrowHit& hit, double directDamage,
+        double radiusMultiplier) noexcept
+    {
+        if (!hit.shot || !hit.applyEffects || hit.suppressed || !hit.shot->perfectSnipe ||
+            !hit.shot->gemStats || !hit.shot->gemStats->snipe || !(directDamage > 0.0)) return {};
+        const auto& gem = *hit.shot->gemStats;
+        const auto& burst = hit.consumedFreeze ? gem.snipe->frozen : gem.snipe->normal;
+        // 직격은 이미 공격 속도·당김·치명타·투사체 보정을 받았다. 공격 피해 계수만 해당 폭발로 바꾼다.
+        const auto damage = directDamage * burst.attackDamageMult / gem.attackDamageMult * hit.shot->supports.areaDamageMult;
+        const auto radius = burst.radiusSkyrim * radiusMultiplier;
+        if (!std::isfinite(damage) || !(damage > 0.0) || !std::isfinite(radius) || !(radius > 0.0)) return {};
+        return SnipeExplosion{damage, radius, burst.coldFraction};
+    }
+
     double BowAfterChainDamageMult(const BowArrowHit& hit, unsigned lightningBeamHop) noexcept
     {
         // Chains consume the last continuation budget, so every later hop still has Chain kind.
@@ -145,6 +159,7 @@ namespace SkyrimPoE::Core
     {
         auto repeated = shot;
         repeated.repeats = false;
+        repeated.repeatedShot = true;
         repeated.cost = {};
         repeated.criticalHit = ResolveBowCriticalHit(repeated, critRollPct);
         return repeated;
@@ -224,6 +239,7 @@ namespace SkyrimPoE::Core
             arrow.flight.pierceChancePct = arrow.flight.pierceEachHitPct = 0.0;
             arrow.flight.canFork = false;
         }
+        native->empowerment = shot.snapshot->empowerment;
         shot.snapshot = std::make_shared<const BowShotSnapshot>(std::move(*native));
         return true;
     }
@@ -266,7 +282,8 @@ namespace SkyrimPoE::Core
         }
     }
 
-    bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now)
+    bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now,
+        WarcryEmpowerment (*takeAttack)())
     {
         if (!handle || !shotId) return false;
         const auto shot = shots_.find(shotId);
@@ -277,7 +294,19 @@ namespace SkyrimPoE::Core
         const auto kind = flight.kind;
         const bool retry = flight.retriedBody;
         arrows_.insert_or_assign(handle, Arrow{ shotId, std::move(flight) });
-        if (shot->second.payment == Payment::Reserved) shot->second.payment = Payment::Due;
+        if (shot->second.payment == Payment::Reserved) {
+            shot->second.payment = Payment::Due;
+            // 실제 발사에 성공한 첫 화살만 공격 횟수를 쓴다. 파생 화살과 반복은 이 값을 물려받는다.
+            if (takeAttack && !shot->second.snapshot->repeatedShot) {
+                const auto bonus = takeAttack();
+                if (bonus.chaosPct || bonus.firePct) {
+                    auto empowered = std::make_shared<BowShotSnapshot>(*shot->second.snapshot);
+                    empowered->empowerment = bonus;
+                    shot->second.launchOwner = std::move(shot->second.snapshot);
+                    shot->second.snapshot = std::move(empowered);
+                }
+            }
+        }
 
         const auto& snapshot = *shot->second.snapshot;
         if (!snapshot.nativeShot && ParseAttackBindingId(snapshot.input.gemId) == NativeAttackKind::BowShot && !retry) {
@@ -409,10 +438,18 @@ namespace SkyrimPoE::Core
             return contact;
         }
         if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
-        if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect))) return std::nullopt;
+        if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect) ||
+            (snapshot->gemStats->snipe && !snapshot->perfectSnipe))) return std::nullopt;
         BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit };
         if (actor) {
             arrow.hitTaken = true;
+            if (result.applyEffects && snapshot->perfectSnipe && isHostile && !targetIsPlayer && targetId) {
+                auto& visited = shot->second.snipeTargets;
+                if (std::ranges::find(visited, targetId) == visited.end()) {
+                    visited.push_back(targetId);
+                    result.canConsumeFreeze = true;
+                }
+            }
             if (auto* report = snapshot->nativeShot ? nullptr : ReportFor(arrow.shotId)) {
                 ++report->hits;
                 report->changedAt = now;

@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/ColdBowRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 
 #include "core/DamageConversion.h"
@@ -98,7 +99,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             if (!snapshot.poe2Passives) return { base, base, base.TotalAverage() };
             const bool area = shot.rain || shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
                               shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt ||
-                              shot.gemStats->effect == Core::BowGemEffect::FreezeShatter;
+                              shot.gemStats->effect == Core::BowGemEffect::FreezeShatter || shot.gemStats->snipe.has_value();
             auto support = shot.supports.supportDamage;
             if (shot.rain && shot.rain->paid && shot.rain->frenzy) {
                 const auto& p = snapshot.passiveAilments.weaponNodes;
@@ -107,7 +108,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                 support.frenzyLightningPct = p.frenzyLightningPct;
             }
             return ResolveNativeHit(target, base, snapshot, { .attack = true, .projectile = true, .area = area,
-                .piercedEnemies = piercedEnemies, .supportDamage = support }, false, false,
+                .channelling = shot.gemStats->snipe.has_value(), .piercedEnemies = piercedEnemies,
+                .supportDamage = support, .warcry = shot.empowerment.value_or(Core::WarcryEmpowerment{}) }, false, false,
                 shot.supports.dealNoElemental, shot.supports.dealNoChaos, critical);
         }
 
@@ -362,6 +364,9 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         const auto& shot = *hit.shot;
         const auto& stats = *shot.gemStats;
         switch (stats.effect) {
+        case Core::BowGemEffect::Snipe:
+            ColdBowRuntime::Explode(hit, directTarget, point, scaledSkyrimDamage, pack);
+            break;
         case Core::BowGemEffect::Fragments:
             if (directTarget) FragmentRuntime::Land(hit, directTarget->GetFormID(), true);
             break;
@@ -444,7 +449,11 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
                                  packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average()) *
                                 std::max(0.0, 1.0 + stats.effectAilments.poisonEffectMorePct / 100.0);
             auto applyPoison = [&](RE::Actor* actor) {
-                if (AilmentRuntime::ApplyBowPoison(actor, base, stats.poisonDurationSec, snapshot) &&
+                // 폭발의 기초 피해는 공통이지만 근접 전투 보조의 거리는 맞은 적마다 다르다.
+                const auto& support = shot.supports.supportDamage;
+                const double proximity = support.closeCombatPct > 0.0 ? support.CloseCombatMultiplier(
+                    player->GetPosition().GetDistance(actor->GetPosition()) / (10.0 * Core::kPoe2ToSkyrimDistanceScale)) : 1.0;
+                if (AilmentRuntime::ApplyBowPoison(actor, base * proximity, stats.poisonDurationSec * support.durationMult, snapshot) &&
                     SaveLoad::IsTestSessionOpen()) ++g_counts.poisonApplications;
             };
             // 활이 맞은 적은 대형 액터 발밑 원점이 범위 밖에 있어도 폭발에 닿았다.
@@ -458,7 +467,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             if (!stats.stormcallerBolt || !shot.stats) break;
             const auto& bolt = *stats.stormcallerBolt;
             const auto run = directTarget ? MapDeviceRuntime::GetMapActorScaling(directTarget->GetFormID()).runId : 0;
-            const double duration = bolt.delaySec * std::max(0.0, 1.0 + snapshot.passiveAilments.skillDurationIncPct / 100.0);
+            const double duration = bolt.delaySec * shot.supports.supportDamage.durationMult * std::max(0.0, 1.0 + snapshot.passiveAilments.skillDurationIncPct / 100.0);
             const double damage = scaledSkyrimDamage * bolt.attackDamageMult / stats.attackDamageMult * shot.supports.areaDamageMult;
             std::scoped_lock lock(g_stormcallerMutex);
             g_stormcallerBolts.push_back({ hit.shot, directTarget ? directTarget->GetHandle() : RE::ActorHandle{},

@@ -116,6 +116,12 @@ add_library(skyrimpoe_core STATIC
     src/core/ReachGeometry.cpp
     src/core/FragmentShot.cpp
     src/core/PowerSkills.cpp
+    src/core/ColdBow.cpp
+    src/core/EvasiveBuffs.cpp
+    src/core/ElementalFields.cpp
+    src/core/PopularSupports.cpp
+    src/core/SwordSkills.cpp
+    src/core/Warcries.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/Totems.cpp
@@ -215,6 +221,11 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/SandDiskRuntime.cpp
         src/runtime/BladePillarRuntime.cpp
         src/runtime/SkillBuffRuntime.cpp
+        src/runtime/ColdBowRuntime.cpp
+        src/runtime/EvasiveBuffRuntime.cpp
+        src/runtime/ElementalFieldRuntime.cpp
+        src/runtime/WarcryRuntime.cpp
+        src/runtime/SwordSkillRuntime.cpp
         src/runtime/MeleeReachRuntime.cpp
         src/runtime/SummonLimitRuntime.cpp
         src/runtime/GrantedAttack.cpp
@@ -317,6 +328,12 @@ add_executable(skyrimpoe_tests
     tests/test_projectile_stats.cpp
     tests/test_sound_cues.cpp
     tests/test_skill_buffs.cpp
+    tests/test_cold_bow.cpp
+    tests/test_evasive_buffs.cpp
+    tests/test_elemental_fields.cpp
+    tests/test_popular_supports.cpp
+    tests/test_sword_skills.cpp
+    tests/test_warcries.cpp
     tests/test_fragment_shot.cpp
     tests/test_spirit_breakdown.cpp
     tests/test_socket_preview.cpp

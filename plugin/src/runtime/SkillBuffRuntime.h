@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PowerSkills.h"
+#include "core/ColdBow.h"
 #include "core/Types.h"
 #include "runtime/PassiveRuntime.h"
 
@@ -32,6 +33,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
 
     // 이 적의 징표가 치명타 피해 보너스에 더하는 값. 징표가 없으면 0.
     [[nodiscard]] bool IsMarked(RE::FormID actor);
+    [[nodiscard]] Core::FreezeMarkHit BeforeFreeze(RE::FormID actor);
+    void OnFreeze(RE::Actor* target, Core::FreezeMarkHit hit, std::uint64_t generation);
     [[nodiscard]] double MarkCritBonusPct(RE::FormID actor);
     // 깃발의 범위 안에 있는 동료의 공격 피해 배율. 깃발이 없거나 밖이면 1.
     [[nodiscard]] double AllyBannerFactor(RE::Actor* ally, const Core::StatSnapshot& stats);
@@ -54,6 +57,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         double offeringSeconds = 0.0;
         RE::FormID offeringMinion = 0;
         std::vector<Core::MarkState::Mark> marks;
+        double coldSeconds{}, coldGainPct{};
     };
     [[nodiscard]] View GetView();
 }

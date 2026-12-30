@@ -15,6 +15,9 @@
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TotemRuntime.h"
 
@@ -195,11 +198,19 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation == CombatHooks::CombatGeneration()) (void)glory.Gain(stats, gemInstanceId, amount, enemy, source, atEvent);
     }
 
-    bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation)
+    bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation,
+        bool beginEffect)
     {
         std::scoped_lock lock(historyMutex);
         return generation == CombatHooks::CombatGeneration() &&
-            glory.TrySpend(stats, gemInstanceId, stats.passiveAilments.allies.keepGloryPct > 0.0 ? RollPercent() : 100.0);
+            glory.TrySpend(stats, gemInstanceId, stats.passiveAilments.allies.keepGloryPct > 0.0 ? RollPercent() : 100.0,
+                beginEffect);
+    }
+
+    void EndGloryEffect(std::uint64_t gemInstanceId)
+    {
+        std::scoped_lock lock(historyMutex);
+        glory.EndEffect(gemInstanceId);
     }
 
     TotemResources ReadTotemResources(std::uint64_t generation)
@@ -243,12 +254,25 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (!planted && expiredCost > 0.0) glory.RefundBanner(stats, gemInstanceId, expiredCost);
     }
 
+    unsigned ConsumeSwordFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        if (stats.gemGeneration != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) return 0;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return 0;
+        const unsigned n = charges.ConsumeAll(Core::ChargeKind::Frenzy, stats.chargeRules, RollPercent);
+        if (n) {
+            history.Record(PC::ConsumedFrenzy);
+            QueueConsumptionRecovery(stats, { 0, n, 0 });
+        }
+        return n;
+    }
+
     void GainCharge(const Core::StatSnapshot& stats, Core::ChargeKind kind, unsigned amount, std::uint64_t generation)
     {
         if (amount == 0) return;
         std::scoped_lock lock(historyMutex);
         if (generation == CombatHooks::CombatGeneration())
-            NoteGained(charges.Gain(kind, amount, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(kind, amount, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     void TryGrantOnslaught(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -340,7 +364,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (amount == 0) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
-        NoteGained(charges.Gain(Core::ChargeKind::Endurance, amount, stats.chargeRules, RollPercent));
+        NoteGained(charges.Gain(Core::ChargeKind::Endurance, amount, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     bool ResolveDeflection(const Core::StatSnapshot& stats, bool natural, std::uint64_t generation)
@@ -352,7 +376,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation != CombatHooks::CombatGeneration()) return natural;
         const auto result = history.ResolveDeflection(natural, passives.HasFeint());
         if (result.grantFrenzy)
-            NoteGained(charges.Gain(Core::ChargeKind::Frenzy, 1, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(Core::ChargeKind::Frenzy, 1, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
         return result.deflected;
     }
 
@@ -361,7 +385,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (stats.chargeRules.combatFrenzySeconds <= 0.0 || MapDeviceRuntime::IsUninstallCleanupActive()) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
-        NoteGained(charges.GainFromCombatFrenzy(stats.chargeRules, RollPercent));
+        NoteGained(charges.GainFromCombatFrenzy(stats.chargeRules, RollPercent, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     bool ConsumeRainFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -380,7 +404,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation != CombatHooks::CombatGeneration()) return;
         history.Record(PC::ConsumedInfusion);
         if (stats.infusionRules.powerChargeOnConsume)
-            NoteGained(charges.Gain(Core::ChargeKind::Power, 1, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(Core::ChargeKind::Power, 1, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source)
@@ -470,6 +494,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         NativeAttackRuntime::ClearReckoning();
         InfusionRuntime::Reset();
         SkillBuffRuntime::Reset();
+        ElementalFieldRuntime::Reset();
+        WarcryRuntime::Reset();
+        SwordSkillRuntime::Reset();
         {
             std::scoped_lock lock(historyMutex);
             history = {};

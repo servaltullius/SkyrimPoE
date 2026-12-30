@@ -64,6 +64,29 @@ namespace
     constexpr auto kAlways = [] { return 0.0; };
 }
 
+POE_TEST("Sword chains spend each charge once and gate the converted charge, including Combat Frenzy")
+{
+    ChargeParameters rules;
+    ChargePool pool;
+    rules.combatFrenzySeconds = 2;
+    POE_CHECK(pool.GainFromCombatFrenzy(rules, kNever, true) == ChargeKind::Count);
+    POE_CHECK(pool.GainFromCombatFrenzy(rules, kNever, false) == ChargeKind::Frenzy);
+    POE_CHECK(pool.Gain(ChargeKind::Frenzy, 2, rules, kNever) == ChargeKind::Frenzy);
+    rules.keepChancePct = 100;
+    POE_CHECK(pool.ConsumeAll(ChargeKind::Frenzy, rules, kNever) == 3);
+    POE_CHECK(pool.Counts()[kFrenzy] == 3);
+    rules.keepChancePct = 0;
+    POE_CHECK(pool.ConsumeAll(ChargeKind::Frenzy, rules, kAlways) == 3);
+    POE_CHECK(pool.ConsumeAll(ChargeKind::Frenzy, rules, kAlways) == 0);
+    rules.gain[kEndurance] = ChargeKind::Frenzy;
+    rules.gain[kFrenzy] = ChargeKind::Power;
+    POE_CHECK(pool.Gain(ChargeKind::Endurance, 2, rules, kNever, 0, true) == ChargeKind::Count);
+    POE_CHECK(pool.Gain(ChargeKind::Frenzy, 1, rules, kNever, 0, true) == ChargeKind::Power);
+    (void)pool.Advance(2.0, rules, kNever);
+    POE_CHECK(pool.GainFromCombatFrenzy(rules, kNever, true) == ChargeKind::Power);
+    POE_CHECK((pool.Counts() == PerCharge<std::uint8_t>{ 0, 0, 2 }));
+}
+
 POE_TEST("Charges last fifteen seconds, refresh as a stack and stop at their maximum")
 {
     const ChargeParameters rules;

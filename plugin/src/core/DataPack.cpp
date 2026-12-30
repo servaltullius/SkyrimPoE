@@ -1,5 +1,6 @@
 #include "core/DataPack.h"
 #include "core/GemForms.h"
+#include "core/PopularSupports.h"
 #include "core/RulesPack.h"
 
 #include <nlohmann/json.hpp>
@@ -210,7 +211,8 @@ namespace SkyrimPoE::Core
             bool isSupport,
             bool requireSpellMana,
             bool requireBaseStatRow,
-            const std::string& id)
+            const std::string& id,
+            bool requireChannelRate = false)
         {
             std::unordered_map<std::uint8_t, GemLevelData> levels;
             for (const auto& [levelStr, row] : effectJson.at("levels").items()) {
@@ -223,12 +225,16 @@ namespace SkyrimPoE::Core
                 if (const auto cost = row.find("cost"); cost != row.end()) {
                     values.manaCost = cost->value("Mana", 0.0);
                     if (const auto rate = cost->find("ManaPerMinute"); rate != cost->end()) {
-                        if (id != "gem.Cyclone" || !rate->is_number_integer() || *rate <= 0 ||
+                        if (!requireChannelRate || (id == "gem.Snipe" && cost->size() != 1) ||
+                            !rate->is_number_integer() || *rate <= 0 ||
                             *rate > std::numeric_limits<std::uint32_t>::max()) {
                             throw std::runtime_error("Invalid ManaPerMinute at level " + levelStr + ": " + id);
                         }
                         values.manaCostPerMinute = rate->get<std::uint32_t>();
                     }
+                }
+                if (requireChannelRate && (!values.manaCostPerMinute || !(values.attackSpeedMultiplier > -100.0))) {
+                    throw std::runtime_error("Missing channel rate or invalid speed at level " + levelStr + ": " + id);
                 }
                 if (requireSpellMana && !(values.manaCost > 0.0)) {
                     throw std::runtime_error("Ready spell has no mana cost at level " + levelStr + ": " + id);
@@ -262,6 +268,84 @@ namespace SkyrimPoE::Core
                 throw std::runtime_error("Missing level one: " + id);
             }
             return levels;
+        }
+
+        // The client-only rows are complete through level 40. A missing row must
+        // not silently inherit a different cost or an adjacent effect's damage.
+        void ValidateClientGem(const nlohmann::json& gem, const SkillEffectDefinition& def)
+        {
+            const auto& id = def.id;
+            if (!GemForms::DevelopmentOnly(id)) return;
+            const bool sword = id == "gem.Engage" || id == "gem.Eviscerate" || id == "gem.Sandblast";
+            const bool spell = id == "gem.FrostBomb" || id == "gem.ElementalWeakness";
+            const bool cry = id == "gem.InfernalCry" || id == "gem.WhispersOfTheDamned";
+            const bool buff = id == "gem.WindDancer" || id == "gem.GhostDance";
+            const bool snipe = id == "gem.Snipe";
+            const bool mark = id == "gem.FreezingMark";
+            if (!def.isSupport && !sword && !spell && !cry && !buff && !snipe && !mark) return;
+
+            const auto& primary = gem.at("effects").at(0);
+            const auto& types = def.skillTypes;
+            const auto& source = gem.at("source");
+            const auto expectedType = def.isSupport ? "Support" : spell ? "Spell" : cry ? "Warcry" :
+                buff ? "Buff" : mark ? "Mark" : "Attack";
+            const auto setCount = snipe ? 3u : (id == "gem.Engage" || id == "gem.Sandblast") ? 2u : 1u;
+            const auto levelCount = def.isSupport ? 1u : 40u;
+            if (source.at("grantedEffectId") != primary.at("grantedEffectId") ||
+                gem.at("gemType") != expectedType || primary.at("support") != def.isSupport ||
+                def.naturalMaxLevel != (def.isSupport ? 1u : kMaxGemLevel) ||
+                gem.at("calculationLevelCount") != levelCount || !def.craftingTier || def.color < 1 || def.color > 4 ||
+                std::ranges::none_of(def.requiredAttributes, [](bool needed) { return needed; }) ||
+                (!def.isSupport && !types.contains(expectedType)) ||
+                (spell && !types.contains("Area")) || (buff && (!def.persistentBuff || !types.contains("HasReservation"))) ||
+                (sword && (!types.contains("Melee") ||
+                    def.weaponTypes != std::unordered_set<std::string>{ "One Hand Sword", "Two Hand Sword" })) ||
+                (snipe && (!types.contains("Channel") || !types.contains("Bow") ||
+                    def.weaponTypes != std::unordered_set<std::string>{ "Bow" })) ||
+                (def.isSupport && (def.gemFamily.empty() || def.requireSkillTypes.empty() ||
+                    gem.at("displayGrade") != "II" || def.effectText.empty()))) {
+                throw std::runtime_error("Invalid client gem metadata: " + id);
+            }
+
+            const auto complete = [levelCount](const auto& effect, std::size_t count) {
+                if (effect.levels.size() != levelCount || effect.statSets.size() != count) return false;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto& set = effect.statSets[i];
+                    if (set.index != i + 1 || set.levels.size() != levelCount) return false;
+                    for (std::uint8_t lv = 1; lv <= levelCount; ++lv) {
+                        if (!set.levels.contains(lv) || !effect.levels.contains(lv)) return false;
+                    }
+                }
+                return true;
+            };
+            if (!complete(def, setCount)) throw std::runtime_error("Incomplete client gem: " + id);
+            for (const auto& [level, row] : def.levels) {
+                const auto& raw = primary.at("levels").at(std::to_string(level));
+                const auto& req = raw.at("requirements");
+                if (raw.at("levelRequirement") != row.levelRequirement || row.levelRequirement == 0 ||
+                    req.at("reqStr") != row.reqStr || req.at("reqDex") != row.reqDex || req.at("reqInt") != row.reqInt ||
+                    (buff && !row.spiritCost.value_or(0)) ||
+                    (!buff && !snipe && !def.isSupport && !(row.manaCost > 0)) ||
+                    (def.isSupport && (!(row.costMultiplier > 0) || !raw.contains("manaMultiplier") ||
+                        !raw.contains("costMultiplier") ||
+                        std::abs(row.costMultiplier * 100 - (100 + row.manaMultiplier)) > 1e-8))) {
+                    throw std::runtime_error("Invalid client gem requirements or costs: " + id);
+                }
+            }
+
+            const char* triggered = id == "gem.WindDancer" ? "TriggeredWindDancerPlayer" :
+                id == "gem.InfernalCry" ? "InfernalCryCorpseExplosionPlayer" : nullptr;
+            if (def.additionalEffects.size() != (triggered ? 1u : 0u))
+                throw std::runtime_error("Invalid client gem effect count: " + id);
+            if (triggered) {
+                const auto& attack = def.additionalEffects.front();
+                if (attack.grantedEffectId != triggered || attack.isSupport || !complete(attack, 1) ||
+                    !attack.skillTypes.contains("Triggered") || !attack.skillTypes.contains("Attack") ||
+                    !attack.skillTypes.contains("Hit") || !attack.skillTypes.contains("Area") ||
+                    attack.weaponTypes != def.weaponTypes) {
+                    throw std::runtime_error("Invalid triggered attack: " + id);
+                }
+            }
         }
 
         std::unordered_map<std::string, SkillEffectDefinition> ParseGen1Gems(const nlohmann::json& gems, bool channelRates)
@@ -382,15 +466,8 @@ namespace SkyrimPoE::Core
                     def.isSupport,
                     key->ready && def.kind == GemKind::Spell,
                     key->ready,
-                    id);
-                if (id == "gem.Cyclone") {
-                    for (const auto& [level, row] : def.levels) {
-                        if ((row.manaCostPerMinute != 0) != channelRates ||
-                            (channelRates && !(row.attackSpeedMultiplier > -100.0))) {
-                            throw std::runtime_error("Cyclone rate does not match pack version at level " + std::to_string(level));
-                        }
-                    }
-                }
+                    id,
+                    channelRates && (id == "gem.Cyclone" || id == "gem.Snipe"));
 
                 for (std::size_t idx = 1; idx < effectsJson.size(); ++idx) {
                     const auto& effJson = effectsJson.at(idx);
@@ -425,6 +502,7 @@ namespace SkyrimPoE::Core
                     def.additionalEffects.push_back(std::move(addEff));
                 }
 
+                ValidateClientGem(gem, def);
                 if (id == "gem.HailstormRounds") {
                     const auto* attack = def.FindAdditionalEffect("HailstormRoundsPlayer");
                     if (primaryId != "HailstormRoundsAmmoPlayer" || !attack || !attack->FindStatSet(2) ||
@@ -1026,6 +1104,30 @@ namespace SkyrimPoE::Core
         const auto* act = FindGem(activeGemId, generation);
         if (!sup || !act || !sup->isSupport || sup->kind == GemKind::Trigger || act->isSupport) {
             return false;
+        }
+        if (generation == 1) {
+            // The disc has a fixed hit interval. Its trigger has no attack animation to accelerate.
+            if (activeGemId == "gem.Sandblast" && supportGemId == "sup.RapidAttacks2") return false;
+            // The 0.5 rows retained by the development pack omit Hit for
+            // these confirmed attacks. Do not assume that every Attack hits.
+            if (RequiresAttackHit(supportGemId) && (activeGemId == "gem.Cyclone" || activeGemId == "gem.LightningArrow" ||
+                    activeGemId == "gem.IceShot" || activeGemId == "gem.PoisonBurstArrow" ||
+                    activeGemId == "gem.StormcallerArrow" || activeGemId == "gem.HeraldOfIce" ||
+                    activeGemId == "gem.HeraldOfThunder")) {
+                auto types = act->skillTypes;
+                types.insert("Hit");
+                return CanSupportApplyToTypes(supportGemId, types, extraSkillTypes, generation);
+            }
+            // These supports modify a secondary effect. Do not merge types from
+            // the reservation, cry or release into a single synthetic attack.
+            if ((activeGemId == "gem.WindDancer" && (RequiresAttackHit(supportGemId) ||
+                    supportGemId == "sup.MagnifiedArea2" || supportGemId == "sup.CooldownRecovery2")) ||
+                (activeGemId == "gem.IronWard" && supportGemId == "sup.MagnifiedArea2") ||
+                (activeGemId == "gem.InfernalCry" && RequiresAttackHit(supportGemId))) {
+                return std::ranges::any_of(act->additionalEffects, [&](const auto& effect) {
+                    return CanSupportApplyToTypes(supportGemId, effect.skillTypes, extraSkillTypes, generation);
+                });
+            }
         }
         return CanSupportApplyToTypes(supportGemId, act->skillTypes, extraSkillTypes, generation);
     }
